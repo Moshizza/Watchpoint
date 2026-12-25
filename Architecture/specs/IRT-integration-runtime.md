@@ -214,8 +214,10 @@ package code (they root the load context and prevent unloading).
 |---|---|---|
 | `packages` | id text, version text, state text, source text, file_path text null, problems jsonb, signed_by_dev bool, enabled bool, discovered_at, updated_at | PK (id, version) |
 | `connections` | id uuid, name jsonb (LocalizedName), package_id text, package_version text, server_type text, settings jsonb, secrets jsonb (`{ fieldId: secretId }`), location_id uuid, host_mode text (`inProcess` \| `isolated` \| `remote`), host_id uuid null, enabled bool, auto_import bool, describe_interval interval, protocol_trace_until timestamptz null, row_version bigint, created_at, updated_at | PK id; index (package_id, package_version) |
+| `connection_upgrades` | id uuid, connection_id uuid, from_version, to_version, phase text, reason jsonb null, started_by uuid null, started_at, finished_at null, old_settings jsonb null, old_secrets jsonb, new_secrets jsonb (both `{ fieldId: secretId }`, never a value), store jsonb, starts int, connected bool, cancel_requested bool, events_missing_since timestamptz null, old_degraded bool, orderly_stops int, instance_abandoned bool, secrets_pending bool, run_version bigint (concurrency token: one writer per version) | PK id; unique (connection_id) where finished_at is null; FK connection_id ON DELETE CASCADE (T4.09) |
+| `connection_upgrade_batches` | id uuid, package_id, to_version, status text, items jsonb (connection, status, upgrade id, was connected, secret ids), neighbours jsonb, requested_by, requested_at, approved_by null, expires_at null, stopped_at null, reason jsonb null, next_at null, finished_at null, cancel_requested bool, open bool, run_version bigint (concurrency token) | PK id; index requested_at (T4.09) |
 | `connection_store` | connection_id uuid, key text, value bytea, updated_at | PK (connection_id, key); FK connection_id ON DELETE CASCADE |
-| `connection_events` | id bigint identity, connection_id uuid, at timestamptz, state text, reason jsonb (`{ key, args }`) | PK id, index (connection_id, at) — two transitions can share a millisecond; retained 30 days (purged daily by the watchdog) — used by the connection *Health* timeline |
+| `connection_events` | id bigint identity, connection_id uuid, at timestamptz, state text, reason jsonb (`{ key, args }`) | PK id, index (connection_id, at) — two transitions can share a millisecond; retained 30 days (purged daily by the watchdog), the newest event of each connection for as long as it exists (T4.09) — used by the connection *Health* timeline |
 
 ## 7. Connections (T1.16)
 
@@ -235,7 +237,7 @@ public enum ConnectionState { Configured, Disabled, Starting, Connected, Degrade
 // settingsChanged, packageDisabled, packageUnavailable, hungCommand, deleted, shutdown).
 public sealed record ConnectionStatus(ConnectionId Id, ConnectionState State, Message? Reason,
     DateTimeOffset Since, int RestartCount, DateTimeOffset? LastConnectedAt, ConnectionCounters Counters)
-{ public SemVersion? UpdateAvailable { get; init; } }   // §11
+{ public SemVersion? UpdateAvailable { get; init; }  public bool Upgrading { get; init; } }   // §11
 public sealed record ConnectionCounters(long ObservationsAccepted, long ObservationsRejected,
     long UnknownDevices, long CommandsSucceeded, long CommandsFailed, double CommandLatencyP95Ms, long SourceTimesBack);
 
@@ -260,10 +262,25 @@ public interface IConnectionManager
     Task<Result<IReadOnlyList<DiagnosticItem>>> GetDiagnosticsAsync(ConnectionId id, CancellationToken ct);
     event EventHandler<ConnectionStatusChangedEventArgs>? StatusChanged;   // in order per connection
 }
+public enum UpgradePhase { Requested, Switching, Canary, RollingBack, Upgraded, RolledBack, Refused }
+public sealed record ConnectionUpgrade(ConnectionId Connection, SemVersion FromVersion, SemVersion ToVersion, UpgradePhase Phase, Message? Reason,
+    UserId? StartedBy, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt)
+{ public DateTimeOffset? EventsMissingSince { get; init; } }
+public enum UpgradeRight { Start, Approve }
+public interface IUpgradePolicy     // implemented by CFG
+{
+    bool RequiresApproval { get; }
+    ValueTask<bool> IsAllowedAsync(UserId user, ConnectionId connection, UpgradeRight right, CancellationToken ct);
+}
+public enum UpgradeBatchStatus { AwaitingApproval, Running, Completed, Stopped, Cancelled, Rejected, Expired }
+public interface IUpgradeBatches    // §11: CreateBatchAsync, ApproveBatchAsync, RejectBatchAsync, CancelBatchAsync, GetBatchAsync, ListBatchesAsync
 public sealed record UpgradePreview(SemVersion FromVersion, SemVersion ToVersion, JsonElement Settings);
 public interface IConnectionUpgrades     // §11
 {
     Result<UpgradePreview> Check(ConnectionId id, SemVersion toVersion, IReadOnlyDictionary<string, string> secretValues);
+    Task<Result<ConnectionUpgrade>> StartUpgradeAsync(ConnectionId id, SemVersion toVersion, IReadOnlyDictionary<string, string> secretValues, ChangeContext ctx, CancellationToken ct);
+    Task<Result> CancelUpgradeAsync(ConnectionId id, ChangeContext ctx, CancellationToken ct);
+    Task<ConnectionUpgrade?> GetUpgradeAsync(ConnectionId id, CancellationToken ct);
 }
 public sealed record ConnectionUpdate(LocalizedName? Name = null, JsonElement? Settings = null,
     IReadOnlyDictionary<string, string>? SecretValues = null /* "" clears an optional field */, LocationId? LocationId = null,
@@ -333,8 +350,23 @@ Implementation rules (T1.16):
   the mailbox never awaits connector code. Connector calls run on their own tasks (`Task.Run`, so a connector blocking
   before its first `await` is bounded too), each bounded with the node's `TimeProvider`: `InitializeAsync` 30 s,
   `StartAsync` 5 s (the "hung start" of §7.3: log 1861, `Faulted`, restart with back-off), `StopAsync` 15 s then
-  `DisposeAsync` 15 s. A connection never has two live instances: a new instance starts once the previous one is
-  stopped or abandoned.
+  `DisposeAsync` 15 s. A new instance starts once the previous one is stopped or abandoned;
+  whether an abandoned one can still be running by then depends on where it runs (below).
+- **Once torn down, an instance records nothing.** Whatever it still reports or writes after its `DisposeAsync`
+  returned or was given up (observations, events, health, inventory, a late description, store writes) is refused,
+  counted as a rejected observation and logged once per instance (1817); a store write throws. A command result that
+  arrives after the teardown began is discarded. In process an abandoned instance goes on running beside its
+  successor (ADR-003): this is what keeps it mute, not its device connection closed.
+- **An instance that does not end by itself** (its `StopAsync` or `DisposeAsync` is abandoned, or its `InitializeAsync`
+  or `StartAsync` has still not returned `StopTimeout` after the teardown began), by where it runs:
+  - *In process*: it cannot be ended. A new instance starts beside it, and it records nothing (above).
+  - *Isolated host*: its process is killed, and the successor starts only once that process has ended (IHO §6.2). The wait
+    has no limit; after 30 s it is logged (1818) and the connection's reason says so (`irt.connection.oldInstanceStillEnding`).
+  - *Remote host*: the host is asked to end it, restarting itself if it has to and can (IHO §9, "Ending an abandoned
+    instance"). The successor starts once the instance is gone. Where that is not known (an older host, a host that
+    cannot restart, no answer in 60 s), it starts and the connection's reason says that the old instance may still run
+    (`irt.connection.oldInstanceMayRun`, log 1974) until the host says it is gone, the settings change or the node
+    restarts. A host that still runs one says so again when the connection next starts there, also after a node restart.
 - The instance accepts calls (commands, reconciliation) before `Connected` or `Degraded` is visible, and stops
   accepting them before another state is: whoever reads the status can act on it (T4.05k).
 - `Starting` + connector reports `Connecting` stays `Starting`; `Starting` + `Disconnected` → `Reconnecting` (the
@@ -370,6 +402,7 @@ connector never delays the others:
 |---|---|---|
 | Hung command | A command call exceeded its deadline + 30 s (the caller already got `Timeout` at the deadline; the call stays tracked until it really ends) | Log 1860; restart connection |
 | Hung start | `StartAsync` not returned after 5 s (detected by the start's own timer, §7.2) | Log 1861; Faulted, restart with back-off |
+| Hung stop, dispose, initialize or start (teardown) | See §7.2 | In process: abandoned and muted. Isolated: the process is killed before the next start; from the second time within an hour the connection runs in a process of its own (reason `irt.connection.isolatedDidNotStop`) until its settings change or the node restarts. Remote: the host is asked to end it (IHO §9); where that fails, says that it may still run |
 | Silent connector | Connected, no health report and no observation for `Connections:SilenceTimeout` (default 30 min; the per connector type override is the manifest's `connectors[].limits.silenceTimeout`, an ISO 8601 duration > 0, which replaces the node setting for connections of that type) | Log 1862 (warning) once per silence |
 | Describe interval | Connected or Degraded and `DescribeInterval` elapsed since the last describe | Describe and reconcile |
 | Timeline retention | Once a day | `connection_events` older than 30 days deleted |
@@ -516,6 +549,8 @@ that grows means a connector that reports out of order, or a source whose clock 
 | `Connections:SinkBuffer` | 50000 |
 | `Connections:MaxRestartBackoff` | `PT5M` |
 | `Connections:DiagnosticActionTimeout` | `PT1M30S` |
+| `Upgrade:HealthWindow` | `PT2M` (PT10S–PT30M) |
+| `Upgrade:Stability` | `PT30S` (PT0S–PT10M) |
 
 `Integrations:BuiltinPath` and `Integrations:RescanInterval` are bound by the host module
 (`Watchpoint.Host/Modules/IntegrationRuntimeModule.cs`). Not settings: the watcher debounce is fixed
@@ -540,6 +575,13 @@ at 2 s (`IntegrationsOptions.Debounce`), and the product version compared with
 | `DELETE /api/v1/connections/{id}?deleteDevices=true` | same | |
 | `POST /api/v1/connections/{id}/start` / `stop` / `restart` | `config.integrations.operate` | |
 | `POST /api/v1/connections/{id}/upgrade/check` | `config.integrations.edit` | What an upgrade would do, without changing anything (§11) |
+| `POST /api/v1/connections/{id}/upgrade` | `config.integrations.edit` and `config.publish` | Start an upgrade (§11) → `202` |
+| `POST /api/v1/connections/{id}/upgrade/cancel` | same | Give it up → `204` |
+| `GET /api/v1/connections/{id}/upgrade` | `config.integrations.view` | The newest upgrade; `204` when there was none |
+| `POST /api/v1/connections/upgrades` | `config.integrations.edit` and `config.publish` | Bulk upgrade or request (§11) → `202` |
+| `POST /api/v1/connections/upgrades/{id}/cancel` | same | → `204` |
+| `POST /api/v1/connections/upgrades/{id}/approve` / `reject` `{ reason? }` | `config.approve` | Second person |
+| `GET /api/v1/connections/upgrades?status=` / `{id}` | `config.integrations.view` | |
 | `POST /api/v1/connections/test` | `config.integrations.edit` | Test unsaved settings (secrets in body, not stored) → `{ success, failure, message, identity }`; `identity` is `{ model, version, serial }` (each may be null) as the connector reports it, else null (T3.11) |
 | `POST /api/v1/connections/{id}/discover` | `config.integrations.edit` | Starts discovery job → `202` with job id; progress on live topic `jobs`: the connector's `DiscoveryProgress` as a percentage when it knows the total (100 % is the end of the job), with its stage text when that takes no arguments, else `jobs.irt.discovery.running`; an isolated or remote connector reports none (the host link carries no progress). The result lists servers and devices, each device with its `serverNativeId` and `parentNativeId` (T3.11) |
 | `POST /api/v1/connections/{id}/rediscover` | same | Describe + reconcile now |
@@ -574,10 +616,69 @@ Live stream topic `connections` (API §8): status changes.
   `{ fromVersion, toVersion, settings }`, nothing changed or stored: the version is `Active` and serves the server type and
   host mode, the licence admits it, the settings migrate and are valid for it, and every secret it requires is stored or
   given. A stored secret field the version no longer declares stays stored.
-- `POST /api/v1/connections/{id}/upgrade` (part 2 of T4.09): stop → migrate → start on the new version → must reach
-  `Connected` within `Upgrade:HealthWindow` (default 2 min) → otherwise **automatic rollback** (stop, restore previous
-  settings and version, start) and log 1880.
-- Bulk upgrade (part 3): same per connection, sequentially, stopping on the first failure.
+- **Start** `POST /api/v1/connections/{id}/upgrade` (same body; `config.integrations.edit` **and** `config.publish`, audited)
+  → `202` with the upgrade. Where `Configuration:ApprovalRequiredFor` lists `integrations.connection` it is refused
+  (`irt.upgrade.approval_required`): a live change does not go around the four-eyes rule. The connection must be enabled, and
+  has one upgrade at a time (`irt.upgrade.in_progress`, also the answer to update, delete, start, stop, restart and a
+  configuration publish meanwhile). `GET …/upgrade` gives the newest one; `POST …/upgrade/cancel` gives it up while it is
+  not finished. After it was kept there is no rollback: going back is an upgrade to the older version, if that accepts the
+  settings. Secrets given are stored in the vault at once and deleted again unless the upgrade is kept.
+- **Phases** (`connection_upgrades`), carried out by the node that runs the connection; the row of the connection and the
+  phase are written in one transaction, so no version is started that the row does not name:
+
+  | Phase | Does | Then |
+  |---|---|---|
+  | `requested` | Checks again (the settings may have changed) | `switching`, keeping the old settings and secret ids; or `refused` |
+  | `switching` | The old instance takes no new call, its commands in flight end (each by its deadline), then stop and dispose; the connector store is copied | One transaction: new version, settings and secrets, `canary`. An instance that does not stop (abandoned) ends the upgrade: the new version is never started |
+  | `canary` | Counts the start, then runs the new version. Until it is kept, a reconciliation neither imports nor orphans | `upgraded`, or `rollingBack` |
+  | `rollingBack` | Stops it | One transaction: old version, settings and secrets exactly as they were, `rolledBack` (log 1880); old version starts |
+
+- **The trial** (facts an operator reads): within `Upgrade:HealthWindow` the connection is `Connected` **and** its inventory
+  reconciled, then stays so for `Upgrade:Stability`. Where the old version was `Degraded` at the switch, `Degraded` counts
+  as `Connected`. It is rolled back with reason `irt.upgrade.notConnected`, `faulted` (also one the runtime already restarted),
+  `connectionLost`, `cancelled` or `startedTooOften`: a third start of the trial that no orderly stop accounts for (the
+  version takes the node down). A restart of the node or a failover goes on from the phase, with a fresh window; a start cut
+  short by an orderly stop (or an orderly loss of the lease) does not count. While a remote host may
+  be restarting to end another connection's instance (IHO §9) the trial is not judged, and its window starts again after.
+- **Kept**: replaced secrets are deleted. At the end of every upgrade the record drops the old settings and store; the ids
+  of the secrets to delete stay until they are deleted, and the next start of the node finishes what was cut short.
+- **Store** (cursors): a rollback puts the copy back only when it is certain the new version never reached `Connected`: the
+  record does not say so and the trial was started once. That it connected is stored before any store write it makes after
+  reporting it, so before a cursor can move. Re-read events are not deduplicated, so otherwise the store stays as it is:
+  nothing is lost (INT S4) and nothing recorded twice.
+- **Cursor the older version cannot read**: the package author's duty (INT §7.3). The connector starts from now and reports
+  `cursorGap`; the upgrade gets `eventsMissingSince` (the start of the upgrade) and log 1885 says events may be missing.
+- **During it** the connection shows `upgrading` (status, API; its stop reason `irt.connection.upgrading` reaches the root
+  servers' health). Commands: CMD §7. Events between the two versions come back only from connectors with `IStateRefresh`
+  or `IEventCatchUp`.
+- A new version that does not stop during a rollback is abandoned as any hung instance (§7.2), the old one starts (the
+  devices do not stay unwatched), and the record says so (`instanceAbandoned`).
+- **Known limit**: secrets given to an upgrade are stored in the vault before the record that names them; a crash in between
+  leaves them in the vault, owned by the connection and referenced by nothing.
+- The version an upgrade may go back to cannot be disabled (`irt.package.in_upgrade`), and both versions count as in use.
+- **Bulk upgrade** `POST /api/v1/connections/upgrades { "toVersion", "connectionIds": [], "canaryId"?, "secrets"? }` → `202`
+  with a **batch** (`connection_upgrade_batches`). The connections are of one package (at most 500). Everything is checked
+  first (rights, state, the check above): one refusal and nothing starts. Secrets are accepted only for a single connection:
+  one that needs new ones is upgraded by itself. With several, the first upgraded is the **canary**, a connected one, chosen
+  or the first connected (`irt.upgrade.canary_not_connected`).
+- One connection at a time, so never two of one isolated host at once. After one is kept the trial window
+  (`Upgrade:HealthWindow`) passes before the next. Then those already upgraded that were connected at the start, and the
+  connections that shared an isolated host of the package then, must still be connected. The requester's right is checked
+  again at each turn. The batch **stops** at the first refusal or rollback, lost connection (`irt.upgrade.connectionLost`) or
+  lost right (`rightLost`), says where (`stoppedAt`, log 1886) and why; those upgraded stay. `…/cancel` starts no further
+  one; the one under way finishes. Any node moves a batch on, each move a compare-and-swap, so it survives a restart.
+- **One package at a time**: only the oldest running batch of a package moves, and its next connection waits while any
+  upgrade of the package is under way. A single upgrade asked by hand is not held back.
+- Who was connected, the canary's connection included, is taken when the batch starts to run (at the approval, which is
+  refused with `irt.upgrade.canary_not_connected` while the canary is down; the request stays open). For a connection of
+  another node it is its newest recorded event, however old: the purge keeps that one.
+- **Known limit**: no test runs a batch over two real nodes.
+- **Second person**: where approval is required, a bulk request and the single `POST {id}/upgrade` answer `202` with a batch
+  `awaitingApproval`. Someone else than the requester (`config.approval.self_forbidden`) with `config.approve` for every
+  connection approves or rejects within 24 h, else it expires; the upgrade is checked again at approval. Audited as the
+  approval of a draft (`config.approvalRequested`, `config.approved`, `config.rejected`). Secrets given are stored at the
+  request and deleted when it is rejected, expires or stops before they are used. A batch is not a CFG draft: the package
+  of a connection is not part of its document.
 - Old package versions become `Removed` when no connection references them and the file is
   gone; their types stay resolvable (MOD §5.2).
 
@@ -609,6 +710,14 @@ Live stream topic `connections` (API §8): status changes.
 | `irt.inventory.invalid` | Validation | (T1.16) §7.4: the snapshot fails `InventorySnapshot.Validate` |
 | `irt.upgrade.same_version` | Unprocessable | (T4.09) §11: the connection already runs the version (arg `version`) |
 | `irt.upgrade.migration_failed` | Unprocessable | (T4.09) §11: a settings migration does not apply (args `to`, `operation`, `op`) |
+| `irt.upgrade.in_progress` | Conflict | (T4.09) §11 (arg `connection`) |
+| `irt.upgrade.not_in_progress` | Unprocessable | (T4.09) Cancel without an upgrade under way |
+| `irt.upgrade.approval_required` | Unprocessable | (T4.09) §11: connections change only through an approved publication |
+| `irt.package.in_upgrade` | Conflict | (T4.09) §11: disabling the version an upgrade may go back to (args `package`, `version`) |
+| `irt.upgrade.batch_not_found` | NotFound | (T4.09) §11 (arg `batch`) |
+| `irt.upgrade.batch_not_open` | Conflict | (T4.09) Approve, reject or cancel of a batch no longer waiting or running (args `batch`, `status`) |
+| `irt.upgrade.mixed_packages` | Unprocessable | (T4.09) The connections of a batch are of one package |
+| `irt.upgrade.canary_not_connected` | Unprocessable | (T4.09) (arg `connection`) |
 | `irt.connection.server_type_unknown` | Validation (field `/serverType`) | (T1.16) §7.1 |
 | `irt.connection.secret_required` / `secret_unknown` | Validation (field `/secrets/<id>`) | (T1.16) §7.1 |
 | `irt.connection.location_unknown` | Validation (field `/locationId`) | (T1.16) §7.1 |
@@ -636,6 +745,8 @@ Live stream topic `connections` (API §8): status changes.
 | 1814 | Warning | Package {Package}@{Version} ships its own copy of shared assembly {Assembly}; the host's copy is used |
 | 1815 | Information | Package {FileName} installed by {Actor} |
 | 1816 | Debug | Load context {Context} unloaded |
+| 1817 | Warning | Connector {ConnectionId} still reports after its instance ended; refused and counted |
+| 1818 | Warning | Connection {ConnectionId}: the old instance has not ended after {Patience}; no new one starts until it has |
 | 1820 (T1.16) | Information | Connection {ConnectionId} ({Name}) state {From} → {To}: {Reason} |
 | 1821–1826 (T1.16) | Error/Warning | StatusChanged handler failed; state not recorded; runtime operation failed; connection created/updated/deleted by actor (Information); connection not loaded; plain HTTP allowed |
 | 1831–1833 (T1.16) | Warning | Reconciliation failed; inventory item skipped (type unknown); device map not rebuilt |
@@ -652,6 +763,13 @@ Live stream topic `connections` (API §8): status changes.
 | 1863–1864 (T1.16) | Warning/Error | Flooding changed; watchdog check failed |
 | 1870 (T9.01) | Warning | Command for connection {ConnectionId} refused: fencing token {Token} is not the connection's lease token {Current} |
 | 1880 (T4.09) | Warning | Upgrade of {ConnectionId} to {Version} rolled back: {Reason} |
+| 1881 (T4.09) | Information | Upgrade of {ConnectionId} from {From} to {To} started by {Actor} |
+| 1882 (T4.09) | Information | Upgrade of {ConnectionId} to {Version} kept |
+| 1883 (T4.09) | Warning | Upgrade of {ConnectionId} to {Version} refused before anything changed: {Reason} |
+| 1884 (T4.09) | Error | Upgrade of {ConnectionId} could not go on; trying again |
+| 1885 (T4.09) | Warning | Connection {ConnectionId} cannot read its event cursor after a rollback: events since {Since} may be missing |
+| 1887 (T4.09) | Error | Bulk upgrade {BatchId} could not be moved on; trying again |
+| 1886 (T4.09) | Warning | Bulk upgrade {BatchId} stopped at connection {ConnectionId}: {Reason} |
 | 1871 (T9.02l) | Warning | What other nodes changed on {What} could not be read; trying again (§7.6, IHO §9; once per outage) |
 | 1872 (T9.02l) | Warning | Connection {ConnectionId} taken over as this node knows it: its stored settings could not be read (§7.6) |
 | 1873 (T9.02l) | Information | Connection {ConnectionId} {Action} on another node (§7.6) |

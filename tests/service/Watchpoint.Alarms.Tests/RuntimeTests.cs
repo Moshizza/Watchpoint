@@ -70,6 +70,34 @@ internal sealed class FakePartitions(DateTimeOffset now) : IAlarmPartitions
     }
 }
 
+/// <summary>The operations of a cluster in one process: they run at once on <see cref="FakePartitions"/>, here or as on another node.</summary>
+internal sealed class FakeOperations(AlarmActionHandler handler, FakePartitions partitions) : IPartitionOperations
+{
+    private readonly HashSet<Guid> _asked = [];
+
+    /// <summary>The operations asked for.</summary>
+    public List<(int Partition, Guid Id)> Asked { get; } = [];
+
+    /// <summary>The partitions of another node.</summary>
+    public Func<int, bool> Elsewhere { get; set; } = _ => false;
+
+    /// <summary>The partitions whose owner does it and is gone before it answers.</summary>
+    public Func<int, bool> LosesAnswer { get; set; } = _ => false;
+
+    public async Task<PartitionOperationResult> InvokeAsync(int partition, string name, Guid id, ReadOnlyMemory<byte> request, CancellationToken ct)
+    {
+        name.ShouldBe(handler.Name);
+        Asked.Add((partition, id));
+
+        // As the next owner, which reads the log.
+        var recorded = _asked.Add(id) ? null : partitions.Records.Select(r => r.Id).ToHashSet();
+        var answer = await partitions.RunAsync(partition, emitter => handler.Run(emitter, new PartitionOperation(id, request, recorded)), ct);
+        return LosesAnswer(partition)
+            ? throw new PipelineException(PipelineErrors.OperationNotConfirmed())
+            : new PartitionOperationResult(answer.Body, !Elsewhere(partition));
+    }
+}
+
 internal sealed class RecordingHook : IAlarmNotificationHook
 {
     public List<AlarmNotification> Sent { get; } = [];
@@ -108,7 +136,7 @@ public abstract class AlarmRig : IDisposable
         var codec = new AlarmRecordCodec(registry);
         codec.Register();
         _runtime = new AlarmRuntime(_rules, codec, registry, notifications: _hook, procedures: _procedures);
-        _service = new AlarmService(_runtime, _partitions, new FallbackAlarmPermissions(), new FixedTime(_t0));
+        _service = new AlarmService(_runtime, new FakeOperations(new AlarmActionHandler(_runtime, new FixedTime(_t0)), _partitions), new FallbackAlarmPermissions(), new FixedTime(_t0));
         _query = new AlarmQuery(_runtime, _h.Facts, _bands);
     }
 
@@ -168,6 +196,7 @@ public abstract class AlarmRig : IDisposable
     {
         var emitter = new FakeEmitter(Partitioning.Of(device), _t0, _partitions.Records);
         _runtime.Handle(emitter, [new AlarmRequest.Raise(rule.Id, device, _t0.AddSeconds(s), false, priority, "event")]);
+        _runtime.Written(emitter.Partition, _partitions.Records[^1]);
         return _runtime.Partitions.SelectMany(p => p.All).Single(a => a.RuleId == rule.Id && a.Source.Device == device && a.IsOpen);
     }
 }
@@ -405,7 +434,7 @@ public sealed class SystemAlarmTests : AlarmRig
             var from = await Processor.ReplayFromAsync(Ct);
             foreach (var record in stream.Where(r => r.Sequence >= from))
             {
-                await (record.Envelope.Kind == HistoryRecordKinds.SysEvent ? Processor.ProcessAsync(record, true, Ct) : Processor.ReplayAsync(record, Ct));
+                await (record.Envelope.Kind == HistoryRecordKinds.SysEvent ? Processor.ProcessAsync(record, true, Ct) : Processor.ReplayAsync(record, false, Ct));
             }
 
             await Processor.CompleteReplayAsync(Ct);
@@ -644,12 +673,161 @@ public sealed class SystemAlarmTests : AlarmRig
         await log.StopAsync(Ct);
     }
 
+    [Fact]
+    public async Task ALM_U_195_System_alarms_of_partitions_of_other_nodes_are_shown_and_never_written()
+    {
+        var rule = SystemRule(Locked, "locked");
+        var partition = AlarmFunctions.SystemPartition(rule.Id);
+        var stream = new SystemStream();
+        var ownsA = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        var ownsB = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        ownsA.Gain(partition, 1);
+        using var a = new SystemNode(this, stream, ownsA);
+        await a.StartAsync();
+        stream.Add(SysEvent(0, "identity.accountLocked", 1).Envelope);
+        await Eventually.UntilAsync(() => a.Current?.Count == 1 && stream.Count == 2, ct: Ct);
+
+        // B starts later: the alarm is there, without having been announced; what follows is announced.
+        using var b = new SystemNode(this, stream, ownsB);
+        await b.StartAsync();
+        await Eventually.UntilAsync(() => b.Current?.Count == 1, ct: Ct);
+        b.Announced.ShouldBeEmpty();
+        stream.Add(SysEvent(0, "identity.accountLocked", 2).Envelope);
+        await Eventually.UntilAsync(() => b.Current?.Count == 2 && stream.Count == 4, ct: Ct);
+        b.Announced.ShouldBe(["alarm.occurred"]);
+
+        // B gains the partition: the same alarm goes on there, once.
+        ownsA.Lose(partition);
+        ownsB.Gain(partition, 2);
+        stream.Add(SysEvent(0, "identity.accountLocked", 3).Envelope);
+        await Eventually.UntilAsync(() => a.Current?.Count == 3 && b.Current?.Count == 3, ct: Ct);
+        stream.Count.ShouldBe(6, "three events, one record each");
+        await a.StopAsync();
+        await b.StopAsync();
+    }
+
+    [Fact]
+    public async Task ALM_U_198_A_system_alarm_that_did_not_reach_the_stream_is_raised_once_by_the_next_node()
+    {
+        var rule = SystemRule(Locked, "locked");
+        var partition = AlarmFunctions.SystemPartition(rule.Id);
+        var stream = new SystemStream();
+        var ownsA = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        var ownsB = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        ownsA.Gain(partition, 1);
+        using var a = new SystemNode(this, stream, ownsA);
+        using var b = new SystemNode(this, stream, ownsB);
+        await a.StartAsync();
+        await b.StartAsync();
+
+        stream.Refuses = true;
+        stream.Add(SysEvent(0, "identity.accountLocked", 1).Envelope);
+        await Eventually.UntilAsync(() => a.Current?.Count == 1, ct: Ct);
+        a.Raised.ShouldBeEmpty("the next owner would raise it again");
+        ownsA.Lose(partition);
+        await Eventually.UntilAsync(() => a.Current is null, because: "it is not in the stream", ct: Ct);
+        stream.Refuses = false;
+        ownsB.Gain(partition, 2);
+
+        await Eventually.UntilAsync(() => a.Raised.Count == 1 && b.Raised.Count == 1, ct: Ct);
+        stream.Add(SysEvent(0, "identity.accountLocked", 2).Envelope);
+        await Eventually.UntilAsync(() => a.Current?.Count == 2 && b.Current?.Count == 2 && stream.Count == 4, ct: Ct);
+        (a.Raised.Single(), b.Raised.Single()).ShouldBe((a.Current!.Id, b.Current!.Id));
+        a.Current.Id.ShouldBe(b.Current.Id);
+        await a.StopAsync();
+        await b.StopAsync();
+    }
+
+    [Fact]
+    public async Task ALM_U_206_An_action_on_a_system_alarm_is_confirmed_when_its_record_is_in_the_stream()
+    {
+        var rule = SystemRule(Locked, "locked");
+        var partition = AlarmFunctions.SystemPartition(rule.Id);
+        var stream = new SystemStream();
+        var owns = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        owns.Gain(partition, 1);
+        using var node = new SystemNode(this, stream, owns);
+        await node.StartAsync();
+        stream.Add(SysEvent(0, "identity.accountLocked", 1).Envelope);
+        await Eventually.UntilAsync(() => node.Current?.Count == 1 && stream.Count == 2, ct: Ct);
+
+        // The stream takes nothing: no answer. Then it does.
+        stream.Refuses = true;
+        var acknowledged = node.Act(partition, new AlarmAction(AlarmActionVerb.Acknowledge, [node.Current!.Id], _op));
+        await Eventually.UntilAsync(() => stream.Refused > 1, ct: Ct);
+        acknowledged.IsCompleted.ShouldBeFalse();
+        stream.Refuses = false;
+        (await acknowledged.WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeTrue();
+        stream.Count.ShouldBe(3);
+
+        // The partition goes to another node before the record is written: not confirmed.
+        stream.Refuses = true;
+        var said = node.Act(partition, new AlarmAction(AlarmActionVerb.Comment, [node.Current!.Id], _op) { Text = "seen" });
+        owns.Lose(partition);
+        (await said.WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeFalse();
+        stream.Count.ShouldBe(3);
+        await node.StopAsync();
+    }
+
+    private sealed class SystemNode : IDisposable
+    {
+        private readonly GlobalSystemAlarmLog _log;
+        private readonly SystemAlarmWorker _worker;
+        private readonly AlarmRuntime _runtime;
+
+        public SystemNode(SystemAlarmTests test, SystemStream stream, IWorkOwnership ownership)
+        {
+            _log = new GlobalSystemAlarmLog(stream, ownership);
+            _runtime = new AlarmRuntime(test._rules, new AlarmRecordCodec(test._runtime.Registry), test._runtime.Registry, _log);
+            _runtime.Transitioned += t => Announced.Add(t.Kind);
+            _runtime.Raised += alarm => Raised.Add(alarm.Id);
+            var processor = new SystemAlarmProcessor(test._rules, new AlarmEvaluators(test._h.NewEvaluator), _runtime, test._partitions, ownership);
+            _worker = new SystemAlarmWorker(stream, stream, test._runtime.Registry, processor, _log,
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<SystemAlarmWorker>.Instance, ownership);
+        }
+
+        public System.Collections.Concurrent.ConcurrentBag<string> Announced { get; } = [];
+
+        /// <summary>The alarms for which this node may show a popup.</summary>
+        public System.Collections.Concurrent.ConcurrentBag<AlarmId> Raised { get; } = [];
+
+        public Alarm? Current => _runtime.Partitions.SelectMany(p => p.All).SingleOrDefault();
+
+        /// <summary>Does what a person asks for; ends with whether it is in the stream.</summary>
+        public Task<bool> Act(int partition, AlarmAction action)
+        {
+            var request = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(action, AlarmJson.Info<AlarmAction>());
+            return new AlarmActionHandler(_runtime, TimeProvider.System, _log)
+                .Run(new FakeEmitter(partition, _t0, []), new PartitionOperation(Guid.NewGuid(), request)).Written.ShouldNotBeNull();
+        }
+
+        public async Task StartAsync()
+        {
+            await _log.StartAsync(Ct);
+            await _worker.StartAsync(Ct);
+        }
+
+        public async Task StopAsync()
+        {
+            await _worker.StopAsync(Ct);
+            await _log.StopAsync(Ct);
+        }
+
+        public void Dispose()
+        {
+            _worker.Dispose();
+            _log.Dispose();
+        }
+    }
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>The system stream in memory.</summary>
     private sealed class SystemStream : IEventLogWriter, IEventLogReader, ILogConsumerFactory
     {
         private readonly List<LogRecord> _records = [];
+        private volatile bool _refuses;
+        private int _refused;
         private TaskCompletionSource _added = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public int Count
@@ -674,7 +852,22 @@ public sealed class SystemAlarmTests : AlarmRig
             }
         }
 
-        public ValueTask<long> AppendGlobalAsync(LogStream stream, LogEnvelope record, CancellationToken ct) => ValueTask.FromResult(Add(record));
+        /// <summary>The stream takes no record of a node.</summary>
+        public bool Refuses { get => _refuses; set => _refuses = value; }
+
+        /// <summary>How often it refused.</summary>
+        public int Refused => Volatile.Read(ref _refused);
+
+        public ValueTask<long> AppendGlobalAsync(LogStream stream, LogEnvelope record, CancellationToken ct)
+        {
+            if (!_refuses)
+            {
+                return ValueTask.FromResult(Add(record));
+            }
+
+            Interlocked.Increment(ref _refused);
+            throw new PipelineException(PipelineErrors.LogUnavailable("test"));
+        }
 
         public async IAsyncEnumerable<LogRecord> ReadGlobalAsync(LogStream stream, long fromSequence, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
         {
@@ -701,7 +894,7 @@ public sealed class SystemAlarmTests : AlarmRig
 
                 var records = From(next);
                 next += records.Count;
-                yield return new LogFollowerBatch([.. records.Where(r => kindFilter.Contains(r.Envelope.Kind))], next - 1);
+                yield return new LogFollowerBatch([.. records.Where(r => kindFilter.Count == 0 || kindFilter.Contains(r.Envelope.Kind))], next - 1);
                 await added.WaitAsync(ct);
             }
         }
@@ -798,5 +991,25 @@ public sealed class SystemAlarmTests : AlarmRig
 
         await processor.ProcessAsync(SysEvent(2, "other.event", 1), false, TestContext.Current.CancellationToken);
         runtime.Partition(partition).All.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task ALM_U_201_After_a_replaced_system_stream_its_events_count_again_and_alarms_stay()
+    {
+        var rule = _h.Load(Harness.Rule(new RuleTrigger.OnEvent(["sysevent:identity.accountLocked"], null, new EndMode.Manual()), key: "std.system.accountLocked",
+            scope: new RuleScope(System: true), priority: 600));
+        _rules.Replace(RuleIndex.Build(_h.IndexRules));
+        var runtime = new AlarmRuntime(_rules, new AlarmRecordCodec(_runtime.Registry), _runtime.Registry, new CapturingLog());
+        var processor = new SystemAlarmProcessor(_rules, new AlarmEvaluators(_h.NewEvaluator), runtime, _partitions);
+        await processor.ReplayFromAsync(Ct);
+        await processor.CompleteReplayAsync(Ct);
+        var partition = AlarmFunctions.SystemPartition(rule.Rule.Id);
+        await processor.ProcessAsync(SysEvent(9, "identity.accountLocked", 0), false, Ct);
+        runtime.Partition(partition).All.ShouldHaveSingleItem().Count.ShouldBe(1);
+
+        await processor.OnLogReplacedAsync(2, Ct);
+        await processor.ProcessAsync(SysEvent(3, "identity.accountLocked", 1), false, Ct); // a number that was in use before
+
+        runtime.Partition(partition).All.ShouldHaveSingleItem().Count.ShouldBe(2);
     }
 }

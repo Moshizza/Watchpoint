@@ -23,7 +23,7 @@
 
 | Uses | Used by |
 |---|---|
-| K, HIS (`IHistoryQueries`, aggregates), ALM/CMD/EVT/AUD/MNT/REG (data providers), RGT (rights of the requesting identity), FIL (outputs), NOT (delivery), SCH (calendars for shift ranges, Cronos for cron), CFG (template and schedule object types), API (jobs), PuppeteerSharp (MIT) + bundled `chrome-headless-shell` (BSD-3), ClosedXML (MIT), NodaTime (Apache-2.0) | UIO/UIF (viewer, editor), AUT (M8 "run report" action), operators and managers |
+| K, HIS (`IHistoryQueries`, aggregates), ALM/CMD/EVT/AUD/MNT/REG (data providers), RGT (rights of the requesting identity), FIL (outputs), NOT (delivery), SCH (calendars for shift ranges, Cronos for cron), CFG (template and schedule object types), API (jobs), PuppeteerSharp (MIT) with an optional `chrome-headless-shell` (§6.3), ClosedXML (MIT), NodaTime (Apache-2.0) | UIO/UIF (viewer, editor), AUT (M8 "run report" action), operators and managers |
 
 ## 3. Layout
 
@@ -31,143 +31,172 @@ Log event ids: 3250–3299 ([README §8](../README.md#8-observability-convention
 
 ```
 Watchpoint.Reports/
-├── Contracts/
-│   ├── ReportTemplate.cs, ReportBlock.cs (Title, Text, Kpi, Table, Chart, PageBreak, Group), ReportParameter.cs
-│   ├── IReportDataSource.cs, DataSourceDescriptor.cs, DataSet.cs
-│   ├── IReportService.cs, ReportRun.cs, ReportSchedule.cs, RelativeRange.cs
-│   └── ReportErrors.cs
+├── Contracts/  ReportTemplate.cs (template, parameters, blocks), IReportDataSource.cs (source, descriptor, context, data set),
+│               ReportErrors.cs, ReportPermissions.cs
 ├── Internal/
-│   ├── Catalogue/DataSourceCatalogue.cs, Providers/ (Alarms*, Commands*, Devices*, Access*, Intrusion*, Events*, Audit*, Shift*, Maintenance*, Series*)
-│   ├── Execution/ReportExecutor.cs (parameters → data sets, limits), ParameterResolver.cs (relative ranges)
-│   ├── Rendering/HtmlRenderer.cs, SvgChartRenderer.cs, PdfRenderer.cs (browser pool), XlsxRenderer.cs, CsvRenderer.cs, Styles/report.css
-│   ├── Scheduling/ScheduleRunner.cs, DeliveryService.cs, FolderExporter.cs
-│   ├── Standard/ (8 standard templates JSON, en/fr/ar labels)
-│   ├── Bi/BiViewsMigration.cs
-│   └── Storage/ReportsDbContext.cs
-├── ReportsModule.cs
-└── ReportsLog.cs
+│   ├── Catalogue/DataSourceCatalogue.cs
+│   ├── Model/ TemplateValidator.cs, ParameterValues.cs, ReportRange.cs (relative ranges), Placeholders.cs, ReportJson.cs
+│   ├── Providers/ (one class per data source), LocationNames.cs
+│   ├── Execution/ ReportExecutor.cs, ParameterResolver.cs, BindingKeys.cs
+│   ├── Rendering/ HtmlRenderer.cs, ChartModel.cs, SvgChartRenderer.cs, MarkdownText.cs, ValueFormatter.cs, ReportTexts.cs, Html.cs, Paper.cs, report.css, Fonts/
+│   ├── Pdf/ PdfBrowser.cs, PdfCheck.cs
+│   ├── Standard/ (standard templates, JSON)
+│   ├── Configuration/ReportTemplateObjectType.cs, Storage/ (ReportsDbContext.cs, TemplateStore.cs, Migrations/)
+│   └── ReportService.cs
+├── ReportsEndpoints.cs
+└── ReportsModule.cs
 ```
 
 ## 4. Template model (T5.06)
 
 ```csharp
-public sealed record ReportTemplate(ReportTemplateId Id, string Key, LocalizedName Name, LocalizedName? Description,
-    IReadOnlyList<ReportParameter> Parameters, IReadOnlyList<ReportBlock> Blocks, PageSetup Page, bool Standard, long Version);
+public sealed record ReportTemplate(string Key, LocalizedName Name, LocalizedName? Description, IReadOnlyList<ReportParameter> Parameters,
+    IReadOnlyList<ReportBlock> Blocks, PageSetup Page);
+public sealed record ReportParameter(string Name /* ^[a-z][a-zA-Z0-9]{0,31}$ */, ParameterKind Kind, LocalizedName Label, JsonElement? Default,
+    bool Required, IReadOnlyList<string>? Options /* Enum */);
+public enum ParameterKind { TimeRange, Scope /* locations */, Users, UserGroups, Priority, Text, Number, Boolean, Enum }
 
-public sealed record ReportParameter(string Name /* ^[a-z][a-zA-Z0-9]{0,31}$ */, ParameterKind Kind, LocalizedName Label,
-    JsonElement? Default, bool Required);
-public enum ParameterKind { TimeRange, Scope /* locations/devices/categories/tags */, Users, UserGroups, Priority, Text, Number, Boolean, Enum }
-
-public abstract record ReportBlock(string Id)
-{
-    public sealed record Title(string Id, LocalizedText Text, int Level) : ReportBlock(Id);
-    public sealed record Text(string Id, LocalizedText Markdown /* placeholders {{param.x}}, {{site.name}}, {{range.from|date}} */) : ReportBlock(Id);
-    public sealed record Kpi(string Id, IReadOnlyList<KpiItem> Items) : ReportBlock(Id);   // label, data source + measure, format, comparison to previous period
-    public sealed record Table(string Id, DataBinding Data, IReadOnlyList<TableColumn> Columns, int? MaxRows, TableTotals? Totals) : ReportBlock(Id);
-    public sealed record Chart(string Id, DataBinding Data, ChartKind Kind /* Bar | StackedBar | Line | Area | Pie | Heatmap */,
-        string X, IReadOnlyList<string> Series, LocalizedText? Title) : ReportBlock(Id);
-    public sealed record Group(string Id, DataBinding Data, string By, IReadOnlyList<ReportBlock> Blocks) : ReportBlock(Id);  // repeat per group value (e.g. per location)
-    public sealed record PageBreak(string Id) : ReportBlock(Id);
-}
-public sealed record DataBinding(string Source /* "alarms.stats" */, JsonElement Arguments /* may reference {{param.*}} */);
-public sealed record PageSetup(PaperSize Size /* A4 | Letter */, Orientation Orientation, bool Logo, LocalizedText? Footer);
+public abstract record ReportBlock(string Id);      // JSON member "type": title | text | kpi | table | chart | group | pageBreak
+public sealed record TitleBlock(string Id, LocalizedName Text, int Level /* 1–3 */);
+public sealed record TextBlock(string Id, LocalizedName Markdown);
+public sealed record KpiBlock(string Id, IReadOnlyList<KpiItem> Items);
+public sealed record KpiItem(LocalizedName Label, DataBinding Data, string Column, Aggregate Aggregate /* Sum | Average | Min | Max | First */, bool Compare);
+public sealed record TableBlock(string Id, DataBinding Data, IReadOnlyList<TableColumn>? Columns, LocalizedName? Title, int? MaxRows, IReadOnlyList<string>? Totals);
+public sealed record ChartBlock(string Id, DataBinding Data, ChartKind Kind /* Bar | StackedBar | Line | Area | Pie | Heatmap */, string X,
+    IReadOnlyList<string> Series, string? SplitBy /* its values become the series */, LocalizedName? Title);
+public sealed record GroupBlock(string Id, DataBinding Data, string By, IReadOnlyList<ReportBlock> Blocks);   // repeated per value
+public sealed record PageBreakBlock(string Id);
+public sealed record DataBinding(string Source /* "alarms.stats" */, IReadOnlyDictionary<string, JsonElement> Arguments);
+public sealed record PageSetup(PaperSize Size /* A4 | Letter */, PageOrientation Orientation, LocalizedName? Footer);
 ```
 
-Templates are CFG object types `reports.template` (configurators: `config.reports.edit`);
-standard templates are read-only (duplicate to customise). Validation: data sources exist,
-arguments valid against their schemas, column names exist in the source's output, chart fields
-numeric where required, parameters referenced exist, nesting depth ≤ 3.
+- An argument whose value is `"{{param.x}}"` is the value of that parameter, of the same kind. Texts may hold `{{param.x}}`,
+  `{{site.name}}`, `{{range.from}}`, `{{range.to}}` and, within a group, `{{group}}`. What a value holds is not read again.
+- Values: a time range is `{ "from", "to" }` or `{ "relative": "previousDays:7" }` (§8.1), at most 366 days; locations, users and groups are
+  lists of ids (≤ 200); a text has at most 200 characters.
+- Templates of the site are the CFG object type `reports.template` (`config.reports.view`, `config.reports.edit`, `config.publish`). The
+  standard ones (`std.*`) ship with the product and are read-only: a copy is made to change one.
+- Validation, at every check of a draft and again before a run: sources, arguments and columns exist, numbers where something is measured,
+  parameters exist, ids are unique, the key is free and not `std.*`, groups at most 3 deep, at most 100 blocks. A problem is
+  `reports.template.invalid` with the path and a stable reason. Unknown JSON members are refused.
 
 ## 5. Data sources (T5.06)
 
 ```csharp
 public interface IReportDataSource
 {
-    DataSourceDescriptor Descriptor { get; }   // key, label, argument schema (SCM parameter schema), output columns (name, type, label, unit)
-    Task<DataSet> ExecuteAsync(JsonElement arguments, ReportContext context, CancellationToken ct);
+    DataSourceDescriptor Descriptor { get; }   // key, permissions, arguments, columns, aggregated, sensitive
+    Task<Result<DataSet>> ReadAsync(IReadOnlyDictionary<string, JsonElement> arguments, ReportContext context, CancellationToken ct);
 }
-public sealed record ReportContext(ReportIdentity Identity /* user or schedule owner */, string Culture, string TimeZone,
-    DateTimeOffset Now, IVisibleScope Scope /* RGT, for the identity */, int RowLimit);
-public sealed record DataSet(IReadOnlyList<DataColumn> Columns, IReadOnlyList<object?[]> Rows, bool Truncated, IReadOnlyList<string> Warnings);
+public sealed record ReportContext(ICurrentUser Reader, string Culture, string TimeZone, DateTimeOffset Now, int RowLimit);
+public sealed record DataSet(IReadOnlyList<DataColumn> Columns, IReadOnlyList<object?[]> Rows, bool Truncated, IReadOnlyList<DateTimeOffset>? Periods);
 ```
 
-Catalogue v1 (providers live in RPT and call module query interfaces; each declares the
-permission needed — the identity must hold it):
+**A report shows nothing its reader could not see in the application.** A source gets the **person**, not a scope, and asks the module that
+owns the data for that person (`IAlarmHistoryReader`, `IEventReader`…): the endpoints of the module use the same code, so the rule is written
+once. Rights are read at the run: who lost one since the request gets the report of the rights of now, or `reports.datasource.forbidden`.
 
-| Key | Output | Backed by | Permission |
-|---|---|---|---|
-| `alarms.stats` | bucket, location, rule, priority band, raised, acknowledged, mean/max time to ack, mean time to close, false alarms | HIS `alarms_daily` | `alarms.view` |
-| `alarms.list` | alarm rows with times, operator, outcome | HIS alarms | `alarms.view` |
-| `alarms.topSources` | source, count | HIS alarms counts | `alarms.view` |
-| `operators.performance` | user, shift, alarms handled, mean/p90 time to ack/close | HIS alarms + timeline | `alarms.view` + `config.users.view` |
-| `devices.availability` | device/server/connection, offline duration, availability %, fault occurrences | HIS health events | `operate.devices.view` |
-| `access.summary` | door, granted, denied by reason, top holders (personal data masked without `operate.personalData.view`) | HIS events (`accessEvents.*`) | `operate.events.view` |
-| `intrusion.summary` | area, arm/disarm times, by whom, late/missed arming vs calendar | HIS events (`armable.*`) + SCH | `operate.events.view` |
-| `commands.list` / `commands.stats` | commands per user/device/result, unverified | HIS commands | `commands.viewAll` or own |
-| `events.counts` / `events.list` | counts by kind/severity/location; rows | HIS events | `operate.events.view` |
-| `shift.journal` | events, alarms and operator notes of the range, handover text | HIS + notes | `operate.events.view` |
-| `audit.list` | audit entries (configuration and rights changes) | AUD | `admin.audit.view` |
-| `maintenance.periods` | maintenance periods with initiator, reason, duration | MNT | `config.maintenance` or `admin.audit.view` |
-| `property.series` | time, min/avg/max of a property (≤ 20 devices) | HIS series | `operate.history.view` |
+Catalogue v1 (sources live in RPT and call the module that owns the data; all permissions are needed unless it says "or"):
 
-Limits: `RowLimit` per data set (default 50,000 for XLSX/CSV, 5,000 for PDF tables — truncation
-noted in the output), query timeout 60 s per data source, whole report 10 min.
+| Key | Rows | Permission |
+|---|---|---|
+| `alarms.stats` | per period, rule, band, location, source: raised, acknowledged, closed, false; time to acknowledge (mean, 90%, longest) and to close (mean, 90%) | `alarms.view` |
+| `alarms.list` | alarms with times, people, report, outcome | `alarms.view` |
+| `operators.performance` | per person: alarms acknowledged, closed, times to acknowledge and close. **Sensitive** | `alarms.view` and `reports.operators` (given to nobody by default) |
+| `events.counts` / `events.list` | numbers per period, kind, category, severity, location / events | `operate.events.view` |
+| `notes.list` | notes of the operators | `operate.events.view` |
+| `access.summary` | per door, or per period: granted, refused, share refused, duress | `operate.events.view` |
+| `access.denials` | refused passages with the reason; the holder is masked without `operate.personalData.view` | `operate.events.view` |
+| `devices.availability` | per device or server: outages, time offline, longest, availability, faults | `operate.events.view` |
+| `intrusion.list` | arming and disarming | `operate.events.view` |
+| `intrusion.arming` | per area and end of an open period of a calendar: on time, late, not armed | `operate.events.view` |
+| `commands.list` / `commands.stats` | commands / numbers per command, device, user, state | none: the own ones; with `commands.viewAll` those of others |
+| `audit.list` | audit trail. **Sensitive** | `admin.audit.view` |
+| `maintenance.periods` | maintenance periods | `config.maintenance` or `admin.audit.view` |
+
+- A run with a **sensitive** source is written to the audit trail (`reports.run`: who, template, sources, range) before it is shown; without the
+  record there is no report.
+- `alarms.list` names who acknowledged and closed an alarm, `commands.list` who gave a command, and notes and arming their author, as the history does. A template that **groups,
+  splits or charts by** such a column, or asks `commands.stats` for numbers per user (also by a parameter), is a
+  report about named people: to edit or publish it (`reports.template.invalid`, `needs_reports.operators`) and to run it needs
+  `reports.operators`, and each run is audited.
+- `devices.availability`: an outage is cut at the range. What was offline before is looked for 31 days back; coming back without having left
+  counts from the start of the range. What had neither outage nor fault is not listed. While a server is away its devices have no
+  events (EVT §5): the server is listed, not each device.
+- `intrusion.arming`: armed within 30 minutes after the end is on time. Before its first known change an area was in the other state.
+- `property.series` (values of a property) comes with the template editor (T5.07), which can choose devices.
+- The alarms of deleted rules are only for who sees everything (ALM §13). For the others a line of the report says that they are not included,
+  without a number.
+- `alarms.stats` and `events.counts` take `range`, `locations`, `period` (hour, day, week, month of the reader's time zone), `groupBy` and
+  `thenBy`; they are computed by the database (HIS §7), at most 10,000 rows. Events: at most 32 days.
+- Limits: lists 50,000 rows for XLSX and CSV, 5,000 for HTML, 2,000 for PDF, 200 in a preview; what was cut says so in the output. A source has
+  60 s. **One** time limit covers the wait, the queries and the rendering: 60 s for a preview, 10 min for a run.
+- A node makes two previews at a time and a person one (`reports.busy`).
 
 ## 6. Execution and rendering (T5.06)
 
 ### 6.1 Run
 
-```csharp
-public interface IReportService
-{
-    Task<Result<JobRef>> RunAsync(ReportRunRequest request, ReportIdentity identity, CancellationToken ct);   // API job
-    Task<Result<ReportPreview>> PreviewAsync(ReportRunRequest request, ReportIdentity identity, CancellationToken ct); // HTML, row limit 200
-}
-public sealed record ReportRunRequest(ReportTemplateId Template, IReadOnlyDictionary<string, JsonElement> Parameters,
-    IReadOnlySet<ReportFormat> Formats /* Html | Pdf | Xlsx | Csv */, string? Culture, string? TimeZone);
-```
+A **preview** answers at once (HTML, tables cut at 200 rows). A **run** makes files in a job:
 
-1. Resolve parameters (relative ranges §8.1, defaults, validation).
-2. Execute data bindings (deduplicated identical bindings; parallel up to 4).
-3. Render requested formats; store each output in FIL category `report.output` (retention 90
-   days) with metadata (template key/version, parameters, identity, row counts).
-4. Record `report_runs` row (status, durations, outputs, warnings); audit `reports.run` for
-   templates containing `audit.list` or personal data.
+1. The request is checked: template, rights, parameters. A relative range is the one of the request. The run is a row of `runs`.
+2. It waits for its turn: one report at a time per node, at most 20 waiting (`reports.queue_full`), at most 3 of one person (`reports.busy`).
+3. When it is made, the rights are those of that moment: who was disabled, or lost a right, has none (`reports.datasource.forbidden`).
+4. The sources are read (a question asked twice is read once; 4 at a time), the formats are written to a temporary file, not to memory, and
+   stored in FIL (category `report.output`, 200 MB, 90 days, sensitive). One limit of 10 min covers reading and rendering.
+5. **A file is for the person the report was made for**, as long as that person holds `reports.run` and the permission of every source in it
+   (and `reports.operators` for a report by person). Nobody else can open it, not even an administrator.
+6. A run that the node could not end is `reports.interrupted` at its next start. Runs are forgotten with their files.
 
 ### 6.2 HTML
 
-`HtmlRenderer` builds a self-contained HTML document (inline CSS `report.css` with design
-tokens, `dir="rtl"` for Arabic, logical CSS properties), all values HTML-encoded, Markdown text
-blocks rendered with Markdig (BSD-2) in safe mode (no raw HTML). Numbers, dates and durations
-formatted with the culture and time zone (NodaTime). Charts as inline **SVG** from
-`SvgChartRenderer` (deterministic, no JavaScript): axes, ticks, legends, colours from the
-categorical palette, accessible `<title>`/`<desc>`, mirrored axes in RTL.
+- One self-contained document: no script, nothing loaded from elsewhere, and a content policy in the document that says so
+  (`default-src 'none'`). Right to left for Arabic. The head names the site, the parameters, the time of the run and the time zone.
+- **Text from users and devices is never markup**: `Html.Encode` is the only way into the document. Markdown text blocks (Markdig, BSD-2) have
+  no HTML; a link or an image shows its text only; parameters are filled in after the Markdown was read.
+- Numbers, times and durations have fixed forms per language, so that a report is the same on every server.
+- **Charts** are inline SVG, the same drawing for the same data. Names are rows with bars from the reading side, times run in the reading
+  direction, and a right-to-left report is mirrored. A period without data is shown empty. A series keeps its colour when another is
+  missing. More than 8 series or 6 slices are folded into "Other", more than 30 names are left out and counted. Every mark has a title, and
+  the numbers can be opened as a table.
+- All tables together have at most 200,000 values, a group at most 100 repetitions.
 
 ### 6.3 PDF
 
-- `PdfRenderer` keeps a pool of 2 headless Chromium processes (`chrome-headless-shell` shipped in
-  `<install>/chromium/`, version pinned per release), launched with `--headless`, `--no-sandbox`
-  only on Linux containers where the sandbox is unavailable (otherwise sandbox on), no network:
-  request interception aborts every request that is not `data:` or the in-memory document.
-- `page.SetContentAsync(html)` then `PdfAsync` with page size/orientation, margins, header/footer
-  templates (site name, page x/y, generation time); timeout 120 s; process recycled after 50
-  renders or on crash.
-- Fonts: bundled Noto Sans, Noto Sans Arabic, Noto Kufi (OFL) — no system font dependency.
+The HTML document of §6.2 (2,000 rows per table, 12,000 values in all, which need about 600 MB) printed by a headless Chromium (`chrome-headless-shell`), with a page of its own (`Paper`):
+size and margins of the template, site and title above, the template's footer (else the time and the zone) and "page / pages" below. A chart is
+never higher than a page. Tables repeat their head.
+
+- **PDF is optional.** The browser is not part of the service: `Reports:Pdf:Browser` names it, `<install>/chromium/` otherwise. Without it there
+  is no PDF (`reports.pdf.unavailable`, reason `not_installed`), and `GET /report-formats` says why.
+- **We ship no browser**; the administrator installs one. The builds that Google offers for automation (Chrome for Testing) come under Google's
+  Terms of Service, not under a licence that lets us give them on, and a browser needs its security updates sooner than our releases come. The
+  tests download the version pinned in `deploy/versions.env`.
+- **The browser runs in its sandbox or not at all.** When it cannot start with it, there is no PDF (reason `sandbox`; `not_started` for
+  anything else), and the health of the node says so (HLT §5). The node tries it after its start and every 10 min while it does not work.
+- **A browser per document**, with an empty profile that is deleted afterwards and none of the service's environment variables.
+- The service talks to it over a pipe (`--remote-debugging-pipe`) that only the two processes hold, not over a port.
+- Scripts are off. Every request that is not `data:` is refused; names resolve to nothing and the proxy leads nowhere.
+- It is ended after 120 s (`Reports:Pdf:Timeout`) or above 1 GB of its processes' own memory (`MemoryLimitMb`): `reports.render.failed`, reason `time`,
+  `memory` or `browser`. The time limit of the run (§5) counts as well.
+- Fonts: Noto Sans (Latin, Greek, Cyrillic) and Noto Sans Arabic (OFL) are in the document. Other scripts use the fonts of the server.
 
 ### 6.4 XLSX and CSV
 
-- XLSX: one sheet per table/chart data set (sheet names from block titles, ≤ 31 chars,
-  deduplicated), header styles, typed cells (numbers, dates in the time zone with format),
-  auto-filter, frozen header, column widths; a "Parameters" sheet; RTL sheets for Arabic.
-- CSV: one file per data set (zip if several), RFC 4180, UTF-8 with BOM (option), culture-
-  independent invariant numbers and ISO 8601 times with offset.
+Every data set is there once, whatever shows it, with the columns that have values; the key figures are a data set of their own.
+
+- XLSX: a sheet with the parameters and a sheet per data set (names from the titles, ≤ 31 characters, different), frozen header, filter, right
+  to left for Arabic. Numbers, times (in the report's zone) and durations are values with a format. **Text is always text**, whatever it begins
+  with. At most 250,000 values, because a workbook is held in memory (about 50 MB): what is left out is said.
+- CSV: a file per data set, a ZIP file for several; RFC 4180, UTF-8 with BOM, written row by row. For programs: numbers with a point,
+  durations in seconds, shares from 0 to 1, ISO 8601 times with offset. Text that a spreadsheet would run as a formula gets an apostrophe
+  (`CsvText.Field` in Kernel, also used by the exports of events and audit).
 
 ## 7. Standard templates and BI views (T5.06)
 
-Standard templates (keys `std.*`): `std.alarmStatistics`, `std.operatorPerformance`,
-`std.deviceAvailability`, `std.accessSummary`, `std.intrusionSummary`, `std.commandReport`,
-`std.shiftReport`, `std.auditReport` — each with parameters (time range, scope) and layout
-documented in `Standard/README.md`; labels in en/fr/ar; golden HTML snapshots in tests.
+Standard templates (keys `std.*`): `std.alarmStatistics`, `std.operatorPerformance`, `std.deviceAvailability`, `std.accessSummary`,
+`std.intrusionSummary` (needs the calendar of the opening hours), `std.commandReport`, `std.shiftReport`, `std.auditReport`: JSON in
+`Internal/Standard`, texts in en, fr, ar, reference documents in the tests.
 
 BI: migration creates schema `wp_bi` with views over HIS/AUD tables (`alarms`, `alarm_timeline`,
 `events` without personal-data columns unless `Reports:Bi:IncludePersonalData`, `commands`,
@@ -221,24 +250,23 @@ completed active period of a calendar — shift reports). DST-safe (NodaTime loc
   data source picker with argument forms (schemas) and column pickers, live preview with sample
   parameters, duplicate standard template.
 
-Permissions added to RGT catalogue: `reports.run` (None), `reports.schedule` (None — own
+Permissions added to RGT catalogue: `reports.run` (None), `reports.operators` (None; Sensitive), `reports.schedule` (None — own
 schedules), `reports.schedule.manage` (None), `config.reports.view/edit` (None),
 `admin.bi.manage` (None).
 
 ## 9. Data and API
 
-Tables `wp_reports`: `templates`, `schedules`, `runs` (id, template_id, version, parameters,
-identity, formats, status, started_at, finished_at, outputs jsonb (file ids), warnings,
-error), `schedule_state` (schedule_id, last_run_at, next_run_at).
+Tables `wp_reports`: `templates` (id, key, document, row_version), `schedules`, `runs` (id, template, template_version, reader, node, parameters,
+culture, time_zone, status, queued_at, started_at, finished_at, outputs, rows, error), `schedule_state` (schedule_id, last_run_at, next_run_at).
 
 | Method and path | Permission | Description |
 |---|---|---|
-| `GET /api/v1/report-templates`, `{id}` | `reports.run` | Templates the user can run (all data sources permitted) |
-| `POST/PATCH/DELETE /api/v1/report-templates…` | `config.reports.edit` | CFG-backed |
+| `GET /api/v1/report-templates`, `{key}` | `reports.run` | Templates the user can run (all data sources permitted). They are changed in drafts (CFG) |
 | `GET /api/v1/report-data-sources` | `config.reports.edit` | Catalogue with schemas |
-| `POST /api/v1/reports/preview` | `reports.run` | HTML preview (200 rows) |
-| `POST /api/v1/reports/runs` | `reports.run` | → job; result = run with outputs |
-| `GET /api/v1/reports/runs?mine=` / `{id}` | `reports.run` (own) / `admin.audit.view` (all) | |
+| `GET /api/v1/report-formats` | `reports.run` | `{ items: [{ format, available, reason? }] }` for this node |
+| `POST /api/v1/reports/preview` `{ template, parameters, culture?, timeZone? }` | `reports.run` | `{ html }`, tables cut at 200 rows; to be shown in a sandboxed frame |
+| `POST /api/v1/reports/runs` `{ template, formats, parameters?, culture?, timeZone? }` | `reports.run` | → job; result `{ run, outputs }` |
+| `GET /api/v1/reports/runs`, `{id}` | `reports.run` (own); `?all=true` and those of others: `admin.audit.view`, without their files | |
 | `GET/POST/PATCH/DELETE /api/v1/report-schedules…` | `reports.schedule` (own) / `reports.schedule.manage` | |
 | `POST /api/v1/report-schedules/{id}/run-now` | same | |
 | `POST /api/v1/reports/bi/password` | `admin.bi.manage` | Set BI role password |
@@ -246,19 +274,22 @@ error), `schedule_state` (schedule_id, last_run_at, next_run_at).
 ## 10. Errors, observability
 
 Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datasource.unknown`,
-`reports.datasource.forbidden` (args source), `reports.parameter.invalid`, `reports.timeout`,
-`reports.render.failed`, `reports.schedule.owner_rights`, `reports.delivery.personal_data_external`,
+`reports.datasource.forbidden` (args source), `reports.parameter.invalid`, `reports.timeout`, `reports.busy`, `reports.queue_full`,
+`reports.run.not_found`, `reports.interrupted`,
+`reports.pdf.unavailable`, `reports.render.failed` (args reason), `reports.schedule.owner_rights`, `reports.delivery.personal_data_external`,
 `reports.export.folder_not_allowed`.
 
 | EventId | Level | Message |
 |---|---|---|
 | 3250 | Information | Report {Template} run {RunId} by {Identity}: {Formats} in {ElapsedMs} ms ({Rows} rows) |
 | 3251 | Warning | Report run {RunId} failed: {Error} |
-| 3260 | Warning | Chromium process recycled ({Reason}) |
+| 3260 | Warning | The PDF browser does not start ({Reason}); there is no PDF. It said: {Words} |
+| 3261 | Warning | The PDF browser failed ({Reason}) |
+| 3262 | Warning | The PDF browser was ended ({Reason}) |
 | 3270 | Information | Scheduled report {Schedule} delivered to {Recipients} recipients |
 
 Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.reports.duration`
-(histogram), `watchpoint.reports.pdf.pool.busy` (gauge).
+(histogram).
 
 ## 11. Tests
 
@@ -282,8 +313,8 @@ Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.rep
 | RPT-U-016 | SVG charts: bar, stacked, line, area, pie, heatmap golden SVGs; RTL mirroring; accessibility titles |
 | RPT-U-017 | KPI comparison to previous period |
 | RPT-U-018 | Group blocks repeat per value |
-| RPT-U-019 | PDF renderer: network requests blocked (test page referencing external URL) |
-| RPT-U-020 | PDF pool recycling after N renders and on crash |
+| RPT-U-019 | PDF: nothing is loaded and nothing runs |
+| RPT-U-020 | PDF: a browser per document that leaves nothing; ended after its time or memory; not used without its sandbox |
 | RPT-U-021 | PDF page setup, header/footer, fonts embedded (Arabic shaping) |
 | RPT-U-022 | XLSX: sheets naming, typed cells, filters, frozen header, parameters sheet, RTL |
 | RPT-U-023 | CSV: RFC 4180 quoting, BOM option, zip for several data sets |

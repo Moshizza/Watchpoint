@@ -289,6 +289,60 @@ public sealed class RightsCopyIntegrationTests(PostgresContainerFixture postgres
         var record = sink.Records.Single(r => r.Action.Value == "config.changedDirectly");
         (record.Actor.Id, record.Reason, record.Objects.Single().Type, record.Objects.Single().Id).ShouldBe((publisher.Value, "works", "registry.device", site.DoorA.Value));
         sink.Records.Count(r => r.Action.Value == "config.published").ShouldBe(2);
+
+        // The import of a discovered device is asked for by a person too.
+        var server = registry.GetServer(registry.GetDevice(site.DoorA).Value.ServerId).Value;
+        TypeRef door = new(TypeId.FromTrusted("ac.door"), SemVersion.Parse("1.0.0").Value);
+        (await node.Services.GetRequiredService<IInventoryReconciler>().ReconcileAsync(server.ConnectionId, new InventoryReport([], [new InventoryDevice("new-1", server.NativeId, null, door, "new-1",
+            new Dictionary<string, WpValue>(), new HashSet<CapabilityId>(), [])], IsComplete: false), new ReconcileOptions(false, site.BuildingA), Ct)).IsSuccess.ShouldBeTrue();
+        string[] found = ["new-1"];
+        Task<(int Status, string Body)> ImportAsync(UserId user) => SendAsync(user, HttpMethod.Post, $"/connections/{server.ConnectionId.Value}/discovered/import", new { nativeIds = found });
+        (await ImportAsync(editor)).Status.ShouldBe(403);
+        registry.FindDeviceByNativeId(server.Id, "new-1").IsSuccess.ShouldBeFalse();
+        (await ImportAsync(publisher)).Status.ShouldBeInRange(200, 204);
+        var imported = sink.Records.Where(r => r.Action.Value == "config.changedDirectly").ToList();
+        imported.Count.ShouldBe(2, "the reconciliation of the node itself has no record");
+        imported[1].Objects.Single().Id.ShouldBe(registry.FindDeviceByNativeId(server.Id, "new-1").Value.Id.Value);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("spec", "REG")]
+    public async Task REG_I_021_A_patch_with_custom_fields_or_geometry_is_a_quick_edit(bool approval)
+    {
+        var users = new TestDirectory();
+        var sink = new RecordingSink();
+        await using var node = await StartAsync("i021" + approval, users, approval ? new() { ["Configuration:ApprovalRequiredFor:0"] = "registry.device" } : [], sink);
+        var site = await SeedAsync(node);
+        UserId editor = users.Add("editor"), publisher = users.Add("publisher");
+        await Store(node).ReplaceAsync(editor, [Grant(editor, "config.registry.edit")], Ct);
+        await Store(node).ReplaceAsync(publisher, [Grant(publisher, "config.registry.edit"), Grant(publisher, "config.publish")], Ct);
+        var registry = node.Services.GetRequiredService<IRegistryReader>();
+        var owner = new CustomFieldDefinition(CustomFieldId.New(), CustomFieldTarget.Device, "owner", LocalizedName.Of("Owner"), CustomFieldKind.String, false, [], 0);
+        (await node.Services.GetRequiredService<IRegistryWriter>().ApplyAsync(new RegistryChangeBatch([new RegistryChange.UpsertCustomField(owner)]), new Watchpoint.Registry.Contracts.ChangeContext(null, "test"), Ct)).IsSuccess.ShouldBeTrue();
+        async Task<(int Status, string? Code)> PatchAsync(UserId user, object patch)
+        {
+            using var http = new HttpClient { BaseAddress = node.BaseAddress }.WithToken(TestApi.UserToken(user, administrator: false));
+            using var request = new HttpRequestMessage(HttpMethod.Patch, $"/api/v1/devices/{site.DoorA.Value}") { Content = new StringContent(JsonSerializer.Serialize(patch, ApiJson.Options), System.Text.Encoding.UTF8, "application/json") };
+            request.Headers.IfMatch.Add(new System.Net.Http.Headers.EntityTagHeaderValue("\"" + registry.GetDevice(site.DoorA).Value.Version + "\""));
+            using var response = await http.SendAsync(request, Ct);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+            return ((int)response.StatusCode, body.RootElement.TryGetProperty("code", out var code) ? code.GetString() : null);
+        }
+
+        foreach (var patch in new object[] { new { customFields = new { owner = WpValue.String("Security") } }, new { geometry = new { azimuth = 90 } } })
+        {
+            (await PatchAsync(editor, patch)).ShouldBe((403, "common.forbidden"));
+            (await PatchAsync(publisher, patch)).ShouldBe((approval ? 202 : 200, null));
+        }
+
+        var device = registry.GetDevice(site.DoorA).Value;
+        device.CustomFields.Count.ShouldBe(approval ? 0 : 1);
+        device.Geometry.ShouldBe(approval ? null : new DeviceGeometry(Azimuth: 90));
+        var records = sink.Records.Where(r => r.Action.Value == "config.published").ToList();
+        sink.Records.ShouldNotContain(r => r.Action.Value == "config.changedDirectly");
+        records.Select(r => (r.Actor.Id, r.Objects.Single().Id)).ShouldBe(Enumerable.Repeat(((Guid?)publisher.Value, (Guid?)site.DoorA.Value), approval ? 0 : 2));
     }
 
     private sealed class RecordingSink : Watchpoint.Audit.Contracts.IAuditSink

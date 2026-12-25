@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Watchpoint.Automations</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Automations: flow documents, their checks and their publishing (spec AUT).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
+    <ProjectReference Include="../Watchpoint.Commands/Watchpoint.Commands.csproj" />
+    <ProjectReference Include="../Watchpoint.Configuration/Watchpoint.Configuration.csproj" />
+    <ProjectReference Include="../Watchpoint.Expressions/Watchpoint.Expressions.csproj" />
+    <ProjectReference Include="../Watchpoint.Identity/Watchpoint.Identity.csproj" />
+    <ProjectReference Include="../Watchpoint.Model/Watchpoint.Model.csproj" />
+    <ProjectReference Include="../Watchpoint.Model.Documents/Watchpoint.Model.Documents.csproj" />
+    <ProjectReference Include="../Watchpoint.Registry/Watchpoint.Registry.csproj" />
+    <ProjectReference Include="../Watchpoint.Pipeline/Watchpoint.Pipeline.csproj" />
+    <ProjectReference Include="../Watchpoint.History/Watchpoint.History.csproj" />
+    <ProjectReference Include="../Watchpoint.State/Watchpoint.State.csproj" />
+    <ProjectReference Include="../Watchpoint.Rights/Watchpoint.Rights.csproj" />
+    <ProjectReference Include="../Watchpoint.Scheduling/Watchpoint.Scheduling.csproj" />
+    <ProjectReference Include="../Watchpoint.Storage/Watchpoint.Storage.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Watchpoint.Automations.Tests" />
+    <InternalsVisibleTo Include="Watchpoint.IntegrationTests" />
+    <InternalsVisibleTo Include="Watchpoint.ContractTests" />
+  </ItemGroup>
+
+</Project>

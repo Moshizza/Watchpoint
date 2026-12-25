@@ -1,4 +1,5 @@
 using Shouldly;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Commands.Internal;
 using Watchpoint.Integration.Abstractions.Model;
@@ -20,6 +21,8 @@ namespace Watchpoint.Commands.Tests;
 public sealed class DispatchTests : IAsyncDisposable
 {
     private readonly CommandsHarness _h = new(dispatch: true);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public ValueTask DisposeAsync() => _h.DisposeAsync();
 
@@ -112,6 +115,20 @@ public sealed class DispatchTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task CMD_U_095_Fail_fast_during_an_upgrade_says_so_even_while_starting()
+    {
+        _h.Connections.UpgradingNow.Add(_h.Connection);
+        _h.Connections.Set(_h.Connection, ConnectionState.Starting);
+
+        var id = await QueueAsync(_h.Door);
+
+        var failed = await UntilStateAsync(id, CommandState.Failed);
+        failed.Failure!.Category.ShouldBe(FailureCategory.ConnectionDown);
+        failed.Failure.MessageKey.ShouldBe("errors.commands.connection.upgrading");
+        _h.Channel.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task CMD_U_036_NotBefore_is_respected()
     {
         var notBefore = _h.Time.GetUtcNow().AddSeconds(30);
@@ -125,6 +142,99 @@ public sealed class DispatchTests : IAsyncDisposable
         Nudge();
         await UntilCallsAsync(2);
         CalledIds()[1].ShouldBe(id);
+    }
+
+    [Fact]
+    public async Task CMD_U_086_A_queued_command_is_not_sent_when_its_requester_lost_the_right()
+    {
+        var notBefore = _h.Time.GetUtcNow().AddSeconds(30);
+        var id = (await _h.AcceptAsync(_h.Request(notBefore: notBefore))).Id;
+        _h.Authorizer.Allowed.Remove(_h.Operator);
+
+        _h.Time.Advance(TimeSpan.FromSeconds(30));
+        Nudge();
+
+        var command = await UntilStateAsync(id, CommandState.Rejected);
+        command.Failure!.MessageKey.ShouldBe("errors.commands.requester_right_lost");
+        command.CompletedAt.ShouldNotBeNull();
+        _h.Channel.Calls.ShouldBeEmpty();
+        await Eventually.UntilAsync(() => _h.Audit.Records.Count == 2, TimeSpan.FromSeconds(5), "the refusal is in the audit", ct: Ct);
+        var audited = _h.Audit.Records.Last();
+        audited.Action.Value.ShouldBe("commands.rejected");
+        audited.Outcome.ShouldBe(AuditOutcome.Denied);
+        audited.CorrelationId.ShouldBe(id.Value);
+
+        // The device is free again.
+        _h.Authorizer.Allowed[_h.Operator] = CommandConstraints.None;
+        var next = await QueueAsync(_h.Door);
+        await UntilCallsAsync(1);
+        CalledIds().ShouldBe([next]);
+    }
+
+    [Fact]
+    public async Task CMD_U_087_An_approved_command_is_not_sent_when_its_approver_lost_the_right()
+    {
+        _h.Authorizer.Allowed[_h.Operator] = new CommandConstraints(ApprovalRequired: true);
+        var notBefore = _h.Time.GetUtcNow().AddSeconds(30);
+        var (kept, lost) = ((await _h.AcceptAsync(_h.Request(target: Door(2), notBefore: notBefore))).Id, (await _h.AcceptAsync(_h.Request(notBefore: notBefore))).Id);
+        var colleague = UserId.New();
+        _h.Authorizer.Approvers.Add(colleague);
+        (await _h.Service.ApproveAsync(kept, _h.Supervisor, _h.Session, Ct)).ShouldBeSuccess();
+        (await _h.Service.ApproveAsync(lost, colleague, _h.Session, Ct)).ShouldBeSuccess();
+        _h.Authorizer.Approvers.Remove(colleague);
+
+        _h.Time.Advance(TimeSpan.FromSeconds(30));
+        Nudge();
+
+        (await UntilStateAsync(lost, CommandState.Rejected)).Failure!.MessageKey.ShouldBe("errors.commands.approver_right_lost");
+        await UntilCallsAsync(1);
+        CalledIds().ShouldBe([kept]);
+    }
+
+    [Fact]
+    public async Task CMD_U_088_The_right_is_looked_up_for_the_time_of_the_request()
+    {
+        var requested = _h.Time.GetUtcNow();
+        await _h.AcceptAsync(_h.Request(notBefore: requested.AddSeconds(30)));
+
+        _h.Time.Advance(TimeSpan.FromSeconds(30));
+        Nudge();
+        await UntilCallsAsync(1);
+
+        _h.Authorizer.Calls.ShouldBe(2);
+        _h.Authorizer.DecidedFor.ShouldBe(requested, TimeSpan.FromSeconds(1)); // so a schedule that ended meanwhile does not stop it
+    }
+
+    [Fact]
+    public async Task CMD_U_090_While_the_rights_are_unread_the_commands_of_people_wait_and_those_of_the_service_go_on()
+    {
+        var automation = UserId.New();
+        _h.Authorizer.Allowed[automation] = CommandConstraints.None;
+        _h.Authorizer.MayMissChanges = true;
+        var person = await QueueAsync(_h.Door);
+        var tooLate = (await _h.AcceptAsync(_h.Request(target: Door(3)))).Id;
+        var own = (await _h.AcceptAsync(_h.Request(target: Door(2), issuer: new CommandIssuer.Automation(AutomationId.New(), AutomationRunId.New(), automation)))).Id;
+
+        await UntilCallsAsync(1);
+        CalledIds().ShouldBe([own]);
+        _h.Time.Advance(TimeSpan.FromSeconds(2));
+        _h.Command(person).State.ShouldBe(CommandState.Queued);
+
+        // Read again: it is looked at without anything signalling, and refused if the right is gone.
+        _h.Authorizer.MayMissChanges = false;
+        await Eventually.UntilAsync(() => Advance(TimeSpan.FromSeconds(2), () => CalledIds().Contains(person) && CalledIds().Contains(tooLate)), TimeSpan.FromSeconds(10), "the waiting commands are sent", ct: Ct);
+    }
+
+    [Fact]
+    public async Task CMD_U_091_A_command_whose_time_is_over_expires_also_while_the_rights_are_unread()
+    {
+        _h.Authorizer.MayMissChanges = true;
+        var id = await QueueAsync(_h.Door);
+
+        _h.Time.Advance(_h.Command(id).ExpiresAt - _h.Time.GetUtcNow());
+
+        await UntilStateAsync(id, CommandState.Expired);
+        _h.Channel.Calls.ShouldBeEmpty();
     }
 
     [Fact]
@@ -455,6 +565,12 @@ public sealed class DispatchTests : IAsyncDisposable
     {
         await Eventually.UntilAsync(() => _h.Command(id).State == state, because: $"{id} should reach {state}, is {_h.Command(id).State}", ct: TestContext.Current.CancellationToken);
         return _h.Command(id);
+    }
+
+    private bool Advance(TimeSpan by, Func<bool> then)
+    {
+        _h.Time.Advance(by);
+        return then();
     }
 
     private void Nudge() => _h.Dispatch!.Of(_h.Connection)?.Signal();

@@ -106,7 +106,25 @@ public interface IEventLogHealthSource
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The sample, or null when the event log does not answer.</returns>
     ValueTask<EventLogSample?> SampleAsync(CancellationToken ct);
+
+    /// <summary>Gets the streams that were found replaced and that nobody has acknowledged (spec PIP §5.6); read from memory.</summary>
+    IReadOnlyList<ReplacedStreamSample> Replaced => [];
+
+    /// <summary>Acknowledges a replacement.</summary>
+    /// <param name="stream">The stream name.</param>
+    /// <param name="generation">The generation the operator saw.</param>
+    /// <param name="by">Who acknowledges.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns><see langword="false"/> when there is nothing of that generation to acknowledge.</returns>
+    Task<bool> AcknowledgeReplacedAsync(string stream, int generation, string by, CancellationToken ct) => Task.FromResult(false);
 }
+
+/// <summary>A stream of the event log that was lost or restored.</summary>
+/// <param name="Stream">The stream name.</param>
+/// <param name="Generation">The generation it began.</param>
+/// <param name="NewestHad">The time of the newest record known before.</param>
+/// <param name="NewestNow">The time of the newest record of the new stream, if any.</param>
+public sealed record ReplacedStreamSample(string Stream, int Generation, DateTimeOffset? NewestHad, DateTimeOffset? NewestNow);
 
 /// <summary>The ingest pipeline health of this node.</summary>
 /// <param name="IngestPerSecond">Records ingested per second.</param>
@@ -208,6 +226,19 @@ public interface IScriptHostHealthSource
     ScriptHostSample Sample();
 }
 
+/// <summary>Whether this node makes PDF documents (RPT).</summary>
+/// <param name="Installed">Whether the browser for them is there. PDF is optional.</param>
+/// <param name="Problem"><c>sandbox</c> or <c>not_started</c> when it is there and does not work.</param>
+public sealed record PdfSample(bool Installed, string? Problem);
+
+/// <summary>Reads whether this node makes PDF documents.</summary>
+public interface IPdfHealthSource
+{
+    /// <summary>Reads the last result.</summary>
+    /// <returns>The sample.</returns>
+    PdfSample Sample();
+}
+
 /// <summary>The file storage of one category.</summary>
 /// <param name="Category">The file category.</param>
 /// <param name="UsedBytes">Bytes used.</param>
@@ -242,7 +273,16 @@ public sealed record CertificateSample(string Name, string Subject, DateTimeOffs
 /// <param name="Certificates">The certificates to watch.</param>
 /// <param name="AuditChainValid">Whether the last audit chain verification succeeded, or null if none ran.</param>
 /// <param name="FailedSignInsPerHour">Failed sign-ins this node refused over the last hour, or null when not counted.</param>
-public sealed record SecuritySample(IReadOnlyList<CertificateSample> Certificates, bool? AuditChainValid, double? FailedSignInsPerHour);
+/// <param name="AuditBacklog">What this node has not written to the audit yet, or null when not measured.</param>
+public sealed record SecuritySample(IReadOnlyList<CertificateSample> Certificates, bool? AuditChainValid, double? FailedSignInsPerHour,
+    AuditBacklogSample? AuditBacklog = null);
+
+/// <summary>The audit records of a node that are not in the audit trail yet.</summary>
+/// <param name="Waiting">In memory.</param>
+/// <param name="Since">Since when they wait, if any does.</param>
+/// <param name="InFiles">In a file that is read in at the next start of the service.</param>
+/// <param name="Lost">Given up since the start of the service.</param>
+public sealed record AuditBacklogSample(int Waiting, DateTimeOffset? Since, int InFiles, long Lost);
 
 /// <summary>Measures security-related health.</summary>
 public interface ISecurityHealthSource
@@ -264,6 +304,15 @@ public enum LicenceHealthState
 
     /// <summary>Restricted: features or capacity limited.</summary>
     Restricted,
+
+    /// <summary>The licence or its records were found tampered with and the grace period runs.</summary>
+    Tampered,
+
+    /// <summary>The automatic trial ends within seven days.</summary>
+    TrialEnding,
+
+    /// <summary>This version cannot verify the stored licence and the grace period runs.</summary>
+    Unverifiable,
 }
 
 /// <summary>Usage of one licensed quota.</summary>
@@ -298,6 +347,21 @@ public interface IBackupHealthSource
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The sample.</returns>
     ValueTask<BackupSample> SampleAsync(CancellationToken ct);
+}
+
+/// <summary>The messages about alarms that reached nobody (NOT §7).</summary>
+/// <param name="Unreached">How many in the period asked for.</param>
+/// <param name="Latest">When the latest was, or null.</param>
+public sealed record NotificationSample(int Unreached, DateTimeOffset? Latest);
+
+/// <summary>Reads the state of the notifications.</summary>
+public interface INotificationHealthSource
+{
+    /// <summary>Reads now.</summary>
+    /// <param name="since">The oldest message counted.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The sample.</returns>
+    ValueTask<NotificationSample> SampleAsync(DateTimeOffset since, CancellationToken ct);
 }
 
 /// <summary>The objects whose calendar does not exist (SCH §8): they are not in force.</summary>
@@ -335,17 +399,22 @@ public enum HistoryJobGroup
 
     /// <summary>Removal of personal data; always a pass of the node.</summary>
     Privacy,
+
+    /// <summary>Moving old rows to the archive; always a pass of the node.</summary>
+    Archive,
 }
 
 /// <summary>One history job.</summary>
 /// <param name="Group">What it does.</param>
 /// <param name="Table">The table of a database policy job; null for a pass of the node.</param>
-/// <param name="Scheduled">False when the job was switched off.</param>
+/// <param name="Scheduled">False when the job was switched off, or when this node has no archive while another node has one.</param>
 /// <param name="Interval">The job's schedule, or null.</param>
 /// <param name="SinceSuccess">The time since the last success (or since the first failure without one), or null.</param>
 /// <param name="ConsecutiveFailures">The failures since the last success.</param>
 /// <param name="Error">The code of the last failure, never a message, or null.</param>
 /// <param name="Late">How long the job has been behind its schedule, or null when it has not been due yet.</param>
+/// <param name="WaitingDays">The days of history that wait for the archive; null for other jobs.</param>
+/// <param name="HistoryBytes">The size of the whole history in the database, with the archive; null for other jobs.</param>
 public sealed record HistoryJobSample(
     HistoryJobGroup Group,
     string? Table,
@@ -354,7 +423,9 @@ public sealed record HistoryJobSample(
     TimeSpan? SinceSuccess,
     int ConsecutiveFailures,
     string? Error,
-    TimeSpan? Late);
+    TimeSpan? Late,
+    int? WaitingDays = null,
+    long? HistoryBytes = null);
 
 /// <summary>The history jobs now.</summary>
 /// <param name="DatabaseJobs">True when the database runs policy jobs, false without them, null when they cannot be read.</param>

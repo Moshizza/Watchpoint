@@ -87,6 +87,7 @@ Lifecycle rules (verified by the conformance suite):
 | L4 | Exceptions escaping a method are treated as connector faults (connection → `Faulted`, restart with back-off); business failures are returned as results |
 | L5 | `StartAsync` returns within 5 s; `StopAsync` completes within its token; `TestAsync` within 30 s |
 | L6 | After `StopAsync` returns, the connector does not call the sink anymore |
+| L7 | A connector owns what it starts itself (threads, timers, tasks, sockets): all of it has ended when `DisposeAsync` returns. A host asked to end an instance can only see that every call into the connector returned (IHO §9); a thread of its own that goes on is not seen |
 
 ```csharp
 public sealed record ConnectionTestResult(bool Success, FailureCategory? Failure, ConnectorMessage? Message,
@@ -276,6 +277,11 @@ Rules:
 | S4 | A connector must call `FlushAsync` **before** persisting an event cursor (`IConnectionStore`), so no event is lost if the node crashes. `FlushAsync(ct)` does not wait for the reports held under S3. A connector that acknowledges its source or moves a cursor therefore uses `FlushAsync(devices, ct)` for the devices concerned, awaited apart from its receive loop (up to 30 s) so that one unknown device delays no other. It completes when each report is durable, rejected **or dropped as unknown because the hold ended**: then the source is acknowledged, else it would send the reports of an unknown device for ever. It throws `OperationCanceledException` when the sink closes first: only then, or when the flush fails, the source is **not** acknowledged |
 | S5 | Values must match the property type; unit may be given for numeric properties (converted by MOD) |
 | S6 | Rejections (invalid values) are logged by the runtime with the connection id; the connector is not stopped |
+
+**Cursors and package versions** (T4.09, IRT §11). A connection can be upgraded and rolled back, and after a rollback the
+older version may meet a cursor the newer one wrote. The package author must: write cursors with a format version; read what
+older versions wrote; and, for a cursor it cannot read, **never read everything again** — start from now, save its own
+cursor, and report `Health.Report(Connected, ConnectorMessage.Of("cursorGap"))` once, so that the gap is visible.
 
 ### 7.2 Device map
 

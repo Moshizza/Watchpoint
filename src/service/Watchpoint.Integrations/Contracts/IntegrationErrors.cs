@@ -36,6 +36,33 @@ public static class IntegrationErrors
     /// <summary>A settings migration of the target version does not apply (args <c>to</c>, <c>operation</c>, <c>op</c>).</summary>
     public const string UpgradeMigrationFailed = "irt.upgrade.migration_failed";
 
+    /// <summary>The connection is being upgraded: it cannot be changed until the upgrade ends (arg <c>connection</c>).</summary>
+    public const string UpgradeInProgress = "irt.upgrade.in_progress";
+
+    /// <summary>No such bulk upgrade (arg <c>batch</c>).</summary>
+    public const string UpgradeBatchNotFound = "irt.upgrade.batch_not_found";
+
+    /// <summary>The bulk upgrade is no longer in a state that allows this (args <c>batch</c>, <c>status</c>).</summary>
+    public const string UpgradeBatchNotOpen = "irt.upgrade.batch_not_open";
+
+    /// <summary>The connections of a bulk upgrade belong to one package.</summary>
+    public const string UpgradeMixedPackages = "irt.upgrade.mixed_packages";
+
+    /// <summary>The connection chosen to try first is not connected, or none is (arg <c>connection</c>).</summary>
+    public const string UpgradeCanaryNotConnected = "irt.upgrade.canary_not_connected";
+
+    /// <summary>A request is approved by someone else than who asked (CFG §7.1).</summary>
+    public const string ApprovalSelfForbidden = "config.approval.self_forbidden";
+
+    /// <summary>No upgrade of the connection is under way.</summary>
+    public const string UpgradeNotInProgress = "irt.upgrade.not_in_progress";
+
+    /// <summary>Connections change only through an approved publication (<c>Configuration:ApprovalRequiredFor</c>).</summary>
+    public const string UpgradeApprovalRequired = "irt.upgrade.approval_required";
+
+    /// <summary>A version a running upgrade may go back to cannot be disabled (args <c>package</c>, <c>version</c>).</summary>
+    public const string PackageInUpgrade = "irt.package.in_upgrade";
+
     /// <summary>The connection already runs the requested version.</summary>
     public const string UpgradeSameVersion = "irt.upgrade.same_version";
     public const string SecretRequired = "irt.connection.secret_required";

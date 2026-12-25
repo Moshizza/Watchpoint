@@ -6,7 +6,7 @@ namespace Watchpoint.Pipeline.Internal.Log;
 
 /// <summary>Creates durable consumers (spec PIP §5.4).</summary>
 internal sealed partial class LogConsumerFactory(
-    ILogBroker broker, PipelineOptions options, TimeProvider timeProvider, ILoggerFactory loggerFactory) : ILogConsumerFactory
+    ILogBroker broker, PipelineOptions options, TimeProvider timeProvider, ILoggerFactory loggerFactory, IEventLogIdentity? identity = null) : ILogConsumerFactory
 {
     private const int MaxBatchLimit = 10_000;
 
@@ -38,7 +38,7 @@ internal sealed partial class LogConsumerFactory(
 
         var settings = new BrokerConsumerSettings(name, _naming.KindFilters(stream, kindFilter), ackWait, Math.Max(options1.MaxBatch, 1000));
         return new LogConsumer(
-            broker, _naming.StreamName(stream), settings, options1, options, timeProvider, loggerFactory.CreateLogger<LogConsumer>());
+            broker, _naming.StreamName(stream), settings, options1, options, timeProvider, loggerFactory.CreateLogger<LogConsumer>(), stream, identity);
     }
 
     public IAsyncEnumerable<LogFollowerBatch> FollowAsync(
@@ -50,7 +50,7 @@ internal sealed partial class LogConsumerFactory(
         ArgumentOutOfRangeException.ThrowIfGreaterThan(maxBatch, MaxBatchLimit);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(pollInterval, TimeSpan.Zero);
         return new LogFollower(broker, _naming.StreamName(stream), _naming.KindFilters(stream, kindFilter), maxBatch, pollInterval, options, timeProvider,
-            loggerFactory.CreateLogger<LogFollower>()).ReadAsync(fromSequence, ct);
+            loggerFactory.CreateLogger<LogFollower>(), stream, identity).ReadAsync(fromSequence, ct);
     }
 
     private static void CheckKinds(IReadOnlyList<string> kindFilter)

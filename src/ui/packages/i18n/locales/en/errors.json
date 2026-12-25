@@ -16,7 +16,9 @@
       "too_large": "Too many changes at once (at most {max})."
     },
     "custom_field": {
-      "not_found": "Custom field {id} was not found."
+      "in_use": "{target, select, location {{count, plural, one {# location has} other {# locations have}}} other {{count, plural, one {# device has} other {# devices have}}}} a value of the custom field {key} that the change would not allow. Clear or change those values first.",
+      "not_found": "Custom field {id} was not found.",
+      "values_deleted": "After the publish, {target, select, location {{count, plural, one {# location loses its value} other {# locations lose their value}}} other {{count, plural, one {# device loses its value} other {# devices lose their value}}}} of the custom field {key}. A rollback brings the field back, not the values."
     },
     "link": {
       "invalid": "This link is not valid ({reason}).",
@@ -102,7 +104,8 @@
       "unreadable": "The package could not be read ({reason}).",
       "file_missing": "The package file {file} is missing; connections still use this version.",
       "reserved_id": "The package id {package} is reserved for Watchpoint packages.",
-      "file_name_invalid": "The file name {fileName} is not allowed; use name.wpkg."
+      "file_name_invalid": "The file name {fileName} is not allowed; use name.wpkg.",
+      "in_upgrade": "Package {package} {version} cannot be disabled while an upgrade may go back to it."
     },
     "connection": {
       "action_unknown": "This connector offers no action {action}.",
@@ -130,7 +133,14 @@
     },
     "upgrade": {
       "migration_failed": "The settings cannot be converted to version {to} (operation {operation}, {op}).",
-      "same_version": "The connection already runs version {version}."
+      "same_version": "The connection already runs version {version}.",
+      "in_progress": "This connection is being upgraded; try again when the upgrade has ended.",
+      "not_in_progress": "No upgrade of this connection is under way.",
+      "approval_required": "Changes to connections need approval: a direct upgrade is not allowed.",
+      "batch_not_found": "This bulk upgrade was not found.",
+      "batch_not_open": "This bulk upgrade can no longer be changed ({status}).",
+      "mixed_packages": "The selected connections must use the same package.",
+      "canary_not_connected": "The connection to try first must be connected."
     }
   },
   "commands": {
@@ -148,7 +158,8 @@
     },
     "connection": {
       "missing": "Device {deviceId} has no connection to run commands.",
-      "down": "The connection of this device is not running ({state})."
+      "down": "The connection of this device is not running ({state}).",
+      "upgrading": "The connection of this device is being upgraded."
     },
     "not_before": {
       "too_far": "A command can be scheduled at most {maxHours} hours ahead."
@@ -173,7 +184,9 @@
     "connector": {
       "failed": "The system refused or failed to run the command."
     },
-    "outcome_unknown": "The command was sent but its outcome is unknown; check the device before retrying."
+    "outcome_unknown": "The command was sent but its outcome is unknown; check the device before retrying.",
+    "requester_right_lost": "The command was not sent: whoever requested it no longer has the right to it.",
+    "approver_right_lost": "The command was not sent: whoever approved it no longer has the right to approve it."
   },
   "config": {
     "draft": {
@@ -194,6 +207,7 @@
       "conflict": "Other changes were published since you started; resolve the conflicts first.",
       "in_progress": "Another publish is in progress; try again in a moment.",
       "not_supported": "Objects of type {type} cannot be published yet.",
+      "interrupted": "The publish was interrupted because the service stopped. Nothing was changed: publish again.",
       "failed": "The publish failed and nothing was changed ({reason})."
     },
     "approval": {
@@ -472,6 +486,10 @@
       "malformed": "The observation is malformed.",
       "superseded": "The connection now runs on another node, which reports the current values."
     },
+    "operation": {
+      "not_confirmed": "The action could not be confirmed. Repeat it: it is not done twice.",
+      "not_taken": "No node could do this at the moment, nothing was changed; try again."
+    },
     "partition": {
       "not_owned": "Partition {partition} is handled by another node; try again on that node."
     },
@@ -580,7 +598,6 @@
       "bulk_not_supported": "This action cannot be applied to a whole group ({action})."
     },
     "outside_schedule": "You may not do this at this time.",
-    "unconfirmed": "This node cannot reach the database, so it cannot check whether your rights are still the same. You can look, but not change anything.",
     "permission": {
       "unknown": "The permission {permission} does not exist."
     },
@@ -610,7 +627,8 @@
         "untranslated": "No mapping for {kind} {id}: it is kept as is.",
         "location_kind_changed": "A location is mapped to a location of another kind ({from} → {to})."
       }
-    }
+    },
+    "unconfirmed": "This node cannot reach the database, so it cannot check whether your rights are still the same. You can look, but not change anything."
   },
   "events": {
     "query": {
@@ -860,7 +878,11 @@
       "format_unsupported": "This licence file's format is not supported ({format}).",
       "footprint_mismatch": "This node's hardware does not match any node in the licence closely enough.",
       "installation_mismatch": "This installation's id does not match the licence.",
-      "expired": "The licence has expired."
+      "expired": "The licence has expired.",
+      "too_large": "The licence file is too large.",
+      "no_release_key": "This build has no release key, so no licence can be imported.",
+      "superseded": "Version {version} of this licence was already accepted; an earlier one cannot replace it.",
+      "import_conflict": "Another licence was imported at the same moment. Try again."
     },
     "quota": {
       "exceeded": "A licence quota is exceeded."
@@ -870,6 +892,9 @@
     }
   },
   "health": {
+    "log_replacement": {
+      "not_found": "No replacement of {stream} is waiting to be acknowledged."
+    },
     "item": {
       "not_found": "Health item {id} was not found."
     },
@@ -931,6 +956,123 @@
     "url": {
       "invalid_signature": "This download link is not valid.",
       "expired": "This download link has expired."
+    }
+  },
+  "reports": {
+    "template": {
+      "invalid": "The report template is not valid ({path}: {reason}).",
+      "not_found": "There is no report {template}."
+    },
+    "datasource": {
+      "forbidden": "This report uses data you may not see ({source})."
+    },
+    "parameter": {
+      "invalid": "The value of {parameter} is not valid ({reason})."
+    },
+    "timeout": "The report took more than {seconds} seconds; choose a shorter period or fewer locations.",
+    "busy": "You already have reports in progress. Wait until one is done.",
+    "queue_full": "{waiting} reports are already waiting. Try again later.",
+    "interrupted": "The service stopped while the report was being made. Start it again.",
+    "pdf": {
+      "unavailable": "{reason, select, not_installed {PDF is not installed on this server. Choose HTML, XLSX or CSV.} sandbox {PDF is not available: this server does not allow the protection its browser needs. Your administrator finds more in the system health.} other {PDF is not available: its browser does not start on this server. Your administrator finds more in the system health.}}"
+    },
+    "render": {
+      "failed": "{reason, select, time {Making the PDF took too long. Choose a shorter period or fewer locations.} memory {The report is too large for a PDF. Choose a shorter period or fewer locations.} other {The PDF could not be made. Try again.}}"
+    },
+    "run": {
+      "not_found": "There is no such report run."
+    }
+  },
+  "aut": {
+    "key": {
+      "duplicate": "Another automation already has the key {key}."
+    },
+    "block": {
+      "not_available": "“{type}” is not available in this version yet. Remove it to publish the automation."
+    },
+    "engine": {
+      "not_available": "This version stores automations but does not run them yet."
+    },
+    "trigger": {
+      "event_unknown": "No device of the chosen scope reports the event {kind}.",
+      "scope_empty": "Choose which devices can start the automation.",
+      "no_property": "Name at least one property of the device: only a change of a property can start the automation."
+    },
+    "flow": {
+      "empty": "The automation has no step.",
+      "start_unclear": "It is not clear which step comes first: {steps}. Connect all steps to one beginning.",
+      "cycle": "These steps lead back to themselves: {steps}.",
+      "step_unknown": "The step {step} does not exist.",
+      "branch_twice": "The step {step} has two next steps for the same outcome.",
+      "branch_unknown": "The step {step} does not have this outcome.",
+      "failed": "The automation ended as failed, as its flow says."
+    },
+    "expression": {
+      "invalid": "The expression is not valid at position {start}.",
+      "type": "This value is of the type {actual}, but {expected} is needed."
+    },
+    "placeholder": {
+      "unknown": "{name} does not exist at this point of the automation."
+    },
+    "calendar": {
+      "unknown": "The calendar {calendar} does not exist."
+    },
+    "variable": {
+      "unknown": "The automation has no variable {name}."
+    },
+    "command": {
+      "unsupported": "Not every chosen device knows the command {command}.",
+      "approval_required": "The command {command} needs the approval of a second person. An automation cannot send it."
+    },
+    "target": {
+      "empty": "No device matches this choice at the moment.",
+      "not_published": "This device is not published yet. Publish it first, then the automation."
+    },
+    "identity": {
+      "unusable": "{reason, select, not_script {The automation can only act as a script user, not as a person.} disabled {The script user of the automation is disabled or not valid now.} other {The script user of the automation does not exist.}}",
+      "missing_rights": "{identity} is not allowed to do this{count, plural, =0 {} one { on # device} other { on # devices}}: the right {permission} is missing.",
+      "rights_by_calendar": "{identity} may do this only at certain times on {count, plural, one {# device} other {# devices}}. Outside them the step fails.",
+      "not_delegable": "You cannot let {identity} act: this user has rights that you do not have."
+    },
+    "safety": {
+      "not_allowed": "{identity} needs the right {permission} so that an automation can be marked as safety."
+    },
+    "limits": {
+      "exceeded": "The automation reached its limit for steps or time."
+    },
+    "step": {
+      "target_invalid": "The value for the target names no device, place, server or tag.",
+      "value_unknown": "The value for the variable is unknown or of another type."
+    }
+  },
+  "synoptics": {
+    "document": {
+      "invalid": "The plan is not valid ({reason}).",
+      "too_large": "The plan is too large ({limit}: {actual}, at most {max}).",
+      "version_unsupported": "The plan was saved by a newer version (version {version}, at most {max}).",
+      "not_found": "The plan was not found."
+    },
+    "binding": {
+      "device_missing": "A device used by the plan does not exist.",
+      "location_missing": "A location used by the plan does not exist.",
+      "file_missing": "A file used by the plan does not exist or cannot be used here.",
+      "synoptic_missing": "A linked plan does not exist.",
+      "symbol_missing": "A smart symbol used by the plan does not exist.",
+      "automation_missing": "An automation used by the plan does not exist.",
+      "property_unknown": "The device has no property {property}.",
+      "command_invalid": "The command {command} cannot be used here ({reason})."
+    },
+    "expression": {
+      "invalid": "An expression is not valid ({diagnostic}, position {start})."
+    },
+    "url": {
+      "not_allowed": "This address is not allowed."
+    },
+    "warning": {
+      "outside_location": "A device is outside the location of the plan.",
+      "symbols_overlap": "Two device symbols cover each other.",
+      "translation_missing": "A text has no translation ({language}).",
+      "symbol_too_small": "A symbol is too small to be seen at the default zoom."
     }
   }
 }

@@ -119,12 +119,30 @@ internal static partial class PipelineLog
     [LoggerMessage(EventId = 1673, Level = LogLevel.Warning, Message = "Observations of another node could not be answered; that node asks again")]
     public static partial void ForwardedAnswerFailed(ILogger logger, Exception exception);
 
-    [LoggerMessage(EventId = 1674, Level = LogLevel.Warning, Message = "This node cannot listen for the observations of partition {Partition} yet: {Reason}")]
+    [LoggerMessage(EventId = 1674, Level = LogLevel.Warning, Message = "This node cannot listen for the requests about partition {Partition} yet: {Reason}")]
     public static partial void ListenFailed(ILogger logger, int partition, string reason);
+
+    [LoggerMessage(EventId = 1681, Level = LogLevel.Warning, Message = "A message of another node on {Subject} could not be handled")]
+    public static partial void BroadcastNotHandled(ILogger logger, string subject, Exception exception);
 
     [LoggerMessage(EventId = 1675, Level = LogLevel.Warning, Message = "The partitions of the other nodes cannot be followed at the moment; what this node shows of them is not up to date")]
     public static partial void FollowingInterrupted(ILogger logger, Exception exception);
 
+    [LoggerMessage(EventId = 1682, Level = LogLevel.Error, Message = "Operation {Name} ({OperationId}) failed on partition {Partition}")]
+    public static partial void OperationFailed(ILogger logger, string name, Guid operationId, int partition, Exception exception);
+
     [LoggerMessage(EventId = 1676, Level = LogLevel.Warning, Message = "The NATS {Name} connection did not close cleanly: {Reason}")]
     public static partial void ConnectionCloseFailed(ILogger logger, string name, string reason);
+
+    [LoggerMessage(EventId = 1679, Level = LogLevel.Error, Message = "Stream {Stream} of the event log was lost or restored (generation {Generation}): the newest record known was of {NewestHad}, the newest one now is of {NewestNow}; records may be missing and readers start again")]
+    public static partial void LogReplaced(ILogger logger, string stream, int generation, DateTimeOffset? newestHad, DateTimeOffset? newestNow);
+
+    [LoggerMessage(EventId = 1677, Level = LogLevel.Warning, Message = "Stream {Stream} of the event log has been missing for {Missing}; it is created again")]
+    public static partial void RecreatingStream(ILogger logger, string stream, TimeSpan missing);
+
+    [LoggerMessage(EventId = 1678, Level = LogLevel.Warning, Message = "The replacement of stream {Stream} could not be written to the journal")]
+    public static partial void LogReplacementNotReported(ILogger logger, Exception exception, string stream);
+
+    [LoggerMessage(EventId = 1680, Level = LogLevel.Warning, Message = "Followers of stream {Stream} do not show up to {Count} records of the replaced stream, sequences {First} to {Last}: they are no newer than what was shown before")]
+    public static partial void LogReplacedLeftOut(ILogger logger, string stream, long count, long first, long last);
 }

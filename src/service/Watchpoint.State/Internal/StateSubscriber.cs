@@ -10,7 +10,8 @@ namespace Watchpoint.State.Internal;
 /// lives in <see cref="StateStore"/> and <see cref="StateRecovery"/>, which unit tests call directly without a
 /// running pipeline.
 /// </summary>
-internal sealed class StateSubscriber(StateStore store, ServerAvailabilityCascade cascade, StateRecovery recovery) : IPartitionFollower
+internal sealed class StateSubscriber(StateStore store, ServerAvailabilityCascade cascade, StateRecovery recovery, StateSharing? sharing = null,
+    IEventLogIdentity? identity = null) : IPartitionFollower
 {
     public int Order => 100;
 
@@ -30,15 +31,29 @@ internal sealed class StateSubscriber(StateStore store, ServerAvailabilityCascad
         }
     }
 
-    /// <summary>A partition of another node: the same state, without staleness (spec STA §6.2), which only its owner can tell.</summary>
+    /// <summary>A partition of another node: the same state; its owner tells what is stale (<see cref="StateSharing"/>).</summary>
     public void OnFollowed(PartitionContext context, IReadOnlyList<LogRecord> records) => OnRecords(context, records);
 
     public void OnFollowing(IReadOnlyCollection<int> partitions) => recovery.OnFollowing(partitions);
 
+    public void OnLogReplaced(int partition, long position)
+    {
+        if (identity is null)
+        {
+            return;
+        }
+
+        recovery.OnLogReplaced(partition, position, identity);
+    }
+
     public void OnTouched(PartitionContext context, TouchInfo touch) =>
         store.ApplyTouch(context.Partition, context.Now, touch);
 
-    public void OnTick(PartitionContext context) => store.Tick(context.Partition, context.Now);
+    public void OnTick(PartitionContext context)
+    {
+        store.Tick(context.Partition, context.Now);
+        sharing?.OnTick(context.Partition, context.Now);
+    }
 
     public ValueTask OnPartitionsGainedAsync(IReadOnlyCollection<int> partitions, CancellationToken ct) => new(recovery.LoadGainedAsync(partitions, ct));
 

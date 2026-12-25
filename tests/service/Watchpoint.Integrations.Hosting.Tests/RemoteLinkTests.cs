@@ -6,14 +6,15 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Grpc.Core;
 using Grpc.Net.Client;
-using Watchpoint.Integrations.Hosting.Internal.Protocol;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
+using Watchpoint.Integration.Testing.Logging;
 using Watchpoint.IntegrationHost;
-using Watchpoint.Integrations.Hosting.Contracts;
-using Watchpoint.Integrations.Hosting.Internal.Remote;
 using Watchpoint.IntegrationHost.Remote;
+using Watchpoint.Integrations.Hosting.Contracts;
+using Watchpoint.Integrations.Hosting.Internal.Protocol;
+using Watchpoint.Integrations.Hosting.Internal.Remote;
 using Watchpoint.Integrations.Hosting.Tests.Harness;
 using Watchpoint.Integrations.HostProtocol;
 using Watchpoint.Integrations.Loading.Packages;
@@ -26,10 +27,10 @@ namespace Watchpoint.Integrations.Hosting.Tests;
 /// <summary>The remote host link on the node (IHO §8–§9, design D4–D5): mTLS listener, authenticator, sessions, package fetch.</summary>
 [Trait("layer", "U")]
 [Trait("spec", "IHO")]
-public sealed class RemoteLinkTests : IDisposable
+public sealed partial class RemoteLinkTests : IDisposable
 {
-    private readonly TestPki _pki = new();
-    private readonly FakeRemoteHostTrust _trust;
+    internal readonly TestPki _pki = new();
+    internal readonly FakeRemoteHostTrust _trust;
 
     public RemoteLinkTests() => _trust = new FakeRemoteHostTrust(_pki);
 
@@ -319,7 +320,7 @@ public sealed class RemoteLinkTests : IDisposable
 
             using (var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct))
             {
-                var running = RemoteHostRunner.RunAsync(data, NullLoggerFactory.Instance, TimeProvider.System, stop.Token);
+                var running = RemoteHostRunner.RunAsync(data, false, NullLoggerFactory.Instance, TimeProvider.System, stop.Token);
                 await WaitUntilAsync(() => link.Hosts.Find(host)?.State == HostState.Ready);
                 await WaitUntilAsync(() => store.Load()!.Certificate != certificate.ExportCertificatePem());
                 await stop.CancelAsync();
@@ -336,7 +337,7 @@ public sealed class RemoteLinkTests : IDisposable
             // Started again, the host authenticates with the new certificate.
             using (var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct))
             {
-                var running = RemoteHostRunner.RunAsync(data, NullLoggerFactory.Instance, TimeProvider.System, stop.Token);
+                var running = RemoteHostRunner.RunAsync(data, false, NullLoggerFactory.Instance, TimeProvider.System, stop.Token);
                 await WaitUntilAsync(() => _trust.Authenticated.Any(a => a.Host == host && a.Thumbprint == FakeRemoteHostTrust.Thumbprint(renewed)));
                 await stop.CancelAsync();
                 (await running).ShouldBe(0);
@@ -367,7 +368,7 @@ public sealed class RemoteLinkTests : IDisposable
             new RemoteHostStore(data).Save(new RemoteHostConfig(host.ToString("D"), [closed, link.Address], _pki.Ca.ExportCertificatePem(), certificate.ExportCertificatePem()), key);
 
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-            var running = RemoteHostRunner.RunAsync(data, NullLoggerFactory.Instance, TimeProvider.System, stop.Token);
+            var running = RemoteHostRunner.RunAsync(data, false, NullLoggerFactory.Instance, TimeProvider.System, stop.Token);
             await WaitUntilAsync(() => link.Hosts.Find(host)?.State == HostState.Ready);
             await stop.CancelAsync();
             (await running).ShouldBe(0);
@@ -420,6 +421,26 @@ public sealed class RemoteLinkTests : IDisposable
     }
 
     /// <summary>A remote host speaking the protocol by hand: answers Initialize and Dispose, records what it was asked.</summary>
+    [Fact]
+    public async Task IHO_U_063_An_abandoned_remote_instance_is_asked_to_be_disposed_and_said_to_maybe_run()
+    {
+        using var logs = new TestLogCollector();
+        using var loggers = new TestLoggerFactory(logs);
+        await using var link = await LinkAsync(loggers: loggers);
+        var host = Guid.CreateVersion7();
+        using var certificate = _trust.Pair(host);
+        var connector = (RemoteConnector)link.Hosts.CreateConnector(host, Spec("/nonexistent", string.Empty));
+        await using var remote = await FakeHost.ConnectAsync(Channel(link, certificate), Hello(host));
+        await connector.InitializeAsync(HostHarness.Context(), Ct);
+
+        (await connector.AbandonAsync()).ShouldBeFalse("the node cannot know that the instance ended");
+
+        await WaitUntilAsync(() => !remote.Disposed.IsEmpty);
+        await connector.DisposeAsync();
+        remote.Disposed.ShouldBe([connector.InstanceId], "asked once");
+        logs.Entries.Count(e => e.EventId == 1974).ShouldBe(1);
+    }
+
     private sealed class FakeHost : IAsyncDisposable
     {
         private readonly GrpcChannel _channel;
@@ -443,6 +464,15 @@ public sealed class RemoteLinkTests : IDisposable
         public System.Collections.Concurrent.ConcurrentBag<string> Disposed { get; } = [];
 
         public System.Collections.Concurrent.ConcurrentBag<string> Initializing { get; } = [];
+
+        /// <summary>Gets the requests received, in order.</summary>
+        public System.Collections.Concurrent.ConcurrentQueue<Request> Requests { get; } = new();
+
+        /// <summary>Gets or sets what <c>end_instance</c> is answered.</summary>
+        public EndInstanceReply.Types.Outcome End { get; set; } = EndInstanceReply.Types.Outcome.Gone;
+
+        /// <summary>Gets or sets whether <c>end_instance</c> gets no answer.</summary>
+        public bool SilentEnd { get; set; }
 
         /// <param name="channel">The channel to the node.</param>
         /// <param name="hello">What the host says first.</param>
@@ -488,6 +518,7 @@ public sealed class RemoteLinkTests : IDisposable
                 }
 
                 var request = message.Request;
+                Requests.Enqueue(request);
                 var reply = new Reply { RequestId = request.Id };
                 switch (request.KindCase)
                 {
@@ -500,6 +531,11 @@ public sealed class RemoteLinkTests : IDisposable
                             continue;
                         }
 
+                        break;
+                    case Request.KindOneofCase.EndInstance when SilentEnd:
+                        continue;
+                    case Request.KindOneofCase.EndInstance:
+                        reply.Ended = new EndInstanceReply { Outcome = End };
                         break;
                     case Request.KindOneofCase.Dispose:
                         Disposed.Add(request.InstanceId);
@@ -574,10 +610,11 @@ public sealed class RemoteLinkTests : IDisposable
         return GrpcChannel.ForAddress(link.Address, new GrpcChannelOptions { HttpHandler = handler });
     }
 
-    private async Task<Link> LinkAsync(TimeSpan? failoverDelay = null)
+    internal async Task<Link> LinkAsync(TimeSpan? failoverDelay = null, ILoggerFactory? loggers = null, TimeSpan? endWait = null)
     {
         var options = new HostingOptions { RemoteUrls = ["https://127.0.0.1:0"], FailoverDelay = failoverDelay ?? TimeSpan.FromHours(1) };
-        var hosts = new RemoteHostManager(options, _trust, TimeProvider.System, NullLoggerFactory.Instance);
+        options = options with { EndInstanceWait = endWait ?? options.EndInstanceWait };
+        var hosts = new RemoteHostManager(options, _trust, TimeProvider.System, loggers ?? NullLoggerFactory.Instance);
         var server = new RemoteLinkServer(hosts, options, TimeProvider.System, NullLoggerFactory.Instance);
         await server.StartAsync(Ct);
         return new Link(server, hosts, _pki);
@@ -603,7 +640,7 @@ public sealed class RemoteLinkTests : IDisposable
         }
     }
 
-    private sealed class Link(RemoteLinkServer server, RemoteHostManager hosts, TestPki pki) : IAsyncDisposable
+    internal sealed class Link(RemoteLinkServer server, RemoteHostManager hosts, TestPki pki) : IAsyncDisposable
     {
         public RemoteHostManager Hosts => hosts;
 

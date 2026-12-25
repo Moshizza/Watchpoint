@@ -36,6 +36,17 @@ internal sealed class LogNaming(string subjectPrefix, string streamPrefix)
     public string IngestSubject(int partition) =>
         string.Create(CultureInfo.InvariantCulture, $"{subjectPrefix}.ingest.{CheckPartition(partition):00}");
 
+    /// <summary>Where the owner of a partition listens for operations: <c>wp.ops.&lt;pp&gt;</c> (no stream holds it).</summary>
+    public string OperationSubject(int partition) =>
+        string.Create(CultureInfo.InvariantCulture, $"{subjectPrefix}.ops.{CheckPartition(partition):00}");
+
+    /// <summary>Where the owner of a partition tells the other nodes something: <c>wp.nodes.&lt;topic&gt;.&lt;pp&gt;</c> (no stream holds it).</summary>
+    public string BroadcastSubject(string topic, int partition) =>
+        string.Create(CultureInfo.InvariantCulture, $"{subjectPrefix}.nodes.{topic}.{CheckPartition(partition):00}");
+
+    /// <summary>The same for every partition: <c>wp.nodes.&lt;topic&gt;.*</c>.</summary>
+    public string BroadcastSubjects(string topic) => $"{subjectPrefix}.nodes.{topic}.*";
+
     /// <summary>One filter per partition, or the whole log when all partitions are asked.</summary>
     public IReadOnlyList<string> PartitionFilters(IReadOnlySet<int> partitions)
     {

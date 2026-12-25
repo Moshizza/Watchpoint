@@ -17,6 +17,7 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
     private const int InsufficientStorage = 10047;
     private const int MessageTooLarge = 10054;
     private const int NoSuitablePeers = 10005;
+    private const string GenerationKey = "wp.generation";
     private const int WrongLastSequence = 10071;
     private const int WrongLastSequenceConstant = 10164;
     private const int NoMessageFound = 10037;
@@ -177,7 +178,72 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
             var state = info.State;
             return new BrokerStreamState(checked((long)state.FirstSeq), checked((long)state.LastSeq), state.Messages, info.Created);
         }
+        catch (NatsJSApiException ex) when (ex.Error.ErrCode == StreamNotFound)
+        {
+            throw new BrokerStreamNotFoundException(Describe(ex), ex);
+        }
         catch (NatsException ex)
+        {
+            throw new BrokerUnavailableException(Describe(ex), ex);
+        }
+    }
+
+    public async ValueTask<long?> FindSequenceAsync(string stream, IReadOnlyList<string> filters, DateTimeOffset from, CancellationToken ct)
+    {
+        try
+        {
+            using var timeout = new Deadline(options.OperationTimeout + options.OperationTimeout, timeProvider, ct);
+            var consumer = await connections.ReaderContext().CreateOrderedConsumerAsync(
+                stream,
+                new NatsJSOrderedConsumerOpts { FilterSubjects = [.. filters], DeliverPolicy = ConsumerConfigDeliverPolicy.ByStartTime, OptStartTime = from },
+                timeout.Token).ConfigureAwait(false);
+            await foreach (var message in consumer.FetchNoWaitAsync<byte[]>(new NatsJSFetchOpts { MaxMsgs = 1 }, cancellationToken: timeout.Token).ConfigureAwait(false))
+            {
+                return ToDelivery(message).Sequence;
+            }
+
+            return null;
+        }
+        catch (Exception ex) when (IsUnavailable(ex, ct))
+        {
+            throw new BrokerUnavailableException(Describe(ex), ex);
+        }
+    }
+
+    public async ValueTask<BrokerStoredMessage?> GetMessageAsync(string stream, long sequence, CancellationToken ct)
+    {
+        try
+        {
+            using var timeout = new Deadline(options.OperationTimeout, timeProvider, ct);
+            var handle = await LeaderAsync(stream, timeout.Token).ConfigureAwait(false);
+            var message = (await handle.GetAsync(new StreamMsgGetRequest { Seq = checked((ulong)sequence) }, timeout.Token).ConfigureAwait(false)).Message;
+            return new BrokerStoredMessage(MessageIdOf(message.Hdrs), message.Time);
+        }
+        catch (NatsJSApiException ex) when (ex.Error.ErrCode == NoMessageFound)
+        {
+            return null;
+        }
+        catch (Exception ex) when (IsUnavailable(ex, ct))
+        {
+            throw new BrokerUnavailableException(Describe(ex), ex);
+        }
+    }
+
+    public async ValueTask<(long Sequence, BrokerStoredMessage Message)?> GetNextMessageAsync(string stream, long sequence, CancellationToken ct)
+    {
+        try
+        {
+            using var timeout = new Deadline(options.OperationTimeout, timeProvider, ct);
+            var handle = await LeaderAsync(stream, timeout.Token).ConfigureAwait(false);
+            var request = new StreamMsgGetRequest { Seq = checked((ulong)sequence), NextBySubj = ">" };
+            var message = (await handle.GetAsync(request, timeout.Token).ConfigureAwait(false)).Message;
+            return (checked((long)message.Seq), new BrokerStoredMessage(MessageIdOf(message.Hdrs), message.Time));
+        }
+        catch (NatsJSApiException ex) when (ex.Error.ErrCode == NoMessageFound)
+        {
+            return null;
+        }
+        catch (Exception ex) when (IsUnavailable(ex, ct))
         {
             throw new BrokerUnavailableException(Describe(ex), ex);
         }
@@ -333,14 +399,25 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
 
             // Deliveries are counted by the consumer above (LogConsumer): JetStream must never drop a message by itself.
             MaxDeliver = -1,
+            Metadata = new Dictionary<string, string> { [GenerationKey] = settings.Generation.ToString(System.Globalization.CultureInfo.InvariantCulture) },
         };
         try
         {
             using var timeout = new Deadline(options.OperationTimeout + options.OperationTimeout, timeProvider, ct);
 
-            // JetStream refuses to change where an existing consumer started: keep that part as it is.
-            if (await FindConsumerAsync(context, stream, settings.Name, timeout.Token).ConfigureAwait(false) is { } existing)
+            var existing = await FindConsumerAsync(context, stream, settings.Name, timeout.Token).ConfigureAwait(false);
+            if (existing is not null && GenerationOf(existing) < settings.Generation)
             {
+                // Its position is one of the stream that was replaced (a restored server brings it back): read the new one from its start.
+                await context.DeleteConsumerAsync(stream, settings.Name, timeout.Token).ConfigureAwait(false);
+                existing = null;
+            }
+
+            // JetStream refuses to change where an existing consumer started: keep that part as it is.
+            if (existing is not null)
+            {
+                // A node that does not know of the latest replacement yet must not turn it back.
+                config.Metadata[GenerationKey] = Math.Max(GenerationOf(existing), settings.Generation).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 config.DeliverPolicy = existing.Info.Config.DeliverPolicy;
                 config.OptStartSeq = existing.Info.Config.OptStartSeq;
             }
@@ -360,6 +437,12 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
             throw new BrokerUnavailableException(Describe(ex), ex);
         }
     }
+
+    private static int GenerationOf(INatsJSConsumer consumer) =>
+        consumer.Info.Config.Metadata is { } metadata && metadata.TryGetValue(GenerationKey, out var text)
+            && int.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out var generation)
+            ? generation
+            : 0;
 
     public async ValueTask<StreamSettings?> GetStreamAsync(string name, CancellationToken ct)
     {

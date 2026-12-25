@@ -25,6 +25,17 @@ internal interface ILogBroker
     /// <exception cref="BrokerUnavailableException">The broker did not answer.</exception>
     ValueTask<BrokerStreamState> GetStateAsync(string stream, CancellationToken ct);
 
+    /// <summary>Returns the message at a sequence as the leader of the stream has it, or <see langword="null"/> when it holds none there.</summary>
+    /// <exception cref="BrokerUnavailableException">The broker did not answer.</exception>
+    ValueTask<BrokerStoredMessage?> GetMessageAsync(string stream, long sequence, CancellationToken ct);
+
+    /// <summary>
+    /// Returns the first message at or after a sequence as the leader has it, with that message's sequence, or <see langword="null"/> when
+    /// there is none. Sequences have holes: deleted targets are purged, and retention removes messages.
+    /// </summary>
+    /// <exception cref="BrokerUnavailableException">The broker did not answer.</exception>
+    ValueTask<(long Sequence, BrokerStoredMessage Message)?> GetNextMessageAsync(string stream, long sequence, CancellationToken ct);
+
     /// <summary>
     /// Reads the messages matching <paramref name="filters"/> with sequences <paramref name="fromSequence"/> to
     /// <paramref name="toSequence"/> (inclusive), in sequence order, then completes.
@@ -32,6 +43,10 @@ internal interface ILogBroker
     /// <exception cref="BrokerUnavailableException">The read broke off; the caller resumes after the last message it got.</exception>
     IAsyncEnumerable<BrokerDelivery> ReadAsync(
         string stream, IReadOnlyList<string> filters, long fromSequence, long toSequence, CancellationToken ct);
+
+    /// <summary>The first message stored at or after a time; <see langword="null"/> when there is none.</summary>
+    /// <exception cref="BrokerUnavailableException">The broker cannot be reached.</exception>
+    ValueTask<long?> FindSequenceAsync(string stream, IReadOnlyList<string> filters, DateTimeOffset from, CancellationToken ct);
 
     /// <summary>
     /// Creates or updates a durable consumer and rewinds it to its last acknowledged message, so that messages delivered
@@ -90,6 +105,11 @@ internal sealed record BrokerMessage(
 /// <param name="MessageId">The message id header, if any.</param>
 internal sealed record BrokerLastMessage(long Sequence, string? MessageId);
 
+/// <summary>What tells a stored message from another one at the same sequence.</summary>
+/// <param name="MessageId">The message id header, if any.</param>
+/// <param name="Time">When the stream stored it.</param>
+internal sealed record BrokerStoredMessage(string? MessageId, DateTimeOffset Time);
+
 /// <summary>The acknowledgement of a publish.</summary>
 /// <param name="Sequence">The stream sequence of the message.</param>
 /// <param name="Duplicate">Whether the message id was already stored (the sequence is the one of the stored message).</param>
@@ -107,7 +127,14 @@ internal sealed record BrokerDelivery(long Sequence, string Subject, IReadOnlyDi
 internal sealed record BrokerFetch(IReadOnlyList<BrokerDelivery> Messages, Func<CancellationToken, ValueTask> AckAsync);
 
 /// <summary>Settings of a durable consumer.</summary>
-internal sealed record BrokerConsumerSettings(string Name, IReadOnlyList<string> Filters, TimeSpan AckWait, int MaxAckPending);
+internal sealed record BrokerConsumerSettings(string Name, IReadOnlyList<string> Filters, TimeSpan AckWait, int MaxAckPending)
+{
+    /// <summary>
+    /// Gets the generation of the stream (spec PIP §5.6): a consumer of an earlier one holds positions of a stream that was replaced and
+    /// is created again, from the start.
+    /// </summary>
+    public int Generation { get; init; }
+}
 
 /// <summary>The settings of a stream the event log cares about (spec PIP §5.1).</summary>
 internal sealed record StreamSettings
@@ -140,7 +167,10 @@ internal sealed record StreamSettings
 }
 
 /// <summary>The broker did not answer in time or is not reachable; the operation can be repeated.</summary>
-internal sealed class BrokerUnavailableException(string message, Exception? innerException = null) : Exception(message, innerException);
+internal class BrokerUnavailableException(string message, Exception? innerException = null) : Exception(message, innerException);
+
+/// <summary>The broker answered that it has no stream of that name. Creating it helps, repeating does not.</summary>
+internal sealed class BrokerStreamNotFoundException(string message, Exception? innerException = null) : BrokerUnavailableException(message, innerException);
 
 /// <summary>
 /// The broker handed messages to a durable consumer that never arrived. A pull request the client gave up (its heartbeat was

@@ -161,6 +161,30 @@ internal static partial class IntegrationLog
     [LoggerMessage(EventId = 1873, Level = LogLevel.Information, Message = "Connection {ConnectionId} {Action} on another node")]
     public static partial void ConnectionChangedElsewhere(ILogger logger, Guid connectionId, string action);
 
+    [LoggerMessage(EventId = 1880, Level = LogLevel.Warning, Message = "Upgrade of {ConnectionId} to {Version} rolled back: {Reason}")]
+    public static partial void UpgradeRolledBack(ILogger logger, Guid connectionId, string version, string reason);
+
+    [LoggerMessage(EventId = 1881, Level = LogLevel.Information, Message = "Upgrade of {ConnectionId} from {From} to {To} started by {Actor}")]
+    public static partial void UpgradeStarted(ILogger logger, Guid connectionId, string from, string to, string actor);
+
+    [LoggerMessage(EventId = 1882, Level = LogLevel.Information, Message = "Upgrade of {ConnectionId} to {Version} kept")]
+    public static partial void Upgraded(ILogger logger, Guid connectionId, string version);
+
+    [LoggerMessage(EventId = 1883, Level = LogLevel.Warning, Message = "Upgrade of {ConnectionId} to {Version} refused before anything changed: {Reason}")]
+    public static partial void UpgradeRefused(ILogger logger, Guid connectionId, string version, string reason);
+
+    [LoggerMessage(EventId = 1884, Level = LogLevel.Error, Message = "Upgrade of {ConnectionId} could not go on; trying again")]
+    public static partial void UpgradeStalled(ILogger logger, Exception exception, Guid connectionId);
+
+    [LoggerMessage(EventId = 1885, Level = LogLevel.Warning, Message = "Connection {ConnectionId} cannot read its event cursor after a rollback: events since {Since} may be missing")]
+    public static partial void CursorGap(ILogger logger, Guid connectionId, string since);
+
+    [LoggerMessage(EventId = 1886, Level = LogLevel.Warning, Message = "Bulk upgrade {BatchId} stopped at connection {ConnectionId}: {Reason}")]
+    public static partial void UpgradeBatchStopped(ILogger logger, Guid batchId, string connectionId, string reason);
+
+    [LoggerMessage(EventId = 1887, Level = LogLevel.Error, Message = "Bulk upgrade {BatchId} could not be moved on; trying again")]
+    public static partial void UpgradeBatchStalled(ILogger logger, Exception exception, Guid batchId);
+
     [LoggerMessage(EventId = 1890, Level = LogLevel.Information, Message = "Host {HostId} restarted by {Actor}")]
     public static partial void HostRestartedByUser(ILogger logger, Guid hostId, UserId actor);
 
@@ -187,4 +211,10 @@ internal static partial class IntegrationLog
 
     [LoggerMessage(EventId = 1898, Level = LogLevel.Information, Message = "Connection {ConnectionId} failed over to backup host {HostId}: its host {PrimaryHostId} is unavailable since {UnavailableSince}")]
     public static partial void ConnectionFailedOver(ILogger logger, Guid connectionId, Guid hostId, Guid primaryHostId, DateTimeOffset unavailableSince);
+
+    [LoggerMessage(EventId = 1817, Level = LogLevel.Warning, Message = "Connector {ConnectionId} still reports after its instance ended; refused and counted")]
+    public static partial void EndedInstanceRefused(ILogger logger, Guid connectionId);
+
+    [LoggerMessage(EventId = 1818, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: the old instance has not ended after {Patience}; no new one starts until it has")]
+    public static partial void InstanceStillEnding(ILogger logger, Guid connectionId, TimeSpan patience);
 }

@@ -15,6 +15,7 @@ internal sealed partial class RuleIndex
     private readonly Dictionary<PropertyPath, List<CompiledRule>> _byProperty = [];
     private readonly List<CompiledRule> _health = [];
     private readonly List<CompiledRule> _overall = [];
+    private readonly List<CompiledRule> _registry = [];
     private readonly List<CompiledRule> _time = [];
 
     private RuleIndex(IReadOnlyList<CompiledRule> rules)
@@ -34,7 +35,13 @@ internal sealed partial class RuleIndex
     /// <summary>Gets the rules that read <c>device.overall</c>: candidates for a change of any property (and of health, <see cref="HealthRules"/>).</summary>
     public IReadOnlyList<CompiledRule> OverallRules => _overall;
 
-    /// <summary>Gets the rules re-evaluated on ticks and calendar edges (<c>now</c>, calendars, <c>ActiveCalendar</c>).</summary>
+    /// <summary>
+    /// Gets the rules that read what the registry knows of the device (<c>device.tags</c>…): candidates for a change of any property (and of health,
+    /// <see cref="HealthRules"/>), because no property names them, and looked at again when the registry changed.
+    /// </summary>
+    public IReadOnlyList<CompiledRule> RegistryRules => _registry;
+
+    /// <summary>Gets the rules re-evaluated on ticks and calendar edges (<c>now</c>, calendars, <c>ActiveCalendar</c>, <c>changedAgo</c>, <c>quality</c>).</summary>
     public IReadOnlyList<CompiledRule> TimeRules => _time;
 
     /// <summary>Builds an index.</summary>
@@ -63,7 +70,12 @@ internal sealed partial class RuleIndex
                 index._overall.Add(rule);
             }
 
-            if (overall || rule.Rule.Trigger is RuleTrigger.OnHealth || rule.Expressions.Values.Any(e => HealthReference().IsMatch(e.Source)))
+            if (rule.RegistryDependent)
+            {
+                index._registry.Add(rule);
+            }
+
+            if (overall || rule.RegistryDependent || rule.Rule.Trigger is RuleTrigger.OnHealth || rule.Expressions.Values.Any(e => HealthReference().IsMatch(e.Source)))
             {
                 index._health.Add(rule);
             }

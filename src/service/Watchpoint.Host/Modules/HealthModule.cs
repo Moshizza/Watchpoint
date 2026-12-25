@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Cluster.Contracts;
+using Watchpoint.Commands.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Host.Nats;
@@ -11,6 +12,7 @@ using Watchpoint.Identity.Contracts;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Licensing.Contracts;
+using Watchpoint.Notifications.Contracts;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Scheduling.Contracts;
 using Watchpoint.Secrets.Contracts;
@@ -35,17 +37,20 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<INodeLoadSource>(sp => new ClusterLoadSource(sp.GetService<IClusterMembership>()));
         services.AddSingleton<IIntegrationHealthSource>(sp => new IntegrationSource(sp.GetService<IConnectionManager>(), sp.GetService<IHostRegistry>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ICalendarHealthSource>(sp => new CalendarSource(sp.GetService<ICalendarFaults>()));
+        services.AddSingleton<INotificationHealthSource>(sp => new NotificationSource(sp.GetService<INotificationStatistics>()));
         services.AddSingleton<IFilesHealthSource>(sp => new FilesSource(sp.GetRequiredService<IFileStatistics>()));
+        services.AddSingleton<IPdfHealthSource>(sp => new PdfSource(sp));
         services.AddSingleton<ILicenceHealthSource>(sp => new LicenceSource(sp.GetRequiredService<ILicenceGate>()));
         var snapshotInterval = Watchpoint.State.StateModule.SnapshotInterval(context.Configuration);
         var bundled = node.Nats.Mode == NatsMode.Bundled;
         services.AddSingleton<IEventLogHealthSource>(sp => new EventLogSource(sp.GetRequiredService<IEventLogStatistics>(), snapshotInterval,
-            () => bundled ? sp.GetService<NatsProcessSpecFactory>()?.MaxFileStoreBytes : null));
+            () => bundled ? sp.GetService<NatsProcessSpecFactory>()?.MaxFileStoreBytes : null,
+            sp.GetService<Watchpoint.State.Contracts.ILostRecordsStatus>(), sp.GetService<IEventLogIdentity>()));
         services.AddSingleton<IPipelineHealthSource>(sp => new PipelineSource(sp.GetRequiredService<IPipelineStatistics>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ISecurityHealthSource>(sp => new SecuritySource(
             () => Program.ServerCertificate(node, sp), () => sp.GetRequiredService<ISiteCertificateService>().GetCaCertificate(),
             sp.GetRequiredService<IIdentityProviderStore>().ListAsync, sp.GetRequiredService<IAuditStatistics>(),
-            sp.GetRequiredService<IIdentityStatistics>(), sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredService<IIdentityStatistics>(), sp.GetRequiredService<TimeProvider>(), sp.GetService<ICommandAuditStatistics>()));
         Watchpoint.Health.HealthModule.AddWatchpointHealth(services, Path.Combine(context.Paths.Data, "diagnostics"),
             [.. new[] { context.Paths.Data, context.Paths.Logs }.Distinct(StringComparer.Ordinal)]);
         services.AddStartupTask<HealthStartupTask>();
@@ -108,6 +113,12 @@ public sealed class HealthModule : IWatchpointModule
         }
     }
 
+    /// <summary>The PDF documents of reports (spec RPT §6.3).</summary>
+    private sealed class PdfSource(IServiceProvider services) : IPdfHealthSource
+    {
+        public PdfSample Sample() => new(Watchpoint.Reports.ReportsModule.PdfInstalled(services), Watchpoint.Reports.ReportsModule.PdfProblem(services));
+    }
+
     /// <summary>The licence state and quota usage (spec LIC) as the licence collector reads them.</summary>
     internal sealed class FilesSource(IFileStatistics files) : IFilesHealthSource
     {
@@ -126,17 +137,32 @@ public sealed class HealthModule : IWatchpointModule
             var status = gate.Status;
             var state = status.State switch
             {
+                LicenceState.Grace when status.Issues.Any(i => i.Kind == LicenceIssueKind.Tampered) => LicenceHealthState.Tampered,
+                LicenceState.Grace when status.Issues.Any(i => i.Kind == LicenceIssueKind.Unverifiable) => LicenceHealthState.Unverifiable,
                 LicenceState.Grace => LicenceHealthState.Grace,
+                LicenceState.Trial when status.Issues.Any(i => i.Kind == LicenceIssueKind.TrialEnding) => LicenceHealthState.TrialEnding,
                 LicenceState.Restricted or LicenceState.Unlicensed => LicenceHealthState.Restricted,
                 _ => LicenceHealthState.Valid,
             };
-            var graceUntil = status.Issues.Select(i => i.GraceUntil).OfType<DateTimeOffset>().DefaultIfEmpty().Min();
+            var graceUntil = state == LicenceHealthState.TrialEnding
+                ? status.Licence?.ValidUntil ?? default
+                : status.Issues.Select(i => i.GraceUntil).OfType<DateTimeOffset>().DefaultIfEmpty().Min();
             var quotas = Enum.GetValues<QuotaName>()
                 .Select(q => gate.CheckQuota(q, 0))
                 .Where(c => c.Limit is > 0)
                 .Select(c => new QuotaUsageSample(Camel(c.Quota.ToString()), (long)Math.Ceiling(c.Used), (long)c.Limit!.Value))
                 .ToList();
             return new LicenceSample(state, graceUntil == default ? null : graceUntil, quotas);
+        }
+    }
+
+    /// <summary>The notifications (spec NOT §7) as their collector reads them.</summary>
+    internal sealed class NotificationSource(INotificationStatistics? statistics) : INotificationHealthSource
+    {
+        public async ValueTask<NotificationSample> SampleAsync(DateTimeOffset since, CancellationToken ct)
+        {
+            var found = statistics is null ? new UnreachedNotifications(0, null) : await statistics.UnreachedAsync(since, ct).ConfigureAwait(false);
+            return new NotificationSample(found.Count, found.Latest);
         }
     }
 
@@ -154,8 +180,14 @@ public sealed class HealthModule : IWatchpointModule
 
     /// <summary>The event log (spec PIP §5.1) as the event log collector reads it.</summary>
     internal sealed class EventLogSource(IEventLogStatistics statistics, TimeSpan snapshotInterval, Func<long?> bundledStoreLimit,
-        Watchpoint.State.Contracts.ILostRecordsStatus? lost = null) : IEventLogHealthSource
+        Watchpoint.State.Contracts.ILostRecordsStatus? lost = null, IEventLogIdentity? identity = null) : IEventLogHealthSource
     {
+        public IReadOnlyList<ReplacedStreamSample> Replaced =>
+            identity is null ? [] : [.. identity.Unacknowledged.Select(r => new ReplacedStreamSample(r.Stream, r.Generation, r.NewestHad, r.NewestNow))];
+
+        public Task<bool> AcknowledgeReplacedAsync(string stream, int generation, string by, CancellationToken ct) =>
+            identity?.AcknowledgeAsync(stream, generation, by, ct) ?? Task.FromResult(false);
+
         public async ValueTask<EventLogSample?> SampleAsync(CancellationToken ct)
         {
             if (await statistics.ReadAsync(ct).ConfigureAwait(false) is not { } s)
@@ -200,7 +232,8 @@ public sealed class HealthModule : IWatchpointModule
         Func<CancellationToken, Task<IReadOnlyList<IdentityProvider>>> providers,
         IAuditStatistics audit,
         IIdentityStatistics identity,
-        TimeProvider time) : ISecurityHealthSource
+        TimeProvider time,
+        ICommandAuditStatistics? commands = null) : ISecurityHealthSource
     {
         private static readonly TimeSpan _refresh = TimeSpan.FromMinutes(5);
         private IReadOnlyList<CertificateSample>? _directories;
@@ -223,7 +256,15 @@ public sealed class HealthModule : IWatchpointModule
 
             return new SecuritySample(
                 [Read("node", server, ofNode: true), Read("ca", ca, ofNode: false), .. _directories ?? [new CertificateSample("ldap", "?", null)]],
-                audit.ChainValid, identity.FailedSignInsLastHour());
+                audit.ChainValid, identity.FailedSignInsLastHour(), Backlog());
+        }
+
+        private AuditBacklogSample Backlog()
+        {
+            // The commands have a queue of their own before the one of the audit: together they are what is not in the trail yet.
+            var taken = audit.Backlog;
+            var queued = commands?.Read() ?? new CommandAuditBacklog(0, null, 0);
+            return new AuditBacklogSample(taken.Waiting + queued.Waiting, new[] { taken.Since, queued.Since }.Min(), taken.InFiles, queued.Lost);
         }
 
         private static CertificateSample Read(string name, Func<X509Certificate2> certificate, bool ofNode)

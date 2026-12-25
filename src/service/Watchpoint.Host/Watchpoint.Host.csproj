@@ -23,6 +23,7 @@
     <ProjectReference Include="../Watchpoint.IntegrationHost/Watchpoint.IntegrationHost.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Watchpoint.Secrets/Watchpoint.Secrets.csproj" />
     <ProjectReference Include="../Watchpoint.Registry/Watchpoint.Registry.csproj" />
+    <ProjectReference Include="../Watchpoint.Reports/Watchpoint.Reports.csproj" />
     <ProjectReference Include="../Watchpoint.History/Watchpoint.History.csproj" />
     <ProjectReference Include="../Watchpoint.Events/Watchpoint.Events.csproj" />
     <ProjectReference Include="../Watchpoint.Files/Watchpoint.Files.csproj" />
@@ -34,11 +35,13 @@
     <ProjectReference Include="../Watchpoint.Commands/Watchpoint.Commands.csproj" />
     <ProjectReference Include="../Watchpoint.Rights/Watchpoint.Rights.csproj" />
     <ProjectReference Include="../Watchpoint.Maintenance/Watchpoint.Maintenance.csproj" />
+    <ProjectReference Include="../Watchpoint.Automations/Watchpoint.Automations.csproj" />
     <ProjectReference Include="../Watchpoint.Health/Watchpoint.Health.csproj" />
     <ProjectReference Include="../Watchpoint.Licensing/Watchpoint.Licensing.csproj" />
     <ProjectReference Include="../Watchpoint.Notifications/Watchpoint.Notifications.csproj" />
     <ProjectReference Include="../Watchpoint.Configuration/Watchpoint.Configuration.csproj" />
     <ProjectReference Include="../Watchpoint.Scheduling/Watchpoint.Scheduling.csproj" />
+    <ProjectReference Include="../Watchpoint.Synoptics/Watchpoint.Synoptics.csproj" />
   </ItemGroup>
 
   <ItemGroup>

@@ -260,6 +260,80 @@ public sealed partial class ConnectionApiTests
         h.Manager.GetStatus(id).State.ShouldBe(ConnectionState.Connected);
     }
 
+    [Fact]
+    public async Task IRT_U_099_Upgrades_are_started_read_and_cancelled_over_REST()
+    {
+        await using var h = new ConnectionHarness();
+        await using var api = await ApiAsync(h);
+        using var admin = api.Client(admin: true);
+        using var user = api.Client(admin: false);
+        using var web = api.Client(admin: true, ClientKind.Web);
+        var id = await h.StartedAsync();
+        var path = $"/api/v1/connections/{id.Value:D}/upgrade";
+        SemVersion next = new(1, 5, 0);
+        h.Packages.Others[next] = new OtherVersion();
+        h.Host.ConfigureFor = (connector, connection) =>
+        {
+            if (connection.PackageVersion == next)
+            {
+                connector.OnStart = (_, _) => ValueTask.CompletedTask;
+            }
+        };
+
+        (await admin.GetAsync(path, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await CodeAsync(await admin.PostAsJsonAsync(path + "/cancel", new { }, Ct))).ShouldBe((HttpStatusCode.UnprocessableEntity, IntegrationErrors.UpgradeNotInProgress));
+        (await CodeAsync(await user.PostAsJsonAsync(path, new { toVersion = "1.5.0" }, Ct))).ShouldBe((HttpStatusCode.Forbidden, "common.forbidden"));
+        (await CodeAsync(await web.PostAsJsonAsync(path, new { toVersion = "1.5.0" }, Ct))).ShouldBe((HttpStatusCode.Forbidden, "api.client_kind.not_allowed"));
+
+        using (var started = await admin.PostAsJsonAsync(path, new { toVersion = "1.5.0" }, Ct))
+        {
+            started.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+            (await started.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("toVersion").GetString().ShouldBe("1.5.0");
+        }
+
+        (await CodeAsync(await admin.PostAsJsonAsync(path, new { toVersion = "1.5.0" }, Ct))).ShouldBe((HttpStatusCode.Conflict, IntegrationErrors.UpgradeInProgress));
+        (await admin.GetFromJsonAsync<JsonElement>($"/api/v1/connections/{id.Value:D}", Ct)).GetProperty("upgrading").GetBoolean().ShouldBeTrue();
+        (await admin.PostAsJsonAsync(path + "/cancel", new { }, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await h.AdvanceUntilAsync(() => ConnectionUpgradeTests.Phase(h, id) == UpgradePhase.RolledBack, TimeSpan.FromSeconds(1), "the cancel rolls back");
+
+        var latest = await admin.GetFromJsonAsync<JsonElement>(path, Ct);
+        latest.GetProperty("phase").GetString().ShouldBe("rolledBack");
+        latest.GetProperty("reason").GetProperty("key").GetString().ShouldBe("irt.upgrade.cancelled");
+        h.Manager.Get(id).Value.PackageVersion.ShouldBe(ConnectionHarness.Version);
+    }
+
+    [Fact]
+    public async Task IRT_U_120_Bulk_upgrades_and_requests_over_REST()
+    {
+        await using var h = new ConnectionHarness();
+        await using var api = await ApiAsync(h);
+        using var admin = api.Client(admin: true);
+        using var user = api.Client(admin: false);
+        var id = await h.StartedAsync();
+        h.Packages.Others[new SemVersion(1, 5, 0)] = new OtherVersion();
+        const string Path = "/api/v1/connections/upgrades";
+        var body = new { toVersion = "1.5.0", connectionIds = new[] { id.Value.ToString("D") } };
+
+        (await CodeAsync(await user.PostAsJsonAsync(Path, body, Ct))).ShouldBe((HttpStatusCode.Forbidden, "common.forbidden"));
+        (await CodeAsync(await admin.PostAsJsonAsync(Path, new { toVersion = "1.5.0", connectionIds = "x" }, Ct))).Status.ShouldBe(HttpStatusCode.BadRequest);
+
+        using var created = await admin.PostAsJsonAsync(Path, body, Ct);
+        created.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        var batch = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetString();
+        await h.AdvanceUntilAsync(() => h.Repository.Batch(Guid.Parse(batch!))!.FinishedAt is not null, TimeSpan.FromMilliseconds(500), "the batch ends");
+
+        var read = await admin.GetFromJsonAsync<JsonElement>($"{Path}/{batch}", Ct);
+        read.GetProperty("status").GetString().ShouldBe("completed");
+        read.GetProperty("items").EnumerateArray().Single().GetProperty("status").GetString().ShouldBe("upgraded");
+        (await admin.GetFromJsonAsync<JsonElement>(Path + "?status=completed", Ct)).GetProperty("items").GetArrayLength().ShouldBe(1);
+        (await admin.GetFromJsonAsync<JsonElement>(Path + "?status=running", Ct)).GetProperty("items").GetArrayLength().ShouldBe(0);
+        (await CodeAsync(await admin.GetAsync(Path + "?status=nope", Ct))).Status.ShouldBe(HttpStatusCode.BadRequest);
+        (await CodeAsync(await admin.GetAsync($"{Path}/{Guid.CreateVersion7():D}", Ct))).ShouldBe((HttpStatusCode.NotFound, IntegrationErrors.UpgradeBatchNotFound));
+        (await CodeAsync(await admin.PostAsJsonAsync($"{Path}/{batch}/approve", new { }, Ct))).ShouldBe((HttpStatusCode.Conflict, IntegrationErrors.UpgradeBatchNotOpen));
+        (await CodeAsync(await user.PostAsJsonAsync($"{Path}/{batch}/approve", new { }, Ct))).ShouldBe((HttpStatusCode.Forbidden, "common.forbidden"));
+        (await CodeAsync(await admin.PostAsJsonAsync($"{Path}/{batch}/cancel", new { }, Ct))).ShouldBe((HttpStatusCode.Conflict, IntegrationErrors.UpgradeBatchNotOpen));
+    }
+
     private static SemVersionRange Range(string text) => SemVersionRange.Parse(text).Value;
 
     private static async Task<Api> ApiAsync(ConnectionHarness h)
@@ -273,6 +347,7 @@ public sealed partial class ConnectionApiTests
         builder.Services.AddSingleton<ISessionRegistry>(new FakeSessions());
         builder.Services.AddSingleton<IConnectionManager>(h.Manager);
         builder.Services.AddSingleton<IConnectionUpgrades>(h.Manager);
+        builder.Services.AddSingleton<IUpgradeBatches>(h.Manager);
         builder.Services.AddSingleton(h.Router);
         builder.Services.AddWatchpointApi(builder.Configuration, new SystemInfo(Guid.CreateVersion7(), "node-1", "development", "1.2.3", [], ["https://node-1:8443"]), false);
         var app = builder.Build();

@@ -19,7 +19,8 @@ internal sealed record PartitionServices(
     ISideEffectQueue SideEffects,
     TimeProvider Time,
     PipelineMetrics Metrics,
-    ILogger Logger)
+    ILogger Logger,
+    IEventLogIdentity? Identity = null)
 {
     /// <summary>The soft budget of subscriber calls, shared by every worker (spec PIP §7.3, log 1646).</summary>
     public SubscriberBudget Budget { get; } = new(Options.SubscriberBudget, Time);
@@ -51,6 +52,8 @@ internal sealed class PartitionWorker : IAsyncDisposable
     private ITimer? _timer;
     private Task? _loop;
     private int _tickDue;
+    private int _generation;
+    private LogAnchor? _applied; // the last record this partition applied, in the generation above
 
     public PartitionWorker(int partition, PartitionServices services)
     {
@@ -77,6 +80,12 @@ internal sealed class PartitionWorker : IAsyncDisposable
     /// <summary>The sequence of the last record of this partition that was appended or replayed.</summary>
     public long Sequence { get; private set; }
 
+    /// <summary>When the worker started (<see cref="TimeProvider.GetTimestamp"/>).</summary>
+    public long StartedAt { get; private set; }
+
+    /// <summary>How many records that subscribers or posted work emitted were given up. Read on the worker's loop.</summary>
+    public long DroppedRecords { get; private set; }
+
     public int Queued => _input.Reader.Count;
 
     public ChannelWriter<IngestItem> Input => _input.Writer;
@@ -84,6 +93,12 @@ internal sealed class PartitionWorker : IAsyncDisposable
     public ChannelWriter<ControlItem> Control => _control.Writer;
 
     // ---- Recovery (spec PIP §7.4): called by the router before the worker starts, one call at a time. ----
+
+    /// <summary>
+    /// Takes the generation of the log as it is before the positions of this partition are read: what was replaced until then is in what
+    /// is read, what is replaced from now on is told to the subscribers.
+    /// </summary>
+    public void TakeGeneration() => _generation = _services.Identity?.Generation(LogStream.Log) ?? 0;
 
     public void BeginRecovery() => Invoke(null, Guid.Empty, s => s.OnRecoveryStarting(Partition));
 
@@ -96,6 +111,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
         _context.IsRecovering = true;
         _context.Now = _services.Time.GetUtcNow();
         _context.CurrentSequence = Sequence = records[^1].Sequence;
+        _applied = new LogAnchor(Sequence, records[^1].Envelope.Id);
         foreach (var record in records)
         {
             Cache.Apply(record, _services.Registry);
@@ -173,6 +189,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
             null,
             _options.TickInterval,
             _options.TickInterval);
+        StartedAt = _services.Time.GetTimestamp();
         _loop = Task.Run(RunAsync);
     }
 
@@ -537,6 +554,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
         }
 
         List<LogRecord>? records = null;
+        await FollowLogAsync(sequences.Where(s => s > 0).DefaultIfEmpty(long.MaxValue).Min(), ct).ConfigureAwait(false);
         var applied = Sequence;
         var next = 0;
         for (var i = start; i < end; i++)
@@ -716,6 +734,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
     private async ValueTask DispatchAsync(List<LogRecord> records, int depth, CancellationToken ct)
     {
         Sequence = records[^1].Sequence;
+        _applied = new LogAnchor(Sequence, records[^1].Envelope.Id);
         _context.CurrentSequence = Sequence;
         _context.Now = _services.Time.GetUtcNow();
         Invoke(null, records[0].Envelope.Id, s => s.OnRecords(_context, records));
@@ -741,6 +760,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
     {
         if (depth > _options.MaxFollowUpDepth)
         {
+            DroppedRecords += followUps.Count;
             PipelineLog.FollowUpDepthExceeded(_services.Logger, Partition, followUps[0].Id);
             return;
         }
@@ -769,6 +789,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
 
         if (records.Count > 0)
         {
+            await FollowLogAsync(records.Min(r => r.Sequence), ct).ConfigureAwait(false);
             await DispatchAsync(records, depth, ct).ConfigureAwait(false);
         }
     }
@@ -795,6 +816,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
             }
             catch (PipelineException ex)
             {
+                DroppedRecords++;
                 PipelineLog.FollowUpDropped(_services.Logger, envelope.Id, envelope.Kind, Partition, ex.Error.Code.Value);
                 return 0;
             }
@@ -821,8 +843,39 @@ internal sealed class PartitionWorker : IAsyncDisposable
     private async ValueTask TickAsync(CancellationToken ct)
     {
         _context.Now = _services.Time.GetUtcNow();
+        FollowGeneration();
         Invoke(null, Guid.Empty, s => s.OnTick(_context));
         await FlushFollowUpsAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Before records appended just now are applied (spec PIP §5.6). A number the partition is already past belongs to a record sent
+    /// again, or to a log that was replaced and that nobody has looked at since: the latter is looked for, so that it is not skipped.
+    /// </summary>
+    private async ValueTask FollowLogAsync(long appended, CancellationToken ct)
+    {
+        FollowGeneration();
+        if (appended <= Sequence && _services.Identity is { } identity)
+        {
+            await identity.CheckAsync(LogStream.Log, _applied, ct).ConfigureAwait(false);
+            FollowGeneration();
+        }
+    }
+
+    /// <summary>The log was replaced (spec PIP §5.6): no position of this partition stays past where the new stream is new.</summary>
+    private void FollowGeneration()
+    {
+        if (_services.Identity is not { } identity || identity.Generation(LogStream.Log) is var generation && generation == _generation)
+        {
+            return;
+        }
+
+        _generation = generation;
+        _applied = null;
+        var position = identity.ResumeFrom(LogStream.Log) - 1;
+        Sequence = Math.Min(Sequence, position);
+        _context.CurrentSequence = Sequence;
+        Invoke(null, Guid.Empty, s => s.OnLogReplaced(Partition, position));
     }
 
     /// <summary>Calls one subscriber, or all of them in order; a subscriber that throws is logged and skipped (spec PIP §7.3).</summary>

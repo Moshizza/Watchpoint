@@ -9,6 +9,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
+using Watchpoint.Registry.Internal;
 using Watchpoint.Registry.Internal.Api;
 
 namespace Watchpoint.Registry.Contracts;
@@ -48,6 +49,9 @@ public static class RegistryEndpoints
         tags.MapGet("/tags", ListTagsAsync).OperationRead().WithName("Tags_ListTags");
         tags.MapGet("/tag-families", ListTagFamiliesAsync).OperationRead().WithName("Tags_ListTagFamilies");
 
+        api.MapGet("/custom-fields", ListCustomFieldsAsync).WithTags("CustomFields").RequireAuthentication().WithName("CustomFields_ListCustomFields")
+            .WithSummary("The definitions of the custom fields (target=device, server or location), ordered by target and key");
+
         var servers = api.MapGroup("/servers").WithTags("Servers").RequireAuthentication();
         servers.MapGet("/", ListServersAsync).WithPaging().OperationRead().WithName("Servers_ListServers");
         servers.MapGet("/{id:guid}", GetServerAsync).OperationRead().WithName("Servers_GetServer");
@@ -60,7 +64,7 @@ public static class RegistryEndpoints
         related.MapGet("/{id:guid}/children", ListChildrenAsync).OperationRead().WithName("Devices_ListChildren");
         related.MapGet("/{id:guid}/links", ListLinksAsync).OperationRead().WithName("Devices_ListLinks");
         devices.MapPatch("/{id:guid}", PatchDeviceAsync).RequirePermission(EditPermission).ConfigurationEndpoint().Versioned()
-            .WithName("Devices_PatchDevice").WithSummary("JSON Merge Patch of name, locationId, tags, enabled, maintenance, attributes (If-Match)");
+            .WithName("Devices_PatchDevice").WithSummary("JSON Merge Patch of name, locationId, tags, enabled, maintenance, attributes, customFields, geometry (If-Match)");
 
         var connections = api.MapGroup("/connections/{id:guid}/discovered").WithTags("Discovered");
         connections.MapGet("/", ListDiscoveredAsync).RequirePermission("config.integrations.view").WithName("Discovered_ListDiscovered");
@@ -134,7 +138,7 @@ public static class RegistryEndpoints
         }
 
         var page = registry.QueryDevices(query with { Sort = p.Sort }, p.Page);
-        return ApiResults.Page(page.Items.Select(d => DeviceDto.Of(d, user.Language)).ToList(), page.NextCursor);
+        return ApiResults.Page(page.Items.Select(d => DeviceDto.Of(d, user.Language, registry)).ToList(), page.NextCursor);
     }
 
     private static async Task<IResult> GetDeviceAsync(Guid id, HttpContext http, [FromServices] IRegistryReader registry)
@@ -147,7 +151,7 @@ public static class RegistryEndpoints
             return HttpResults.Problem(RegistryErrors.DeviceNotFound(id.ToString()));
         }
 
-        return HttpResults.From(registry.GetDevice(deviceId), d => HttpResults.Versioned(DeviceDto.Of(d, user.Language), d.Version));
+        return HttpResults.From(registry.GetDevice(deviceId), d => HttpResults.Versioned(DeviceDto.Of(d, user.Language, registry), d.Version));
     }
 
     private static async Task<IResult> PatchDeviceAsync(Guid id, HttpContext http, [FromServices] IRegistryReader registry, [FromServices] IRegistryWriter writer,
@@ -168,9 +172,17 @@ public static class RegistryEndpoints
 
         var deviceId = DeviceId.From(id);
         var user = http.CurrentUser();
-        if (InvalidAttributes(registry.GetDevice(deviceId), patch, types, values) is { } invalid)
+        var current = registry.GetDevice(deviceId);
+        if (InvalidAttributes(current, patch, types, values) is { } invalid)
         {
             return HttpResults.Problem(invalid);
+        }
+
+        // The same for custom fields and geometry.
+        if (current.TryGetValue(out var device, out _)
+            && DeviceFieldRules.CheckPatch(device, patch, registry.GetCustomFields(CustomFieldTarget.Device).ToDictionary(f => f.Id)) is { Count: > 0 } fields)
+        {
+            return HttpResults.Problem(CommonErrors.ValidationFailed(fields));
         }
 
         if (router is not null)
@@ -188,7 +200,7 @@ public static class RegistryEndpoints
                     return Results.Json(new { draftId = routed.DraftId }, ApiJson.Options, statusCode: StatusCodes.Status202Accepted);
                 }
 
-                return HttpResults.From(registry.GetDevice(deviceId), d => HttpResults.Versioned(DeviceDto.Of(d, user.Language), d.Version));
+                return HttpResults.From(registry.GetDevice(deviceId), d => HttpResults.Versioned(DeviceDto.Of(d, user.Language, registry), d.Version));
             }
         }
 
@@ -205,7 +217,7 @@ public static class RegistryEndpoints
             return HttpResults.Problem(applied.Error);
         }
 
-        return HttpResults.From(registry.GetDevice(deviceId), d => HttpResults.Versioned(DeviceDto.Of(d, user.Language), d.Version));
+        return HttpResults.From(registry.GetDevice(deviceId), d => HttpResults.Versioned(DeviceDto.Of(d, user.Language, registry), d.Version));
     }
 
     private static async Task<IResult> ApplyBatchAsync(HttpContext http, [FromServices] IRegistryWriter writer, [FromServices] IRegistryWriteAuthorizer? authorizer = null,
@@ -247,8 +259,8 @@ public static class RegistryEndpoints
     private static async Task<IResult> ListLocationsAsync(HttpContext http, string? view, [FromServices] IRegistryReader registry)
     {
         var read = await ReadScopeAsync(http, view, registry).ConfigureAwait(false);
-        return read.Refusal ?? ApiResults.Page(
-            read.Visible is { } v ? registry.GetLocationTree().Where(l => v.Locations.Contains(l.Id)).ToList() : registry.GetLocationTree(), null);
+        return read.Refusal ?? ApiResults.Page(registry.GetLocationTree().Where(l => read.Visible?.Locations.Contains(l.Id) != false)
+            .Select(l => LocationDto.Of(l, view is null ? null : registry)).ToList(), null);
     }
 
     private static async Task<IResult> GetLocationAsync(Guid id, HttpContext http, string? view, [FromServices] IRegistryReader registry)
@@ -266,7 +278,7 @@ public static class RegistryEndpoints
         }
 
         return HttpResults.From(registry.GetLocation(locationId),
-            l => HttpResults.Versioned(new { location = l, ancestors = registry.GetAncestors(l.Id) }, l.Version));
+            l => HttpResults.Versioned(new { location = LocationDto.Of(l, view is null ? null : registry), ancestors = registry.GetAncestors(l.Id).Select(a => LocationDto.Of(a, null)) }, l.Version));
     }
 
     private static async Task<IResult> ListTagsAsync(HttpContext http, string? view, [FromServices] IRegistryReader registry)
@@ -281,6 +293,21 @@ public static class RegistryEndpoints
         var read = await ReadScopeAsync(http, view, registry).ConfigureAwait(false);
         return read.Refusal ?? ApiResults.Page(
             read.Visible is { } v ? registry.GetTagFamilies().Where(f => v.Families.Contains(f.Id)).ToList() : registry.GetTagFamilies(), null);
+    }
+
+    // Names and kinds of fields, never a value: the same for everyone who sees devices or edits the configuration.
+    private static async Task<IResult> ListCustomFieldsAsync(HttpContext http, string? target, string? view, [FromServices] IRegistryReader registry)
+    {
+        var read = await ReadScopeAsync(http, view, registry).ConfigureAwait(false);
+        if (read.Refusal is not null)
+        {
+            return read.Refusal;
+        }
+
+        var targets = Enum.GetValues<CustomFieldTarget>().Where(t => target is null || string.Equals(t.ToString(), target, StringComparison.OrdinalIgnoreCase)).ToList();
+        return targets.Count == 0
+            ? HttpResults.Problem(CommonErrors.ValidationFailed([FieldError.Create("/query/target", CommonErrorCodes.ValueNotAllowed, ("value", target))]))
+            : ApiResults.Page(targets.SelectMany(t => registry.GetCustomFields(t).OrderBy(f => f.Key, StringComparer.Ordinal)).ToList(), null);
     }
 
     private static async Task<IResult> ListServersAsync(HttpContext http, Guid? connection, Guid? location, string? text, string? view,
@@ -328,7 +355,7 @@ public static class RegistryEndpoints
         }
 
         var children = registry.GetChildren(deviceId).Where(d => read.Devices?.Contains(d.Id) != false);
-        return ApiResults.Page(children.Select(d => DeviceDto.Of(d, http.CurrentUser().Language)).ToList(), null);
+        return ApiResults.Page(children.Select(d => DeviceDto.Of(d, http.CurrentUser().Language, registry)).ToList(), null);
     }
 
     private static async Task<IResult> ListLinksAsync(Guid id, HttpContext http, string? view, [FromServices] IRegistryReader registry)
@@ -426,7 +453,8 @@ public static class RegistryEndpoints
 
     internal sealed record IgnoreBody(IReadOnlyList<string>? NativeIds, bool? Ignored);
 
-    private static async Task<IResult> ImportAsync(Guid id, ImportBody body, HttpContext http, [FromServices] IInventoryReconciler reconciler)
+    private static async Task<IResult> ImportAsync(Guid id, ImportBody body, HttpContext http, [FromServices] IInventoryReconciler reconciler,
+        [FromServices] IRegistryQuickEditRouter? router = null)
     {
         if (body.NativeIds is not { Count: > 0 } ids)
         {
@@ -436,7 +464,7 @@ public static class RegistryEndpoints
         var overrides = body.Overrides?.ToDictionary(o => o.Key, o => new ImportOverrides(o.Value.Name,
             o.Value.LocationId is { } l ? LocationId.From(l) : null, o.Value.Tags?.Select(TagId.From).ToList()));
         var request = new ImportRequest(ids, overrides, body.DefaultLocation is { } d ? LocationId.From(d) : null);
-        var imported = await reconciler.ImportAsync(ConnectionId.From(id), request, new ChangeContext(http.CurrentUser().UserId, "api", null, null), http.RequestAborted)
+        var imported = await reconciler.ImportAsync(ConnectionId.From(id), request, new ChangeContext(http.CurrentUser().UserId, "api", null, null), router, http.RequestAborted)
             .ConfigureAwait(false);
         return HttpResults.From(imported);
     }

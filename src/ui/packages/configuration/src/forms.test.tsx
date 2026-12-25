@@ -36,6 +36,52 @@ describe('object editor', () => {
     expect(paths(quick).some((path) => path.includes('/objects/'))).toBe(false);
   });
 
+  it('UIF-U-133 nothing can be typed or saved before the document is loaded', async () => {
+    let answer: (document: unknown) => void = () => undefined;
+    const document = new Promise((resolve) => {
+      answer = resolve;
+    });
+    await renderConfig({
+      initialEntries: ['/config/locations/l1'],
+      routes: { 'GET /api/v1/locations/{id}': () => document },
+    });
+    const group = (await editor()).querySelector('fieldset');
+    expect(group?.disabled).toBe(true);
+    expect((save() as HTMLButtonElement).disabled).toBe(true);
+
+    answer({ content: { name: 'Lobby', kind: 'room' }, version: 3 });
+    await nameInput();
+    expect(group?.disabled).toBe(false);
+  });
+
+  it('UIF-U-136 the form opens for typing only with the values of the document in it', async () => {
+    let answer: (document: unknown) => void = () => undefined;
+    const document = new Promise((resolve) => {
+      answer = resolve;
+    });
+    await renderConfig({
+      initialEntries: ['/config/locations/l1'],
+      routes: { 'GET /api/v1/locations/{id}': () => document },
+    });
+    const group = (await editor()).querySelector('fieldset');
+    // What the page shows at the moment the fields are enabled, not some milliseconds later.
+    const shownWhenEnabled: (string | undefined)[] = [];
+    const observer = new MutationObserver(() => {
+      if (group?.disabled === false) {
+        shownWhenEnabled.push(group.querySelector('input')?.value);
+      }
+    });
+    observer.observe(group as HTMLFieldSetElement, { attributes: true, attributeFilter: ['disabled'] });
+
+    answer({ content: { name: 'Lobby', kind: 'room' }, version: 3 });
+    await nameInput();
+    await waitFor(() => {
+      expect(group?.disabled).toBe(false);
+    });
+    observer.disconnect();
+    expect(shownWhenEnabled).toEqual(['Lobby']);
+  });
+
   it('UIF-U-007 saving with a draft puts the entry; its problems show inline', async () => {
     const user = userEvent.setup();
     const puts: { body: unknown; ifMatch: string | null }[] = [];
@@ -278,7 +324,7 @@ describe('object editor', () => {
     expect(within(details).getByLabelText('Capacity')).toBeTruthy();
   });
 
-  it('UIF-U-023 client validation (Ajv) messages are translated', async () => {
+  it('UIF-U-023 client validation messages are translated', async () => {
     const user = userEvent.setup();
     for (const culture of ['en', 'fr'] as const) {
       const h = await renderConfig({ initialEntries: ['/config/locations/l1'], culture });
@@ -295,6 +341,44 @@ describe('object editor', () => {
       );
       h.unmount();
     }
+  });
+
+  it('UIF-U-134 the client validation knows every keyword of our schemas, without compiling them', async () => {
+    const { validateClient } = await import('./forms/validation.ts');
+    const schema = {
+      type: 'object',
+      required: ['a/b', 'gone'],
+      properties: {
+        'a/b': { type: 'string', minLength: 2, maxLength: 3, pattern: '^[a-z]+$' },
+        gone: { type: 'string' },
+        note: { type: 'string' },
+        count: { type: 'integer', minimum: 1, maximum: 5 },
+        kind: { type: 'string', enum: ['x', 'y'] },
+        rows: { type: 'array', minItems: 1, items: { type: 'object', properties: { n: { type: 'number' } } } },
+      },
+    } as unknown as Parameters<typeof validateClient>[0];
+    const check = (value: Record<string, unknown>) =>
+      validateClient(schema, value).map((p) => `${p.path} ${p.key.split('.')[2]} ${JSON.stringify(p.args)}`);
+
+    expect(check({ 'a/b': 'ab', gone: 'x', note: null, count: 5, kind: 'y', rows: [{ n: 1.5 }] })).toEqual([]);
+    expect(check({ 'a/b': 'A', gone: null, count: 0, kind: 'z', rows: [{ n: 'one' }, 2] })).toEqual([
+      '/gone required {}',
+      '/a~1b minLength {"limit":2}',
+      '/a~1b pattern {}',
+      '/count minimum {"limit":1}',
+      '/kind enum {}',
+      '/rows/0/n type {"type":"number"}',
+      '/rows/1 type {"type":"object"}',
+    ]);
+    expect(check({ 'a/b': 'abcd', gone: 'x', count: 1.5, rows: [] })).toEqual([
+      '/a~1b maxLength {"limit":3}',
+      '/count type {"type":"integer"}',
+      '/rows invalid {}',
+    ]);
+    expect(check({ 'a/b': 'ab', gone: 'x', count: 6 })).toEqual(['/count maximum {"limit":5}']);
+    // Not a valid expression: the server checks it.
+    const broken = { type: 'object', properties: { id: { type: 'string', pattern: '^[a-z' } } } as typeof schema;
+    expect(validateClient(broken, { id: '1' })).toEqual([]);
   });
 
   it('UIF-U-024 server problems are merged onto fields by JSON pointer, over client messages', async () => {

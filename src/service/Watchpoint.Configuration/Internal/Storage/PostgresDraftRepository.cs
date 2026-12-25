@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Configuration.Internal.Drafts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Storage.Contracts;
 
@@ -9,16 +11,19 @@ namespace Watchpoint.Configuration.Internal.Storage;
 /// Drafts in <c>wp_config</c> (spec CFG §11): a draft row with its entries, problems and vault references. A change
 /// replaces the draft only if its version is still the expected one (compare and swap, one transaction).
 /// </summary>
-internal sealed class PostgresDraftRepository(IDbContextFactory<ConfigDbContext> factory) : IDraftRepository
+internal sealed class PostgresDraftRepository(IDbContextFactory<ConfigDbContext> factory, DraftFiles? files = null) : IDraftRepository
 {
     public async Task AddAsync(Draft draft, bool hidden, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(draft);
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
         db.Drafts.Add(Row(draft, hidden));
         db.DraftEntries.AddRange(EntryRows(draft));
         db.DraftProblems.AddRange(ProblemRows(draft.Id, draft.Problems));
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await WriteFilesAsync(db, transaction, draft, ct).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
     }
 
     public async Task<Draft?> GetAsync(DraftId id, CancellationToken ct)
@@ -27,6 +32,12 @@ internal sealed class PostgresDraftRepository(IDbContextFactory<ConfigDbContext>
         return await db.Drafts.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id.Value, ct).ConfigureAwait(false) is { } row
             ? await LoadAsync(db, row, ct).ConfigureAwait(false)
             : null;
+    }
+
+    public async Task<bool> IsHiddenAsync(DraftId id, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Drafts.AsNoTracking().AnyAsync(d => d.Id == id.Value && d.Hidden, ct).ConfigureAwait(false);
     }
 
     public async Task<bool> TryReplaceAsync(Draft draft, long expectedVersion, IReadOnlyList<DraftSecretRef>? secrets, CancellationToken ct)
@@ -59,6 +70,7 @@ internal sealed class PostgresDraftRepository(IDbContextFactory<ConfigDbContext>
         }
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await WriteFilesAsync(db, transaction, draft, ct).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
         return true;
     }
@@ -120,6 +132,10 @@ internal sealed class PostgresDraftRepository(IDbContextFactory<ConfigDbContext>
         return drafts;
     }
 
+    /// <summary>The draft's file references, in the transaction that changes its entries.</summary>
+    private Task WriteFilesAsync(ConfigDbContext db, IDbContextTransaction transaction, Draft draft, CancellationToken ct) =>
+        files?.WriteAsync(draft, db.Database.GetDbConnection(), transaction.GetDbTransaction(), ct) ?? Task.CompletedTask;
+
     private static async Task<Draft> LoadAsync(ConfigDbContext db, DraftRow row, CancellationToken ct)
     {
         var entries = await db.DraftEntries.AsNoTracking().Where(e => e.DraftId == row.Id).OrderBy(e => e.Position).ToListAsync(ct).ConfigureAwait(false);
@@ -131,7 +147,8 @@ internal sealed class PostgresDraftRepository(IDbContextFactory<ConfigDbContext>
             [.. row.Collaborators.Select(UserId.From)],
             Enum.Parse<DraftStatus>(row.Status),
             [.. entries.Select(e => new DraftEntry(e.Id, new ConfigObjectRef(e.Type, e.ObjectId), Enum.Parse<EntryOperation>(e.Operation), e.BaseVersion,
-                ConfigJson.Document(e.Content), e.UpdatedAt))],
+                ConfigJson.Document(e.Content), e.UpdatedAt)
+            { UpdatedBy = e.UpdatedBy is { } by ? UserId.From(by) : null })],
             [.. problems.Select(p => new Problem(Enum.Parse<ProblemSeverity>(p.Severity), p.Code, ConfigJson.Args(p.Args),
                 p.ObjectType is { } type && p.ObjectId is { } objectId ? new ConfigObjectRef(type, objectId) : null, p.Path, ConfigJson.ReadProblemFixes(p.Fixes)))],
             row.CreatedAt,
@@ -172,6 +189,7 @@ internal sealed class PostgresDraftRepository(IDbContextFactory<ConfigDbContext>
         BaseVersion = e.BaseVersion,
         Content = ConfigJson.Document(e.Content),
         UpdatedAt = e.UpdatedAt,
+        UpdatedBy = e.UpdatedBy?.Value,
     });
 
     private static IEnumerable<DraftProblemRow> ProblemRows(DraftId draft, IReadOnlyList<Problem> problems) => problems.Select((p, i) => new DraftProblemRow

@@ -17,6 +17,8 @@
     <PackageVersion Include="NodaTime" Version="3.3.7" />
     <!-- Notifications: SMTP channel (spec NOT §8.1) -->
     <PackageVersion Include="MailKit" Version="5.1.1" />
+    <!-- History: archive files (spec HIS §11) -->
+    <PackageVersion Include="Parquet.Net" Version="6.1.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -65,6 +67,9 @@
 
     <!-- Identity (spec IDN §2, §5, §6) -->
     <PackageVersion Include="Konscious.Security.Cryptography.Argon2" Version="1.3.1" />
+    <PackageVersion Include="Markdig" Version="1.8.0" />
+    <PackageVersion Include="PdfPig" Version="0.1.16" />
+    <PackageVersion Include="PuppeteerSharp" Version="26.3.0" />
     <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
     <!-- Transitive pin (via Microsoft.IdentityModel.Tokens, which still asks for 10.0.2): GHSA-jhxf-6qff-p2jg, patched in 10.0.16 -->
     <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />

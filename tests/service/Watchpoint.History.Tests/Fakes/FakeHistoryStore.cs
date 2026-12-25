@@ -12,6 +12,10 @@ internal sealed class FakeHistoryStore : IHistoryStore
 
     public IHistoryPrivacyStore Privacy => PrivacyStore;
 
+    public FakeArchiveStore ArchiveStore { get; } = new();
+
+    public IHistoryArchiveStore Archive => ArchiveStore;
+
     public List<IReadOnlyList<HistoryEventRow>> EventWrites { get; } = [];
 
     public List<(IReadOnlyList<HistoryAlarmRow> Alarms, IReadOnlyList<HistoryAlarmTimelineRow> Timeline)> AlarmWrites { get; } = [];
@@ -119,6 +123,17 @@ internal sealed class FakeHistoryStore : IHistoryStore
         return Task.FromResult(SeriesQuery?.Invoke(request) ?? []);
     }
 
+    public List<HistoryAlarmStatsRequest> AlarmStatsRequests { get; } = [];
+
+    public Task<IReadOnlyList<HistoryAlarmStatsRow>> AlarmStatsAsync(HistoryAlarmStatsRequest request, TimeSpan timeout, CancellationToken ct)
+    {
+        AlarmStatsRequests.Add(request);
+        return Task.FromResult<IReadOnlyList<HistoryAlarmStatsRow>>([]);
+    }
+
+    public Task<IReadOnlyList<HistoryEventStatsRow>> EventStatsAsync(HistoryEventStatsRequest request, TimeSpan timeout, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<HistoryEventStatsRow>>([]);
+
     public Task<IReadOnlyList<HistoryBucketRow>> CountAsync(HistoryCountRequest request, TimeSpan timeout, CancellationToken ct)
     {
         CountRequests.Add(request);
@@ -128,6 +143,8 @@ internal sealed class FakeHistoryStore : IHistoryStore
     public Dictionary<string, int> RetentionOverrides { get; } = [];
 
     public List<IReadOnlyDictionary<string, TimeSpan>> RetentionCalls { get; } = [];
+
+    public List<HistoryArchiveUse> ArchiveUses { get; } = [];
 
     public Func<IReadOnlyDictionary<string, TimeSpan>, DateTimeOffset, HistoryRetentionResult>? RetentionResult { get; set; }
 
@@ -144,8 +161,9 @@ internal sealed class FakeHistoryStore : IHistoryStore
     public Task<IReadOnlyDictionary<string, int>> GetRetentionOverridesAsync(CancellationToken ct) =>
         Task.FromResult<IReadOnlyDictionary<string, int>>(new Dictionary<string, int>(RetentionOverrides, StringComparer.Ordinal));
 
-    public Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, CancellationToken ct)
+    public Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, HistoryArchiveUse archive, CancellationToken ct)
     {
+        ArchiveUses.Add(archive);
         RetentionCalls.Add(retentionByTable);
         return Task.FromResult(RetentionResult?.Invoke(retentionByTable, now) ?? new HistoryRetentionResult(new Dictionary<string, int>(StringComparer.Ordinal)));
     }

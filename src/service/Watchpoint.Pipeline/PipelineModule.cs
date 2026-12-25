@@ -12,6 +12,8 @@ using Watchpoint.Pipeline.Internal;
 using Watchpoint.Pipeline.Internal.Ingest;
 using Watchpoint.Pipeline.Internal.Log;
 using Watchpoint.Pipeline.Internal.Nats;
+using Watchpoint.Pipeline.Internal.Operations;
+using Watchpoint.Storage.Contracts;
 using Watchpoint.Pipeline.Internal.Partitions;
 using Watchpoint.Pipeline.Internal.SideEffects;
 using Watchpoint.Registry.Contracts;
@@ -62,6 +64,9 @@ public static class PipelineModule
             sp.GetRequiredService<NatsLogBroker>(), sp.GetRequiredService<PipelineOptions>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IEventLogWriter, EventLogWriter>();
         services.AddSingleton<IEventLogReader, EventLogReader>();
+        services.TryAddSingleton<IEventLogIdentityStore, InMemoryEventLogIdentityStore>();
+        services.AddSingleton<EventLogWatcher>();
+        services.AddSingleton<IEventLogIdentity>(sp => sp.GetRequiredService<EventLogWatcher>());
         services.AddSingleton<ILogConsumerFactory, LogConsumerFactory>();
         services.AddSingleton<StreamProvisioner>();
         services.AddSingleton<IEventLogSetup>(sp => sp.GetRequiredService<StreamProvisioner>());
@@ -82,8 +87,9 @@ public static class PipelineModule
         services.AddSingleton<IPartitionDispatcher>(sp => sp.GetRequiredService<PartitionRouter>());
         services.AddSingleton<IPipelineLifecycle>(sp =>
         {
-            // In a cluster the node also takes the observations of the others, whether it has connections or not (spec PIP §8.1).
+            // In a cluster the node also takes the observations and operations of the others, whether it has connections or not (spec PIP §8.1, §8.3).
             _ = Lanes(sp);
+            _ = sp.GetRequiredService<PartitionOperations>();
             return sp.GetRequiredService<PartitionRouter>();
         });
         services.AddSingleton(sp => new DeletedTargetPurge(
@@ -91,6 +97,13 @@ public static class PipelineModule
             sp.GetRequiredService<ILogger<DeletedTargetPurge>>()));
         services.AddHostedService(sp => sp.GetRequiredService<DeletedTargetPurge>());
         services.TryAddSingleton<IObservationTransport, NatsObservationTransport>();
+        services.TryAddSingleton<IPartitionBroadcast, NatsPartitionBroadcast>();
+        services.TryAddSingleton<IOperationTransport, NatsOperationTransport>();
+        services.AddSingleton(sp => new PartitionOperations(
+            sp.GetRequiredService<PartitionRouter>(), sp.GetRequiredService<IWorkOwnership>(), sp.GetRequiredService<IOperationTransport>(),
+            sp.GetRequiredService<IEventLogReader>(), sp.GetServices<IPartitionOperationHandler>, sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<PartitionOperations>>()));
+        services.AddSingleton<IPartitionOperations>(sp => sp.GetRequiredService<PartitionOperations>());
         services.AddSingleton<ObservationIntake>();
         services.AddSingleton<ObservationLanes>();
         services.AddSingleton(sp => new IngestService(

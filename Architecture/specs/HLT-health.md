@@ -60,24 +60,26 @@ public sealed record HealthSnapshot(DateTimeOffset At, HealthStatus Overall, IRe
 | Node resources | CPU %, memory working set, GC pause p99, thread pool queue, disk free per data volume, open handles | CPU 80/95 %; memory 80/90 % of limit; disk free 15/5 % (or 20/5 GB) immediate |
 | Clock | NTP offset vs peers (cluster) and vs `GET /api/v1/time` peers | 1 s / 2 s (CLU skew limit) |
 | Database | Reachable, latency p95, connections used/max, replication lag (HA), database size, longest transaction, table bloat estimate (weekly) | latency 50/200 ms; connections 80/95 %; lag 5/30 s |
-| History jobs | TimescaleDB policy jobs: one site item each for retention, compression and the aggregates, showing its worst job. The passes a node runs itself (HIS §8–§10, event 3211) and the removal of personal data (HIS §12, event 3231): one item per node and kind. Consecutive failures, missed runs, hours since the last success, error code | failures 3/20; missed runs 2/4 |
+| History jobs | TimescaleDB policy jobs: one site item each for retention, compression and the aggregates, showing its worst job. The passes a node runs itself (HIS §8–§10, event 3211), the removal of personal data (HIS §12, event 3231) and the archive (HIS §11, event 3221; it says how many days wait and shows the size of the history, and it is a warning on a node without an archive while another has one): one item per node and kind. Consecutive failures, missed runs, hours since the last success, error code | failures 3/20; missed runs 2/4 |
 | Event log | NATS cluster members up, JetStream storage used, stream lag per consumer, R3 health; `log.effectiveRetention` = bytes the stream may hold (`MaxBytes` actually reserved, PIP §5.1) / ingest bytes per second, shown as a duration next to `Log:Retention` | storage 80/90 %; consumer lag 10,000/100,000 records; effective retention < `Log:Retention` → Warning, < 2 × `State:SnapshotInterval` → Error, and `ready` degraded (reason `logRetention`) while the stream is sized at its 64 MB floor |
 | Pipeline | Ingest rate, latency p95 (received → subscribers done), partition backlog, coalesced and quota-dropped counts, side-effect queues depth | latency 300 ms / 1 s; backlog 5,000/50,000 |
 | Integrations | Per connection state, reasons, flooding, silent connector; per host state, restarts | state Faulted → Error; Degraded/Reconnecting > 5 min → Warning |
 | Video | Gateways up, streams, WebRTC failures rate | gateway down → Error |
 | Scripts | Script host up, suspended scripts, limit breaches/h | suspended → Warning |
+| PDF | Per node with the browser of PDF reports (RPT §6.3): whether it starts | does not start, or not in its sandbox → Warning |
 | Files | Disk usage per category, quota usage, integrity issues, replication backlog | quota 80/95 %; integrity → Error |
-| Security | Certificates expiry (node, CA, SMTP/LDAP pins), audit chain status, failed sign-ins rate | cert 30/7 days; chain failure → Error |
+| Security | Certificates expiry (node, CA, SMTP/LDAP pins), audit chain status, audit records not written yet, failed sign-ins rate | cert 30/7 days; chain failure → Error; audit records waiting for 1 min or in a fallback file → Warning, lost → Error |
 | Licence | State, grace, usage vs quotas | Grace → Warning; Restricted → Error |
 | Backups | Last successful backup age, last backup size | > 26 h / > 72 h |
 | Configuration (T3.02f) | `configuration.calendars`: calendars that are used and do not exist, with how many alarm rules and users with scheduled grants use them (SCH §8; which ones: log 2356) | any → Error |
 | Configuration of a node (T9.02m) | `configuration.current.<node>`, only in a cluster: parts of the configuration that this node could not bring up to date for 60 s after another node changed them (STO §7.4; which ones: log 1223) | any → Error |
+| Notifications (T5.05) | `notifications.unreached`: messages about alarms that reached nobody in the last 24 h, and when the latest was (NOT §7; site-wide, from the database) | any → Warning |
 
 History jobs: **missed runs** is how long a job is behind, divided by its own schedule, so one rule fits a 15-minute
 refresh and a daily retention. A job that does not fail is behind once its next start has passed; a failing one, since
 its last success. For a database job the time is never counted from before the database server started, so a server that
 was off for days is not late while its jobs catch up; a job not due yet (a new installation) is not behind.
-The removal of personal data is behind by the age of its oldest open day, on a schedule of one day. Three
+The removal of personal data is behind by the age of its oldest open day, on a schedule of one day; the archive by the time since its oldest open day was due or, if later, since it last got on. Three
 failures in a row are a warning (one is often a busy table or a restart). A job switched off is a warning. The database jobs are the
 same on every node (scope `Site`); the passes are each node's own (scope `Node`). Without TimescaleDB only the passes
 count, and compression is reported as not used. Statistics that cannot be read
@@ -96,7 +98,8 @@ server metadata or a cached value, never a table or a stream (T9.05c):
 
 - **Event log** (PIP `IEventLogStatistics`): account and stream metadata and the durable consumers, 3 s at most. No
   answer: `log.cluster`, `log.storage`, `log.retention` and `log.positions` are Unknown. `log.positions` is Warning while a
-  snapshot still holds positions of a lost or restored event log (STA §8.4). Storage is held against the account limit, else
+  snapshot still holds positions of a lost or restored event log (STA §8.4). `log.replaced.<stream>` is Warning from
+  the moment a stream was found replaced (PIP §5.6) until an operator acknowledges it, also while the log does not answer. Storage is held against the account limit, else
   against the bundled server's `max_file_store` on a single server; otherwise it is Unknown. The ingest rate is what the
   last sequence of `WP_LOG` moved over at most 10 min times the mean message size; before 30 s of it, retention is Unknown.
 - **Pipeline** (PIP `IPipelineStatistics`, node items): counters in memory; the latency is the p95 of the newest
@@ -104,7 +107,8 @@ server metadata or a cached value, never a table or a stream (T9.05c):
 - **Security**: the node's server certificate (node item), the site CA and, for enabled directories with their own CA,
   the one that expires first (read every 5 min). A pinned key has no expiry. The audit chain is Unknown before the first
   verification and when the last good one is older than three intervals. Refused password sign-ins are counted by each
-  node over the last hour (node item `security.signIns.<node>`, a number only, no threshold).
+  node over the last hour (node item `security.signIns.<node>`, a number only, no threshold). `security.auditBacklog.<node>`: the queues of
+  AUD §5 and CMD §6.1 together, the older of the two.
 - **Scripts**: no source while the script module is not part of the product.
 
 Thresholds editable per site: the `system.healthThresholds` document (overrides of the defaults
@@ -239,6 +243,7 @@ Each recommendation: severity, evidence (metrics, charts link), action text with
 | `GET/PUT /api/v1/health/thresholds` | `config.system.health` | Thresholds document |
 | `POST /api/v1/health/bundles` | `admin.diagnostics.export` | Bundle preview (§8 step 1) |
 | `POST /api/v1/health/bundles/{id}/confirm` | `admin.diagnostics.export` | Builds the previewed bundle (job) |
+| `POST /api/v1/health/log-replacements/{stream}/acknowledge` | `config.system.health` | `{ generation }`: the operator has seen that the event log was lost or restored (PIP §5.6); `health.log_replacement.not_found` when there is none of that generation left; audit `health.eventLogLossAcknowledged` (stream, generation) |
 | `GET /api/v1/health/bundles/{id}` / `GET …/{id}/download` | `admin.diagnostics.export` | Bundle info / zip |
 
 Live topic `health` (`admin.health.view`): the cluster snapshot, then deltas every 10 s
@@ -269,7 +274,7 @@ side: they go on when a node cannot reach the database (IDN §6.2, API §5.1).
 
 ## 10. Errors, observability
 
-Errors: `health.item.not_found`, `health.bundle.not_found` (unknown, lapsed or someone else's
+Errors: `health.log_replacement.not_found`, `health.item.not_found`, `health.bundle.not_found` (unknown, lapsed or someone else's
 preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narrow the time range),
 `health.thresholds.invalid`.
 

@@ -188,6 +188,75 @@ public sealed class FollowedPartitionTests : IAsyncLifetime
         await PumpUntilAsync(() => _view.Following.Count > 0);
     }
 
+    [Fact]
+    public async Task PIP_U_099_Time_passes_for_the_followed_partitions_only()
+    {
+        await StartAsync();
+        _ownsA.Lose(_q);
+        _ownsB.Gain(_q, 9);
+        await _b.Router.OwnershipChangesApplied();
+        await RunAsync(_ => { });
+        _view.Ticked.Clear();
+        _view.Emitted = p => _a.Log.Envelope(1, p == _p ? _a.Door : _a.AddDoor(100 + p, p));
+        await PumpUntilAsync(() => _view.Ticked.Count > Partitioning.PartitionCount);
+        _view.Ticked.Distinct().Order().ShouldBe(Enumerable.Range(0, Partitioning.PartitionCount).Where(p => p != _q));
+        _b.Records().ShouldBeEmpty("a tick of a followed partition writes nothing");
+    }
+
+    [Fact]
+    public async Task PIP_U_100_What_a_follower_shows_and_what_a_recovery_replays_can_be_different_positions()
+    {
+        await StartAsync();
+        _state.RecoversFrom = 0; // a part of its state is not kept up to date while it follows
+        for (var i = 0; i < 4; i++)
+        {
+            await WriteAsync(_a, _doorQ, i);
+        }
+
+        await SeenAsync(8);
+        _state.Sequences(_q).ShouldBe(InTheLog(_q), "each record once");
+        _ownsA.Lose(_q);
+        _ownsB.Gain(_q, 9);
+        await _b.Router.OwnershipChangesApplied();
+        await RunAsync(_ => { });
+        _state.FromWorker.ShouldBe(InTheLog(_q), "the recovery starts at the older position");
+        _state.Recovering.ShouldBe(InTheLog(_q));
+        _state.Sequences(_q).Count.ShouldBe(2 * InTheLog(_q).Count, "followed once, replayed once");
+    }
+
+    [Fact]
+    public async Task PIP_U_102_Followed_partitions_of_a_restored_log_start_again_and_show_only_what_is_new()
+    {
+        await StartAsync();
+        await WriteAsync(_a, _doorQ, 0);
+        _a.Time.Advance(TimeSpan.FromMinutes(1));
+        await SeenAsync(2);
+        var shown = InTheLog(_q);
+        var backup = _b.Log.Broker.Take(_b.Log.LogStreamName);
+        for (var i = 1; i < 4; i++)
+        {
+            await WriteAsync(_a, _doorQ, i);
+        }
+
+        await SeenAsync(8);
+        await _b.Watcher.CheckAllAsync(Ct);
+        var before = InTheLog(_q);
+        var seen = _view.Sequences(_q).Count;
+
+        _b.Log.Broker.Restore(backup);
+        _a.Time.Advance(TimeSpan.FromMinutes(1));
+        await _b.Watcher.CheckAllAsync(Ct);
+        await PumpUntilAsync(() => _state.Replaced.ContainsKey(_q));
+        await WriteAsync(_a, _doorQ, 4);
+        await PumpUntilAsync(() => _view.Sequences(_q).Count == seen + 2);
+
+        // The two records that were in the restored stream are not handed out again; the new ones take their place in it.
+        InTheLog(_q)[..shown.Count].ShouldBe(shown);
+        _view.Sequences(_q)[seen..].ShouldBe(InTheLog(_q)[shown.Count..]);
+        _view.Sequences(_q)[seen..].ShouldAllBe(s => before.Contains(s), "the numbers were in use before: a follower by number would drop them");
+        _state.Replaced[_q].ShouldBe(shown[^1]);
+    }
+
     private static async Task WriteAsync(IngestHarness node, DeviceId door, int n) =>
         (await node.IngestAsync(node.PositionOf(door, n % 2 == 0 ? "open" : "closed"), node.Event(door)).WaitAsync(TestTimeouts.Default, Ct)).Rejected.ShouldBeEmpty();
 
@@ -225,6 +294,14 @@ public sealed class FollowedPartitionTests : IAsyncLifetime
 
         public Dictionary<int, long> Positions { get; } = [];
 
+        public System.Collections.Concurrent.ConcurrentDictionary<int, long> Replaced { get; } = new();
+
+        public void OnLogReplaced(int partition, long position)
+        {
+            Positions.Remove(partition);
+            Replaced[partition] = position;
+        }
+
         public Task? Loading { get; set; }
 
         public bool LoadingStarted { get; private set; }
@@ -257,7 +334,26 @@ public sealed class FollowedPartitionTests : IAsyncLifetime
             }
         }
 
-        public long? GetRecoveryCheckpoint(int partition) => KeepsPosition ? Read(_ => Positions.GetValueOrDefault(partition)) : null;
+        /// <summary>Where a recovery starts, when it is not the position shown.</summary>
+        public long? RecoversFrom { get; set; }
+
+        public System.Collections.Concurrent.ConcurrentBag<int> Ticked { get; } = [];
+
+        /// <summary>A record this subscriber tries to write at each tick.</summary>
+        public Func<int, LogEnvelope>? Emitted { get; set; }
+
+        public long? GetRecoveryCheckpoint(int partition) => RecoversFrom ?? GetFollowedPosition(partition);
+
+        public long? GetFollowedPosition(int partition) => KeepsPosition ? Read(_ => Positions.GetValueOrDefault(partition)) : null;
+
+        public void OnFollowedTick(PartitionContext context)
+        {
+            Ticked.Add(context.Partition);
+            if (Emitted is { } emitted)
+            {
+                context.Emit(emitted(context.Partition));
+            }
+        }
 
         public async ValueTask OnPartitionsGainedAsync(IReadOnlyCollection<int> partitions, CancellationToken ct)
         {

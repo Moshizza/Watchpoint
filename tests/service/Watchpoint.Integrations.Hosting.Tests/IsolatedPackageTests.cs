@@ -55,6 +55,12 @@ public sealed class IsolatedPackageTests
         }
         """;
 
+    private const string HungStopMembers = """
+        public ValueTask<Result> InitializeAsync(IConnectorContext context, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+        public ValueTask<ConnectionTestResult> TestAsync(CancellationToken ct) => ValueTask.FromResult(ConnectionTestResult.Succeeded());
+        public async ValueTask StopAsync(CancellationToken ct) => await new TaskCompletionSource().Task;
+        """;
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -82,6 +88,37 @@ public sealed class IsolatedPackageTests
         identities.Select(i => i.Serial).Distinct().Count().ShouldBe(2, "two host processes");
         identities.Select(i => int.Parse(i.Serial!, System.Globalization.CultureInfo.InvariantCulture)).Order()
             .ShouldBe(hosts.Select(h => h.ProcessId!.Value).Order());
+    }
+
+    [Fact]
+    public async Task IHO_I_016_An_abandoned_instance_is_gone_with_its_process_and_the_others_run_again_at_once()
+    {
+        await using var run = await PackageHosts.StartAsync();
+        var package = Package("vendor.hung", HungStopMembers, []);
+        var hung = run.Connector(package);
+        var other = run.Connector(package);
+        using var hungContext = HostHarness.Context();
+        using var otherContext = HostHarness.Context();
+        (await hung.InitializeAsync(hungContext, Ct)).IsSuccess.ShouldBeTrue(run.Stderr());
+        (await other.InitializeAsync(otherContext, Ct)).IsSuccess.ShouldBeTrue(run.Stderr());
+        var host = run.Harness.Manager.Hosts.Single();
+        var pid = host.ProcessId!.Value;
+        using var process = Process.GetProcessById(pid);
+
+        // StopAsync ignores its token: asking does not end it.
+        var stop = hung.StopAsync(Ct).AsTask();
+
+        (await hung.AbandonAsync()).ShouldBeTrue();
+
+        process.HasExited.ShouldBeTrue("seen to have ended before the call completes");
+        await Should.ThrowAsync<HostLinkException>(stop);
+        // The other connection runs again in a new process, without a call from anyone and without a restart delay.
+        await Eventually.UntilAsync(() => host.State == HostState.Ready && host.ProcessId != pid, TimeSpan.FromSeconds(30), "a new process", ct: Ct);
+        ConnectionTestResult? again = null;
+        await Eventually.UntilAsync(async () => (again = await TryTestAsync(other)) is { Success: true }, TimeSpan.FromSeconds(30), "the other instance is initialized again", ct: Ct);
+        host.InstanceCount.ShouldBe(1, "the abandoned instance does not come back");
+        host.Restarts.ShouldBe(0, "not a failure of the host");
+        host.Timeline.Select(e => e.Kind).ShouldContain("abandoned");
     }
 
     [Fact]
@@ -140,7 +177,19 @@ public sealed class IsolatedPackageTests
         await connector.StopAsync(Ct);
     }
 
-    private static TestPackage Package(string id, string members, (string Name, byte[] Image)[] dependencies, bool features = false)
+    private static async Task<ConnectionTestResult?> TryTestAsync(RemoteConnector connector)
+    {
+        try
+        {
+            return await connector.TestAsync(Ct);
+        }
+        catch (HostLinkException)
+        {
+            return null;
+        }
+    }
+
+    internal static TestPackage Package(string id, string members, (string Name, byte[] Image)[] dependencies, bool features = false)
     {
         var package = new TestPackage(id);
         var source = $$"""
@@ -162,7 +211,7 @@ public sealed class IsolatedPackageTests
             {
                 {{members}}
                 {{(members.Contains("StartAsync", StringComparison.Ordinal) ? string.Empty : "public ValueTask StartAsync(CancellationToken ct) => ValueTask.CompletedTask;")}}
-                public ValueTask StopAsync(CancellationToken ct) => ValueTask.CompletedTask;
+                {{(members.Contains("StopAsync", StringComparison.Ordinal) ? string.Empty : "public ValueTask StopAsync(CancellationToken ct) => ValueTask.CompletedTask;")}}
                 public ValueTask<InventorySnapshot> DescribeAsync(CancellationToken ct) => ValueTask.FromResult(new InventorySnapshot([], [], true));
                 public ValueTask DisposeAsync() => ValueTask.CompletedTask;
             }

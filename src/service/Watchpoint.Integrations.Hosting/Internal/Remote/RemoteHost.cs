@@ -23,7 +23,7 @@ internal sealed record RemoteHostEnvironment(HostingOptions Options, IRemoteHost
 /// connection has a backup host are relaunched (IRT then picks the backup), and the host is told to dispose of them once it is
 /// back, so a connection never runs on both.
 /// </summary>
-internal sealed class RemoteHost(Guid hostId, RemoteHostEnvironment env) : IConnectorHost
+internal sealed partial class RemoteHost(Guid hostId, RemoteHostEnvironment env) : IConnectorHost
 {
     /// <summary>The group key remote hosts report to <see cref="IHostObserver"/>.</summary>
     public const string GroupKey = "remote";
@@ -143,6 +143,7 @@ internal sealed class RemoteHost(Guid hostId, RemoteHostEnvironment env) : IConn
         {
             _software = (hello.HostVersion, hello.Os, hello.Arch);
             _address = address;
+            NoteProcess(hello);
             if (hello.ResumeToken.Length > 0 && _session is { HasEnded: false, IsAttached: false } waiting && waiting.Matches(hello.ResumeToken)
                 && waiting.TryResume(hello.LastNodeSeq, reader, writer, ct) is { } resuming)
             {
@@ -171,6 +172,9 @@ internal sealed class RemoteHost(Guid hostId, RemoteHostEnvironment env) : IConn
 
         replaced?.Close();
         HostingLog.RemoteSession(env.Logger, Id, resumed ? "resumed" : "opened", address);
+
+        // Ends asked for while the host was away go out now, before anything starts there (each Initialize waits for them).
+        _ = AskPendingAsync(session);
         if (resumed)
         {
             foreach (var orphan in orphans)

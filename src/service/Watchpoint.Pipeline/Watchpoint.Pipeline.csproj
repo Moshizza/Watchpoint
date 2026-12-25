@@ -20,10 +20,12 @@
     <ProjectReference Include="../Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
     <ProjectReference Include="../Watchpoint.Model/Watchpoint.Model.csproj" />
     <ProjectReference Include="../Watchpoint.Registry/Watchpoint.Registry.csproj" />
+    <ProjectReference Include="../Watchpoint.Storage/Watchpoint.Storage.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Watchpoint.Alarms.Tests" />
+    <InternalsVisibleTo Include="Watchpoint.Automations.Tests" />
     <InternalsVisibleTo Include="Watchpoint.Pipeline.Tests" />
     <InternalsVisibleTo Include="Watchpoint.IntegrationTests" />
     <InternalsVisibleTo Include="Watchpoint.ContractTests" />

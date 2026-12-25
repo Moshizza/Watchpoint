@@ -141,6 +141,43 @@ public sealed class HistoryJobsTests
         items.Count.ShouldBe(4);
     }
 
+    [Theory]
+    [InlineData(0.5, 0, HealthStatus.Ok, null)]
+    [InlineData(2.0, 0, HealthStatus.Warning, "historyArchiveWaiting")]
+    [InlineData(0.5, 3, HealthStatus.Warning, "historyArchiveFailing")]
+    public async Task HLT_U_089_the_archive_is_an_item_of_the_node_and_says_how_many_days_wait_since_when(double daysBehind, int failures, HealthStatus expected, string? message)
+    {
+        _source.Sample = new(true, []);
+        _source.Node = [new(HistoryJobGroup.Archive, null, true, _day, null, failures, failures > 0 ? "marker_missing" : null, _day * daysBehind, 12)];
+
+        var item = (await RunAsync(0, 120, 240))[$"history.{_node.Id:N}.archive"];
+
+        item.Status.ShouldBe(expected);
+        item.Label.Key.ShouldEndWith("historyArchiveNode");
+        if (message is null)
+        {
+            item.Message.ShouldBeNull();
+        }
+        else
+        {
+            item.Message!.Key.ShouldEndWith(message);
+            item.Message.Args["days"]!.ToString()!.ShouldContain("12");
+        }
+    }
+
+    [Fact]
+    public async Task HLT_U_090_a_node_without_an_archive_warns_while_another_has_one_and_the_archive_shows_the_size_of_the_history()
+    {
+        _source.Sample = new(true, []);
+        _source.Node = [new(HistoryJobGroup.Archive, null, true, _day, null, 0, null, null, 0, 5_000_000_000)];
+        (await RunAsync(0, 120))[$"history.{_node.Id:N}.archive"].Metrics.Single(m => m.Name == HealthMetrics.HistorySize).Value.ShouldBe(5_000_000_000m);
+
+        _source.Node = [new(HistoryJobGroup.Archive, null, false, null, null, 0, null, null)];
+        var item = (await RunAsync(240, 360, 480))[$"history.{_node.Id:N}.archive"];
+        item.Status.ShouldBe(HealthStatus.Warning);
+        item.Message!.Key.ShouldEndWith("historyArchiveNotHere");
+    }
+
     private sealed class Source : IHistoryJobsHealthSource
     {
         public HistoryJobsSample Sample { get; set; } = new(false, []);

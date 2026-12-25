@@ -80,6 +80,11 @@ test('E-002 simulator devices visible and live', async () => {
 
   const zero = await api.restartSimulator('Simulator');
 
+  // The site from before the restart may have opened the door in its last moment, and the page shows that a little later.
+  // Half way to the first step only the new site speaks: its door is closed.
+  await page.waitForTimeout(Math.max(0, zero.notAfter + 5_000 - Date.now()));
+  await expect(position).toContainText(/closed/i, { timeout: deadline(zero.notAfter + 5_000, 3_000) });
+
   // Step 4: +10 s → open within 3 s of the change; state normalActive.
   await expect(position).toContainText(/open/i, { timeout: deadline(zero.notAfter + 10_000, 3_000) });
   // The embedded engine ticks every 250 ms, so a step can show up to one tick early.

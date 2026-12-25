@@ -27,6 +27,24 @@ public interface IDraftView
     /// <summary>Gets who the draft is checked for: its editor, or the publisher when it is published; <see langword="null"/> when nobody is known.</summary>
     UserId? Actor => null;
 
+    /// <summary>
+    /// Gets a value indicating whether the draft undoes or restores a version (CFG §7.3): what such a draft brings back may name
+    /// things that are gone since, which a module reports as a warning and not as an error.
+    /// </summary>
+    bool IsRollback => false;
+
+    /// <summary>
+    /// Gets those who make the draft: its owner and whoever saved one of its entries, not those only invited; empty when nobody is known. A rule that depends on what an
+    /// editor may see holds when one of them may, so that the publisher of a draft is not refused what its editor put there.
+    /// </summary>
+    IReadOnlyCollection<UserId> Editors => [];
+
+    /// <summary>Gets the live document of an object, whatever the draft does to it.</summary>
+    /// <param name="reference">The object.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The document, or <see langword="null"/> when there is none.</returns>
+    ValueTask<ConfigDocument?> GetLiveAsync(ConfigObjectRef reference, CancellationToken ct) => ValueTask.FromResult<ConfigDocument?>(null);
+
     /// <summary>Gets the entries of the draft.</summary>
     IReadOnlyCollection<DraftEntry> Entries => [];
 
@@ -65,7 +83,11 @@ public sealed record DraftObjectState(DraftObjectSource Source, ConfigDocument? 
 /// <param name="NewVersion">The new version.</param>
 /// <param name="Before">The document before.</param>
 /// <param name="After">The document after.</param>
-public sealed record AppliedEntry(ConfigObjectRef Ref, EntryOperation Operation, long NewVersion, JsonElement? Before, JsonElement? After);
+public sealed record AppliedEntry(ConfigObjectRef Ref, EntryOperation Operation, long NewVersion, JsonElement? Before, JsonElement? After)
+{
+    /// <summary>Gets how many devices or locations lost their value with a deleted custom field, for the audit; <see langword="null"/> for every other entry.</summary>
+    public int? ValuesDeleted { get; init; }
+}
 
 /// <summary>
 /// A kind of configuration object a module makes configurable (spec CFG §4). Modules register their types at start-up
@@ -88,6 +110,12 @@ public interface IConfigurableObjectType
 
     /// <summary>Gets a value indicating whether documents of this type are large enough to need soft locks (T3.03).</summary>
     bool SupportsSoftLock { get; }
+
+    /// <summary>
+    /// Gets the members of the document a quick edit may change while somebody else holds the lock (spec CFG §9): what must be possible at any time,
+    /// e.g. putting a device in maintenance.
+    /// </summary>
+    IReadOnlyList<string> LockFreeMembers => [];
 
     /// <summary>Gets a value indicating whether CSV/XLSX import and export is supported (T3.03).</summary>
     bool Tabular { get; }
@@ -150,6 +178,28 @@ public interface IConfigurableObjectType
     /// <param name="content">The document.</param>
     /// <returns>The references.</returns>
     IReadOnlyList<ConfigObjectRef> GetReferences(JsonElement content);
+
+    /// <summary>
+    /// Returns the objects a document points at without needing them: they are mapped on import like references, but they never
+    /// block a delete or a publish. The module says itself what is missing.
+    /// </summary>
+    /// <param name="content">The document.</param>
+    /// <returns>The references.</returns>
+    IReadOnlyList<ConfigObjectRef> GetSoftReferences(JsonElement content) => [];
+
+    /// <summary>
+    /// Returns the files a document uses. The draft references them while it can still be published (FIL §7); the module
+    /// references those of its published versions itself, in the publish transaction.
+    /// </summary>
+    /// <param name="content">The document.</param>
+    /// <returns>The files.</returns>
+    IReadOnlyList<ConfigFileUse> GetFiles(JsonElement content) => [];
+
+    /// <summary>
+    /// Gets the name of the property of the document that holds the id of the location the object is at, or
+    /// <see langword="null"/> when the type has no place: grants limited to locations are then checked against it.
+    /// </summary>
+    string? LocationProperty => null;
 }
 
 /// <summary>The object types of the node, registered by the modules at start-up.</summary>

@@ -37,6 +37,7 @@ public static class ConfigurationModule
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(settings ?? new ConfigurationSettings());
+        services.TryAddSingleton<DraftFiles>();
         services.TryAddSingleton<IDraftRepository, InMemoryDraftRepository>();
         services.TryAddSingleton<IApprovalPolicy>(sp => new SettingsApprovalPolicy(sp.GetRequiredService<ConfigurationSettings>()));
         services.AddSingleton<ObjectTypeRegistry>();
@@ -87,6 +88,8 @@ public static class ConfigurationModule
         services.AddSingleton<IConfigApplier, RegistryConfigApplier>();
         services.AddSingleton<RegistryConfigSource>();
         services.AddSingleton<IConfigApplier, IntegrationsConfigApplier>();
+        // A package upgrade writes a connection outside publishing: it must not go around the four-eyes rule.
+        services.AddSingleton<Integrations.Contracts.IUpgradePolicy, UpgradePolicy>();
         services.AddSingleton<IntegrationsConfigSource>();
         if (services.Any(d => d.ServiceType == typeof(IIdentityConfiguration)))
         {
@@ -111,6 +114,9 @@ public static class ConfigurationModule
             sp.GetRequiredService<IPublishStore>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<DraftPublisher>>(),
             sp.GetService<IConfigScheduler>(), sp.GetService<IConfigAudit>(), sp.GetService<IAuthenticationService>() is { } sessions ? new Adapters.IdentityPublishStepUp(sessions) : null));
         services.TryAddSingleton<IDraftPublisher>(sp => sp.GetRequiredService<DraftPublisher>());
+        services.TryAddSingleton<PublishRecovery>();
+        services.TryAddSingleton<PublishRecoveryService>();
+        services.AddHostedService(sp => sp.GetRequiredService<PublishRecoveryService>());
         services.TryAddSingleton<IVersionService, VersionService>();
         return services;
     }
@@ -152,6 +158,7 @@ public static class ConfigurationModule
         ArgumentNullException.ThrowIfNull(provider);
         var registry = provider.GetRequiredService<IConfigObjectTypeRegistry>();
         var modules = provider.GetServices<IConfigModuleDocuments>().ToDictionary(m => m.Module, StringComparer.Ordinal);
+        var fieldRules = new RegistryFieldRules(provider.GetRequiredService<Watchpoint.Registry.Contracts.IRegistryReader>());
         foreach (var definition in ModuleObjectTypes.All.Where(d => registry.Find(d.Type) is null))
         {
             if (modules.TryGetValue(definition.Module, out var documents))
@@ -163,7 +170,7 @@ public static class ConfigurationModule
                 IConfigDocumentSource source = definition.Module == "Registry"
                     ? provider.GetRequiredService<RegistryConfigSource>()
                     : provider.GetRequiredService<IntegrationsConfigSource>();
-                registry.Register(new DocumentObjectType(definition, source));
+                registry.Register(new DocumentObjectType(definition.Module == "Registry" ? definition with { Rule = fieldRules.ValidateAsync } : definition, source));
             }
         }
     }
@@ -176,6 +183,36 @@ public static class ConfigurationModule
     {
         ArgumentNullException.ThrowIfNull(provider);
         return provider.GetRequiredService<DraftPublisher>().ResumeSchedulesAsync(ct);
+    }
+
+    /// <summary>Lets the node settle interrupted publishes, now and every minute (start-up, phase Runtime: the modules are loaded).</summary>
+    /// <param name="provider">The services.</param>
+    public static void StartPublishRecovery(IServiceProvider provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        provider.GetRequiredService<PublishRecoveryService>().Start();
+    }
+
+    private sealed class UpgradePolicy(ConfigurationSettings settings, IConfigurationAuthorizer authorizer) : Integrations.Contracts.IUpgradePolicy
+    {
+        private static readonly string[] _start = ["config.integrations.edit", "config.publish"];
+        private static readonly string[] _approve = ["config.approve"];
+
+        public bool RequiresApproval => new SettingsApprovalPolicy(settings).RequiresApproval([IntegrationsDocuments.ConnectionType]);
+
+        public async ValueTask<bool> IsAllowedAsync(Kernel.Ids.UserId user, Kernel.Ids.ConnectionId connection, Integrations.Contracts.UpgradeRight right, CancellationToken ct)
+        {
+            var scope = new ConfigObjectRef(IntegrationsDocuments.ConnectionType, connection.Value);
+            foreach (var code in right == Integrations.Contracts.UpgradeRight.Start ? _start : _approve)
+            {
+                if (!await authorizer.IsAllowedAsync(user, Kernel.Ids.PermissionCode.FromTrusted(code), scope, ct).ConfigureAwait(false))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
     }
 
     private sealed class SettingsApprovalPolicy(ConfigurationSettings settings) : IApprovalPolicy

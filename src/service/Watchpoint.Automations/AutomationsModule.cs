@@ -1,0 +1,63 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Watchpoint.Automations.Internal.Compile;
+using Watchpoint.Automations.Internal.Configuration;
+using Watchpoint.Automations.Internal.Engine;
+using Watchpoint.Automations.Internal.Storage;
+using Watchpoint.Automations.Internal.Triggers;
+using Watchpoint.Commands.Contracts;
+using Watchpoint.Configuration.Contracts;
+using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Scheduling.Contracts;
+using Watchpoint.State.Contracts;
+using Watchpoint.Storage.Contracts;
+
+namespace Watchpoint.Automations;
+
+/// <summary>Registration of the automations module (spec AUT).</summary>
+public static class AutomationsModule
+{
+    /// <summary>
+    /// Registers the documents of automations, their checks and their publishing. Needs configuration, storage, model, registry, expressions,
+    /// scheduling, identity and rights.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddWatchpointAutomations(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddModuleStorage<AutomationsDbContext>(AutomationsDbContext.ModuleName, p => p.Add<AutomationsPostgresDbContext>("postgres"));
+        services.AddSingleton<IAutomationStore, AutomationStore>();
+        services.AddSingleton<SiteTypes>();
+        services.AddSingleton<FlowCompiler>();
+        services.AddSingleton<IdentityCheck>();
+        services.AddSingleton<AutomationCalendars>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ICalendarReferenceProvider, AutomationCalendars>(sp => sp.GetRequiredService<AutomationCalendars>()));
+        services.AddSingleton<IConfigModuleDocuments, AutomationDocuments>();
+        services.AddSingleton<IConfigApplier, AutomationApplier>();
+
+        // Triggers (AUT §6): the requests are written in the partitions of the devices.
+        services.AddSingleton<AutomationCatalog>();
+        services.AddConfigurationPart(ConfigurationParts.Automations, (sp, ct) => sp.GetRequiredService<AutomationCatalog>().LoadAsync(ct));
+        services.AddSingleton<SiteZone>();
+        services.AddSingleton<TriggerPositions>();
+        services.AddSingleton<ISnapshotParticipant>(sp => sp.GetRequiredService<TriggerPositions>());
+        services.AddSingleton<Func<ICommandService>>(sp => sp.GetRequiredService<ICommandService>);
+        services.AddSingleton<IPartitionSubscriber, AutomationSubscriber>();
+        return services;
+    }
+
+    /// <summary>
+    /// Makes the records known and loads the published automations; the host calls it after the schema migrations and before the log is replayed.
+    /// </summary>
+    /// <param name="services">The service provider.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>A task.</returns>
+    public static Task LoadAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        AutomationRecords.Register(services.GetRequiredService<ILogRecordTypeRegistry>());
+        return services.GetRequiredService<AutomationCatalog>().LoadAsync(cancellationToken);
+    }
+}

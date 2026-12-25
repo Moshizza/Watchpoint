@@ -36,55 +36,17 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
                 return cursorError;
             }
 
-            var scope = ScopeSelector.Select(query.Scope, out var nothingVisible);
-            IReadOnlyList<string>? tagKeys = null;
-            if (query.Tags is { Count: > 0 })
+            if (!Filter(query, after).TryGetValue(out var filter, out var filterError))
             {
-                var keys = tagKeyLookup.KeysOf([.. query.Tags]);
-                nothingVisible |= keys.Count == 0;
-                tagKeys = keys;
+                return filterError;
             }
 
-            if (nothingVisible)
+            if (filter.Rows is null)
             {
                 return new Page<JournalEvent>([], null);
             }
 
-            List<string> exact = [];
-            List<string> prefixes = [];
-            foreach (var kind in query.Kinds ?? [])
-            {
-                if (kind.EndsWith(".*", StringComparison.Ordinal) && kind.Length > 2)
-                {
-                    prefixes.Add(kind[..^1]);
-                }
-                else if (kind.Contains('*', StringComparison.Ordinal) || kind.Length == 0)
-                {
-                    return HistoryErrors.InvalidQuery("kinds", "pattern");
-                }
-                else
-                {
-                    exact.Add(kind);
-                }
-            }
-
-            var filter = new HistoryEventFilter(
-                query.From, query.To,
-                query.Categories?.Select(c => (short)c).ToList(),
-                exact.Count == 0 ? null : exact,
-                prefixes.Count == 0 ? null : prefixes,
-                query.MinSeverity is { } s ? (short)s : null,
-                query.LocationsSubtree?.Select(l => l.Value).ToList(),
-                query.Servers?.Select(x => x.Value).ToList(),
-                query.Entities,
-                tagKeys,
-                query.PersonRef,
-                query.Operator?.Value,
-                query.Text,
-                scope,
-                query.Descending,
-                after);
-            var rows = await store.QueryEventsAsync(filter, page.Limit + 1, settings.QueryTimeout, ct).ConfigureAwait(false);
+            var rows = await store.QueryEventsAsync(filter.Rows, page.Limit + 1, settings.QueryTimeout, ct).ConfigureAwait(false);
             return HistoryCursor.ToPage(rows, page.Limit, r => r.Time, r => r.Id, ToJournalEvent);
         });
 
@@ -116,12 +78,55 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
                 return new Page<AlarmHistoryRow>([], null);
             }
 
-            var filter = new HistoryAlarmFilter(
-                query.From, query.To, query.RuleIds, query.RuleKeys, query.Sources, query.States?.Select(x => (short)x).ToList(), query.MinPriority,
-                query.FalseAlarm, query.LocationsSubtree?.Select(l => l.Value).ToList(), scope, query.Descending, after, query.Id?.Value,
-                query.MaxPriority, query.VisibleRules, query.HiddenRules);
-            var rows = await store.QueryAlarmsAsync(filter, page.Limit + 1, settings.QueryTimeout, ct).ConfigureAwait(false);
+            var rows = await store.QueryAlarmsAsync(Filter(query, scope, after), page.Limit + 1, settings.QueryTimeout, ct).ConfigureAwait(false);
             return HistoryCursor.ToPage(rows, page.Limit, r => r.Time, r => r.Id, ToAlarmRow, binding);
+        });
+
+    public Task<Result<IReadOnlyList<HistoryAlarmStatsRow>>> QueryAlarmStatsAsync(AlarmStatsQuery query, CancellationToken ct) => GuardedAsync<IReadOnlyList<HistoryAlarmStatsRow>>(
+        async () =>
+        {
+            var alarms = query.Alarms;
+            if ((Check(new PageRequest(1), alarms.From, alarms.To, MaxCountDays) ?? CheckStats(query.Period, query.TimeZone, query.Limit)) is { } invalid)
+            {
+                return invalid;
+            }
+
+            // A year of hours in every group would be more than anybody reads: the limit of rows would cut it anyway.
+            if (query.Period == "hour" && alarms.To - alarms.From > TimeSpan.FromDays(MaxEventDays))
+            {
+                return HistoryErrors.RangeTooLarge(MaxEventDays);
+            }
+
+            var bands = query.Bands ?? [];
+            if (query.GroupBy.Contains(HistoryAlarmGroup.Band) && (bands.Count == 0 || bands.Zip(bands.Skip(1)).Any(b => b.First >= b.Second)))
+            {
+                return HistoryErrors.InvalidQuery("bands", "ascending");
+            }
+
+            var scope = ScopeSelector.Select(alarms.Scope, out var nothingVisible);
+            return nothingVisible || alarms.VisibleRules is { Count: 0 }
+                ? Array.Empty<HistoryAlarmStatsRow>()
+                : Result.Success(await store.AlarmStatsAsync(
+                    new HistoryAlarmStatsRequest(Filter(alarms, scope, null), query.Period, query.TimeZone, query.GroupBy, bands, query.Limit), settings.QueryTimeout, ct).ConfigureAwait(false));
+        });
+
+    public Task<Result<IReadOnlyList<HistoryEventStatsRow>>> QueryEventStatsAsync(EventStatsQuery query, CancellationToken ct) => GuardedAsync<IReadOnlyList<HistoryEventStatsRow>>(
+        async () =>
+        {
+            if ((Check(new PageRequest(1), query.Events.From, query.Events.To, EventStatsQuery.MaxDays) ?? CheckStats(query.Period, query.TimeZone, query.Limit)) is { } invalid)
+            {
+                return invalid;
+            }
+
+            if (!Filter(query.Events, null).TryGetValue(out var filter, out var filterError))
+            {
+                return filterError;
+            }
+
+            return filter.Rows is null
+                ? Array.Empty<HistoryEventStatsRow>()
+                : Result.Success(await store.EventStatsAsync(new HistoryEventStatsRequest(filter.Rows, query.SourcesOnly, query.Period, query.TimeZone, query.GroupBy, query.Limit),
+                    settings.QueryTimeout, ct).ConfigureAwait(false));
         });
 
     public Task<Result<Page<CommandHistoryRow>>> QueryCommandsAsync(CommandHistoryQuery query, PageRequest page, CancellationToken ct) => GuardedAsync<Page<CommandHistoryRow>>(
@@ -222,6 +227,74 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
             return rows.Select(r => new BucketCount(r.Bucket, r.Group, r.Count)).ToList();
         });
 
+    /// <summary>The filter of the events a query asks for; no filter when nothing can be visible.</summary>
+    private Result<EventRows> Filter(EventQuery query, HistoryKeyset? after)
+    {
+        var scope = ScopeSelector.Select(query.Scope, out var nothingVisible);
+        IReadOnlyList<string>? tagKeys = null;
+        if (query.Tags is { Count: > 0 })
+        {
+            var keys = tagKeyLookup.KeysOf([.. query.Tags]);
+            nothingVisible |= keys.Count == 0;
+            tagKeys = keys;
+        }
+
+        if (nothingVisible)
+        {
+            return new EventRows(null);
+        }
+
+        List<string> exact = [];
+        List<string> prefixes = [];
+        foreach (var kind in query.Kinds ?? [])
+        {
+            if (kind.EndsWith(".*", StringComparison.Ordinal) && kind.Length > 2)
+            {
+                prefixes.Add(kind[..^1]);
+            }
+            else if (kind.Contains('*', StringComparison.Ordinal) || kind.Length == 0)
+            {
+                return HistoryErrors.InvalidQuery("kinds", "pattern");
+            }
+            else
+            {
+                exact.Add(kind);
+            }
+        }
+
+        return new EventRows(new HistoryEventFilter(
+            query.From, query.To,
+            query.Categories?.Select(c => (short)c).ToList(),
+            exact.Count == 0 ? null : exact,
+            prefixes.Count == 0 ? null : prefixes,
+            query.MinSeverity is { } s ? (short)s : null,
+            query.LocationsSubtree?.Select(l => l.Value).ToList(),
+            query.Servers?.Select(x => x.Value).ToList(),
+            query.Entities,
+            tagKeys,
+            query.PersonRef,
+            query.Operator?.Value,
+            query.Text,
+            scope,
+            query.Descending,
+            after));
+    }
+
+    private static Error? CheckStats(string? period, string timeZone, int limit)
+    {
+        if (limit is < 1 or > AlarmStatsQuery.MaxRows)
+        {
+            return CommonErrors.OutOfRange(1, AlarmStatsQuery.MaxRows);
+        }
+
+        if (period is not null && !HistoryAlarmStatsRequest.Periods.Contains(period))
+        {
+            return HistoryErrors.InvalidQuery("period", "unknown");
+        }
+
+        return NodaTime.DateTimeZoneProviders.Tzdb.GetZoneOrNull(timeZone) is null ? HistoryErrors.InvalidQuery("timeZone", "unknown") : null;
+    }
+
     private static Result<IReadOnlyList<HistoryCountFilter>> ParseFilters(JsonElement filters, IReadOnlyDictionary<string, HistoryCountColumns.ColumnType> columns)
     {
         if (filters.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
@@ -317,6 +390,11 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
             r.TitleKey, HistoryJson.Parse(r.TitleArgsJson), correlation);
     }
 
+    private static HistoryAlarmFilter Filter(AlarmHistoryQuery query, HistoryScopeClause scope, HistoryKeyset? after) => new(
+        query.From, query.To, query.RuleIds, query.RuleKeys, query.Sources, query.States?.Select(x => (short)x).ToList(), query.MinPriority,
+        query.FalseAlarm, query.LocationsSubtree?.Select(l => l.Value).ToList(), scope, query.Descending, after, query.Id?.Value,
+        query.MaxPriority, query.VisibleRules, query.HiddenRules);
+
     private static AlarmHistoryRow ToAlarmRow(HistoryAlarmRow r) => new(
         r.Id, r.Time, r.RuleId, r.RuleKey, r.RuleVersion, r.SourceId, r.SourceName, r.LocationId, r.TypeId, (AlarmHistoryState)r.State, r.PriorityInitial,
         r.PriorityFinal, r.Count, r.LastOccurrenceAt, r.AcknowledgedAt, r.AcknowledgedBy, r.ResolvedAt, r.ClosedAt, r.ClosedBy, r.Report, r.EscalationLevel, r.FalseAlarm);
@@ -335,4 +413,6 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
             : null;
         return new SeriesPoint(r.Time, value, r.Min, r.Avg, r.Max, r.Count);
     }
+
+    private sealed record EventRows(HistoryEventFilter? Rows);
 }

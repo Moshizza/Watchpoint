@@ -134,7 +134,11 @@ internal static class ProblemValues
 /// <param name="BaseVersion">The version of the object the edit started from; <see langword="null"/> for a create.</param>
 /// <param name="Content">The full new document; <see langword="null"/> for a delete.</param>
 /// <param name="UpdatedAt">When the entry last changed.</param>
-public sealed record DraftEntry(Guid EntryId, ConfigObjectRef Ref, EntryOperation Operation, long? BaseVersion, JsonElement? Content, DateTimeOffset UpdatedAt);
+public sealed record DraftEntry(Guid EntryId, ConfigObjectRef Ref, EntryOperation Operation, long? BaseVersion, JsonElement? Content, DateTimeOffset UpdatedAt)
+{
+    /// <summary>Gets who saved the entry last; <see langword="null"/> for an entry of an older draft (its owner).</summary>
+    public UserId? UpdatedBy { get; init; }
+}
 
 /// <summary>The life cycle of a draft.</summary>
 public enum DraftStatus
@@ -171,6 +175,9 @@ public sealed record ApprovalInfo(UserId RequestedBy, DateTimeOffset RequestedAt
 
     /// <summary>Gets when it was approved.</summary>
     public DateTimeOffset? ApprovedAt { get; init; }
+
+    /// <summary>Gets the comment of the publish, kept until it is done.</summary>
+    public string? Comment { get; init; }
 }
 
 /// <summary>
@@ -227,4 +234,7 @@ public sealed record ChangeSet(ChangeSetId Id, DraftId Draft, long DraftVersion,
 
     /// <summary>Gets who asked for the publish and who approved it (for the audit), when it was approved or scheduled before.</summary>
     public ApprovalInfo? Approval { get; init; }
+
+    /// <summary>Gets a value indicating whether the draft is published at its scheduled time: it stays <see cref="DraftStatus.Scheduled"/> until then.</summary>
+    public bool Scheduled { get; init; }
 }

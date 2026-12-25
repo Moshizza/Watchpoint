@@ -1,0 +1,27 @@
+{
+  "key": "std.alarmStatistics",
+  "name": { "default": "Alarm statistics", "translations": { "fr": "Statistiques des alarmes", "ar": "إحصاءات الإنذارات" } },
+  "description": {
+    "default": "How many alarms were raised, where, and how fast they were handled.",
+    "translations": { "fr": "Combien d'alarmes ont été déclenchées, où, et en combien de temps elles ont été traitées.", "ar": "عدد الإنذارات وأماكنها وسرعة معالجتها." }
+  },
+  "parameters": [
+    { "name": "range", "kind": "timeRange", "label": { "default": "Period", "translations": { "fr": "Période", "ar": "الفترة" } }, "default": { "relative": "previousDays:30" }, "required": true },
+    { "name": "locations", "kind": "scope", "label": { "default": "Locations", "translations": { "fr": "Emplacements", "ar": "المواقع" } } }
+  ],
+  "blocks": [
+    {
+      "type": "kpi", "id": "figures", "items": [
+        { "label": { "default": "Alarms", "translations": { "fr": "Alarmes", "ar": "الإنذارات" } }, "data": { "source": "alarms.stats", "arguments": { "range": "{{param.range}}", "locations": "{{param.locations}}" } }, "column": "raised", "compare": true },
+        { "label": { "default": "Mean time to acknowledge", "translations": { "fr": "Temps moyen d'acquittement", "ar": "متوسط وقت الإقرار" } }, "data": { "source": "alarms.stats", "arguments": { "range": "{{param.range}}", "locations": "{{param.locations}}" } }, "column": "acknowledgeMean", "aggregate": "first", "compare": true },
+        { "label": { "default": "90% acknowledged within", "translations": { "fr": "90 % acquittées en moins de", "ar": "تم الإقرار بـ 90% خلال" } }, "data": { "source": "alarms.stats", "arguments": { "range": "{{param.range}}", "locations": "{{param.locations}}" } }, "column": "acknowledgeP90", "aggregate": "first", "compare": true },
+        { "label": { "default": "False alarms", "translations": { "fr": "Fausses alarmes", "ar": "إنذارات كاذبة" } }, "data": { "source": "alarms.stats", "arguments": { "range": "{{param.range}}", "locations": "{{param.locations}}" } }, "column": "falseAlarms", "compare": true }
+      ]
+    },
+    { "type": "chart", "id": "perDay", "title": { "default": "Alarms per day and priority", "translations": { "fr": "Alarmes par jour et priorité", "ar": "الإنذارات حسب اليوم والأولوية" } }, "kind": "stackedBar", "x": "period", "series": ["raised"], "splitBy": "band", "data": { "source": "alarms.stats", "arguments": { "range": "{{param.range}}", "locations": "{{param.locations}}", "period": "day", "groupBy": "band" } } },
+    { "type": "table", "id": "perRule", "title": { "default": "Alarms per rule", "translations": { "fr": "Alarmes par règle", "ar": "الإنذارات حسب القاعدة" } }, "columns": [{ "name": "rule" }, { "name": "raised" }, { "name": "acknowledged" }, { "name": "falseAlarms" }, { "name": "acknowledgeMean" }, { "name": "acknowledgeP90" }, { "name": "closeMean" }], "totals": ["raised", "acknowledged", "falseAlarms"], "data": { "source": "alarms.stats", "arguments": { "range": "{{param.range}}", "locations": "{{param.locations}}", "groupBy": "rule" } } },
+    { "type": "chart", "id": "sources", "title": { "default": "Sources with the most alarms", "translations": { "fr": "Sources avec le plus d'alarmes", "ar": "المصادر الأكثر إنذارًا" } }, "kind": "bar", "x": "source", "series": ["raised"], "data": { "source": "alarms.stats", "arguments": { "range": "{{param.range}}", "locations": "{{param.locations}}", "groupBy": "source" } } },
+    { "type": "table", "id": "perLocation", "title": { "default": "Alarms per location", "translations": { "fr": "Alarmes par emplacement", "ar": "الإنذارات حسب الموقع" } }, "columns": [{ "name": "location" }, { "name": "raised" }, { "name": "acknowledged" }, { "name": "falseAlarms" }, { "name": "acknowledgeMean" }], "totals": ["raised", "acknowledged", "falseAlarms"], "data": { "source": "alarms.stats", "arguments": { "range": "{{param.range}}", "locations": "{{param.locations}}", "groupBy": "location" } } }
+  ],
+  "page": { "size": "a4", "orientation": "portrait" }
+}

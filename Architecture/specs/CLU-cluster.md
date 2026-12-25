@@ -249,8 +249,10 @@ Sequence on node loss (A owns partitions P and connections C):
 
 **Work of one device on two nodes (T9.02b).** A connection and its devices' partitions can be on different nodes. The rule: requests
 go to the owner, everything shown is read from the log. Observations go from the node of the connection to the owner of the partition
-(PIP §8.1). Every node follows the whole log and so has the state and the live events of every device it knows (PIP §7.5, STA §8.5).
-Alarms and commands follow in the next parts of the task.
+(PIP §8.1). Every node follows the whole log and so has the state and the live events of every device it knows (PIP §7.5, STA §8.5),
+every alarm with its popups (ALM §9.1) and every command with the counters of the groups it took (CMD §8.1).
+What a person does to an alarm is done by the owner and answered on the node of the person (PIP §8.3, ALM §7.3). Requests on commands of a
+partition that runs elsewhere follow in the next parts of the task.
 
 As built (T9.02):
 

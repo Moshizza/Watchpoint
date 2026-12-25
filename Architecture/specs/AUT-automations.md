@@ -30,79 +30,138 @@ Log event ids: 2900–2999 ([README §8](../README.md#8-observability-convention
 ```
 Watchpoint.Automations/
 ├── Contracts/
-│   ├── AutomationDocument.cs (trigger, nodes, edges, settings), Blocks/*.cs, AutomationRun.cs, RunStatus.cs
-│   ├── IAutomationService.cs (start, cancel, pause, resume, answer task), OperatorTask.cs, AutomationErrors.cs
+│   ├── AutomationErrors.cs
+│   ├── (with the runs) AutomationRun.cs, RunStatus.cs, IAutomationService.cs (start, cancel, pause, resume, answer task), OperatorTask.cs
 ├── Internal/
-│   ├── Compile/FlowCompiler.cs (document → executable plan, validation), BlockCatalogue.cs
+│   ├── Document/AutomationModel.cs (the flow as read), AutomationReader.cs, Fields.cs (JSON pointers of problems), TextTemplate.cs (placeholders)
+│   ├── Compile/FlowCompiler.cs (document → executable plan, checks), FlowGraph.cs, TriggerNames.cs (what `trigger` has), SiteTypes.cs, IdentityCheck.cs
+│   ├── Configuration/AutomationDocuments.cs (object type, calendar uses), AutomationApplier.cs
 │   ├── Triggers/TriggerIndex.cs, AutomationSubscriber.cs (IPartitionSubscriber, Order 400), ScheduleTriggers.cs, WebhookTriggers.cs
 │   ├── Engine/RunExecutor.cs, RunStateStore.cs (per partition), StepExecutors/*.cs, Timers.cs, ConcurrencyGate.cs, DryRunSink.cs
 │   ├── Tasks/OperatorTaskService.cs
 │   ├── Templates/ (flows JSON en/fr/ar)
-│   └── Storage/AutomationsDbContext.cs (run summaries for queries)
+│   └── Storage/AutomationsDbContext.cs (definitions; run summaries for queries), AutomationStore.cs
 ├── AutomationsModule.cs, AutomationsLog.cs
 ```
 
 ## 4. Document model (T8.01)
 
+The document is the object `automations.automation` of the configuration (CFG §4); its id and version are those of the
+configuration object. Everything the reader does not know is refused, also a misspelt field: a flow never silently leaves
+something out.
+
 ```jsonc
 {
-  "schemaVersion": 1,
-  "id": "…", "key": "fire-evacuation-a", "name": { "en": "Fire evacuation – Building A" },
-  "enabled": true, "safety": true,                    // safety: keeps running during maintenance "pause non-safety automations" (MNT)
-  "identity": "user-…",                               // Script-kind user whose rights apply (required)
-  "trigger": { "kind": "alarm", "transition": "raised", "rule": "std.fire.alarm", "scope": { "locations": ["loc-A"] } },
-  "concurrency": { "policy": "skipIfRunning", "key": "{{trigger.location}}" },   // parallel | queue | skipIfRunning | replace; optional key per value
-  "variables": [ { "name": "openFailures", "type": "int", "initial": 0 } ],
+  "key": "door-forced",                               // ^[a-z][a-zA-Z0-9.-]{1,99}$, unique
+  "name": { "default": "Door forced", "translations": { "fr": "Porte forcée" } },
+  "enabled": true,
+  "safety": false,                                    // life safety: goes on during maintenance, its commands go first; §5.1
+  "identity": "<user id>",                            // Script user whose rights its steps use (required)
+  "location": "<location id>",                        // where it belongs, for automations.view/run/control; optional: the whole site
+  "trigger": { "kind": "event", "events": ["doorPosition.forced"], "scope": { "locationsSubtree": ["<location id>"] },
+               "condition": "inSchedule('nights')" },
+  "concurrency": { "policy": "skipIfRunning", "key": "{{trigger.location}}" },   // parallel | queue | skipIfRunning | replace; optional key per value; maxParallel 1–20
+  "variables": [ { "name": "failures", "type": "int", "initial": 0 } ],          // bool | int | decimal | string
   "nodes": [
-    { "id": "n1", "type": "command", "target": { "selector": { "location": "{{trigger.location}}", "category": "accessControl", "type": "ac.door" } },
-      "command": "doorMode.setMode", "arguments": { "mode": "emergencyOpen" }, "await": "verified", "timeout": "PT15S",
-      "onFailure": "continue", "outputs": { "failed": "openFailures" } },
-    { "id": "n2", "type": "showOnScreens", "audience": { "workstationGroups": ["video-wall"] }, "show": { "cameras": { "linkedTo": "{{trigger.source}}" } } },
-    { "id": "n3", "type": "notify", "recipients": [ { "group": "security-team" } ], "template": "automation.fire" },
-    { "id": "n4", "type": "if", "condition": { "expression": "vars.openFailures > 0" } },
-    { "id": "n5", "type": "raiseAlarm", "title": { "en": "Exit door not open" }, "priority": 900, "source": "{{trigger.source}}" }
+    { "id": "unlock", "type": "command", "target": { "selector": { "locationsSubtree": ["{{trigger.location}}"], "types": ["ac.door"] } },
+      "command": "doorMode.setMode", "arguments": { "mode": "unlocked" }, "await": "verified", "timeout": "PT15S",
+      "onFailure": "continue", "outputs": { "failed": "failures" }, "position": { "x": 10, "y": 20 } },
+    { "id": "check", "type": "if", "condition": "vars.failures > 0" },
+    { "id": "failed", "type": "end", "status": "failed", "message": "{{vars.failures}} doors" }
   ],
-  "edges": [ { "from": "n1", "to": "n2" }, { "from": "n2", "to": "n3" }, { "from": "n3", "to": "n4" }, { "from": "n4", "to": "n5", "branch": "then" } ],
-  "failurePolicy": "stopAndAlarm",                    // stop | continue | stopAndAlarm (raises system alarm "Automation failed")
-  "limits": { "maxDuration": "PT1H", "maxSteps": 500 }
+  "edges": [ { "from": "unlock", "to": "check" }, { "from": "check", "to": "failed", "branch": "then" } ],
+  "failurePolicy": "stop",                            // stop (default) | continue | stopAndAlarm (raises system alarm "Automation failed")
+  "limits": { "maxDuration": "PT1H", "maxSteps": 500, "maxStartAge": "PT60S", "maxStartsPerMinute": 60 }   // these are the defaults
 }
 ```
+
+| Part | Rule |
+|---|---|
+| `scope`, `selector` | `devices`, `locationsSubtree`, `types`, `categories`, `servers`, `tagsAll`, `tagsAny`, as in alarm rules (ALM §4.1): values of a list are ORed, lists ANDed. Ids are full UUIDs; in the target of a step one may be a placeholder, in a trigger never |
+| Node ids, variables, branches | `^[a-z][a-zA-Z0-9]{0,31}$`, so that expressions can name them. `position` is the editor's |
+| `edges` | One first step (nothing leads to it), one next step per outcome, no way back (`repeat` holds its steps itself). A step without a next one ends the run as succeeded; ways may meet again |
+| `limits.maxStartAge` | The oldest start that still runs, 1 s to 15 min: a door that opens ten minutes after its reason is a danger. An older start is recorded as `skipped` |
+| `limits.maxStartsPerMinute` | 1 to 600; there is one more limit for the whole site (§7.2) |
+
 
 ### 4.1 Block catalogue
 
 | Category | Blocks (type) |
 |---|---|
 | Triggers | `event` (event path + scope + payload filters), `property` (device/scope + property + condition, edge `becomesTrue`), `alarm` (transition raised/acknowledged/resolved/closed/escalated; rule, priority range, scope), `commandResult` (command, outcome), `schedule` (cron, calendar edge, sunrise/sunset ± offset for a location's coordinates), `manual` (with typed parameters; from synoptic button, alarm procedure, menu), `called` (by script/automation, typed parameters and return), `webhook` (inbound, §6.4), `maintenance` (started/ended) |
-| Conditions | `if` (condition group: device state, property comparison, time/calendar, alarm state, variable comparison, CEL expression; AND/OR nesting), `switch` (value → branches) |
-| Actions | `command` (single/group selector; await `accepted|completed|verified`; outputs succeeded/failed counts), `raiseAlarm`, `updateAlarm` (priority, comment), `closeAlarm`, `comment`, `notify`, `showOnScreens` (synoptic, cameras, popup message → workstations/user groups), `setVirtual` (virtual device property, SCR), `startAutomation` (fire-and-forget or await), `callScript` (function, typed args, result into variable), `http` (allow-listed endpoint id, method, body template, response into variable), `bookmark`, `snapshot`, `setVariable` |
-| Flow | `wait` (duration), `waitUntil` (condition + timeout → branches `met`/`timeout`), `repeat` (count ≤ 100, body sub-flow), `parallel` (branches, join all/any), `try` (body, onFailure branch), `end` |
+| Conditions | `if` (`condition`: an expression, branches `then`/`else`; the groups of the editor are written as one expression), `switch` (`value`: an expression; `cases` with `branch` and `equals`; else `default`) |
+| Actions | `command` (`target` `deviceId` or `selector`; await `accepted|completed|verified`; outputs `succeeded`/`failed`/`total` counts), `raiseAlarm`, `updateAlarm` (priority, comment), `closeAlarm`, `comment`, `notify`, `showOnScreens` (synoptic, cameras, popup message → workstations/user groups), `setVirtual` (virtual device property, SCR), `startAutomation` (fire-and-forget or await), `callScript` (function, typed args, result into variable), `bookmark`, `snapshot`, `setVariable` (`variable`, `value`: an expression). `http` is left out for now (decision T8.01) |
+| Flow | `end` (`status` succeeded/failed, `message`), `wait` (duration), `waitUntil` (condition + timeout → branches `met`/`timeout`), `repeat` (count ≤ 100, body sub-flow), `parallel` (branches, join all/any), `try` (body, onFailure branch) |
 | Operator | `askOperator` (audience users/groups/workstations; kind confirm/choose/text; text localized; timeout + default; outputs answer, answeredBy) |
 
-Placeholders `{{trigger.*}}`, `{{vars.*}}`, `{{steps.<id>.*}}` in strings and selectors —
-template syntax shared with NOT renderer (no code). Expressions use EXP with an environment
-containing `trigger`, `vars`, `steps`, `device(...)`, `now`, `inSchedule(...)`.
+**What runs today.** The triggers `event`, `property`, `alarm`, `commandResult`, `manual` and the steps `command`, `if`, `switch`,
+`setVariable`, `end` can be published. Every other one of the table is refused with `aut.block.not_available`, so that nobody publishes
+a flow of which a part would silently not run. Until the engine is there, an enabled automation has the warning `aut.engine.not_available`.
+
+Expressions (EXP) and placeholders `{{…}}` name the same things; a placeholder is a name, never an expression. A text that is nothing but
+one placeholder keeps the type of its value.
+
+| Name | Members |
+|---|---|
+| `trigger` | `time`; from a device `device`, `deviceName`, `type`, `location` (ids as text); `event`: `event`, `severity`, `payload.<field>`; `alarm`: `alarm`, `transition`, `rule`, `ruleKey`, `priority`; `commandResult`: `command`, `commandId`, `outcome`; `manual`: `user`, `parameters.<name>` |
+| `vars` | The variables |
+| `steps.<id>` | `succeeded`, `failed`, `total` of a command step that may have run **before** (not one of another branch) |
+| `device` | The device of the trigger as it is now, in expressions only; not with `manual`. In the condition of a `property` trigger it is what is watched |
+
+`now`, `inSchedule("key")` and the functions of EXP §4.4 are there too. A member that does not exist is an error, not an empty value.
 
 ## 5. Compilation and validation (T8.01)
 
-`FlowCompiler` (on CFG validate and at load): schema; graph checks (single trigger, all nodes
-reachable, no cycles except through `repeat`, branches labelled correctly, `parallel` joins
-well-formed); references exist (devices, selectors resolve to ≥ 1 device at validation →
-warning when empty, rules, templates, groups, workstations groups, scripts and functions with
-signature match, virtual devices, HTTP endpoints); expression checks (EXP); placeholders exist in
-the trigger's output model; command arguments validate against type schemas; **identity rights**:
-the identity must hold the permissions for every command/notify/alarm action on the targeted
-scope (RGT `Explain` used to produce plain messages: "The automation identity 'Fire robot' is not
-allowed to open doors of Building B"); limits. Plain-language problems with fixes, like CFG.
+`FlowCompiler` runs when a draft is checked, when it is published and when automations are loaded. Its problems are data with the JSON
+pointer of the field (CFG §5):
+
+- **Document**: every field known, of the right form and within its bounds; key unique, also within the draft.
+- **Flow**: a first step, no way back, branches that the step has (§4).
+- **What it names**: events and commands exist on the device types of the scope or target; references to devices, places, tags, rules and
+  the user are checked by CFG, so none of them is deleted while an automation uses it; calendars exist, and the module reports their use
+  (SCH §7). A target that selects no device now is a warning, one with devices that lack the command too.
+- **Expressions and placeholders**: names, types of variables, outputs and switch cases.
+- **Arguments** of commands against the parameter schema (MOD §4.3). Where a value is a placeholder, its type is checked now and the value
+  when the command is sent.
+
+### 5.1 Rights
+
+Every command is authorised again when it is sent (CMD §5). Publishing checks what can be known before, against the rights in force:
+
+| Rule | Problem |
+|---|---|
+| The identity is an existing, enabled user of the kind Script, valid now | `aut.identity.unusable` |
+| Whoever publishes holds every right of the identity (RGT §10, `IRightsDelegation`): nobody gets more by letting a robot act. An unknown publisher is refused | `aut.identity.not_delegable` |
+| The identity has the right for each command on every device the target selects now, and may see the devices a selector finds (CMD leaves out the others) | `aut.identity.missing_rights`, with how many and which. A warning when a placeholder decides which device it will be and the right is there for some |
+| A right with a calendar holds only at certain times | `aut.identity.rights_by_calendar` (warning) |
+| A command that needs a second person (`RequireFourEyes` on a device the target can reach, also through a placeholder) cannot be published: there is no approval step yet, and no way around it | `aut.command.approval_required` |
+| **What starts it** can be passed on by the flow, so the identity needs the right to see it: `operate.devices.view` on every device of the trigger's scope, and `alarms.view` for an alarm. Personal fields of an event are left out for an identity without `operate.personalData.view` | `aut.identity.missing_rights` at `/trigger` |
+| `safety` needs `commands.priority.critical` of the **identity**, at the publish and in every run. The publisher has it too, because they hold every right of the identity; the automation goes on when that person leaves | `aut.safety.not_allowed` |
+| **Step-up** (CFG §7.1): publishing needs a fresh proof when a step can send a command of critical risk, when the right of the identity asks for it, or with `safety`. A placeholder in an argument counts as its most dangerous value | `identity.stepup.required` |
+
+An automation that is **not enabled** gets these as warnings and needs no proof: switching one off must never fail for want of a right.
 
 ## 6. Triggers (T8.01)
 
-- `AutomationSubscriber` (PIP partition subscriber, Order 400 — after ALM 300): `TriggerIndex`
-  maps record kinds (event paths, properties, alarm transitions, command results) to automations;
-  evaluation of trigger filters on the record; matching → **start request**.
-- Start requests are posted to the **automation's partition** (`Partitioning.Of(automationId)`)
-  via `IPartitionDispatcher` as record `automation.startRequested { automationId, version,
-  trigger payload, correlation }` so that runs of one automation are serialised in one partition
-  (concurrency policies are deterministic).
+- `AutomationSubscriber` (PIP partition subscriber, Order 400, after STA, CMD and ALM) looks each record up in the `TriggerIndex` (event path,
+  property, alarm change, outcome of a command) and evaluates scope and condition **with the time of the record**.
+- A match writes **`automation.startRequested`** as a follow-up in the partition of the device: `{ automation, version, at, trigger, cause? }`.
+  Its id is made from the automation and the trigger record, and is the id of the run. So a record that is looked at twice (a replay after a
+  stop, another node) asks for the same run, and the log keeps it once (PIP §7.4). `cause` is the run whose command led to the record.
+- **Nothing is remembered between records.** How far a partition was looked at is stored with the snapshots (consumer `automations`); after a
+  stop the records behind it are looked at again, and a match whose request was not written is found then. The age of the start decides
+  whether it still runs (§4, `maxStartAge`).
+- **A record from before the publish of a version does not start it** (`published_at`): after a stop, records are looked at again with the
+  automations of now.
+- **`property` starts when its condition becomes true**: it holds with the new value of the record and did not hold with the value before
+  (`prev`). A first value is no change, nor is one that only changes its quality. The condition must name a property
+  (`aut.trigger.no_property`); a lost connection starts through an alarm.
+- **The states are those after a whole batch** (PIP §7.3). For each record the subscriber puts back what the device's properties were at its
+  moment, from `prev` of the later records of the batch; otherwise a condition on two properties would start twice, or not at all, depending
+  on how records are batched. Health and place are not put back. If the snapshot of this consumer is older than that of the state, the
+  records between the two are looked at with later states; that needs a failed snapshot write before the stop.
+- An event a remote host sent long after it happened (`replayed`) starts nothing, as for alarms.
+- Which run follows from a request, and the engine: §7.
 - Schedule triggers through SCH (`TriggerSpec` cron / calendar edge / `Sun(location, event,
   offset)` — SCH gains sun times computation with NodaTime + a NOAA algorithm implementation,
   added by T8.01); fired once per occurrence (leader-only in M9).
@@ -111,8 +170,6 @@ allowed to open doors of Building B"); limits. Plain-language problems with fixe
 - **Webhook**: `POST /api/v1/automations/hooks/{hookId}` with HMAC-SHA256 signature header
   (`X-Watchpoint-Signature`, secret per hook in SEC) or shared token; body JSON validated
   against the hook's parameter schema; rate-limited 60/min per hook.
-- Recovery: triggers are evaluated on live records only — on replay the subscriber does not
-  start runs (PIP recovery flag), avoiding duplicate runs.
 
 ## 7. Engine (T8.01)
 
@@ -140,6 +197,20 @@ Records in the automation partition (all JSON payloads, small):
   steps (conditions, variables) re-executed.
 - Timers (`wait`, `waitUntil` timeout, task timeout, maxDuration) in `OnTick`; `waitUntil`
   conditions re-evaluated on relevant records (index by referenced devices) and on tick.
+
+### 7.1a The rules of a run
+
+`RunLogic` has no clock, log or device: from the state of a run follows one move, and the same state gives the same move. `RunState.After`
+applies what happened, the same live, after a restart and on another node.
+
+- `if` and `switch`: an unknown value is not true; an expression that fails (such as a division by zero) ends the run as failed, whatever the
+  failure policy says, because there is no branch to take.
+- `setVariable`: a variable keeps its type and never becomes unknown (`aut.step.value_unknown`); then the failure policy decides.
+- `command`: the step fails when one device did not do it. `onFailure` decides, else the failure policy. Its counts go on either way. A
+  placeholder in the target that gives no id fails the step (`aut.step.target_invalid`); leaving that filter out would reach more devices.
+- The **command key** is `aut:<run>:<number of the step in the run>`: the same however often the run is taken up, another one for every step.
+- The reason of a command is that of the step, else the name of the automation (critical commands need one, CMD §5).
+- `maxSteps` ends the run as failed, `maxDuration` as timed out, both with `aut.limits.exceeded`.
 
 ### 7.2 Concurrency policies
 
@@ -205,9 +276,12 @@ manual start buttons for `manual` automations (`automations.run`), operator task
 
 Permissions added to RGT: `automations.view` (Locations), `automations.run` (Locations),
 `automations.control` (Locations), `automations.answer` (None), `automations.testReal` (None),
-`config.automations.view/edit` (Locations).
+`config.automations.view/edit` (Locations; as for alarm rules, changing an automation needs them for the whole site).
 
 ## 11. Data, API, errors, observability
+
+The published automations are in `wp_automations.definitions` (id, key, document jsonb, version, published_at), written in the publish transaction
+(CFG §7.1).
 
 Run summaries are projected to `wp_automations.runs` (id, automation_id, version, status,
 started_at, finished_at, trigger jsonb, steps_count, error) and `run_steps` (run_id, step_id,
@@ -216,7 +290,7 @@ retention 90 days (HIS-like job).
 
 | Method and path | Permission | Description |
 |---|---|---|
-| `GET/POST/PATCH/DELETE /api/v1/automations…` | `config.automations.view/edit` | CFG-backed documents |
+| `/api/v1/drafts…` with the type `automations.automation` | `config.automations.view/edit` | The documents, as for every configuration object (CFG §6) |
 | `POST /api/v1/automations/{id}/start` | `automations.run` | Manual start with parameters |
 | `POST /api/v1/automations/{id}/test` | `config.automations.edit` | Dry run |
 | `GET /api/v1/automation-runs?automation=&status=&from=&to=` / `{runId}` | `automations.view` | |
@@ -227,10 +301,16 @@ retention 90 days (HIS-like job).
 
 Live topic `automationRuns` (filter automation ids/status) and `automationTasks` (own).
 
-Errors: `aut.document.invalid`, `aut.identity.missing_rights` (args permission, scope),
-`aut.trigger.invalid`, `aut.reference.missing`, `aut.run.not_found`, `aut.run.not_running`,
+Problems of a document (§5): `aut.key.duplicate`, `aut.block.not_available`, `aut.engine.not_available`, `aut.trigger.event_unknown`,
+`aut.trigger.scope_empty`, `aut.trigger.no_property`, `aut.flow.empty`, `aut.flow.start_unclear`, `aut.flow.cycle`, `aut.flow.step_unknown`, `aut.flow.branch_twice`,
+`aut.flow.branch_unknown`, `aut.expression.invalid`, `aut.expression.type`, `aut.placeholder.unknown`, `aut.calendar.unknown`,
+`aut.variable.unknown`, `aut.command.unsupported`, `aut.command.approval_required`, `aut.target.empty`, `aut.target.not_published`,
+`aut.identity.unusable`, `aut.identity.missing_rights`, `aut.identity.rights_by_calendar`, `aut.identity.not_delegable`,
+`aut.safety.not_allowed`.
+
+Errors: `aut.run.not_found`, `aut.run.not_running`,
 `aut.task.not_found`, `aut.task.already_answered`, `aut.task.not_in_audience`,
-`aut.step.outcome_unknown`, `aut.limits.exceeded`, `aut.hook.invalid_signature`,
+`aut.step.outcome_unknown`, `aut.step.target_invalid`, `aut.step.value_unknown`, `aut.flow.failed`, `aut.limits.exceeded`, `aut.hook.invalid_signature`,
 `aut.concurrency.queue_full`.
 
 | EventId | Level | Message |
@@ -239,6 +319,8 @@ Errors: `aut.document.invalid`, `aut.identity.missing_rights` (args permission, 
 | 2901 | Information | Automation {Key} run {RunId} finished {Status} in {ElapsedMs} ms |
 | 2910 | Warning | Automation {Key} step {StepId} failed: {Error} |
 | 2911 | Warning | Automation {Key} run {RunId} step {StepId} outcome unknown after recovery |
+| 2930 | Warning | Automation {Key} cannot run any more: {Problems} |
+| 2931 | Error | The trigger of automation {Key} could not be evaluated for record {RecordId} |
 | 2920 | Information | Operator task {TaskId} answered by {User}: {Answer} |
 
 Metrics: `watchpoint.automations.runs` (counter: automation, status),

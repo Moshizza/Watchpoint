@@ -1,0 +1,591 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Watchpoint.Automations.Contracts;
+using Watchpoint.Commands.Contracts;
+using Watchpoint.Configuration.Contracts;
+using Watchpoint.Expressions.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
+using Watchpoint.Kernel.Values;
+using Watchpoint.Model.Contracts;
+using Watchpoint.Model.Documents;
+
+namespace Watchpoint.Automations.Internal.Document;
+
+/// <summary>Reads an automation from its document (spec AUT §4). Everything that is not understood is a problem: a flow never silently leaves something out.</summary>
+internal static partial class AutomationReader
+{
+    /// <summary>The oldest start that runs, unless the document says otherwise.</summary>
+    public static readonly TimeSpan DefaultStartAge = TimeSpan.FromSeconds(60);
+
+    private static readonly TimeSpan _maxStartAge = TimeSpan.FromMinutes(15);
+
+    /// <summary>The triggers of the specification this version does not run.</summary>
+    private static readonly HashSet<string> _laterTriggers = new(["schedule", "webhook", "called", "maintenance"], StringComparer.Ordinal);
+
+    /// <summary>The steps of the specification this version does not run.</summary>
+    private static readonly HashSet<string> _laterSteps = new(
+        ["raiseAlarm", "updateAlarm", "closeAlarm", "comment", "notify", "showOnScreens", "setVirtual", "startAutomation", "callScript", "http", "bookmark", "snapshot",
+            "wait", "waitUntil", "repeat", "parallel", "try", "askOperator"], StringComparer.Ordinal);
+
+    private static readonly CommandState[] _outcomes =
+        [CommandState.Rejected, CommandState.Succeeded, CommandState.Failed, CommandState.TimedOut, CommandState.Expired, CommandState.Cancelled, CommandState.Verified, CommandState.Unverified];
+
+    /// <summary>Reads a document.</summary>
+    /// <param name="id">The automation.</param>
+    /// <param name="content">The document.</param>
+    /// <returns>The automation and the problems; without the automation when a part of it could not be read.</returns>
+    public static (Automation? Automation, List<Problem> Problems) Read(Guid id, JsonElement content)
+    {
+        List<Problem> problems = [];
+        if (content.ValueKind != JsonValueKind.Object)
+        {
+            return (null, [Fields.Error(CommonErrorCodes.ValueInvalidFormat.Value, null, ("expected", "object"))]);
+        }
+
+        var f = new Fields(content, string.Empty, problems);
+        var key = f.Text("key", required: true, maxLength: 100);
+        if (key is not null && !KeyPattern().IsMatch(key))
+        {
+            f.Refuse(CommonErrorCodes.ValueInvalidFormat.Value, "key", ("expected", KeyPattern().ToString()));
+        }
+
+        var name = Name(f);
+        var enabled = f.Flag("enabled", fallback: true);
+        var safety = f.Flag("safety");
+        var identity = Id(f, "identity", required: true);
+        var location = Id(f, "location");
+        var trigger = f.Object("trigger", required: true) is { } t ? ReadTrigger(t) : null;
+        var concurrency = f.Object("concurrency", required: true) is { } c ? Concurrency(c) : null;
+        var variables = Variables(f, problems);
+        var steps = Steps(f, problems);
+        var edges = Edges(f);
+        var policy = f.Word("failurePolicy", (FailurePolicy?)FailurePolicy.Stop);
+        var limits = f.Object("limits") is { } l ? ReadLimits(l) : _defaultLimits;
+        f.Done();
+        return problems.Count > 0 || key is null || name is null || identity is null || trigger is null || concurrency is null || policy is null
+            ? (null, problems)
+            : (new Automation(AutomationId.From(id), key, name, enabled, safety, UserId.From(identity.Value), location is { } at ? LocationId.From(at) : null, trigger, concurrency,
+                variables, steps, edges, policy.Value, limits), problems);
+    }
+
+    /// <summary>The key of a document, if it has one.</summary>
+    /// <param name="content">The document.</param>
+    /// <returns>The key, or <see langword="null"/>.</returns>
+    public static string? KeyOf(JsonElement? content) =>
+        content is { ValueKind: JsonValueKind.Object } o && o.TryGetProperty("key", out var key) && key.ValueKind == JsonValueKind.String ? key.GetString() : null;
+
+    private static readonly Limits _defaultLimits = new(TimeSpan.FromHours(1), 500, DefaultStartAge, 60);
+
+    private static Limits ReadLimits(Fields f)
+    {
+        var limits = new Limits(
+            f.Duration("maxDuration", _defaultLimits.MaxDuration, TimeSpan.FromSeconds(1), TimeSpan.FromDays(7)),
+            f.Number("maxSteps", _defaultLimits.MaxSteps, 1, 10_000),
+            f.Duration("maxStartAge", _defaultLimits.MaxStartAge, TimeSpan.FromSeconds(1), _maxStartAge),
+            f.Number("maxStartsPerMinute", _defaultLimits.MaxStartsPerMinute, 1, 600));
+        f.Done();
+        return limits;
+    }
+
+    private static LocalizedName? Name(Fields parent)
+    {
+        if (parent.Object("name", required: true) is not { } f)
+        {
+            return null;
+        }
+
+        var text = f.Text("default", required: true);
+        Dictionary<string, string> translations = new(StringComparer.Ordinal);
+        if (f.Get("translations") is { ValueKind: JsonValueKind.Object } given && f.Object("translations") is { } t)
+        {
+            foreach (var culture in given.EnumerateObject().Select(p => p.Name))
+            {
+                if (t.Text(culture) is { } translation)
+                {
+                    translations[culture] = translation;
+                }
+            }
+        }
+
+        f.Done();
+        return text is null ? null : new LocalizedName(text, translations);
+    }
+
+    private static ConcurrencyRule? Concurrency(Fields f)
+    {
+        var policy = f.Word<ConcurrencyPolicy>("policy");
+        var key = f.Template("key");
+        var max = policy == ConcurrencyPolicy.Parallel ? f.Number("maxParallel", 20, 1, 20) : 1;
+        f.Done();
+        return policy is null ? null : new ConcurrencyRule(policy.Value, key, max);
+    }
+
+    private static List<Variable> Variables(Fields parent, List<Problem> problems)
+    {
+        List<Variable> variables = [];
+        foreach (var f in parent.Objects("variables", max: 50))
+        {
+            var name = Identifier(f, "name");
+            var type = f.Word<ValueType>("type");
+            var initial = f.Get("initial", required: true);
+            f.Done();
+            if (name is null || type is null || initial is null)
+            {
+                continue;
+            }
+
+            if (variables.Any(v => v.Name == name))
+            {
+                f.Refuse(CommonErrorCodes.ValueDuplicate.Value, "name", ("value", name));
+            }
+
+            if (Value(initial.Value, type.Value) is { } value)
+            {
+                variables.Add(new Variable(name, TypeOf(type.Value), value));
+            }
+            else
+            {
+                problems.Add(Fields.Error(CommonErrorCodes.ValueInvalidFormat.Value, f.At("initial"), ("expected", Word(type.Value))));
+            }
+        }
+
+        return variables;
+    }
+
+    private static Trigger? ReadTrigger(Fields f)
+    {
+        if (f.Text("kind", required: true) is not { } kind)
+        {
+            return null;
+        }
+
+        Trigger? trigger = null;
+        switch (kind)
+        {
+            case "event":
+                var events = Paths(f, "events", (string? t, out EventPath p) => EventPath.Parse(t).TryGetValue(out p, out _));
+                var eventScope = Scope(f, required: true);
+                var eventCondition = Expression(f, "condition");
+                trigger = events is null || eventScope is null ? null : new Trigger.Event(events, eventScope, eventCondition);
+                break;
+            case "property":
+                var scope = Scope(f, required: true);
+                var condition = Expression(f, "condition", required: true);
+                trigger = scope is null || condition is null ? null : new Trigger.Property(scope, condition);
+                break;
+            case "alarm":
+                var transitions = f.Words<AlarmChange>("transitions");
+                var rules = Ids(f, "rules");
+                var alarmScope = Scope(f, required: false);
+                var min = f.Number("minPriority", 1, 1, 1000);
+                var max = f.Number("maxPriority", 1000, 1, 1000);
+                if (max < min)
+                {
+                    f.Refuse(CommonErrorCodes.ValueOutOfRange.Value, "maxPriority", ("min", min), ("max", 1000));
+                }
+
+                var alarmCondition = Expression(f, "condition");
+                trigger = transitions is null ? null : new Trigger.Alarm(transitions, [.. rules.Select(AlarmRuleId.From)], alarmScope, min, max, alarmCondition);
+                break;
+            case "commandResult":
+                var commands = Paths(f, "commands", (string? t, out CommandPath p) => CommandPath.Parse(t).TryGetValue(out p, out _));
+                var outcomes = f.Words("outcomes", _outcomes);
+                var commandScope = Scope(f, required: false);
+                var commandCondition = Expression(f, "condition");
+                trigger = commands is null || outcomes is null ? null : new Trigger.CommandResult(commands, outcomes, commandScope, commandCondition);
+                break;
+            case "manual":
+                trigger = new Trigger.Manual(Parameters(f));
+                break;
+            default:
+                Unknown(f, "kind", kind, _laterTriggers, ["event", "property", "alarm", "commandResult", "manual"]);
+                return null;
+        }
+
+        f.Done();
+        return trigger;
+    }
+
+    private static List<Parameter> Parameters(Fields parent)
+    {
+        List<Parameter> parameters = [];
+        foreach (var f in parent.Objects("parameters", max: 20))
+        {
+            var name = Identifier(f, "name");
+            var type = f.Word<ValueType>("type");
+            var required = f.Flag("required");
+            f.Done();
+            if (name is not null && parameters.Any(p => p.Name == name))
+            {
+                f.Refuse(CommonErrorCodes.ValueDuplicate.Value, "name", ("value", name));
+            }
+
+            if (name is not null && type is { } known)
+            {
+                parameters.Add(new Parameter(name, TypeOf(known), required));
+            }
+        }
+
+        return parameters;
+    }
+
+    private static List<Step> Steps(Fields parent, List<Problem> problems)
+    {
+        List<Step> steps = [];
+        HashSet<string> ids = new(StringComparer.Ordinal);
+        foreach (var f in parent.Objects("nodes", required: true))
+        {
+            var id = Identifier(f, "id");
+            if (id is not null && !ids.Add(id))
+            {
+                f.Refuse(CommonErrorCodes.ValueDuplicate.Value, "id", ("value", id));
+            }
+
+            // Where the editor draws it: nothing the engine reads.
+            f.Get("position");
+            if (f.Text("type", required: true) is not { } type)
+            {
+                continue;
+            }
+
+            var at = id ?? string.Empty;
+            Step? step = null;
+            switch (type)
+            {
+                case "command":
+                    step = Command(f, at);
+                    break;
+                case "if":
+                    step = Expression(f, "condition", required: true) is { } condition ? new Step.If(at, f.Path, condition) : null;
+                    break;
+                case "switch":
+                    var value = Expression(f, "value", required: true);
+                    var cases = Cases(f, problems);
+                    step = value is null ? null : new Step.Switch(at, f.Path, value, cases);
+                    break;
+                case "setVariable":
+                    var variable = f.Text("variable", required: true);
+                    var source = Expression(f, "value", required: true);
+                    step = variable is null || source is null ? null : new Step.SetVariable(at, f.Path, variable, source);
+                    break;
+                case "end":
+                    step = new Step.End(at, f.Path, f.Word("status", (EndStatus?)EndStatus.Succeeded) == EndStatus.Failed, f.Template("message"));
+                    break;
+                default:
+                    Unknown(f, "type", type, _laterSteps, ["command", "if", "switch", "setVariable", "end"]);
+                    continue;
+            }
+
+            f.Done();
+            if (step is not null && id is not null)
+            {
+                steps.Add(step);
+            }
+        }
+
+        return steps;
+    }
+
+    private static Step.Command? Command(Fields f, string id)
+    {
+        CommandTarget? target = null;
+        if (f.Object("target", required: true) is { } t)
+        {
+            if (t.Get("deviceId") is not null)
+            {
+                target = IdOrPlaceholder(t, "deviceId") is { } device ? new CommandTarget.Device(device) : null;
+            }
+            else if (t.Object("selector", required: true) is { } s)
+            {
+                var selector = Selector(s, placeholders: true);
+                if (selector.IsEmpty)
+                {
+                    t.Refuse(CommonErrorCodes.ValueRequired.Value, "selector");
+                }
+
+                target = new CommandTarget.Several(selector);
+            }
+
+            t.Done();
+        }
+
+        CommandPath path = default;
+        var known = f.Text("command", required: true) is { } command && (CommandPath.Parse(command).TryGetValue(out path, out _) || f.Format<string>("command", "capability.command") is not null);
+        var arguments = f.Get("arguments");
+        if (arguments is { ValueKind: not JsonValueKind.Object })
+        {
+            f.Format<string>("arguments", "object");
+        }
+
+        var await = f.Word("await", (CommandAwait?)CommandAwait.Completed);
+        var timeout = f.Duration("timeout", TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1), TimeSpan.FromHours(1));
+        CommandPriority? priority = f.Get("priority") is null ? null : f.Word<CommandPriority>("priority");
+        var reason = f.Text("reason", maxLength: 500);
+        bool? goesOn = f.Get("onFailure") is null ? null : f.Word<OnFailure>("onFailure") == OnFailure.Continue;
+        Dictionary<string, string> outputs = new(StringComparer.Ordinal);
+        if (f.Object("outputs") is { } o)
+        {
+            foreach (var output in Step.Command.Counts)
+            {
+                if (o.Text(output) is { } variable)
+                {
+                    outputs[output] = variable;
+                }
+            }
+
+            o.Done();
+        }
+
+        return target is null || !known || await is null ? null
+            : new Step.Command(id, f.Path, target, path, arguments?.Clone() ?? _noArguments, await.Value, timeout, priority, reason, goesOn, outputs);
+    }
+
+    private static List<SwitchCase> Cases(Fields parent, List<Problem> problems)
+    {
+        List<SwitchCase> cases = [];
+        foreach (var f in parent.Objects("cases", required: true, max: 20))
+        {
+            var branch = Identifier(f, "branch");
+            var value = f.Get("equals", required: true);
+            f.Done();
+            if (branch is null || value is null)
+            {
+                continue;
+            }
+
+            if (branch == "default" || cases.Any(c => c.Branch == branch))
+            {
+                f.Refuse(CommonErrorCodes.ValueDuplicate.Value, "branch", ("value", branch));
+            }
+
+            if (Literal(value.Value) is { } literal)
+            {
+                cases.Add(new SwitchCase(branch, literal));
+            }
+            else
+            {
+                problems.Add(Fields.Error(CommonErrorCodes.ValueInvalidFormat.Value, f.At("equals"), ("expected", "string, number or boolean")));
+            }
+        }
+
+        return cases;
+    }
+
+    private static List<Edge> Edges(Fields parent)
+    {
+        List<Edge> edges = [];
+        foreach (var f in parent.Objects("edges", max: 1000))
+        {
+            var from = f.Text("from", required: true);
+            var to = f.Text("to", required: true);
+            var branch = f.Text("branch");
+            f.Done();
+            if (from is not null && to is not null)
+            {
+                edges.Add(new Edge(from, to, branch, f.Path));
+            }
+        }
+
+        return edges;
+    }
+
+    private static DeviceSelector? Scope(Fields parent, bool required)
+    {
+        if (parent.Object("scope", required) is not { } f)
+        {
+            return null;
+        }
+
+        var scope = Selector(f, placeholders: false);
+        if (scope.IsEmpty)
+        {
+            parent.Refuse(AutomationErrors.ScopeEmpty, "scope");
+        }
+
+        return scope;
+    }
+
+    private static DeviceSelector Selector(Fields f, bool placeholders)
+    {
+        IReadOnlyList<TextTemplate>? Entries(string name)
+        {
+            if (f.Get(name) is null)
+            {
+                return null;
+            }
+
+            List<TextTemplate> entries = [];
+            foreach (var (item, at) in f.Items(name, needsOne: true, max: 1000))
+            {
+                if (item.ValueKind == JsonValueKind.String && TextTemplate.Parse(item.GetString()!) is { } entry
+                    && (Guid.TryParseExact(entry.Source, "D", out _) || (placeholders && entry.Single is not null)))
+                {
+                    entries.Add(entry);
+                }
+                else
+                {
+                    f.Add(Fields.Error(CommonErrorCodes.ValueInvalidFormat.Value, at, ("expected", "uuid")));
+                }
+            }
+
+            return entries;
+        }
+
+        List<TypeId>? types = null;
+        if (f.Get("types") is not null)
+        {
+            types = [];
+            foreach (var (item, at) in f.Items("types", needsOne: true))
+            {
+                if (item.ValueKind == JsonValueKind.String && TypeId.Parse(item.GetString()).TryGetValue(out var type, out _))
+                {
+                    types.Add(type);
+                }
+                else
+                {
+                    f.Add(Fields.Error(CommonErrorCodes.ValueInvalidFormat.Value, at, ("expected", "type id")));
+                }
+            }
+        }
+
+        var categories = f.Get("categories") is null ? null : f.Words<Category>("categories");
+        var selector = new DeviceSelector(Entries("devices"), Entries("locationsSubtree"), types, categories, Entries("servers"), Entries("tagsAll"), Entries("tagsAny"));
+        f.Done();
+        return selector;
+    }
+
+    private static TextTemplate? IdOrPlaceholder(Fields f, string name) =>
+        f.Template(name, required: true) is not { } text ? null
+        : text.Single is not null || Guid.TryParseExact(text.Source, "D", out _) ? text : f.Format<TextTemplate>(name, "uuid");
+
+    private static Guid? Id(Fields f, string name, bool required = false)
+    {
+        if (f.Text(name, required) is not { } text)
+        {
+            return null;
+        }
+
+        if (Guid.TryParseExact(text, "D", out var id) && id != Guid.Empty)
+        {
+            return id;
+        }
+
+        f.Format<string>(name, "uuid");
+        return null;
+    }
+
+    private static List<Guid> Ids(Fields f, string name)
+    {
+        List<Guid> ids = [];
+        foreach (var (item, at) in f.Items(name))
+        {
+            if (item.ValueKind == JsonValueKind.String && Guid.TryParseExact(item.GetString(), "D", out var id) && id != Guid.Empty)
+            {
+                ids.Add(id);
+            }
+            else
+            {
+                f.Add(Fields.Error(CommonErrorCodes.ValueInvalidFormat.Value, at, ("expected", "uuid")));
+            }
+        }
+
+        return ids;
+    }
+
+    private delegate bool PathReader<T>(string? text, out T path);
+
+    private static List<T>? Paths<T>(Fields f, string name, PathReader<T> read)
+    {
+        List<T> paths = [];
+        foreach (var (item, at) in f.Items(name, required: true, needsOne: true))
+        {
+            if (item.ValueKind == JsonValueKind.String && read(item.GetString(), out var path))
+            {
+                paths.Add(path);
+            }
+            else
+            {
+                f.Add(Fields.Error(CommonErrorCodes.ValueInvalidFormat.Value, at, ("expected", "capability.member")));
+            }
+        }
+
+        return paths.Count == 0 ? null : paths;
+    }
+
+    private static string? Expression(Fields f, string name, bool required = false) => f.Text(name, required, maxLength: 2000);
+
+    private static string? Identifier(Fields f, string name) =>
+        f.Text(name, required: true) is not { } text ? null : IdentifierPattern().IsMatch(text) ? text : f.Format<string>(name, IdentifierPattern().ToString());
+
+    private static void Unknown(Fields f, string name, string word, HashSet<string> later, string[] allowed)
+    {
+        if (later.Contains(word))
+        {
+            f.Refuse(AutomationErrors.BlockNotAvailable, name, ("type", word));
+        }
+        else
+        {
+            f.Refuse(CommonErrorCodes.ValueNotAllowed.Value, name, ("allowed", allowed));
+        }
+    }
+
+    private static readonly JsonElement _noArguments = JsonDocument.Parse("{}").RootElement.Clone();
+
+    private static ExprType TypeOf(ValueType type) => type switch
+    {
+        ValueType.Bool => ExprType.Bool,
+        ValueType.Int => ExprType.Int,
+        ValueType.Decimal => ExprType.Decimal,
+        _ => ExprType.String,
+    };
+
+    private static string Word(ValueType type) => type.ToString().ToLowerInvariant();
+
+    private static WpValue? Literal(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.True => WpValue.Bool(true),
+        JsonValueKind.False => WpValue.Bool(false),
+        JsonValueKind.String => WpValue.String(value.GetString()!),
+        JsonValueKind.Number when value.TryGetInt64(out var whole) => WpValue.Int(whole),
+        JsonValueKind.Number when value.TryGetDecimal(out var number) => WpValue.Decimal(number),
+        _ => null,
+    };
+
+    private static WpValue? Value(JsonElement value, ValueType type) => (type, Literal(value)) switch
+    {
+        (ValueType.Bool, { Kind: WpValueKind.Bool } v) => v,
+        (ValueType.Int, { Kind: WpValueKind.Int } v) => v,
+        (ValueType.Decimal, { Kind: WpValueKind.Decimal } v) => v,
+        (ValueType.Decimal, { Kind: WpValueKind.Int } v) => WpValue.Decimal(v.AsInt()),
+        (ValueType.String, { Kind: WpValueKind.String } v) => v,
+        _ => null,
+    };
+
+    [GeneratedRegex("^[a-z][a-zA-Z0-9.-]{1,99}$")]
+    private static partial Regex KeyPattern();
+
+    [GeneratedRegex("^[a-z][a-zA-Z0-9]{0,31}$")]
+    private static partial Regex IdentifierPattern();
+
+    private enum ValueType
+    {
+        Bool,
+        Int,
+        Decimal,
+        String,
+    }
+
+    private enum EndStatus
+    {
+        Succeeded,
+        Failed,
+    }
+
+    private enum OnFailure
+    {
+        Stop,
+        Continue,
+    }
+}

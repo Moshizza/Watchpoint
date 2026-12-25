@@ -81,6 +81,22 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_092_A_replaced_event_log_is_shown_also_while_the_log_does_not_answer()
+    {
+        var sample = new EventLogSample(1, 1, 1, 100, [], 100, null, TimeSpan.FromDays(7), TimeSpan.FromSeconds(5), false);
+        foreach (var source in (IEventLogHealthSource[])[new ReplacedEventLog(sample), new ReplacedEventLog(null)])
+        {
+            var items = await new EventLogCollector(source).CollectAsync(T0, TestContext.Current.CancellationToken);
+
+            var item = items.Single(i => i.ItemId == "log.replaced.WP_LOG");
+            item.State.ShouldBe(HealthStatus.Warning);
+            item.Message!.Key.ShouldBe("health.messages.eventLogReplaced");
+            item.Message.Args!["had"].ShouldBe(T0.AddHours(-1));
+            item.Message.Args["now"].ShouldBe(T0);
+        }
+    }
+
+    [Fact]
     public async Task HLT_U_004_Event_log()
     {
         var source = new FakeEventLog(new EventLogSample(2, 3, 95, 100, [new ConsumerLagSample("history", 20_000), new ConsumerLagSample("alarms", 10)],
@@ -155,6 +171,19 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_091_Pdf()
+    {
+        (await new PdfCollector(_node, null).CollectAsync(T0, Ct)).ShouldBeEmpty();
+        (await new PdfCollector(_node, new FakePdf(new PdfSample(false, null))).CollectAsync(T0, Ct)).ShouldBeEmpty("PDF is optional");
+        foreach (var (problem, text) in new[] { ((string?)null, (string?)null), ("sandbox", "health.messages.pdfSandbox"), ("not_started", "health.messages.pdfNotStarted") })
+        {
+            var item = (await new PdfCollector(_node, new FakePdf(new PdfSample(true, problem))).CollectAsync(T0, Ct)).ShouldHaveSingleItem();
+            (item.ItemId, item.Category, item.Message?.Key).ShouldBe(($"node.{_node.Id:N}.pdf", HealthCategories.Node, text));
+            item.State.ShouldBe(problem is null ? HealthStatus.Ok : HealthStatus.Warning);
+        }
+    }
+
+    [Fact]
     public async Task HLT_U_009_Files()
     {
         var source = new FakeFiles(new FilesSample([new FileCategorySample("recordings", 96, 100), new FileCategorySample("exports", 10, null)], 1, 7));
@@ -218,6 +247,27 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_094_Audit_records_that_wait_or_are_lost_show_on_the_node_that_has_them()
+    {
+        var source = new FakeSecurity(new SecuritySample([], AuditChainValid: true, FailedSignInsPerHour: null));
+        (await new SecurityCollector(_node, source).CollectAsync(At(0), Ct)).ShouldNotContain(r => r.ItemId.StartsWith("security.auditBacklog"));
+
+        async Task<(HealthStatus Status, string? Message)> Run(AuditBacklogSample sample)
+        {
+            source.Sample = source.Sample with { AuditBacklog = sample };
+            var reading = (await new SecurityCollector(_node, source).CollectAsync(At(0), Ct)).Single(r => r.ItemId == $"security.auditBacklog.{_node.Id:N}");
+            reading.Scope.ShouldBe(HealthScope.Node);
+            return (reading.State!.Value, reading.Message?.Key);
+        }
+
+        (await Run(new(0, null, 0, 0))).ShouldBe((HealthStatus.Ok, null));
+        (await Run(new(40, At(0).AddSeconds(-59), 0, 0))).ShouldBe((HealthStatus.Ok, null), "a full second or two is normal");
+        (await Run(new(40, At(0).AddSeconds(-60), 3, 0))).ShouldBe((HealthStatus.Warning, "health.messages.auditWaiting"));
+        (await Run(new(0, null, 3, 0))).ShouldBe((HealthStatus.Warning, "health.messages.auditInFiles"));
+        (await Run(new(0, null, 3, 1))).ShouldBe((HealthStatus.Error, "health.messages.auditLost"));
+    }
+
+    [Fact]
     public async Task HLT_U_011_Licence()
     {
         async Task<HealthItem> Run(LicenceSample sample) => (await RunAsync(new LicenceCollector(new FakeLicence(sample))))["licence"];
@@ -241,6 +291,18 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_097_Alarm_messages_that_reached_nobody()
+    {
+        var source = new FakeNotifications();
+        (await RunAsync(new NotificationsCollector(source)))["notifications.unreached"].Status.ShouldBe(HealthStatus.Ok);
+        source.Sample = new NotificationSample(3, At(0).AddHours(-2));
+        var item = (await RunAsync(new NotificationsCollector(source)))["notifications.unreached"];
+        item.Status.ShouldBe(HealthStatus.Warning);
+        item.Message!.Key.ShouldBe("health.messages.notificationsUnreached");
+        item.Message.Args.ShouldBe(new Dictionary<string, object?> { ["count"] = 3, ["latest"] = At(0).AddHours(-2) }, ignoreOrder: true);
+    }
+
+    [Fact]
     public async Task HLT_U_045_Objects_whose_calendar_does_not_exist()
     {
         var source = new FakeCalendarFaults(new CalendarFaultsSample([], 0, 0));
@@ -253,7 +315,7 @@ public sealed class CollectorTests
     }
 
     [Fact]
-    public async Task HLT_U_090_A_node_that_cannot_read_what_another_one_changed()
+    public async Task HLT_U_096_A_node_that_cannot_read_what_another_one_changed()
     {
         var revisions = new FakeRevisions();
         (await RunAsync(new ConfigurationCollector(ThisNode, null, revisions))).ShouldBeEmpty("a node on its own");
@@ -309,6 +371,13 @@ public sealed class CollectorTests
         public ValueTask<EventLogSample?> SampleAsync(CancellationToken ct) => ValueTask.FromResult<EventLogSample?>(sample);
     }
 
+    private sealed class ReplacedEventLog(EventLogSample? sample) : IEventLogHealthSource
+    {
+        public IReadOnlyList<ReplacedStreamSample> Replaced => [new("WP_LOG", 1, T0.AddHours(-1), T0)];
+
+        public ValueTask<EventLogSample?> SampleAsync(CancellationToken ct) => ValueTask.FromResult(sample);
+    }
+
     private sealed class SilentEventLog : IEventLogHealthSource
     {
         public ValueTask<EventLogSample?> SampleAsync(CancellationToken ct) => ValueTask.FromResult<EventLogSample?>(null);
@@ -334,6 +403,11 @@ public sealed class CollectorTests
     private sealed class FakeScripts(ScriptHostSample sample) : IScriptHostHealthSource
     {
         public ScriptHostSample Sample() => sample;
+    }
+
+    private sealed class FakePdf(PdfSample sample) : IPdfHealthSource
+    {
+        public PdfSample Sample() => sample;
     }
 
     private sealed class FakeFiles(FilesSample sample) : IFilesHealthSource
@@ -366,6 +440,13 @@ public sealed class CollectorTests
         }
 
         public Task<IPublishRevisions> CatchUpAsync(IReadOnlyCollection<string> parts, CancellationToken ct) => throw new NotSupportedException();
+    }
+
+    private sealed class FakeNotifications : INotificationHealthSource
+    {
+        public NotificationSample Sample { get; set; } = new(0, null);
+
+        public ValueTask<NotificationSample> SampleAsync(DateTimeOffset since, CancellationToken ct) => ValueTask.FromResult(Sample);
     }
 
     private sealed class FakeCalendarFaults(CalendarFaultsSample sample) : ICalendarHealthSource

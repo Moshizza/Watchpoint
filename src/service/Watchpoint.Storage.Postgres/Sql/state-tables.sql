@@ -22,3 +22,21 @@ CREATE TABLE IF NOT EXISTS wp_state.checkpoints (
 
 -- Which event-log stream a checkpoint belongs to (#469). NULL: written by an older version.
 ALTER TABLE wp_state.checkpoints ADD COLUMN IF NOT EXISTS stream bigint;
+
+-- The streams of the event log as last seen (spec PIP §5.6, #511).
+CREATE TABLE IF NOT EXISTS wp_state.log_streams (
+  stream               text        NOT NULL PRIMARY KEY,
+  generation           int         NOT NULL,
+  created              bigint      NOT NULL,
+  sequence             bigint      NOT NULL,
+  record_id            text,
+  record_time          timestamptz,
+  replaced_at          timestamptz,
+  newest_had           timestamptz,
+  newest_now           timestamptz,
+  acknowledged_at      timestamptz,
+  acknowledged_by      text,
+  recreate_claim_until timestamptz
+);
+-- From which sequence of the new stream followers go on after a replacement (PIP §5.6).
+ALTER TABLE wp_state.log_streams ADD COLUMN IF NOT EXISTS resume_from bigint;

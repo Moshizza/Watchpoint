@@ -119,7 +119,7 @@ from the device model:
 |---|---|
 | Alarm rule on devices (ALM) | `device` (the evaluated device), `event` (for event triggers), `now` |
 | Synoptic binding (SYN) | `device` (bound device), `refs` (map of named device references declared in the element: `refs.mainDoor.doorPosition.position`), `now` |
-| Automation condition (AUT) | `trigger` (trigger data), `devices` via `refs`, `vars` (automation variables, declared types), `now` |
+| Automation condition (AUT) | `trigger` (trigger data), `vars` (automation variables, declared types), `steps` (results of earlier steps), `device` (the device of the trigger), `now`. Their members are declared (`ExprType.Members`): another one is `expr.member.unknown` |
 
 `device` object members:
 
@@ -136,6 +136,10 @@ from the device model:
 | `device.maintenance`, `device.enabled` | bool |
 | `device.quality("<cap>.<prop>")` | string (`good`, `uncertain`, `bad`, `stale`) |
 | `device.changedAgo("<cap>.<prop>")` | duration since last change (null if never) |
+
+`tags`, `location`, `type`, `isA`, `name`, `attributes`, `maintenance` and `enabled` come from the registry and the type catalogue, also for a device without a
+state yet (T2.08c). `type` and `isA` name type ids without a version. `quality` is `stale` while the server of the device is unavailable, and null for a property the device never reported.
+`changedAgo` counts from the time the value was received. Attributes are checked as strings for now, whatever the type of the attribute.
 
 `event` members: `event.kind` (string), `event.severity` (string), `event.payload.<field>`
 (typed from the event definition), `event.sourceTime` (timestamp).

@@ -25,22 +25,33 @@ public static class ModuleObjectTypes
     private static readonly ObjectTypePermissions _users = new(PermissionCode.FromTrusted("config.users.view"), PermissionCode.FromTrusted("config.users.edit"));
     private static readonly ObjectTypePermissions _history = new(PermissionCode.FromTrusted("config.history.view"), PermissionCode.FromTrusted("config.history.edit"));
 
+    private static readonly ObjectTypePermissions _automations = new(PermissionCode.FromTrusted("config.automations.view"), PermissionCode.FromTrusted("config.automations.edit"));
+
     private static readonly TabularColumn _nameColumn = Column("/name/default", "Name", "Nom", "الاسم");
 
     private static LocalizedName Header(string en, string fr, string ar) =>
         new(en, new Dictionary<string, string> { ["en"] = en, ["fr"] = fr, ["ar"] = ar }.ToFrozenDictionary(StringComparer.Ordinal));
+
+    private static IEnumerable<ReferenceRule> Selector(string at) =>
+    [
+        new(at + "/devices", "registry.device"), new(at + "/locationsSubtree", "registry.location"), new(at + "/servers", "registry.server"),
+        new(at + "/tagsAll", "registry.tag"), new(at + "/tagsAny", "registry.tag"),
+    ];
 
     private static TabularColumn Column(string field, string en, string fr, string ar, TabularValueKind kind = TabularValueKind.Text) => new(field, Header(en, fr, ar), kind);
 
     private static string S(string schema) => schema.Replace("@NAME", Name, StringComparison.Ordinal).Replace("@UUID", Uuid, StringComparison.Ordinal)
         .Replace("@DAYS", """{"type":"integer"}""", StringComparison.Ordinal).Replace("@DATE", Date, StringComparison.Ordinal).Replace("@DAYMODE", DayMode, StringComparison.Ordinal).Replace("@RANGES", Ranges, StringComparison.Ordinal);
 
-    /// <summary>The registry types (REG): site, location, tag family, tag, server, device, link, custom field.</summary>
+    /// <summary>The registry types (REG): site, custom field, location, tag family, tag, server, device, link.</summary>
     public static IReadOnlyList<ObjectTypeDefinition> Registry { get; } =
     [
         new("registry.site", "Registry", _registry, S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"timeZone":{"type":"string","minLength":1,"maxLength":64},"address":{"type":"string","maxLength":500}}}"""), []),
-        new("registry.location", "Registry", _registry, S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"parentId":@UUID,"kind":{"type":"string","enum":["site","building","floor","zone","room"]},"timeZone":{"type":"string","maxLength":64},"address":{"type":"string","maxLength":500}}}"""), [new("/parentId", "registry.location")])
+        // Before the locations and devices: a publish can define a field and give it values.
+        new("registry.customField", "Registry", _registry, S("""{"type":"object","required":["key","name","target","valueType"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-zA-Z0-9]*$","maxLength":64},"name":@NAME,"target":{"type":"string","enum":["device","server","location"]},"valueType":{"type":"string","enum":["string","integer","decimal","boolean","date","enum"]},"options":{"type":"array","items":{"type":"string"}},"required":{"type":"boolean","default":false}}}"""), []) { MatchKey = "/key" },
+        new("registry.location", "Registry", _registry, S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"parentId":@UUID,"kind":{"type":"string","enum":["site","building","floor","zone","room"]},"timeZone":{"type":"string","maxLength":64},"address":{"type":"string","maxLength":500},"customFields":{"type":"object"}}}"""), [new("/parentId", "registry.location")])
         {
+            SupportsSoftLock = true,
             Tabular = true,
             Mapping = new([_nameColumn, Column("/parentId", "Parent location", "Emplacement parent", "الموقع الأصل"), Column("/kind", "Kind", "Type", "النوع"),
                 Column("/timeZone", "Time zone", "Fuseau horaire", "المنطقة الزمنية")]),
@@ -54,9 +65,11 @@ public static class ModuleObjectTypes
         },
         new("registry.server", "Registry", _registry, S("""{"type":"object","required":["type","connectionId","locationId"],"additionalProperties":false,"properties":{"type":{"type":"string","minLength":1},"connectionId":@UUID,"locationId":@UUID,"name":@NAME,"tags":{"type":"array","items":@UUID},"enabled":{"type":"boolean","default":true}}}"""),
             [new("/connectionId", "integrations.connection"), new("/locationId", "registry.location"), new("/tags", "registry.tag")]),
-        new("registry.device", "Registry", _registry, S("""{"type":"object","required":["type","serverId","locationId"],"additionalProperties":false,"properties":{"type":{"type":"string","minLength":1},"serverId":@UUID,"parentId":@UUID,"locationId":@UUID,"name":@NAME,"tags":{"type":"array","items":@UUID},"enabled":{"type":"boolean","default":true},"maintenance":{"type":"boolean","default":false},"attributes":{"type":"object"}}}"""),
+        new("registry.device", "Registry", _registry, S("""{"type":"object","required":["type","serverId","locationId"],"additionalProperties":false,"properties":{"type":{"type":"string","minLength":1},"serverId":@UUID,"parentId":@UUID,"locationId":@UUID,"name":@NAME,"tags":{"type":"array","items":@UUID},"enabled":{"type":"boolean","default":true},"maintenance":{"type":"boolean","default":false},"attributes":{"type":"object"},"customFields":{"type":"object"},"geometry":{"type":"object","additionalProperties":false,"properties":{"latitude":{"type":"number"},"longitude":{"type":"number"},"azimuth":{"type":"number"},"fieldOfView":{"type":"number"},"range":{"type":"number"}}}}}"""),
             [new("/serverId", "registry.server"), new("/parentId", "registry.device"), new("/locationId", "registry.location"), new("/tags", "registry.tag")])
         {
+            SupportsSoftLock = true,
+            LockFreeMembers = ["maintenance", "enabled"],
             Tabular = true,
             Mapping = new([
                 _nameColumn, Column("/type", "Device type", "Type d'équipement", "نوع الجهاز"), Column("/serverId", "Server", "Serveur", "الخادم"),
@@ -66,13 +79,12 @@ public static class ModuleObjectTypes
             ]),
         },
         new("registry.link", "Registry", _registry, S("""{"type":"object","required":["from","to","kind"],"additionalProperties":false,"properties":{"from":@UUID,"to":@UUID,"kind":{"type":"string","enum":["cameraViews","memberOf","controls","powers","partOf"]}}}"""), [new("/from", "registry.device"), new("/to", "registry.device")]),
-        new("registry.customField", "Registry", _registry, S("""{"type":"object","required":["key","name","target","valueType"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-zA-Z0-9]*$","maxLength":64},"name":@NAME,"target":{"type":"string","enum":["device","server","location"]},"valueType":{"type":"string","enum":["string","integer","decimal","boolean","enum"]}}}"""), []) { MatchKey = "/key" },
     ];
 
     /// <summary>The integration runtime types (IRT).</summary>
     public static IReadOnlyList<ObjectTypeDefinition> Integrations { get; } =
     [
-        new("integrations.connection", "Integrations", _integrations, S("""{"type":"object","required":["name","package"],"additionalProperties":false,"properties":{"name":@NAME,"package":{"type":"string","minLength":1},"serverType":{"type":"string","minLength":1},"locationId":@UUID,"settings":{"type":"object"},"hostMode":{"type":"string","enum":["inProcess","isolated","remote"]},"enabled":{"type":"boolean","default":true},"autoImport":{"type":"boolean"},"describeInterval":{"type":"string"}}}"""), [new("/locationId", "registry.location")]),
+        new("integrations.connection", "Integrations", _integrations, S("""{"type":"object","required":["name","package"],"additionalProperties":false,"properties":{"name":@NAME,"package":{"type":"string","minLength":1},"serverType":{"type":"string","minLength":1},"locationId":@UUID,"settings":{"type":"object"},"hostMode":{"type":"string","enum":["inProcess","isolated","remote"]},"enabled":{"type":"boolean","default":true},"autoImport":{"type":"boolean"},"describeInterval":{"type":"string"}}}"""), [new("/locationId", "registry.location")]) { SupportsSoftLock = true },
     ];
 
     /// <summary>The scheduling types (SCH).</summary>
@@ -106,8 +118,19 @@ public static class ModuleObjectTypes
         new("history.policyOverride", "History", _history, S("""{"type":"object","required":["scope","path","mode"],"additionalProperties":false,"properties":{"scope":{"type":"string","enum":["device","type"]},"deviceId":@UUID,"typeId":{"type":"string","minLength":1},"path":{"type":"string","pattern":"^[a-z][a-zA-Z0-9]*\\.[a-z][a-zA-Z0-9]*$"},"mode":{"type":"string","enum":["everyChange","deadband","periodic","none"]},"kind":{"type":"string","enum":["absolute","percent"]},"threshold":{"type":"number","minimum":0},"interval":{"type":"string"}}}"""), [new("/deviceId", "registry.device")]),
     ];
 
+    /// <summary>AUT: the automations. The module reads the document itself (AUT §4): a flow has more forms than the schema subset can say.</summary>
+    public static IReadOnlyList<ObjectTypeDefinition> Automations { get; } =
+    [
+        new("automations.automation", "Automations", _automations, """{"type":"object"}""",
+            [
+                new("/identity", "identity.user"), new("/location", "registry.location"), new("/trigger/rules", "alarms.rule"),
+                .. Selector("/trigger/scope"), new("/nodes/*/target/deviceId", "registry.device"), .. Selector("/nodes/*/target/selector"),
+            ])
+        { SupportsSoftLock = true, MatchKey = "/key" },
+    ];
+
     /// <summary>All the types, in the order publishing applies them (catalogue order: registry first).</summary>
-    public static IReadOnlyList<ObjectTypeDefinition> All { get; } = [.. Registry, .. Integrations, .. Scheduling, .. Identity, .. History];
+    public static IReadOnlyList<ObjectTypeDefinition> All { get; } = [.. Registry, .. Integrations, .. Scheduling, .. Identity, .. History, .. Automations];
 
     /// <summary>Describes the object types of the existing modules over a document source.</summary>
     /// <param name="source">The live documents.</param>

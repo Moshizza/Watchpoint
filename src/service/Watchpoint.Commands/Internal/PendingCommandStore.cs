@@ -12,7 +12,7 @@ internal sealed class PendingCommandStore
     private readonly Dictionary<CommandId, Command> _commands = [];
     private readonly Dictionary<CommandId, DateTimeOffset> _finishedAt = [];
     private readonly HashSet<CommandId> _dirty = [];
-    private readonly HashSet<CommandId> _removed = [];
+    private readonly Dictionary<CommandId, DateTimeOffset> _removed = [];
 
     public int Count => _commands.Count;
 
@@ -41,20 +41,29 @@ internal sealed class PendingCommandStore
     public List<Command> FinishedBefore(DateTimeOffset before) =>
         [.. _finishedAt.Where(f => f.Value <= before).Select(f => _commands[f.Key])];
 
-    public void Remove(CommandId id)
+    public void Remove(CommandId id, DateTimeOffset at)
     {
         _commands.Remove(id);
         _finishedAt.Remove(id);
         Expiring.Remove(id);
         _dirty.Remove(id);
-        _removed.Add(id);
+        _removed[id] = at;
+    }
+
+    /// <summary>Drops the removals of long ago from the changes: the node that runs the partition wrote them.</summary>
+    public void ForgetRemovedBefore(DateTimeOffset before)
+    {
+        foreach (var (id, _) in _removed.Where(r => r.Value <= before))
+        {
+            _removed.Remove(id);
+        }
     }
 
     /// <summary>The changes since the previous call: upserts and removals.</summary>
     public (List<Command> Upserts, List<CommandId> Removed) TakeChanges()
     {
         var upserts = _dirty.Select(id => _commands[id]).ToList();
-        var removed = _removed.ToList();
+        var removed = _removed.Keys.ToList();
         _dirty.Clear();
         _removed.Clear();
         return (upserts, removed);

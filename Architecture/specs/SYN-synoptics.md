@@ -36,13 +36,14 @@ Log event ids: 3360–3399 ([README §8](../README.md#8-observability-convention
 
 ```
 Watchpoint.Synoptics/
-├── Contracts/SynopticDocument.cs (mirror of schema for server validation), ISynopticService.cs, SynopticErrors.cs
+├── Contracts/SynopticErrors.cs, SynopticsSettings.cs
 ├── Internal/
-│   ├── SynopticObjectType.cs (CFG IConfigurableObjectType), BindingValidator.cs, DocumentMigrator.cs (v1→vN), ReferenceExtractor.cs
+│   ├── SynopticObjectType.cs, SmartSymbolObjectType.cs, SynopticConfigApplier.cs, DocumentValidator.cs, SynopticSchema.cs,
+│   │   Bindings.cs, DocumentMigrator.cs (v1→vN), UrlAllowList.cs
 │   ├── Backgrounds/TileBuilder.cs (SkiaSharp), DxfConverter.cs (netDxf → SVG), SvgRasteriser.cs
 │   ├── Symbols/SymbolLibrary.cs (standard + package + site symbols)
 │   ├── Maps/PmTilesEndpoint.cs (range requests), MapStyles.cs
-│   └── Storage/ (documents stored by CFG in wp_synoptics.documents)
+│   └── Storage/ (SynopticStore: wp_synoptics.documents, written by the applier)
 ├── SynopticsModule.cs, SynopticsLog.cs
 packages/synoptics/src/
 ├── model/        types generated from schema, migrations (TS, same as server), selectors
@@ -113,34 +114,80 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
 
 ## 5. Service (T6.01)
 
-- CFG object type `synoptics.document` (soft-lockable, not tabular; permissions
-  `config.synoptics.view/edit/publish`, scope Locations: the document's `location`, or None).
-- `ValidateAsync`: schema validation, then **binding validation** (`BindingValidator`):
-  devices/locations/files/synoptics/automations exist (deleted → error for new references;
-  existing references to devices deleted later are **warnings**, rendered as unavailable),
-  commands exist on the device type and arguments validate, expressions check, URLs in
-  allow-list (`Synoptics:AllowedUrls`), sizes (elements ≤ 20,000 per document, document ≤ 10 MB),
-  ids unique, groups acyclic, element layers exist. Warnings: device outside the document's
-  location subtree, overlapping device symbols (> 80 % overlap), labels missing translations,
-  symbols smaller than 16 px at default zoom.
-- `PrepareApplyAsync`: store document JSON, `FileReferences.ReplaceForEntityAsync` (backgrounds,
-  images, symbols) in the same transaction (FIL §7).
-- Reads: `GET /api/v1/synoptics?location=&kind=&text=` (list with thumbnails — thumbnail file
-  generated at publish by rasterising the background + zones at 320 px), `GET /api/v1/synoptics/{id}`
-  (document, **migrated** to the current schema version), `GET /api/v1/synoptics/for-location/{id}`
-  (best synoptic: document with that location, else nearest ancestor's), `GET
-  /api/v1/synoptics/for-device/{id}` (documents containing the device, for "show on plan").
-- Visibility: a user can open a synoptic with `operate.devices.view` anywhere; elements bound to
-  devices outside the user's scope are **hidden** (not "unavailable") — the client receives the
-  full document but the live subscription returns nothing for them; the server additionally
-  strips out-of-scope device elements from the document for non-configurators (no leaking of
-  device names via labels).
+### 5.1 The configuration object
+
+- CFG object type `synoptics.document` (soft-lockable, not tabular) and `synoptics.smartSymbol` (§10); applier module
+  `Synoptics`. There is no other way to write a plan: drafts, validation, publish, approval, rollback, import and export are
+  CFG's. Permissions `config.synoptics.view` / `edit` (grants limited to locations) and `config.publish`.
+- **Place.** The type names `location` as its `LocationProperty` (CFG §4): viewing and changing a plan needs a grant over
+  the whole of that location, before and after the change; a plan without one needs a site-wide grant, as do smart symbols.
+- **Validation** (`DocumentValidator`), in order: size (≤ `Synoptics:MaxDocumentBytes`, 8 MB, below the API body limit) and
+  element count (≤ 20,000); migration to the current version (§6); `schemas/synoptic.schema.json`, element by element (unknown
+  fields and types refused; every id of a document, element and layer is a UUID, so that no id carries a name); the document id
+  is the object's; ids unique, groups acyclic with existing children, element layers exist, device elements have `x`/`y`
+  (`lon`/`lat` on a map), smart-symbol slots are declared parameters; bindings; addresses; commands, arguments and properties
+  on the device type; expressions.
+- **Bindings** (`Bindings`, the one reading of what a document points at): devices, locations, files, linked plans, smart
+  symbols, automations. A missing target is an **error** when the reference is new and a **warning** when
+  the published version holds it already or the draft is a rollback or restore. Files are of category `synoptic.plan`.
+  Plans and symbols are **soft references** (CFG §4): deleting a device, a location or a linked plan is never blocked by a
+  plan, which then says what is missing; an import maps them and warns.
+- **Addresses.** A `url` of a link or web page widget is `http(s)`, without user information, and at or below an entry of
+  `Synoptics:AllowedUrls`. The Markdown `text` widget takes no links, images, HTML or addresses. No document holds markup:
+  drawings and images are files of the file store.
+- **Expressions** compile with the engine of EXP and its limits, at most 500 characters, on the element's own device only
+  (no `refs`), and yield a boolean.
+- **Warnings**: a device outside the document's location; device symbols covering one another by more than 80 %; a text
+  lacking a language the document's name has; a symbol under 16 px at the default zoom. At most 100 of each.
+- **Apply.** The documents go to `wp_synoptics.documents` (at the current schema version; the version of the object is the
+  configuration version) and their files are referenced in the publish transaction (FIL §7): by `synoptics/document/<id>`
+  what the plan shows now, and by `synoptics/publish/<changeSetId>`, never removed, so that every version a rollback can
+  return to keeps its files. While a draft can be published it references the files its documents use (CFG §4).
+- Every node reads the published documents from the database: there is no cache to keep in step.
+- Export bundles carry no files yet: a plan with a background imported on another site is refused with the missing file
+  named (issue #551).
+
+### 5.2 Reading (T6.01)
+
+| Method and path | Answer |
+|---|---|
+| `GET /api/v1/synoptics?location=&kind=&text=&limit=&cursor=` | `{ items: [{ id, kind, name, location, version }], nextCursor }`: the plans the caller may open (thumbnails: part 3) |
+| `GET /api/v1/synoptics/{id}` | `{ version, document }`, the document **migrated** and reduced to what the caller may see; no `ETag`, since the answer depends on rights |
+| `GET /api/v1/synoptics/for-location/{id}` | The plan placed at the location, else at the nearest one above |
+| `GET /api/v1/synoptics/for-device/{id}` | The plans that show the device, deepest location first (for "show on plan") |
+
+All need `operate.devices.view` and are operation reads (they go on while sessions cannot be confirmed, as the device reads
+do). Lists and resolution use a summary kept beside each published document. A node keeps the summaries it has read and asks
+the database at every list which publish of each plan is stored, so no node has to be told of a publish. `location` is in an
+answer only for a caller who sees that location.
+
+**What a user sees.** The whole document is given only through the draft and configuration APIs (`config.synoptics.view`
+over its place). On the read API a user opens a plan when they see at least one device bound on it, or hold
+`operate.devices.view` over the whole location of the document (the whole site for none); else it is
+`synoptics.document.not_found`, also in lists. The server removes every element that binds anything the user may not see,
+whole, with no placeholder, count or id. Lists (zone devices, group children, chart series, widget filters) are filtered,
+and an element with an emptied list goes. A command button also goes without the command right on everything it reaches;
+an automation button without `automations.run` and the whole location; a link to a plan the user may not open. Smart
+symbol definitions that no remaining element uses go. What is deleted (device, location, file, linked plan) leaves
+`{ "type": "missing", id, layer, geometry }` for a user who covers the whole location of the document, else nothing; a
+missing background sets `canvas.backgroundMissing` for them. Background, pictures (`image` elements), free text and shapes are
+seen by everybody who may open the plan, who may read their files. The plan decides no right: commands are checked by CMD as everywhere.
+
+**Editors.** A draft's problems give the same answer for a device or location that is not there and one that no editor of the
+draft (its owner and whoever saved one of its entries, CFG §4 `Editors`; an invitation alone adds nothing) knows of: seen with `operate.devices.view`, or covered by
+`config.synoptics.edit`. A plan file the published version does not use yet must be readable by one of them, else it is
+`synoptics.binding.file_missing`.
+
+**Files** (`synoptic.plan`, `synoptic.symbol`, FIL §6.1): upload with `config.synoptics.edit`; read by the sender, by
+`config.synoptics.view` over the site, and by whoever may open or configure a published plan that shows the file; delete by
+the sender or an editor of the whole site.
 
 ## 6. Migrations and backgrounds (T6.01)
 
 - `DocumentMigrator` (C#) and `migrations.ts` (TS) implement the same steps vN → vN+1, tested
-  with shared fixtures `tests/vectors/synoptics/v*/` (input → expected output). Documents are
-  migrated on read; publishing writes the current version.
+  with shared fixtures `tests/vectors/synoptics/v*/` (`{ "input", "expected" }`). A step is pure. Stored documents and drafts
+  stay as written: they are migrated when read and when validated, and publishing writes the current version. A document of
+  a newer version is refused.
 - Background processing endpoint `POST /api/v1/synoptics/backgrounds` (job):
   - **image** (PNG/JPEG ≤ 30,000 px): tiles 512 px at zoom levels down to fit (SkiaSharp), stored
     as one FIL file `synoptic.plan` (zip-like tile archive `*.wptiles`: index + tiles) served via
@@ -192,6 +239,13 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
 | Wheel / pinch | Zoom around pointer; keyboard `+`/`-`/`0` (fit), arrows pan |
 | Tab | Focus cycles through interactive elements in reading order (logical, RTL-aware); Enter activates |
 | Search (Ctrl+F) | Device/label search within the document → centre and pulse |
+
+### 7.4 Plans that change while open
+
+A live topic `synoptics` (server and client, T6.02) carries `{ id, version }` of the plans the caller may open and no others:
+a delta when a plan is published, a removal when the caller may no longer open it (a right goes, or the plan is deleted).
+The viewer reads the plan again on a delta, closes it on a removal, and reads it again after a reconnect. Device states come
+from the `devices` topic, which the server filters.
 
 ## 8. Alarm focus and navigation (T6.02)
 
@@ -278,12 +332,16 @@ the server.
 | Key | Default |
 |---|---|
 | `Synoptics:AllowedUrls` | [] (web widgets and URL links) |
-| `Synoptics:MaxElements` / `MaxDocumentBytes` | 20,000 / 10 MB |
+| `Synoptics:MaxElements` / `MaxDocumentBytes` | 20,000 / 8 MB |
 | `Synoptics:Maps:PmTilesPath` | `<Data>/maps/basemap.pmtiles` |
 
-Errors: `synoptics.document.invalid` (with problems), `synoptics.binding.device_missing`,
-`synoptics.binding.command_invalid`, `synoptics.expression.invalid`, `synoptics.url.not_allowed`,
-`synoptics.background.unsupported`, `synoptics.background.too_large`, `synoptics.map.tiles_missing`.
+Errors: `synoptics.document.not_found` (reading). Problems of a draft: `synoptics.document.invalid` (arg `reason`), `synoptics.document.too_large`,
+`synoptics.document.version_unsupported`, `synoptics.binding.device_missing`, `synoptics.binding.location_missing`,
+`synoptics.binding.file_missing`, `synoptics.binding.synoptic_missing`, `synoptics.binding.symbol_missing`,
+`synoptics.binding.automation_missing`, `synoptics.binding.property_unknown`, `synoptics.binding.command_invalid`,
+`synoptics.expression.invalid`, `synoptics.url.not_allowed`. Warnings: `synoptics.warning.outside_location`,
+`synoptics.warning.symbols_overlap`, `synoptics.warning.translation_missing`, `synoptics.warning.symbol_too_small`. Later
+parts: `synoptics.background.unsupported`, `synoptics.background.too_large`, `synoptics.map.tiles_missing`.
 
 | EventId | Level | Message |
 |---|---|---|
@@ -362,7 +420,7 @@ Errors: `synoptics.document.invalid` (with problems), `synoptics.binding.device_
 
 | Task | Sections | Tests |
 |---|---|---|
-| T6.01 | §4–§6, §13 | SYN-U-001…SYN-U-025 |
+| T6.01 | §4–§6, §13 | SYN-U-001…SYN-U-025 (DXF, SYN-U-016: follow-up T6.01b) |
 | T6.02 | §7–§8 | SYN-U-026…SYN-U-055 |
 | T6.03 | §9–§11 | SYN-U-056…SYN-U-100 |
 | T6.04 | §12 | SYN-U-101…SYN-U-115 |

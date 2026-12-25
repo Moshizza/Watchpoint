@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Engine;
 using Watchpoint.Alarms.Internal.Lifecycle;
 using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Alarms.Live;
@@ -8,6 +9,7 @@ using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Identity;
 using Watchpoint.Testing.Live;
@@ -279,7 +281,9 @@ public sealed class LiveTests : AlarmRig
             var alarm = template with { Id = AlarmId.New() };
             raised.Add(alarm.Id.Value);
             _runtime.Partition(alarm.Partition).Load(alarm);
-            _runtime.Publish(new FakeEmitter(alarm.Partition, _t0, []), [new AlarmTransition("alarm.raised", alarm, AlarmActor.System, _t0)]);
+            var emitted = new List<LogEnvelope>();
+            _runtime.Publish(new FakeEmitter(alarm.Partition, _t0, emitted), [new AlarmTransition("alarm.raised", alarm, AlarmActor.System, _t0)]);
+            _runtime.Written(alarm.Partition, emitted.Single());
         }
 
         await second.ResyncAsync("test", ct);
@@ -358,7 +362,7 @@ public sealed class LiveTests : AlarmRig
 
         // To the members of the groups among the sessions that see the alarm.
         var groups = new AlarmActionSpec(AlarmActionOn.Raised, AlarmActionKind.Popup, JsonDocument.Parse($$"""{ "userGroups": ["{{_operators.Value}}"] }""").RootElement);
-        (await handler.ExecuteAsync(new Internal.Actions.AlarmActionRequest(alarm, rule, groups, 0), TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await handler.ExecuteAsync(new Internal.Actions.AlarmActionRequest(alarm, rule, groups, 0, alarm.RaisedAt), TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
         var (session, notice) = _notices.Sent.ShouldHaveSingleItem();
         session.ShouldBe(member);
         notice.Code.ShouldBe("alarm.popup");
@@ -368,8 +372,53 @@ public sealed class LiveTests : AlarmRig
         // No groups: everyone who sees the alarm.
         _notices.Clear();
         var everyone = new AlarmActionSpec(AlarmActionOn.Raised, AlarmActionKind.Popup, JsonDocument.Parse("{}").RootElement);
-        (await handler.ExecuteAsync(new Internal.Actions.AlarmActionRequest(alarm, rule, everyone, 0), TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        (await handler.ExecuteAsync(new Internal.Actions.AlarmActionRequest(alarm, rule, everyone, 0, alarm.RaisedAt), TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
         _notices.Sent.Select(n => n.Session).ShouldBe([member, other], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task ALM_U_194_Popups_reach_the_sessions_of_every_node_once()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var groups = new AlarmActionSpec(AlarmActionOn.Raised, AlarmActionKind.Popup, JsonDocument.Parse($$"""{ "userGroups": ["{{_operators.Value}}"] }""").RootElement);
+        var rule = Use(Harness.Rule(new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.Immediate()), key: "popup") with { Actions = [groups] });
+        var member = SessionId.New();
+        var (first, _) = await Subscribe("{}", session: member);
+        var (second, _) = await Subscribe("{}", session: SessionId.New(), user: UserId.New());
+
+        // The node that runs the partition writes the outcome of the action.
+        var written = new List<LogEnvelope>();
+        var owner = new AlarmRuntime(_rules, new AlarmRecordCodec(_runtime.Registry), _runtime.Registry);
+        var emitter = new FakeEmitter(Partitioning.Of(Ids.D1), _t0, written);
+        owner.Handle(emitter, [new AlarmRequest.Raise(rule.Id, Ids.D1, _t0, false, 400, "event")]);
+        var alarm = owner.Partition(emitter.Partition).All.Single();
+        Dictionary<string, object?> Outcome(string outcome, int action = 0) => new() { ["action"] = action, ["on"] = "raised", ["kind"] = "popup", ["outcome"] = outcome };
+        owner.RecordAction(emitter, alarm, Outcome("failed"), 1);
+        owner.RecordAction(emitter, alarm, Outcome("succeeded", action: 7), 2);
+        owner.RecordAction(emitter, alarm, Outcome("succeeded"), 3);
+
+        var sequence = 0;
+        foreach (var record in written)
+        {
+            _runtime.Follow(emitter.Partition, new LogRecord(++sequence, record));
+        }
+
+        await Eventually.UntilAsync(() => _notices.Sent.Count > 0, ct: ct);
+        await Task.WhenAll(first.SettledAsync(), second.SettledAsync());
+        await Eventually.UntilAsync(() => _topic.PopupsSent, ct: ct);
+        var (session, notice) = _notices.Sent.ShouldHaveSingleItem();
+        session.ShouldBe(member);
+        notice.Args["alarmId"].ShouldBe(alarm.Id.Value.ToString("N"));
+
+        // One this node showed itself, whose record it reads back because the partition went meanwhile: not a second time.
+        _notices.Clear();
+        var own = new List<LogEnvelope>();
+        _runtime.RecordAction(new FakeEmitter(emitter.Partition, _t0.AddSeconds(1), own), alarm, Outcome("succeeded"), 4);
+        _runtime.Follow(emitter.Partition, new LogRecord(++sequence, own.Single()));
+        _runtime.Follow(emitter.Partition, new LogRecord(++sequence, written[^1] with { Id = Guid.NewGuid() }));
+        await Eventually.UntilAsync(() => _notices.Sent.Count > 0, ct: ct);
+        await first.SettledAsync();
+        _notices.Sent.Count.ShouldBe(1, "only the one of the other node");
     }
 
     [Fact]
@@ -387,7 +436,7 @@ public sealed class LiveTests : AlarmRig
         // The right ends by its schedule: nothing is told to the subscription before the popup.
         scope.Current = new Scope(Ids.D3);
         var everyone = new AlarmActionSpec(AlarmActionOn.Raised, AlarmActionKind.Popup, JsonDocument.Parse("{}").RootElement);
-        await new Internal.Actions.PopupActionHandler(_popups).ExecuteAsync(new Internal.Actions.AlarmActionRequest(alarm, rule, everyone, 0), ct);
+        await new Internal.Actions.PopupActionHandler(_popups).ExecuteAsync(new Internal.Actions.AlarmActionRequest(alarm, rule, everyone, 0, alarm.RaisedAt), ct);
 
         _notices.Sent.ShouldBeEmpty();
     }

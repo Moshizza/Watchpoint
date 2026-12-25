@@ -94,6 +94,7 @@ public sealed class AdapterTests
         var broken = await ValidateAsync(h, "registry.link", 4, $$"""{"from":"{{Id(1)}}","to":"{{Id(9)}}","kind":"loves"}""");
         Codes(broken).ShouldBe(["/kind:common.value.not_allowed", ":config.reference.missing"], ignoreOrder: true);
         (await ValidateAsync(h, "registry.customField", 5, """{"key":"owner","name":{"default":"Owner"},"target":"device","valueType":"string"}""")).ShouldBeEmpty();
+        (await ValidateAsync(h, "registry.customField", 7, """{"key":"state","name":{"default":"State"},"target":"device","valueType":"enum","options":["good","bad"],"required":true}""")).ShouldBeEmpty();
         Codes(await ValidateAsync(h, "registry.customField", 6, """{"key":"owner","name":{"default":"Owner"},"target":"planet","valueType":"string"}""")).ShouldBe(["/target:common.value.not_allowed"]);
     }
 
@@ -144,8 +145,9 @@ public sealed class AdapterTests
         all.Select(t => t.Type).Distinct().Count().ShouldBe(all.Count);
         all.Select(t => t.Type).ShouldBe(
         [
-            "registry.site", "registry.location", "registry.tagFamily", "registry.tag", "registry.server", "registry.device", "registry.link", "registry.customField",
+            "registry.site", "registry.customField", "registry.location", "registry.tagFamily", "registry.tag", "registry.server", "registry.device", "registry.link",
             "integrations.connection", "scheduling.holidaySet", "scheduling.calendar", "identity.user", "identity.provider", "history.settings", "history.policyOverride",
+            "automations.automation",
         ]);
         foreach (var type in all)
         {
@@ -153,10 +155,10 @@ public sealed class AdapterTests
             type.Schema.ShouldNotBeNull();
             new[] { ConfigAccess.View, ConfigAccess.Edit, ConfigAccess.Publish }.Select(a => type.PermissionFor(a).Value).Distinct().Count().ShouldBe(3);
 
-            // Every reference of every type names a type of the catalogue, or the user groups, whose type the rights module describes itself.
+            // Every reference of every type names a type of the catalogue, or one that the rights or the alarms module describes itself.
             foreach (var definition in ModuleObjectTypes.All.Where(d => d.Type == type.Type))
             {
-                definition.References.ShouldAllBe(r => all.Any(t => t.Type == r.TargetType) || r.TargetType == "rights.userGroup", $"{type.Type} refers to a type that is not registered");
+                definition.References.ShouldAllBe(r => all.Any(t => t.Type == r.TargetType) || r.TargetType == "rights.userGroup" || r.TargetType == "alarms.rule", $"{type.Type} refers to a type that is not registered");
             }
         }
 

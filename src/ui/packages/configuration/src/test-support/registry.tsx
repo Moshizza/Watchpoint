@@ -1,6 +1,13 @@
 import { page, type Handler } from '@watchpoint/operation/testing';
 import type { Draft, EntrySummary } from '../shared/configApi.ts';
-import type { DeviceRecord, LinkRecord, LocationRecord, TagRecord } from '../registry/registryApi.ts';
+import type {
+  CustomFieldRecord,
+  DeviceRecord,
+  LinkRecord,
+  LocationRecord,
+  TagRecord,
+} from '../registry/registryApi.ts';
+import { customFieldDocument, geometryDocument } from '../registry/registryTypes.ts';
 import { draftOf, renderConfig, type ConfigOptions } from './fixtures.tsx';
 
 const n = (text: string) => ({ default: text, translations: {} });
@@ -31,12 +38,39 @@ export const locationsData: LocationRecord[] = [
   location('campus', 'Campus', null, { kind: 'Site' }),
   location('bldg', 'Building A', 'campus', { kind: 'Building' }),
   location('lobby', 'Lobby', 'bldg'),
-  location('store', 'Store', 'campus'),
+  location('store', 'Store', 'campus', { customFields: { area: { k: 'dec', v: '12.5' } } }),
 ];
 
 export const tagsData: TagRecord[] = [
   { id: 't-cam', familyId: 'f1', key: 'camera', name: n('Camera'), color: '#ff0000', version: 1 },
   { id: 't-out', familyId: 'f1', key: 'outdoor', name: n('Outdoor'), color: null, version: 4 },
+];
+
+const field = (
+  key: string,
+  name: string,
+  kind: CustomFieldRecord['kind'],
+  more: Partial<CustomFieldRecord> = {},
+): CustomFieldRecord => ({
+  id: `cf-${key}`,
+  target: 'device',
+  key,
+  label: n(name),
+  kind,
+  required: false,
+  options: [],
+  version: 3,
+  ...more,
+});
+
+export const customFieldsData: CustomFieldRecord[] = [
+  field('area', 'Area', 'decimal', { target: 'location' }),
+  field('floor', 'Floor', 'int'),
+  field('height', 'Height', 'decimal', { required: true }),
+  field('installed', 'Installed on', 'date'),
+  field('owner', 'Owner', 'string'),
+  field('spare', 'Spare part', 'bool'),
+  field('state', 'State', 'enum', { options: ['good', 'worn'] }),
 ];
 
 export function device(id: string, name: string, extra: Partial<DeviceRecord> = {}): DeviceRecord {
@@ -126,10 +160,14 @@ export async function renderRegistry(options: RegistryOptions = {}) {
   const stored: StoredEntry[] = [];
   const routes: Record<string, Handler> = {
     'GET /api/v1/locations': () => page(locationsData),
-    'GET /api/v1/locations/{id}': ({ params }) => locationsData.find((l) => l.id === params['id']) ?? {},
+    'GET /api/v1/locations/{id}': ({ params }) => ({
+      location: locationsData.find((l) => l.id === params['id']),
+      ancestors: [],
+    }),
     'GET /api/v1/tags': () => page(tagsData),
     'GET /api/v1/tag-families': () =>
       page([{ id: 'f1', key: 'kind', name: n('Kind'), color: null, cardinality: 'ZeroOrMore', version: 1 }]),
+    'GET /api/v1/custom-fields': () => page(customFieldsData),
     'GET /api/v1/servers': () =>
       page([{ id: 's1', displayName: 'NVR 1', vendorName: 'NVR', nativeId: 'nvr', locationId: 'campus' }]),
     'GET /api/v1/devices': ({ url }) => page(filterDevices(devices, url)),
@@ -141,6 +179,11 @@ export async function renderRegistry(options: RegistryOptions = {}) {
     'GET /api/v1/drafts/{id}': () => draft ?? {},
     'GET /api/v1/drafts/{id}/objects/{type}/{objectId}': ({ params }) => {
       const id = params['objectId'] ?? '';
+      const custom = customFieldsData.find((f) => f.id === id);
+      if (custom !== undefined) {
+        const document = { ref: { type: params['type'], id }, content: customFieldDocument(custom), version: 3 };
+        return { source: 'live', document, liveVersion: 3 };
+      }
       const found = devices.find((d) => d.id === id) ?? locationsData.find((l) => l.id === id);
       return found === undefined
         ? { source: 'missing', document: null, liveVersion: null }
@@ -200,6 +243,8 @@ function documentOf(type: string, record: DeviceRecord | LocationRecord): Record
       enabled: record.enabled,
       maintenance: record.maintenance,
       attributes: record.attributes,
+      customFields: record.customFields,
+      geometry: geometryDocument(record.geometry),
       ...(record.name === null ? {} : { name: record.name }),
     };
   }
@@ -210,6 +255,7 @@ function documentOf(type: string, record: DeviceRecord | LocationRecord): Record
     ...(l.parentId === null ? {} : { parentId: l.parentId }),
     ...(l.tz === null ? {} : { timeZone: l.tz }),
     ...(l.address === null ? {} : { address: l.address }),
+    customFields: l.customFields ?? {},
   };
 }
 

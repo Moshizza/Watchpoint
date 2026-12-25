@@ -1,4 +1,5 @@
 using Watchpoint.Health.Contracts;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Storage.Contracts;
 using static Watchpoint.Health.Internal.Thresholds.HealthMetrics;
 
@@ -103,6 +104,26 @@ internal sealed class ScriptsCollector(IScriptHostHealthSource? source) : IHealt
     }
 }
 
+/// <summary>PDF documents of reports (HLT §5): nothing when they are not installed, a warning when their browser does not start.</summary>
+internal sealed class PdfCollector(HealthNode node, IPdfHealthSource? source) : IHealthCollector
+{
+    public string Name => "Pdf";
+
+    public string Category => HealthCategories.Node;
+
+    public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        IReadOnlyList<HealthReading> readings = source?.Sample() is { Installed: true } pdf
+            ?
+            [
+                new($"node.{node.Id:N}.pdf", Category, Texts.Item("pdf", ("node", node.Name)), [], pdf.Problem is null ? HealthStatus.Ok : HealthStatus.Warning,
+                    pdf.Problem is null ? null : Texts.Says(pdf.Problem == "sandbox" ? "pdfSandbox" : "pdfNotStarted")),
+            ]
+            : [];
+        return ValueTask.FromResult(readings);
+    }
+}
+
 /// <summary>Files (HLT §5): usage and quota per category, integrity issues (error), replication backlog.</summary>
 internal sealed class FilesCollector(IFilesHealthSource? source) : IHealthCollector
 {
@@ -139,6 +160,8 @@ internal sealed class FilesCollector(IFilesHealthSource? source) : IHealthCollec
 /// <summary>Security (HLT §5): certificate expiry, audit chain status (a failure is an error), failed sign-ins.</summary>
 internal sealed class SecurityCollector(HealthNode node, ISecurityHealthSource? source) : IHealthCollector
 {
+    private static readonly TimeSpan _auditLate = TimeSpan.FromMinutes(1);
+
     public string Name => "Security";
 
     public string Category => HealthCategories.Security;
@@ -161,6 +184,13 @@ internal sealed class SecurityCollector(HealthNode node, ISecurityHealthSource? 
         readings.Add(new("security.audit", Category, Texts.Item("auditChain"), [],
             s.AuditChainValid switch { false => HealthStatus.Error, true => HealthStatus.Ok, null => HealthStatus.Unknown },
             s.AuditChainValid == false ? Texts.Says("auditChainBroken") : null, "health.security.audit"));
+        if (s.AuditBacklog is { } backlog)
+        {
+            var (status, message) = Judge(backlog, at);
+            readings.Add(new($"security.auditBacklog.{node.Id:N}", Category, Texts.Item("auditBacklog", ("node", node.Name)), [], status, message, "health.security.audit",
+                Scope: HealthScope.Node));
+        }
+
         // Each node counts what it refused itself: its own item.
         if (s.FailedSignInsPerHour is { } failed)
         {
@@ -170,6 +200,13 @@ internal sealed class SecurityCollector(HealthNode node, ISecurityHealthSource? 
 
         return readings;
     }
+
+    /// <summary>Lost records are gone; records that wait for a minute, or in a file, are late.</summary>
+    private static (HealthStatus Status, Message? Message) Judge(AuditBacklogSample backlog, DateTimeOffset at) =>
+        backlog.Lost > 0 ? (HealthStatus.Error, Texts.Says("auditLost", ("count", backlog.Lost)))
+            : backlog.Since is { } since && at - since >= _auditLate ? (HealthStatus.Warning, Texts.Says("auditWaiting", ("count", backlog.Waiting), ("since", since)))
+            : backlog.InFiles > 0 ? (HealthStatus.Warning, Texts.Says("auditInFiles", ("count", backlog.InFiles)))
+            : (HealthStatus.Ok, null);
 }
 
 /// <summary>Licence (HLT §5): grace is a warning, restricted an error; usage per quota.</summary>
@@ -189,7 +226,7 @@ internal sealed class LicenceCollector(ILicenceHealthSource? source) : IHealthCo
         }
 
         var s = source.Sample();
-        var status = s.State switch { LicenceHealthState.Grace => HealthStatus.Warning, LicenceHealthState.Restricted => HealthStatus.Error, _ => HealthStatus.Ok };
+        var status = s.State switch { LicenceHealthState.Grace or LicenceHealthState.TrialEnding or LicenceHealthState.Unverifiable => HealthStatus.Warning, LicenceHealthState.Restricted or LicenceHealthState.Tampered => HealthStatus.Error, _ => HealthStatus.Ok };
         IReadOnlyList<HealthReading> readings =
         [
             new("licence", Category, Texts.Item("licence"),
@@ -199,6 +236,9 @@ internal sealed class LicenceCollector(ILicenceHealthSource? source) : IHealthCo
                 {
                     LicenceHealthState.Grace => Texts.Says("licenceGrace", ("until", s.GraceUntil)),
                     LicenceHealthState.Restricted => Texts.Says("licenceRestricted"),
+                    LicenceHealthState.Unverifiable => Texts.Says("licenceUnverifiable", ("until", s.GraceUntil)),
+                    LicenceHealthState.TrialEnding => Texts.Says("licenceTrialEnding", ("until", s.GraceUntil)),
+                    LicenceHealthState.Tampered => Texts.Says("licenceTampered", ("until", s.GraceUntil)),
                     _ => null,
                 },
                 "health.licence"),
@@ -272,5 +312,32 @@ internal sealed class ConfigurationCollector(HealthNode node, ICalendarHealthSou
         }
 
         return readings;
+    }
+}
+
+/// <summary>Notifications (HLT §5): messages about alarms that reached nobody in the last 24 hours are a warning.</summary>
+internal sealed class NotificationsCollector(INotificationHealthSource? source) : IHealthCollector
+{
+    public static readonly TimeSpan Period = TimeSpan.FromHours(24);
+
+    public string Name => "Notifications";
+
+    public string Category => HealthCategories.Notifications;
+
+    public HealthScope Scope => HealthScope.Site;
+
+    public async ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        if (source is null)
+        {
+            return [];
+        }
+
+        var s = await source.SampleAsync(at - Period, ct).ConfigureAwait(false);
+        return
+        [
+            new("notifications.unreached", Category, Texts.Item("notificationsUnreached"), [], s.Unreached > 0 ? HealthStatus.Warning : HealthStatus.Ok,
+                s.Unreached > 0 ? Texts.Says("notificationsUnreached", ("count", s.Unreached), ("latest", s.Latest)) : null, "health.notifications.unreached"),
+        ];
     }
 }

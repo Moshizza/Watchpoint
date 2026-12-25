@@ -1,0 +1,117 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Watchpoint.Storage.Contracts;
+
+namespace Watchpoint.Reports.Internal.Storage;
+
+/// <summary>The <c>wp_reports</c> schema (spec RPT §9).</summary>
+/// <param name="options">The EF options.</param>
+/// <param name="info">Module name, naming and clock.</param>
+internal class ReportsDbContext(DbContextOptions options, StorageContextInfo info) : ConfigurationDbContextBase(options, info)
+{
+    public const string ModuleName = "Reports";
+
+    public const string SchemaName = "wp_reports";
+
+    public DbSet<TemplateRecord> Templates => Set<TemplateRecord>();
+
+    public DbSet<RunRecord> Runs => Set<RunRecord>();
+
+    protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.HasDefaultSchema(SchemaName);
+        var postgres = Database.ProviderName?.Contains("Npgsql", StringComparison.Ordinal) == true;
+        var json = postgres ? "jsonb" : null;
+        modelBuilder.Entity<TemplateRecord>(b =>
+        {
+            b.ToTable("templates");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.Key).HasColumnName("key").IsRequired();
+            b.Property(e => e.Document).HasColumnName("document").HasColumnType(json).IsRequired();
+            b.Property(e => e.RowVersion).HasColumnName("row_version");
+        });
+
+        modelBuilder.Entity<RunRecord>(b =>
+        {
+            b.ToTable("runs");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.Template).HasColumnName("template").IsRequired();
+            b.Property(e => e.TemplateVersion).HasColumnName("template_version");
+            b.Property(e => e.Reader).HasColumnName("reader");
+            b.Property(e => e.Node).HasColumnName("node");
+            b.Property(e => e.Parameters).HasColumnName("parameters").HasColumnType(json).IsRequired();
+            b.Property(e => e.Culture).HasColumnName("culture").IsRequired();
+            b.Property(e => e.TimeZone).HasColumnName("time_zone").IsRequired();
+            b.Property(e => e.Status).HasColumnName("status");
+            b.Property(e => e.QueuedAt).HasColumnName("queued_at");
+            b.Property(e => e.StartedAt).HasColumnName("started_at");
+            b.Property(e => e.FinishedAt).HasColumnName("finished_at");
+            b.Property(e => e.Outputs).HasColumnName("outputs").HasColumnType(json).IsRequired();
+            b.Property(e => e.Rows).HasColumnName("rows");
+            b.Property(e => e.Error).HasColumnName("error");
+            b.HasIndex(e => new { e.Reader, e.Id });
+            b.HasIndex(e => e.QueuedAt);
+        });
+
+        if (!postgres)
+        {
+            // SQLite (unit tests) neither compares nor orders DateTimeOffset: store UTC ticks, which keep the order.
+            foreach (var property in modelBuilder.Model.GetEntityTypes().SelectMany(t => t.GetProperties())
+                         .Where(p => p.ClrType == typeof(DateTimeOffset) || p.ClrType == typeof(DateTimeOffset?)))
+            {
+                property.SetValueConverter(new DateTimeOffsetToBinaryConverter());
+            }
+        }
+    }
+}
+
+/// <summary>The PostgreSQL context (migrations).</summary>
+/// <param name="options">The EF options.</param>
+/// <param name="info">Module name, naming and clock.</param>
+internal sealed class ReportsPostgresDbContext(DbContextOptions options, StorageContextInfo info) : ReportsDbContext(options, info);
+
+internal sealed class TemplateRecord
+{
+    public Guid Id { get; set; }
+
+    public string Key { get; set; } = string.Empty;
+
+    public string Document { get; set; } = "{}";
+
+    public long RowVersion { get; set; }
+}
+
+internal sealed class RunRecord
+{
+    public Guid Id { get; set; }
+
+    public string Template { get; set; } = string.Empty;
+
+    public long TemplateVersion { get; set; }
+
+    public Guid Reader { get; set; }
+
+    public Guid Node { get; set; }
+
+    public string Parameters { get; set; } = "{}";
+
+    public string Culture { get; set; } = "en";
+
+    public string TimeZone { get; set; } = "UTC";
+
+    public short Status { get; set; }
+
+    public DateTimeOffset QueuedAt { get; set; }
+
+    public DateTimeOffset? StartedAt { get; set; }
+
+    public DateTimeOffset? FinishedAt { get; set; }
+
+    public string Outputs { get; set; } = "[]";
+
+    public long Rows { get; set; }
+
+    public string? Error { get; set; }
+}

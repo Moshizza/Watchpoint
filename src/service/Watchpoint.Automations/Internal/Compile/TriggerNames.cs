@@ -1,0 +1,95 @@
+using System.Text.Json;
+using Watchpoint.Automations.Internal.Document;
+using Watchpoint.Expressions.Contracts;
+using Watchpoint.Model.Contracts;
+using Watchpoint.Model.Documents;
+
+namespace Watchpoint.Automations.Internal.Compile;
+
+/// <summary>What <c>trigger</c> means in the expressions and placeholders of an automation, by the kind of its trigger (spec AUT §4.1).</summary>
+internal static class TriggerNames
+{
+    /// <summary>The members of <c>trigger</c>.</summary>
+    /// <param name="trigger">The trigger.</param>
+    /// <param name="types">The device types of its scope.</param>
+    /// <returns>The object type.</returns>
+    public static ExprType Of(Trigger trigger, IReadOnlyList<DeviceTypeDefinition> types)
+    {
+        ArgumentNullException.ThrowIfNull(trigger);
+        ArgumentNullException.ThrowIfNull(types);
+        Dictionary<string, ExprType> members = new(StringComparer.Ordinal) { ["time"] = ExprType.Timestamp };
+        if (trigger is not Trigger.Manual)
+        {
+            members["device"] = ExprType.String;
+            members["deviceName"] = ExprType.String;
+            members["type"] = ExprType.String;
+            members["location"] = ExprType.String;
+        }
+
+        switch (trigger)
+        {
+            case Trigger.Event e:
+                members["event"] = ExprType.String;
+                members["severity"] = ExprType.String;
+                members["payload"] = ExprType.ObjectOf(Payload(e, types));
+                break;
+            case Trigger.Alarm:
+                members["alarm"] = ExprType.String;
+                members["transition"] = ExprType.EnumString([.. Enum.GetValues<AlarmChange>().Select(c => JsonNamingPolicy.CamelCase.ConvertName(c.ToString()))]);
+                members["rule"] = ExprType.String;
+                members["ruleKey"] = ExprType.String;
+                members["priority"] = ExprType.Int;
+                break;
+            case Trigger.CommandResult r:
+                members["command"] = ExprType.String;
+                members["commandId"] = ExprType.String;
+                members["outcome"] = ExprType.EnumString([.. r.Outcomes.Select(o => JsonNamingPolicy.CamelCase.ConvertName(o.ToString()))]);
+                break;
+            case Trigger.Manual m:
+                members["user"] = ExprType.String;
+                members["parameters"] = ExprType.ObjectOf(m.Parameters.ToDictionary(p => p.Name, p => p.Type, StringComparer.Ordinal));
+                break;
+        }
+
+        return ExprType.ObjectOf(members);
+    }
+
+    /// <summary>The fields of a parameter schema and their types; <see cref="ExprType.Unknown"/> for what expressions do not have.</summary>
+    /// <param name="schema">The schema.</param>
+    /// <returns>The fields.</returns>
+    public static IReadOnlyDictionary<string, ExprType> Fields(ParameterSchema schema)
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+        return schema.RawElement.ValueKind == JsonValueKind.Object && schema.RawElement.TryGetProperty("properties", out var properties) && properties.ValueKind == JsonValueKind.Object
+            ? properties.EnumerateObject().ToDictionary(p => p.Name, p => TypeOf(p.Value), StringComparer.Ordinal)
+            : new Dictionary<string, ExprType>(StringComparer.Ordinal);
+    }
+
+    private static Dictionary<string, ExprType> Payload(Trigger.Event trigger, IReadOnlyList<DeviceTypeDefinition> types)
+    {
+        // A field some of the events lack is empty for those.
+        Dictionary<string, ExprType> fields = new(StringComparer.Ordinal);
+        foreach (var definition in types.SelectMany(t => trigger.Kinds.Select(k => t.Events.GetValueOrDefault(k))).OfType<EventDefinition>())
+        {
+            foreach (var (name, type) in Fields(definition.Payload))
+            {
+                fields[name] = fields.TryGetValue(name, out var other) && other.Kind != type.Kind ? ExprType.Unknown : type;
+            }
+        }
+
+        return fields;
+    }
+
+    private static ExprType TypeOf(JsonElement field) =>
+        (field.ValueKind == JsonValueKind.Object && field.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String ? type.GetString() : null) switch
+        {
+            "boolean" => ExprType.Bool,
+            "integer" => ExprType.Int,
+            "number" => ExprType.Decimal,
+            "string" when field.TryGetProperty("enum", out var values) && values.ValueKind == JsonValueKind.Array => ExprType.EnumString([.. values.EnumerateArray().Select(v => v.ToString())]),
+            "string" or "entityRef" => ExprType.String,
+            "timestamp" => ExprType.Timestamp,
+            "duration" => ExprType.Duration,
+            _ => ExprType.Unknown,
+        };
+}

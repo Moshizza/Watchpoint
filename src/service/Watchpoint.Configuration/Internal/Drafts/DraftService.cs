@@ -60,7 +60,11 @@ internal sealed class DraftService(
             : [.. drafts.Concat(await repository.ListByStatusAsync(DraftStatus.AwaitingApproval, ct).ConfigureAwait(false)).DistinctBy(d => d.Id)];
     }
 
-    public async Task<Result<EntryResult>> SetEntryAsync(DraftId id, UserId actor, long expectedVersion, EntryRequest request, CancellationToken ct)
+    public Task<Result<EntryResult>> SetEntryAsync(DraftId id, UserId actor, long expectedVersion, EntryRequest request, CancellationToken ct) =>
+        SetEntryCoreAsync(id, actor, expectedVersion, request, quick: false, ct);
+
+    /// <summary>Sets an entry; one of a quick edit passes the lock of somebody else when it changes only what the type leaves free (CFG §9).</summary>
+    public async Task<Result<EntryResult>> SetEntryCoreAsync(DraftId id, UserId actor, long expectedVersion, EntryRequest request, bool quick, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (!(await OpenAsync(id, actor, expectedVersion, ct).ConfigureAwait(false)).TryGetValue(out var draft, out var error))
@@ -78,7 +82,8 @@ internal sealed class DraftService(
             return forbidden;
         }
 
-        if (await LockedByOtherAsync(type, request.Ref, actor, ct).ConfigureAwait(false) is { } lockError)
+        if (await LockedByOtherAsync(type, request.Ref, actor, ct).ConfigureAwait(false) is { } lockError
+            && !(quick && await ChangesOnlyLockFreeAsync(type, request, ct).ConfigureAwait(false)))
         {
             return lockError;
         }
@@ -218,7 +223,7 @@ internal sealed class DraftService(
             return error;
         }
 
-        var problems = await ValidateAllAsync(draft.Entries, actor, null, ct).ConfigureAwait(false);
+        var problems = await ValidateAllAsync(draft.Entries, actor, null, ct, draft).ConfigureAwait(false);
         return await repository.TrySetProblemsAsync(id, draft.Version, problems, ct).ConfigureAwait(false)
             ? draft with { Problems = problems }
             : await ConflictAsync(id, draft.Version, ct).ConfigureAwait(false);
@@ -244,19 +249,19 @@ internal sealed class DraftService(
     }
 
     /// <summary>Builds the change set of a draft <paramref name="reader"/> may see, validated for <paramref name="actor"/>, who publishes it.</summary>
-    public async Task<Result<ChangeSet>> BuildChangeSetAsync(DraftId id, UserId reader, UserId actor, CancellationToken ct)
+    public async Task<Result<ChangeSet>> BuildChangeSetAsync(DraftId id, UserId reader, UserId actor, CancellationToken ct, bool scheduled = false)
     {
         if (!(await VisibleAsync(id, reader, ct).ConfigureAwait(false)).TryGetValue(out var draft, out var error))
         {
             return error;
         }
 
-        if (draft.Status != DraftStatus.Open)
+        if (draft.Status != (scheduled ? DraftStatus.Scheduled : DraftStatus.Open))
         {
             return ConfigurationErrors.NotOpen(id.Value, draft.Status.ToString());
         }
 
-        var problems = await ValidateAllAsync(draft.Entries, actor, null, ct).ConfigureAwait(false);
+        var problems = await ValidateAllAsync(draft.Entries, actor, null, ct, draft).ConfigureAwait(false);
         await repository.TrySetProblemsAsync(id, draft.Version, problems, ct).ConfigureAwait(false);
         var errors = problems.Count(p => p.Severity == ProblemSeverity.Error);
         if (errors > 0)
@@ -269,7 +274,7 @@ internal sealed class DraftService(
         int Rank(DraftEntry e) => order.GetValueOrDefault(e.Ref.Type, int.MaxValue);
         var upserts = draft.Entries.Where(e => e.Operation != EntryOperation.Delete).OrderBy(Rank).ThenBy(e => e.Ref.Id);
         var deletes = draft.Entries.Where(e => e.Operation == EntryOperation.Delete).OrderByDescending(Rank).ThenBy(e => e.Ref.Id);
-        return new ChangeSet(ChangeSetId.New(), id, draft.Version, [.. upserts, .. deletes]);
+        return new ChangeSet(ChangeSetId.New(), id, draft.Version, [.. upserts, .. deletes]) { Scheduled = scheduled };
     }
 
     /// <summary>
@@ -293,7 +298,7 @@ internal sealed class DraftService(
         }
 
         // As the draft will be with all the requests: an object may refer to a location that comes later in the list.
-        var requested = new DraftView(types, [.. requests.Reverse().Select(AsEntry).Concat(draft.Entries).DistinctBy(e => e.Ref)], actor);
+        var requested = new DraftView(types, [.. requests.Reverse().Select(AsEntry).Concat(draft.Entries).DistinctBy(e => e.Ref)], actor, draft);
         List<DraftSecretRef> created = [];
         var touched = new HashSet<ConfigObjectRef>();
         var now = time.GetUtcNow();
@@ -325,18 +330,18 @@ internal sealed class DraftService(
             touched.Add(request.Ref);
             if (existing is not null)
             {
-                slots[position] = entry is null ? null : entry with { UpdatedAt = now };
+                slots[position] = entry is null ? null : entry with { UpdatedAt = now, UpdatedBy = actor };
             }
             else if (entry is not null)
             {
                 index[request.Ref] = slots.Count;
-                slots.Add(entry with { UpdatedAt = now });
+                slots.Add(entry with { UpdatedAt = now, UpdatedBy = actor });
             }
         }
 
         List<DraftEntry> entries = [.. slots.OfType<DraftEntry>()];
         IReadOnlyList<Problem> problems = validate && entries.Count <= settings.ValidationChunkSize
-            ? await ValidateAllAsync(entries, actor, null, ct).ConfigureAwait(false)
+            ? await ValidateAllAsync(entries, actor, null, ct, draft).ConfigureAwait(false)
             : [.. draft.Problems.Where(p => p.Object is { } o && !touched.Contains(o))];
         var oldSecrets = await repository.GetSecretsAsync(id, ct).ConfigureAwait(false);
         var keptIds = entries.Where(e => e.Content is not null).SelectMany(e => DraftSecrets.ReferencesIn(e.Content!.Value)).ToHashSet();
@@ -382,9 +387,9 @@ internal sealed class DraftService(
     }
 
     /// <summary>Validates all entries for <paramref name="actor"/> (editor or publisher), plus what only the whole draft decides, reporting how many entries are done.</summary>
-    public async Task<IReadOnlyList<Problem>> ValidateAllAsync(IReadOnlyList<DraftEntry> entries, UserId actor, Action<int>? progress, CancellationToken ct)
+    public async Task<IReadOnlyList<Problem>> ValidateAllAsync(IReadOnlyList<DraftEntry> entries, UserId actor, Action<int>? progress, CancellationToken ct, Draft? of = null)
     {
-        var view = new DraftView(types, entries, actor);
+        var view = new DraftView(types, entries, actor, of);
         List<Problem> problems = [];
         var done = 0;
         foreach (var chunk in entries.Chunk(Math.Max(1, settings.ValidationChunkSize)))
@@ -405,10 +410,10 @@ internal sealed class DraftService(
             : await ConflictAsync(draft.Id, draft.Version, ct).ConfigureAwait(false);
 
     /// <summary>Marks a draft as waiting for approval (quick edit of a type that needs it).</summary>
-    public async Task<Result<Draft>> RequestApprovalAsync(Draft draft, UserId actor, CancellationToken ct)
+    public async Task<Result<Draft>> RequestApprovalAsync(Draft draft, UserId actor, string? comment, CancellationToken ct)
     {
         var now = time.GetUtcNow();
-        var next = draft with { Status = DraftStatus.AwaitingApproval, Approval = new ApprovalInfo(actor, now), UpdatedAt = now, Version = draft.Version + 1 };
+        var next = draft with { Status = DraftStatus.AwaitingApproval, Approval = new ApprovalInfo(actor, now) { Comment = comment }, UpdatedAt = now, Version = draft.Version + 1 };
         return await repository.TryReplaceAsync(next, draft.Version, null, ct).ConfigureAwait(false) ? next : await ConflictAsync(draft.Id, draft.Version, ct).ConfigureAwait(false);
     }
 
@@ -503,19 +508,20 @@ internal sealed class DraftService(
         var now = time.GetUtcNow();
         if (entry is not null)
         {
-            entry = entry with { UpdatedAt = now };
+            entry = entry with { UpdatedAt = now, UpdatedBy = actor };
             entries[entries.FindIndex(e => e.EntryId == entry.EntryId)] = entry;
         }
 
         // The changed entry and the entries that refer to it are checked again; the problems of the others stay.
-        var view = new DraftView(types, entries, actor);
+        var view = new DraftView(types, entries, actor, draft);
         HashSet<ConfigObjectRef> recheck = [changed];
 
         // What a delete entry is blocked by depends on every other entry, so deletes are always checked again.
         recheck.UnionWith(entries.Where(e => e.Operation == EntryOperation.Delete).Select(e => e.Ref));
         foreach (var other in entries)
         {
-            if (other.Content is { } content && types.Find(other.Ref.Type)?.GetReferences(content).Contains(changed) == true)
+            if (other.Content is { } content && types.Find(other.Ref.Type) is { } otherType
+                && (otherType.GetReferences(content).Contains(changed) || otherType.GetSoftReferences(content).Contains(changed)))
             {
                 recheck.Add(other.Ref);
             }
@@ -583,6 +589,19 @@ internal sealed class DraftService(
         }
 
         return Error.Create(ErrorKind.Conflict, ConfigurationErrors.LockHeldBy, ("user", held.User.Value), ("since", held.AcquiredAt));
+    }
+
+    /// <summary>Whether an update leaves every member of the live document as it is, but those a lock does not hold.</summary>
+    private static async Task<bool> ChangesOnlyLockFreeAsync(IConfigurableObjectType type, EntryRequest request, CancellationToken ct)
+    {
+        if (type.LockFreeMembers.Count == 0 || request is not { Operation: EntryOperation.Update, Content: { ValueKind: JsonValueKind.Object } content }
+            || (await type.LoadAsync(request.Ref.Id, ct).ConfigureAwait(false))?.Content is not { ValueKind: JsonValueKind.Object } live)
+        {
+            return false;
+        }
+
+        var names = content.EnumerateObject().Concat(live.EnumerateObject()).Select(p => p.Name).Distinct(StringComparer.Ordinal).Except(type.LockFreeMembers, StringComparer.Ordinal);
+        return names.All(n => content.TryGetProperty(n, out var after) && live.TryGetProperty(n, out var before) && JsonElement.DeepEquals(before, after));
     }
 
     private async Task<Result<Draft>> VisibleAsync(DraftId id, UserId actor, CancellationToken ct)

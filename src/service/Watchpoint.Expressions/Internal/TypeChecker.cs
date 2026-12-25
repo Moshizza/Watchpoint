@@ -124,6 +124,11 @@ internal sealed class TypeChecker
 
     private ExprType CheckMemberAccess(MemberAccessNode member)
     {
+        if (BuildMemberPath(member) is { } declared && _environment.Variables.ContainsKey(declared[0]))
+        {
+            return CheckVariableMember(member);
+        }
+
         // Check target first
         if (member.Target is IdentifierNode id)
         {
@@ -145,19 +150,7 @@ internal sealed class TypeChecker
                     return ExprType.Object;
                 }
 
-                var suggestions = Suggestions.FindSuggestions(member.Member, _environment.Refs.Keys);
-                _diagnostics.Add(new Diagnostic(
-                    DiagnosticSeverity.Error,
-                    ExpressionErrors.UnknownMember,
-                    new Dictionary<string, object?>
-                    {
-                        ["name"] = member.Member,
-                        ["on"] = "refs",
-                        ["suggestions"] = string.Join(", ", suggestions),
-                    },
-                    member.Start,
-                    member.Length));
-                return ExprType.Unknown;
+                return UnknownRef(member.Member, member.Start, member.Length);
             }
         }
         else if (member.Target is MemberAccessNode parentMember)
@@ -179,6 +172,36 @@ internal sealed class TypeChecker
             }
         }
 
+        return ExprType.Unknown;
+    }
+
+    /// <summary>A member of a declared variable, such as <c>vars.count</c>: known when its type names its members.</summary>
+    private ExprType CheckVariableMember(MemberAccessNode member)
+    {
+        var target = CheckNode(member.Target);
+        if (target.Members is null && target.Kind is (ExprTypeKind.Unknown or ExprTypeKind.Object))
+        {
+            return ExprType.Unknown;
+        }
+
+        // A number, a text or a time has no members (its functions are calls, such as time.hour()).
+        var members = target.Members ?? new Dictionary<string, ExprType>();
+        if (members.TryGetValue(member.Member, out var type))
+        {
+            return type;
+        }
+
+        _diagnostics.Add(new Diagnostic(
+            DiagnosticSeverity.Error,
+            ExpressionErrors.UnknownMember,
+            new Dictionary<string, object?>
+            {
+                ["name"] = member.Member,
+                ["on"] = string.Join('.', BuildMemberPath(member.Target)!),
+                ["suggestions"] = string.Join(", ", Suggestions.FindSuggestions(member.Member, members.Keys)),
+            },
+            member.Start,
+            member.Length));
         return ExprType.Unknown;
     }
 
@@ -217,6 +240,23 @@ internal sealed class TypeChecker
         return false;
     }
 
+    /// <summary>A reference the environment does not declare: an error, however long the path after it.</summary>
+    private ExprType UnknownRef(string name, int start, int length)
+    {
+        _diagnostics.Add(new Diagnostic(
+            DiagnosticSeverity.Error,
+            ExpressionErrors.UnknownMember,
+            new Dictionary<string, object?>
+            {
+                ["name"] = name,
+                ["on"] = "refs",
+                ["suggestions"] = string.Join(", ", Suggestions.FindSuggestions(name, _environment.Refs.Keys)),
+            },
+            start,
+            length));
+        return ExprType.Unknown;
+    }
+
     private ExprType CheckPathAccess(List<string> path, int start, int length)
     {
         if (path.Count < 2)
@@ -239,7 +279,7 @@ internal sealed class TypeChecker
                 return CheckDeviceTypesPath(refTypes, remaining, start, length, $"refs.{refName}");
             }
 
-            return ExprType.Unknown;
+            return UnknownRef(refName, start, length);
         }
 
         if (path[0] == "event")
