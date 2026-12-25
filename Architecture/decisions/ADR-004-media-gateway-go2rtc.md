@@ -77,8 +77,8 @@ CI uses the script for tests, and T11.03 uses it to build the installers: both p
 | FFmpeg n8.1.3 | LGPL-3.0-or-later | `BtbN/FFmpeg-Builds`, archive `lgpl` | Without x264, x265 and fdk-aac. The script refuses a build made with `--enable-gpl` or `--enable-nonfree` |
 
 - An FFmpeg **tag of the last day of a month** is kept for two years, other tags for 14 days; `latest` changes every day. For a longer time we have to keep our own copy.
-- Shipping FFmpeg means shipping its licence and offering its source (T11.03, third-party notices).
-- The build contains OpenH264. Nothing here encodes H.264; a change that does needs a look at the patents first.
+- **For T11.03**: the packages contain the licence text of FFmpeg (`ffmpeg-LICENSE.txt`, from the script) and of go2rtc, and offer the source of exactly this FFmpeg build.
+- **Open for the release**: the build contains OpenH264. We decode only and never encode H.264; whether that is enough for the patents has to be confirmed.
 
 ## 5. Consequences and what is open
 

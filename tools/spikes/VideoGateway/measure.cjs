@@ -25,7 +25,7 @@ function picture(encoder) {
 }
 
 async function viewers(stream) {
-  const all = await (await fetch(`${api}/streams`)).json();
+  const all = await (await fetch(`${api}/streams`)).json(); // nosemgrep: typescript.react.security.react-insecure-request.react-insecure-request (loopback, the gateway started here)
   return all[stream].consumers ?? [];
 }
 
