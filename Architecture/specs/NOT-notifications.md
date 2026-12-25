@@ -50,7 +50,7 @@ Watchpoint.Notifications/
 │   ├── Flood/FloodSummariser.cs, Quotas/QuotaLimiter.cs
 │   ├── Channels/Email/SmtpChannel.cs (MailKit), OAuthTokenProvider.cs
 │   ├── Channels/Webhook/WebhookChannel.cs
-│   ├── Channels/Sms/SmsChannel.cs, Providers/HttpSmsProvider.cs (generic), TwilioProvider.cs, VonageProvider.cs, Modem/GsmModemProvider.cs, Modem/AtCommandSession.cs, Modem/PduEncoder.cs
+│   ├── Channels/Sms/SmsChannel.cs, SmsText.cs, SmsProviders.cs, GenericSmsProvider.cs, TwilioSmsProvider.cs, VonageSmsProvider.cs, Modem/GsmModemProvider.cs, Modem/AtCommandSession.cs, Modem/PduEncoder.cs
 │   ├── Adapters/AlarmNotificationHook.cs, MaintenanceNotifier.cs, SystemEventNotifier.cs
 │   └── Storage/NotificationsDbContext.cs
 ├── NotificationsModule.cs
@@ -190,6 +190,12 @@ JSON bodies JSON-escape. Unknown placeholders → validation error at template s
 at render → empty string + warning counter. SMS bodies: GSM-7 vs UCS-2 length computed in the
 editor (preview shows segment count).
 
+**Personal fields** (T5.05). The schemas mark what names a person or is free text about one (`"personal": true`): `alarm.owner`, `alarm.report`,
+`maintenance.startedBy`, `maintenance.reason`, `recipient.name`, `event.text`. An SMS leaves the site for a provider abroad, so a template for SMS that uses one, or a
+whole object that has one, is refused (`notifications.template.invalid`, reason `personal`), also in a draft and in the preview. A template stored before this rule
+is checked again when it is used: the shipped text is sent instead (3124). The title of an alarm is written by the site and may hold a name: for that there is
+the short text (§9.1).
+
 **Names, not ids** (T5.04e). A request carries the ids of users, groups and locations; `RecipientNames` puts names in their place when the message
 is written, for each recipient, and removes the ids, so neither a default nor a custom template nor a webhook can show one:
 `maintenance.startedBy` and `alarm.owner` (a user or a group) are names; `maintenance.scope` is the name of the site, or the locations that the
@@ -217,9 +223,12 @@ rendered subject/body per culture with real data.
   (Critical: also after 3 failures fall back to the next channel of the recipient if any —
   e-mail → SMS); permanent failures (invalid address, 4xx from provider except 429) → failed
   immediately.
-- Status tracking: provider delivery callbacks (Twilio/Vonage status webhooks via `IInboundEndpoints`-like
-  node endpoint `/api/v1/notifications/callbacks/{provider}` with signature validation) update
-  `delivered`.
+- **Delivery reports** come to `/api/v1/notifications/callbacks/{provider}?instance=<channel>` (anonymous, 64 KB at most; the signature decides, a wrong one is
+  `notifications.callback.invalid_signature` and 3117 without saying what was wrong). They count until the message is finished:
+  - `delivered` → status `delivered` and a line on the timeline. The same report again changes nothing, and nothing undoes a delivery.
+  - not delivered (SMS, T5.05) → `failed`, also after `sent`, and everything that follows a failure follows: the timeline, another channel of the person for
+    Critical unless that was done already, the next call of a roster (§10), "nobody reached". A report that is faster than the answer of the provider counts too.
+  - Provider `webhook`: body `{ "messageId", "status": "delivered" }` signed like our webhooks with the endpoint's secret (5 min tolerance). SMS: §9.1.
 - **Alarm timeline**: for alarm contexts, status transitions `sent`, `delivered`, `failed`, `held` (no room in a quota, §11) are
   (and `nobodyReached`, below) posted as records `alarm.notificationStatus { alarmId, recipientLabel, channel, status, error? }`
   (`HistoryRecordKinds.AlarmNotificationStatus`, body `AlarmNotificationStatusBody`) appended with
@@ -247,9 +256,6 @@ rendered subject/body per culture with real data.
   the new channel, and the old one is closed when its last use ends: a send in progress is never cut off (T5.04b).
 - Critical fallback candidates are the recipient's other channels with a usable address (preferred
   channels first, then e-mail, SMS) not already used by the request.
-- Delivery callbacks in T5.04: provider `webhook` (`?instance=<endpoint>`), body
-  `{ "messageId", "status": "delivered" }` signed like our webhooks with the endpoint's secret
-  (5 min tolerance); SMS providers add theirs in T5.05.
 - Dead letters visible in *System → Notifications* with retry/discard (`config.notifications.edit`).
 
 ### 7.1 Channels interface
@@ -265,8 +271,11 @@ public interface INotificationChannel
 public sealed record DeliveryResult(DeliveryOutcome Outcome /* Sent | Transient | Permanent */, string? ProviderMessageId, string? Error);
 ```
 
-Channel instances are configured as CFG object type `notifications.channel` (settings +
-secrets, like connections).
+Channel instances are configured as CFG object type `notifications.channel`. The document has the ids of secrets, never a value.
+`POST/PUT /api/v1/notification-channels` takes new values next to the document (T5.05), by the path of their field:
+`{ "document": {…}, "secrets": { "/sms/secret": "…" } }`, for `/email/password`, `/email/oAuth/clientSecret`, `/email/oAuth/refreshToken`,
+`/webhook/signingSecret`, `/sms/secret` and `/sms/signingSecret`. They go to the vault (owner = the channel) and are in no answer, document or draft. A new value is
+a new secret: the old one is used until the channel is saved, then deleted. A channel that is refused or deleted leaves none.
 
 ## 8. E-mail and webhook channels (T5.04)
 
@@ -293,10 +302,24 @@ transient; other 4xx = permanent. Presets: Microsoft Teams (Adaptive Card JSON),
 
 ### 9.1 HTTP providers
 
-`ISmsProvider` implementations: **generic HTTP** (configurable URL, method, form/JSON body
-template with `{{to}}`, `{{text}}`, auth header/basic, success JSON path), **Twilio**
-(Messages API), **Vonage** (SMS API). Each declares status callback parsing. Phone numbers E.164
-validated (libphonenumber-csharp, Apache-2.0).
+Settings (`sms`): `provider` (`generic`, `twilio`, `vonage`), `from`, `account`, `username`, `secret`, `signingSecret`, `callbackUrl`, `short`, `timeoutSeconds`, `tls`;
+for `generic` also `url`, `allowHttp`, `method`, `format`, `bodyTemplate`, `authentication`, `authHeader`, `authScheme`, `headers`, `successPath`, `successValues`,
+`idPath`. Numbers are E.164 (`+`, 7 to 15 digits, no leading 0); whether one exists only the provider knows, so no library for phone numbers.
+
+| | Request | Accepted when | Reports |
+|---|---|---|---|
+| **generic** | Address and body with `{{to}}`, `{{toDigits}}`, `{{from}}`, `{{text}}`, `{{id}}`, `{{callback}}`, `{{username}}`, `{{secret}}`, escaped for JSON, a form or an address; `basic`, or the secret in a header | 2xx, and `successPath` (`messages.0.status`) has one of `successValues` when set | `{ "messageId", "status": "delivered" or "failed", "error" }`, signed like our webhooks with `signingSecret` |
+| **twilio** | Messages API, basic authentication: `account` with the auth token, or `username`, the SID of an API key; `from` is a number, a name or a messaging service (`MG…`) | 2xx | `X-Twilio-Signature` with the auth token (`signingSecret`, else `secret`) over our own `callbackUrl`, which names the message |
+| **vonage** | SMS API, `type=unicode` when the text needs it, `client-ref` = our id | Every part has status 0 | Signed with HMAC-SHA256 or -SHA512 and `signingSecret` (not MD5); the message is the signed `client-ref` |
+
+- Reports come only when `callbackUrl` (https) is set, the public address of the site. Without them an SMS stays `sent`: taken by the provider.
+- **What it cannot read counts as a passing failure**: tried again, rather an SMS twice than none. Failed for good: 4xx except 429, codes of Vonage other than 1 and 5.
+- **The provider's own words are never kept**: they repeat the number and the text. The timeline and the log have the code (`twilio 21211`), or `http 500`.
+- `{{secret}}` is refused in the address and `Authorization` in `headers`: addresses and settings are read by others. A placeholder cannot choose the host. A gateway
+  that wants its password in the address is therefore not supported. No redirects, answers of 64 KB at most.
+- A text has 6 parts at most (GSM-7 or UCS-2), the rest is cut with `...`. The quota (§11) counts messages, not parts.
+- **The provider gets** the number, the priority, the title of the alarm, the device and the time (default text, §6.1), no person (§6.2). With `short` every message
+  of the channel except a verification code only says "Critical alarm. Open Watchpoint: <link>" (a summary: how many), whatever the templates say.
 
 ### 9.2 GSM modem
 
@@ -308,7 +331,7 @@ validated (libphonenumber-csharp, Apache-2.0).
   for long messages, ≤ 6 segments); response timeouts 30 s; serialised one command at a time.
 - Health: signal, registration, SIM status every 60 s → HLT health of the channel; failures →
   system event `notifications.modemFault`.
-- Optional **inbound SMS acknowledgement** (disabled by default): messages `ACK <code>` from a
+- Not now: **inbound SMS acknowledgement** (disabled by default): messages `ACK <code>` from a
   phone number belonging to a user with `alarms.acknowledge` on that alarm acknowledge it (code =
   6-character per-message token included in the SMS); audited; replies "Acknowledged" /
   "Not allowed".
@@ -332,7 +355,7 @@ A roster says who is told of an alarm at a given time, and who when nobody of th
   minute when the node that saw the failure died. Quiet hours do not hold for somebody who is told through a roster.
 - **One after the other**: with `"step": "00:05:00"` at the roster in the action (`true` = 5 min; 1 min to 4 h), for `alarm.raised` and `alarm.escalated`: the first
   person now, the next one after each step as long as nobody acknowledged the alarm, the fallback last. Who cannot be reached costs no step, and when every
-  message of a call fails for good, the next call does not wait for its time. An alarm
+  message of a call fails for good, the next call does not wait for its time. An SMS may be reported as not delivered long after it was sent, so a call without a step stays 4 h after its last SMS. An alarm
   that is acknowledged, shelved or closed when the next call is due ends the calls.
 - **The next call is a row** (`roster_calls`), stored in the transaction of the messages of the call before; without a step it has no time and goes when somebody was reached. Every node looks for calls that are due (every 10 s) and
   asks ALM for the alarm; the id of the row is the id of the request, so a call is made once, also when a node dies between two steps. A node that does not know
@@ -441,7 +464,7 @@ Errors: `notifications.channel.not_found`, `notifications.channel.unavailable`,
 `notifications.verification.expired`, `notifications.verification.invalid_code`,
 `notifications.verification.too_many_attempts`, `notifications.preview.no_sample`.
 
-Security: message bodies never contain secrets or signed file URLs; personal data (addresses,
+Security: message bodies never contain secrets or signed file URLs; no field that names a person leaves by SMS (§6.2); personal data (addresses,
 bodies) purged after retention and included in privacy erasure (HIS §12 hooks); webhook targets
 restricted to configured endpoints (no ad-hoc URLs from scripts in M8 unless allow-listed);
 inbound SMS ack off by default and limited to verified phones.
@@ -467,6 +490,7 @@ inbound SMS ack off by default and limited to verified phones.
 | 3121 | Error | A summary of {Channel} could not be made; it is tried again |
 | 3122 | Warning | On-call roster {RosterId} of a message does not exist |
 | 3123 | Warning | The next call of a roster for alarm {AlarmId} failed; it is tried again |
+| 3124 | Warning | SMS template {Key} uses personal data; the shipped text is sent instead |
 | 3130 | Warning | GSM modem {Instance}: {Status} (signal {Signal}) |
 
 Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),
@@ -518,7 +542,7 @@ Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),
 | NOT-U-038 | Deep links use configured public web URL |
 | NOT-U-039 | Translations coverage of templates and errors |
 | NOT-U-040 | Test endpoint per channel |
-| NOT-U-041 | Generic HTTP SMS provider: templates, auth, success path |
+| NOT-U-041 | Generic HTTP SMS provider: templates, auth, success path; the secret and the texts are never read as placeholders |
 | NOT-U-042 | Twilio request format and status callback parsing |
 | NOT-U-043 | Vonage request format and status callback parsing |
 | NOT-U-044 | E.164 validation |

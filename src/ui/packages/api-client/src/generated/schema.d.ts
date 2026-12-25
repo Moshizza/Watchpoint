@@ -4515,6 +4515,9 @@ export interface components {
         };
         ChannelBody: {
             document: null | components["schemas"]["ChannelDocument"];
+            secrets?: null | {
+                [key: string]: string;
+            };
         };
         ChannelDocument: {
             instanceId: string;
@@ -4526,6 +4529,7 @@ export interface components {
             email?: null | components["schemas"]["EmailSettings"];
             webhook?: null | components["schemas"]["WebhookSettings"];
             quota?: null | components["schemas"]["QuotaSettings"];
+            sms?: null | components["schemas"]["SmsSettings"];
         };
         /** @enum {unknown} */
         ChannelKind: "email" | "sms" | "webhook" | "push" | null;
@@ -5471,6 +5475,42 @@ export interface components {
             workstationId: null | string;
             side?: null | string;
             workstationName?: null | string;
+        };
+        SmsSettings: {
+            provider: string;
+            from?: null | string;
+            account?: null | string;
+            username?: null | string;
+            secret?: unknown;
+            signingSecret?: unknown;
+            callbackUrl?: null | string;
+            /** @default false */
+            short: boolean;
+            url?: null | string;
+            /** @default false */
+            allowHttp: boolean;
+            /** @default POST */
+            method: string;
+            /** @default json */
+            format: string;
+            bodyTemplate?: null | string;
+            /** @default none */
+            authentication: string;
+            /** @default Authorization */
+            authHeader: string;
+            authScheme?: null | string;
+            headers?: null | {
+                [key: string]: string;
+            };
+            successPath?: null | string;
+            successValues?: null | string[];
+            idPath?: null | string;
+            /**
+             * Format: int32
+             * @default 10
+             */
+            timeoutSeconds: number;
+            tls?: null | components["schemas"]["TlsSettings"];
         };
         /**
          * @default none
@@ -19624,6 +19664,7 @@ export interface operations {
         parameters: {
             query?: {
                 instance?: string;
+                message?: string;
             };
             header?: never;
             path: {

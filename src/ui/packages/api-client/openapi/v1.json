@@ -12337,6 +12337,14 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "message",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -18328,6 +18336,15 @@
                 "$ref": "#/components/schemas/ChannelDocument"
               }
             ]
+          },
+          "secrets": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         }
       },
@@ -18379,6 +18396,16 @@
               },
               {
                 "$ref": "#/components/schemas/QuotaSettings"
+              }
+            ]
+          },
+          "sms": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SmsSettings"
               }
             ]
           }
@@ -22319,6 +22346,130 @@
             "type": [
               "null",
               "string"
+            ]
+          }
+        }
+      },
+      "SmsSettings": {
+        "required": [
+          "provider"
+        ],
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "account": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "username": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "secret": { },
+          "signingSecret": { },
+          "callbackUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "short": {
+            "type": "boolean",
+            "default": false
+          },
+          "url": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "allowHttp": {
+            "type": "boolean",
+            "default": false
+          },
+          "method": {
+            "type": "string",
+            "default": "POST"
+          },
+          "format": {
+            "type": "string",
+            "default": "json"
+          },
+          "bodyTemplate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "authentication": {
+            "type": "string",
+            "default": "none"
+          },
+          "authHeader": {
+            "type": "string",
+            "default": "Authorization"
+          },
+          "authScheme": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "headers": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "successPath": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "successValues": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "idPath": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "format": "int32",
+            "default": 10
+          },
+          "tls": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TlsSettings"
+              }
             ]
           }
         }
