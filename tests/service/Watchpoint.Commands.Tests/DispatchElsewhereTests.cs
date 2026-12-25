@@ -1,5 +1,6 @@
 using Shouldly;
 using Watchpoint.Commands.Contracts;
+using Watchpoint.Commands.Internal;
 using Watchpoint.Commands.Internal.Dispatch;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
@@ -174,6 +175,7 @@ public sealed class DispatchElsewhereTests : IAsyncDisposable
         await AdvanceUntilAsync(() => _a.Channel.Calls.Count > 0);
         var waiting = await QueueAsync();
         _workOfA.Lose(_a.Connection);
+        await Eventually.UntilAsync(() => Enum.GetValues<Contracts.CommandPriority>().Sum(p => _a.Dispatch!.Of(_a.Connection)!.Queued(p)) == 0, because: "the queue is emptied", ct: Ct);
 
         // B gets the connection, with a higher token.
         _workOfB.Gain(_a.Connection, 9);
@@ -263,6 +265,35 @@ public sealed class DispatchElsewhereTests : IAsyncDisposable
         await UntilAsync(id, CommandState.Succeeded);
         _a.Channel.Calls.ShouldHaveSingleItem().Attempt.ShouldBe(2);
         _a.Channel.Fences.ShouldBe([9UL]);
+    }
+
+    [Fact]
+    public async Task CMD_U_122_A_node_that_starts_with_a_snapshot_queues_what_waits_for_its_connection()
+    {
+        _workOfA.Lose(_a.Connection);
+        var id = await QueueAsync();
+        var (items, _) = new PendingCommandSnapshot(_b.Processor, _b.Time).Collect(Partitioning.Of(_a.Door));
+        var ownership = new TestWorkOwnership();
+        ownership.Gain(_a.Connection, 7);
+        await using var started = new CommandsHarness(dispatch: true, ownership: ownership);
+        started.Operations.Owner = _ => _b;
+        started.Channel.Handler = _ => ConnectorCommandResult.Succeeded();
+        new PendingCommandSnapshot(started.Processor, started.Time).Restore(Partitioning.Of(_a.Door), items);
+        await UntilAsync(id, CommandState.Succeeded);
+        started.Channel.Calls.ShouldHaveSingleItem().CommandId.ShouldBe(id.Value);
+    }
+
+    [Fact]
+    public async Task CMD_U_123_The_owner_ends_an_expired_command_only_when_the_node_with_its_queue_has_not_done_so()
+    {
+        _a.Operations.OnTheWay = _ => new TaskCompletionSource().Task;
+        var id = await QueueAsync();
+        _b.Time.Advance(_b.Command(id).ExpiresAt - _b.Time.GetUtcNow() + TimeSpan.FromSeconds(9));
+        await _b.TickAsync();
+        _b.Command(id).State.ShouldBe(CommandState.Queued);
+        _b.Time.Advance(TimeSpan.FromSeconds(1));
+        await _b.TickAsync();
+        _b.Command(id).State.ShouldBe(CommandState.Expired);
     }
 
     [Fact]
