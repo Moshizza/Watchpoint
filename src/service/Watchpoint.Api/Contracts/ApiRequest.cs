@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.AspNetCore.Http;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
@@ -20,6 +22,26 @@ public static class ApiRequest
     {
         ArgumentNullException.ThrowIfNull(context);
         return context.Features.Get<ICurrentUser>() ?? throw new InvalidOperationException("The API authentication middleware did not run for this request.");
+    }
+
+    /// <summary>
+    /// The id of what a request on a <c>Repeatable()</c> endpoint asks for: the same request of the same user with the same
+    /// <c>Idempotency-Key</c> has the same one, on every node. <see langword="null"/> without a key.
+    /// </summary>
+    /// <param name="context">The HTTP context.</param>
+    /// <returns>The id.</returns>
+    public static Guid? OperationId(this HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (context.Request.Headers["Idempotency-Key"].ToString() is not { Length: > 0 } key)
+        {
+            return null;
+        }
+
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{context.CurrentUser().UserId.Value:N}|{context.Request.Method} {context.Request.Path.Value}|{key}")).AsSpan(0, 16);
+        hash[6] = (byte)((hash[6] & 0x0F) | 0x80);
+        hash[8] = (byte)((hash[8] & 0x3F) | 0x80);
+        return new Guid(hash, bigEndian: true);
     }
 
     /// <summary>The version of <c>If-Match</c> on a <c>Versioned()</c> endpoint, <see langword="null"/> when none was given (GET, POST).</summary>

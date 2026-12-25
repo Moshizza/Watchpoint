@@ -363,8 +363,16 @@ public interface IAlarmService
     Task<Result> CloseAsync(AlarmId id, AlarmActor actor, string? report, CancellationToken ct);
     Task<Result> AnswerProcedureStepAsync(AlarmId id, AlarmActor actor, string stepId, ProcedureAnswer answer, CancellationToken ct);
 }
-public sealed record AlarmActor(UserId User, SessionId Session, ClientKind ClientKind, string? WorkstationId, string? WorkstationName /* not verified, IDN §12 */);
+public sealed record AlarmActor(UserId User, SessionId Session, ClientKind ClientKind, string? WorkstationId, string? WorkstationName /* not verified, IDN §12 */)
+{
+    public Guid? Request { get; init; }   // the id of a request that may be repeated (API §5.5)
+}
 ```
+
+Each action checks the permission on the node of the person, then runs as the operation `alarms.action` at the owner of the alarm's partition (PIP §8.3,
+`AlarmActionHandler`), which checks the state. The answer comes when the record is in the log and this node shows it, at most 2 s after it was done. A
+batch is one operation per partition: when one owner does not answer, its alarms have the error and the others are done. The same request again
+(same `Idempotency-Key` and content) has the alarms it already acknowledged as done; those another request acknowledged are `alarms.already_acknowledged`.
 
 Permission checks (M3 via RGT; M2 fallback: authenticated users may do everything except shelve
 beyond 1 h and close without report): `alarms.acknowledge`, `alarms.comment`, `alarms.transfer`,
@@ -498,7 +506,7 @@ of each `alarm.*` record, with its time and detail as in a replay, and the live 
 - **What never reached the log.** The lists show a transition at once. When another node runs the partition before its record is written, the
   alarm goes back to what the log says and the open lists get a fresh snapshot (`UnloggedTransitions`; system alarms: when log 2645 drops the record).
 - **Memory.** Closed alarms are forgotten after the same time as on the owner (`OnFollowedTick`). No snapshot is written for them.
-- Actions of an operator still need the node that runs the partition of the alarm (T9.02b, part 4).
+- Actions of an operator go to the node that runs the partition of the alarm (§7.3).
 
 ## 10. Delays and composite details (T2.11)
 
