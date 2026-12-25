@@ -281,7 +281,7 @@ public sealed class CollectorTests
     {
         var source = new FakeNotifications();
         (await RunAsync(new NotificationsCollector(source)))["notifications.unreached"].Status.ShouldBe(HealthStatus.Ok);
-        source.Sample = new NotificationSample(3, At(0).AddHours(-2));
+        source.Sample = new NotificationSample(3, At(0).AddHours(-2), ["Night"]);
         var item = (await RunAsync(new NotificationsCollector(source)))["notifications.unreached"];
         item.Status.ShouldBe(HealthStatus.Warning);
         item.Message!.Key.ShouldBe("health.messages.notificationsUnreached");

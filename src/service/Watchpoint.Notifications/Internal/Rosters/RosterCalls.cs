@@ -21,7 +21,7 @@ internal sealed record RosterPlan(IReadOnlyList<IReadOnlyList<RecipientRef>> Tur
 /// Every node looks for calls that are due; the id of the row is the id of the request, so a call is made once. An alarm that somebody
 /// acknowledged, closed or shelved meanwhile needs no further call.
 /// </summary>
-internal sealed class RosterCalls(OutboxStore outbox, NotificationRouter router, TimeProvider time, ILogger<RosterCalls> logger, IAlarmQuery? alarms = null, NotificationsReady? ready = null)
+internal sealed class RosterCalls(OutboxStore outbox, NotificationRouter router, UnreachedReport unreached, TimeProvider time, ILogger<RosterCalls> logger, IAlarmQuery? alarms = null, NotificationsReady? ready = null)
     : BackgroundService
 {
     public static readonly TimeSpan DefaultStep = TimeSpan.FromMinutes(5);
@@ -36,6 +36,9 @@ internal sealed class RosterCalls(OutboxStore outbox, NotificationRouter router,
 
     /// <summary>How long a call waits for a node that does not know the alarm yet (it starts). Then it is made: once too often rather than never.</summary>
     private static readonly TimeSpan _unknownFor = TimeSpan.FromMinutes(5);
+
+    /// <summary>How long a call that fails is tried again before it is said that nobody was reached.</summary>
+    private static readonly TimeSpan _tryFor = TimeSpan.FromHours(1);
 
     /// <summary>The row of the next call.</summary>
     public static RosterCallRecord Next(Guid origin, AlarmId alarm, DateTimeOffset now, TimeSpan step, IReadOnlyList<ChannelKind>? channels, IReadOnlyList<IReadOnlyList<RecipientRef>> turns) => new()
@@ -73,8 +76,13 @@ internal sealed class RosterCalls(OutboxStore outbox, NotificationRouter router,
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // The others must not wait for this one; it stays and is tried again.
+                // The others must not wait for this one; it stays and is tried again, but not for ever.
                 NotificationsLog.RosterCallFailed(logger, ex, call.AlarmId);
+                if (now - call.DueAt > _tryFor)
+                {
+                    await outbox.RemoveCallAsync(call.Id, ct).ConfigureAwait(false);
+                    await unreached.PostAsync(AlarmId.From(call.AlarmId), null, UnreachedReport.NotDelivered, ct).ConfigureAwait(false);
+                }
             }
         }
 

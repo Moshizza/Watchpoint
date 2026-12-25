@@ -16,11 +16,11 @@ using Watchpoint.Kernel.Values;
 using Watchpoint.Maintenance.Contracts;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Channels;
-using Watchpoint.Notifications.Contracts.Rosters;
 using Watchpoint.Notifications.Internal;
 using Watchpoint.Notifications.Internal.Channels;
 using Watchpoint.Notifications.Internal.Contacts;
 using Watchpoint.Notifications.Internal.Outbox;
+using Watchpoint.Notifications.Internal.Rosters;
 using Watchpoint.Notifications.Internal.Routing;
 using Watchpoint.Notifications.Internal.Storage;
 using Watchpoint.Notifications.Internal.Templates;
@@ -63,18 +63,21 @@ internal sealed class NotificationsHarness : IDisposable
             id => Groups.Get(id).TryGetValue(out var group, out _) ? group.Name : null,
             id => Locations.GetValueOrDefault(id) ?? [], Rights, Defaults, Clock));
         Verified = new VerifiedAddresses(Factory);
-        Resolver = new RecipientResolver(Users, Groups, Rosters, "Europe/Paris");
+        Resolver = new RecipientResolver(Users, Groups, "Europe/Paris");
+        Duty = new RosterDuty(Config, Calendar, () => "Europe/Paris");
         Timeline = new AlarmTimeline(Log, LogRegistry, Clock, NullLogger<AlarmTimeline>.Instance);
         Unreached = new UnreachedReport(Timeline, Events, Clock, NullLogger<UnreachedReport>.Instance);
         Router = new NotificationRouter(Outbox, Config, Resolver, new SubscriptionMatcher(Ancestors), new AlarmVisibility(Rights, Viewers), new QuietHours(Calendar),
-            Messages, Verified, Signal, Rights, Options, Clock, NullLogger<NotificationRouter>.Instance, Unreached, Maintenance);
+            Messages, Verified, Signal, Rights, Options, Clock, NullLogger<NotificationRouter>.Instance, Unreached, Maintenance, Duty);
+        Calls = new RosterCalls(Outbox, Router, Unreached, Clock, NullLogger<RosterCalls>.Instance, Alarms);
+        Rosters = new RosterService(Config, Duty, Resolver, Verified, Users, Audit, Clock, Calendars);
         Channels = new ChannelRegistry([new FakeChannelFactory(this, ChannelKind.Email), new FakeChannelFactory(this, ChannelKind.Webhook), new FakeChannelFactory(this, ChannelKind.Sms)], Config);
         Fallback = new FallbackRouter(Outbox, Config, Resolver, Verified, Messages, Signal, Clock, NullLogger<FallbackRouter>.Instance);
         Worker = new DeliveryWorker(Outbox, Channels, new RetryPolicy([.. o.RetryDelays], o.CriticalFallbackAfter), Fallback, Timeline, Unreached, Metrics, Options, Clock,
             NullLogger<DeliveryWorker>.Instance);
         Admin = new NotificationAdmin(Outbox, Channels, Config, Signal, Timeline, Audit, Clock, NullLogger<NotificationAdmin>.Instance, Vault);
         Verification = new ContactVerification(Factory, Users, Router, Options, Clock);
-        Contacts = new ContactService(Config, Outbox, Audit, Clock);
+        Contacts = new ContactService(Config, Outbox, Audit, Clock, Rosters);
     }
 
     public TestClock Clock { get; }
@@ -94,7 +97,16 @@ internal sealed class NotificationsHarness : IDisposable
 
     public FakeGroups Groups { get; } = new();
 
-    public FakeRosters Rosters { get; } = new();
+    public RosterDuty Duty { get; }
+
+    public RosterService Rosters { get; }
+
+    public RosterCalls Calls { get; }
+
+    public FakeAlarmQuery Alarms { get; } = new();
+
+    /// <summary>Gets the calendars that exist.</summary>
+    public Watchpoint.Testing.Scheduling.FakeCalendarUsage Calendars { get; } = new("night", "holidays");
 
     public FakeRights Rights { get; } = new();
 
@@ -206,6 +218,12 @@ internal sealed class NotificationsHarness : IDisposable
     {
         await using var db = await Factory.CreateDbContextAsync(Ct);
         return await db.Requests.AsNoTracking().ToListAsync(Ct);
+    }
+
+    public async Task<List<RosterCallRecord>> CallsAsync()
+    {
+        await using var db = await Factory.CreateDbContextAsync(Ct);
+        return await db.RosterCalls.AsNoTracking().ToListAsync(Ct);
     }
 
     public static JsonElement JsonOf(string json) => JsonDocument.Parse(json).RootElement.Clone();
@@ -346,13 +364,6 @@ internal sealed class FakeGroups : IUserGroupService
 
     public Task<Result<IReadOnlyList<UserId>>> BulkAsync(UserGroupId id, GroupBulkAction action, DateTimeOffset? parameter, UserId actor, CancellationToken ct) =>
         throw new NotSupportedException();
-}
-
-internal sealed class FakeRosters : IOnCallResolver
-{
-    public Dictionary<RosterId, List<RecipientRef>> OnDutyNow { get; } = [];
-
-    public IReadOnlyList<RecipientRef> OnDuty(RosterId roster, DateTimeOffset now) => OnDutyNow.GetValueOrDefault(roster) ?? [];
 }
 
 internal sealed class FakeRights : IRightsEvaluator

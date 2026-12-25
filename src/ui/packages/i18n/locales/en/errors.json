@@ -849,7 +849,12 @@
     },
     "contact": {
       "not_found": "Contact {id} was not found.",
-      "invalid": "The contact is invalid ({reason})."
+      "invalid": "The contact is invalid ({reason}).",
+      "in_use": "Contact {id} is named in an on-call roster. Take it out of the roster first."
+    },
+    "roster": {
+      "not_found": "On-call roster {id} was not found.",
+      "invalid": "The on-call roster is invalid ({reason})."
     },
     "subscription": {
       "not_found": "Subscription {id} was not found.",

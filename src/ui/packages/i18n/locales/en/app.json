@@ -2972,7 +2972,8 @@
       "eventLogReplaced": "Event log {stream} was replaced",
       "historyArchiveNode": "Archive of old history on {node}",
       "notificationsUnreached": "Alarm messages that reached nobody",
-      "notificationsAlarms": "Alarm records read for messages"
+      "notificationsAlarms": "Alarm records read for messages",
+      "notificationsRosters": "Fallback of the on-call rosters"
     },
     "messages": {
       "auditChainBroken": "The audit chain is broken: records may have been altered.",
@@ -3011,7 +3012,8 @@
       "licenceTrialEnding": "The trial ends on {until}. Import a licence before then: the site is restricted from that day.",
       "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}.",
       "notificationsUnreached": "{count, plural, one {# message about an alarm} other {# messages about alarms}} reached nobody in the last 24 hours, the latest at {latest}. The timeline of the alarm says why.",
-      "notificationsLate": "Messages about alarms are late: alarms since {since} wait to be sent."
+      "notificationsLate": "Messages about alarms are late: alarms since {since} wait to be sent.",
+      "rosterWithoutFallback": "No alarm message can be delivered when nobody is on duty: the fallback of {rosters} has no usable address."
     },
     "recommendations": {
       "pipeline": {

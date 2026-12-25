@@ -319,9 +319,9 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
         var queued = (short)MessageStatus.Queued;
         var sending = (short)MessageStatus.Sending;
         var count = await db.Messages.Where(m => m.CreatedAt < before && m.Status != queued && m.Status != sending).ExecuteDeleteAsync(ct).ConfigureAwait(false);
-        await db.Requests.Where(r => r.CreatedAt < requestsBefore && !db.Messages.Any(m => m.RequestId == r.Id)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
-        // Those that stay longer keep their id, not what the message said.
-        await db.Requests.Where(r => r.CreatedAt < before && r.Model != "{}" && !db.Messages.Any(m => m.RequestId == r.Id))
+        await db.Requests.Where(r => r.CreatedAt < requestsBefore && !db.Messages.Any(m => m.RequestId == r.Id) && !db.RosterCalls.Any(c => c.RequestId == r.Id)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        // Those that stay longer, and that no call of a roster needs, keep their id, not what the message said.
+        await db.Requests.Where(r => r.CreatedAt < before && r.Model != "{}" && !db.Messages.Any(m => m.RequestId == r.Id) && !db.RosterCalls.Any(c => c.RequestId == r.Id))
             .ExecuteUpdateAsync(u => u.SetProperty(r => r.Model, "{}"), ct).ConfigureAwait(false);
         return count;
     }

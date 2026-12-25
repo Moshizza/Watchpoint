@@ -78,7 +78,7 @@ public static class NotificationsModule
             sp.GetService<ICalendarUsage>()));
         services.TryAddSingleton<IRosterStatus>(sp => sp.GetRequiredService<RosterService>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ICalendarReferenceProvider, RosterService>(sp => sp.GetRequiredService<RosterService>()));
-        services.TryAddSingleton(sp => new RosterCalls(sp.GetRequiredService<OutboxStore>(), sp.GetRequiredService<NotificationRouter>(), sp.GetRequiredService<TimeProvider>(),
+        services.TryAddSingleton(sp => new RosterCalls(sp.GetRequiredService<OutboxStore>(), sp.GetRequiredService<NotificationRouter>(), sp.GetRequiredService<UnreachedReport>(), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<RosterCalls>>(), sp.GetService<IAlarmQuery>(), sp.GetRequiredService<NotificationsReady>()));
         services.AddHostedService(sp => sp.GetRequiredService<RosterCalls>());
         services.TryAddSingleton(sp => new SubscriptionMatcher(Ancestors(sp.GetService<IRegistryReader>())));

@@ -2972,7 +2972,8 @@
       "eventLogReplaced": "Le journal d'événements {stream} a été remplacé",
       "historyArchiveNode": "Archivage de l’ancien historique sur {node}",
       "notificationsUnreached": "Messages d’alarme qui n’ont atteint personne",
-      "notificationsAlarms": "Lecture des alarmes à notifier"
+      "notificationsAlarms": "Lecture des alarmes à notifier",
+      "notificationsRosters": "Secours des plannings d’astreinte"
     },
     "messages": {
       "auditChainBroken": "La chaîne d’audit est rompue : des enregistrements ont pu être modifiés.",
@@ -3011,7 +3012,8 @@
       "licenceTrialEnding": "La période d'essai se termine le {until}. Importez une licence avant cette date : le site sera restreint à partir de ce jour.",
       "licenceUnverifiable": "Cette version ne peut pas vérifier la licence enregistrée (clé ou format inconnus). Mettez le produit à jour ou importez une licence actuelle avant le {until}.",
       "notificationsUnreached": "{count, plural, one {# message d’alarme n’a} other {# messages d’alarme n’ont}} atteint personne ces dernières 24 heures, le dernier le {latest}. L’historique de l’alarme dit pourquoi.",
-      "notificationsLate": "Les messages d’alarme sont en retard : les alarmes depuis {since} attendent d’être envoyées."
+      "notificationsLate": "Les messages d’alarme sont en retard : les alarmes depuis {since} attendent d’être envoyées.",
+      "rosterWithoutFallback": "Aucun message d’alarme ne peut être remis quand personne n’est d’astreinte : le secours de {rosters} n’a pas d’adresse utilisable."
     },
     "recommendations": {
       "pipeline": {
