@@ -172,12 +172,9 @@ internal sealed class QuotaGate(
     /// <summary>Says that a quota is reached: once an hour for a channel in the whole site, and once more when it stops Critical messages.</summary>
     public async Task AnnounceAsync(string instance, string limit, bool critical, DateTimeOffset now, CancellationToken ct)
     {
-        await using (var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false))
+        if (!await OnceAnHourAsync(critical ? "saidCritical" : "said", instance, now, ct).ConfigureAwait(false))
         {
-            if (!await TakeAsync(db, Key(critical ? "saidCritical" : "said", instance), Start(now, TimeSpan.FromHours(1)), 1, ct).ConfigureAwait(false))
-            {
-                return;
-            }
+            return;
         }
 
         NotificationsLog.QuotaReached(logger, instance, limit, critical);
@@ -199,6 +196,13 @@ internal sealed class QuotaGate(
         {
             NotificationsLog.HookFailed(logger, ex, EventKind);
         }
+    }
+
+    /// <summary>Whether something is said now: once an hour for a channel, by one of the nodes.</summary>
+    public async Task<bool> OnceAnHourAsync(string what, string instance, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await TakeAsync(db, Key(what, instance), Start(now, TimeSpan.FromHours(1)), 1, ct).ConfigureAwait(false);
     }
 
     public async Task<QuotaUse> QuotaUseAsync(DateTimeOffset since, CancellationToken ct)
