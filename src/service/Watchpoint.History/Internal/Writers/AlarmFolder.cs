@@ -73,14 +73,16 @@ internal sealed class AlarmFolder(ILogRecordTypeRegistry registry, IHistoryEnric
     /// <summary>Merges the row of a newer or older record into the row so far (the rules above).</summary>
     public static HistoryAlarmRow Merge(HistoryAlarmRow current, HistoryAlarmRow next)
     {
-        var newer = next.Seq > current.Seq;
+        // Numbers are compared within one generation of the log only: a replaced stream starts them again (PIP §5.6).
+        var newer = (next.Generation, next.Seq).CompareTo((current.Generation, current.Seq)) > 0;
         T? Latest<T>(T? fromCurrent, T? fromNext)
             where T : class => newer ? fromNext ?? fromCurrent : fromCurrent ?? fromNext;
         T? LatestValue<T>(T? fromCurrent, T? fromNext)
             where T : struct => newer ? fromNext ?? fromCurrent : fromCurrent ?? fromNext;
         return current with
         {
-            Seq = Math.Max(current.Seq, next.Seq),
+            Seq = newer ? next.Seq : current.Seq,
+            Generation = newer ? next.Generation : current.Generation,
             State = newer ? next.State : current.State,
             PriorityFinal = newer ? next.PriorityFinal : current.PriorityFinal,
             Count = Math.Max(current.Count, next.Count),
@@ -136,6 +138,9 @@ internal sealed class AlarmFolder(ILogRecordTypeRegistry registry, IHistoryEnric
             body.EscalationLevel,
             body.ProcedureId,
             body.ProcedureVersion,
-            body.FalseAlarm);
+            body.FalseAlarm)
+        {
+            Generation = record.Generation,
+        };
     }
 }

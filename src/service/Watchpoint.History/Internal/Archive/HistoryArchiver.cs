@@ -270,11 +270,12 @@ internal sealed class HistoryArchiver
     }
 
     private static async IAsyncEnumerable<HistoryArchiveRows> UnknownAsync(
-        IAsyncEnumerable<HistoryArchiveRows> rows, HistoryArchiveTable table, Dictionary<Guid, long> known, Counter read, [EnumeratorCancellation] CancellationToken ct)
+        IAsyncEnumerable<HistoryArchiveRows> rows, HistoryArchiveTable table, Dictionary<Guid, (long Generation, long Version)> known, Counter read, [EnumeratorCancellation] CancellationToken ct)
     {
         var names = table.Columns.Select(c => c.Name).ToList();
         var key = names.IndexOf(table.Key);
         var version = table.Version is null ? -1 : names.IndexOf(table.Version);
+        var generation = table.Generation is null ? -1 : names.IndexOf(table.Generation);
         await foreach (var batch in rows.WithCancellation(ct).ConfigureAwait(false))
         {
             read.Rows += batch.Count;
@@ -286,9 +287,10 @@ internal sealed class HistoryArchiver
 
             var ids = (Guid?[])batch.Columns[key];
             var versions = version < 0 ? null : (long?[])batch.Columns[version];
+            var generations = generation < 0 ? null : (long?[])batch.Columns[generation];
 
             // Another version, not only a newer one: the numbers start again when the event log was replaced.
-            int[] kept = [.. Enumerable.Range(0, batch.Count).Where(i => !known.TryGetValue(ids[i]!.Value, out var written) || (versions?[i] ?? 0) != written)];
+            int[] kept = [.. Enumerable.Range(0, batch.Count).Where(i => !known.TryGetValue(ids[i]!.Value, out var written) || (generations?[i] ?? 0, versions?[i] ?? 0) != written)];
             if (kept.Length > 0)
             {
                 yield return new HistoryArchiveRows(kept.Length, [.. batch.Columns.Select(c => Pick(c, kept))]);
