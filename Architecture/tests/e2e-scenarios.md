@@ -164,9 +164,9 @@ Building C; default alarm rule templates; users `admin` (administrator), `config
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | `config1` opens Rights copy, source `tpl-operator-a`, target group `Night shift`, Replace, no translation | Preview: 3 targets, each +N grants, warning-free; `config1` itself not in targets |
+| 1 | `config1` opens Rights copy, source `tpl-operator-a`, target group `Night shift`, Replace, no translation | Preview: 3 targets, each +4 grants, warning-free; `config1` itself not in targets; nothing written yet |
 | 2 | Apply with reason | Operation in history; users grid shows drift badge "in sync" for op1…op3 |
-| 3 | `op1` signs in on desktop operation side | Navigator shows only Building A; device search for a Building B door returns nothing |
+| 3 | `op1` signs in on desktop operation side | Navigator shows Building A and no other building; device search for a Building B door returns nothing |
 | 4 | `op1` opens a Building A door with reason | Command succeeds (reason dialog required) |
 | 5 | `op1` calls `POST /commands` on a Building B door through the API | `403 common.forbidden` (device outside scope) |
 | 6 | Building B door forced (timeline) | No alarm shown to `op1`; `op4` sees it |
