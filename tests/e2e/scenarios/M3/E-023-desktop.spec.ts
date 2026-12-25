@@ -91,9 +91,9 @@ test('E-023 soft lock, concurrent drafts and merge', async () => {
   await openSection(two, 'Drafts');
   expect((await door()).displayName).toBe('Door 0005');
 
-  // Step 5: both publish. Different fields: the second publish keeps what the first one changed.
+  // Step 5: both publish. Different fields: config2 takes the other change over without a question, and both are live.
   await publishDraft(one, 'Public door');
-  await publishDraft(two, 'Back door');
+  await publishDraft(two, 'Back door', async () => {});
   const merged = await door();
   expect(merged.displayName).toBe('Back door');
   expect(merged.tags).toHaveLength(1);
@@ -114,12 +114,20 @@ test('E-023 soft lock, concurrent drafts and merge', async () => {
   await publishDraft(one, 'To building B');
   expect((await door()).locationId).toBe(buildingB.id);
 
-  await two.screenshot({ path: test.info().outputPath('before-conflict.png') });
-  const bar = two.getByTestId('draft-bar');
-  await bar.getByRole('button', { name: 'Publish…' }).click();
-  await two.getByRole('button', { name: 'Publish', exact: true }).click();
-  await expect(two.getByTestId('publish-dialog')).toContainText(/conflict/i);
-  await two.screenshot({ path: test.info().outputPath('conflict.png') });
+  await publishDraft(two, 'To building C', async () => {
+    const row = two.getByTestId('conflict-resolver').getByTestId('conflict-row');
+    await expect(row).toHaveCount(1);
+    await expect(row).toHaveAttribute('data-path', '/locationId');
+    for (const location of [buildingA, buildingB, buildingC]) {
+      await expect(row).toContainText(location.id);
+    }
+    await row.getByRole('radio', { name: /Keep mine for/ }).check();
+    await two.getByTestId('conflict-resolver').getByRole('button', { name: 'Apply' }).click();
+  });
+  const moved = await door();
+  expect(moved.locationId).toBe(buildingC.id);
+  expect(moved.displayName).toBe('Back door');
+  expect(moved.tags).toHaveLength(1);
 });
 
 function editorOf(page: Page) {

@@ -4,7 +4,6 @@ import type { ApiDriver } from './api.ts';
 import { launchDesktop, type Desktop } from './desktop.ts';
 import type { RunningNode } from './node.ts';
 
-
 /** The people of `m3-site.json` (e2e-scenarios §4). All but the administrator have the same development password. */
 export const m3Password = operatorPassword;
 
@@ -81,12 +80,22 @@ export async function newDraft(page: Page, name: string): Promise<void> {
   await expect(page.getByTestId('draft-bar')).toContainText(name);
 }
 
-/** Publishes the active draft from its bar and returns the version. */
-export async function publishDraft(page: Page, comment: string): Promise<number> {
+/**
+ * Publishes the active draft from its bar and returns the version. With `takeOver`, others published the same objects
+ * first: the user is told so and takes their changes over, `takeOver` decides what conflicts (UIF §5.4, §5.6).
+ */
+export async function publishDraft(page: Page, comment: string, takeOver?: () => Promise<void>): Promise<number> {
   await page.getByTestId('draft-bar').getByRole('button', { name: 'Publish…' }).click();
   const dialog = page.getByTestId('publish-dialog');
   await dialog.getByLabel('Comment').fill(comment);
   await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
+  if (takeOver !== undefined) {
+    await expect(dialog.getByTestId('publish-result')).toContainText('Other changes were published since you started');
+    await dialog.getByRole('button', { name: 'Take over the other changes' }).click();
+    await takeOver();
+    await expect(dialog.getByLabel('Comment')).toHaveValue(comment);
+    await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
+  }
   const result = dialog.getByTestId('publish-result');
   await expect(result).toContainText(/Published as version \d+/);
   const version = Number(/version (\d+)/.exec((await result.textContent()) ?? '')?.[1]);
