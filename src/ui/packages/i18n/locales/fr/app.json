@@ -1199,7 +1199,27 @@
         "closed": "Close",
         "escalated": "Escaladée",
         "actionExecuted": "Action",
-        "notified": "Notification envoyée"
+        "notified": "Notification envoyée",
+        "priorityChanged": "Priorité modifiée",
+        "notificationStatus": "Notification"
+      },
+      "notification": {
+        "sent": "Message envoyé",
+        "delivered": "Message reçu",
+        "failed": "Message non remis",
+        "nobodyReached": "Le message n'a atteint personne",
+        "reasons": {
+          "noRecipient": "Aucun destinataire n'est désigné",
+          "noAddress": "Aucun destinataire n'a d'adresse utilisable",
+          "noChannel": "Aucun canal d'envoi n'est configuré",
+          "notDelivered": "Toutes les tentatives d'envoi ont échoué"
+        },
+        "channels": {
+          "email": "E-mail",
+          "sms": "SMS",
+          "webhook": "Webhook",
+          "push": "Notification mobile"
+        }
       },
       "escalatedTo": "Escaladée au niveau {level}",
       "answer": "{step} : {value}"
