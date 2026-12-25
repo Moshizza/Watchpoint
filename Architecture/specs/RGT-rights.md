@@ -190,6 +190,7 @@ Performance:
   checks after the first computation; target p99 < 5 µs warm.
 - Caches invalidated on: grants change (user), registry change affecting scope membership
   (location moves, tags, server, type), calendar change, schedule edge (`ValidUntil`).
+  An entry is worked out without a lock and kept only if nothing changed meanwhile; otherwise it is worked out again.
 - **Scope post-filters** (`IVisibleScopePostFilter`, registered by other modules — MNT location
   maintenance in M3): applied after grant evaluation for non-administrators; a filter may remove
   devices/locations and declares its own invalidation (`Changed` event).

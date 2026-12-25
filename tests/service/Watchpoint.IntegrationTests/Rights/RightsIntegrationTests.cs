@@ -219,7 +219,8 @@ public sealed class RightsIntegrationTests(PostgresContainerFixture postgres) : 
 
         await Eventually.UntilAsync(() => !b.Evaluator.Authorize(op, open, new AuthorizationTarget.Device(site.DoorA), Noon).Allowed,
             TimeSpan.FromSeconds(10), "the other node learns that the right is gone", ct: Ct);
-        b.Sink.Calls.ShouldContain(users => users.Contains(op), "what is open on that node is closed or filtered again (API §8.6)");
+        // The right is gone first, and those who have something open are told right after.
+        await Eventually.UntilAsync(() => b.Sink.Calls.Any(users => users.Contains(op)), TimeSpan.FromSeconds(10), "what is open on that node is closed or filtered again (API §8.6)", ct: Ct);
     }
 
     [Fact]
@@ -462,9 +463,9 @@ public sealed class RightsIntegrationTests(PostgresContainerFixture postgres) : 
 
     private sealed class CollectingSink : IRightsChangedSink
     {
-        public List<IReadOnlyCollection<UserId>> Calls { get; } = [];
+        public System.Collections.Concurrent.ConcurrentQueue<IReadOnlyCollection<UserId>> Calls { get; } = [];
 
-        public void RightsChanged(IReadOnlyCollection<UserId> users) => Calls.Add(users);
+        public void RightsChanged(IReadOnlyCollection<UserId> users) => Calls.Enqueue(users);
     }
 
     internal sealed class Clustered : IWorkOwnership
