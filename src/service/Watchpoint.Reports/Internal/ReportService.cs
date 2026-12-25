@@ -1,20 +1,17 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Watchpoint.Api.Contracts;
-using Watchpoint.Audit.Contracts;
-using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Reports.Contracts;
 using Watchpoint.Reports.Internal.Execution;
-using Watchpoint.Reports.Internal.Model;
 using Watchpoint.Reports.Internal.Rendering;
 using Watchpoint.Reports.Internal.Storage;
 
 namespace Watchpoint.Reports.Internal;
 
 /// <summary>The templates a person can run, and previews. One time limit covers the wait, the queries and the rendering.</summary>
-internal sealed class ReportService(TemplateStore templates, ReportExecutor executor, HtmlRenderer renderer, TimeProvider time, IAuditSink audit, IUserNames users) : IDisposable
+internal sealed class ReportService(TemplateStore templates, ReportExecutor executor, HtmlRenderer renderer, TimeProvider time, ReportAudit audit) : IDisposable
 {
     /// <summary>The most rows of a table in a preview.</summary>
     public const int PreviewRows = 200;
@@ -56,6 +53,27 @@ internal sealed class ReportService(TemplateStore templates, ReportExecutor exec
             return error;
         }
 
+        return await PreviewAsync(template, parameters, culture, timeZone, reader, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>A preview of a template that is not saved, for who edits it: checked as before a publish, made with that person's rights and audited like any other.</summary>
+    public async Task<Result<string>> PreviewAsync(ReportTemplate? template, IReadOnlyDictionary<string, JsonElement> parameters, string culture, string timeZone, ICurrentUser reader, CancellationToken ct) =>
+        executor.ProblemOf(template) is { } problem ? problem
+        : await executor.ForbiddenSourceAsync(template!, reader, ct).ConfigureAwait(false) is { } source ? ReportErrors.SourceForbidden(source)
+        : await PreviewAsync(new StoredTemplate(null, template!, 0), parameters, culture, timeZone, reader, ct).ConfigureAwait(false);
+
+    /// <summary>The templates of the site and the standard ones, for who may see the configuration.</summary>
+    public async Task<IReadOnlyList<StoredTemplate>> DocumentsAsync(CancellationToken ct) =>
+        [.. (await templates.GetAsync(ct).ConfigureAwait(false)).Values.OrderBy(t => t.Standard).ThenBy(t => t.Template.Key, StringComparer.Ordinal)];
+
+    /// <summary>One of them.</summary>
+    /// <param name="id">Its id, or its key: a standard one has no id.</param>
+    /// <param name="ct">Cancellation.</param>
+    public async Task<Result<StoredTemplate>> DocumentAsync(string id, CancellationToken ct) =>
+        (await DocumentsAsync(ct).ConfigureAwait(false)).FirstOrDefault(t => t.Template.Key == id || (Guid.TryParse(id, out var guid) && t.Id == guid)) is { } found ? found : ReportErrors.TemplateNotFound(id);
+
+    private async Task<Result<string>> PreviewAsync(StoredTemplate template, IReadOnlyDictionary<string, JsonElement> parameters, string culture, string timeZone, ICurrentUser reader, CancellationToken ct)
+    {
         if (!_readers.TryAdd(reader.UserId, 0))
         {
             return ReportErrors.Busy();
@@ -71,13 +89,13 @@ internal sealed class ReportService(TemplateStore templates, ReportExecutor exec
                 try
                 {
                     var request = new ReportRequest(template.Template, parameters, ReportTexts.LanguageOf(culture), timeZone, PreviewRows);
-                    if (!(await executor.RunAsync(request, reader, limit.Token).ConfigureAwait(false)).TryGetValue(out var data, out error))
+                    if (!(await executor.RunAsync(request, reader, limit.Token).ConfigureAwait(false)).TryGetValue(out var data, out var error))
                     {
                         return error;
                     }
 
                     var html = renderer.Render(data, limit.Token);
-                    await AuditAsync(template, data, reader, limit.Token).ConfigureAwait(false);
+                    await audit.WriteAsync(template, data, reader, limit.Token).ConfigureAwait(false);
                     return html;
                 }
                 finally
@@ -95,21 +113,4 @@ internal sealed class ReportService(TemplateStore templates, ReportExecutor exec
             _readers.TryRemove(reader.UserId, out _);
         }
     }
-
-    /// <summary>Records who saw what about named people or the audit trail, before it is shown: without the record there is no report.</summary>
-    private async Task AuditAsync(StoredTemplate template, ReportData data, ICurrentUser reader, CancellationToken ct)
-    {
-        if (executor.SensitiveSources(template.Template) is not { Count: > 0 } sources)
-        {
-            return;
-        }
-
-        var details = JsonSerializer.SerializeToElement(new ReportRunDetails(template.Template.Key, sources, data.Range?.From, data.Range?.To), ReportJson.Default.ReportRunDetails);
-        await audit.WriteAsync(new AuditRecord(new AuditAction("reports.run"), AuditOutcome.Success,
-            AuditActor.User(reader.UserId.Value, users.NameOf(reader.UserId) ?? reader.UserId.Value.ToString("D")),
-            [new AuditObjectRef("reports.template", template.Id, template.Template.Name.Default)], null, details, AuditSeverity.Sensitive), ct).ConfigureAwait(false);
-    }
 }
-
-/// <summary>What the audit trail keeps of a run.</summary>
-internal sealed record ReportRunDetails(string Template, IReadOnlyList<string> Sources, DateTimeOffset? From, DateTimeOffset? To);

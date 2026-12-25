@@ -1,5 +1,8 @@
 {
   "registry": {
+    "write": {
+      "busy": "Un autre nœud enregistre une modification importante du registre. Rien n'a été enregistré : réessayez dans un instant."
+    },
     "device": {
       "not_found": "L'appareil {id} est introuvable.",
       "duplicate_native_id": "Un autre équipement utilise déjà l'identifiant {nativeId}.",
@@ -16,9 +19,9 @@
       "too_large": "Trop de modifications à la fois ({max} au plus)."
     },
     "custom_field": {
-      "in_use": "{devices} appareils ont déjà une valeur du champ personnalisé {key} que la modification n'autoriserait plus. Effacez ou changez d'abord ces valeurs.",
+      "in_use": "{target, select, location {{count, plural, one {# emplacement a} other {# emplacements ont}}} other {{count, plural, one {# équipement a} other {# équipements ont}}}} une valeur du champ personnalisé {key} que la modification n'autoriserait plus. Effacez ou changez d'abord ces valeurs.",
       "not_found": "Le champ personnalisé {id} est introuvable.",
-      "values_deleted": "{devices} appareils perdent leur valeur du champ personnalisé {key} après la publication. Un retour en arrière rétablit le champ, pas les valeurs."
+      "values_deleted": "Après la publication, {target, select, location {{count, plural, one {# emplacement perd sa valeur} other {# emplacements perdent leur valeur}}} other {{count, plural, one {# équipement perd sa valeur} other {# équipements perdent leur valeur}}}} du champ personnalisé {key}. Un retour en arrière rétablit le champ, pas les valeurs."
     },
     "link": {
       "invalid": "Ce lien n'est pas valide ({reason}).",
@@ -136,7 +139,11 @@
       "same_version": "La connexion utilise déjà la version {version}.",
       "in_progress": "Cette connexion est en cours de mise à niveau ; réessayez quand elle sera terminée.",
       "not_in_progress": "Aucune mise à niveau de cette connexion n’est en cours.",
-      "approval_required": "Les changements de connexion doivent être approuvés : une mise à niveau directe n’est pas permise."
+      "approval_required": "Les changements de connexion doivent être approuvés : une mise à niveau directe n’est pas permise.",
+      "batch_not_found": "Cette mise à niveau groupée est introuvable.",
+      "batch_not_open": "Cette mise à niveau groupée ne peut plus être modifiée ({status}).",
+      "mixed_packages": "Les connexions choisies doivent utiliser le même paquet.",
+      "canary_not_connected": "La connexion à essayer en premier doit être connectée."
     }
   },
   "commands": {
@@ -225,7 +232,8 @@
       "not_found": "La version de configuration {version} est introuvable."
     },
     "licence": {
-      "quota_exceeded": "Votre licence autorise {allowed} {unit} ; ces modifications en utiliseraient {projected}."
+      "quota_exceeded": "Votre licence autorise {allowed} {unit} ; ces modifications en utiliseraient {projected}.",
+      "restricted": "La licence ne permet pas ce changement. Tant qu'une licence valide n'est pas importée, seuls les suppressions, les désactivations et les réglages de sécurité peuvent être publiés."
     },
     "secret": {
       "invalid": "Un secret doit être du texte.",
@@ -885,6 +893,16 @@
     },
     "footprint": {
       "container_without_hostid": "Ce conteneur n'a pas de fichier d'identifiant hôte monté ({path}) ; seules les licences validées en ligne fonctionnent ici."
+    },
+    "restricted": {
+      "connection": "Le site est restreint : importez une licence valide avant d'ajouter quoi que ce soit.",
+      "history": "L'historique antérieur au {from} n'est pas affiché tant que le site est restreint. Rien n'a été supprimé ; importez une licence valide pour le consulter."
+    },
+    "feature": {
+      "missing": "La licence n'inclut pas {feature}."
+    },
+    "seats": {
+      "exhausted": "Tous les postes {kind} de la licence sont occupés. Déconnectez-en un d'abord."
     }
   },
   "health": {
@@ -956,7 +974,7 @@
   },
   "reports": {
     "template": {
-      "invalid": "Le modèle de rapport n'est pas valide ({path} : {reason}).",
+      "invalid": "{reason, select, missing {Il manque une valeur ici.} format {Ce nom n’est pas valide : il commence par une minuscule et n’a que des lettres et des chiffres (une clé peut aussi avoir des points).} too_long {Ce texte est trop long.} too_many {Il y en a trop.} too_deep {Les groupes sont trop imbriqués.} duplicate {Ce nom est utilisé deux fois.} range {Ce nombre est hors des limites.} parameter_unknown {Aucune question ne porte le nom {name}.} placeholder_unknown {Le mot {name} entre doubles accolades n’est pas connu.} parameter_kind {La question est d’un autre type.} option_unknown {Cette valeur ne fait pas partie des choix.} column_unknown {Les données n’ont pas cette colonne.} column_not_numeric {Cette colonne n’a pas de nombres.} no_time_range {Ces données n’ont pas de période à comparer.} one_only {Choisissez une seule colonne de valeurs.} source_unknown {Ces données n’existent pas.} argument_unknown {Les données n’ont pas ce réglage.} standard {Les clés qui commencent par std. sont réservées aux rapports standard.} needs_operators {Un rapport sur le travail de personnes demande le droit correspondant.} calendar {Un modèle ne nomme pas de calendrier : il est choisi à la création du rapport.} content_invalid {Le modèle est illisible.} other {Cette valeur n’est pas valide ({reason}).}}",
       "not_found": "Le rapport {template} n'existe pas."
     },
     "datasource": {
@@ -966,7 +984,31 @@
       "invalid": "La valeur de {parameter} n'est pas valide ({reason})."
     },
     "timeout": "Le rapport a pris plus de {seconds} secondes ; choisissez une période plus courte ou moins d'emplacements.",
-    "busy": "Vous avez déjà un rapport en cours."
+    "busy": "Vous avez déjà des rapports en cours. Attendez qu'un rapport soit terminé.",
+    "queue_full": "{waiting} rapports attendent déjà. Réessayez plus tard.",
+    "interrupted": "Le service s'est arrêté pendant la création du rapport. Relancez-le.",
+    "pdf": {
+      "unavailable": "{reason, select, not_installed {Le PDF n’est pas installé sur ce serveur. Choisissez HTML, XLSX ou CSV.} sandbox {Le PDF n’est pas disponible : ce serveur ne permet pas la protection dont son navigateur a besoin. Votre administrateur trouvera plus de détails dans l’état du système.} other {Le PDF n’est pas disponible : son navigateur ne démarre pas sur ce serveur. Votre administrateur trouvera plus de détails dans l’état du système.}}"
+    },
+    "render": {
+      "failed": "{reason, select, time {La création du PDF a pris trop de temps. Choisissez une période plus courte ou moins d’emplacements.} memory {Le rapport est trop grand pour un PDF. Choisissez une période plus courte ou moins d’emplacements.} other {Le PDF n’a pas pu être créé. Réessayez.}}"
+    },
+    "run": {
+      "not_found": "Cette création de rapport n'existe pas."
+    },
+    "schedule": {
+      "invalid": "{reason, select, too_often {Une planification crée au plus un rapport par heure.} never {Ce moment n’arrive jamais.} other {Cette expression horaire n’est pas valide.}}",
+      "not_found": "Cette planification n’existe pas.",
+      "too_many": "Vous avez déjà {max} planifications. Supprimez-en une d’abord.",
+      "calendar_unknown": "Le calendrier {calendar} n’existe pas.",
+      "owner_rights": "Le propriétaire de cette planification n’a plus les droits nécessaires. Elle est désactivée ; la personne qui la modifie en devient propriétaire.",
+      "paused": "La licence met les planifications en pause. Un rapport lancé à la main fonctionne toujours."
+    },
+    "delivery": {
+      "personal_data_external": "Un rapport qui contient des données sensibles ou qui porte sur des personnes n’est pas envoyé aux contacts externes.",
+      "too_large": "Les fichiers sont trop volumineux pour un e-mail aux contacts externes. Choisissez une période plus courte ou moins de formats.",
+      "not_sent": "Le rapport n’a pas pu être envoyé à tous les contacts externes. Vérifiez que chacun a une adresse e-mail et que l’envoi d’e-mails est configuré."
+    }
   },
   "aut": {
     "key": {
@@ -980,7 +1022,8 @@
     },
     "trigger": {
       "event_unknown": "Aucun équipement du périmètre choisi ne signale l'événement {kind}.",
-      "scope_empty": "Choisissez quels équipements peuvent démarrer l'automatisation."
+      "scope_empty": "Choisissez quels équipements peuvent démarrer l'automatisation.",
+      "no_property": "Citez au moins une propriété de l'équipement : seul un changement de propriété peut démarrer l'automatisation."
     },
     "flow": {
       "empty": "L'automatisation n'a aucune étape.",
@@ -988,7 +1031,8 @@
       "cycle": "Ces étapes reviennent sur elles-mêmes : {steps}.",
       "step_unknown": "L'étape {step} n'existe pas.",
       "branch_twice": "L'étape {step} a deux étapes suivantes pour le même résultat.",
-      "branch_unknown": "L'étape {step} n'a pas ce résultat."
+      "branch_unknown": "L'étape {step} n'a pas ce résultat.",
+      "failed": "L'automatisation s'est terminée en échec, comme le prévoit son déroulement."
     },
     "expression": {
       "invalid": "L'expression n'est pas valide à la position {start}.",
@@ -1013,19 +1057,27 @@
     },
     "identity": {
       "unusable": "{reason, select, not_script {L'automatisation ne peut agir que comme utilisateur de script, pas comme une personne.} disabled {L'utilisateur de script de l'automatisation est désactivé ou n'est pas valide actuellement.} other {L'utilisateur de script de l'automatisation n'existe pas.}}",
-      "missing_rights": "{identity} n'a pas le droit de faire cela sur {count, plural, one {# équipement} other {# équipements}} : le droit {permission} manque.",
+      "missing_rights": "{identity} n'a pas le droit de faire cela{count, plural, =0 {} one { sur # équipement} other { sur # équipements}} : le droit {permission} manque.",
       "rights_by_calendar": "{identity} ne peut faire cela qu'à certaines heures sur {count, plural, one {# équipement} other {# équipements}}. En dehors, l'étape échoue.",
       "not_delegable": "Vous ne pouvez pas faire agir {identity} : cet utilisateur a des droits que vous n'avez pas."
     },
     "safety": {
-      "not_allowed": "Il vous faut le droit {permission} pour marquer une automatisation comme sécurité des personnes."
+      "not_allowed": "{identity} doit avoir le droit {permission} pour qu'une automatisation soit marquée comme sécurité des personnes."
+    },
+    "limits": {
+      "exceeded": "L'automatisation a atteint sa limite d'étapes ou de durée."
+    },
+    "step": {
+      "target_invalid": "La valeur de la cible ne désigne aucun équipement, emplacement, serveur ni étiquette.",
+      "value_unknown": "La valeur de la variable est inconnue ou d'un autre type."
     }
   },
   "synoptics": {
     "document": {
       "invalid": "Le plan n'est pas valide ({reason}).",
       "too_large": "Le plan est trop volumineux ({limit} : {actual}, au plus {max}).",
-      "version_unsupported": "Le plan a été enregistré par une version plus récente (version {version}, au plus {max})."
+      "version_unsupported": "Le plan a été enregistré par une version plus récente (version {version}, au plus {max}).",
+      "not_found": "Le plan est introuvable."
     },
     "binding": {
       "device_missing": "Un équipement utilisé par le plan n'existe pas.",
@@ -1048,6 +1100,10 @@
       "symbols_overlap": "Deux symboles d'équipement se recouvrent.",
       "translation_missing": "Un texte n'a pas de traduction ({language}).",
       "symbol_too_small": "Un symbole est trop petit pour être vu au zoom par défaut."
+    },
+    "background": {
+      "unsupported": "Ce fichier ne peut pas servir de fond de plan ({reason}, {type}).",
+      "too_large": "{limit, select, side {L’image est trop longue : {width} × {height} pixels, au plus {maxSide, number} pixels par côté.} pixels {L’image est trop grande : {width} × {height} pixels, au plus {maxPixels, number} pixels au total.} other {Le dessin SVG est trop grand : au plus {maxBytes, number} octets et {maxNodes, number} éléments.}}"
     }
   }
 }

@@ -281,4 +281,21 @@ public sealed class LifecycleTests
         t.Alarm.ShelvedUntil.ShouldBeNull();
         Code(_life.Unshelve(a.Id, _op, T(3))).ShouldBe(AlarmErrors.InvalidState);
     }
+
+    [Fact]
+    public void ALM_U_224_A_later_record_alone_tells_the_title_of_an_alarm()
+    {
+        var rule = Rule() with { Display = new AlarmDisplay(TitleKey: "alarms.door", TitleArgs: ["holderName"]) };
+        var args = new Dictionary<string, string> { ["holderName"] = "Ann" };
+        var raised = _life.Raise(new RaiseSpec(rule, TitleArgs: args), new AlarmSource(_door), 400, T(0), Guid.NewGuid())[^1].Alarm;
+        var acknowledged = Ok(_life.Acknowledge(raised.Id, _op, T(1))).Single();
+
+        // A node that reads a log without the raise (lost or restored, spec PIP §5.6).
+        var other = new AlarmLifecycle(3);
+        other.Replay(AlarmRecordCodec.Body(acknowledged), rule, acknowledged.Kind, acknowledged.At);
+
+        var title = other.Find(raised.Id)!.Title;
+        title.Key.ShouldBe("alarms.door");
+        title.Args!["holderName"].ShouldBe("Ann");
+    }
 }

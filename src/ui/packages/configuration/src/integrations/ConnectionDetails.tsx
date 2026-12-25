@@ -17,6 +17,7 @@ import { packageRoute } from './PackagesCatalogue.tsx';
 import { ConnectionStateMark, Fact } from './parts.tsx';
 import { integrationKeys, useConnection, useIntegrationsApi } from './queries.ts';
 import { StateTimeline } from './StateTimeline.tsx';
+import { UpgradeSection } from './UpgradeSection.tsx';
 import { useIntegrationTexts } from './texts.ts';
 
 const counterNames = [
@@ -248,6 +249,7 @@ export function ConnectionDetailsPage() {
           </dl>
         </section>
         <StateTimeline connectionId={connection.id} status={status} />
+        <UpgradeSection connection={connection} />
         <ConnectionDevices connection={connection} running={running} canEdit={edit.allowed} />
         {operate.allowed ? (
           <DiagnosticsSection connection={connection} running={running} onChanged={() => void refresh()} />

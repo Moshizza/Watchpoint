@@ -2,6 +2,7 @@ using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Service;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Pipeline.Contracts;
 using Xunit;
@@ -85,6 +86,18 @@ public sealed class OperationTests : AlarmRig
         result.Items.Select(i => (i.Id, i.Error?.Code.Value)).ShouldBe(
             [(b.Id, PipelineErrors.OperationNotConfirmedCode), (a.Id, null), (acknowledged.Id, AlarmErrors.AlreadyAcknowledged)]);
         _operations.Asked.Select(o => o.Partition).Order().ShouldBe(new[] { a.Partition, b.Partition }.Order());
+
+        // The same request again: what the first one did counts as done, what somebody else did does not.
+        var c = Raise(Load("third"), Ids.D1);
+        var d = Raise(Load("fourth"), Ids.D2);
+        var other = Raise(Load("fifth"), Ids.D1);
+        (await _alarms.AcknowledgeAsync(other.Id, _op with { User = UserId.New() }, Ct)).IsSuccess.ShouldBeTrue();
+        var actor = _op with { Request = Guid.NewGuid() };
+        (await _alarms.AcknowledgeManyAsync([c.Id, d.Id, other.Id], actor, Ct)).Value.Items.Select(i => i.Error?.Code.Value)
+            .ShouldBe([null, PipelineErrors.OperationNotConfirmedCode, AlarmErrors.AlreadyAcknowledged]);
+        _operations.LosesAnswer = _ => false;
+        (await _alarms.AcknowledgeManyAsync([c.Id, d.Id, other.Id], actor, Ct)).Value.Items.Select(i => i.Error?.Code.Value)
+            .ShouldBe([null, null, AlarmErrors.AlreadyAcknowledged]);
     }
 
     [Fact]

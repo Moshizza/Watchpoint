@@ -156,12 +156,12 @@ AE, SA, QA, US, GB, DE, ES, TR for the current and next year (Islamic holidays m
 ### 7.1 Calendars in use (T3.02f)
 
 Other modules store the **key** of a calendar: alarm rules (`activeCalendar`, `priorityByCalendar`, `inSchedule("…")` in any condition), grants
-(`schedule`) and users' own quiet hours (subscriptions, notification settings). Contracts, in `Watchpoint.Scheduling.Contracts`:
+(`schedule`), users' own quiet hours (subscriptions, notification settings) and report schedules (trigger and ranges). Contracts, in `Watchpoint.Scheduling.Contracts`:
 
 - `ICalendarReferenceProvider`: implemented and registered by **every module that stores a calendar key** (ARCH-13). `GetReferencesAsync` gives the
   uses in force, from memory, those of missing calendars included; `ReferencesIn(entry)` those of a draft document. A `CalendarReference` is
   `(Calendar, Kind, Id, Name, Permission)`; `Kind` is the configuration object type when there is one (`alarms.rule`, `rights.grants` with the user's id
-  and name, `notifications.subscription`, `notifications.userSettings`); `Permission` shows such an object (CFG §5). What a deleted account left behind
+  and name, `notifications.subscription`, `notifications.userSettings`, `reports.schedule`); `Permission` shows such an object (CFG §5). What a deleted account left behind
   does not count: nobody could change it.
 - `ICalendarUsage`: `Exists(key, draft)` (the calendar exists once the draft is published) and `Begin(keys, draft)`, which a module calls before it
   saves an object that uses calendars and holds until the object is in force or given up (a publish: from the prepare to the complete or abort).

@@ -111,6 +111,7 @@ public static class NotificationsModule
             sp.GetRequiredService<TimeProvider>(), sp.GetService<ISecretVault>())));
         services.TryAddSingleton<NotificationAdmin>();
         services.TryAddSingleton<ContactService>();
+        services.TryAddSingleton<Contracts.Contacts.IExternalContacts>(sp => sp.GetRequiredService<ContactService>());
         services.TryAddSingleton<SubscriptionService>();
         services.TryAddSingleton(sp => new QuietCalendars(sp.GetRequiredService<NotificationConfigStore>(), sp.GetRequiredService<IUserDirectory>(), sp.GetService<ICalendarUsage>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ICalendarReferenceProvider, QuietCalendars>(sp => sp.GetRequiredService<QuietCalendars>()));
@@ -147,6 +148,10 @@ public static class NotificationsModule
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigApplier, NotificationConfigApplier>(sp => new NotificationConfigApplier(
             [sp.GetRequiredService<ChannelObjectType>(), sp.GetRequiredService<TemplateObjectType>(), sp.GetRequiredService<ContactObjectType>()],
             sp.GetRequiredService<IDbContextFactory<NotificationsDbContext>>(), sp.GetRequiredService<NotificationConfigStore>())));
+
+        // One cache for both parts: the settings of the users are apart so that a publish does not make a user wait.
+        services.AddConfigurationPart(ConfigurationParts.Notifications, (sp, ct) => sp.GetRequiredService<NotificationConfigStore>().ReloadAsync(ct));
+        services.AddConfigurationPart(ConfigurationParts.NotificationSettings, (sp, ct) => sp.GetRequiredService<NotificationConfigStore>().ReloadAsync(ct));
         return services;
     }
 

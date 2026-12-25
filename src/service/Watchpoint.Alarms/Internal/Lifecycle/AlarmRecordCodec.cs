@@ -44,7 +44,20 @@ internal sealed class AlarmRecordCodec(ILogRecordTypeRegistry registry)
     {
         var a = t.Alarm;
         JsonElement? detail = null;
-        if (t.Detail is { Count: > 0 } d)
+        // Every record carries the title arguments: a node whose log no longer has the raise (lost or restored, PIP §5.6) knows the
+        // alarm from its next change.
+        var d = t.Detail is null ? new Dictionary<string, object?>(StringComparer.Ordinal) : new Dictionary<string, object?>(t.Detail, StringComparer.Ordinal);
+        foreach (var (name, value) in a.Title.Args ?? new Dictionary<string, object?>())
+        {
+            // A string, or what a restored snapshot made of it.
+            var text = value as string ?? (value is JsonElement { ValueKind: JsonValueKind.String } element ? element.GetString() : null);
+            if (name != "name" && text is not null)
+            {
+                d.TryAdd(RaiseSpec.TitleArgPrefix + name, text);
+            }
+        }
+
+        if (d.Count > 0)
         {
             detail = JsonSerializer.SerializeToElement(d, AlarmJson.Info<Dictionary<string, object?>>());
         }

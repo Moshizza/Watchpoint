@@ -14,7 +14,7 @@ namespace Watchpoint.Notifications.Internal.Outbox;
 internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> factory) : INotificationStatistics
 {
     /// <summary>Stores a request and its messages atomically.</summary>
-    /// <returns><see langword="false"/> when a request of that id is stored already: then nothing is written.</returns>
+    /// <returns><see langword="false"/> when a request with this id is stored already.</returns>
     public async Task<bool> EnqueueAsync(RequestRecord request, IReadOnlyList<MessageRecord> messages, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);

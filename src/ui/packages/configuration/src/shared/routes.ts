@@ -19,6 +19,7 @@ export const configPermissions = {
   registryView: 'config.registry.view',
   alarmsView: 'config.alarms.view',
   calendarsEdit: 'config.calendars.edit',
+  reportsView: 'config.reports.view',
   usersView: 'config.users.view',
   rightsView: 'config.rights.view',
   maintenance: 'config.maintenance',
@@ -67,6 +68,12 @@ export const configSections: readonly ConfigSection[] = [
   { id: 'alarmRules', group: 'alarms', path: '/config/alarm-rules', visible: holds(configPermissions.alarmsView) },
   { id: 'procedures', group: 'alarms', path: '/config/procedures', visible: holds(configPermissions.alarmsView) },
   { id: 'calendars', group: 'calendars', path: '/config/calendars', visible: holds(configPermissions.calendarsEdit) },
+  {
+    id: 'reportTemplates',
+    group: 'reports',
+    path: '/config/report-templates',
+    visible: holds(configPermissions.reportsView),
+  },
   { id: 'users', group: 'usersRights', path: '/config/users', visible: holds(configPermissions.usersView) },
   { id: 'groups', group: 'usersRights', path: '/config/groups', visible: holds(configPermissions.usersView) },
   { id: 'rightsCopy', group: 'usersRights', path: '/config/rights-copy', visible: holds(configPermissions.rightsView) },
@@ -79,7 +86,13 @@ export const configSections: readonly ConfigSection[] = [
   },
   { id: 'audit', group: 'audit', path: '/config/audit', visible: holds(configPermissions.auditView) },
   { id: 'health', group: 'system', path: '/config/health', visible: holds(configPermissions.healthView) },
-  { id: 'drafts', group: 'history', path: '/config/drafts', visible: editsAnything },
+  {
+    id: 'drafts',
+    group: 'history',
+    path: '/config/drafts',
+    // Approvers find what waits for them there, whether or not they edit anything.
+    visible: (has, codes) => editsAnything(has, codes) || has('config.approve'),
+  },
   { id: 'versions', group: 'history', path: '/config/versions', visible: editsAnything },
 ];
 

@@ -45,6 +45,8 @@ export interface LocationRecord {
   depth: number;
   tz: string | null;
   address: string | null;
+  /** By key; only in the configuration view. */
+  customFields?: Record<string, RegistryValue>;
   sortOrder: number;
   version: number;
 }
@@ -75,7 +77,7 @@ export type CustomFieldKind = 'string' | 'int' | 'decimal' | 'bool' | 'date' | '
 /** `GET /custom-fields` (REG `CustomFieldDefinition`). */
 export interface CustomFieldRecord {
   id: string;
-  target: string;
+  target: 'device' | 'location' | 'server';
   key: string;
   label: LocalizedName;
   kind: CustomFieldKind;
@@ -213,11 +215,12 @@ export function registryApi(api: ApiClient) {
       api.send('PATCH', `/api/v1/devices/${enc(id)}`, { body: patch, headers: ifMatch(version) }),
     links: (id: string) => get<RegistryPage<LinkRecord>>(`/api/v1/devices/${enc(id)}/links?view=configuration`),
     locations: () => get<RegistryPage<LocationRecord>>(`/api/v1/locations?limit=${maxPageSize}&view=configuration`),
-    location: (id: string) => get<LocationRecord>(`/api/v1/locations/${enc(id)}?view=configuration`),
+    location: async (id: string) =>
+      (await get<{ location: LocationRecord }>(`/api/v1/locations/${enc(id)}?view=configuration`)).location,
     tags: () => get<RegistryPage<TagRecord>>(`/api/v1/tags?limit=${maxPageSize}&view=configuration`),
     tagFamilies: () =>
       get<RegistryPage<TagFamilyRecord>>(`/api/v1/tag-families?limit=${maxPageSize}&view=configuration`),
-    customFields: () => get<RegistryPage<CustomFieldRecord>>('/api/v1/custom-fields?target=device&view=configuration'),
+    customFields: () => get<RegistryPage<CustomFieldRecord>>('/api/v1/custom-fields?view=configuration'),
     servers: () => get<RegistryPage<ServerRecord>>(`/api/v1/servers?limit=${maxPageSize}&view=configuration`),
     exportTable: (type: string, format: TableFormat, culture: string): Promise<DownloadedFile> =>
       api.download('GET', `/api/v1/config/tables/${enc(type)}?format=${format}&culture=${enc(culture)}`),

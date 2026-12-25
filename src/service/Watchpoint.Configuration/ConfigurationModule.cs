@@ -89,7 +89,7 @@ public static class ConfigurationModule
         services.AddSingleton<RegistryConfigSource>();
         services.AddSingleton<IConfigApplier, IntegrationsConfigApplier>();
         // A package upgrade writes a connection outside publishing: it must not go around the four-eyes rule.
-        services.AddSingleton<Integrations.Contracts.IUpgradeApproval, UpgradeApproval>();
+        services.AddSingleton<Integrations.Contracts.IUpgradePolicy, UpgradePolicy>();
         services.AddSingleton<IntegrationsConfigSource>();
         if (services.Any(d => d.ServiceType == typeof(IIdentityConfiguration)))
         {
@@ -105,7 +105,8 @@ public static class ConfigurationModule
         services.TryAddSingleton(sp => new PublishOrchestrator(
             sp.GetRequiredService<IDraftRepository>(), sp.GetRequiredService<DraftService>(), sp.GetRequiredService<IConfigObjectTypeRegistry>(),
             sp.GetServices<IConfigApplier>(), sp.GetRequiredService<IPublishStore>(), sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<ILogger<PublishOrchestrator>>(), sp.GetService<IConfigPublishedSink>(), sp.GetService<IConfigAudit>(), sp.GetService<IMeterFactory>()));
+            sp.GetRequiredService<ILogger<PublishOrchestrator>>(), sp.GetService<IConfigPublishedSink>(), sp.GetService<IConfigAudit>(), sp.GetService<IMeterFactory>(),
+            sp.GetService<IConfigurationRevisions>()));
         services.TryAddSingleton<IPublishService>(sp => sp.GetRequiredService<PublishOrchestrator>());
         services.TryAddSingleton(sp => new DraftPublisher(
             sp.GetRequiredService<DraftService>(), sp.GetRequiredService<IDraftRepository>(), sp.GetRequiredService<IPublishService>(),
@@ -192,9 +193,35 @@ public static class ConfigurationModule
         provider.GetRequiredService<PublishRecoveryService>().Start();
     }
 
-    private sealed class UpgradeApproval(ConfigurationSettings settings) : Integrations.Contracts.IUpgradeApproval
+    private sealed class UpgradePolicy(ConfigurationSettings settings, IConfigurationAuthorizer authorizer, IUserDirectory? users = null) : Integrations.Contracts.IUpgradePolicy
     {
+        private static readonly string[] _start = ["config.integrations.edit", "config.publish"];
+        private static readonly string[] _approve = ["config.approve"];
+        private static readonly string[] _view = ["config.integrations.view"];
+
+        public string? NameOf(Kernel.Ids.UserId user) => users is not null && users.Get(user).TryGetValue(out var found, out _) ? found.DisplayName : null;
+
         public bool RequiresApproval => new SettingsApprovalPolicy(settings).RequiresApproval([IntegrationsDocuments.ConnectionType]);
+
+        public async ValueTask<bool> IsAllowedAsync(Kernel.Ids.UserId user, Kernel.Ids.ConnectionId connection, Integrations.Contracts.UpgradeRight right, CancellationToken ct)
+        {
+            var scope = new ConfigObjectRef(IntegrationsDocuments.ConnectionType, connection.Value);
+            var codes = right switch
+            {
+                Integrations.Contracts.UpgradeRight.Start => _start,
+                Integrations.Contracts.UpgradeRight.Approve => _approve,
+                _ => _view,
+            };
+            foreach (var code in codes)
+            {
+                if (!await authorizer.IsAllowedAsync(user, Kernel.Ids.PermissionCode.FromTrusted(code), scope, ct).ConfigureAwait(false))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
     }
 
     private sealed class SettingsApprovalPolicy(ConfigurationSettings settings) : IApprovalPolicy

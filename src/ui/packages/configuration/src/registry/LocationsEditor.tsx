@@ -1,3 +1,4 @@
+import { CustomFieldsForm, type PendingTexts } from './DeviceValues.tsx';
 import { useQueryClient } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
@@ -417,8 +418,18 @@ export function LocationEditor() {
   const list = useLocationRecords().data ?? [];
   const below = subtreeOf(list, id);
   const zones = useMemo(() => timeZones(), []);
+  const [pending, setPending] = useState<PendingTexts>({});
   return (
-    <ObjectEditor objectType={locationObjectType} id={id} title={t('config.registry.types.location')} isNew={isNew}>
+    <ObjectEditor
+      objectType={locationObjectType}
+      id={id}
+      title={t('config.registry.types.location')}
+      isNew={isNew}
+      invalid={Object.keys(pending).length > 0}
+      onRevert={() => {
+        setPending({});
+      }}
+    >
       {(parts) => (
         <div className="flex flex-col gap-3">
           {isNew ? <InitialParent parts={parts} parent={search.get('parent') ?? undefined} /> : null}
@@ -481,6 +492,13 @@ export function LocationEditor() {
               />
             )}
           </Field>
+          <CustomFieldsForm
+            parts={parts}
+            target="location"
+            live={list.find((location) => location.id === id)?.customFields}
+            pending={pending}
+            onPending={setPending}
+          />
         </div>
       )}
     </ObjectEditor>

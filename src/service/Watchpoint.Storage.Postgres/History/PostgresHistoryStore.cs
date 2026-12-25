@@ -19,13 +19,13 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IH
     private const string AlarmColumns =
         "time, id, seq, rule_id, rule_key, rule_version, source_id, source_kind, source_name, location_id, location_ids, type_id, tag_keys, state, " +
         "priority_initial, priority_final, count, last_occurrence_at, acknowledged_at, acknowledged_by, resolved_at, closed_at, closed_by, report, " +
-        "\"owner\", escalation_level, procedure_id, procedure_version, false_alarm";
+        "\"owner\", escalation_level, procedure_id, procedure_version, false_alarm, generation";
 
     private const string TimelineColumns = "time, alarm_id, record_id, kind, actor_user, actor_session, client_kind, body";
 
     private const string CommandColumns =
         "time, id, seq, group_id, device_id, device_name, location_ids, path, arguments, issuer, issuer_user, reason, risk, priority, state, failure, " +
-        "queued_at, dispatched_at, completed_at, verified_at, attempt, approval, correlation";
+        "queued_at, dispatched_at, completed_at, verified_at, attempt, approval, correlation, generation";
 
     private const string PropertyColumns = "time, device_id, path, v_num, v_text, v_bool, v_json, quality, source_time, record_id";
 
@@ -179,6 +179,7 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IH
                             await Put(writer, r.ProcedureId, ct).ConfigureAwait(false);
                             await Put(writer, r.ProcedureVersion, ct).ConfigureAwait(false);
                             await Put(writer, r.FalseAlarm, ct).ConfigureAwait(false);
+                            await Put(writer, r.Generation, ct).ConfigureAwait(false);
                         }
 
                         await writer.CompleteAsync(ct).ConfigureAwait(false);
@@ -255,6 +256,7 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IH
                         await Put(writer, r.Attempt, ct).ConfigureAwait(false);
                         await PutJson(writer, r.ApprovalJson, ct).ConfigureAwait(false);
                         await PutJson(writer, r.CorrelationJson, ct).ConfigureAwait(false);
+                        await Put(writer, r.Generation, ct).ConfigureAwait(false);
                     }
 
                     await writer.CompleteAsync(ct).ConfigureAwait(false);
@@ -422,9 +424,10 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IH
 
     private const string AlarmConflict = """
         ON CONFLICT (id, time) DO UPDATE SET
-          seq = GREATEST(alarms.seq, EXCLUDED.seq),
-          state = CASE WHEN EXCLUDED.seq > alarms.seq THEN EXCLUDED.state ELSE alarms.state END,
-          priority_final = CASE WHEN EXCLUDED.seq > alarms.seq THEN EXCLUDED.priority_final ELSE alarms.priority_final END,
+          seq = CASE WHEN (EXCLUDED.generation, EXCLUDED.seq) > (alarms.generation, alarms.seq) THEN EXCLUDED.seq ELSE alarms.seq END,
+          generation = GREATEST(alarms.generation, EXCLUDED.generation),
+          state = CASE WHEN (EXCLUDED.generation, EXCLUDED.seq) > (alarms.generation, alarms.seq) THEN EXCLUDED.state ELSE alarms.state END,
+          priority_final = CASE WHEN (EXCLUDED.generation, EXCLUDED.seq) > (alarms.generation, alarms.seq) THEN EXCLUDED.priority_final ELSE alarms.priority_final END,
           count = GREATEST(alarms.count, EXCLUDED.count),
           last_occurrence_at = GREATEST(alarms.last_occurrence_at, EXCLUDED.last_occurrence_at),
           acknowledged_by = CASE WHEN alarms.acknowledged_at IS NULL THEN EXCLUDED.acknowledged_by ELSE alarms.acknowledged_by END,
@@ -432,19 +435,20 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IH
           resolved_at = COALESCE(alarms.resolved_at, EXCLUDED.resolved_at),
           closed_by = CASE WHEN alarms.closed_at IS NULL THEN EXCLUDED.closed_by ELSE alarms.closed_by END,
           closed_at = COALESCE(alarms.closed_at, EXCLUDED.closed_at),
-          report = CASE WHEN EXCLUDED.seq > alarms.seq THEN COALESCE(EXCLUDED.report, alarms.report) ELSE COALESCE(alarms.report, EXCLUDED.report) END,
-          "owner" = CASE WHEN EXCLUDED.seq > alarms.seq THEN COALESCE(EXCLUDED."owner", alarms."owner") ELSE COALESCE(alarms."owner", EXCLUDED."owner") END,
+          report = CASE WHEN (EXCLUDED.generation, EXCLUDED.seq) > (alarms.generation, alarms.seq) THEN COALESCE(EXCLUDED.report, alarms.report) ELSE COALESCE(alarms.report, EXCLUDED.report) END,
+          "owner" = CASE WHEN (EXCLUDED.generation, EXCLUDED.seq) > (alarms.generation, alarms.seq) THEN COALESCE(EXCLUDED."owner", alarms."owner") ELSE COALESCE(alarms."owner", EXCLUDED."owner") END,
           escalation_level = GREATEST(alarms.escalation_level, EXCLUDED.escalation_level),
-          procedure_id = CASE WHEN EXCLUDED.seq > alarms.seq THEN COALESCE(EXCLUDED.procedure_id, alarms.procedure_id) ELSE COALESCE(alarms.procedure_id, EXCLUDED.procedure_id) END,
-          procedure_version = CASE WHEN EXCLUDED.seq > alarms.seq THEN COALESCE(EXCLUDED.procedure_version, alarms.procedure_version) ELSE COALESCE(alarms.procedure_version, EXCLUDED.procedure_version) END,
-          false_alarm = CASE WHEN EXCLUDED.seq > alarms.seq THEN COALESCE(EXCLUDED.false_alarm, alarms.false_alarm) ELSE COALESCE(alarms.false_alarm, EXCLUDED.false_alarm) END
+          procedure_id = CASE WHEN (EXCLUDED.generation, EXCLUDED.seq) > (alarms.generation, alarms.seq) THEN COALESCE(EXCLUDED.procedure_id, alarms.procedure_id) ELSE COALESCE(alarms.procedure_id, EXCLUDED.procedure_id) END,
+          procedure_version = CASE WHEN (EXCLUDED.generation, EXCLUDED.seq) > (alarms.generation, alarms.seq) THEN COALESCE(EXCLUDED.procedure_version, alarms.procedure_version) ELSE COALESCE(alarms.procedure_version, EXCLUDED.procedure_version) END,
+          false_alarm = CASE WHEN (EXCLUDED.generation, EXCLUDED.seq) > (alarms.generation, alarms.seq) THEN COALESCE(EXCLUDED.false_alarm, alarms.false_alarm) ELSE COALESCE(alarms.false_alarm, EXCLUDED.false_alarm) END
         """;
 
     // A row built from a record other than the request has path '' and risk/priority -1: the request wins its own fields whenever it arrives.
     private const string CommandConflict = """
         ON CONFLICT (id, time) DO UPDATE SET
-          seq = GREATEST(commands.seq, EXCLUDED.seq),
-          state = CASE WHEN EXCLUDED.seq > commands.seq THEN EXCLUDED.state ELSE commands.state END,
+          seq = CASE WHEN (EXCLUDED.generation, EXCLUDED.seq) > (commands.generation, commands.seq) THEN EXCLUDED.seq ELSE commands.seq END,
+          generation = GREATEST(commands.generation, EXCLUDED.generation),
+          state = CASE WHEN (EXCLUDED.generation, EXCLUDED.seq) > (commands.generation, commands.seq) THEN EXCLUDED.state ELSE commands.state END,
           group_id = COALESCE(commands.group_id, EXCLUDED.group_id),
           device_name = COALESCE(commands.device_name, EXCLUDED.device_name),
           location_ids = COALESCE(commands.location_ids, EXCLUDED.location_ids),
@@ -454,14 +458,14 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IH
           issuer_user = CASE WHEN EXCLUDED.path <> '' THEN EXCLUDED.issuer_user ELSE commands.issuer_user END,
           reason = CASE WHEN EXCLUDED.path <> '' THEN EXCLUDED.reason ELSE commands.reason END,
           risk = CASE WHEN EXCLUDED.risk >= 0 THEN EXCLUDED.risk ELSE commands.risk END,
-          priority = CASE WHEN EXCLUDED.priority >= 0 AND (commands.priority < 0 OR EXCLUDED.seq > commands.seq) THEN EXCLUDED.priority ELSE commands.priority END,
-          failure = CASE WHEN EXCLUDED.seq > commands.seq THEN COALESCE(EXCLUDED.failure, commands.failure) ELSE COALESCE(commands.failure, EXCLUDED.failure) END,
+          priority = CASE WHEN EXCLUDED.priority >= 0 AND (commands.priority < 0 OR (EXCLUDED.generation, EXCLUDED.seq) > (commands.generation, commands.seq)) THEN EXCLUDED.priority ELSE commands.priority END,
+          failure = CASE WHEN (EXCLUDED.generation, EXCLUDED.seq) > (commands.generation, commands.seq) THEN COALESCE(EXCLUDED.failure, commands.failure) ELSE COALESCE(commands.failure, EXCLUDED.failure) END,
           queued_at = COALESCE(commands.queued_at, EXCLUDED.queued_at),
           dispatched_at = COALESCE(commands.dispatched_at, EXCLUDED.dispatched_at),
           completed_at = COALESCE(commands.completed_at, EXCLUDED.completed_at),
           verified_at = COALESCE(commands.verified_at, EXCLUDED.verified_at),
           attempt = GREATEST(commands.attempt, EXCLUDED.attempt),
-          approval = CASE WHEN EXCLUDED.seq > commands.seq THEN COALESCE(EXCLUDED.approval, commands.approval) ELSE COALESCE(commands.approval, EXCLUDED.approval) END,
+          approval = CASE WHEN (EXCLUDED.generation, EXCLUDED.seq) > (commands.generation, commands.seq) THEN COALESCE(EXCLUDED.approval, commands.approval) ELSE COALESCE(commands.approval, EXCLUDED.approval) END,
           correlation = COALESCE(commands.correlation, EXCLUDED.correlation)
         """;
 

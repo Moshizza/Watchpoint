@@ -88,6 +88,11 @@ public static class AlarmsModule
         services.AddSingleton<IProcedureStore, EfProcedureStore>();
         services.RemoveAll<IAlarmConfigWriter>();
         services.AddSingleton<IAlarmConfigWriter, EfAlarmConfigWriter>();
+        services.AddConfigurationPart(ConfigurationParts.Alarms, async (sp, ct) =>
+        {
+            await sp.GetRequiredService<TemplateStates>().ForgetAsync(ct).ConfigureAwait(false);
+            await sp.GetRequiredService<AlarmRuleLoader>().ReadAsync(ct).ConfigureAwait(false);
+        });
         return services;
     }
 

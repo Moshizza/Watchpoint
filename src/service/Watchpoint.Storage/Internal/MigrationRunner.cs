@@ -54,6 +54,9 @@ internal sealed class MigrationRunner(
                 {
                     await MigrateModuleAsync(registration, ct).ConfigureAwait(false);
                 }
+
+                // Last: a table exists only after the migrations of its module.
+                await provider.CreateRevisionStore(db).InstallAsync(ConfigurationParts.Tables, ct).ConfigureAwait(false);
             }
         }
     }
