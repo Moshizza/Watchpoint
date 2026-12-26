@@ -64,7 +64,12 @@
   "account": {
     "password": "Password",
     "passwordText": "You change your password with a link that we send to your e-mail address.",
-    "passwordLink": "Send me a link"
+    "passwordLink": "Send me a link",
+    "mails": "E-mails",
+    "mailRenewals": "Before a licence or its support ends (90, 30 and 7 days)",
+    "mailLicences": "When a licence is ready",
+    "mailsSave": "Save",
+    "mailsSaved": "Saved."
   },
   "people": {
     "title": "People",
@@ -225,7 +230,8 @@
     "withoutCode": "None",
     "productVersion": "Version of Watchpoint",
     "nodes": "Names of the servers",
-    "text": "Message of the site"
+    "text": "Message of the site",
+    "byTeam": "Started by our team for a renewal"
   },
   "comments": {
     "title": "Comments",
@@ -258,7 +264,8 @@
     "codeUsed": "Code used",
     "codeOpen": "Code not used yet",
     "codeEnds": "The activation code ends with",
-    "search": "Number of the order or name of the customer"
+    "search": "Number of the order or name of the customer",
+    "toSite": "Go to the site that uses it"
   },
   "queue": {
     "title": "Review",
@@ -381,7 +388,9 @@
     "isDuplicate": "This installation is marked as running twice. Its check-ins are told so.",
     "isNotDuplicate": "If the same installation runs in two places, mark it here. Its check-ins are told so from then on.",
     "duplicate": "It runs twice",
-    "notDuplicate": "It does not run twice after all"
+    "notDuplicate": "It does not run twice after all",
+    "renew": "Start a renewal",
+    "renewText": "A renewal needs no new request from the site: it uses what the site sent for its present licence. You choose the lines of the renewal order in the review."
   },
   "codes": {
     "text": "These codes are shown only now. The portal does not keep them: save them or pass them on before you leave this page.",
@@ -532,12 +541,36 @@
         "approved": "Licence request approved",
         "assigned": "Licence request taken on or given back",
         "correctionAsked": "Correction asked for",
-        "rejected": "Licence request rejected"
+        "rejected": "Licence request rejected",
+        "renewalStarted": "Renewal started by the team"
       },
       "serviceAccount": {
         "created": "Program added",
         "disabled": "Token of a program ended"
       }
     }
+  },
+  "reports": {
+    "title": "Reports",
+    "renewals": "Renewals to come",
+    "within": "Ends within",
+    "days": "{days} days",
+    "daysWith": "{days} days: {sites}",
+    "noRenewals": "No licence and no support ends in this time.",
+    "ends": "Ends on",
+    "request": "Request",
+    "waiting": "Waits for the team",
+    "inUse": "Licences in use",
+    "sites": "Sites with a licence: {count}",
+    "number": "Sites",
+    "unknown": "Not known",
+    "months": "Requests by month",
+    "monthsText": "By the month in which a request came. Half of the decisions took less time than the median, half took more.",
+    "month": "Month",
+    "received": "Received",
+    "approved": "Approved",
+    "refused": "Rejected or returned",
+    "median": "Median time to decide",
+    "hours": "{hours} h"
   }
 }

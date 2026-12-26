@@ -155,6 +155,11 @@ function OrderSite({ site, children }: { site: Schema['OrderSiteView']; children
       <p>
         {t('orders.codeEnds')} <bdi className="font-mono">{site.codeEnding}</bdi>
       </p>
+      {site.installationId && (
+        <Link to={`/sites/${encodeURIComponent(site.installationId)}`} className="self-start underline">
+          {t('orders.toSite')}
+        </Link>
+      )}
       <ul className="list-disc ps-6">
         {site.items.map((item) => (
           <li key={item.line}>

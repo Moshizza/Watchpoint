@@ -17,6 +17,7 @@ using Watchpoint.Portal.CheckIn;
 using Watchpoint.Portal.Issuance;
 using Watchpoint.Portal.Notifications;
 using Watchpoint.Portal.Orders;
+using Watchpoint.Portal.Renewals;
 using Watchpoint.Portal.Requests;
 using Watchpoint.Portal.Review;
 using Watchpoint.Portal.SignIn;
@@ -111,11 +112,14 @@ internal static class PortalApp
         services.AddScoped<ReviewService>();
         services.AddScoped<CheckInService>();
         services.AddScoped<IssueService>();
+        services.AddScoped<ReportService>();
         services.AddSingleton<SignerClient>();
         services.TryAddSingleton(new ProductReader(LicenceDocument.Parse));
         services.TryAddSingleton<IMailSender, SmtpMailSender>();
         services.AddSingleton<MailQueue>();
         services.AddHostedService(provider => provider.GetRequiredService<MailQueue>());
+        services.AddSingleton<ReminderService>();
+        services.AddHostedService(provider => provider.GetRequiredService<ReminderService>());
 
         var authentication = services.AddAuthentication(SessionAuthentication.Name)
             .AddScheme<AuthenticationSchemeOptions, SessionAuthentication>(SessionAuthentication.Name, null);
@@ -212,6 +216,7 @@ internal static class PortalApp
         app.MapSites();
         app.MapReview();
         app.MapLicences();
+        app.MapReports();
         app.MapPages();
     }
 

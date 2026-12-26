@@ -75,6 +75,9 @@ internal sealed partial class IssueService(
             Version = draft.Version,
             InstallationId = installation.Id,
             RequestId = id,
+            Edition = read.Value.Payload.Edition,
+            Model = read.Value.Payload.Model.Kind,
+            Until = DraftView.Until(read.Value.Payload.Model),
             Document = document,
             IssuedAt = read.Value.Payload.IssuedAt,
         });
@@ -85,12 +88,24 @@ internal sealed partial class IssueService(
         await transaction.CommitAsync(ct);
         meter.Reached(RequestStatus.Issued);
         LogIssued(id, draft.LicenceId, draft.Version);
-        if (await db.Users.Where(u => u.Id == request.UploadedBy && u.DisabledAt == null).Select(u => new { u.Email, u.Language }).SingleOrDefaultAsync(ct) is { Email: { } address } requester)
-        {
-            mails.Send(MailKind.LicenceIssued, requester.Language, address, $"/requests/{id}");
-        }
+        await TellAsync(request, installation, ct);
 
         return default(None);
+    }
+
+    // Who uploaded a request hears that the licence is there. Nobody asked for a renewal that the team started, so the administrators hear it.
+    private async Task TellAsync(LicenceRequest request, Installation installation, CancellationToken ct)
+    {
+        var started = request.StartedBy is not null;
+        var people = await db.Users.Where(u => u.DisabledAt == null && u.LicenceMails && u.Email != null && (started
+                ? u.Organisation!.DisabledAt == null && u.Roles.Any(r => r.Role == Roles.CustomerAdmin || r.Role == Roles.PartnerAdmin)
+                    && (u.OrganisationId == installation.CustomerId || db.PartnerCustomers.Any(p => p.PartnerId == u.OrganisationId && p.CustomerId == installation.CustomerId))
+                : u.Id == request.UploadedBy))
+            .Select(u => new { u.Email, u.Language }).ToListAsync(ct);
+        foreach (var person in people)
+        {
+            mails.Send(started ? MailKind.LicenceRenewed : MailKind.LicenceIssued, person.Language, person.Email!, started ? $"/sites/{installation.Id}" : $"/requests/{request.Id}");
+        }
     }
 
     /// <summary>

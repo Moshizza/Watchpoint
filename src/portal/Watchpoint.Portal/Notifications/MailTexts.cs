@@ -6,9 +6,11 @@ internal enum MailKind
     PasswordForgotten,
     SecondFactorReset,
     LicenceIssued,
+    LicenceRenewed,
+    RenewalDue,
 }
 
-/// <summary>The texts of the portal's e-mails in the languages of the portal; <c>{0}</c> is the link.</summary>
+/// <summary>The texts of the portal's e-mails in the languages of the portal; <c>{0}</c> is the link, <c>{1}</c> the list of sites.</summary>
 internal static class MailTexts
 {
     public static IReadOnlyList<string> Languages { get; } = ["en", "fr", "ar"];
@@ -42,6 +44,24 @@ internal static class MailTexts
         (MailKind.LicenceIssued, _) => (
             "Your Watchpoint licence is ready",
             "Hello,\n\nThe licence you asked for is ready. Download it from the portal:\n\n{0}"),
+        (MailKind.LicenceRenewed, "fr") => (
+            "Une licence Watchpoint a été renouvelée",
+            "Bonjour,\n\nLa licence d'un de vos sites a été renouvelée. Un site qui contacte le portail la reçoit de lui-même. Pour les autres, téléchargez-la ici et importez-la sur le site :\n\n{0}"),
+        (MailKind.LicenceRenewed, "ar") => (
+            "تم تجديد ترخيص Watchpoint",
+            "مرحبًا،\n\nتم تجديد ترخيص أحد مواقعك. الموقع الذي يتصل بالبوابة يحصل عليه من تلقاء نفسه. أما المواقع الأخرى فنزّله من هنا واستورده في الموقع:\n\n{0}"),
+        (MailKind.LicenceRenewed, _) => (
+            "A Watchpoint licence was renewed",
+            "Hello,\n\nThe licence of one of your sites was renewed. A site that contacts the portal gets it by itself. For the others, download it here and import it at the site:\n\n{0}"),
+        (MailKind.RenewalDue, "fr") => (
+            "Des licences Watchpoint arrivent à échéance",
+            "Bonjour,\n\nL'abonnement ou le support de ces sites se termine bientôt :\n\n{1}\n\nDemandez le renouvellement à votre partenaire ou à notre service commercial. Les sites et leurs licences :\n\n{0}\n\nVous pouvez désactiver ces messages dans votre compte du portail."),
+        (MailKind.RenewalDue, "ar") => (
+            "تراخيص Watchpoint تقترب من نهايتها",
+            "مرحبًا،\n\nينتهي قريبًا اشتراك هذه المواقع أو دعمها:\n\n{1}\n\nاطلب التجديد من شريكك أو من قسم المبيعات لدينا. المواقع وتراخيصها:\n\n{0}\n\nيمكنك إيقاف هذه الرسائل من حسابك في البوابة."),
+        (MailKind.RenewalDue, _) => (
+            "Watchpoint licences end soon",
+            "Hello,\n\nThe subscription or the support of these sites ends soon:\n\n{1}\n\nAsk your partner or our sales team for the renewal. The sites and their licences:\n\n{0}\n\nYou can turn these messages off in your account of the portal."),
         (_, "fr") => (
             "Nouveau mot de passe du portail de licences Watchpoint",
             "Bonjour,\n\nChoisissez un nouveau mot de passe avec ce lien, valable 24 heures :\n\n{0}\n\nSi vous ne l'avez pas demandé, ignorez ce message : votre mot de passe reste inchangé."),

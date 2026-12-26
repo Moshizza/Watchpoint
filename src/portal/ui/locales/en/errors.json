@@ -47,7 +47,8 @@
       "own_order": "Who wrote the order cannot approve its request.",
       "key_not_confirmed": "Confirm first that the new key belongs to the customer.",
       "models_differ": "One request cannot hold products with different kinds of licence.",
-      "term_over": "The term of this order is over."
+      "term_over": "The term of this order is over.",
+      "waiting": "A request of this site is being worked on already."
     },
     "signer": {
       "unavailable": "The signing service cannot be reached. The request keeps its approval; try again later.",

@@ -23,8 +23,8 @@ internal sealed record ProductView(string Code, string Name, ItemKind Kind, stri
 internal sealed record OrderView(
     Guid Id, string Number, Guid CustomerId, string CustomerName, Guid? PartnerId, string? PartnerName, LicenceModelKind Model, DateOnly Until, DateTimeOffset CreatedAt, bool Cancelled, IReadOnlyList<string> Countries, IReadOnlyList<OrderSiteView> Sites);
 
-/// <summary><paramref name="Code"/> only in the answer that made it.</summary>
-internal sealed record OrderSiteView(int Number, string CodeEnding, bool Used, IReadOnlyList<OrderItemView> Items, string? Code = null);
+/// <summary><paramref name="Code"/> only in the answer that made it, <paramref name="InstallationId"/> only for the staff.</summary>
+internal sealed record OrderSiteView(int Number, string CodeEnding, bool Used, IReadOnlyList<OrderItemView> Items, string? Code = null, string? InstallationId = null);
 
 internal sealed record OrderItemView(int Line, string ProductCode, ItemKind Kind, string? Value, int Quantity);
 
@@ -81,10 +81,10 @@ internal sealed partial class OrderService(PortalDbContext db, TimeProvider time
         await ViewAsync(await Visible(actor).Where(o => (after == null || o.Id < after)
                 && (search == null || EF.Functions.ILike(o.Number, SearchText.Pattern(search), SearchText.Escape)
                     || db.Organisations.Any(c => c.Id == o.CustomerId && EF.Functions.ILike(c.Name, SearchText.Pattern(search), SearchText.Escape))))
-            .OrderByDescending(o => o.Id).Take(PageSize).ToListAsync(ct), ct);
+            .OrderByDescending(o => o.Id).Take(PageSize).ToListAsync(ct), actor.IsStaff, ct);
 
     public async Task<Outcome<OrderView>> OrderAsync(Actor actor, Guid id, CancellationToken ct) =>
-        await Visible(actor).SingleOrDefaultAsync(o => o.Id == id, ct) is { } order ? (await ViewAsync([order], ct))[0] : Problems.NotFound;
+        await Visible(actor).SingleOrDefaultAsync(o => o.Id == id, ct) is { } order ? (await ViewAsync([order], actor.IsStaff, ct))[0] : Problems.NotFound;
 
     /// <summary>Takes all of the orders or, when anything is wrong with one, none, and says which lines are wrong.</summary>
     public async Task<Outcome<IReadOnlyList<OrderView>>> AddAsync(Actor actor, IReadOnlyList<NewOrder> requests, CancellationToken ct)
@@ -144,7 +144,7 @@ internal sealed partial class OrderService(PortalDbContext db, TimeProvider time
             await db.SaveChangesAsync(ct);
         }
 
-        return (await ViewAsync([order], ct))[0];
+        return (await ViewAsync([order], actor.IsStaff, ct))[0];
     }
 
     /// <summary>Makes a new code in place of a lost one, which is over with that. A site that used the old one stays the only one.</summary>
@@ -160,7 +160,7 @@ internal sealed partial class OrderService(PortalDbContext db, TimeProvider time
         (site.CodeHash, site.CodeEnding) = (ActivationCode.Hash(ActivationCode.Normalize(code)!), code[^5..]);
         db.Record(time.GetUtcNow(), actor.UserId, "order.codeReplaced", order.Id, order.CustomerId, new { site = number });
         await db.SaveChangesAsync(ct);
-        return View(site, code);
+        return View(site, code, actor.IsStaff);
     }
 
     /// <summary>
@@ -276,19 +276,19 @@ internal sealed partial class OrderService(PortalDbContext db, TimeProvider time
         }
     }
 
-    private async Task<List<OrderView>> ViewAsync(List<Order> orders, CancellationToken ct)
+    private async Task<List<OrderView>> ViewAsync(List<Order> orders, bool staff, CancellationToken ct)
     {
         var ids = orders.SelectMany(o => new[] { o.CustomerId, o.PartnerId }).ToHashSet();
         var names = await db.Organisations.Where(o => ids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.Name, ct);
-        return orders.ConvertAll(o => View(o, names));
+        return orders.ConvertAll(o => View(o, names, staff: staff));
     }
 
-    private static OrderView View(Order order, Dictionary<Guid, string> names, Dictionary<int, string>? codes = null) => new(
+    private static OrderView View(Order order, Dictionary<Guid, string> names, Dictionary<int, string>? codes = null, bool staff = false) => new(
         order.Id, order.Number, order.CustomerId, names[order.CustomerId], order.PartnerId, order.PartnerId is { } partner ? names[partner] : null, order.Model, order.Until, order.CreatedAt, order.CancelledAt is not null, order.Countries,
-        [.. order.Sites.OrderBy(s => s.Number).Select(s => View(s, codes?[s.Number]))]);
+        [.. order.Sites.OrderBy(s => s.Number).Select(s => View(s, codes?[s.Number], staff))]);
 
-    private static OrderSiteView View(OrderSite site, string? code) => new(
-        site.Number, site.CodeEnding, site.InstallationId is not null, [.. site.Items.OrderBy(i => i.Line).Select(i => new OrderItemView(i.Line, i.ProductCode, i.Kind, i.Value, i.Quantity))], code);
+    private static OrderSiteView View(OrderSite site, string? code, bool staff) => new(
+        site.Number, site.CodeEnding, site.InstallationId is not null, [.. site.Items.OrderBy(i => i.Line).Select(i => new OrderItemView(i.Line, i.ProductCode, i.Kind, i.Value, i.Quantity))], code, staff ? site.InstallationId : null);
 
     [GeneratedRegex(@"\A(int|opt)(\.[a-z0-9]+(-[a-z0-9]+)*)+\z")]
     private static partial Regex FeatureKey();

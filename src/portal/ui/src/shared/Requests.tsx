@@ -166,8 +166,11 @@ export function RequestFacts({ view }: { view: Schema['RequestView'] }) {
           [t('sites.customer'), manyCustomers(me) ? <bdi>{request.customerName}</bdi> : null],
           [t('sites.country'), site.country === null ? null : format.country(site.country)],
           [t('requests.receivedAt'), format.time(request.receivedAt)],
-          [t('requests.way'), t(view.uploaded ? 'requests.byPerson' : 'requests.bySite')],
-          [t('requests.code'), t(view.hasCode ? 'requests.withCode' : 'requests.withoutCode')],
+          [
+            t('requests.way'),
+            t(view.byTeam ? 'requests.byTeam' : view.uploaded ? 'requests.byPerson' : 'requests.bySite'),
+          ],
+          [t('requests.code'), view.byTeam ? null : t(view.hasCode ? 'requests.withCode' : 'requests.withoutCode')],
           [t('requests.productVersion'), <bdi key="version">{view.watchpointVersion}</bdi>],
           [t('requests.nodes'), <bdi key="nodes">{view.nodes.join(', ')}</bdi>],
           ...quotaNames.map((name) => [t(`licence.items.${name}`), format.number(usage[name])] as const),

@@ -37,6 +37,7 @@ export const request: Schema['RequestView'] = {
   request: requestRow,
   revision: 0,
   uploaded: true,
+  byTeam: false,
   hasCode: false,
   currentLicenceId: 'LIC-2026-1',
   site: { name: 'Head office', installationId: 'inst-1', timezone: 'Africa/Casablanca', country: 'MA' },

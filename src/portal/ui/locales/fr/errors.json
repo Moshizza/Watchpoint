@@ -47,7 +47,8 @@
       "own_order": "La personne qui a saisi la commande ne peut pas approuver sa demande.",
       "key_not_confirmed": "Confirmez d’abord que la nouvelle clé appartient au client.",
       "models_differ": "Une demande ne peut pas contenir des produits avec des types de licence différents.",
-      "term_over": "La durée de cette commande est écoulée."
+      "term_over": "La durée de cette commande est écoulée.",
+      "waiting": "Une demande de ce site est déjà en cours de traitement."
     },
     "signer": {
       "unavailable": "Le service de signature est injoignable. La demande garde son approbation ; réessayez plus tard.",

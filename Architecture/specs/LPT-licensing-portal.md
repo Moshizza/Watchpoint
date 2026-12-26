@@ -330,7 +330,7 @@ and the portal hands the file out no more. A site that never checks in is not re
 
 - **Customer/partner area**: sites list (state of the licence, its end or that of the support, last
   check-in), site page (licence with its quotas, all licences with download, requests), requests with states, the message of the
-  team and comments, upload `.wprq`, orders (partners; of a code only its last characters), notifications settings, language en/fr/ar (RTL).
+  team and comments, upload `.wprq`, orders (partners; of a code only its last characters), the own e-mails, language en/fr/ar (RTL).
   A licence "ends soon" from 90 days before, and its last day (UTC) still counts. A perpetual one stays valid when its support ends.
   A licence that was taken back has no download. A customer sees no orders and, as it has only its own sites, no names of customers.
 - **Licensing team area**: review queue (the oldest first; what waits, what the person took, or one state; who took it; until when to decide,
@@ -338,18 +338,31 @@ and the portal hands the file out no more. A site that never checks in is not re
   the orders to choose from, with the parts that the site has already chosen, and the draft with its differences and "4/5 parts are the same"
   for every change; approve, reject or ask for a correction with a message; the second person starts with the lines of the first), a comment
   is a note of the team until the person decides otherwise, licences (what was issued last first), taking back on a page of its own, notices (the
-  flags of §6.2) and whether a site runs twice, reporting
-  (installed base by edition/version/country, renewals pipeline 90/30/7 days, requests volume and
-  review time).
+  flags of §6.2) and whether a site runs twice.
 - **Sales and administration**, for the staff with the permission of §4.4 and §5; who only reads gets the same pages without the changes.
   Orders are entered line by line or imported as a file, and a refusal names each wrong line. The codes are shown on the page after that,
   and only there, with a button that keeps them in a CSV file (`order`, `site`, `code`). A new code and the end of an order are asked twice.
   Customers and partners are found by name or reference; a page of each has its data, its people and, of a partner, its customers. The
   product table, the programs with a token (shown once) and the record are pages of their own; the record shows its details as they were
   written.
-- **Renewals**: reminders e-mails 90/30/7 days before SUP/subscription end to partner and
-  customer admins; renewal orders link to the site; renewal issuance re-uses the current
-  footprints (no request needed unless changed) — staff can issue directly from the renewal.
+- **Reminders**: 90, 30 and 7 days before the subscription or the support of a site's present licence ends, the administrators of the customer
+  and of its partners get an e-mail, one for all the sites that a person is told about. Each step goes out once for each licence; the portal
+  looks every hour, not before 6:00 UTC, and tries again what failed. A site that comes late gets only the step that it is in. Trials,
+  demonstrations and the like have no reminder. Everybody turns these e-mails, and those that a licence is ready, off on their account page.
+- **Renewal without a new request**: the button on the site's page makes a request of the team with what the site sent for its present licence,
+  hardware included. It is reviewed, approved and signed as any other (§6.3, §7), with the lines of the renewal order, which leads to
+  the site from then on. The administrators of the customer and its partners get an e-mail; a site that contacts the portal gets the licence with its next
+  check-in. Not while another request of the site waits, and not when its licence was taken back. When the hardware or the use changed, the site sends a request.
+- **Reports**, for all of the staff: the licences in use by edition, version of the product and country (a subscription that is over is
+  not in use; a perpetual licence is, also without support), the sites that end within 7, 30 or 90 days, and for twelve months (UTC) the requests received,
+  approved, and rejected or returned, with the median of the time to decide. The version of a site is that of its last request.
+
+| Method and path (`/api/v1`) | Permission | Description |
+|---|---|---|
+| `POST installations/{id}/renewal` | `ReviewRequests` | Starts a renewal → `requestId`; `portal.request.waiting` while a request of the site waits |
+| `GET reports` | `ReadReports` | The figures |
+| `GET reports/renewals` | `ReadReports` | What ends within `days` (0–366, otherwise 90), the next first; 100 a page, `after` = last installation |
+| `GET`/`PUT notifications` | `ReadSites` | `{ renewals, licences }`: the e-mails of the person who asks; not for the staff |
 
 ## 10. Security
 
@@ -401,6 +414,7 @@ proxy. How to run it: `docs/operations/licensing-portal.md`.
 | 6045 | Warning | An e-mail was not sent: {Error} |
 | 6046 | Warning | The signer did not sign the licence of request {RequestId}: {Reason} |
 | 6047 | Critical | The licence of request {RequestId} signed with key {KeyId} is refused by the product's own check: {Code} |
+| 6048 | Warning | The reminders before the end of licences were not all sent: {Error} |
 | 6050 | Warning | Signer refused a payload: {Field} |
 | 6051 | Critical | Signer refused another content for {LicenceId} v{Version}, which it signed before |
 | 6052 | Critical | Signer refused to sign: more than {Limit} signatures in an hour |
@@ -438,7 +452,6 @@ signer sends nothing.
 | LPT-U-050 | Shared `Licensing.Format` round trip: portal-signed licence verified by the product validator |
 | LPT-U-051…058 | Customer/partner UI: sites, site page, licence download, request upload, comments, language/RTL |
 | LPT-U-059…066 | Licensing team UI: queue filters/SLA, comparison table, anomaly display, draft diff, approve/reject flows, second approval |
-| LPT-U-067…070 | Sales UI orders, renewals reminders scheduling, reporting views, accessibility checks |
 | LPT-I-001 | Full stack in docker compose (portal, signer with SoftHSM2, PostgreSQL, Mailpit) |
 | LPT-I-002 | Online activation against the containers with the code that a node uses (`Licensing.Format`); a whole node does it in E-060 (T7.05) |
 | LPT-I-003 | Offline file round trip |
@@ -498,6 +511,6 @@ Problem details with `code`; the portal's pages translate them (en, fr, ar; T7.0
 `portal.not_found`, `portal.invalid`, `portal.csrf`, `portal.user.not_created`, `portal.user.own_account`, `portal.user.too_many_links`,
 `portal.role.not_allowed`, `portal.role.last_administrator`, `portal.organisation.reference_in_use`,
 `portal.conflict`, `portal.request.invalid`, `portal.request.refused`, `portal.request.too_many`, `portal.request.lines_invalid`,
-`portal.request.own_order`, `portal.request.key_not_confirmed`, `portal.request.models_differ`, `portal.request.term_over`,
+`portal.request.own_order`, `portal.request.key_not_confirmed`, `portal.request.models_differ`, `portal.request.waiting`, `portal.request.term_over`,
 `portal.signer.unavailable`, `portal.signer.refused`, `portal.signer.not_verified`, `portal.forbidden`, `portal.checkIn.invalid`,
 `portal.checkIn.clock`, `portal.checkIn.refused`, `portal.order.invalid`, `portal.order.csv_invalid` (the last two with `lines`: `line` and `what`).

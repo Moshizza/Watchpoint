@@ -1,8 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { type Schema, result } from '../api.ts';
-import { useAction } from '../shared/forms.tsx';
+import { Button, Problem, useAction } from '../shared/forms.tsx';
 import { may, useApi, useMe } from '../shared/session.tsx';
 import { RemarkForm } from './Flags.tsx';
 
@@ -31,6 +31,7 @@ export function SiteWork({ site }: { site: Schema['InstallationView'] }) {
           {t('revoke.do')}
         </Link>
       )}
+      {site.licence && !site.licence.revoked && <Renew site={site} />}
       <p>{t(site.duplicate ? 'siteWork.isDuplicate' : 'siteWork.isNotDuplicate')}</p>
       <RemarkForm
         key={String(site.duplicate)}
@@ -50,5 +51,34 @@ export function SiteWork({ site }: { site: Schema['InstallationView'] }) {
         }
       />
     </section>
+  );
+}
+
+/** Starts a renewal with what the site sent before, and goes to its review (LPT-U-130). */
+function Renew({ site }: { site: Schema['InstallationView'] }) {
+  const t = useT();
+  const api = useApi();
+  const queries = useQueryClient();
+  const navigate = useNavigate();
+  const { busy, error, run } = useAction();
+  return (
+    <div className="flex max-w-xl flex-col gap-2">
+      <p>{t('siteWork.renewText')}</p>
+      {error !== undefined && <Problem error={error} />}
+      <Button
+        disabled={busy}
+        onClick={() =>
+          void run(async () => {
+            const { requestId } = await result(
+              api.client.POST('/api/v1/installations/{id}/renewal', { params: { path: { id: site.id } } }),
+            );
+            await queries.invalidateQueries({ queryKey: ['requests'] });
+            await navigate(`/requests/${requestId}`);
+          })
+        }
+      >
+        {t('siteWork.renew')}
+      </Button>
+    </div>
   );
 }

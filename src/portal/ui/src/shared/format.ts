@@ -8,6 +8,9 @@ export function useFormat() {
     /** A day as `2030-01-31`: the same one everywhere on earth. */
     day: (day: string) =>
       new Intl.DateTimeFormat(latin, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(day)),
+    /** A month by any day of it. */
+    month: (day: string) =>
+      new Intl.DateTimeFormat(latin, { year: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(day)),
     time: (at: string) =>
       formatDateTime(at, { culture, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, style: 'short' }),
     number: (number: number) => formatNumber(number, { culture }),

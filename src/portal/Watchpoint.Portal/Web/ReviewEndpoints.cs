@@ -45,6 +45,8 @@ internal static class ReviewEndpoints
             (await sites.InstallationAsync(actor, id, ct)).ToResult()).Needs(Permission.ReadSites).Answers<InstallationView>("getInstallation");
         api.MapPut("installations/{id}/duplicate", async (string id, DuplicateDecision decision, Actor actor, SiteService sites, CancellationToken ct) =>
             (await sites.SetDuplicateAsync(actor, id, decision, ct)).ToResult()).Needs(Permission.ReviewRequests).AnswersNothing("setDuplicate");
+        api.MapPost("installations/{id}/renewal", async (string id, Actor actor, ReviewService review, CancellationToken ct) =>
+            (await review.RenewAsync(actor, id, ct)).ToResult()).Needs(Permission.ReviewRequests).Answers<StartedRenewal>("startRenewal");
         api.MapGet("flags", (SiteService sites, CancellationToken ct) => sites.FlagsAsync(ct)).Needs(Permission.ReviewRequests).Answers<IReadOnlyList<FlagView>>("listFlags");
         api.MapPost("flags/{id:guid}/close", async (Guid id, FlagClosing closing, Actor actor, SiteService sites, CancellationToken ct) =>
             (await sites.CloseFlagAsync(actor, id, closing, ct)).ToResult()).Needs(Permission.ReviewRequests).AnswersNothing("closeFlag");

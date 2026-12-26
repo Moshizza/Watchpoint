@@ -24,6 +24,8 @@ internal sealed record Approval(int Revision, IReadOnlyList<Guid> Lines, bool Re
 /// <summary>What the reviewer would approve, to see the licence that it gives.</summary>
 internal sealed record Choice(IReadOnlyList<Guid> Lines, LicenceType Type = LicenceType.HardwareBound);
 
+internal sealed record StartedRenewal(Guid RequestId);
+
 internal sealed record NewComment(string Text, bool Internal = false);
 
 /// <summary>With named members, so that the database can sort by them.</summary>
@@ -55,9 +57,11 @@ internal sealed record RequestWork(string? AssignedTo, bool FirstApproval, DateT
 /// <summary>Which requests somebody wants to see. <paramref name="Open"/>: those that wait for the team; <paramref name="Mine"/>: of these, what the reader took.</summary>
 internal sealed record RequestFilter(RequestStatus? Status, string? Installation, bool Open, bool Mine);
 
-/// <summary><paramref name="Team"/> only for the staff.</summary>
+/// <summary>
+/// <paramref name="Team"/> only for the staff. <paramref name="ByTeam"/>: the team started it for a renewal, with what the site sent at <paramref name="CreatedAt"/>.
+/// </summary>
 internal sealed record RequestView(
-    RequestRow Request, int Revision, bool Uploaded, bool HasCode, string? CurrentLicenceId, RequestSite Site, IReadOnlyList<string> Nodes, RequestUsage Usage, string WatchpointVersion,
+    RequestRow Request, int Revision, bool Uploaded, bool ByTeam, bool HasCode, string? CurrentLicenceId, RequestSite Site, IReadOnlyList<string> Nodes, RequestUsage Usage, string WatchpointVersion,
     DateTimeOffset CreatedAt, string? Text, string? Message, IReadOnlyList<CommentView> Comments, TeamView? Team);
 
 /// <summary><paramref name="Author"/> is missing when the reader is not of the staff and the author is.</summary>
@@ -75,7 +79,6 @@ internal sealed partial class ReviewService(
 {
     private const int PageSize = 100;
     private const int LongestText = 2000;
-    private static readonly RequestStatus[] _waiting = [RequestStatus.Submitted, RequestStatus.InReview, RequestStatus.Approved];
 
     /// <summary>The requests a person sees, the oldest first: that is the order of the work. Whoever sent them wants the newest first.</summary>
     public async Task<IReadOnlyList<RequestRow>> RequestsAsync(Actor actor, RequestFilter filter, Guid? after, bool newest, CancellationToken ct)
@@ -83,7 +86,7 @@ internal sealed partial class ReviewService(
         var last = await Visible(actor).Where(r => r.Id == after).Select(r => (DateTimeOffset?)r.ReceivedAt).SingleOrDefaultAsync(ct);
         var (status, installation, open, mine) = filter;
         var wanted = Visible(actor).Where(r => (status == null || r.Status == status) && (installation == null || r.InstallationId == installation)
-            && (!(open || mine) || _waiting.Contains(r.Status)) && (!mine || r.AssignedTo == actor.UserId));
+            && (!(open || mine) || RequestStates.Waiting.Contains(r.Status)) && (!mine || r.AssignedTo == actor.UserId));
         return await (newest
             ? Rows(actor, wanted.Where(r => last == null || r.ReceivedAt < last || (r.ReceivedAt == last && r.Id < after)))
                 .OrderByDescending(r => r.ReceivedAt).ThenByDescending(r => r.Id)
@@ -100,13 +103,65 @@ internal sealed partial class ReviewService(
 
         var row = await Rows(actor, db.Requests.Where(r => r.Id == id)).SingleAsync(ct);
         var document = SiteDocuments.Request(request.Document);
+        var byTeam = request.StartedBy is not null;
         var comments = await db.RequestComments.Where(c => c.RequestId == id && (actor.IsStaff || !c.Internal)).OrderBy(c => c.At).ThenBy(c => c.Id)
             .Join(db.Users, c => c.AuthorId, u => u.Id, (c, u) => new { Comment = c, u.DisplayName, FromTeam = u.OrganisationId == null }).ToListAsync(ct);
         return new RequestView(
-            row, request.Revision, request.UploadedBy is not null, document.ActivationCode is not null, document.CurrentLicenceId, document.Site, [.. document.Nodes.Select(n => n.NodeId)],
-            document.Usage, document.WatchpointVersion, document.CreatedAt, document.Message, request.Message,
+            row, request.Revision, request.UploadedBy is not null, byTeam, !byTeam && document.ActivationCode is not null, document.CurrentLicenceId, document.Site, [.. document.Nodes.Select(n => n.NodeId)],
+            document.Usage, document.WatchpointVersion, document.CreatedAt, byTeam ? null : document.Message, request.Message,
             [.. comments.Select(c => new CommentView(c.Comment.At, actor.IsStaff || !c.FromTeam ? c.DisplayName : null, c.FromTeam, c.Comment.Internal, c.Comment.Text))],
             actor.IsStaff ? await TeamAsync(request, ct) : null);
+    }
+
+    /// <summary>
+    /// Starts a renewal without a new request of the site: a request of the team with what the site sent for the licence that it has,
+    /// hardware included. From here on it is a request like any other. A site whose licence was taken back has nothing to renew.
+    /// </summary>
+    public async Task<Outcome<StartedRenewal>> RenewAsync(Actor actor, string installationId, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await sites.LockAsync(installationId, ct) is not { } installation)
+        {
+            return Problems.NotFound;
+        }
+
+        if (await db.Requests.AnyAsync(r => r.InstallationId == installationId && RequestStates.Waiting.Contains(r.Status), ct))
+        {
+            return Problems.RequestWaiting;
+        }
+
+        var last = await (from licence in db.Licences
+                          join request in db.Requests on licence.RequestId equals request.Id
+                          where licence.InstallationId == installationId && !db.Licences.Any(l => l.InstallationId == installationId && (l.Version > licence.Version || l.RevokedAt != null))
+                          select request).AsNoTracking().SingleOrDefaultAsync(ct);
+        if (last is null)
+        {
+            return Problems.NotFound;
+        }
+
+        // The random id is what a site asks for its answer with, so it must not be easier to guess than a site's own.
+        var id = Guid.NewGuid();
+        var now = time.GetUtcNow();
+        db.Requests.Add(new LicenceRequest
+        {
+            Id = id,
+            InstallationId = installationId,
+            Kind = RequestKind.Renewal,
+            Document = last.Document,
+            PublicKey = last.PublicKey,
+            OtherKey = !last.PublicKey.AsSpan().SequenceEqual(installation.PublicKey),
+            ReceivedAt = now,
+            StartedBy = actor.UserId,
+            Status = RequestStatus.InReview,
+            AssignedTo = actor.UserId,
+        });
+        db.RequestHardware.AddRange((await db.RequestHardware.AsNoTracking().Where(h => h.RequestId == last.Id).ToListAsync(ct))
+            .Select(h => new RequestHardware { RequestId = id, NodeId = h.NodeId, Component = h.Component, Hash = h.Hash }));
+        db.Record(now, actor.UserId, "request.renewalStarted", id, installation.CustomerId, new { installation = installationId });
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        meter.Reached(RequestStatus.Submitted);
+        return new StartedRenewal(id);
     }
 
     /// <summary>Takes a request into review, or over from somebody else.</summary>

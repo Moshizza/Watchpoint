@@ -170,6 +170,12 @@ namespace Watchpoint.Portal.Storage.Migrations
                         .HasColumnType("character varying(2)")
                         .HasColumnName("language");
 
+                    b.Property<bool>("LicenceMails")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("licence_mails");
+
                     b.PrimitiveCollection<List<DateTimeOffset>>("LinksSentAt")
                         .IsRequired()
                         .HasColumnType("timestamp with time zone[]")
@@ -205,6 +211,12 @@ namespace Watchpoint.Portal.Storage.Migrations
                         .IsRequired()
                         .HasColumnType("bytea[]")
                         .HasColumnName("recovery_codes");
+
+                    b.Property<bool>("RenewalMails")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("renewal_mails");
 
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("text")
@@ -618,6 +630,38 @@ namespace Watchpoint.Portal.Storage.Migrations
                     b.ToTable("products", "portal");
                 });
 
+            modelBuilder.Entity("Watchpoint.Portal.Renewals.Reminder", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("LicenceId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("licence_id");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<int>("Days")
+                        .HasColumnType("integer")
+                        .HasColumnName("days");
+
+                    b.Property<DateTimeOffset>("SentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at");
+
+                    b.HasKey("UserId", "LicenceId", "Version", "Days")
+                        .HasName("pk_reminders");
+
+                    b.HasIndex("LicenceId", "Version")
+                        .HasDatabaseName("ix_reminders_licence_id_version");
+
+                    b.ToTable("reminders", "portal");
+                });
+
             modelBuilder.Entity("Watchpoint.Portal.Requests.LicenceRequest", b =>
                 {
                     b.Property<Guid>("Id")
@@ -689,6 +733,10 @@ namespace Watchpoint.Portal.Storage.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("integer")
                         .HasColumnName("revision");
+
+                    b.Property<Guid?>("StartedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("started_by");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -889,6 +937,12 @@ namespace Watchpoint.Portal.Storage.Migrations
                         .HasColumnType("bytea")
                         .HasColumnName("public_key");
 
+                    b.Property<string>("WatchpointVersion")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("watchpoint_version");
+
                     b.HasKey("Id")
                         .HasName("pk_installations");
 
@@ -914,6 +968,12 @@ namespace Watchpoint.Portal.Storage.Migrations
                         .HasColumnType("text")
                         .HasColumnName("document");
 
+                    b.Property<string>("Edition")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("edition");
+
                     b.Property<string>("InstallationId")
                         .IsRequired()
                         .HasColumnType("character varying(100)")
@@ -923,6 +983,12 @@ namespace Watchpoint.Portal.Storage.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("issued_at");
 
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("model");
+
                     b.Property<Guid>("RequestId")
                         .HasColumnType("uuid")
                         .HasColumnName("request_id");
@@ -930,6 +996,10 @@ namespace Watchpoint.Portal.Storage.Migrations
                     b.Property<DateTimeOffset?>("RevokedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("revoked_at");
+
+                    b.Property<DateOnly>("Until")
+                        .HasColumnType("date")
+                        .HasColumnName("until");
 
                     b.HasKey("LicenceId", "Version")
                         .HasName("pk_licences");
@@ -940,6 +1010,9 @@ namespace Watchpoint.Portal.Storage.Migrations
                     b.HasIndex("RequestId")
                         .IsUnique()
                         .HasDatabaseName("ix_licences_request_id");
+
+                    b.HasIndex("Until")
+                        .HasDatabaseName("ix_licences_until");
 
                     b.ToTable("licences", "portal");
                 });
@@ -1104,6 +1177,23 @@ namespace Watchpoint.Portal.Storage.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_order_sites_orders_order_id");
+                });
+
+            modelBuilder.Entity("Watchpoint.Portal.Renewals.Reminder", b =>
+                {
+                    b.HasOne("Watchpoint.Portal.Accounts.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_reminders_users_user_id");
+
+                    b.HasOne("Watchpoint.Portal.Sites.IssuedLicence", null)
+                        .WithMany()
+                        .HasForeignKey("LicenceId", "Version")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_reminders_licences_licence_id_version");
                 });
 
             modelBuilder.Entity("Watchpoint.Portal.Requests.LicenceRequest", b =>

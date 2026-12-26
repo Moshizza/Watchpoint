@@ -8,6 +8,7 @@ using Watchpoint.Portal.Audit;
 using Watchpoint.Portal.CheckIn;
 using Watchpoint.Portal.Issuance;
 using Watchpoint.Portal.Orders;
+using Watchpoint.Portal.Renewals;
 using Watchpoint.Portal.Requests;
 using Watchpoint.Portal.Review;
 using Watchpoint.Portal.SignIn;
@@ -53,6 +54,8 @@ internal sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
     public DbSet<RequestHardware> RequestHardware => Set<RequestHardware>();
 
     public DbSet<CheckInEntry> CheckIns => Set<CheckInEntry>();
+
+    public DbSet<Reminder> Reminders => Set<Reminder>();
 
     public DbSet<AuditEntry> Audit => Set<AuditEntry>();
 
@@ -101,6 +104,8 @@ internal sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
             user.Ignore(u => u.PhoneNumber).Ignore(u => u.PhoneNumberConfirmed);
             user.Property(u => u.DisplayName).HasMaxLength(200);
             user.Property(u => u.Language).HasMaxLength(2);
+            user.Property(u => u.RenewalMails).HasDefaultValue(true).HasSentinel(true);
+            user.Property(u => u.LicenceMails).HasDefaultValue(true).HasSentinel(true);
             user.HasOne(u => u.Organisation).WithMany().HasForeignKey(u => u.OrganisationId).OnDelete(DeleteBehavior.Restrict);
             user.HasMany(u => u.Roles).WithOne().HasForeignKey(r => r.UserId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -166,6 +171,7 @@ internal sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
             installation.Property(i => i.Id).HasMaxLength(100);
             installation.Property(i => i.Name).HasMaxLength(200);
             installation.Property(i => i.Country).HasMaxLength(2);
+            installation.Property(i => i.WatchpointVersion).HasMaxLength(50);
             installation.HasOne<Organisation>().WithMany().HasForeignKey(i => i.CustomerId).OnDelete(DeleteBehavior.Restrict);
         });
         builder.Entity<SiteFlag>(flag =>
@@ -219,6 +225,9 @@ internal sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
             licence.ToTable("licences");
             licence.HasKey(l => new { l.LicenceId, l.Version });
             licence.Property(l => l.LicenceId).HasMaxLength(100);
+            licence.Property(l => l.Edition).HasMaxLength(50);
+            licence.Property(l => l.Model).HasConversion<string>().HasMaxLength(20);
+            licence.HasIndex(l => l.Until);
             licence.HasOne<Installation>().WithMany().HasForeignKey(l => l.InstallationId).OnDelete(DeleteBehavior.Restrict);
             licence.HasIndex(l => l.RequestId).IsUnique();
             licence.HasOne<LicenceRequest>().WithMany().HasForeignKey(l => l.RequestId).OnDelete(DeleteBehavior.Restrict);
@@ -240,6 +249,14 @@ internal sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
             checkIn.Property(c => c.Address).HasMaxLength(50);
             checkIn.HasOne<Installation>().WithMany().HasForeignKey(c => c.InstallationId).OnDelete(DeleteBehavior.Restrict);
             checkIn.HasIndex(c => new { c.InstallationId, c.At });
+        });
+        builder.Entity<Reminder>(reminder =>
+        {
+            reminder.ToTable("reminders");
+            reminder.HasKey(r => new { r.UserId, r.LicenceId, r.Version, r.Days });
+            reminder.Property(r => r.LicenceId).HasMaxLength(100);
+            reminder.HasOne<IssuedLicence>().WithMany().HasForeignKey(r => new { r.LicenceId, r.Version }).OnDelete(DeleteBehavior.Restrict);
+            reminder.HasOne<PortalUser>().WithMany().HasForeignKey(r => r.UserId).OnDelete(DeleteBehavior.Restrict);
         });
         builder.Entity<AuditEntry>(audit =>
         {

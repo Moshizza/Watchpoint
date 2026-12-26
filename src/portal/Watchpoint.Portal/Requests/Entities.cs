@@ -12,6 +12,12 @@ internal enum RequestStatus
     NeedsCorrection,
 }
 
+internal static class RequestStates
+{
+    /// <summary>A request in one of these waits for the team or the signer.</summary>
+    public static RequestStatus[] Waiting { get; } = [RequestStatus.Submitted, RequestStatus.InReview, RequestStatus.Approved];
+}
+
 /// <summary>A licence request that a site sent or a person uploaded.</summary>
 internal sealed class LicenceRequest
 {
@@ -37,6 +43,9 @@ internal sealed class LicenceRequest
 
     /// <summary>Who uploaded the file; <see langword="null"/> when the site sent it.</summary>
     public Guid? UploadedBy { get; init; }
+
+    /// <summary>Who of the team started it for a renewal, with what the site sent before; <see langword="null"/> when it came from the site.</summary>
+    public Guid? StartedBy { get; init; }
 
     public RequestStatus Status { get; set; }
 
