@@ -29,4 +29,31 @@ describe('package texts', () => {
     expect(screen.getByTestId('failure').textContent).toBe('Refused by the system');
     expect(fetchTypesBundle).toHaveBeenCalledTimes(3);
   });
+
+  it('UIC-U-074 a package text that is not in the bundle makes the bundle be asked for again', async () => {
+    vi.useFakeTimers();
+    const fetchTypesBundle = vi.fn<(culture: string) => Promise<object>>().mockResolvedValue({});
+    await initI18n({ culture: 'en', fetchTypesBundle });
+    render(<Failure />);
+    // The node had not got the package yet; it has it now.
+    fetchTypesBundle.mockResolvedValue(bundle);
+
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+
+    expect(screen.getByTestId('failure').textContent).toBe('Refused by the system');
+    const calls = fetchTypesBundle.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(300_000));
+    expect(fetchTypesBundle).toHaveBeenCalledTimes(calls);
+  });
+
+  it('UIC-U-074 a package text nobody has is asked for at most every 30 seconds, without redrawing', async () => {
+    vi.useFakeTimers();
+    const fetchTypesBundle = vi.fn<(culture: string) => Promise<object>>().mockResolvedValue({});
+    await initI18n({ culture: 'en', fetchTypesBundle });
+    render(<Failure />);
+
+    await act(() => vi.advanceTimersByTimeAsync(120_000));
+
+    expect(fetchTypesBundle.mock.calls.length).toBeLessThanOrEqual(3);
+  });
 });

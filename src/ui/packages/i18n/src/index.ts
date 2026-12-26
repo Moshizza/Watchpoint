@@ -104,6 +104,23 @@ let typesVersion = 0;
 const typesRetries = new Map<string, ReturnType<typeof setTimeout>>();
 const FIRST_RETRY_MS = 2_000;
 const LONGEST_RETRY_MS = 60_000;
+/** A node may get a package after the bundle was read; a missing package text asks again, not more often than this. */
+const MISSING_TEXT_MS = 30_000;
+let typesAskedAt = 0;
+let missingTextTimer: ReturnType<typeof setTimeout> | undefined;
+
+function askForMissingText(): void {
+  if (missingTextTimer !== undefined || typesFetcher === undefined) {
+    return;
+  }
+  missingTextTimer = setTimeout(
+    () => {
+      missingTextTimer = undefined;
+      void reloadTypesBundle();
+    },
+    Math.max(0, typesAskedAt + MISSING_TEXT_MS - Date.now()),
+  );
+}
 
 /**
  * Adds the server's `types` bundle for `culture` (device types, capabilities, package texts). A failed fetch keeps the
@@ -127,13 +144,20 @@ function retryTypesBundle(instance: i18n, culture: string, delay: number): void 
   typesRetries.set(
     culture,
     setTimeout(() => {
+      // An answer that comes after `initI18n` ran again belongs to the earlier instance: it is dropped.
       void fetcher?.(culture).then(
         (types) => {
-          typesRetries.delete(culture);
-          instance.addResourceBundle(culture, 'types', types, true, true);
-          typesArrived();
+          if (fetcher === typesFetcher) {
+            typesRetries.delete(culture);
+            instance.addResourceBundle(culture, 'types', types, true, true);
+            typesArrived();
+          }
         },
-        () => retryTypesBundle(instance, culture, Math.min(delay * 2, LONGEST_RETRY_MS)),
+        () => {
+          if (fetcher === typesFetcher) {
+            retryTypesBundle(instance, culture, Math.min(delay * 2, LONGEST_RETRY_MS));
+          }
+        },
       );
     }, delay),
   );
@@ -145,8 +169,8 @@ function typesArrived(): void {
 }
 
 /**
- * Fetches the server's `types` bundle again for the current culture (and `en`), after a package was installed: its
- * texts then show without a restart. A failed fetch keeps the texts there are.
+ * Fetches the server's `types` bundle again for the current culture (and `en`), after a package was installed or when a
+ * package text is missing: the texts then show without a restart. A failed fetch keeps the texts there are.
  */
 export async function reloadTypesBundle(): Promise<void> {
   const instance = i18nInstance;
@@ -154,16 +178,24 @@ export async function reloadTypesBundle(): Promise<void> {
     return;
   }
   const fetcher = typesFetcher;
+  typesAskedAt = Date.now();
+  let changed = false;
   await Promise.all(
     [...new Set([instance.language, 'en'])].map(async (culture) => {
       try {
-        instance.addResourceBundle(culture, 'types', await fetcher(culture), true, true);
+        const types = await fetcher(culture);
+        const before = JSON.stringify(instance.getResourceBundle(culture, 'types'));
+        instance.addResourceBundle(culture, 'types', types, true, true);
+        changed ||= before !== JSON.stringify(instance.getResourceBundle(culture, 'types'));
       } catch {
         // Keep the bundle there is.
       }
     }),
   );
-  typesArrived();
+  // Nothing new, nothing drawn again: a text nobody has would otherwise be asked for without end.
+  if (changed) {
+    typesArrived();
+  }
 }
 
 function notify() {
@@ -202,19 +234,18 @@ export async function initI18n(options?: InitI18nOptions): Promise<i18n> {
         return key;
       },
       saveMissing: true,
-      missingKeyHandler() {
-        const isProd =
-          typeof globalThis !== 'undefined' &&
-          'process' in globalThis &&
-          (globalThis as { process?: { env?: Record<string, string> } }).process?.env?.['NODE_ENV'] === 'production';
-        if (!isProd) {
-          // Dev missing key handler
+      missingKeyHandler(_cultures, namespace, key) {
+        if (namespace === 'types' && key.startsWith('packages.')) {
+          askForMissingText();
         }
       },
     });
 
   typesRetries.forEach((timer) => clearTimeout(timer));
   typesRetries.clear();
+  clearTimeout(missingTextTimer);
+  missingTextTimer = undefined;
+  typesAskedAt = Date.now();
   typesFetcher = options?.fetchTypesBundle;
   await loadTypesBundle(instance, culture);
   if (culture !== 'en') {
