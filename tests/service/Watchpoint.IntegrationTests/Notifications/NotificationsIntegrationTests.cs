@@ -387,7 +387,9 @@ public sealed class NotificationsIntegrationTests(PostgresContainerFixture postg
     [Fact]
     public async Task NOT_I_012_A_flood_and_a_quota_hold_for_two_nodes_together()
     {
-        var clock = new TestClock(DateTimeOffset.UtcNow);
+        // The quota counts by the hours of the clock: two minutes later it must still be the same one.
+        var today = DateTimeOffset.UtcNow;
+        var clock = new TestClock(new DateTimeOffset(today.Year, today.Month, today.Day, today.Hour, 10, 0, TimeSpan.Zero));
         var receiver = await Own(await WebhookReceiver.StartAsync(Secret, clock, Ct));
         var db = await DatabaseAsync(nameof(NOT_I_012_A_flood_and_a_quota_hold_for_two_nodes_together));
         var counting = new CountingChannelFactory(ChannelKind.Email);
