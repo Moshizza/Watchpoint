@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Alarms.Live;
@@ -50,6 +51,15 @@ public static class AlarmPermissions
 /// <summary>The HTTP endpoints of the alarms (spec ALM §8).</summary>
 public static class AlarmEndpoints
 {
+    /// <summary>Why somebody may not save a rule for the automations it starts. A rule that does not compile is refused for that, and keeps the proof.</summary>
+    private static Error? Refusal(AlarmRuleService rules, AlarmRule rule, HttpContext http)
+    {
+        var user = http.CurrentUser();
+        return !rules.Validate(rule).Valid ? null
+            : http.RequestServices.GetRequiredService<Internal.Actions.RuleAutomations>().Check(rule, user.UserId, user.SessionId,
+                http.Request.Headers[Internal.Actions.RuleAutomations.ProofHeader].ToString() is { Length: > 0 } proof ? proof : null) is { IsSuccess: false } refused ? refused.Error : null;
+    }
+
     /// <summary>Maps the endpoints.</summary>
     /// <param name="endpoints">The route builder.</param>
     /// <returns>The same builder.</returns>
@@ -90,6 +100,7 @@ public static class AlarmEndpoints
             .RequirePermission(AlarmPermissions.ConfigView).WithName("AlarmRules_Get").WithSummary("One rule");
         rules.MapPost("/", async (AlarmRule? body, AlarmRuleService s, HttpContext h) =>
             body is null ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")]))
+                : Refusal(s, body, h) is { } refused ? HttpResults.Problem(refused)
                 : HttpResults.From(await s.SaveAsync(body, create: true, h.RequestAborted).ConfigureAwait(false), r => HttpResults.CreatedVersioned("/api/v1/alarm-rules/" + r.Id.Value, r, r.Version)))
             .RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmRules_Create").WithSummary("Create a rule");
         rules.MapPatch("/{id:guid}", async (Guid id, AlarmRule? body, AlarmRuleService s, HttpContext h) =>
@@ -97,6 +108,11 @@ public static class AlarmEndpoints
             if (body is null)
             {
                 return HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")]));
+            }
+
+            if (Refusal(s, body, h) is { } refused)
+            {
+                return HttpResults.Problem(refused);
             }
 
             return HttpResults.From(await s.SaveAsync(body with { Id = AlarmRuleId.From(id) }, create: false, h.ExpectedVersion(), h.RequestAborted).ConfigureAwait(false), r => HttpResults.Versioned(r, r.Version));
@@ -137,6 +153,7 @@ public static class AlarmEndpoints
             .RequirePermission(AlarmPermissions.ConfigView).WithName("Procedures_Get").WithSummary("One procedure");
         procedures.MapPost("/", async (Procedure? body, Internal.Procedures.ProcedureService s, HttpContext h) =>
             body is null ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")]))
+                : h.RequestServices.GetRequiredService<Internal.Actions.RuleAutomations>().Check(body) is { IsSuccess: false } refused ? HttpResults.Problem(refused.Error)
                 : HttpResults.From(await s.SaveAsync(body, create: true, h.RequestAborted).ConfigureAwait(false), p => HttpResults.CreatedVersioned("/api/v1/procedures/" + p.Id.Value, p, p.Version)))
             .RequirePermission(AlarmPermissions.ConfigEdit).WithName("Procedures_Create").WithSummary("Create a procedure");
         procedures.MapPatch("/{id:guid}", async (Guid id, Procedure? body, Internal.Procedures.ProcedureService s, HttpContext h) =>
@@ -144,6 +161,11 @@ public static class AlarmEndpoints
             if (body is null)
             {
                 return HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")]));
+            }
+
+            if (h.RequestServices.GetRequiredService<Internal.Actions.RuleAutomations>().Check(body) is { IsSuccess: false } refused)
+            {
+                return HttpResults.Problem(refused.Error);
             }
 
             return HttpResults.From(await s.SaveAsync(body with { Id = ProcedureId.From(id) }, create: false, h.ExpectedVersion(), h.RequestAborted).ConfigureAwait(false), p => HttpResults.Versioned(p, p.Version));

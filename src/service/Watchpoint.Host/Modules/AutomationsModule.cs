@@ -1,9 +1,12 @@
+using System.Text.Json;
+using Watchpoint.Alarms.Contracts;
 using Watchpoint.Automations.Contracts;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Hosting;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Maintenance.Contracts;
 using Watchpoint.Pipeline.Contracts;
@@ -26,6 +29,7 @@ public sealed class AutomationsModule : IWatchpointModule
         services.AddSingleton<IActiveCalendars, Calendars>();
         services.AddSingleton<IAutomationReports, Reports>();
         services.AddSingleton<IAutomationEffects, AutomationEffects>();
+        services.AddSingleton<IAlarmAutomations, AlarmStarts>();
         services.AddSingleton<IAutomationHealthSource, Faults>();
         services.AddSingleton<IAutomationMaintenance>(sp => new Maintenance(sp.GetService<IMaintenanceStatus>(), sp.GetService<IMaintenanceService>(), sp.GetRequiredService<IRegistryReader>()));
         services.AddSingleton<IAutomationTimes, Times>();
@@ -40,6 +44,23 @@ public sealed class AutomationsModule : IWatchpointModule
     private sealed class Calendars(ICalendarService calendars) : IActiveCalendars
     {
         public bool IsActive(string calendar, DateTimeOffset at) => calendars.IsActive(calendar, at);
+    }
+
+    /// <summary>What alarms start (ALM §14): the reason is the change of the alarm and the action, so that the same one starts an automation once.</summary>
+    private sealed class AlarmStarts(IAutomationStarts starts) : IAlarmAutomations
+    {
+        public Result Check(AutomationId automation, JsonElement? parameters, bool byHand) => starts.Check(automation, parameters, byHand);
+
+        public bool May(UserId user, AutomationId automation) => starts.May(user, automation);
+
+        public bool NeedsProof(AutomationId automation) => starts.NeedsProof(automation);
+
+        public Task<Result> StartAsync(AlarmAutomationStart start, CancellationToken ct)
+        {
+            ArgumentNullException.ThrowIfNull(start);
+            return starts.StartAsync(new AutomationStart(start.Automation, start.Parameters, start.Identity, $"alarm|{start.Alarm.Value:N}|{start.On}|{start.Action}", start.At,
+                start.RuleKey, start.Alarm, start.Cause), ct);
+        }
     }
 
     /// <summary>The times of the automations as time triggers of SCH (AUT §6).</summary>

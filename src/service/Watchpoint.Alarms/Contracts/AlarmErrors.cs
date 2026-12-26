@@ -150,6 +150,9 @@ public static class AlarmErrors
     /// <summary>An action targets the source of an alarm that has none (a system alarm).</summary>
     public const string ActionNoSource = "alarms.action.no_source";
 
+    /// <summary>Whoever saves a rule may not start the automation an action of it starts.</summary>
+    public const string ActionAutomationForbidden = "alarms.action.automation_forbidden";
+
     /// <summary>An action did not finish within its timeout (30 s).</summary>
     public const string ActionTimeout = "alarms.action.timeout";
 
@@ -167,7 +170,7 @@ public static class AlarmErrors
         RuleTriggerEmpty, RuleNotFound, RuleInvalid, OverrideNotFound, NotFound, AlreadyAcknowledged, InvalidState, CloseReportRequired, CloseWhileActive, ShelveTooLong, ShelveDuration,
         CommentLength, TransferTarget, TransferTargetCannotSee, BatchTooLarge, Forbidden, ProcedureIncomplete, ProcedureStepUnknown, ProcedureAnswerInvalid, ProcedureNotFound,
         ProcedureInvalid, ProcedureStepsRange, ProcedureStepIdInvalid, ProcedureStepIdDuplicate, ProcedureBranchUnknown, ProcedureBranchCycle,
-        ProcedureParametersInvalid, ProcedureInUse, OverrideInvalid, OverrideScopeInvalid, RuleTitleInvalid, RuleActionInvalid, ActionNoSource,
+        ProcedureParametersInvalid, ProcedureInUse, OverrideInvalid, OverrideScopeInvalid, RuleTitleInvalid, RuleActionInvalid, ActionNoSource, ActionAutomationForbidden,
         ActionTimeout, ActionUnavailable, ActionFailed,
     ];
 }

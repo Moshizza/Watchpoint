@@ -17,6 +17,7 @@ using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Pipeline;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Logging;
@@ -39,6 +40,7 @@ public sealed class ActionTests : IDisposable
     private readonly RecordingHook _hook = new();
     private readonly FakeCommands _commands = new();
     private readonly AlarmPopupChannel _popups = new();
+    private FakeAutomations? _automations;
     private readonly LogCollector _logs = new();
     private readonly ILoggerFactory _loggers;
     private readonly AlarmMetrics _metrics = new();
@@ -55,7 +57,7 @@ public sealed class ActionTests : IDisposable
         codec.Register();
         _loggers = LoggerFactory.Create(b => b.AddProvider(_logs));
         var runner = new AlarmActionRunner(
-            [new CommandActionHandler(new FixedIdentity(), _commands), new PopupActionHandler(_popups)],
+            [new CommandActionHandler(new FixedIdentity(), _commands), new PopupActionHandler(_popups), new AutomationActionHandler(new FixedIdentity(), () => _automations)],
             _partitions, _time, _metrics, _loggers.CreateLogger<AlarmActionRunner>());
         _runtime = new AlarmRuntime(_rules, codec, registry, notifications: _hook, actions: runner);
         _service = new AlarmService(_runtime, new FakeOperations(new AlarmActionHandler(_runtime, new AlarmActionRights(new FakeRights()), _time), _partitions), new AlarmActionRights(new FakeRights()), _time);
@@ -284,7 +286,7 @@ public sealed class ActionTests : IDisposable
     [Fact]
     public void ALM_U_122_Unavailable_action_kinds_ignored_with_warning()
     {
-        var rule = Use(Action(AlarmActionOn.Raised, AlarmActionKind.Automation, """{ "automationId": "x" }"""),
+        var rule = Use(Action(AlarmActionOn.Raised, AlarmActionKind.Automation, """{ "automationId": "0198f000-0000-7000-8000-000000000001" }"""),
             Action(AlarmActionOn.Raised, AlarmActionKind.Snapshot, """{ "cameras": "linked" }"""),
             Action(AlarmActionOn.Raised, AlarmActionKind.Bookmark, """{ "cameras": "linked", "text": "t" }"""),
             Action(AlarmActionOn.Raised, AlarmActionKind.Script, """{ "scriptId": "s", "function": "f" }"""),
@@ -296,6 +298,75 @@ public sealed class ActionTests : IDisposable
             _unavailableKinds.Select(k => $"Alarm action {k} for {alarm.Id.Value} ignored: its module is not available"));
         _logs.WithEventId(2631).ShouldAllBe(l => l.Level == LogLevel.Warning);
         _partitions.Records.Select(r => r.Kind).ShouldBe(["alarm.raised"], "nothing on the timeline");
+    }
+
+    [Fact]
+    public async Task ALM_U_253_Action_Automation_asks_for_a_run_with_what_makes_it_the_same_one()
+    {
+        _automations = new FakeAutomations();
+        var id = Guid.NewGuid();
+        var rule = Use(Action(AlarmActionOn.Raised, AlarmActionKind.Popup, "{}"),
+            Action(AlarmActionOn.Raised, AlarmActionKind.Automation, $$$"""{ "automationId": "{{{id}}}", "parameters": { "door": "main" } }"""),
+            Action(AlarmActionOn.Raised, AlarmActionKind.Automation, $$"""{ "automationId": "{{id}}" }"""));
+        var alarm = Raise(rule, Ids.D1);
+        _automations.Answer = s => s.Action == 2 ? Error.Conflict("aut.call.not_called") : Result.Success();
+        await RunEffects();
+
+        _automations.Started.Select(s => (s.Automation.Value, s.Identity, s.Alarm, s.RuleKey, s.On, s.Action, s.At, s.Cause)).ShouldBe(
+            [(id, _identity, alarm.Id, "forced", AlarmActionOn.Raised, 1, _t0, null), (id, _identity, alarm.Id, "forced", AlarmActionOn.Raised, 2, _t0, null)]);
+        _automations.Started[0].Parameters!.Value.GetProperty("door").GetString().ShouldBe("main");
+        _automations.Started[1].Parameters.ShouldBeNull();
+        Executed().Where(e => e.GetProperty("kind").GetString() == "automation").Select(e => e.GetProperty("outcome").GetString()).ShouldBe(["succeeded", "failed"]);
+
+        // An automation made the change: the run is handed on, for the rule against loops.
+        var run = AutomationRunId.New();
+        await new AutomationActionHandler(new FixedIdentity(), () => _automations).ExecuteAsync(new AlarmActionRequest(alarm, rule, rule.Actions[2], 2, _t0, run), Ct);
+        _automations.Started[^1].Cause.ShouldBe(run);
+    }
+
+    [Fact]
+    public void ALM_U_254_A_rule_is_no_way_around_the_checks_of_the_automation_it_starts()
+    {
+        var (automations, proofs) = (new FakeAutomations(), new Proofs());
+        var check = new RuleAutomations(automations, proofs, _time);
+        var user = UserId.New();
+        AlarmRule Rule(string parameters) => Harness.Rule(_forced, key: "starts") with { Enabled = false, Actions = [Action(AlarmActionOn.Raised, AlarmActionKind.Popup, "{}"), Action(AlarmActionOn.Closed, AlarmActionKind.Automation, parameters)] };
+        var rule = Rule($$"""{ "automationId": "{{Guid.NewGuid()}}" }""");
+
+        check.Check(rule, user, SessionId.New(), null).IsSuccess.ShouldBeTrue();
+        automations.Critical = true;
+        check.Check(rule, user, SessionId.New(), null).Error.Code.Value.ShouldBe("identity.stepup.required", "also for a rule that is off: an override can switch it on");
+        check.Check(rule, user, SessionId.New(), "proof").IsSuccess.ShouldBeTrue();
+        proofs.Used.ShouldBe(["proof"]);
+
+        automations.Forbidden = true;
+        check.Check(rule, user, SessionId.New(), "proof").Error.Code.Value.ShouldBe(AlarmErrors.ActionAutomationForbidden);
+        automations.Refuses = CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/parameters/door")]);
+        check.Check(rule, user, SessionId.New(), "proof").Error.FieldErrors.Select(e => e.Path).ShouldBe(["/actions/1/parameters/parameters/door"]);
+        automations.Refuses = Error.Conflict("aut.call.not_called");
+        check.Check(rule, user, SessionId.New(), "proof").Error.FieldErrors.Select(e => $"{e.Code.Value} {e.Path}").ShouldBe(["aut.call.not_called /actions/1/parameters/automationId"]);
+        proofs.Used.Count.ShouldBe(1, "what is refused uses up no proof");
+
+        // Procedures: a person starts it, and is asked then.
+        Procedure Steps(string parameters) => new(ProcedureId.New(), LocalizedName.Of("p"), [new ProcedureStep("start", ProcedureStepKind.Action, LocalizedName.Of("s"), false, JsonDocument.Parse(parameters).RootElement.Clone(), null)], 1);
+        check.Check(Steps($$"""{ "automation": "{{Guid.NewGuid()}}" }""")).Error.FieldErrors.Select(e => e.Path).ShouldBe(["/steps/0/parameters/automation"]);
+        check.Check(Steps("""{ "automation": "x" }""")).Error.FieldErrors.Select(e => e.Code.Value).ShouldBe(["common.value.invalid_format"]);
+        automations.Refuses = null;
+        check.Check(Steps($$"""{ "automation": "{{Guid.NewGuid()}}" }""")).IsSuccess.ShouldBeTrue();
+        automations.ByHand.ShouldBe([false, false, false, false, false, false, true, true]);
+        check.Check(Steps("""{ "command": { "path": "lockable.lock" } }""")).IsSuccess.ShouldBeTrue();
+        new RuleAutomations(null, null, _time).Check(rule, user, SessionId.New(), null).IsSuccess.ShouldBeTrue("a site without automations");
+    }
+
+    [Theory]
+    [InlineData("""{}""", "/actions/0/parameters/automationId")]
+    [InlineData("""{ "automationId": "x" }""", "/actions/0/parameters/automationId")]
+    [InlineData("""{ "automationId": "0198f000-0000-7000-8000-000000000001", "parameters": [] }""", "/actions/0/parameters/parameters")]
+    public void ALM_U_255_What_an_automation_action_says_is_checked_when_it_is_saved_and_a_stored_rule_goes_on(string parameters, string path)
+    {
+        var rule = Harness.Rule(_forced, key: "starts") with { Actions = [Action(AlarmActionOn.Raised, AlarmActionKind.Automation, parameters)] };
+        _h.Compiler.Compile(rule).Problems.Select(p => $"{p.Code} {p.Path}").ShouldBe([$"{AlarmErrors.RuleActionInvalid} {path}"]);
+        _h.Compiler.Compile(rule, stored: true).Problems.ShouldBeEmpty();
     }
 
     private const string _open = """{ "target": "source", "command": "lockable.lock" }""";
@@ -416,5 +487,52 @@ public sealed class ActionTests : IDisposable
 
         public Task<Result> ChangeOwnPasswordAsync(UserId id, string current, string newPassword, SessionId? currentSession, CancellationToken ct) =>
             throw new NotSupportedException();
+    }
+
+    private sealed class FakeAutomations : IAlarmAutomations
+    {
+        public List<AlarmAutomationStart> Started { get; } = [];
+
+        public List<bool> ByHand { get; } = [];
+
+        public Func<AlarmAutomationStart, Result> Answer { get; set; } = _ => Result.Success();
+
+        public Error? Refuses { get; set; }
+
+        public bool Forbidden { get; set; }
+
+        public bool Critical { get; set; }
+
+        public Result Check(AutomationId automation, JsonElement? parameters, bool byHand)
+        {
+            ByHand.Add(byHand);
+            return Refuses is { } refusal ? Result.Failure(refusal) : Result.Success();
+        }
+
+        public bool May(UserId user, AutomationId automation) => !Forbidden;
+
+        public bool NeedsProof(AutomationId automation) => Critical;
+
+        public Task<Result> StartAsync(AlarmAutomationStart start, CancellationToken ct)
+        {
+            Started.Add(start);
+            return Task.FromResult(Answer(start));
+        }
+    }
+
+    private sealed class Proofs : IStepUpProofs
+    {
+        public List<string> Used { get; } = [];
+
+        public Result Consume(string? token, SessionId session, DateTimeOffset now)
+        {
+            if (token is null)
+            {
+                return IdentityErrors.StepUpRequired();
+            }
+
+            Used.Add(token);
+            return Result.Success();
+        }
     }
 }
