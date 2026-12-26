@@ -28,7 +28,8 @@ public enum AlarmState
 
 /// <summary>What an alarm is about: a device, or the system itself (system rules).</summary>
 /// <param name="Device">The device; <see langword="null"/> for a system alarm.</param>
-public sealed record AlarmSource(DeviceId? Device)
+/// <param name="Automation">The automation that raised the alarm; <see langword="null"/> for one of a rule of the site.</param>
+public sealed record AlarmSource(DeviceId? Device, AutomationId? Automation = null)
 {
     /// <summary>Gets the source of system alarms.</summary>
     public static AlarmSource System { get; } = new((DeviceId?)null);
@@ -61,6 +62,9 @@ public sealed record AlarmActor(UserId? User, SessionId? Session, ClientKind Cli
     /// </summary>
     [global::System.Text.Json.Serialization.JsonIgnore]
     public Guid? Request { get; init; }
+
+    /// <summary>Gets the run of an automation that does it: what follows from it is known to come from there (spec AUT §7.2).</summary>
+    public AutomationRunId? Run { get; init; }
 }
 
 /// <summary>An alarm (spec ALM §7.1).</summary>

@@ -144,6 +144,22 @@
       ],
       "sms": "توقفت جدولة التقرير: {{report.name}}"
     },
+    "licence.answered": {
+      "subject": "{{#licence.issued}}وصل ترخيصكم{{/licence.issued}}{{#licence.rejected}}رُفض طلب الترخيص{{/licence.rejected}}{{#licence.needsCorrection}}طلب الترخيص يحتاج إلى تصحيح{{/licence.needsCorrection}}{{#licence.importRefused}}تعذّر استيراد الترخيص الجديد{{/licence.importRefused}}",
+      "lines": [
+        "{{#licence.issued}}أصدرت البوابة الترخيص المطلوب، وقد استُورد وأصبح ساريًا.{{/licence.issued}}{{#licence.rejected}}رفضت البوابة طلب الترخيص.{{/licence.rejected}}{{#licence.needsCorrection}}تطلب البوابة تصحيحًا في طلب الترخيص.{{/licence.needsCorrection}}{{#licence.importRefused}}أصدرت البوابة ترخيصًا لكن تعذّر استيراده. يبقى الترخيص السابق ساريًا.{{/licence.importRefused}}",
+        "تجد ردّ البوابة في تطبيق سطح المكتب: التهيئة ← الترخيص."
+      ],
+      "sms": "{{#licence.issued}}وصل ترخيصكم{{/licence.issued}}{{#licence.rejected}}رُفض طلب الترخيص{{/licence.rejected}}{{#licence.needsCorrection}}طلب الترخيص يحتاج إلى تصحيح{{/licence.needsCorrection}}{{#licence.importRefused}}تعذّر استيراد الترخيص الجديد{{/licence.importRefused}}"
+    },
+    "licence.due": {
+      "subject": "{{#licence.ending}}ينتهي الترخيص في {{licence.until | date}}{{/licence.ending}}{{#licence.trialEnding}}تنتهي الفترة التجريبية في {{licence.until | date}}{{/licence.trialEnding}}{{#licence.grace}}مشكلة في الترخيص{{/licence.grace}}{{#licence.restricted}}الموقع مقيَّد: الترخيص{{/licence.restricted}}",
+      "lines": [
+        "{{#licence.problem.termExpired}}انتهت مدة الترخيص.{{/licence.problem.termExpired}}{{#licence.problem.temporaryOveruse}}الاستخدام يتجاوز ما يسمح به الترخيص.{{/licence.problem.temporaryOveruse}}{{#licence.problem.onlineValidationOverdue}}لم يمكن تأكيد الترخيص مع البوابة منذ مدة طويلة.{{/licence.problem.onlineValidationOverdue}}{{#licence.problem.footprintMismatch}}عتاد أحد الخوادم لا يطابق الترخيص.{{/licence.problem.footprintMismatch}}{{#licence.problem.nodeNotLicensed}}أحد الخوادم غير مشمول بالترخيص.{{/licence.problem.nodeNotLicensed}}{{#licence.problem.missing}}لا يوجد ترخيص وقد انتهت الفترة التجريبية.{{/licence.problem.missing}}{{#licence.problem.tampered}}غُيّرت بيانات الترخيص المخزنة من الخارج.{{/licence.problem.tampered}}{{#licence.problem.clockRollback}}رجعت ساعة أحد الخوادم إلى الوراء.{{/licence.problem.clockRollback}}{{#licence.problem.unverifiable}}لا يستطيع هذا الإصدار التحقق من الترخيص.{{/licence.problem.unverifiable}} {{#licence.ending}}ينتهي ترخيص هذا الموقع في {{licence.until | date}}. يُرجى طلب التجديد.{{/licence.ending}}{{#licence.trialEnding}}تنتهي الفترة التجريبية لهذا الموقع في {{licence.until | date}}. يُرجى طلب ترخيص.{{/licence.trialEnding}}{{#licence.grace}}إذا لم يتغير شيء فسيصبح الموقع مقيَّدًا في {{licence.until | date}}.{{/licence.grace}}{{#licence.restricted}}الموقع مقيَّد الآن: تستمر المراقبة والإنذارات، لكن تُرفض تغييرات التهيئة والاتصالات الجديدة.{{/licence.restricted}}",
+        "التفاصيل في تطبيق سطح المكتب: التهيئة ← الترخيص."
+      ],
+      "sms": "{{#licence.ending}}ينتهي الترخيص في {{licence.until | date}}{{/licence.ending}}{{#licence.trialEnding}}تنتهي الفترة التجريبية في {{licence.until | date}}{{/licence.trialEnding}}{{#licence.grace}}مشكلة في الترخيص{{/licence.grace}}{{#licence.restricted}}الموقع مقيَّد: الترخيص{{/licence.restricted}}"
+    },
     "system.event": {
       "subject": "[{{event.severity}}] {{event.title}}",
       "lines": [

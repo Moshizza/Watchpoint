@@ -315,7 +315,7 @@ function CategoriesGrid(props: {
                     data-testid="health-item"
                     data-item={item.id}
                     onClick={() => props.onSelect(item.id)}
-                    className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-start text-sm hover:bg-wp-surface-hover"
+                    className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-start text-sm hover:bg-wp-surface-raised"
                   >
                     <HealthStatusBadge status={item.status} />
                     <span className="flex-1">{props.text(item.label)}</span>

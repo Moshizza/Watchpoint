@@ -17,7 +17,8 @@ internal sealed class EventLogWatcher(
     PipelineOptions options,
     TimeProvider time,
     ILogger<EventLogWatcher> logger,
-    ILogReplacedReport? report = null) : IEventLogIdentity, IAsyncDisposable
+    ILogReplacedReport? report = null,
+    IEventLogMoves? moves = null) : IEventLogIdentity, IAsyncDisposable
 {
     /// <summary>How often the streams are looked at.</summary>
     internal static readonly TimeSpan Interval = TimeSpan.FromSeconds(2);
@@ -171,10 +172,12 @@ internal sealed class EventLogWatcher(
             return;
         }
 
-        var replaced = row.Created != state.Created.UtcTicks
+        var now = state.Created.UtcTicks;
+        var moved = row.Created != now && moves?.IsSameStream(name, row.Created, now) == true;
+        var replaced = (row.Created != now && !moved)
             || await LacksAsync(name, state, row.Sequence, row.RecordId, ct).ConfigureAwait(false)
             || (seen is { } anchor && await LacksAsync(name, state, anchor.Sequence, anchor.RecordId.ToString("D"), ct).ConfigureAwait(false));
-        if (!replaced && state.LastSequence <= row.Sequence)
+        if (!replaced && !moved && state.LastSequence <= row.Sequence)
         {
             return;
         }
@@ -182,7 +185,10 @@ internal sealed class EventLogWatcher(
         var newest = await NewestAsync(name, state, ct).ConfigureAwait(false);
         var next = row with
         {
-            Created = state.Created.UtcTicks,
+            Created = now,
+
+            // Positions keep the time they were stored with.
+            KnownAs = replaced ? null : moved ? row.KnownAs ?? row.Created : row.KnownAs,
             Sequence = state.LastSequence,
             RecordId = newest?.MessageId,
             RecordTime = newest?.Time,
@@ -288,7 +294,7 @@ internal sealed class EventLogWatcher(
             PipelineLog.LogReplaced(logger, row.Stream, row.Generation, r.NewestHad, r.NewestNow);
         }
 
-        watched.Created = row.Created;
+        watched.Created = row.KnownAs ?? row.Created;
         watched.ReplacedAt = row.Replaced?.At.UtcTicks ?? 0;
         watched.ResumeFrom = row.Replaced?.ResumeFrom ?? 1;
         watched.Generation = row.Generation;

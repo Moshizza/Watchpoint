@@ -40,3 +40,5 @@ CREATE TABLE IF NOT EXISTS wp_state.log_streams (
 );
 -- From which sequence of the new stream followers go on after a replacement (PIP §5.6).
 ALTER TABLE wp_state.log_streams ADD COLUMN IF NOT EXISTS resume_from bigint;
+-- The creation time positions were stored with, for a stream that moved to the store of a cluster (CLU §4.3).
+ALTER TABLE wp_state.log_streams ADD COLUMN IF NOT EXISTS known_as bigint;

@@ -7,6 +7,7 @@ namespace Watchpoint.Kernel.Testing;
 public sealed class TestWorkOwnership : IWorkOwnership
 {
     private readonly Lock _gate = new();
+    private readonly List<Func<OwnedWork, CancellationToken, Task>> _finish = [];
     private readonly Dictionary<int, ulong> _partitions = [];
     private readonly Dictionary<ConnectionId, ulong> _connections = [];
     private readonly Dictionary<ConnectionId, ulong> _otherConnections = [];
@@ -119,6 +120,29 @@ public sealed class TestWorkOwnership : IWorkOwnership
             return _connections.TryGetValue(connection, out var token) ? token
                 : _otherConnections.TryGetValue(connection, out var other) ? other : null;
         }
+    }
+
+    /// <inheritdoc />
+    public void OnHandover(Func<OwnedWork, CancellationToken, Task> finish) => _finish.Add(finish);
+
+    /// <summary>Gives a partition to another node, as a move does: the modules finish it, then it is lost.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="ct">Ends the finishing.</param>
+    /// <returns>A task that completes when the partition is released.</returns>
+    public async Task HandOverAsync(int partition, CancellationToken ct)
+    {
+        await Task.WhenAll(_finish.Select(f => f(OwnedWork.OfPartition(partition), ct))).ConfigureAwait(false);
+        Lose(partition);
+    }
+
+    /// <summary>Gives a connection to another node, as a move does: it is lost, then the modules finish.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="ct">Ends the finishing.</param>
+    /// <returns>A task that completes when the connection is released.</returns>
+    public async Task HandOverAsync(ConnectionId connection, CancellationToken ct)
+    {
+        Lose(connection);
+        await Task.WhenAll(_finish.Select(f => f(OwnedWork.OfConnection(connection), ct))).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

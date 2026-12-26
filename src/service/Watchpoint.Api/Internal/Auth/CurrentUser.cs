@@ -29,6 +29,8 @@ internal sealed class CurrentUser : ICurrentUser
 
     public string? WorkstationName => Claims?.WorkstationName;
 
+    public DateTimeOffset? TokenExpiresAt => Claims?.ExpiresAt;
+
     public bool IsAdministrator => Claims?.Administrator ?? false;
 
     public string Language => Claims?.Language ?? "en";

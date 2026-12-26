@@ -137,7 +137,7 @@ in the draft and for the **publisher** in the publish transaction. Permissions `
 - A local account that a publish creates, or that a rollback brings back (same id), has **no password** and cannot sign in until an administrator
   sets one; the draft lists each as the warning `identity.user.no_password` (`login`).
 - `identity.provider` is `{ name, kind, enabled, order, provisioning, mappings, ldap | oidc, hasSecret }`; `hasSecret` is read-only. A new secret is
-  sent as `secret: { "$secret": … }` (§6.3) and moved to IDN's own vault secret; none keeps the one in use; settings that need none remove it.
+  sent as `secret: { "$secret": … }` (§6.3) and moved to IDN's own vault secret; none keeps the one in use, for the same target (IDN §8.1); settings that need none remove it.
   Mappings refer to `identity.user` (template) and `rights.userGroup`. Disabling or deleting a provider warns with the number of accounts that
   sign in through it (`identity.provider.users_affected`, `count`). Undoing a deletion needs the secret again (`/secret`, `common.value.required`);
   undoing a change of the secret alone does not bring the old one back.
@@ -530,6 +530,19 @@ one call, to the lists that show such records (first the audit trail, AUD §7):
   permission is needed for the whole site. Everybody else has the type and the id.
 - A version, a draft's diff and a rebase have `names: { "<id>": { name, deleted } }` for the objects in them and those they refer to.
   The objects of a draft or a version have the name they have there.
+
+### 7.5 Names of objects
+
+Records keep the ids of objects. `IConfigObjectNames.ResolveAsync(reader, language, objects)` gives their names, for a whole page in
+one call, to the lists that show such records (first the audit trail, AUD §7):
+
+- The objects of one type are read together (`IConfigurableObjectType.LoadManyAsync`): one query for a type that keeps nothing in memory,
+  and one for the last names of all deleted objects.
+- The name of a document is `IConfigurableObjectType.NameOf(content)`: by default its `name`, else its `displayName`, else its `key`,
+  in the reader's language. The grants of a user go by the name of the user (`NamedBy`).
+- A deleted object has its last published name, marked as deleted. A deleted person (`IsPerson`: a user, a contact) has none (IDN §4).
+- A name is only for a reader who may view the object (the view permission of its type, at its place); for a deleted object the
+  permission is needed for the whole site. Everybody else has the type and the id.
 
 ## 8. Concurrency and merge (T3.02)
 

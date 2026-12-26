@@ -423,8 +423,7 @@ internal sealed partial class OidcSignInService : IOidcSignIn
             return cached.Metadata;
         }
 
-        var issuer = settings.Issuer.TrimEnd('/');
-        var document = await GetJsonAsync(provider, issuer + "/.well-known/openid-configuration", ct).ConfigureAwait(false);
+        var document = await GetJsonAsync(provider, DiscoveryUrl(settings).AbsoluteUri, ct).ConfigureAwait(false);
         if (!document.TryGetValue(out var json, out var error))
         {
             return error;
@@ -432,24 +431,36 @@ internal sealed partial class OidcSignInService : IOidcSignIn
 
         using (json)
         {
-            var root = json.RootElement;
-            string? Text(string name) => root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
-            var declared = Text("issuer");
-            if (declared is null || !string.Equals(declared.TrimEnd('/'), issuer, StringComparison.Ordinal) ||
-                !TryEndpoint(settings, Text("authorization_endpoint"), out var authorize) ||
-                !TryEndpoint(settings, Text("token_endpoint"), out var tokenEndpoint) ||
-                !TryEndpoint(settings, Text("jwks_uri"), out var jwks))
+            if (Metadata(settings, json.RootElement) is not { } metadata)
             {
                 // A discovery document for another issuer (mix-up) or with insecure endpoints is refused.
                 Failed(provider.Id, "identity.oidc.provider_error", "discovery");
                 return IdentityErrors.OidcProviderError();
             }
 
-            var metadata = new OidcMetadata(declared, authorize, tokenEndpoint, jwks);
             _metadata[key] = (metadata, now);
             return metadata;
         }
     }
+
+    internal static Uri DiscoveryUrl(OidcProviderSettings settings) => new(settings.Issuer.TrimEnd('/') + "/.well-known/openid-configuration");
+
+    /// <summary>The endpoints of a discovery document, or <see langword="null"/> when it is for another issuer or has an endpoint that is not allowed.</summary>
+    internal static OidcMetadata? Metadata(OidcProviderSettings settings, JsonElement root)
+    {
+        string? Text(string name) => root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        var declared = Text("issuer");
+        return declared is not null && string.Equals(declared.TrimEnd('/'), settings.Issuer.TrimEnd('/'), StringComparison.Ordinal)
+            && TryEndpoint(settings, Text("authorization_endpoint"), out var authorize)
+            && TryEndpoint(settings, Text("token_endpoint"), out var token)
+            && TryEndpoint(settings, Text("jwks_uri"), out var jwks)
+            ? new OidcMetadata(declared, authorize, token, jwks) : null;
+    }
+
+    /// <summary>Asymmetric signing keys only: a symmetric ("oct") key would let anyone knowing it forge tokens.</summary>
+    /// <exception cref="ArgumentException">Not a key set.</exception>
+    internal static SecurityKey[] SigningKeys(JsonElement keySet) =>
+        [.. new JsonWebKeySet(keySet.GetRawText()).Keys.Where(k => k.Kty is JsonWebAlgorithmsKeyTypes.RSA or JsonWebAlgorithmsKeyTypes.EllipticCurve && k.Use is null or "sig")];
 
     private static bool TryEndpoint(OidcProviderSettings settings, string? value, out Uri uri)
     {
@@ -479,12 +490,7 @@ internal sealed partial class OidcSignInService : IOidcSignIn
         {
             try
             {
-                var set = new JsonWebKeySet(json.RootElement.GetRawText());
-                // Asymmetric signing keys only: a symmetric ("oct") key would let anyone knowing it forge tokens.
-                var keys = set.Keys
-                    .Where(k => k.Kty is JsonWebAlgorithmsKeyTypes.RSA or JsonWebAlgorithmsKeyTypes.EllipticCurve && k.Use is null or "sig")
-                    .Select(k => (SecurityKey)k)
-                    .ToArray();
+                var keys = SigningKeys(json.RootElement);
                 _keys[key] = (keys, now);
                 return keys;
             }

@@ -36,7 +36,7 @@ Watchpoint.Automations/
 │   ├── Document/AutomationModel.cs (the flow as read), AutomationReader.cs, Fields.cs (JSON pointers of problems), TextTemplate.cs (placeholders)
 │   ├── Compile/FlowCompiler.cs (document → executable plan, checks), FlowGraph.cs, TriggerNames.cs (what `trigger` has), SiteTypes.cs, IdentityCheck.cs
 │   ├── Configuration/AutomationDocuments.cs (object type, calendar uses), AutomationApplier.cs
-│   ├── Triggers/TriggerIndex.cs, AutomationSubscriber.cs (IPartitionSubscriber, Order 400), ScheduleTriggers.cs, WebhookTriggers.cs
+│   ├── Triggers/TriggerIndex.cs, AutomationSubscriber.cs (IPartitionSubscriber, Order 400), ScheduleTriggers.cs, MaintenanceTriggers.cs, WebhookTriggers.cs
 │   ├── Engine/AutomationService.cs (lease), AutomationEngine.cs, StartRules.cs, RunLogic.cs, CommandResults.cs, RunStore.cs, RunJournal.cs (WP_AUT, snapshot), RunState.cs, FlowValues.cs
 │   ├── Control/AutomationControl.cs (start by hand, cancel)
 │   ├── History/RunHistoryWriter.cs, RunFold.cs, RunHistoryStore.cs, RunRows.cs
@@ -72,7 +72,7 @@ something out.
     { "id": "failed", "type": "end", "status": "failed", "message": "{{vars.failures}} doors" }
   ],
   "edges": [ { "from": "unlock", "to": "check" }, { "from": "check", "to": "failed", "branch": "then" } ],
-  "failurePolicy": "stop",                            // stop (default) | continue | stopAndAlarm (raises system alarm "Automation failed")
+  "failurePolicy": "stop",                            // stop (default) | continue | stopAndAlarm (raises the system alarm "Automation … failed", §7.7)
   "limits": { "maxDuration": "PT1H", "maxSteps": 500, "maxStartAge": "PT60S", "maxStartsPerMinute": 60 }   // these are the defaults
 }
 ```
@@ -91,14 +91,14 @@ something out.
 
 | Category | Blocks (type) |
 |---|---|
-| Triggers | `event` (event path + scope + payload filters), `property` (device/scope + property + condition, edge `becomesTrue`), `alarm` (transition raised/acknowledged/resolved/closed/escalated; rule, priority range, scope), `commandResult` (command, outcome), `schedule` (cron, calendar edge, sunrise/sunset ± offset for a location's coordinates), `manual` (with typed parameters; from synoptic button, alarm procedure, menu), `called` (by script/automation, typed parameters and return), `webhook` (inbound, §6.4), `maintenance` (started/ended) |
+| Triggers | `event` (event path + scope + payload filters), `property` (device/scope + property + condition, edge `becomesTrue`), `alarm` (transition raised/acknowledged/resolved/closed/escalated; rule, priority range, scope), `commandResult` (command, outcome), `schedule` (`when`: `cron`, `calendar` with `edge`, or `sun` with `event`, `offset`, `latitude`, `longitude`; §6), `manual` (with typed parameters; from synoptic button, alarm procedure, menu), `called` (by script/automation, typed parameters and return), `webhook` (inbound, §6.4), `maintenance` (`changes`: started/ended; §6) |
 | Conditions | `if` (`condition`: an expression, branches `then`/`else`; the groups of the editor are written as one expression), `switch` (`value`: an expression; `cases` with `branch` and `equals`; else `default`) |
-| Actions | `command` (`target` `deviceId` or `selector`; await `accepted|completed|verified`; outputs `succeeded`/`failed`/`total` counts), `raiseAlarm`, `updateAlarm` (priority, comment), `closeAlarm`, `comment`, `notify`, `showOnScreens` (synoptic, cameras, popup message → workstations/user groups), `setVirtual` (virtual device property, SCR), `startAutomation` (fire-and-forget or await), `callScript` (function, typed args, result into variable), `bookmark`, `snapshot`, `setVariable` (`variable`, `value`: an expression). `http` is left out for now (decision T8.01) |
+| Actions | `command` (`target` `deviceId` or `selector`; await `accepted|completed|verified`; outputs `succeeded`/`failed`/`total` counts), `raiseAlarm` (`text`, `priority`, `deviceId`; output `alarm`), `updateAlarm` (`alarm`, `priority`, `comment`), `comment` (`alarm`, `text`), `closeAlarm` (`alarm`, `report`), `notify` (`recipients`, `channels`, `subject`, `text`, `priority`): §7.7, `showOnScreens` (synoptic, cameras, popup message → workstations/user groups), `setVirtual` (virtual device property, SCR), `startAutomation` (fire-and-forget or await), `callScript` (function, typed args, result into variable), `bookmark`, `snapshot`, `setVariable` (`variable`, `value`: an expression). `http` is left out for now (decision T8.01) |
 | Flow | `end` (`status` succeeded/failed, `message`), `wait` (`duration`, shorter than `maxDuration`), `waitUntil` (`condition` + `timeout` → branches `met`/`timeout`), `repeat` (`count` ≤ 100, `body`), `parallel` (`branches`, `join` all/any), `try` (`body` → branches `done`/`failed`); what they do: §7.1b |
-| Operator | `askOperator` (audience users/groups/workstations; kind confirm/choose/text; text localized; timeout + default; outputs answer, answeredBy) |
+| Operator | `askOperator` (audience users/groups/workstations; kind confirm/choose/text; text localized; timeout + default; outputs `answer`, `answered`, `answeredBy`): §7.4 |
 
-**What runs today.** The triggers `event`, `property`, `alarm`, `commandResult`, `manual` and the steps `command`, `if`, `switch`,
-`setVariable`, `wait`, `waitUntil`, `repeat`, `parallel`, `try`, `end` can be published. Every other one of the table is refused with `aut.block.not_available`, so that nobody publishes
+**What runs today.** The triggers `event`, `property`, `alarm`, `commandResult`, `schedule`, `maintenance`, `manual` and the steps `command`, `raiseAlarm`, `updateAlarm`, `comment`,
+`closeAlarm`, `notify`, `askOperator`, `if`, `switch`, `setVariable`, `wait`, `waitUntil`, `repeat`, `parallel`, `try`, `end` can be published. Every other one of the table is refused with `aut.block.not_available`, so that nobody publishes
 a flow of which a part would silently not run.
 
 Expressions (EXP) and placeholders `{{…}}` name the same things; a placeholder is a name, never an expression. A text that is nothing but
@@ -106,10 +106,10 @@ one placeholder keeps the type of its value.
 
 | Name | Members |
 |---|---|
-| `trigger` | `time`; from a device `device`, `deviceName`, `type`, `location` (ids as text); `event`: `event`, `severity`, `payload.<field>`; `alarm`: `alarm`, `transition`, `rule`, `ruleKey`, `priority`; `commandResult`: `command`, `commandId`, `outcome`; `manual`: `user`, `parameters.<name>` |
+| `trigger` | `time`; from a device `device`, `deviceName`, `type`, `location` (ids as text); `event`: `event`, `severity`, `payload.<field>`; `alarm`: `alarm`, `transition`, `rule`, `ruleKey`, `priority`; `commandResult`: `command`, `commandId`, `outcome`; `manual`: `user`, `parameters.<name>`; `schedule`: `edge` (`start`/`end`) of a calendar, `time` is the planned time; `maintenance`: `change` (`started`/`ended`), `period`, `wholeSite` |
 | `vars` | The variables |
-| `steps.<id>` | `succeeded`, `failed`, `total` of a command step that may have run **before** (not one of another branch) |
-| `device` | The device of the trigger as it is now, in expressions only; not with `manual`. In the condition of a `property` trigger it is what is watched |
+| `steps.<id>` | `succeeded`, `failed`, `total` of a command step, `alarm` (id as text) of a `raiseAlarm` step, `answer`, `answered`, `answeredBy` of an `askOperator` step, that may have run **before** (not one of another branch) |
+| `device` | The device of the trigger as it is now, in expressions only; not with `manual`, `schedule`, `maintenance`. In the condition of a `property` trigger it is what is watched |
 
 `now`, `inSchedule("key")` and the functions of EXP §4.4 are there too. A member that does not exist is an error, not an empty value.
 
@@ -138,7 +138,8 @@ Every command is authorised again when it is sent (CMD §5). Publishing checks w
 | The identity has the right for each command on every device the target selects now, and may see the devices a selector finds (CMD leaves out the others) | `aut.identity.missing_rights`, with how many and which. A warning when a placeholder decides which device it will be and the right is there for some |
 | A right with a calendar holds only at certain times | `aut.identity.rights_by_calendar` (warning) |
 | A command that needs a second person (`RequireFourEyes` on a device the target can reach, also through a placeholder) cannot be published: there is no approval step yet, and no way around it | `aut.command.approval_required` |
-| **What starts it** can be passed on by the flow, so the identity needs the right to see it: `operate.devices.view` on every device of the trigger's scope, and `alarms.view` for an alarm. Personal fields of an event are left out for an identity without `operate.personalData.view` | `aut.identity.missing_rights` at `/trigger` |
+| **What starts it** can be passed on by the flow, so the identity needs the right to see it: `operate.devices.view` on every device of the trigger's scope, and `alarms.view` for an alarm, with every priority the trigger lets through (`minPriority`, `maxPriority`); asked again at each start for the priority of the alarm. When only the priorities are the reason, the problem names those the identity sees (`aut.identity.priorities`, args `min`, `max`). Personal fields of an event are left out for an identity without `operate.personalData.view` | `aut.identity.missing_rights` at `/trigger` |
+| **Steps on alarms** (ALM §7.3): `alarms.view` for the place and the priority of an alarm it raises; for `closeAlarm` `alarms.close` and `alarms.acknowledge`; for a comment `alarms.comment`; for a priority `alarms.acknowledge` (more urgent) or `alarms.close` (less urgent). Checked on the device the step names, or on those of the trigger; every right is asked again when the step runs | `aut.identity.missing_rights`, a warning when only a run can tell |
 | `safety` needs `commands.priority.critical` of the **identity**, at the publish and in every run. The publisher has it too, because they hold every right of the identity; the automation goes on when that person leaves | `aut.safety.not_allowed` |
 | **Step-up** (CFG §7.1): publishing needs a fresh proof when a step can send a command of critical risk, when the right of the identity asks for it, or with `safety`. A placeholder in an argument counts as its most dangerous value | `identity.stepup.required` |
 
@@ -165,9 +166,22 @@ An automation that is **not enabled** gets these as warnings and needs no proof:
   records between the two are looked at with later states; that needs a failed snapshot write before the stop.
 - An event a remote host sent long after it happened (`replayed`) starts nothing, as for alarms.
 - Which run follows from a request, and the engine: §7.
-- Schedule triggers through SCH (`TriggerSpec` cron / calendar edge / `Sun(location, event,
-  offset)` — SCH gains sun times computation with NodaTime + a NOAA algorithm implementation,
-  added by T8.01); fired once per occurrence (leader-only in M9).
+- **`schedule`**: `{ when: "cron", cron: "0 18 * * 1-5" }`, `{ when: "calendar", calendar, edge: "start" | "end" | "both" }` or
+  `{ when: "sun", event: "sunrise" | "sunset", offset?, latitude, longitude }` (offset at most 12 h either way).
+  - Cron is in the time zone of the site. The hour that comes twice in autumn counts once for a fixed time; a time in the hour that is missing in spring
+    runs right after it. Places have no coordinates yet (REG §3), so the document has them.
+  - Times that never come (30 February, sunrise at a pole) are refused: `aut.trigger.never`.
+  - The node that fires the time triggers of the site (SCH §5) writes the request into `WP_AUT`, as for a start by hand. The id of the run comes from the
+    automation and the planned time, so a takeover or a second node that fires the same time again starts it once.
+  - **No catching up.** After a stop only the last time that was missed is asked for, and it runs only when it is not older than `maxStartAge`. Otherwise it
+    is in the list of runs as `skipped` (`aut.start.too_old`) with its planned time; how many there were before it, and since when, is in the log (2918).
+  - A time before the version in force was published starts nothing: the automation was off then, or had other times.
+- **`maintenance`**: `{ changes: ["started", "ended"] }`. An automation with a place starts for periods of the whole site, of its place, of a place around it or
+  in it; one without a place for every period. An extended period starts nothing.
+  - The node that runs the automations looks at the periods when one changes and when it takes over, 15 min back. **Limit**: a period that started or ended
+    longer before a takeover starts nothing, and nothing says so; for that, no node ran the automations in all that time. The id of the run comes from the
+    automation, the period and the change.
+  - An automation the period pauses is not started by it (`aut.start.maintenance`, §7.5); one with `safety` is, and so is every one when the period ends.
 - **By hand**: `POST /api/v1/automations/{id}/start { parameters, stepUpToken?, clientKey? }` on any node → `202 { run }`. It writes the same
   `automation.startRequested`, with `by` and `clientKey`, into `WP_AUT`; the engine decides by the rules of §7.2, and the answer is in the run
   (§7.6): such a start that does not run is always recorded by itself, never only counted.
@@ -289,11 +303,26 @@ is checked again when its turn comes.
 
 ### 7.4 Operator tasks
 
-`askOperator` creates an `OperatorTask` (id, run, audience, kind, text, options, timeout, default)
-→ live `Notice` `automation.task` to the audience (desktop and web, mobile in M10) + tasks list
-API; first valid answer (user in audience with `automations.answer`) recorded as
-`automation.taskAnswered` → run continues; timeout → default answer. Tasks visible in the runs
-panel and in the related alarm details when the trigger is an alarm.
+`askOperator` asks people something and waits for the first answer.
+
+| Field | |
+|---|---|
+| `audience` | `users`, `groups`, `workstations`: whoever is in one of them **and** has `automations.answer`. An administrator is asked only when they are in it |
+| `kind` | `confirm` (`yes`, `no`), `choose` (`options`: up to 10 with `key` and `label`), `text` (up to 500 characters) |
+| `text` | `default` and `translations`, with placeholders. The values are those of the moment it is asked |
+| `timeout`, `default` | 1 s to 7 days, less than `limits.maxDuration`. Then `default` is the answer; without one the step fails (`aut.step.not_answered`, `onFailure`) |
+
+After it, `steps.<id>` has `answer`, `answered` (false for the default) and `answeredBy` (a name, empty for the default).
+
+- **Log.** `automation.stepStarted` has the question with its values, so every node can show it; there is no table. `automation.taskAnswered` is written by the node of the
+  person. The first one in the log counts, also over a takeover, while the run is held and when nobody runs the automations at the moment. An answer that is in the log
+  counts even when the engine finds the time over a moment later: its own decision is left out then.
+- **API.** `GET /automation-tasks`: the open questions for whoever asks. `POST /automation-tasks/{run}/{number}/answer`: 204 when this answer counts;
+  409 `aut.task.over` when the question is not open, and just the same when it is not for them: they do not learn that it exists.
+- **What is kept.** Audit `automations.answered` with run, step and answer; of a `text` only that there was one. The message at the end of a run is left out of the history when it has a written
+  answer, a name or a variable of such a run (§7.6).
+- **Live** (`automationRuns` topic, desktop and web) comes with the interface (T8.02), mobile in M10. Tasks appear there in the runs panel and in the details of the
+  alarm that started the run; the list has the device and the alarm.
 
 ### 7.5 Pause, maintenance and licence
 
@@ -326,7 +355,31 @@ panel and in the related alarm details when the trigger is an alarm.
 - **A person's data** (HIS §12): a search, export or erase is about somebody the access system names, and nothing of them is here. `started_by` and
   `cancelled_by` are operators, that is staff, as in alarms and commands: those requests do not reach them, and the row goes after its 90 days.
 - The lists stay readable while a node cannot confirm the sessions (`.OperationRead()`, API §4); starting and ending do not.
-- **Audit**: `automations.started`, `automations.cancelled`, `automations.held` and `automations.resumed`, with the run and who did it, without the values: the audit is never erased.
+- **Audit**: `automations.started`, `automations.cancelled`, `automations.held`, `automations.resumed` and `automations.answered` (§7.4), with the run and who did it, without the values: the audit is never erased.
+
+### 7.7 Alarms and messages
+
+The steps go through `IAutomationEffects` (the host connects it to ALM and NOT) with the identity of the automation.
+
+- **Once.** Each request has an id made from the run and the number of the step, so it can be asked again: after a lost answer, and by the next engine
+  for a step that was under way. An alarm that exists is not raised again (ALM §7.4), a message with a known id is not sent again (NOT §4), an action on an
+  alarm is remembered for 10 minutes (PIP §8.3); after that a priority or an end that is there already changes nothing, and a comment has the same record id.
+- **How long.** Asked every 500 ms for 30 s, by each engine. No answer until then: `aut.step.effect_unknown` when it may have been done, else the reason. A refusal
+  is not asked again. `alarms.not_found` is asked for 5 s: another node may have raised the alarm just now.
+- **`raiseAlarm`**: a new alarm each time, on a device or, without `deviceId`, a system alarm. The identity must be able to see it, place and priority; there is no right
+  of its own to raise alarms. It stays active until somebody or `closeAlarm` closes it.
+- **How many**: 20 alarms within a minute for each automation (`Automations:MaxAlarmsPerMinute`), whatever starts it or repeats the step. From then on they are counted in its last
+  alarm that is at least as urgent, with their text in its timeline; without one, or when that one is closed, the alarm is raised. So a flood of one automation cannot bury the other alarms, and nothing urgent
+  hides behind something that is not (log 2917). The next engine counts from the beginning. Messages have the quota of their channel (NOT).
+- **`closeAlarm`** acknowledges the alarm too when nobody has. One that is closed already is fine. An alarm whose condition still holds is refused, unless its rule
+  allows it, and so is one that lacks its report or answers of its procedure.
+- **`notify`** names users, groups, contacts and rosters, no addresses: those would need `config.notifications.edit` of whoever is asked for. The recipients are part of
+  what is published, as in alarm rules; what the text passes on is what the identity may see (§5.1). Nobody can be reached: `aut.step.nobody_notified`.
+- A text is at most 200 characters (alarm, subject), 2,000 (comment, report) or 4,000 (message); the rest is cut off. An empty one fails the step (`aut.step.text_empty`).
+- **`stopAndAlarm`**: when a run ends as `failed` or `timedOut`, also through an `end` step, the alarm "Automation … failed" is raised first (priority 300, with `safety` 100),
+  then the run ends. A node that stops in between raises it again: the same one. When it cannot be raised within 30 s the run ends all the same (log 2916). A run
+  that is cancelled raises none. The failures of one automation are one alarm while it is open.
+- **No circle.** The records of what a run does to alarms name the run, so an automation that starts from its own alarm is a loop like one through commands (§7.2).
 
 ## 8. Dry run (T8.01)
 
@@ -387,6 +440,7 @@ Health (HLT §5): `configuration.automations` is an error when an automation tha
 | `GET /api/v1/automation-runs?automation=&status=&from=&to=` / `{runId}` | `automations.view` | Runs and starts that did not run, the newest first, in pages; a run with its steps (§7.6) |
 | `POST /api/v1/automation-runs/{runId}/cancel` | `automations.control` | §7.6 |
 | `POST /api/v1/automation-runs/{runId}/pause|resume` | `automations.control` | §7.5 |
+| `GET /api/v1/automation-tasks` / `POST /api/v1/automation-tasks/{runId}/{number}/answer` | `automations.answer` | The open questions for the caller; the answer (§7.4) |
 | `GET /api/v1/automation-tasks?mine=true` / `POST …/{taskId}/answer` | `automations.answer` | Operator tasks |
 | `POST /api/v1/automations/hooks/{hookId}` | signature/token | Webhook trigger |
 | `GET /api/v1/automation-templates` | `config.automations.edit` | Templates |
@@ -394,17 +448,17 @@ Health (HLT §5): `configuration.automations` is an error when an automation tha
 Live topic `automationRuns` (filter automation ids/status) and `automationTasks` (own).
 
 Problems of a document (§5): `aut.key.duplicate`, `aut.block.not_available`, `aut.trigger.event_unknown`,
-`aut.trigger.scope_empty`, `aut.trigger.no_property`, `aut.flow.empty`, `aut.flow.too_deep`, `aut.flow.start_unclear`, `aut.flow.cycle`, `aut.flow.step_unknown`, `aut.flow.branch_twice`,
+`aut.trigger.scope_empty`, `aut.trigger.no_property`, `aut.trigger.never`, `aut.flow.empty`, `aut.flow.too_deep`, `aut.flow.start_unclear`, `aut.flow.cycle`, `aut.flow.step_unknown`, `aut.flow.branch_twice`,
 `aut.flow.branch_unknown`, `aut.expression.invalid`, `aut.expression.type`, `aut.placeholder.unknown`, `aut.calendar.unknown`,
 `aut.variable.unknown`, `aut.command.unsupported`, `aut.command.approval_required`, `aut.target.empty`, `aut.target.not_published`,
-`aut.identity.unusable`, `aut.identity.missing_rights`, `aut.identity.rights_by_calendar`, `aut.identity.not_delegable`,
+`aut.identity.unusable`, `aut.identity.missing_rights`, `aut.identity.rights_by_calendar`, `aut.identity.priorities`, `aut.identity.not_delegable`,
 `aut.safety.not_allowed`.
 
 Reasons of runs and starts: §7.1, §7.2; `aut.run.internal` for an error of the program (log 2909).
 
 Errors: `aut.automation.not_found`, `aut.start.not_manual`, `aut.start.disabled`, `aut.start.cannot_run`, `aut.run.not_found`, `aut.run.not_running`,
 `aut.task.not_found`, `aut.task.already_answered`, `aut.task.not_in_audience`,
-`aut.step.outcome_unknown`, `aut.step.timed_out`, `aut.step.command_failed`, `aut.step.target_invalid`, `aut.step.value_unknown`, `aut.flow.failed`, `aut.limits.exceeded`, `aut.hook.invalid_signature`.
+`aut.step.outcome_unknown`, `aut.step.timed_out`, `aut.step.command_failed`, `aut.step.target_invalid`, `aut.step.value_unknown`, `aut.step.effect_unknown`, `aut.step.text_empty`, `aut.step.nobody_notified`, `aut.step.not_answered`, `aut.task.over`, `aut.flow.failed`, `aut.limits.exceeded`, `aut.hook.invalid_signature`.
 
 | EventId | Level | Message |
 |---|---|---|
@@ -424,6 +478,9 @@ Errors: `aut.automation.not_found`, `aut.start.not_manual`, `aut.start.disabled`
 | 2913 | Warning | A version of automation {Key} is not in memory and the database does not answer |
 | 2914 | Warning | The history of the automation runs could not be written; it is tried again. The runs go on |
 | 2915 | Information | Automation {Key} run {RunId} stands: maintenance pauses the automations |
+| 2918 | Warning | Automation {Key} was not started {Count} times from {Since} on, because no node was there at those times; the next one after them was {At} |
+| 2917 | Warning | Automation {Key} raises more than {Limit} alarms within a minute: the others are counted in the last one |
+| 2916 | Error | Automation {Key} run {RunId} failed, and the alarm that says so could not be raised: {Code} |
 | 2930 | Warning | Automation {Key} cannot run any more: {Problems} |
 | 2931 | Error | The trigger of automation {Key} could not be evaluated for record {RecordId} |
 | 2920 | Information | Operator task {TaskId} answered by {User}: {Answer} |
