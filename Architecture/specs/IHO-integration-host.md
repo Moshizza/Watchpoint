@@ -197,6 +197,7 @@ sub-µs part is dropped. Round-trip test IHO-U-005 over every `WpValue` kind.
 | `test` | 45 s | IRT tests with a separate instance |
 | `execute`, `execute_batch` | command deadline + 5 s | At the deadline the node sends `Request{cancel=id}`; a deadline already past cancels at once |
 | `refresh`, `catch_up`, `diagnostics`, `run_diagnostic`, `lookup`, `get_time`, `set_time_us` | 60 s | |
+| `video` | 20 s | A call of `IVideoProvider` (VID §5): JSON and bytes. The node gives up after 15 s |
 
 Replies are correlated by request id, in any order. The host sends a reply only once every observation reported
 before it is acknowledged, so what a call reported (a refresh, a stop, a command's effects) reaches the node

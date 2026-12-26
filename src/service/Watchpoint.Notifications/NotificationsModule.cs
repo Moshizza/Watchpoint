@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Configuration.Contracts;
@@ -19,6 +20,7 @@ using Watchpoint.Notifications.Internal.Adapters;
 using Watchpoint.Notifications.Internal.Configuration;
 using Watchpoint.Notifications.Internal.Channels;
 using Watchpoint.Notifications.Internal.Channels.Email;
+using Watchpoint.Notifications.Internal.Channels.Sms.Modem;
 using Watchpoint.Notifications.Internal.Contacts;
 using Watchpoint.Notifications.Internal.Outbox;
 using Watchpoint.Notifications.Internal.Rosters;
@@ -82,7 +84,7 @@ public static class NotificationsModule
             sp.GetRequiredService<ILogger<RosterCalls>>(), sp.GetService<IAlarmQuery>(), sp.GetRequiredService<NotificationsReady>()));
         services.AddHostedService(sp => sp.GetRequiredService<RosterCalls>());
         services.TryAddSingleton(sp => new SubscriptionMatcher(Ancestors(sp.GetService<IRegistryReader>())));
-        services.TryAddSingleton(sp => new AlarmVisibility(sp.GetRequiredService<IRightsEvaluator>(), sp.GetService<IAlarmViewerDirectory>()));
+        services.TryAddSingleton(sp => new AlarmVisibility(sp.GetRequiredService<IRightsEvaluator>()));
         services.TryAddSingleton(sp => new QuietHours(sp.GetService<IQuietHoursCalendar>()));
         services.TryAddSingleton(sp =>
         {
@@ -118,6 +120,12 @@ public static class NotificationsModule
             sp.GetRequiredService<IOptions<NotificationsOptions>>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<QuotaGate>>(), sp.GetService<ISystemEventPublisher>()));
         services.TryAddSingleton<INotificationQuotaStatus>(sp => sp.GetRequiredService<QuotaGate>());
         services.TryAddSingleton<FloodSummaries>();
+        services.AddSystemEvents(ModemDesk.Definition);
+        services.TryAddSingleton(sp => new ModemNode(sp.GetService<SystemInfo>()?.NodeName, sp.GetService<SystemInfo>()?.NodeId));
+        services.TryAddSingleton(sp => new ModemDesk(sp.GetRequiredService<IDbContextFactory<NotificationsDbContext>>(), sp.GetRequiredService<NotificationConfigStore>(),
+            sp.GetRequiredService<ChannelRegistry>(), sp.GetRequiredService<QuotaGate>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<ModemDesk>>(),
+            sp.GetRequiredService<ModemNode>(), sp.GetService<ISystemEventPublisher>()));
+        services.TryAddSingleton<IModemStatus>(sp => sp.GetRequiredService<ModemDesk>());
         services.TryAddSingleton<DeliveryWorker>();
         services.TryAddSingleton<ChannelRegistry>();
         services.TryAddSingleton<ContactVerification>();
@@ -127,7 +135,8 @@ public static class NotificationsModule
             sp.GetRequiredService<IOptions<NotificationsOptions>>(), sp.GetRequiredService<TimeProvider>(), sp.GetService<ISecretVault>(), sp.GetService<IAttachmentSource>())));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IChannelFactory, WebhookChannelFactory>(sp => new WebhookChannelFactory(
             sp.GetRequiredService<TimeProvider>(), sp.GetService<ISecretVault>())));
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IChannelFactory, SmsChannelFactory>(sp => new SmsChannelFactory(sp.GetService<ISecretVault>())));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IChannelFactory, SmsChannelFactory>(sp => new SmsChannelFactory(
+            sp.GetRequiredService<ModemDesk>, sp.GetRequiredService<TimeProvider>(), sp.GetService<ISecretVault>())));
         services.TryAddSingleton<NotificationAdmin>();
         services.TryAddSingleton(sp => new DeliveryReports(sp.GetRequiredService<OutboxStore>(), sp.GetRequiredService<NotificationConfigStore>(), sp.GetRequiredService<AlarmTimeline>(),
             sp.GetRequiredService<FallbackRouter>(), sp.GetRequiredService<FinalFailures>(), sp.GetRequiredService<IOptions<NotificationsOptions>>(), sp.GetRequiredService<TimeProvider>(),
@@ -145,6 +154,7 @@ public static class NotificationsModule
         services.TryAddSingleton(sp => new RetentionPurger(sp.GetRequiredService<OutboxStore>(), sp.GetRequiredService<IOptions<NotificationsOptions>>(),
             sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<RetentionPurger>>(), sp.GetRequiredService<NotificationsReady>()));
         services.AddHostedService(sp => sp.GetRequiredService<RetentionPurger>());
+        services.AddHostedService<ModemWatch>(); // After the delivery at the stop: it gives the modems back.
         services.AddHostedService<DeliveryService>();
 
         // ALM hook (replaces ALM's logging default).

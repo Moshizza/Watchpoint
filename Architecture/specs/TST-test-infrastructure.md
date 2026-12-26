@@ -320,8 +320,8 @@ CI runs `Watchpoint.IntegrationTests` and `Watchpoint.ContractTests` (together) 
   Every shard computes the same plan from the list of tests and the times that the build job wrote.
 - **The times keep themselves up to date** (T0.36). Every green full run of `main`, at the latest the nightly one, blends its times half
   and half into those before and keeps them in the Actions cache (`test-timings-*`); the build job of each run takes the newest. So a new class
-  or one that got slower changes the plan the next day, without a pull request. `tools/ci/test-timings.json` is used only when that cache is
-  missing or cannot be read.
+  or one that got slower changes the plan the next day, without a pull request. `tools/ci/test-timings.json` is used when that cache is
+  missing or cannot be read, and for a class that `main` has not measured yet (a pull request that adds a long class writes its time there).
 - Classes that only prove something when they run **at the same time** (`TOGETHER` in `shards.py`: the eight of TST-I-010) stay in one shard.
 - A **new or renamed class** needs no change: without a measured time it is planned with the average, and it always lands in a shard.
 - `ci-ok` compares the reports with the list of all tests of all test assemblies: a test that ran in no job or in two jobs, or a
@@ -329,6 +329,9 @@ CI runs `Watchpoint.IntegrationTests` and `Watchpoint.ContractTests` (together) 
 - The step "Measured times" of `ci-ok` prints the times of each run. To renew the committed file from the artifacts `reports-*` and
   `e2e-results-*` of a green run: `python3 tools/ci/shards.py timings --reports <folder> --write`.
 - One class cannot be split, so keep a class well under the length of a shard (about 3 minutes); split a longer one by topic.
+- A **single test** too long for that is explicit (`[Fact(Explicit = true)]`): no pull request runs it, and `ci-ok` does not expect it. The workflow
+  `cluster-nightly` runs every explicit test of `Watchpoint.ContractTests` on `main` each night; today that is CLU-I-015. It fails like any
+  scheduled workflow, and also when it finds no test.
 
 ## 9. Observability, security
 
