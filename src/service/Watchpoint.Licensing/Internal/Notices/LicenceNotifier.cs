@@ -73,7 +73,7 @@ internal sealed class LicenceNotifier(IDbContextFactory<LicensingDbContext> dbFa
                 {
                     await RunOnceAsync(stoppingToken).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
                 {
                     LicensingLog.NoticesFailed(logger, ex);
                 }
@@ -105,7 +105,7 @@ internal sealed class LicenceNotifier(IDbContextFactory<LicensingDbContext> dbFa
                 return true;
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!ct.IsCancellationRequested)
         {
             problem = ex;
         }

@@ -162,7 +162,7 @@ public sealed class OnlineTests : IDisposable
         _node.Time.Advance(TimeSpan.FromMinutes(20));
         await _online.PollDueAsync(Ct);
         await notifier.RunOnceAsync(Ct);
-        notices.Failure = new InvalidOperationException("no database");
+        notices.Failure = new TaskCanceledException("the database took too long");
         await notifier.RunOnceAsync(Ct);
         notices.Failure = null;
         notices.Taken = true;
