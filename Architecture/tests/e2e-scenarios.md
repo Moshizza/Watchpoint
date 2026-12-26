@@ -177,8 +177,8 @@ Building C; default alarm rule templates; users `admin` (administrator), `config
 | Step | Action | Expected |
 |---|---|---|
 | 1 | `op4` signed in, device list of Building B open with live values, alarm console open | Values update |
-| 2 | `config1` quick-edits `op4` grants: scope Building A only | Within 2 s `op4`'s Building B list empties (live resync), Building B alarms disappear from console, open Building B device tab shows "no longer available" |
-| 3 | `op4` REST call for a Building B device | `403` |
+| 2 | `config1` quick-edits `op4` grants: scope Building A only, first for the devices, then for the alarms | Each within 2 s: `op4`'s Building B list empties (live resync), Building B alarms disappear from console; the open Building B device tab shows "Device not found" |
+| 3 | `op4` REST call for a Building B device | `404 registry.device.not_found`: the answer does not say that the device exists (REG §11) |
 | 4 | `config1` restores grant | Building B reappears without sign-in |
 
 ### E-022 — Draft, plain-language validation, publish, rollback
@@ -206,22 +206,24 @@ Building C; default alarm rule templates; users `admin` (administrator), `config
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | `config1` adds connection: type Simulator, settings (scenario campus-2, seed 9), Test | Test passes with steps listed |
-| 2 | Placement: default location Building C, auto-import off; discovery | Job progress then review tree with ~120 devices |
-| 3 | Select only subtree "Floor 1", set tag `new`, import | Devices created in the draft with Building C and tag `new`; publish |
+| 1 | `config1`, with a draft of their own, adds a connection: type Simulator, settings (12 doors, 40 inputs, 40 outputs, seed 9), Test | Test passes with steps listed |
+| 2 | Placement: default location Building C, auto-import off; discovery | Created and started at once; then the review tree with 118 devices |
+| 3 | Select only the subtree "Controller 01", set tag `new`, add to the draft, publish | 24 devices in the draft, none in the registry yet; after the publish they are in Building C |
 | 4 | Operation side (admin) | New devices live with states; others not imported |
-| 5 | Stop connection | Imported devices offline; connection status Stopped in details |
+| 5 | Stop connection | Connection status Stopped in details; imported devices unknown, marked "Server unavailable", with their last values as not current |
 
 ### E-025 — Site maintenance mode
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | `op4` on desktop operation and on web; `config1` opens Maintenance dialog (site, reason, end in 10 min, auto-end on) | Impact lists op4 sessions (2) to close, op4 locked out, config1/config2 keep access |
-| 2 | Confirm and start | `op4` desktop shows full-page message with initiator, reason, end; web session closed; `config1` sees banner |
-| 3 | `op4` tries to sign in on web | Refused with the same message |
+| 1 | `op4` on desktop operation and on web; `config1` opens Maintenance dialog (site, reason, auto-end on); `config2` is signed in | Impact lists op4 sessions (2) to close, op4 locked out, config1/config2 keep access (`config.maintenance`, MNT §5.1) |
+| 2 | Confirm and start | `op4` desktop shows full-page message with initiator, reason, end; web session closed; `config1` stays signed in and sees banner |
+| 3 | `op4` tries to sign in on web and at the desktop | Refused with the same message |
 | 4 | Door forced during maintenance | Alarm recorded (visible later in history), notification mode Continue |
-| 5 | Fake clock +10 min | Reminder at −5 min to `config1`; auto-end; `op4` desktop returns to sign-in automatically and signs in |
-| 6 | Audit viewer | `maintenance.started`, `maintenance.autoEnded` entries |
+| 5 | `config1` ends it from the banner (reminder and auto-end: MNT-U-013, MNT-U-014) | `op4` desktop returns to sign-in automatically and signs in |
+| 6 | Audit viewer | `maintenance.started`, `maintenance.ended` entries |
+
+The steps on the web run through the API as client `web`; with the web app from T6.08.
 
 ### E-026 — LDAP sign-in with group mapping
 

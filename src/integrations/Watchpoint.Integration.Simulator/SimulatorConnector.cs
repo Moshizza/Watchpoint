@@ -9,13 +9,14 @@ using Watchpoint.Integration.Simulator.Embedded;
 using Watchpoint.Integration.Simulator.Engine;
 using Watchpoint.Integration.Simulator.Mapping;
 using Watchpoint.Integration.Simulator.Remote;
+using Watchpoint.Integration.Simulator.Video;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
 
 namespace Watchpoint.Integration.Simulator;
 
 [Connector("sim.server")]
-public sealed class SimulatorConnector : ConnectorBase,
+public sealed partial class SimulatorConnector : ConnectorBase,
     IDiscovery,
     IStateRefresh,
     ICommandExecutor,
@@ -57,6 +58,12 @@ public sealed class SimulatorConnector : ConnectorBase,
             return Result.Failure(CommonErrors.ValidationFailed([CommonErrors.OutOfRangeAt("/doors", 0, 20_000)]));
         }
 
+        if (_settings.Cameras is < 0 or > SiteGenerator.MaxCameras)
+        {
+            return Result.Failure(CommonErrors.ValidationFailed([CommonErrors.OutOfRangeAt("/cameras", 0, SiteGenerator.MaxCameras)]));
+        }
+
+        _cameras = new SimulatedCameras(Context.Time, IsOnline);
         _trace = new SimTrace(Logger, _settings.Token);
 
         if (string.Equals(_settings.Mode, "embedded", StringComparison.OrdinalIgnoreCase))
@@ -247,6 +254,10 @@ public sealed class SimulatorConnector : ConnectorBase,
     public async ValueTask<ConnectorCommandResult> ExecuteAsync(ConnectorCommand command, CancellationToken ct)
     {
         DateTimeOffset now = Context.Time.GetUtcNow();
+        if (ExecutePtz(command) is { } moved)
+        {
+            return moved;
+        }
 
         if (_embeddedTransport != null)
         {
@@ -458,6 +469,11 @@ public sealed class SimulatorConnector : ConnectorBase,
     public override async ValueTask DisposeAsync()
     {
         await base.DisposeAsync();
+        if (_cameras != null)
+        {
+            await _cameras.DisposeAsync();
+        }
+
         if (_embeddedTransport != null)
         {
             await _embeddedTransport.DisposeAsync();
