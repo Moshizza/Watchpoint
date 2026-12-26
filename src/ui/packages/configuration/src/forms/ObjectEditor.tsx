@@ -1,3 +1,4 @@
+import { ApiError } from '@watchpoint/api-client';
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
 import { ConfirmDialog, SchemaForm, type JSONSchemaProperty } from '@watchpoint/ui';
@@ -224,6 +225,11 @@ export function ObjectEditor(props: {
         setStatus('confirm');
       } else {
         setError(failure);
+        if (failure instanceof ApiError && failure.fieldErrors.length > 0) {
+          setServerProblems(
+            failure.fieldErrors.map((field) => ({ severity: 'error', object: null, fixes: [], ...field })),
+          );
+        }
       }
     } finally {
       setSaving(false);

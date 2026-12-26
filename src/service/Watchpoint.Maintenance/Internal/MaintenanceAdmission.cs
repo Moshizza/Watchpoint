@@ -1,5 +1,4 @@
 using Watchpoint.Identity.Contracts;
-using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Maintenance.Contracts;
 using Watchpoint.Rights.Contracts;
@@ -10,8 +9,6 @@ namespace Watchpoint.Maintenance.Internal;
 internal sealed class MaintenanceAdmission(IMaintenanceStatus status, IUserDirectory users, IRightsEvaluator rights, TimeProvider clock)
     : ISessionAdmission
 {
-    private const string OperateDuringMaintenance = "operate.duringMaintenance";
-
     private readonly IMaintenanceStatus _status = status ?? throw new ArgumentNullException(nameof(status));
     private readonly IUserDirectory _users = users ?? throw new ArgumentNullException(nameof(users));
     private readonly IRightsEvaluator _rights = rights ?? throw new ArgumentNullException(nameof(rights));
@@ -31,7 +28,7 @@ internal sealed class MaintenanceAdmission(IMaintenanceStatus status, IUserDirec
         }
 
         var now = _clock.GetUtcNow();
-        if (user.Administrator || _rights.HasPermission(user.Id, PermissionCode.FromTrusted(OperateDuringMaintenance), now))
+        if (MaintenanceExemption.Holds(user, _rights, now))
         {
             return ValueTask.FromResult(Result.Success());
         }

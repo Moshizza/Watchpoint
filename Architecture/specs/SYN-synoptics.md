@@ -263,8 +263,8 @@ the sender or an editor of the whole site.
 | Click device | Device popover (UIO `DeviceSummaryCard` with commands); `onClick=page` opens device tab; `video` opens VID tile |
 | Double-click device | Device page |
 | Right-click / long-press | Context menu: acknowledge alarms of device, show video, open in new window (desktop), copy link |
-| Click zone / link | Navigate (push history) |
-| Command button | CMD flow (confirmations, reason, four-eyes) — same component as UIO |
+| Click zone / link | Navigate (push history). A zone or link of a location opens its first plan, else says there is none; links to a workspace or web address come later |
+| Command button | A click opens a card with the same button as elsewhere (CMD confirmations, reason, four-eyes), only when the caller may run the command; `arguments` are not asked for, `confirm` is added to the confirmation, which still names the command and device. A `group` target comes later |
 | Wheel / pinch | Zoom around pointer; keyboard `+`/`-`/`0` (fit), arrows pan |
 | Tab | Focus cycles through interactive elements in reading order (logical, RTL-aware); Enter activates |
 | Search (Ctrl+F) | Device/label search within the document → centre and pulse |
