@@ -482,7 +482,8 @@ describe('alarm details', () => {
           'POST /api/v1/alarms/{id}/comment': () => (failing ? problem(503, 'common.unavailable') : noContent()),
         },
       });
-      const pick = (...files: File[]) => fireEvent.change(screen.getByTestId('comment-file-picker'), { target: { files } });
+      const pick = (...files: File[]) =>
+        fireEvent.change(screen.getByTestId('comment-file-picker'), { target: { files } });
       const listed = () => screen.queryByTestId('comment-files')?.textContent ?? '';
       const send = () => fireEvent.click(screen.getByTestId('comment-send'));
       const comments = () => posts(h).filter((r) => r.url.pathname.endsWith('/comment'));
@@ -509,7 +510,10 @@ describe('alarm details', () => {
       send();
       await waitFor(() => expect(comments()).toHaveLength(1));
       await waitFor(() => expect((screen.getByTestId('comment-send') as HTMLButtonElement).disabled).toBe(false));
-      expect(urls).toEqual([expect.stringContaining('entityId=al-1'), expect.stringContaining('category=alarm.attachment')]);
+      expect(urls).toEqual([
+        expect.stringContaining('entityId=al-1'),
+        expect.stringContaining('category=alarm.attachment'),
+      ]);
       failing = false;
       send();
       await waitFor(() => expect(listed()).toBe(''));
@@ -545,7 +549,9 @@ describe('alarm details', () => {
           'GET /api/v1/files/{id}/content': () => new Response('x', { headers: { 'Content-Type': 'image/jpeg' } }),
         },
       });
-      await waitFor(() => expect(screen.getAllByTestId('timeline-file-name').map((n) => n.textContent)).toEqual(['door.jpg', 'plan.pdf']));
+      await waitFor(() =>
+        expect(screen.getAllByTestId('timeline-file-name').map((n) => n.textContent)).toEqual(['door.jpg', 'plan.pdf']),
+      );
       await screen.findByTestId('timeline-file-gone');
       // Nothing is read before it is asked for: each reading is recorded.
       expect(h.server.requests.some((r) => r.url.pathname.endsWith('/content'))).toBe(false);
@@ -559,7 +565,10 @@ describe('alarm details', () => {
       fireEvent.click(screen.getAllByTestId('timeline-file-save')[1] as HTMLElement);
       await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
       expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe('plan.pdf');
-      expect((await axe.run(screen.getByTestId('alarm-timeline'), { rules: { 'color-contrast': { enabled: false } } })).violations).toEqual([]);
+      expect(
+        (await axe.run(screen.getByTestId('alarm-timeline'), { rules: { 'color-contrast': { enabled: false } } }))
+          .violations,
+      ).toEqual([]);
     } finally {
       create.mockRestore();
       revoke.mockRestore();

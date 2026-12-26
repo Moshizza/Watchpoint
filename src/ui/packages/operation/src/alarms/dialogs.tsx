@@ -249,7 +249,10 @@ export function CommentBox(props: {
     setFiles(all.slice(0, maxFiles));
     setRefused(
       bad.length > 0
-        ? t('alarms.files.refused', { names: new Intl.ListFormat(culture).format(bad), max: maxFileBytes / 1024 / 1024 })
+        ? t('alarms.files.refused', {
+            names: new Intl.ListFormat(culture).format(bad),
+            max: maxFileBytes / 1024 / 1024,
+          })
         : all.length > maxFiles
           ? t('alarms.files.tooMany', { max: maxFiles })
           : undefined,

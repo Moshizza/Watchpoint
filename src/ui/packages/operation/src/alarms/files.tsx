@@ -48,7 +48,7 @@ const small = 'rounded border border-wp-border px-1 text-xs';
 function AttachedFile({ id }: { id: string }) {
   const { t, errorText } = useAlarmText();
   const api = useApiClient();
-  const file = useApiQuery<StoredFile>('/api/v1/files/{id}', { params: { path: { id } } }, { staleTime: 300_000 });
+  const file = useApiQuery<StoredFile>('/api/v1/files/{id}', { path: { id } }, { staleTime: 300_000 });
   const [picture, setPicture] = useState<string>();
   const [busy, setBusy] = useState(false);
   useEffect(
@@ -72,11 +72,11 @@ function AttachedFile({ id }: { id: string }) {
   const { name, contentType } = file.data;
 
   /** The bytes come with the user's token, so that they have no address of their own. */
-  const fetched = async (use: (url: string) => void) => {
+  const fetched = async (done: (url: string) => void) => {
     setBusy(true);
     try {
       const { blob } = await api.download('GET', `/api/v1/files/${encodeURIComponent(id)}/content`);
-      use(URL.createObjectURL(blob));
+      done(URL.createObjectURL(blob));
     } catch (error) {
       ProblemToast.error(errorText(error as { code: string }));
     } finally {
