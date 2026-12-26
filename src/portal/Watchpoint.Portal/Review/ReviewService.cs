@@ -118,7 +118,8 @@ internal sealed partial class ReviewService(
         }
 
         var before = await db.RequestLines.Where(l => l.RequestId == id).ToListAsync(ct);
-        var second = request.FirstApprovedBy is { } first && first != actor.UserId && chosen.SetEquals(before.Select(l => l.OrderItemId));
+        var second = request.FirstApprovedBy is { } first && first != actor.UserId && chosen.SetEquals(before.Select(l => l.OrderItemId))
+            && await db.Users.AnyAsync(u => u.Id == first && u.DisabledAt == null && u.Roles.Any(r => Roles.Reviewers.Contains(r.Role)), ct);
         db.RequestLines.RemoveRange(before.Where(l => !chosen.Contains(l.OrderItemId)));
         db.RequestLines.AddRange(chosen.Except(before.Select(l => l.OrderItemId)).Select(line => new RequestLine { RequestId = id, OrderItemId = line }));
         if (content.Quotas.DeviceUnits > options.Value.SecondApprovalAbove && !second)

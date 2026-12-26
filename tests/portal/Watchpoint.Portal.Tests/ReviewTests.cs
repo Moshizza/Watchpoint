@@ -234,6 +234,33 @@ public sealed class ReviewTests(PortalDatabase database)
         (await small.AnswerAsync(smallId)).GetProperty("status").GetString().ShouldBe("approved");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LPT_U_098_A_first_approval_counts_only_while_that_person_may_review(bool disabled)
+    {
+        await using var portal = await PortalHarness.StartAsync(database, new() { ["Portal:SecondApprovalAbove"] = "0" });
+        var (site, id) = await SiteAsync(portal, await portal.AddOrganisationAsync(OrganisationKind.Customer));
+        var gone = await portal.AddUserAsync(null, Roles.StaffLicensing, Roles.StaffViewer);
+        using var first = await portal.SignedInAsync(gone);
+        using var two = await portal.SignedInAsync(null, Roles.StaffLicensing);
+        using var three = await portal.SignedInAsync(null, Roles.StaffLicensing);
+        await first.StatusAsync(HttpMethod.Post, $"requests/{id}/assign", new { revision = 0 });
+        var lines = await LinesAsync(first, id);
+        async Task<string> ApproveAsync(Browser who, int revision)
+        {
+            (await who.StatusAsync(HttpMethod.Post, $"requests/{id}/approve", new { revision, lines })).ShouldBe(HttpStatusCode.NoContent);
+            return (await site.AnswerAsync(id)).GetProperty("status").GetString()!;
+        }
+
+        (await ApproveAsync(first, 1)).ShouldBe("inReview");
+        await portal.WithDbAsync(db => disabled
+            ? db.Users.Where(u => u.Id == gone.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.DisabledAt, portal.Time.GetUtcNow()), PortalHarness.Ct)
+            : db.UserRoles.Where(r => r.UserId == gone.Id && r.Role == Roles.StaffLicensing).ExecuteDeleteAsync(PortalHarness.Ct));
+        (await ApproveAsync(two, 2)).ShouldBe("inReview", "the next one is the first again");
+        (await ApproveAsync(three, 3)).ShouldBe("approved");
+    }
+
     [Fact]
     public async Task LPT_U_035_Only_lines_that_the_installation_can_have_make_a_licence()
     {

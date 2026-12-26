@@ -205,7 +205,8 @@ is over; the site sends a new one.
 - **Nobody approves their own work**: not whoever entered the order, replaced one of its codes or changed it otherwise (read from the audit), and
   not whoever uploaded the request (`portal.request.own_order`).
 - **Two people**: when the licence has more device units than `Portal:SecondApprovalAbove`, a second person approves the same lines. Other lines
-  start again with that person as the first.
+  start again with that person as the first. The first approval counts only while that person is active and may review; otherwise the next
+  one is the first.
 - **New key**: approving a request with a key that is not the registered one registers it, and the old one is over. Everybody who approves
   confirms that apart (`registerNewKey`), otherwise the answer is `portal.request.key_not_confirmed`.
 - **Rejecting** and asking for a correction need a message (2,000 characters), which the site shows.
