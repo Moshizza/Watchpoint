@@ -159,6 +159,9 @@ Checked with the documents of all automations as they will be after the draft (`
 | An automation that others start still takes what they give; they can change in the same draft | `aut.call.breaks_caller` |
 
 - An automation that another one starts is not deleted (reference).
+- `automations.run` is a right of the identity as every other: whoever publishes must hold it too, for the same place (`aut.identity.not_delegable`, §5.1). Nobody
+  reaches through an identity an automation they could not start themselves.
+- Automations give nothing back but whether they succeeded.
 - **A proof**: whoever publishes an automation, or starts it by hand, needs one when it, or anything it starts over any number of automations, needs one (§5.1).
 
 ## 6. Triggers (T8.01)

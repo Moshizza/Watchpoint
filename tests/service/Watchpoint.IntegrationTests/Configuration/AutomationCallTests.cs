@@ -60,5 +60,12 @@ public sealed partial class ModuleConfigIntegrationTests
         // What is started by another one stays, and stays as it is taken.
         (await ProblemsAsync(("automations.automation", second, EntryOperation.Delete, null))).ShouldContain(ConfigurationErrors.ReferenceInUse);
         (await ProblemsAsync(("automations.automation", second, EntryOperation.Update, called.Replace("\"text\"", "\"words\"", StringComparison.Ordinal)))).ShouldBe([AutomationErrors.CallBreaksCaller]);
+
+        // Nobody reaches through the identity an automation they could not start themselves.
+        async Task<List<string>> AsGuardAsync() => [.. (await DraftAsync(node, guard, ("automations.automation", first, EntryOperation.Update, caller))).Problems.Select(p => p.Code)];
+        await GrantAsync(guard.Value, "config.automations.view", "config.automations.edit");
+        (await AsGuardAsync()).ShouldBe([AutomationErrors.IdentityDelegation]);
+        await GrantAsync(guard.Value, "config.automations.view", "config.automations.edit", AutomationPermissions.Run);
+        (await AsGuardAsync()).ShouldBeEmpty();
     }
 }

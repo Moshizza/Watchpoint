@@ -80,7 +80,7 @@ internal static class AutomationCalls
                 yield return Fields.Error(AutomationErrors.CallDisabled, at, ("automation", called.Name.Default)) with { Severity = ProblemSeverity.Warning };
             }
 
-            if (Way([automation, called], find) is { } way)
+            if (Way([automation, called], find, []) is { } way)
             {
                 var names = string.Join(" → ", way.Select(a => a.Name.Default));
                 yield return way.Count > 1 && way[^1].Id == automation.Id ? Fields.Error(AutomationErrors.CallCircle, at, ("automations", names))
@@ -129,8 +129,18 @@ internal static class AutomationCalls
     }
 
     /// <summary>A way of calls that comes back to its first automation, or has more automations in a row than may be; <see langword="null"/> when there is none.</summary>
-    private static List<Automation>? Way(List<Automation> way, Func<AutomationId, Automation?> find)
+    /// <param name="way">The automations so far.</param>
+    /// <param name="find">Finds the next ones.</param>
+    /// <param name="seen">How far down each automation was looked at. Automations that share others are not walked again by every way: from the same depth or a smaller
+    /// one nothing else is found.</param>
+    private static List<Automation>? Way(List<Automation> way, Func<AutomationId, Automation?> find, Dictionary<AutomationId, int> seen)
     {
+        if (seen.TryGetValue(way[^1].Id, out var depth) && way.Count <= depth)
+        {
+            return null;
+        }
+
+        seen[way[^1].Id] = way.Count;
         foreach (var next in CalledBy(way[^1]))
         {
             // A circle that does not come back to the first one is reported with the automations in it.
@@ -145,7 +155,7 @@ internal static class AutomationCalls
                 return longer;
             }
 
-            if (Way(longer, find) is { } found)
+            if (Way(longer, find, seen) is { } found)
             {
                 return found;
             }
