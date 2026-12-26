@@ -90,6 +90,8 @@
         "mfaReset": "إعادة تعيين المصادقة متعددة العوامل",
         "breakGlassUsed": "استخدام حساب الطوارئ",
         "tokenTheftDetected": "اكتشاف سرقة الرمز",
+        "providerChanged": "تغيّر دليل أو مزوّد تسجيل الدخول",
+        "providerTested": "اختُبر دليل أو مزوّد تسجيل الدخول",
         "userCreated": "إنشاء مستخدم",
         "userUpdated": "تحديث مستخدم",
         "userDisabled": "تعطيل مستخدم",
@@ -124,6 +126,7 @@
         "cancelled": "إلغاء أمر"
       },
       "automations": {
+        "answered": "تمت الإجابة عن سؤال من الأتمتة",
         "held": "إيقاف تشغيل أتمتة مؤقتًا يدويًا",
         "resumed": "استئناف تشغيل أتمتة يدويًا",
         "started": "بدء أتمتة يدويًا",
@@ -188,6 +191,9 @@
       "licence": {
         "activated": "تم استيراد الترخيص",
         "importRefused": "رُفض استيراد الترخيص"
+      },
+      "video": {
+        "liveViewed": "تمت مشاهدة الفيديو المباشر"
       }
     }
   },
@@ -2245,7 +2251,8 @@
         "audit": "التدقيق",
         "reports": "التقارير",
         "licence": "الترخيص",
-        "automations": "الأتمتة"
+        "automations": "الأتمتة",
+        "video": "الفيديو"
       },
       "columns": {
         "occurredAt": "الوقت",
@@ -3826,7 +3833,8 @@
       "video": {
         "streams": "التدفقات",
         "webRtcFailuresPerHour": "إخفاقات WebRTC في الساعة",
-        "cpu": "معالج البوابة"
+        "cpu": "معالج البوابة",
+        "forcedRestarts": "عمليات إعادة التشغيل لإنهاء بث"
       },
       "scripts": {
         "suspended": "البرامج النصية المعلّقة",

@@ -90,6 +90,8 @@
         "mfaReset": "Authentification multifacteur réinitialisée",
         "breakGlassUsed": "Compte de secours utilisé",
         "tokenTheftDetected": "Vol de jeton détecté",
+        "providerChanged": "Annuaire ou fournisseur de connexion modifié",
+        "providerTested": "Annuaire ou fournisseur de connexion testé",
         "userCreated": "Utilisateur créé",
         "userUpdated": "Utilisateur modifié",
         "userDisabled": "Utilisateur désactivé",
@@ -124,6 +126,7 @@
         "cancelled": "Commande annulée"
       },
       "automations": {
+        "answered": "Réponse à la question d'une automatisation",
         "held": "Exécution d'automatisation mise en pause à la main",
         "resumed": "Exécution d'automatisation reprise à la main",
         "started": "Automatisation démarrée à la main",
@@ -188,6 +191,9 @@
       "licence": {
         "activated": "Licence importée",
         "importRefused": "Importation de licence refusée"
+      },
+      "video": {
+        "liveViewed": "Vidéo en direct consultée"
       }
     }
   },
@@ -2245,7 +2251,8 @@
         "audit": "Audit",
         "reports": "Rapports",
         "licence": "Licence",
-        "automations": "Automatisations"
+        "automations": "Automatisations",
+        "video": "Vidéo"
       },
       "columns": {
         "occurredAt": "Date",
@@ -3826,7 +3833,8 @@
       "video": {
         "streams": "Flux",
         "webRtcFailuresPerHour": "Échecs WebRTC par heure",
-        "cpu": "Processeur de la passerelle"
+        "cpu": "Processeur de la passerelle",
+        "forcedRestarts": "Redémarrages pour terminer un flux"
       },
       "scripts": {
         "suspended": "Scripts suspendus",

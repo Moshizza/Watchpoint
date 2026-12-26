@@ -90,6 +90,8 @@
         "mfaReset": "MFA reset",
         "breakGlassUsed": "Break-glass account used",
         "tokenTheftDetected": "Token theft detected",
+        "providerChanged": "Directory or sign-on provider changed",
+        "providerTested": "Directory or sign-on provider tested",
         "userCreated": "User created",
         "userUpdated": "User updated",
         "userDisabled": "User disabled",
@@ -124,6 +126,7 @@
         "cancelled": "Command cancelled"
       },
       "automations": {
+        "answered": "Question of an automation answered",
         "held": "Automation run paused by hand",
         "resumed": "Automation run resumed by hand",
         "started": "Automation started by hand",
@@ -188,6 +191,9 @@
       "licence": {
         "activated": "Licence imported",
         "importRefused": "Licence import refused"
+      },
+      "video": {
+        "liveViewed": "Live video viewed"
       }
     }
   },
@@ -2245,7 +2251,8 @@
         "audit": "Audit",
         "reports": "Reports",
         "licence": "Licence",
-        "automations": "Automations"
+        "automations": "Automations",
+        "video": "Video"
       },
       "columns": {
         "occurredAt": "When",
@@ -3826,7 +3833,8 @@
       "video": {
         "streams": "Streams",
         "webRtcFailuresPerHour": "WebRTC failures per hour",
-        "cpu": "Gateway CPU"
+        "cpu": "Gateway CPU",
+        "forcedRestarts": "Restarts to end a stream"
       },
       "scripts": {
         "suspended": "Suspended scripts",

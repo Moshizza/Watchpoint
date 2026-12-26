@@ -66,6 +66,9 @@ public static class AutomationErrors
     /// <summary>The identity may not do what a step does (arguments <c>identity</c>, <c>permission</c>, <c>count</c>, <c>devices</c>).</summary>
     public const string IdentityMissingRights = "aut.identity.missing_rights";
 
+    /// <summary>The identity sees only alarms of some priorities (arguments <c>identity</c>, <c>min</c>, <c>max</c>, <c>count</c>, <c>devices</c>).</summary>
+    public const string IdentityPriorities = "aut.identity.priorities";
+
     /// <summary>The identity may do it at certain hours only (arguments as for the missing right): a warning.</summary>
     public const string IdentityRightsByCalendar = "aut.identity.rights_by_calendar";
 
@@ -95,6 +98,12 @@ public static class AutomationErrors
 
     /// <summary>It is not known whether a step that is no command was done: no answer came in its time.</summary>
     public const string StepEffectUnknown = "aut.step.effect_unknown";
+
+    /// <summary>Nobody answered the question of a step in time, and it has no answer for that case.</summary>
+    public const string StepNotAnswered = "aut.step.not_answered";
+
+    /// <summary>A question is not open: somebody answered it, its time is over, or it is not for whoever asks.</summary>
+    public const string TaskOver = "aut.task.over";
 
     /// <summary>The text of a step came out empty.</summary>
     public const string StepTextEmpty = "aut.step.text_empty";
