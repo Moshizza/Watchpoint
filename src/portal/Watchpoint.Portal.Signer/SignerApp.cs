@@ -15,6 +15,7 @@ internal static partial class SignerApp
     public static WebApplication Build(string[] args, Action<WebApplicationBuilder>? configure = null)
     {
         var builder = WebApplication.CreateSlimBuilder(args);
+        builder.Configuration.AddKeyPerFile("/run/secrets", optional: true);
         configure?.Invoke(builder);
         var settings = builder.Configuration.GetSection(SignerOptions.Section).Get<SignerOptions>() ?? new SignerOptions();
         Check(settings, builder.Environment);

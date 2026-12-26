@@ -29,6 +29,7 @@ internal sealed class PortalHarness : IAsyncDisposable
     private readonly DirectoryInfo _keys = Directory.CreateTempSubdirectory("wp-portal-");
     private readonly WebApplication _app;
     private readonly string _portal;
+    private Func<HttpMessageHandler>? _outside;
 
     private PortalHarness(string owner, string portal, Dictionary<string, string?> settings, Action<IServiceCollection>? services)
     {
@@ -74,7 +75,13 @@ internal sealed class PortalHarness : IAsyncDisposable
         return harness;
     }
 
-    public HttpMessageHandler Server => _app.GetTestServer().CreateHandler();
+    /// <summary>
+    /// For a portal that runs somewhere else: requests go there, and what a test prepares goes into its database. The one in memory does
+    /// not start.
+    /// </summary>
+    public static PortalHarness Outside(string owner, string portal, Func<HttpMessageHandler> server) => new(owner, portal, [], null) { _outside = server };
+
+    public HttpMessageHandler Server => _outside?.Invoke() ?? _app.GetTestServer().CreateHandler();
 
     public Browser Browser() => new(Server);
 
