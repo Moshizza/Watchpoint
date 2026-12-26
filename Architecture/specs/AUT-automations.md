@@ -91,7 +91,7 @@ something out.
 
 | Category | Blocks (type) |
 |---|---|
-| Triggers | `event` (event path + scope + payload filters), `property` (device/scope + property + condition, edge `becomesTrue`), `alarm` (transition raised/acknowledged/resolved/closed/escalated; rule, priority range, scope), `commandResult` (command, outcome), `schedule` (`when`: `cron`, `calendar` with `edge`, or `sun` with `event`, `offset`, `latitude`, `longitude`; §6), `manual` (with typed parameters; from synoptic button, alarm procedure, menu), `called` (by another automation, typed `parameters`; §7.8), `webhook` (inbound, §6.4), `maintenance` (`changes`: started/ended; §6) |
+| Triggers | `event` (event path + scope + payload filters), `property` (device/scope + property + condition, edge `becomesTrue`), `alarm` (transition raised/acknowledged/resolved/closed/escalated; rule, priority range, scope), `commandResult` (command, outcome), `schedule` (`when`: `cron`, `calendar` with `edge`, or `sun` with `event`, `offset`, `latitude`, `longitude`; §6), `manual` (with typed parameters; from synoptic button, alarm procedure, menu), `called` (by another automation or an alarm, typed `parameters`; §7.8), `webhook` (inbound, §6.4), `maintenance` (`changes`: started/ended; §6) |
 | Conditions | `if` (`condition`: an expression, branches `then`/`else`; the groups of the editor are written as one expression), `switch` (`value`: an expression; `cases` with `branch` and `equals`; else `default`) |
 | Actions | `command` (`target` `deviceId` or `selector`; await `accepted|completed|verified`; outputs `succeeded`/`failed`/`total` counts), `raiseAlarm` (`text`, `priority`, `deviceId`; output `alarm`), `updateAlarm` (`alarm`, `priority`, `comment`), `comment` (`alarm`, `text`), `closeAlarm` (`alarm`, `report`), `notify` (`recipients`, `channels`, `subject`, `text`, `priority`): §7.7, `showOnScreens` (synoptic, cameras, popup message → workstations/user groups), `setVirtual` (virtual device property, SCR), `startAutomation` (`automationId`, `parameters`, `await` `started|finished`, `timeout`; output `run`): §7.8, `callScript` (function, typed args, result into variable), `bookmark`, `snapshot`, `setVariable` (`variable`, `value`: an expression). `http` is left out for now (decision T8.01) |
 | Flow | `end` (`status` succeeded/failed, `message`), `wait` (`duration`, shorter than `maxDuration`), `waitUntil` (`condition` + `timeout` → branches `met`/`timeout`), `repeat` (`count` ≤ 100, `body`), `parallel` (`branches`, `join` all/any), `try` (`body` → branches `done`/`failed`); what they do: §7.1b |
@@ -106,7 +106,7 @@ one placeholder keeps the type of its value.
 
 | Name | Members |
 |---|---|
-| `trigger` | `time`; from a device `device`, `deviceName`, `type`, `location` (ids as text); `event`: `event`, `severity`, `payload.<field>`; `alarm`: `alarm`, `transition`, `rule`, `ruleKey`, `priority`; `commandResult`: `command`, `commandId`, `outcome`; `manual`: `user`, `parameters.<name>`; `called`: `caller` (key of the automation), `callerRun`, `parameters.<name>`; `schedule`: `edge` (`start`/`end`) of a calendar, `time` is the planned time; `maintenance`: `change` (`started`/`ended`), `period`, `wholeSite` |
+| `trigger` | `time`; from a device `device`, `deviceName`, `type`, `location` (ids as text); `event`: `event`, `severity`, `payload.<field>`; `alarm`: `alarm`, `transition`, `rule`, `ruleKey`, `priority`; `commandResult`: `command`, `commandId`, `outcome`; `manual`: `user`, `parameters.<name>`; `called`: `caller` (key of the automation or alarm rule), `callerRun`, `alarm` (when an alarm started it), `parameters.<name>`; `schedule`: `edge` (`start`/`end`) of a calendar, `time` is the planned time; `maintenance`: `change` (`started`/`ended`), `period`, `wholeSite` |
 | `vars` | The variables |
 | `steps.<id>` | `succeeded`, `failed`, `total` of a command step, `alarm` (id as text) of a `raiseAlarm` step, `answer`, `answered`, `answeredBy` of an `askOperator` step, that may have run **before** (not one of another branch) |
 | `device` | The device of the trigger as it is now, in expressions only; not with `manual`, `called`, `schedule`, `maintenance`. In the condition of a `property` trigger it is what is watched |
@@ -212,7 +212,7 @@ Checked with the documents of all automations as they will be after the draft (`
     1,000 characters.
   - `clientKey` (at most 64 characters): the same user, automation and key within 20 minutes is the same start, on every node. The first record of
     the log counts.
-- Called by another automation: §7.8. By a script: with SCR.
+- Called by another automation or an alarm: §7.8. By a script: with SCR.
 - **Webhook**: `POST /api/v1/automations/hooks/{hookId}` with HMAC-SHA256 signature header
   (`X-Watchpoint-Signature`, secret per hook in SEC) or shared token; body JSON validated
   against the hook's parameter schema; rate-limited 60/min per hook.
@@ -409,6 +409,8 @@ The steps go through `IAutomationEffects` (the host connects it to ALM and NOT) 
 - The step fails with the reason why the other one did not start (§7.2), with `aut.call.failed` when it waited and the other one did not succeed, with
   `aut.step.timed_out`, or with `aut.call.not_called`, `aut.call.parameters`, `aut.identity.missing_rights` when the other one is not what it was at the publish.
 - The other one acts as its own identity. Its run says which run started it (`callerRun`).
+- **From outside** (`IAutomationStarts`): the action of an alarm rule starts a `called` automation, as an identity with `automations.run`, with a reason that gives the
+  id of the run (ALM §14). The step of a procedure is a start by hand of a `manual` one (ALM §12).
 - An engine that takes a step over after 15 min and finds no run of it does not start one: the outcome is unknown.
 
 ## 8. Dry run (T8.01)

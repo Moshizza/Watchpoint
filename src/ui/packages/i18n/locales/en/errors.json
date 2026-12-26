@@ -741,6 +741,7 @@
     "action": {
       "failed": "The alarm action failed.",
       "no_source": "This alarm has no source device to act on.",
+      "automation_forbidden": "You may not start the automation this action starts.",
       "timeout": "The alarm action did not finish in time.",
       "unavailable": "This kind of alarm action is not available on this server."
     },

@@ -303,7 +303,7 @@ public sealed class ActionTests : IDisposable
     }
 
     [Fact]
-    public async Task ALM_U_253_Action_Automation_asks_for_a_run_with_what_makes_it_the_same_one()
+    public async Task ALM_U_254_Action_Automation_asks_for_a_run_with_what_makes_it_the_same_one()
     {
         _automations = new FakeAutomations();
         var id = Guid.NewGuid();
@@ -327,7 +327,7 @@ public sealed class ActionTests : IDisposable
     }
 
     [Fact]
-    public void ALM_U_254_A_rule_is_no_way_around_the_checks_of_the_automation_it_starts()
+    public void ALM_U_255_A_rule_is_no_way_around_the_checks_of_the_automation_it_starts()
     {
         var automations = new FakeAutomations();
         var check = new RuleAutomations(automations);
@@ -366,7 +366,7 @@ public sealed class ActionTests : IDisposable
     }
 
     [Fact]
-    public async Task ALM_U_256_A_draft_is_no_way_around_either()
+    public async Task ALM_U_257_A_draft_is_no_way_around_either()
     {
         var automations = new FakeAutomations { Critical = true };
         var type = new AlarmRuleObjectType(new AlarmRuleService(new InMemoryAlarmRuleStore(), _h.Compiler, _rules, _h.Overrides), new RuleAutomations(automations));
@@ -394,7 +394,7 @@ public sealed class ActionTests : IDisposable
     [InlineData("""{}""", "/actions/0/parameters/automationId")]
     [InlineData("""{ "automationId": "x" }""", "/actions/0/parameters/automationId")]
     [InlineData("""{ "automationId": "0198f000-0000-7000-8000-000000000001", "parameters": [] }""", "/actions/0/parameters/parameters")]
-    public void ALM_U_255_What_an_automation_action_says_is_checked_when_it_is_saved_and_a_stored_rule_goes_on(string parameters, string path)
+    public void ALM_U_256_What_an_automation_action_says_is_checked_when_it_is_saved_and_a_stored_rule_goes_on(string parameters, string path)
     {
         var rule = Harness.Rule(_forced, key: "starts") with { Actions = [Action(AlarmActionOn.Raised, AlarmActionKind.Automation, parameters)] };
         _h.Compiler.Compile(rule).Problems.Select(p => $"{p.Code} {p.Path}").ShouldBe([$"{AlarmErrors.RuleActionInvalid} {path}"]);

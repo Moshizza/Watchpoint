@@ -1,5 +1,5 @@
 import axe from 'axe-core';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { device, liveState, loc } from '../test-support/fixtures.ts';
 import { problem, renderOperation, type Handler } from '../test-support/harness.tsx';
@@ -254,6 +254,66 @@ describe('alarm details', () => {
         },
       ]),
       routes: { 'GET /api/v1/devices/{id}/commands': () => [] },
+    });
+    expect(await screen.findByTestId('step-run-refused')).toBeTruthy();
+    expect((screen.getByTestId('step-run') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('UIO-U-143 procedure: action button starts an automation once, with a proof when it needs one', async () => {
+    const automation = 'a1a1a1a1-0000-4000-8000-000000000001';
+    let needsStepUp = false;
+    const setup = {
+      item: alarm({ id: '0198f000-0000-7000-8000-000000000001' }),
+      procedure: procedure([
+        {
+          id: 'start',
+          kind: 'action' as const,
+          label: 'Lock down',
+          mandatory: true,
+          parameters: { automation, parameters: { wing: 'B' } },
+        },
+      ]),
+      routes: {
+        'GET /api/v1/automations': () => [
+          { id: automation, name: { default: 'Lock down', translations: {} }, mayStart: true, needsStepUp },
+        ],
+        'POST /api/v1/automations/{id}/start': () => ({ run: 'run-1' }),
+        'POST /api/v1/auth/step-up': () => ({ stepUpToken: 'proof', expiresAt: '2026-12-09T10:00:00Z' }),
+      },
+    };
+    const { h } = await openDetails(setup);
+    const run = (await screen.findByTestId('step-run')) as HTMLButtonElement;
+    await waitFor(() => expect(run.disabled).toBe(false));
+    fireEvent.click(run);
+    await waitFor(() => expect(posts(h, '/api/v1/alarms')[0]?.body).toEqual({ value: 'run-1' }));
+    expect(posts(h, '/api/v1/automations').map((r) => [r.url.pathname, r.body])).toEqual([
+      [
+        `/api/v1/automations/${automation}/start`,
+        { parameters: { wing: 'B' }, clientKey: '0198f000000070008000000000000001start' },
+      ],
+    ]);
+
+    cleanup();
+    needsStepUp = true;
+    const second = await openDetails(setup);
+    const again = (await screen.findByTestId('step-run')) as HTMLButtonElement;
+    await waitFor(() => expect(again.disabled).toBe(false));
+    fireEvent.click(again);
+    expect(posts(second.h, '/api/v1/automations')).toEqual([]);
+    const dialog = await screen.findByTestId('confirm-dialog');
+    fireEvent.change(within(dialog).getByLabelText(/password/i), { target: { value: 'secret' } });
+    fireEvent.click(within(dialog).getByTestId('dialog-confirm'));
+    await waitFor(() =>
+      expect((posts(second.h, '/api/v1/automations')[0]?.body as Record<string, unknown>)['stepUpToken']).toBe('proof'),
+    );
+  });
+
+  it('UIO-U-143 an automation the operator may not start, or that is gone, is refused', async () => {
+    await openDetails({
+      procedure: procedure([
+        { id: 'start', kind: 'action', label: 'Start', mandatory: false, parameters: { automation: 'gone' } },
+      ]),
+      routes: { 'GET /api/v1/automations': () => [] },
     });
     expect(await screen.findByTestId('step-run-refused')).toBeTruthy();
     expect((screen.getByTestId('step-run') as HTMLButtonElement).disabled).toBe(true);

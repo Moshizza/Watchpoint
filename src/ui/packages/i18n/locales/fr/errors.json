@@ -741,6 +741,7 @@
     "action": {
       "failed": "L'action d'alarme a échoué.",
       "no_source": "Cette alarme n'a pas d'équipement source sur lequel agir.",
+      "automation_forbidden": "Vous n'avez pas le droit de démarrer l'automatisation de cette action.",
       "timeout": "L'action d'alarme ne s'est pas terminée à temps.",
       "unavailable": "Ce type d'action d'alarme n'est pas disponible sur ce serveur."
     },
