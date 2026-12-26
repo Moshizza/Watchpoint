@@ -291,7 +291,7 @@ public static class AutomationEndpoints
         /// <summary>Gets how many devices take the command.</summary>
         public int? DeviceCount { get; init; }
 
-        /// <summary>Gets how many refuse it: the identity has no right there, or they do not know it.</summary>
+        /// <summary>Gets how many refuse it: the identity has no right there, or they do not know it, or it may not see them.</summary>
         public int? RefusedCount { get; init; }
 
         /// <summary>Gets the first 100 devices, those that refuse it first.</summary>
@@ -322,8 +322,8 @@ public static class AutomationEndpoints
         public MessageRecipients? To { get; init; }
     }
 
-    /// <summary>A device a command would go to.</summary>
-    internal sealed record TestDeviceDto(Guid Id, string Name, bool Refuses);
+    /// <summary>A device a command would go to; without a name when the identity may not see it, or it does not exist.</summary>
+    internal sealed record TestDeviceDto(Guid Id, string? Name, bool Refuses);
 
     private static IResult Test(Guid id, TestBody? body, HttpContext http, [FromServices] DryRuns runs, CancellationToken ct) => HttpResults.From(
         runs.Test(AutomationId.From(id), new TrialRequest(body?.Document is { ValueKind: not JsonValueKind.Null } document ? document : null, body?.Trigger,
@@ -346,7 +346,7 @@ public static class AutomationEndpoints
             Priority = c.Request.Priority is { } priority ? JsonNamingPolicy.CamelCase.ConvertName(priority.ToString()) : null,
             DeviceCount = c.Devices.Count,
             RefusedCount = c.Refused.Count,
-            Devices = [.. c.Refused.Select(d => new TestDeviceDto(d.Id.Value, DeviceObject.NameOf(d), true)).Concat(c.Devices.Select(d => new TestDeviceDto(d.Id.Value, DeviceObject.NameOf(d), false)))
+            Devices = [.. c.Refused.Select(d => new TestDeviceDto(d.Id.Value, d.Name, true)).Concat(c.Devices.Select(d => new TestDeviceDto(d.Id.Value, DeviceObject.NameOf(d), false)))
                 .Take(100)],
         },
         TrialEffect.Asks a => new TestEffectDto("question") { Text = a.Asked.Text.Default },

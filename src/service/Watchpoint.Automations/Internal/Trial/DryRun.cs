@@ -63,8 +63,9 @@ internal abstract record TrialEffect
     /// <summary>A command.</summary>
     /// <param name="Request">The command.</param>
     /// <param name="Devices">The devices it goes to.</param>
-    /// <param name="Refused">Those that would refuse it: the identity has no right there, or they do not know it.</param>
-    internal sealed record Command(CommandRequest Request, IReadOnlyList<Device> Devices, IReadOnlyList<Device> Refused) : TrialEffect;
+    /// <param name="Refused">Those that would refuse it: the identity has no right there, they do not know it, or they are not there; without a name when the identity may not see
+    /// that one is.</param>
+    internal sealed record Command(CommandRequest Request, IReadOnlyList<Device> Devices, IReadOnlyList<(DeviceId Id, string? Name)> Refused) : TrialEffect;
 
     /// <summary>An alarm, a message or the start of another automation.</summary>
     /// <param name="Request">What it asks for.</param>
@@ -410,15 +411,13 @@ internal sealed class DryRun(SiteTypes site, TriggerDevice device, SiteZone zone
             var identity = _compiled.Automation.Identity;
             var permission = PermissionCode.FromTrusted("commands." + request.Path.Value);
             bool May(PermissionCode what, Device d) => _owner._rights.Authorize(identity, what, new AuthorizationTarget.Device(d.Id), _now).Allowed;
-            IReadOnlyList<Device> found = request.Target switch
-            {
-                CommandTargetSpec.Device one => _owner._site.Find(one.Id) is { } known ? [known] : [],
-                CommandTargetSpec.Devices some => [.. some.Ids.Select(_owner._site.Find).OfType<Device>()],
-                CommandTargetSpec.Selector several => [.. _owner._site.Devices(several.Query).Where(d => May(_view, d))],
-                _ => [],
-            };
+            IReadOnlyList<DeviceId> named = request.Target switch { CommandTargetSpec.Device one => [one.Id], CommandTargetSpec.Devices some => some.Ids, _ => [] };
+            List<Device> found = [.. (request.Target is CommandTargetSpec.Selector several ? _owner._site.Devices(several.Query) : named.Select(_owner._site.Find).OfType<Device>()).Where(d => May(_view, d))];
+
+            // One that is not there and one the identity may not see look the same.
+            var hidden = named.Where(id => !found.Exists(d => d.Id == id)).Select(id => (id, (string?)null));
             var takes = found.ToLookup(d => May(permission, d) && _owner._site.Of(d)?.Commands.ContainsKey(request.Path) == true);
-            return new TrialEffect.Command(request, [.. takes[true]], [.. takes[false]]);
+            return new TrialEffect.Command(request, [.. takes[true]], [.. takes[false].Select(d => (d.Id, (string?)DeviceObject.NameOf(d))), .. hidden]);
         }
     }
 

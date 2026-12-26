@@ -443,7 +443,7 @@ it would do.
   gone through, nobody answers a question (`default`). `steps.<id> { outcome, answer? }` says otherwise: `succeeded`, `failed`, `timedOut`, for `waitUntil` whether its condition
   comes true, for a question the answer. Expressions see the devices as they are now.
 - **The answer** has the problems of the document (§5) and, when none of them is an error, the run: its end, the first 1,000 steps with times, branch, error, values and what each
-  would have done (command with arguments and devices, those that refuse it marked; alarm; message; question; start), and **`assumed`**: every outside answer that the request did not
+  would have done (command with arguments and devices, those that refuse it marked, and one that the identity may not see or that does not exist by its id only; alarm; message; question; start), and **`assumed`**: every outside answer that the request did not
   give, values the flow asked for and that were empty, the condition of the trigger, calendars that do not exist, and that the devices stay as they are. A dry run is no proof.
 - **Who**: `config.automations.edit` for the place, and the document is checked as at its publish, as if it were on: only who may let the identity act (§5.1) sees what it sees. A
   device it may not see is refused like one that does not exist.

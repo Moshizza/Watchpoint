@@ -130,6 +130,15 @@ public sealed class TrialTests : IAsyncLifetime
         Steps(partly)[0].ShouldBe("unlock aut.step.command_failed");
         partly.Steps[0].Effects.OfType<TrialEffect.Command>().Single().Refused.ShouldHaveSingleItem().Id.ShouldBe(H.DoorA2);
 
+        // One it may not see looks like one that is not there: a value can name any.
+        H.Rights.Denied.Add((H.Robot, "operate.devices.view", H.DoorB));
+        const string open = """{"id":"go","type":"command","target":{"deviceId":"{{trigger.parameters.door}}"},"command":"doorMode.setMode","arguments":{"mode":"unlocked"},"onFailure":"continue"}""";
+        List<(DeviceId, string?)> Refused(Guid door) =>
+            [.. Run(Flow(open), $$$"""{"parameters":{"door":"{{{door}}}"}}""").Steps.Single().Effects.OfType<TrialEffect.Command>().Single().Refused];
+        var nowhere = Guid.NewGuid();
+        Refused(H.DoorB.Value).ShouldBe([(H.DoorB, null)]);
+        Refused(nowhere).ShouldBe([(DeviceId.From(nowhere), null)]);
+
         _s.Log.Of(Pipeline.Contracts.LogStream.Aut).Count.ShouldBe(before);
         H.Commands.Requests.ShouldBeEmpty();
         _s.Audit.Records.ShouldBeEmpty();
