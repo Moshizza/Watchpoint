@@ -96,6 +96,25 @@ public static class VideoCalls
         }
     }
 
+    /// <summary>A move of a camera as a call.</summary>
+    /// <param name="camera">The camera.</param>
+    /// <param name="operation">The operation.</param>
+    /// <returns>The call.</returns>
+    public static VideoMessage Move(DeviceKey camera, PtzOperation operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        return Write(new VideoCall(VideoMethod.Ptz, camera) { Ptz = VideoPtzCall.Of(operation) });
+    }
+
+    /// <summary>Reads a call that moves a camera: only its lock may pass it on (spec VID §7).</summary>
+    /// <param name="call">The call.</param>
+    /// <returns>The camera and the operation, or <see langword="null"/> for any other call.</returns>
+    /// <exception cref="JsonException">The call cannot be read.</exception>
+    public static (DeviceKey Camera, PtzOperation Operation)? MoveOf(VideoMessage call) =>
+        Read<VideoCall>(call.Json) is { Method: VideoMethod.Ptz } move
+            ? (move.Camera ?? throw Missing(nameof(move.Camera)), (move.Ptz ?? throw Missing(nameof(move.Ptz))).ToModel())
+            : null;
+
     /// <summary>The answer when a call did not reach the provider.</summary>
     /// <param name="error">Why.</param>
     /// <returns>The answer.</returns>

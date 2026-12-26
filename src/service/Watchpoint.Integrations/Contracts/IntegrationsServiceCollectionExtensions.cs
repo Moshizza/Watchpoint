@@ -104,6 +104,7 @@ public static class IntegrationsServiceCollectionExtensions
         services.AddSingleton<IConnectionCommandChannel>(sp => sp.GetRequiredService<ConnectionManager>());
         services.AddSingleton<NodeVideoChannel>();
         services.AddSingleton<IConnectionVideoChannel>(sp => sp.GetRequiredService<NodeVideoChannel>());
+        services.AddSingleton<IPtzChannel>(sp => sp.GetRequiredService<NodeVideoChannel>());
         services.AddHostedService(sp => sp.GetRequiredService<NodeVideoChannel>());
         services.AddSingleton<IConnectionsLifecycle>(sp => sp.GetRequiredService<ConnectionManager>());
 

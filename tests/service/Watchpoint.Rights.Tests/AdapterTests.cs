@@ -80,6 +80,22 @@ public sealed class AdapterTests
     }
 
     [Fact]
+    public async Task RGT_U_145_A_command_moves_a_camera_with_the_ptz_priority_of_the_person()
+    {
+        using var h = new Harness();
+        h.Calendars.Daily("office", 8, 18);
+        var authorizer = new CommandAuthorizer(h.Evaluator, h.Time);
+        var (chief, guard, presets) = (h.NewUser(), h.NewUser(), h.NewUser());
+        await h.Give(chief, Harness.Grant(chief, "video.ptz", schedule: "office", constraints: new GrantConstraints(PtzPriority: 9)));
+        await h.Give(guard, Harness.Grant(guard, "video.ptz"));
+
+        authorizer.PtzPriorityOf(chief, h.DoorA1, h.Now).ShouldBe(9);
+        authorizer.PtzPriorityOf(chief, h.DoorA1, h.Now.AddHours(8)).ShouldBe(1, "their right is for the office hours");
+        authorizer.PtzPriorityOf(guard, h.DoorA1, h.Now).ShouldBe(5);
+        authorizer.PtzPriorityOf(presets, h.DoorA1, h.Now).ShouldBe(1, "commands only: they move it when nobody else does");
+    }
+
+    [Fact]
     public async Task RGT_U_132_A_disabled_or_deleted_account_has_no_right_to_a_command_nor_to_approve_one()
     {
         using var h = new Harness();

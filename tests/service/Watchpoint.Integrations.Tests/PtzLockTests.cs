@@ -1,4 +1,5 @@
 using Shouldly;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Integration.Abstractions.Features.Video;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
@@ -27,15 +28,15 @@ public sealed class PtzLockTests : IAsyncDisposable
     private Error? _refusal;
     private long _number;
 
-    public PtzLockTests() => _locks = new PtzLocks(_clock, TimeSpan.FromSeconds(30), (_, error) => _failedStops.Add(error));
+    public PtzLockTests() => _locks = new PtzLocks(_clock, TimeSpan.FromSeconds(30), (_, _, error) => _failedStops.Add(error));
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static PtzCaller Alice { get; } = new(TestIds.Uuid(1), "Alice", 5, TestIds.Uuid(11), 0);
+    private static PtzCaller Alice { get; } = new(AuditActor.User(TestIds.Uuid(1), "Alice"), "Alice", 5, TestIds.Uuid(11), 0);
 
-    private static PtzCaller Bob { get; } = new(TestIds.Uuid(2), "Bob", 5, TestIds.Uuid(12), 0);
+    private static PtzCaller Bob { get; } = new(AuditActor.User(TestIds.Uuid(2), "Bob"), "Bob", 5, TestIds.Uuid(12), 0);
 
-    private static PtzCaller Chief { get; } = new(TestIds.Uuid(3), "Chief", 9, TestIds.Uuid(13), 0);
+    private static PtzCaller Chief { get; } = new(AuditActor.User(TestIds.Uuid(3), "Chief"), "Chief", 9, TestIds.Uuid(13), 0);
 
     public ValueTask DisposeAsync() => _locks.DisposeAsync();
 
@@ -52,7 +53,7 @@ public sealed class PtzLockTests : IAsyncDisposable
 
         refused.Code.Value.ShouldBe(PtzErrors.Locked);
         refused.Args["by"].ShouldBe("Alice");
-        refused.Args["until"].ShouldBe(_clock.GetUtcNow().AddSeconds(30));
+        refused.Args["until"].ShouldBe(_clock.GetUtcNow().AddSeconds(30).ToString("o"));
         _done.Count.ShouldBe(2);
         (await MoveAsync(Bob, _home, camera: "cam-2")).Value.Taken.ShouldBeTrue("another camera");
     }
@@ -101,7 +102,9 @@ public sealed class PtzLockTests : IAsyncDisposable
         await _locks.LetGoAsync(_connection, new DeviceKey("srv", "cam-1"), Bob.Id);
         (await MoveAsync(Bob, _home)).Value.Refused.ShouldNotBeNull("he had nothing to let go");
 
+        _locks.StateOf(_connection, new DeviceKey("srv", "cam-1")).ShouldBe(new PtzState(Alice.Id, "Alice", _clock.GetUtcNow().AddSeconds(30)));
         await _locks.LetGoAsync(_connection, new DeviceKey("srv", "cam-1"), Alice.Id);
+        _locks.StateOf(_connection, new DeviceKey("srv", "cam-1")).ShouldBe(PtzState.Free);
 
         var next = (await MoveAsync(Bob, _home)).Value;
         next.Taken.ShouldBeTrue();

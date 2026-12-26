@@ -241,4 +241,10 @@ internal static partial class IntegrationLog
 
     [LoggerMessage(EventId = 1907, Level = LogLevel.Warning, Message = "This node cannot take the video questions of the other nodes; trying again: {Error}")]
     public static partial void VideoNotListening(ILogger logger, string error);
+
+    [LoggerMessage(EventId = 1908, Level = LogLevel.Information, Message = "Camera {Camera} of connection {ConnectionId} is moved by {Actor} (priority {Priority})")]
+    public static partial void CameraTaken(ILogger logger, Guid connectionId, string camera, Guid actor, int priority);
+
+    [LoggerMessage(EventId = 1909, Level = LogLevel.Warning, Message = "Camera {Camera} of connection {ConnectionId} did not take the stop of a move nobody continued; the limit of the move holds in the connector: {Error}")]
+    public static partial void CameraNotStopped(ILogger logger, Guid connectionId, string camera, string error);
 }

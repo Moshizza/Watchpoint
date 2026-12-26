@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 
 namespace Watchpoint.Commands.Tests;
 
@@ -69,6 +70,18 @@ internal sealed class FakeChannel : IConnectionCommandChannel
         }
 
         return ExecuteBatchAsync(connection, commands, ct);
+    }
+
+    /// <summary>Who moved a camera, in order.</summary>
+    public ConcurrentQueue<PtzCaller> Movers { get; } = new();
+
+    /// <summary>Somebody else has the camera.</summary>
+    public Error? CameraRefusal { get; set; }
+
+    public async Task<Result<ConnectorCommandResult>> MoveCameraAsync(ConnectionId connection, ConnectorCommand command, ulong? fencingToken, PtzCaller caller, CancellationToken ct)
+    {
+        Movers.Enqueue(caller);
+        return CameraRefusal is { } no ? no : await ExecuteAsync(connection, command, fencingToken, ct).ConfigureAwait(false);
     }
 
     /// <summary>The calls waiting for <see cref="Complete"/>.</summary>

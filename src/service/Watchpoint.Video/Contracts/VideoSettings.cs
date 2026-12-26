@@ -18,12 +18,16 @@ public sealed record VideoSettings
     /// <summary>Gets the most streams of a person at a time.</summary>
     public int MaxStreamsPerUser { get; init; } = 32;
 
+    /// <summary>Gets how long somebody keeps a camera they do not move any more (spec VID §7).</summary>
+    public TimeSpan PtzHoldTime { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>Checks the values.</summary>
     /// <returns>What is wrong, or <see langword="null"/>.</returns>
     public string? Problem() =>
         WebRtcPort is < 1 or > 65535 ? "WebRtcPort must be between 1 and 65535."
         : StreamIdleTimeout < TimeSpan.FromSeconds(1) || StreamIdleTimeout > TimeSpan.FromHours(1) ? "StreamIdleTimeout must be between 1 second and 1 hour."
         : MaxStreamsPerUser is < 1 or > 1000 ? "MaxStreamsPerUser must be between 1 and 1000."
+        : PtzHoldTime < TimeSpan.FromSeconds(1) || PtzHoldTime > TimeSpan.FromMinutes(10) ? "PtzHoldTime must be between 1 second and 10 minutes."
         : WebRtcCandidates.FirstOrDefault(c => !IsAddress(c)) is { } bad ? $"WebRtcCandidates: '{bad}' is not host or host:port."
         : null;
 

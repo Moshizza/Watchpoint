@@ -1,5 +1,6 @@
 using Watchpoint.Hosting;
 using Watchpoint.Hosting.Supervision;
+using Watchpoint.Integrations.Contracts;
 using Watchpoint.Video.Contracts;
 
 namespace Watchpoint.Host.Modules;
@@ -33,6 +34,7 @@ public sealed class VideoModule : IWatchpointModule
 
         Watchpoint.Video.VideoModule.AddWatchpointVideo(services, settings, context.Node.Node.Name, context.Paths.Data, context.Paths.Binaries);
         services.AddSingleton<IGatewayProcess, SupervisedGateway>();
+        services.AddSingleton(new PtzOptions(settings.PtzHoldTime));
         services.AddStartupTask<VideoStartupTask>();
         services.AddShutdownTask<VideoShutdownTask>();
     }

@@ -16,6 +16,8 @@ internal sealed class CommandAuthorizer(IRightsEvaluator evaluator, TimeProvider
     private static readonly PermissionCode Approve = PermissionCode.FromTrusted("commands.approve");
     private static readonly PermissionCode Critical = PermissionCode.FromTrusted("commands.priority.critical");
 
+    private static readonly PermissionCode MoveCameras = PermissionCode.FromTrusted("video.ptz");
+
     public bool MayMissChanges => rights is { MayMissChanges: true };
 
     public CommandAuthorization Authorize(CommandIssuer issuer, Device device, CommandDefinition command, Risk effectiveRisk,
@@ -47,6 +49,10 @@ internal sealed class CommandAuthorizer(IRightsEvaluator evaluator, TimeProvider
         ArgumentNullException.ThrowIfNull(command);
         return evaluator.Authorize(approver, Approve, new AuthorizationTarget.Device(command.Target), now).Allowed;
     }
+
+    /// <summary>The priority of <c>video.ptz</c>; the lowest for somebody who may only send commands to the camera: they use it when it is free.</summary>
+    public int PtzPriorityOf(UserId user, DeviceId camera, DateTimeOffset now) =>
+        evaluator.Authorize(user, MoveCameras, new AuthorizationTarget.Device(camera), now) is { Allowed: true } decision ? decision.EffectiveConstraints.EffectivePtzPriority : 1;
 
     public IReadOnlySet<DeviceId>? VisibleDevices(CommandIssuer issuer)
     {

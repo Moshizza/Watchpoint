@@ -11,7 +11,10 @@ namespace Watchpoint.Integrations.Internal.Connections;
 /// <summary>The video calls of the running connections (<see cref="IConnectionVideoChannel"/>).</summary>
 internal sealed partial class ConnectionManager : IConnectionVideoChannel
 {
-    public async Task<Result<VideoMessage>> CallAsync(ConnectionId connection, VideoMessage request, CancellationToken ct)
+    public Task<Result<VideoMessage>> CallAsync(ConnectionId connection, VideoMessage request, CancellationToken ct) =>
+        VideoCalls.MoveOf(request) is null ? CallProviderAsync(connection, request, ct) : throw new InvalidOperationException("A camera is moved through its lock (IPtzChannel).");
+
+    private async Task<Result<VideoMessage>> CallProviderAsync(ConnectionId connection, VideoMessage request, CancellationToken ct)
     {
         if (!_runtimes.TryGetValue(connection, out var runtime))
         {

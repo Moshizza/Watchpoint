@@ -6,14 +6,6 @@ using Watchpoint.Kernel.Results;
 
 namespace Watchpoint.Integrations.Internal.Ptz;
 
-/// <summary>Who moves a camera.</summary>
-/// <param name="Id">The person, or the empty id for what the service does by itself.</param>
-/// <param name="Name">The name others are shown.</param>
-/// <param name="Priority">1 to 10; the higher one takes the camera.</param>
-/// <param name="Source">Where the operations come from, e.g. one connection of a client: <paramref name="Number"/> counts for it alone.</param>
-/// <param name="Number">The number of the operation of that source; an older one that arrives later is left out.</param>
-internal sealed record PtzCaller(Guid Id, string Name, int Priority, Guid Source, long Number);
-
 /// <summary>What became of an operation.</summary>
 /// <param name="Taken">Whether the caller got the camera with it: a new holder, for the audit trail.</param>
 /// <param name="From">Who lost it to the caller: they are told at once.</param>
@@ -26,7 +18,7 @@ internal sealed record PtzOutcome(bool Taken = false, PtzCaller? From = null, Er
 /// hold time; somebody with a higher priority takes it. A continuous move ends when nothing is heard for <see cref="Silence"/>, whoever fell silent: the
 /// client, its connection or its node.
 /// </summary>
-internal sealed class PtzLocks(TimeProvider time, TimeSpan hold, Action<DeviceKey, string> stopFailed) : IAsyncDisposable
+internal sealed class PtzLocks(TimeProvider time, TimeSpan hold, Action<ConnectionId, DeviceKey, string> stopFailed) : IAsyncDisposable
 {
     /// <summary>How long a camera goes on moving without a word.</summary>
     public static readonly TimeSpan Silence = TimeSpan.FromSeconds(1);
@@ -53,10 +45,11 @@ internal sealed class PtzLocks(TimeProvider time, TimeSpan hold, Action<DeviceKe
             try
             {
                 var now = time.GetUtcNow();
-                var holder = lane.Holder is { } h && now < lane.HeldUntil ? h : null;
+                var (last, until) = lane.Hold;
+                var holder = now < until ? last : null;
                 if (holder is not null && holder.Id != caller.Id && caller.Priority <= holder.Priority)
                 {
-                    return new PtzOutcome(Refused: PtzErrors.LockedError(holder.Name, lane.HeldUntil), FirstRefusal: lane.Refused.Add(caller.Id));
+                    return new PtzOutcome(Refused: PtzErrors.LockedError(holder.Name, until), FirstRefusal: lane.Refused.Add(caller.Id));
                 }
 
                 if (holder is not null && holder.Source == caller.Source && caller.Number <= holder.Number)
@@ -84,7 +77,7 @@ internal sealed class PtzLocks(TimeProvider time, TimeSpan hold, Action<DeviceKe
                     return done.Error;
                 }
 
-                (lane.Holder, lane.HeldUntil) = (caller, now + hold);
+                lane.Hold = (caller, now + hold);
                 if (holder?.Id == caller.Id)
                 {
                     return new PtzOutcome();
@@ -128,6 +121,18 @@ internal sealed class PtzLocks(TimeProvider time, TimeSpan hold, Action<DeviceKe
         }
     }
 
+    /// <summary>Who has a camera now.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="camera">The camera.</param>
+    /// <returns>The state.</returns>
+    public PtzState StateOf(ConnectionId connection, DeviceKey camera)
+    {
+        lock (_gate)
+        {
+            return _lanes.TryGetValue((connection, camera), out var lane) ? lane.State : PtzState.Free;
+        }
+    }
+
     /// <summary>The holder lets go: the next one need not wait. Whoever does not have the camera changes nothing.</summary>
     /// <param name="connection">The connection.</param>
     /// <param name="camera">The camera.</param>
@@ -147,9 +152,9 @@ internal sealed class PtzLocks(TimeProvider time, TimeSpan hold, Action<DeviceKe
         }
 
         await lane.Turn.WaitAsync().ConfigureAwait(false);
-        if (lane.Holder?.Id == holder)
+        if (lane.Hold is ({ } last, var until) && last.Id == holder && time.GetUtcNow() is var now && now < until)
         {
-            lane.HeldUntil = time.GetUtcNow();
+            lane.Hold = (last, now);
         }
 
         lane.Turn.Release();
@@ -205,14 +210,14 @@ internal sealed class PtzLocks(TimeProvider time, TimeSpan hold, Action<DeviceKe
             var stopped = await move(new PtzOperation.Stop(), CancellationToken.None).ConfigureAwait(false);
             if (!stopped.IsSuccess)
             {
-                stopFailed(key.Camera, stopped.Error.Code.Value);
+                stopFailed(key.Connection, key.Camera, stopped.Error.Code.Value);
             }
         }
 #pragma warning disable CA1031 // A timer has nobody to tell; the connector has the limit of the move as well.
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            stopFailed(key.Camera, ex.GetType().Name);
+            stopFailed(key.Connection, key.Camera, ex.GetType().Name);
         }
         finally
         {
@@ -223,7 +228,7 @@ internal sealed class PtzLocks(TimeProvider time, TimeSpan hold, Action<DeviceKe
     private void Tidy()
     {
         var now = time.GetUtcNow();
-        foreach (var old in _lanes.Where(l => l.Value.Users == 0 && !l.Value.IsMoving && now >= l.Value.HeldUntil).Select(l => l.Key).ToList())
+        foreach (var old in _lanes.Where(l => l.Value.Users == 0 && !l.Value.IsMoving && now >= l.Value.Hold.Until).Select(l => l.Key).ToList())
         {
             _lanes.Remove(old);
         }
@@ -235,12 +240,31 @@ internal sealed class PtzLocks(TimeProvider time, TimeSpan hold, Action<DeviceKe
         private readonly Lock _gate = new();
         private ITimer? _timer;
         private DateTimeOffset? _stopAt;
+        private (PtzCaller? Last, DateTimeOffset Until) _hold;
 
         public SemaphoreSlim Turn { get; } = new(1, 1);
 
-        public PtzCaller? Holder { get; set; }
+        /// <summary>Gets or sets who moved it last, and until when they have it. Together: it is read without the turn.</summary>
+        public (PtzCaller? Last, DateTimeOffset Until) Hold
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _hold;
+                }
+            }
 
-        public DateTimeOffset HeldUntil { get; set; }
+            set
+            {
+                lock (_gate)
+                {
+                    _hold = value;
+                }
+            }
+        }
+
+        public PtzState State => Hold is ({ } last, var until) && time.GetUtcNow() < until ? new PtzState(last.Id, last.Name, until) : PtzState.Free;
 
         /// <summary>Gets who was refused since the holder has the camera.</summary>
         public HashSet<Guid> Refused { get; } = [];

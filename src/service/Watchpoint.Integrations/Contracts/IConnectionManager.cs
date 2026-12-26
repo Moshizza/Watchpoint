@@ -172,6 +172,15 @@ public interface IConnectionCommandChannel
     ValueTask<ConnectorCommandResult> ExecuteAsync(ConnectionId connection, ConnectorCommand command, ulong? fencingToken, CancellationToken ct) =>
         ExecuteAsync(connection, command, ct);
 
+    /// <summary>Executes a command <c>ptz.*</c>, fenced as <see cref="ExecuteAsync(ConnectionId, ConnectorCommand, ulong?, CancellationToken)"/>, when the caller has the camera or gets it (spec VID §7).</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="command">The command.</param>
+    /// <param name="fencingToken">The lease token the dispatcher read.</param>
+    /// <param name="caller">Who moves the camera.</param>
+    /// <param name="ct">Cancels the call.</param>
+    /// <returns>The result, or <see cref="PtzErrors.Locked"/> when somebody else has the camera.</returns>
+    Task<Result<ConnectorCommandResult>> MoveCameraAsync(ConnectionId connection, ConnectorCommand command, ulong? fencingToken, PtzCaller caller, CancellationToken ct);
+
     /// <summary>Executes a batch fenced by the connection's lease token, as <see cref="ExecuteAsync(ConnectionId, ConnectorCommand, ulong?, CancellationToken)"/>.</summary>
     /// <param name="connection">The connection.</param>
     /// <param name="commands">The commands.</param>

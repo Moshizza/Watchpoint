@@ -787,7 +787,13 @@ internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IInventor
 
     public Result<Device> GetDevice(DeviceId id) => throw new NotSupportedException();
 
-    public Result<Device> FindDeviceByNativeId(ServerId server, string nativeId) => throw new NotSupportedException();
+    public Result<Device> FindDeviceByNativeId(ServerId server, string nativeId)
+    {
+        lock (_lock)
+        {
+            return _devices.Find(d => d.ServerId == server && d.NativeId == nativeId) is { } found ? found : RegistryErrors.DeviceNotFound(nativeId);
+        }
+    }
 
     public IReadOnlyList<Device> GetChildren(DeviceId parent) => throw new NotSupportedException();
 
