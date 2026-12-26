@@ -9,6 +9,7 @@ using Watchpoint.Integration.Abstractions.Features.Video;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Video.Internal;
+using Watchpoint.Video.Internal.Exports;
 using Watchpoint.Video.Internal.Proxy;
 using Watchpoint.Video.Internal.Ptz;
 using Watchpoint.Video.Internal.Streams;
@@ -43,6 +44,15 @@ public static class VideoEndpoints
         moves.MapGet("/presets", PresetsAsync).WithName("Video_ListPresets").WithSummary("The saved positions of a camera");
         moves.MapPost("/ptz", MoveAsync).WithName("Video_MoveCamera").WithSummary("One operation on a camera; a move ends after 1 s");
         moves.MapPost("/ptz/ticket", PtzTicketAsync).WithName("Video_RequestPtz").WithSummary("A ticket for a connection that moves a camera: good once, for 30 s, on this node");
+
+        var exports = endpoints.MapGroup("/api/v1/video/exports").WithTags("Video").RequirePermission("video.export");
+        exports.MapPost("/", ExportAsync).WithName("Video_RequestExport").WithSummary("Exports recordings of cameras into a file, in the background");
+        exports.MapGet("/", ExportsAsync).WithPaging().WithName("Video_ListExports").WithSummary("The exports of the caller, newest first");
+        exports.MapGet("/{export:guid}", GetExportAsync).WithName("Video_GetExport").WithSummary("An export of the caller");
+        exports.MapGet("/approvals", ApprovalsAsync).WithName("Video_ListExportApprovals").WithSummary("The exports of others that wait for the caller");
+        exports.MapPost("/{export:guid}/approve", ApproveExportAsync).WithName("Video_ApproveExport").WithSummary("Approves the export of somebody else");
+        exports.MapPost("/{export:guid}/reject", RejectExportAsync).WithName("Video_RejectExport").WithSummary("Refuses the export of somebody else, with a reason");
+        exports.MapDelete("/{export:guid}", CancelExportAsync).WithName("Video_CancelExport").WithSummary("Ends an export that did not end yet");
 
         endpoints.MapGroup("/api/v1/video").WithTags("Video").RequirePermission("admin.health.view")
             .MapGet("/gateways", Gateways).WithName("Video_ListGateways").WithSummary("The media gateways");
@@ -83,6 +93,36 @@ public static class VideoEndpoints
         (await pictures.MarkAsync(DeviceId.From(id), request.At, request.Duration, request.Text, Requester(http), null, http.RequestAborted).ConfigureAwait(false)) is { IsSuccess: false } refused
             ? HttpResults.Problem(refused.Error)
             : Results.NoContent();
+
+    private static async Task<IResult> ExportAsync(ExportRequest request, HttpContext http, [FromServices] ExportService exports) =>
+        HttpResults.From(await exports.RequestAsync(request, Requester(http), http.RequestAborted).ConfigureAwait(false), e => Results.Json(exports.Shown(e), ApiJson.Options, statusCode: StatusCodes.Status202Accepted));
+
+    private static async Task<IResult> ExportsAsync(HttpContext http, [FromServices] ExportService exports)
+    {
+        if (!http.Paging().TryGetValue(out var paging, out var error))
+        {
+            return HttpResults.Problem(error);
+        }
+
+        return HttpResults.From(await exports.ListAsync(Requester(http), paging.Page, http.RequestAborted).ConfigureAwait(false),
+            p => ApiResults.Page([.. p.Items.Select(exports.Shown)], p.NextCursor));
+    }
+
+    private static async Task<IResult> GetExportAsync(Guid export, HttpContext http, [FromServices] ExportService exports) =>
+        HttpResults.From(await exports.GetAsync(export, Requester(http), http.RequestAborted).ConfigureAwait(false), e => Results.Json(exports.Shown(e), ApiJson.Options));
+
+    private static async Task<IResult> ApprovalsAsync(HttpContext http, [FromServices] ExportService exports) =>
+        Results.Json(new ExportApprovalListDto([.. (await exports.ListApprovalsAsync(Requester(http), http.RequestAborted).ConfigureAwait(false)).Select(exports.Shown)]), ApiJson.Options);
+
+    private static Task<IResult> ApproveExportAsync(Guid export, HttpContext http, [FromServices] ExportService exports) => DecideAsync(export, null, http, exports);
+
+    private static Task<IResult> RejectExportAsync(Guid export, ExportRejection request, HttpContext http, [FromServices] ExportService exports) => DecideAsync(export, request.Reason ?? string.Empty, http, exports);
+
+    private static async Task<IResult> DecideAsync(Guid export, string? refusal, HttpContext http, ExportService exports) =>
+        (await exports.DecideAsync(export, refusal, Requester(http), http.RequestAborted).ConfigureAwait(false)) is { IsSuccess: false } refused ? HttpResults.Problem(refused.Error) : Results.NoContent();
+
+    private static async Task<IResult> CancelExportAsync(Guid export, HttpContext http, [FromServices] ExportService exports) =>
+        (await exports.CancelAsync(export, Requester(http), http.RequestAborted).ConfigureAwait(false)) is { IsSuccess: false } refused ? HttpResults.Problem(refused.Error) : Results.NoContent();
 
     private static IResult Ticket(Result<StreamTicket> result) =>
         HttpResults.From(result, t => Results.Json(new StreamTicketDto(t.Ticket, t.ExpiresAt, t.WsUrl, t.Info.Profile, t.Info.Codec, t.Info.Audio), ApiJson.Options));

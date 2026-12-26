@@ -1170,6 +1170,9 @@
       "internal": "The run met an internal error. The log of the service has the details.",
       "version_gone": "The version of the automation this run was on is no longer there or cannot run."
     },
+    "test": {
+      "too_long": "The dry run took too long and was given up. The steps up to then are shown."
+    },
     "hook": {
       "not_webhook": "Only an automation that other systems start (webhook) has a secret."
     },
@@ -1248,6 +1251,22 @@
     "snapshot": {
       "too_large": "The picture is too large.",
       "limit_reached": "You took {max, number} pictures of this camera in a minute, which is the limit. Wait a moment."
+    },
+    "export": {
+      "limit_reached": "You have {max, number} exports that did not end yet, which is the limit. Wait for one or cancel one.",
+      "not_found": "This export does not exist.",
+      "several_systems": "The cameras belong to several video systems. Export them separately.",
+      "too_long": "The range is too long: at most {minutes, number} minutes.",
+      "failed": "The video system made no file, or it could not be fetched.",
+      "right_lost": "The export was ended because the right to it was taken away.",
+      "interrupted": "The export was interrupted while it began. Ask for it again.",
+      "rejected": "The second person refused the export.",
+      "approval": {
+        "expired": "Nobody decided about the export in time.",
+        "not_pending": "This export does not wait for a decision any more.",
+        "self_forbidden": "You asked for this export: somebody else has to approve it.",
+        "right_lost": "The export was ended because the second person lost the right to approve it."
+      }
     },
     "ticket": {
       "invalid": "This link to the video was used already or is not valid. Open the camera again.",

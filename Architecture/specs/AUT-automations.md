@@ -316,7 +316,7 @@ by one, the others as one record with their number, so that a storm does not fil
 
 | Rule | Reason |
 |---|---|
-| The automation is there and on, and its version can run | `aut.run.automation_deleted`, `aut.start.disabled`, `aut.run.version_gone` |
+| The automation is there and on, and its version can run. When the start names a version this node has not read yet, because it was published a moment ago, it is read first. Known limit: when the database does not answer at that very moment, the start is skipped all the same (log 2913) | `aut.run.automation_deleted`, `aut.start.disabled`, `aut.run.version_gone` |
 | The identity can be used and may see what starts the automation (§5.1) | `aut.identity.unusable`, `aut.identity.missing_rights` |
 | The reason is not older than `maxStartAge` | `aut.start.too_old` |
 | **No loop**: a run whose command led to the start hands on its chain of automations. One that is in the chain already does not start again, and no chain is longer than 5 | `aut.start.loop` |
@@ -430,16 +430,27 @@ The steps go through `IAutomationEffects` (the host connects it to ALM and NOT) 
 
 ## 8. Dry run (T8.01)
 
-`POST /api/v1/automations/{id}/test { triggerPayload | sampleRecordId, mode: dryRun | realOnTestDevices, testDevices? }`:
+`POST /api/v1/automations/{id}/test { document?, trigger?, steps? }` goes through a document that need not be published, or else the published automation, and says what
+it would do.
 
-- Runs the **draft or published** version in an isolated executor (not in the partition, no
-  records written to WP_LOG); side effects replaced by the `DryRunSink` (commands listed with
-  resolved targets and arguments, notifications rendered, alarms described, HTTP requests shown
-  without sending, operator tasks answered from the test request or default), waits shortened
-  (time acceleration ×60, max 10 min wall time).
-- `realOnTestDevices`: commands executed only on devices listed in `testDevices` (others dry);
-  requires `automations.testReal`.
-- Result: step trace (inputs, outputs, branch taken, durations), problems.
+- **It cannot do anything.** What a run does next is decided by a function of its state and values (`RunLogic`); sending is outside of it. The dry run (`DryRun`) drives the
+  same function with a run in memory, and gets only services that read: devices, states, types, rights, calendars, expressions. `AUT-U-172` holds that. Nothing is recorded,
+  no audit is written, and the queues of §7.2 do not count it.
+- **Its own clock** jumps to the next moment something happens: a wait of a day takes no time. The limits of the automation count (`maxDuration` on that clock, `maxSteps`), and
+  10 s of real time (`aut.test.too_long`).
+- **`trigger`**: the values of `trigger` (§4.1): `device`, whose name, type and place are looked up; `payload`, `parameters` and the others as objects and values, each checked
+  against its type. The condition of the trigger is not asked.
+- **What the outside gives** is supposed: commands succeed on every device the identity may command, alarms and messages work, an automation that is started succeeds and is not
+  gone through, nobody answers a question (`default`). `steps.<id> { outcome, answer? }` says otherwise: `succeeded`, `failed`, `timedOut`, for `waitUntil` whether its condition
+  comes true, for a question the answer. Expressions see the devices as they are now.
+- **The answer** has the problems of the document (§5) and, when none of them is an error, the run: its end, the first 1,000 steps with times, branch, error, values and what each
+  would have done (command with arguments and devices, those that refuse it marked, and one that the identity may not see or that does not exist by its id only; alarm; message; question; start), and **`assumed`**: every outside answer that the request did not
+  give, values the flow asked for and that were empty, the condition of the trigger, calendars that do not exist, and that the devices stay as they are. A dry run is no proof.
+- **Who**: `config.automations.edit` for the place, on the desktop as the editor (API §5.3), and the document is checked as at its publish, as if it were on: only who may let the identity act (§5.1) sees what it sees. A
+  device it may not see is refused like one that does not exist.
+- **With real devices**: a draft whose target is a test device, published and started by hand. Then the log, the recovery and all rules of a run are there, which a test beside them would
+  not have.
+- An event of the past as the trigger comes with the editor (T8.02), which has the list to choose from.
 
 ## 9. Editor (T8.02)
 
@@ -462,7 +473,7 @@ tasks, link to trigger record/alarm), controls pause/resume/cancel (`automations
 manual start buttons for `manual` automations (`automations.run`), operator tasks inbox.
 
 Permissions added to RGT: `automations.view` (Locations), `automations.run` (Locations),
-`automations.control` (Locations), `automations.answer` (None), `automations.testReal` (None),
+`automations.control` (Locations), `automations.answer` (None),
 `config.automations.view/edit` (Locations; as for alarm rules, changing an automation needs them for the whole site).
 
 The right on an automation is that on its whole `location`; for one without a place, or a run whose automation is gone, on the whole site. A right on
@@ -483,7 +494,7 @@ Health (HLT §5): `configuration.automations` is an error when an automation tha
 | `/api/v1/drafts…` with the type `automations.automation` | `config.automations.view/edit` | The documents, as for every configuration object (CFG §6) |
 | `GET /api/v1/automations` | `automations.view` | The published automations the caller may see, with what they may do with them and the parameters of a start by hand |
 | `POST /api/v1/automations/{id}/start` | `automations.run` | Start by hand (§6) |
-| `POST /api/v1/automations/{id}/test` | `config.automations.edit` | Dry run |
+| `POST /api/v1/automations/{id}/test` | `config.automations.edit` | Dry run (§8) |
 | `GET /api/v1/automation-runs?automation=&status=&from=&to=` / `{runId}` | `automations.view` | Runs and starts that did not run, the newest first, in pages; a run with its steps (§7.6) |
 | `POST /api/v1/automation-runs/{runId}/cancel` | `automations.control` | §7.6 |
 | `POST /api/v1/automation-runs/{runId}/pause|resume` | `automations.control` | §7.5 |
@@ -506,7 +517,7 @@ Reasons of runs and starts: §7.1, §7.2; `aut.run.internal` for an error of the
 
 Errors: `aut.automation.not_found`, `aut.start.not_manual`, `aut.start.disabled`, `aut.start.cannot_run`, `aut.run.not_found`, `aut.run.not_running`,
 `aut.task.not_found`, `aut.task.already_answered`, `aut.task.not_in_audience`,
-`aut.step.outcome_unknown`, `aut.step.timed_out`, `aut.step.command_failed`, `aut.step.target_invalid`, `aut.step.value_unknown`, `aut.step.effect_unknown`, `aut.step.text_empty`, `aut.step.nobody_notified`, `aut.step.not_answered`, `aut.task.over`, `aut.flow.failed`, `aut.limits.exceeded`, `aut.hook.not_webhook`.
+`aut.step.outcome_unknown`, `aut.step.timed_out`, `aut.step.command_failed`, `aut.step.target_invalid`, `aut.step.value_unknown`, `aut.step.effect_unknown`, `aut.step.text_empty`, `aut.step.nobody_notified`, `aut.step.not_answered`, `aut.task.over`, `aut.flow.failed`, `aut.limits.exceeded`, `aut.hook.not_webhook`, `aut.test.too_long`.
 
 | EventId | Level | Message |
 |---|---|---|
@@ -540,42 +551,44 @@ Metrics: `watchpoint.automations.runs` (counter: status, `skipped` included),
 
 ## 12. Tests
 
+What was planned. The tests of T8.01 as they are written, with their own ids, are in [its table](tests/AUT-automations/T8.01.md); `→` names those that cover a planned one that was not
+written under its id.
+
 | Id | Test |
 |---|---|
-| AUT-U-001…010 | Schema and graph validation: single trigger, reachability, cycles only via repeat, branches, parallel joins, limits |
-| AUT-U-011…018 | Reference validation for each block kind; empty selectors warning; script signatures |
+| AUT-U-001…010 | Schema and graph validation: single trigger, reachability, cycles only via repeat, branches, parallel joins, limits → from 006: AUT-U-127, 138, 145, 152 |
+| AUT-U-011…018 | Reference validation for each block kind; empty selectors warning; script signatures → from 013: AUT-U-137, 159; scripts with SCR |
 | AUT-U-019…022 | Identity rights validation with plain messages from RGT Explain |
 | AUT-U-023…025 | Placeholders and expression environment checks |
-| AUT-U-026…033 | Triggers: event, property edge, alarm transitions with filters, command result, schedule (cron, calendar edge, sunrise/sunset with fixture coordinates), manual parameters, called, maintenance |
-| AUT-U-034 | Webhook signature/token validation, schema, rate limit |
+| AUT-U-026…033 | Triggers: event, property edge, alarm transitions with filters, command result, schedule (cron, calendar edge, sunrise/sunset with fixture coordinates), manual parameters, called, maintenance → from 030: AUT-U-114, 152–158, 162 |
+| AUT-U-034 | Webhook signature validation, parameters, rate limit → AUT-U-166…170 |
 | AUT-U-035 | No runs started during recovery replay |
-| AUT-U-036 | Start requests routed to the automation partition |
-| AUT-U-037…040 | Concurrency policies parallel/queue/skip/replace with keys |
-| AUT-U-041…045 | Records sequence per run; state rebuild from records; snapshot participation |
-| AUT-U-046…050 | Resume rules per step kind after crash between stepStarted and stepCompleted (CMD idempotency, NOT dedup, alarms idempotent, http/script unknown → failure policy) |
+| AUT-U-036 | The requests of the triggers are read from every partition by the engine, once → AUT-I-010 |
+| AUT-U-037…040 | Concurrency policies parallel/queue/skip/replace with keys → 040: AUT-U-103, 106…108 |
+| AUT-U-041…045 | Records sequence per run; state rebuild from records; snapshot participation → from 042: AUT-U-102, 104, 105, 132 |
+| AUT-U-046…050 | Resume rules per step kind after crash between stepStarted and stepCompleted (CMD idempotency, NOT dedup, alarms idempotent, http/script unknown → failure policy) → from 049: AUT-U-135, 141 |
 | AUT-U-051…054 | Flow: if/switch, wait, waitUntil met/timeout, repeat bound, parallel join all/any, try/onFailure |
 | AUT-U-055 | Failure policies stop/continue/stopAndAlarm |
-| AUT-U-056 | Operator tasks: audience, first answer wins, timeout default, permissions |
+| AUT-U-056 | Operator tasks: audience, first answer wins, timeout default, permissions → AUT-U-145…150 |
 | AUT-U-057 | Maintenance pause of non-safety automations |
-| AUT-U-058 | Dry run: side effects captured, time acceleration, trace |
-| AUT-U-059 | Real-on-test-devices mode restricted to listed devices and permission |
+| AUT-U-058 | Dry run: side effects captured, own clock, trace → AUT-U-172…175 |
 | AUT-U-060 | Limits maxDuration/maxSteps enforced |
 | AUT-U-061…070 | Editor: palette, node forms per block, pickers, edges and branch labels, dagre layout, undo/redo, validation badges, placeholder completion |
 | AUT-U-071…075 | Editor test panel: samples, dry-run, trace highlighting |
 | AUT-U-076…078 | Templates gallery and wizard instantiation |
 | AUT-U-079…085 | Runs panel: list filters, run detail timeline, controls permissions, manual start form, tasks inbox, live updates, RTL |
-| AUT-I-001 | Fire evacuation template on simulator campus: doors opened and verified, cameras shown on wall workstation (Notice), notification sent |
-| AUT-I-002 | Kill the node during a run waiting 30 s → after restart the run resumes at the wait, no duplicate commands |
-| AUT-I-003 | Crash between command stepStarted and stepCompleted → resumes with CMD outcome, no duplicate |
-| AUT-I-004 | Operator task answered from web client; timeout default path |
-| AUT-I-005 | Webhook trigger with HMAC from a test client |
-| AUT-I-006 | Concurrency skipIfRunning under a burst of 100 triggers |
-| AUT-I-007 | Calendar edge schedule (FakeTimeProvider) end-of-day arming check |
-| AUT-I-008 | Load: 50 automations triggered 1,000 times/min — partition latency within PIP budget |
+| AUT-I-001 | Fire evacuation template on simulator campus: doors opened and verified, cameras shown on wall workstation (Notice), notification sent → with the templates and `showOnScreens` |
+| AUT-I-002 | Kill the node during a run waiting 30 s → after restart the run resumes at the wait, no duplicate commands → AUT-I-011 (a run that waits for its command), AUT-U-128 (a wait) |
+| AUT-I-003 | Crash between command stepStarted and stepCompleted → resumes with CMD outcome, no duplicate → AUT-U-046…048, 112, 134 |
+| AUT-I-004 | Operator task answered from web client; timeout default path → AUT-I-016, AUT-U-147 |
+| AUT-I-005 | Webhook trigger with HMAC from a test client → AUT-I-020 |
+| AUT-I-006 | Concurrency skipIfRunning under a burst of 100 triggers → AUT-U-108 |
+| AUT-I-007 | Calendar edge schedule (FakeTimeProvider) end-of-day arming check → AUT-I-017, AUT-U-153, 157 |
+| AUT-I-008 | Load: 50 automations started 1,000 times a minute for half a minute, among 200 other observations a second: every start runs once; 99 % of the calls of the triggers within the budget of a subscriber (5 ms, PIP §7.3); 95 % of the commands accepted within 1 s of the event |
 
 ## 13. Tasks
 
 | Task | Sections | Tests |
 |---|---|---|
-| T8.01 | §4–§8, §11 | AUT-U-001…AUT-U-060, AUT-I-001…AUT-I-008 |
-| T8.02 | §9–§10 | AUT-U-061…AUT-U-085 |
+| T8.01 | §4–§8, §11 | AUT-U-001…AUT-U-060, AUT-I-002…AUT-I-008 |
+| T8.02 | §9–§10 | AUT-U-061…AUT-U-085, AUT-I-001 |

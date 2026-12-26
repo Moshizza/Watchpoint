@@ -390,7 +390,7 @@ public sealed class VideoGatewayTests(VideoNodeFixture node) : IClassFixture<Vid
 
         var now = DateTimeOffset.UtcNow;
         var live = await TakenAsync(watcher, "/snapshot", null);
-        var timeline = JsonNode.Parse(await player.GetStringAsync($"{path}/timeline?from={now.AddHours(-2):yyyy-MM-ddTHH:mm:ssZ}&to={now:yyyy-MM-ddTHH:mm:ssZ}", Ct))!;
+        var timeline = JsonNode.Parse(await player.GetStringAsync($"{path}/timeline?from={now.AddMinutes(-50):yyyy-MM-ddTHH:mm:ssZ}&to={now:yyyy-MM-ddTHH:mm:ssZ}", Ct))!;
         var at = timeline["recordings"]!.AsArray()[0]!["from"]!.GetValue<DateTimeOffset>().AddMinutes(1);
         var recorded = await TakenAsync(player, "/playback/snapshot", new { at });
 
@@ -402,6 +402,96 @@ public sealed class VideoGatewayTests(VideoNodeFixture node) : IClassFixture<Vid
         (await player.PostAsJsonAsync(path + "/bookmarks", new { at, text = "Porte forcée" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         timeline = JsonNode.Parse(await player.GetStringAsync($"{path}/timeline?from={now.AddHours(-2):yyyy-MM-ddTHH:mm:ssZ}&to={now:yyyy-MM-ddTHH:mm:ssZ}", Ct))!;
         timeline["bookmarks"]!.AsArray().Select(b => b!["text"]!.GetValue<string>()).ShouldContain("Porte forcée");
+    }
+
+    [Fact]
+    public async Task VID_I_015_An_export_becomes_a_file_with_its_hash_for_who_may_have_it()
+    {
+        using var admin = node.Client(node.AdminToken);
+        object[] rights = [Grant("operate.devices.view"), Grant("video.playback"), Grant("video.live")];
+        var (_, person) = await UserAsync(admin, [.. rights, new { permission = "video.export", scope = new { everything = true }, constraints = new { requireReason = true } }]);
+        var (_, player) = await UserAsync(admin, rights);
+        using var first = person;
+        using var second = player;
+        var camera = await CameraWithAsync(admin, "playback");
+        var now = DateTimeOffset.UtcNow;
+        var timeline = JsonNode.Parse(await person.GetStringAsync($"api/v1/video/cameras/{camera}/timeline?from={now.AddMinutes(-50):yyyy-MM-ddTHH:mm:ssZ}&to={now:yyyy-MM-ddTHH:mm:ssZ}", Ct))!;
+        var from = timeline["recordings"]!.AsArray()[0]!["from"]!.GetValue<DateTimeOffset>().AddMinutes(1);
+        async Task<(HttpStatusCode Status, JsonNode Body)> AskAsync(HttpClient who, string? reason, string? password = null)
+        {
+            using var response = await who.PostAsJsonAsync("api/v1/video/exports", new { cameras = new[] { camera }, from, to = from.AddSeconds(20), format = "application/zip", reason, password }, Ct);
+            return (response.StatusCode, JsonNode.Parse(await response.Content.ReadAsStringAsync(Ct))!);
+        }
+
+        (await AskAsync(player, "x")).Status.ShouldBe(HttpStatusCode.Forbidden);
+        (await AskAsync(person, null)).Status.ShouldBe(HttpStatusCode.BadRequest);
+        var password = "film-" + Guid.NewGuid().ToString("N");
+        (await AskAsync(person, "x", password)).Body["code"]!.GetValue<string>().ShouldBe("video.capability.unsupported", "the simulator sets none");
+        var (status, asked) = await AskAsync(person, "Porte forcée");
+        status.ShouldBe(HttpStatusCode.Accepted, asked.ToJsonString());
+
+        var path = $"api/v1/video/exports/{asked["id"]!.GetValue<Guid>()}";
+        JsonNode export = asked;
+        await ApiNodeFixture.PollAsync(async () => (export = JsonNode.Parse(await person.GetStringAsync(path, Ct))!)["state"]!.GetValue<string>() is not ("waiting" or "starting" or "running"), TestTimeouts.Default, "the export ends", Ct);
+        export["state"]!.GetValue<string>().ShouldBe("ready", export.ToJsonString());
+        var content = new Uri($"api/v1/files/{export["fileId"]!.GetValue<Guid>()}/content", UriKind.Relative);
+        var file = await person.GetByteArrayAsync(content, Ct);
+        (file.LongLength, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(file))).ShouldBe((export["size"]!.GetValue<long>(), export["sha256"]!.GetValue<string>()));
+        using (var refused = await player.GetAsync(content, Ct))
+        {
+            refused.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        }
+
+        JsonNode.Parse(await person.GetStringAsync("api/v1/video/exports", Ct))!["items"]!.AsArray().Count.ShouldBe(1);
+        JsonNode.Parse(await admin.GetStringAsync("api/v1/video/exports", Ct))!["items"]!.AsArray().ShouldBeEmpty("those of others are not listed");
+        (await admin.GetAsync(new Uri(path, UriKind.Relative), Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        var trail = string.Empty;
+        await ApiNodeFixture.PollAsync(async () => (trail = await admin.GetStringAsync(
+            $"api/v1/audit?action=video.exportReady&from={now.AddHours(-1):yyyy-MM-ddTHH:mm:ssZ}&to={now.AddHours(1):yyyy-MM-ddTHH:mm:ssZ}", Ct)).Contains(export["sha256"]!.GetValue<string>(), StringComparison.Ordinal),
+            TestTimeouts.Default, "the audit has the hash", Ct);
+        (await LogAsync()).ShouldNotContain(password);
+    }
+
+    [Fact]
+    public async Task VID_I_017_An_export_that_wants_a_second_person_waits_for_one()
+    {
+        using var admin = node.Client(node.AdminToken);
+        object[] rights = [Grant("operate.devices.view"), Grant("video.playback")];
+        var (personId, person) = await UserAsync(admin, [.. rights, new { permission = "video.export", scope = new { everything = true }, constraints = new { requireFourEyes = true } }]);
+        var (secondId, second) = await UserAsync(admin, [.. rights, Grant("video.export"), Grant("commands.approve")]);
+        var (_, third) = await UserAsync(admin, [.. rights, Grant("video.export")]);
+        using var first = person;
+        using var approver = second;
+        using var other = third;
+        var camera = await CameraWithAsync(admin, "playback");
+        var from = DateTimeOffset.UtcNow.AddMinutes(-30);
+        async Task<Guid> AskAsync()
+        {
+            using var response = await person.PostAsJsonAsync("api/v1/video/exports", new { cameras = new[] { camera }, from, to = from.AddSeconds(20), format = "application/zip" }, Ct);
+            var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(Ct))!;
+            body["state"]!.GetValue<string>().ShouldBe("awaitingApproval", body.ToJsonString());
+            return body["id"]!.GetValue<Guid>();
+        }
+
+        async Task<HttpStatusCode> DecideAsync(HttpClient who, Guid export, string how, object? body = null)
+        {
+            using var response = await who.PostAsJsonAsync($"api/v1/video/exports/{export}/{how}", body ?? new { }, Ct);
+            return response.StatusCode;
+        }
+
+        var export = await AskAsync();
+        JsonNode.Parse(await second.GetStringAsync("api/v1/video/exports/approvals", Ct))!["items"]!.AsArray().Select(e => (e!["id"]!.GetValue<Guid>(), e["requestedBy"]!["id"]!.GetValue<Guid>())).ShouldBe([(export, personId)]);
+        JsonNode.Parse(await third.GetStringAsync("api/v1/video/exports/approvals", Ct))!["items"]!.AsArray().ShouldBeEmpty();
+        (await DecideAsync(person, export, "approve"), await DecideAsync(third, export, "approve"), await DecideAsync(second, export, "approve")).ShouldBe((HttpStatusCode.Forbidden, HttpStatusCode.NotFound, HttpStatusCode.NoContent));
+        JsonNode state = new JsonObject();
+        await ApiNodeFixture.PollAsync(async () => (state = JsonNode.Parse(await person.GetStringAsync($"api/v1/video/exports/{export}", Ct))!)["state"]!.GetValue<string>() is "ready" or "failed", TestTimeouts.Default, "the export ends", Ct);
+        (state["state"]!.GetValue<string>(), state["decidedBy"]!["id"]!.GetValue<Guid>()).ShouldBe(("ready", secondId), state.ToJsonString());
+
+        var refused = await AskAsync();
+        (await DecideAsync(second, refused, "reject")).ShouldBe(HttpStatusCode.BadRequest);
+        (await DecideAsync(second, refused, "reject", new { reason = "Pas cette caméra" })).ShouldBe(HttpStatusCode.NoContent);
+        state = JsonNode.Parse(await person.GetStringAsync($"api/v1/video/exports/{refused}", Ct))!;
+        (state["error"]!.GetValue<string>(), state["decisionReason"]!.GetValue<string>()).ShouldBe(("video.export.rejected", "Pas cette caméra"));
     }
 
     [Fact]

@@ -276,8 +276,11 @@ internal sealed class FakeCameras : ICameras
     /// <summary>Gets or sets why there is no camera.</summary>
     public Error? Missing { get; set; }
 
+    /// <summary>Gets the cameras of other connections.</summary>
+    public ConcurrentDictionary<DeviceId, ConnectionId> Connections { get; } = new();
+
     public Result<CameraProvider> Find(DeviceId camera) =>
-        Missing is { } missing ? missing : new CameraProvider(FakePtz.Connection, new DeviceHandle(new("root", camera.ToString()), "video.camera", "1.0", new Dictionary<string, WpValue>(), []), Provider);
+        Missing is { } missing ? missing : new CameraProvider(Connections.GetValueOrDefault(camera, FakePtz.Connection), new DeviceHandle(new("root", camera.ToString()), "video.camera", "1.0", new Dictionary<string, WpValue>(), []), Provider);
 
     public string Name { get; set; } = "Gate";
 
@@ -294,6 +297,36 @@ internal sealed class ScriptedLive : ScriptedVideoProvider, IVideoProvider
     public DateTimeOffset? PlaybackEnds { get; set; }
 
     public RecordingTimeline? Timeline { get; set; }
+
+    /// <summary>Gets or sets what the system says of an export.</summary>
+    public VideoExportStatus ExportStatus { get; set; } = new(VideoExportState.Running, 0.25);
+
+    /// <summary>Gets or sets the finished file.</summary>
+    public byte[] ExportFile { get; set; } = [.. Enumerable.Range(0, (2 * VideoExportStatus.MaxChunk) + 7).Select(i => (byte)i)];
+
+    /// <summary>Gets or sets a value indicating whether an export can have a password.</summary>
+    public bool ExportPassword { get; set; } = true;
+
+    /// <summary>Gets or sets what a start waits for.</summary>
+    public Task Starting { get; set; } = Task.CompletedTask;
+
+    async ValueTask<Result<VideoCapabilities>> IVideoProvider.GetCapabilitiesAsync(DeviceHandle camera, CancellationToken ct) =>
+        (await GetCapabilitiesAsync(camera, ct)).TryGetValue(out var can, out var error) ? can with { ExportPassword = ExportPassword } : error;
+
+    async ValueTask<Result<VideoExportHandle>> IVideoProvider.StartExportAsync(VideoExportRequest request, CancellationToken ct)
+    {
+        await Starting.WaitAsync(ct);
+        return await StartExportAsync(request, ct);
+    }
+
+    ValueTask<Result<VideoExportStatus>> IVideoProvider.GetExportStatusAsync(VideoExportHandle handle, CancellationToken ct) =>
+        ValueTask.FromResult<Result<VideoExportStatus>>(Refusal is { } refusal ? refusal : ExportStatus);
+
+    ValueTask<Result<ReadOnlyMemory<byte>>> IVideoProvider.ReadExportAsync(VideoExportHandle handle, long offset, int count, CancellationToken ct)
+    {
+        Calls.Add($"read {offset}");
+        return ValueTask.FromResult<Result<ReadOnlyMemory<byte>>>(Refusal is { } refusal ? refusal : (ReadOnlyMemory<byte>)ExportFile.AsMemory((int)offset, Math.Min(count, ExportFile.Length - (int)offset)));
+    }
 
     async ValueTask<Result<StreamSource>> IVideoProvider.GetPlaybackSourceAsync(DeviceHandle camera, DateTimeOffset start, double speed, CancellationToken ct) =>
         (await GetPlaybackSourceAsync(camera, start, speed, ct)).TryGetValue(out var source, out var error) ? source with { ExpiresAt = PlaybackEnds, Url = new Uri(source.Url, $"/play/{Calls.Count}") } : error;
@@ -313,6 +346,9 @@ internal sealed class FakeGrants : IRightsEvaluator
 {
     public ConcurrentDictionary<string, string> Denied { get; } = new();
 
+    /// <summary>Gets what one person may not do.</summary>
+    public ConcurrentDictionary<UserId, string> DeniedFor { get; } = new();
+
     public GrantConstraints Limits { get; set; } = GrantConstraints.None;
 
     public List<(UserId User, string Permission, AuthorizationTarget Target, ClientKind? Client)> Asked { get; } = [];
@@ -324,7 +360,8 @@ internal sealed class FakeGrants : IRightsEvaluator
             Asked.Add((user, permission.Value, target, client));
         }
 
-        return Denied.TryGetValue(permission.Value, out var code) ? new(false, GrantConstraints.None, code) : new(true, Limits, null);
+        return DeniedFor.TryGetValue(user, out var none) && none == permission.Value ? new(false, GrantConstraints.None, "common.forbidden")
+            : Denied.TryGetValue(permission.Value, out var code) ? new(false, GrantConstraints.None, code) : new(true, Limits, null);
     }
 
     public bool HasPermission(UserId user, PermissionCode permission, DateTimeOffset now) => throw new NotSupportedException();
@@ -368,6 +405,9 @@ internal sealed class FakeAudit : IAuditSink
     /// <summary>Gets or sets a value indicating whether nothing can be written.</summary>
     public bool Fails { get; set; }
 
+    /// <summary>Gets or sets what happens while a record is written.</summary>
+    public Func<AuditRecord, Task>? Meanwhile { get; set; }
+
     public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
     {
         if (Fails)
@@ -376,6 +416,6 @@ internal sealed class FakeAudit : IAuditSink
         }
 
         Records.Enqueue(record);
-        return ValueTask.CompletedTask;
+        return new ValueTask(Meanwhile?.Invoke(record) ?? Task.CompletedTask);
     }
 }

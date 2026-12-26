@@ -38,9 +38,10 @@ Watchpoint.Video/
 │   ├── Streams/StreamBroker.cs (source resolution, registration, reuse, expiry), TicketService.cs
 │   ├── Proxy/VideoProxyEndpoints.cs (/video/v1/ws)
 │   ├── Ptz/PtzArbiter.cs, Ptz/PtzService.cs
-│   ├── Recording/TimelineService.cs, ExportService.cs, BookmarkService.cs, SnapshotService.cs
+│   ├── Exports/ExportService.cs, ExportWorker.cs, ExportStore.cs, ExportFiles.cs, ExportsTopic.cs
+│   ├── Pictures/PictureService.cs, PictureFiles.cs
 │   ├── Alarms/SnapshotAction.cs, BookmarkAction.cs (ALM action kinds)
-│   └── Storage/VideoDbContext.cs (exports, ptz sessions history)
+│   └── Storage/VideoDbContext.cs (exports)
 ├── VideoModule.cs, VideoLog.cs
 packages/video/src/
 ├── player/  VideoPlayer (WebRTC via go2rtc protocol, MSE fallback), StreamSelector (main/sub), DigitalZoom
@@ -268,12 +269,34 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
 **Bookmarks**: `POST …/bookmarks { at, text, duration? }` needs `video.playback` with the look back; 1 to 500 characters, 2 h at most, not in the future. Audit `video.bookmarkCreated`.
 
 **Alarm actions** `Snapshot` and `Bookmark` (ALM §14): with the rights of the identity of the alarm actions, on every camera named or linked. The picture refers to the alarm and goes with it
-(ALM §7.5); it has no retention of its own and does not count for the limit. The clock behind the time of an alarm can be ahead: its bookmark is never later than now.
+(ALM §7.5); it has no retention of its own and does not count for the limit. The clock behind the time of an alarm can be ahead: its bookmark is never later than now. A recorder
+writes a little later than now: when it says that it has no recording of an alarm less than 10 s old, it is asked again every 2 s until then.
 
-- Export: `video.export` permission; request (cameras, range ≤ `Video:MaxExportDuration` 2 h,
-  format from capabilities, optional password) → job; status polled from the provider; when
-  ready, the file is streamed into FIL `video.export` (retention 30 days) and the user notified;
-  audited with range.
+**Exports**: the recordings of 1 to 16 cameras of one system in one file, made in the background.
+- **Rights**: `video.export`, and `video.playback` with the look back, for every camera. The grant of `video.export` can ask for a reason, a step-up proof and a second person (RGT §5); they are taken together
+  over the cameras, and the proof is used up last. Refused at once: a range longer than `Video:MaxExportDuration`, a format or a password the system cannot do, cameras of several systems.
+- **The second person** (`awaitingApproval`): never who asked; they have `commands.approve`, `video.export` and the look back for every camera. For everybody else the request is not there. They see
+  the export with its cameras, range and reason and approve it, or refuse it with a reason. The first decision counts; when the export ended meanwhile the
+  answer is `not_pending`. Without a decision, or when the node died before it took effect (nobody can decide again then, and it names no second person), within `Video:ExportApprovalWindow` (4 h) it ends as
+  `video.export.approval.expired`. Until the system begins, the rights of both are asked in every round. Whether there is a password they see, not which.
+- **Where**: a row of `wp_video.exports`. The node that runs the connection makes it (`ExportWorker`, a round every 2 s), one at a time for each connection; when the connection moves or the node
+  stops, the next node goes on with what the system has begun. The system is asked **once**: a start that nobody confirmed within 1 min is `video.export.interrupted`.
+- **Without an owner**: a connection that is stopped, disabled or deleted belongs to no node. What needs no system is therefore done by every node, and the first one counts: an export ends when its right is
+  lost, it is too old or its start was lost, and the password of an ended one is deleted. In a cluster a lost right ends it after 10 s, because a node may not have read a new grant yet; until then it
+  does not begin, and a file is never handed out without the right.
+- **How many**: `Video:MaxExportsPerUser` (2) of a person run on the whole site, more of them wait; 20 that did not end is the most. One that does not end within 24 h fails.
+- **A right that goes ends it**: the rights are asked in every round, waiting or running, and once more when the file is there. The look back counts from the time of the request, so an export does not
+  grow too old while it is made; a look back that is shortened counts.
+- **The file** is fetched in parts by that node (never through another one) into FIL `video.export` (mp4, zip, 4 GB, 30 days, sensitive). A file shorter or longer than the system said is not kept;
+  it is fetched at most 5 times.
+- **Who opens it** has all these rights **now**; for the person who asked, the look back counts from when they asked. Nobody uploads or deletes one.
+- **Evidence**: the SHA-256 of the file is in the row, which stays when the file is gone, in the audit and in every answer.
+- **The password** goes from the request into the vault (SEC §6) and from there to the system; then it is deleted, also when the export ends before or is refused. One that a stopped node left without its export is deleted when a node starts. The row, the audit and the answers say that there is
+  one. An export whose password is lost before it could be used fails.
+- Audit `video.exportRequested` (cameras, range, format, reason) before the row is there, `video.exportReady` (file, size, SHA-256) before the file is handed out: without the record there is no export.
+  `video.exportApproved` and `video.exportRejected` have the second person as actor and name who asked; every later record names the second person (`decidedBy`). A decision that cannot be recorded
+  did not happen. `video.exportFailed` and `video.exportCancelled` say how it ended otherwise; FIL audits the download.
+- A person sees and ends only their own, and sees those they may decide about. The live topic `videoExports` has both (of their own the last 50) and every change, from whichever node.
 
 ## 11. API
 
@@ -288,7 +311,11 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
 | `GET /api/v1/video/cameras/{id}/presets` | `video.ptz` | Saved positions `{ items: [{ id, name }] }` |
 | `POST /api/v1/video/cameras/{id}/snapshot` | `video.live` | → file (§10); its content at `/api/v1/files/{id}` |
 | `POST /api/v1/video/cameras/{id}/playback/snapshot` `{ at }` | `video.playback` | → file |
-| `POST /api/v1/video/exports` | `video.export` | → job |
+| `POST /api/v1/video/exports` `{ cameras, from, to, format, password?, reason?, stepUpToken? }` | `video.export` | 202 → export (§10) |
+| `GET /api/v1/video/exports`, `GET …/{id}` | `video.export` | Those of the caller, newest first, paged |
+| `GET /api/v1/video/exports/approvals` | `video.export` | Those that wait for the caller (§10) |
+| `POST /api/v1/video/exports/{id}/approve`, `…/reject` `{ reason }` | `video.export` | The second person decides |
+| `DELETE /api/v1/video/exports/{id}` | `video.export` | Ends one that did not end |
 | `POST /api/v1/video/cameras/{id}/bookmarks` `{ at, text, duration? }` | `video.playback` | |
 | `GET /video/v1/ws` | ticket | Proxied media signalling |
 | `GET /video/v1/ptz` | ticket | Moving one camera (§7) |
@@ -303,12 +330,16 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
 | `Video:MaxStreamsPerUser` / `MaxPlaybackSessions` | 32 / 64 |
 | `Video:PtzHoldTime` | 30 s |
 | `Video:SnapshotRetention` | 90 days |
-| `Video:MaxExportDuration` | 2 h |
+| `Video:MaxExportDuration` | 2 h (1 min to 1 day) |
+| `Video:MaxExportsPerUser` | 2 |
+| `Video:ExportApprovalWindow` | 4 h (1 min to 12 h) |
 
 Errors: `video.camera.no_provider`, `video.camera.offline`, `video.capability.unsupported`,
 `video.recording.none`, `video.preset.not_found`, `video.snapshot.too_large`, `video.snapshot.limit_reached`, `video.playback.lookback_exceeded`, `video.playback.limit_reached`, `video.ticket.invalid`, `video.ticket.expired`,
 `video.ptz.locked`, `video.limit.reached`, `video.gateway.unavailable`, `video.source.failed`, `video.codec.unsupported`,
-`video.export.failed`.
+`video.export.failed`, `video.export.right_lost`, `video.export.interrupted`,
+`video.export.limit_reached`, `video.export.not_found`, `video.export.several_systems`, `video.export.too_long`, `video.export.rejected`,
+`video.export.approval.expired`, `video.export.approval.not_pending`, `video.export.approval.self_forbidden`, `video.export.approval.right_lost`.
 
 | EventId | Level | Message |
 |---|---|---|
@@ -323,7 +354,9 @@ Errors: `video.camera.no_provider`, `video.camera.offline`, `video.capability.un
 | 3314 | Warning | The media gateway did not confirm the end of a stream of camera {Camera}; it is watched |
 | 3315 | Error | The watch over the media gateway failed and goes on: {Error} |
 | 3316 | Error | What {User} saw of the recording of camera {Camera}, {From} to {To}, is not in the audit trail: {Error} |
-| 3330 | Information | Export {ExportId} for {Cameras} cameras ready ({Bytes} bytes) |
+| 3330 | Information | Export {ExportId} of {Cameras} cameras ready ({Bytes} bytes) |
+| 3331 | Warning | Export {ExportId} ended without a file: {Error} |
+| 3332 | Error | The exports could not be worked on; trying again |
 
 Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.viewers` (gauge),
 `watchpoint.video.tickets` (counter outcome), `watchpoint.video.ptz.commands` (counter).

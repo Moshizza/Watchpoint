@@ -9,6 +9,7 @@ using Watchpoint.Automations.Internal.Control;
 using Watchpoint.Automations.Internal.Engine;
 using Watchpoint.Automations.Internal.History;
 using Watchpoint.Automations.Internal.Storage;
+using Watchpoint.Automations.Internal.Trial;
 using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Commands.Internal;
@@ -467,6 +468,14 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
     public AutomationHooks Hooks(EngineSite site) => new(_catalog, Store, Journal, site.History, Control, site.Vault, site.Proofs, new FakeNames(site.Harness.Users), _time,
         _loggers.CreateLogger<AutomationHooks>(), site.Audit);
 
+    /// <summary>The dry runs of this node.</summary>
+    public DryRuns DryRuns(EngineSite site)
+    {
+        var h = site.Harness;
+        return new(_catalog, h.Compiler, h.Identities, h.Site, h.Calendars, Control, new FakeNames(h.Users),
+            new DryRun(h.Site, h.Devices, new SiteZone(h.Registry), h.Calendars, h.Rights, h.Expressions, _time), _time);
+    }
+
     /// <summary>The starts for other modules, on this node.</summary>
     public AutomationStarts Starts(EngineSite site) => new(_catalog, Store, Journal, site.Harness.Identities);
 
@@ -696,13 +705,13 @@ internal sealed class EngineSite : IDisposable
     }
 
     /// <summary>Something asks for a run now.</summary>
-    public AutomationRunId Request(AutomationId automation, AutomationRunId? cause = null, DateTimeOffset? at = null, DeviceId? device = null)
+    public AutomationRunId Request(AutomationId automation, AutomationRunId? cause = null, DateTimeOffset? at = null, DeviceId? device = null, long? version = null)
     {
         var door = device ?? Harness.DoorA1;
         var now = at ?? Harness.Time.GetUtcNow();
         var run = AutomationRunId.From(Guid.CreateVersion7(now));
         Log.Append(LogStream.Log, new LogEnvelope(run.Value, AutomationRecords.StartRequested, now, null, Partitioning.Of(door), door, null, RecordOrigin.System, new RecordCorrelation(AutomationRun: run),
-            Harness.Records.SerializeBody(AutomationRecords.StartRequested, new StartRequestedBody(automation, Harness.Store.Rows[automation.Value].Version, now,
+            Harness.Records.SerializeBody(AutomationRecords.StartRequested, new StartRequestedBody(automation, version ?? Harness.Store.Rows[automation.Value].Version, now,
                 new Dictionary<string, WpValue> { ["device"] = WpValue.String(door.Value.ToString()) }, cause))));
         return run;
     }
