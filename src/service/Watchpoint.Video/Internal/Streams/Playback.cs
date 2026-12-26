@@ -14,6 +14,8 @@ internal sealed class Playback(DateTimeOffset start, double speed)
 
     public double Speed => speed;
 
+    public bool HasBegun => _began is not null;
+
     /// <summary>The viewer is there.</summary>
     /// <param name="now">The time.</param>
     public void Begin(DateTimeOffset now) => _began ??= now;

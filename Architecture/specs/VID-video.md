@@ -183,8 +183,9 @@ public sealed record StreamTicket(string Ticket /* 256-bit random, base64url */,
    longest time of the session, or `Identity:RefreshIdleLifetime` after the ticket, whichever comes first (IDN §6.3). A client that is still signed in
    then asks for a new ticket. The last one is of a node that cannot read who was signed out: a stream there ends when the access token it was asked for with is over
    (IDN §6.2), and live video belongs to the reads that go on until then.
-6. Audit `video.liveViewed` (aggregated per user × camera × 10 min) and `video.playbackViewed`: one record for each recording that was opened, written when it ends,
-   with `from`, `to` (how far it got) and `speed`. When the node itself dies meanwhile, that record is missing.
+6. Audit `video.liveViewed` (aggregated per user × camera × 10 min). A recording has two records: `video.playbackStarted` (`from`, `speed`) before the first picture, so that it is known
+   also when the node dies, and `video.playbackViewed` (`from`, `to`, `speed`) when it ends, with the range that was seen. Without the first one there is no stream, as for live; when the
+   second cannot be written, that is an error in the log (3316).
 7. **Timeline**: at most 31 days for each request. What is older than the person may look back is left out, and the connector is not asked for it; when nothing is left it is
    `video.playback.lookback_exceeded`. Whatever the connector answers is cut to the range.
 
@@ -307,6 +308,7 @@ Errors: `video.camera.no_provider`, `video.camera.offline`, `video.capability.un
 | 3313 | Warning | Streams could not be tidied: {Error} |
 | 3314 | Warning | The media gateway did not confirm the end of a stream of camera {Camera}; it is watched |
 | 3315 | Error | The watch over the media gateway failed and goes on: {Error} |
+| 3316 | Error | What {User} saw of the recording of camera {Camera}, {From} to {To}, is not in the audit trail: {Error} |
 | 3330 | Information | Export {ExportId} for {Cameras} cameras ready ({Bytes} bytes) |
 
 Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.viewers` (gauge),

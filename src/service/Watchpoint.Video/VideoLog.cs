@@ -33,6 +33,9 @@ internal static partial class VideoLog
     [LoggerMessage(EventId = 3315, Level = LogLevel.Error, Message = "The watch over the media gateway failed and goes on: {Error}")]
     public static partial void WatchFailed(ILogger logger, string error);
 
+    [LoggerMessage(EventId = 3316, Level = LogLevel.Error, Message = "What {User} saw of the recording of camera {Camera}, {From} to {To}, is not in the audit trail: {Error}")]
+    public static partial void PlaybackNotAudited(ILogger logger, Guid camera, Guid user, DateTimeOffset from, DateTimeOffset to, string error);
+
     [LoggerMessage(EventId = 3312, Level = LogLevel.Information, Message = "Stream of camera {Camera} for {User} ended: {Reason}")]
     public static partial void ViewerEnded(ILogger logger, Guid camera, Guid user, string reason);
 }

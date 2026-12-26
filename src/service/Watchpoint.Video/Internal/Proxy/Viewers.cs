@@ -91,8 +91,10 @@ internal sealed class Viewers
         var reason = EndReasons.GatewayLost;
         try
         {
+            // Before the first picture, and without the record there is none.
             if (stream.Playback is { } playback)
             {
+                await WriteAsync("video.playbackStarted", grant, new() { ["from"] = playback.Start.ToString("o"), ["speed"] = Text(playback.Speed) }).ConfigureAwait(false);
                 playback.Begin(_time.GetUtcNow());
             }
             else
@@ -116,7 +118,7 @@ internal sealed class Viewers
                 _failures.Enqueue(_time.GetUtcNow());
             }
 
-            if (stream.Playback is { } played)
+            if (stream.Playback is { HasBegun: true } played)
             {
                 await AuditPlaybackAsync(grant, played).ConfigureAwait(false);
             }
@@ -149,13 +151,23 @@ internal sealed class Viewers
         }
     }
 
-    /// <summary>What part of a recording somebody saw, once they have seen it.</summary>
-    private Task AuditPlaybackAsync(TicketGrant grant, Playback playback) => WriteAsync("video.playbackViewed", grant, new()
+    /// <summary>What part of a recording somebody saw, once they have seen it. That they saw it is there since the start.</summary>
+    private async Task AuditPlaybackAsync(TicketGrant grant, Playback playback)
     {
-        ["from"] = playback.Start.ToString("o"),
-        ["to"] = playback.PositionAt(_time.GetUtcNow()).ToString("o"),
-        ["speed"] = playback.Speed.ToString(CultureInfo.InvariantCulture),
-    });
+        var to = playback.PositionAt(_time.GetUtcNow());
+        try
+        {
+            await WriteAsync("video.playbackViewed", grant, new() { ["from"] = playback.Start.ToString("o"), ["to"] = to.ToString("o"), ["speed"] = Text(playback.Speed) }).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // The stream is over: there is nobody to refuse it to.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            VideoLog.PlaybackNotAudited(_logger, grant.Camera.Value, grant.Requester.User.Value, playback.Start, to, ex.GetType().Name);
+        }
+    }
+
+    private static string Text(double speed) => speed.ToString(CultureInfo.InvariantCulture);
 
     private async Task WriteAsync(string action, TicketGrant grant, Dictionary<string, string> details)
     {

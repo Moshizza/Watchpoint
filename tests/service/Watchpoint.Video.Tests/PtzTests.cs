@@ -122,6 +122,7 @@ public sealed class PtzTests
         await client.SendAsync(Left);
         await Eventually.UntilAsync(() => node.Lock.Moves.Count == 1, ct: Ct);
         node.Lock.Ended.ShouldBeEmpty();
+        var said = client.ReasonAsync();
 
         switch (reason)
         {
@@ -148,13 +149,14 @@ public sealed class PtzTests
                 break;
         }
 
-        await node.AdvanceUntilAsync(() => client.Served.IsCompleted);
+        await node.AdvanceAsync(TimeSpan.FromSeconds(1), () => client.Served.IsCompleted);
+        await client.Served;
         node.Lock.Ended.ShouldBe([node.Lock.Moves[0].Caller.Source]);
         node.Lock.LetGo.Count.ShouldBe(reason == "rightLost" ? 1 : 0);
         node.Ptz.CountOf(VideoHarness.Alice.User).ShouldBe(0);
         if (reason is not ("left" or "shutdown"))
         {
-            (await client.ReasonAsync()).ShouldBe(reason);
+            (await said).ShouldBe(reason);
         }
     }
 

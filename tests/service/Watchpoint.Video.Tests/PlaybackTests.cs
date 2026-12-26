@@ -3,6 +3,7 @@ using Watchpoint.Integration.Abstractions.Features.Video;
 using Watchpoint.Integrations.Testing;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Rights.Contracts;
+using Watchpoint.Testing.Async;
 using Watchpoint.Video.Contracts;
 using Watchpoint.Video.Internal.Proxy;
 using Xunit;
@@ -94,16 +95,40 @@ public sealed class PlaybackTests
     {
         await using var node = await VideoHarness.StartAsync();
         var viewer = await node.OpenAsync((await PlayAsync(node, _now.AddHours(-1), 4)).Value);
-        node.Audit.Records.ShouldBeEmpty();
+        await Eventually.UntilAsync(() => node.Audit.Records.Count == 1, ct: Ct);
+        var opened = node.Audit.Records.Single();
+        opened.Action.Value.ShouldBe("video.playbackStarted", "it is known from the first picture on, whatever happens to the node");
+        opened.Details!.Value.GetProperty("from").GetString().ShouldBe(_now.AddHours(-1).ToString("o"));
         node.Time.Advance(TimeSpan.FromSeconds(30));
         await viewer.CloseAsync();
         await viewer.Served;
 
-        var record = node.Audit.Records.ShouldHaveSingleItem();
+        node.Audit.Records.Count.ShouldBe(2);
+        var record = node.Audit.Records.Last();
         record.Action.Value.ShouldBe("video.playbackViewed");
         record.Objects.Single().Id.ShouldBe(VideoHarness.Camera.Value);
         string? Detail(string name) => record.Details!.Value.GetProperty(name).GetString();
         (Detail("from"), Detail("to"), Detail("speed")).ShouldBe((_now.AddHours(-1).ToString("o"), _now.AddHours(-1).AddMinutes(2).ToString("o"), "4"));
+    }
+
+    [Fact]
+    public async Task VID_U_094_Without_its_record_nobody_sees_a_recording_and_a_missing_end_is_an_error()
+    {
+        await using var node = await VideoHarness.StartAsync();
+        node.Audit.Fails = true;
+        var ticket = (await PlayAsync(node, _now.AddHours(-1))).Value;
+        var grant = node.Viewers.Admit(ticket.Ticket, VideoHarness.Alice.Address).Value;
+        var (_, far) = await SocketPair.CreateAsync();
+        await Should.ThrowAsync<IOException>(() => node.Viewers.ServeAsync(grant, far, Ct));
+        node.Go2rtc.Signallings.ShouldBeEmpty();
+        node.Logs.WithEventId(3316).ShouldBeEmpty("nothing was seen");
+
+        node.Audit.Fails = false;
+        var viewer = await node.OpenAsync((await PlayAsync(node, _now.AddHours(-1))).Value);
+        node.Audit.Fails = true;
+        await viewer.CloseAsync();
+        await viewer.Served;
+        node.Logs.WithEventId(3316).Count().ShouldBe(1);
     }
 
     [Theory]
@@ -115,6 +140,7 @@ public sealed class PlaybackTests
         await using var node = await VideoHarness.StartAsync();
         node.Grants.Limits = new GrantConstraints(MaxLookback: TimeSpan.FromHours(2));
         var viewer = await node.OpenAsync((await PlayAsync(node, _now.AddHours(-2), how == "slow" ? 0.5 : 1)).Value);
+        await viewer.ConnectAsync();
         var end = viewer.ReadAsync();
         for (var second = 0; second < 100; second++)
         {
@@ -133,14 +159,17 @@ public sealed class PlaybackTests
                 break;
         }
 
-        await node.AdvanceUntilAsync(() => end.IsCompleted);
-        viewer.Reason.ShouldBe(EndReasons.RightLost);
-        await viewer.Served;
         if (how == "slow")
         {
             // Half as fast: a minute behind after two.
-            node.Time.GetUtcNow().ShouldBeGreaterThan(_now.AddMinutes(2));
+            node.Time.Advance(TimeSpan.FromSeconds(20));
+            await Task.Yield();
+            end.IsCompleted.ShouldBeFalse();
         }
+
+        await node.AdvanceAsync(TimeSpan.FromSeconds(1), () => end.IsCompleted);
+        viewer.Reason.ShouldBe(EndReasons.RightLost);
+        await viewer.Served;
     }
 
     [Fact]
