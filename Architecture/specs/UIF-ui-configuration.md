@@ -379,6 +379,14 @@ One page, `/config/notifications` (`config.notifications.view`; changes need `.e
 - **Test message** to an address, through the channel as it is saved; the answer of the provider when it fails.
 - The form of a GSM modem says that sending through one was never tried with a real modem (NOT §9.2).
 
+**On-call rosters** (NOT §10): list with who is on duty now, and the fallback when nobody of them can be reached.
+
+- The editor `/config/notifications/rosters/:id` (`?new=1` in a draft) is an `ObjectEditor` (§6): draft or quick edit. Each entry has its people in the order of calling, hours by
+  weekday, a calendar, a first and last day, and its order; what a date does (it replaces the entries of a higher order) is said there.
+- **Plan** `/config/notifications/rosters/:id/plan`: a week or a month in the time zone of the roster, today marked, and the hours in which only the fallback is left in words and colour.
+- **Swap** on a day of the plan opens the editor with an entry for that day before all others, with the hours that begin on that day; a night belongs to the day on which it begins.
+- In a `Notify` action a roster is told all at once or one after the other, every 1 to 240 minutes (`step`).
+
 ## 10. Users, groups and rights (T3.14)
 
 - **UsersGrid**: columns name, login, kind (user/template), groups, enabled, validity, last

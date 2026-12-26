@@ -184,8 +184,35 @@ internal sealed class ClusterNodesCollector(IClusterHealthSource? source) : IHea
         [
             new("cluster.witness", Category, Texts.Item("clusterWitness"), [], s.Servers == 2 ? HealthStatus.Warning : HealthStatus.Ok,
                 s.Servers == 2 ? Texts.Says("clusterNoWitness") : null, "health.cluster.witness"),
+            new("cluster.copies", Category, Texts.Item("clusterCopies"), [],
+                s.Copies == 1 ? HealthStatus.Warning : HealthStatus.Ok, s.Copies == 1 ? Texts.Says("clusterOneCopy") : null, "health.cluster.copies"),
             .. s.Removed.Select(r => new HealthReading($"cluster.removed.{r.Id:N}", Category, Texts.Item("clusterRemoved", ("node", r.Name)), [],
                 HealthStatus.Warning, Texts.Says("clusterRemoved", ("node", r.Name), ("at", r.At)), "health.cluster.removed")),
         ];
+    }
+}
+
+/// <summary>The event log of the node that founds a cluster (HLT §5): not ready for one, or the log of before still on the disk.</summary>
+internal sealed class FirstNodeCollector(HealthNode self, IClusterHealthSource? source) : IHealthCollector
+{
+    public string Name => "FirstNode";
+
+    public string Category => HealthCategories.EventLog;
+
+    public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        if (source?.FirstNode is not { } s)
+        {
+            return ValueTask.FromResult<IReadOnlyList<HealthReading>>([]);
+        }
+
+        static long Megabytes(long bytes) => (bytes + (1 << 20) - 1) >> 20;
+        return ValueTask.FromResult<IReadOnlyList<HealthReading>>(
+        [
+            new($"cluster.firstNode.{self.Id:N}", Category, Texts.Item("clusterFirstNode", ("node", self.Name)), [], s.NotReady ? HealthStatus.Error : HealthStatus.Ok,
+                s is { NeededBytes: { } needed, FreeBytes: { } free } ? Texts.Says("clusterFirstNodeSpace", ("needed", Megabytes(needed)), ("free", Megabytes(free)))
+                : s.NotReady ? Texts.Says("clusterFirstNodeFailed")
+                : s.OldLogBytes is { } old ? Texts.Says("clusterOldLog", ("size", Megabytes(old))) : null, "health.cluster.firstNode", HealthScope.Node),
+        ]);
     }
 }

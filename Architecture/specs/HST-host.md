@@ -402,7 +402,7 @@ signals the host only and the host stops its children in order.
 listen: 127.0.0.1:<Nats:Port>
 server_name: "<Nats:ServerName, default NodeId>"
 jetstream { store_dir: "<Nats:StorePath>/store", max_memory_store: 256MB, max_file_store: <bytes: 20% of free disk, min 10GB> }
-authorization { token: "<token>" }
+authorization { users: [ { user: "watchpoint", password: "<token>" } ] }
 max_payload: 4MB
 cluster { name: "<Site:Id>", listen: "0.0.0.0:<Nats:ClusterPort>", routes: [<Nats:Routes>] }   # only when Nats:Routes is not empty (CLU §4)
 ```
@@ -411,11 +411,16 @@ cluster { name: "<Site:Id>", listen: "0.0.0.0:<Nats:ClusterPort>", routes: [<Nat
   loopback (each node's services use their local server). Validation: `Nats:ClusterPort` 1–65535 and different from
   `Nats:Port`, routes are `nats-route://host:port`, `Nats:ServerName` without spaces or quotes. Routes written by hand have
   no TLS and belong on a trusted network.
-- **Known nodes** (T9.01b, CLU §4.2): with `<nats>/peers.json` besides the routes, the configuration has `authorization { users }` with one user for the
-  services and a system user (`<nats>/system-token`; only this node uses it, to have the configuration read again) instead of the token, and `cluster { tls }`
+- **Known nodes** (T9.01b, CLU §4.2): with `<nats>/peers.json` besides the routes, the configuration also has a system user
+  (`<nats>/system-token`; only this node uses it, to have the configuration read again), and `cluster { tls }`
   with `route.crt`, `route.key` and `route-ca.crt` next to it, `verify: true` and the keys of the nodes in `pinned_certs`. All these files are owner-only.
-  The streams stay: token and users are the same account. `max_file_store` is computed once per start, so that a new list changes nothing else.
+  `max_file_store` is computed once per start, so that a new list changes nothing else.
 
+- **First node** (T9.01c, CLU §4.3): with `Cluster:Enabled` and no routes the start copies the event log to the store of a cluster, once.
+- A user, not a token, since T9.01c: a token and a system user do not go together, and a client must not depend on whether the server is a member. The
+  streams stay: both are the same account.
+- The token stays the same while the node runs, also after the secrets module has taken over its file (SEC §9): a new one would shut the services out when the
+  configuration is read again.
 - The token is 32 random bytes (base64url) stored in `<Data>/nats/token` (permissions
   owner-only) until SEC exists, then moved into the vault (SEC §9 migration step). `nats.conf` holds the
   token, so it is owner-only too (as is the folder); both are replaced atomically. The token is never passed on
@@ -423,7 +428,7 @@ cluster { name: "<Site:Id>", listen: "0.0.0.0:<Nats:ClusterPort>", routes: [<Nat
 - Executable: `<Paths:Binaries>/nats-server(.exe)`. Before the start the host runs `nats-server --version`
   (10 s limit) and refuses a version below **2.12** (ADR-001) or an unreadable one
   (`host.nats.version_unsupported`); a missing binary is `host.process.executable_missing`. Both stop the start-up.
-- Readiness: TCP probe on the port (30 s), then a NATS client connects with the token and JetStream answers
+- Readiness: TCP probe on the port (30 s), then a NATS client connects with the user and the token and JetStream answers
   (30 s) — `BundledNatsStartupTask`, phase `Infrastructure`, order 0. PIP gets URL and token from the
   `NatsEndpoint` registered by the host (both modes).
 - The server's log (stderr) is logged at Information in category `Watchpoint.Child.Nats`.
@@ -561,6 +566,19 @@ Every step is idempotent: applying the seed again creates nothing twice.
 | 1159 | Critical | Supervision of child {Name} stopped on an internal error |
 | 1160 | Error | StateChanged handler of child {Name} failed |
 | 1161 | Information | Bundled NATS server {Version} ready at {Url} (pid {Pid}) |
+| 1162 | Information | This node becomes the first one of a cluster: its event log ({Megabytes} MB) is copied once |
+| 1163 | Information | Copying the event log for the cluster: {Percent} % ({Copied} of {Total} MB, {Seconds} s) |
+| 1164 | Information | The event log is the one of a cluster now ({Streams} streams); the log of before ({Bytes} bytes) is kept |
+| 1165 | Error | The event log cannot be copied: {Needed} MB needed in {Folder}, {Free} MB free; the node goes on alone |
+| 1166 | Error | The event log could not be copied for the cluster; the node goes on alone |
+| 1167 | Error | The event log of before stays in {Folder}: the new one lacks records of {Streams} |
+| 1168 | Information | The event log of before the cluster is deleted ({Bytes} bytes) |
+| 1169 | Warning | The event log of before the cluster could not be deleted yet: {Folder} |
+| 1170 | Information | The stream {Stream} gets {Copies} copies instead of {Before} |
+| 1171 | Warning | The event log has fewer copies than there are servers for; tried again every 30 s: {Reason} |
+| 1172 | Warning | The cluster of one did not form, tried again: {Reason} |
+| 1173 | Warning | The stream {Stream} is copied once more: a consumer is missing ({Consumer}) |
+| 1174 | Warning | A start was cut off while the event log was made ready for a cluster, and this node does not found one any more: it goes on with the log of before |
 | 1141 | Warning | Development seed section {Section} skipped: no module of this node handles it |
 | 1142 | Information | Development seed not applied: {Section} already has data |
 | 1143 | Information | Development seed {Path} applied: {Sections} |

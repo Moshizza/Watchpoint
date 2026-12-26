@@ -1,5 +1,4 @@
 import { useCulture, useT } from '@watchpoint/i18n';
-import { formatDateTime } from '@watchpoint/i18n';
 import { displayName, formatWpValue } from '@watchpoint/model';
 import { useDeviceState, useDeviceStates } from '@watchpoint/live';
 import { DataGrid, ErrorView, PropertyValue, StateBadge, type DataGridColumn, type SortingState } from '@watchpoint/ui';
@@ -9,6 +8,7 @@ import { inputClass } from '../auth/SignInPage.tsx';
 import { useErrorText } from '../shared/errors.ts';
 import { deviceTitle, useTypeName, type DeviceRow } from '../shared/names.ts';
 import { useDeviceList, useLocations, useServers, type DeviceListQuery } from '../shared/queries.ts';
+import { useNow, useSiteTime } from '../shared/siteTime.ts';
 import { StaleNote } from '../shared/StaleNote.tsx';
 import { toBadgeState } from '../shared/states.ts';
 import { TabLink } from '../shell/TabLink.tsx';
@@ -49,11 +49,12 @@ function PrimaryValueCell(props: { id: string }) {
 function LastChangeCell(props: { id: string }) {
   const { culture } = useCulture();
   const state = useDeviceState(props.id);
-  const [now] = useState(() => Date.now());
+  const when = useSiteTime();
+  const now = useNow(10_000);
   if (state === undefined || state.updatedAt === '') {
     return null;
   }
-  const seconds = Math.round((new Date(state.updatedAt).getTime() - now) / 1000);
+  const seconds = Math.round(Math.min(new Date(state.updatedAt).getTime() - now, 0) / 1000);
   const formatter = new Intl.RelativeTimeFormat(culture, { numeric: 'auto' });
   const relative =
     Math.abs(seconds) < 60
@@ -63,7 +64,7 @@ function LastChangeCell(props: { id: string }) {
         : Math.abs(seconds) < 86_400
           ? formatter.format(Math.round(seconds / 3600), 'hour')
           : formatter.format(Math.round(seconds / 86_400), 'day');
-  return <span title={formatDateTime(state.updatedAt, { culture, timeZone: 'UTC', style: 'short' })}>{relative}</span>;
+  return <span title={when(state.updatedAt)}>{relative}</span>;
 }
 
 /** The device list of the selected scope (spec UIO §5.2). */

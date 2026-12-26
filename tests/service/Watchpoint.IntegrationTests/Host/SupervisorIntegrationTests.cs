@@ -61,7 +61,7 @@ public sealed class SupervisorIntegrationTests
             await using var connection = new NatsConnection(NatsOpts.Default with
             {
                 Url = endpoint.Url,
-                AuthOpts = new NatsAuthOpts { Token = endpoint.Token },
+                AuthOpts = new NatsAuthOpts { Username = endpoint.User, Password = endpoint.Token },
                 ReconnectWaitMin = TimeSpan.FromMilliseconds(100),
                 ReconnectWaitMax = TimeSpan.FromMilliseconds(500),
             });

@@ -23,6 +23,9 @@ public static class NatsClientCheck
             Name = "watchpoint-host-readiness",
             AuthOpts = AuthOf(endpoint),
             ConnectTimeout = TimeSpan.FromSeconds(2),
+
+            // A question that comes before JetStream is there gets no answer; the default would wait 5 s for it.
+            RequestTimeout = TimeSpan.FromSeconds(2),
         };
         await using var connection = new NatsConnection(options);
         await connection.ConnectAsync().AsTask().WaitAsync(ct).ConfigureAwait(false);
