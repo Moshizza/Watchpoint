@@ -246,6 +246,78 @@ public sealed class IdentityDirectoryTests : IDisposable
     }
 
     [Fact]
+    public async Task IDN_U_191_The_rights_module_is_told_when_nothing_matches_any_more()
+    {
+        var template = (await _h.UserDirectory.CreateAsync(new NewUser("tpl-guards", "Guards", Kind: UserKind.Template), null, _system, Ct)).Value;
+        _dir.AddUser("jdoe", "Directory-Pass-1", "John Doe").AddGroup("Guards", JDoeDn).AddGroup("Others");
+        await ProviderAsync(mappings: [new DirectoryGroupMapping("cn=Guards,ou=groups,dc=corp,dc=local", template, [])]);
+        var auth = _h.CreateAuthService();
+        await auth.SignInLocalAsync(new SignInRequest("jdoe", "Directory-Pass-1", _desktop), Ct);
+        _h.MappingTarget.Requests.Last().TemplateUser.ShouldBe(template);
+
+        _dir.Set(JDoeDn, "memberOf", "cn=Others,ou=groups,dc=corp,dc=local");
+        (await auth.SignInLocalAsync(new SignInRequest("jdoe", "Directory-Pass-1", _desktop), Ct)).IsSuccess.ShouldBeTrue();
+
+        _h.MappingTarget.Requests.Count.ShouldBe(2);
+        _h.MappingTarget.Requests.Last().ShouldSatisfyAllConditions(r => r.TemplateUser.ShouldBeNull(), r => r.GroupsComplete.ShouldBeTrue());
+    }
+
+    [Fact]
+    public async Task IDN_U_192_A_failed_group_search_is_no_sign_in_without_groups()
+    {
+        _dir.AddUser("jdoe", "Directory-Pass-1", "John Doe").AddGroup("Guards", JDoeDn);
+        var group = UserGroupId.New();
+        var settings = Settings() with { GroupMembership = LdapGroupMembership.GroupSearch, GroupSearchBase = "ou=nowhere,dc=corp,dc=local", GroupFilter = "(member={dn})" };
+        await ProviderAsync(settings: settings, mappings: [new DirectoryGroupMapping("cn=Guards,ou=groups,dc=corp,dc=local", null, [group])]);
+
+        var refused = await _h.CreateAuthService().SignInLocalAsync(new SignInRequest("jdoe", "Directory-Pass-1", _desktop), Ct);
+
+        refused.Error.Code.Value.ShouldBe("identity.directory.unavailable");
+        _h.MappingTarget.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task IDN_U_193_Groups_named_in_part_take_nothing_away()
+    {
+        _dir.AddUser("jdoe", "Directory-Pass-1", "John Doe").AddGroup("Guards", JDoeDn).AddGroup("Night", JDoeDn);
+        var guards = UserGroupId.New();
+        var night = UserGroupId.New();
+        await ProviderAsync(mappings:
+        [
+            new DirectoryGroupMapping("cn=Guards,ou=groups,dc=corp,dc=local", null, [guards]),
+            new DirectoryGroupMapping("cn=Night,ou=groups,dc=corp,dc=local", null, [night]),
+        ]);
+        var auth = _h.CreateAuthService();
+        await auth.SignInLocalAsync(new SignInRequest("jdoe", "Directory-Pass-1", _desktop), Ct);
+
+        // Active Directory: a part of a long list.
+        _dir.Unset(JDoeDn, "memberOf").Set(JDoeDn, "memberOf;range=0-1499", "cn=Guards,ou=groups,dc=corp,dc=local");
+        await auth.SignInLocalAsync(new SignInRequest("jdoe", "Directory-Pass-1", _desktop), Ct);
+        _h.MappingTarget.Requests.Last().ShouldSatisfyAllConditions(
+            r => r.GroupsComplete.ShouldBeFalse(), r => r.AddToGroups.ShouldBe([guards]), r => r.RemoveFromGroups.ShouldBeEmpty());
+
+        // The whole list again: what was put off is done now.
+        _dir.Unset(JDoeDn, "memberOf;range=0-1499").Set(JDoeDn, "memberOf", "cn=Guards,ou=groups,dc=corp,dc=local");
+        await auth.SignInLocalAsync(new SignInRequest("jdoe", "Directory-Pass-1", _desktop), Ct);
+        _h.MappingTarget.Requests.Last().RemoveFromGroups.ShouldBe([night]);
+    }
+
+    [Fact]
+    public async Task IDN_U_194_A_deleted_provider_takes_what_its_mappings_gave()
+    {
+        _dir.AddUser("jdoe", "Directory-Pass-1", "John Doe").AddGroup("Guards", JDoeDn);
+        var group = UserGroupId.New();
+        var provider = await ProviderAsync(mappings: [new DirectoryGroupMapping("cn=Guards,ou=groups,dc=corp,dc=local", null, [group])]);
+        var signed = (await _h.CreateAuthService().SignInLocalAsync(new SignInRequest("jdoe", "Directory-Pass-1", _desktop), Ct)).Value.ShouldBeOfType<SignInOutcome.Signed>();
+
+        (await _h.Providers.DeleteAsync(provider.Id, _system, Ct)).IsSuccess.ShouldBeTrue();
+
+        _h.MappingTarget.Requests.Count.ShouldBe(2);
+        _h.MappingTarget.Requests.Last().ShouldSatisfyAllConditions(
+            r => r.User.ShouldBe(signed.User.Id), r => r.TemplateUser.ShouldBeNull(), r => r.AddToGroups.ShouldBeEmpty(), r => r.RemoveFromGroups.ShouldBe([group]));
+    }
+
+    [Fact]
     public async Task IDN_U_036_Nested_groups_use_the_matching_rule_in_chain()
     {
         _dir.AddUser("jdoe", "Directory-Pass-1", "John Doe");
@@ -470,6 +542,8 @@ public sealed class IdentityDirectoryTests : IDisposable
         UserSearchBase: "ou=people,dc=corp,dc=local",
         UserFilter: "(&(objectClass=person)(uid={login}))",
         GroupMembership: LdapGroupMembership.MemberOf);
+
+    private const string JDoeDn = "uid=jdoe,ou=people,dc=corp,dc=local";
 
     private static IdentityProviderDraft Draft(LdapProviderSettings settings, ProvisioningMode mode = ProvisioningMode.Jit, IReadOnlyList<DirectoryGroupMapping>? mappings = null) =>
         new("Corp directory", IdentityProviderKind.Ldap, Provisioning: mode, Mappings: mappings, Ldap: settings);
