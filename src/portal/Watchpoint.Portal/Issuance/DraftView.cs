@@ -16,6 +16,9 @@ internal sealed record DraftView(
         hasNumber ? licence.LicenceId : null, licence.Version, licence.Type, licence.Model, licence.Edition, licence.Quotas, licence.Features, licence.Constraints.Countries,
         current?.LicenceId, current?.Version, current is null ? [] : [.. Compare(current, licence)]);
 
+    /// <summary>The last day of the support of a perpetual licence, or of the licence itself.</summary>
+    public static DateOnly Until(LicenceModel model) => model.SupportUntil ?? DateOnly.FromDateTime((model.TermEnd ?? model.ExpiresAt)!.Value.UtcDateTime);
+
     private static IEnumerable<Difference> Compare(LicencePayload from, LicencePayload to)
     {
         foreach (var (before, after) in Fields(from).Zip(Fields(to)))
@@ -59,7 +62,7 @@ internal sealed record DraftView(
     private static IEnumerable<(string Name, string? Value)> Fields(LicencePayload licence) =>
     [
         ("customer", licence.Customer.Id), ("partner", licence.Partner?.Id), ("site", licence.Site.Name), ("type", Name(licence.Type)), ("model", Name(licence.Model.Kind)),
-        ("until", (licence.Model.SupportUntil ?? DateOnly.FromDateTime((licence.Model.TermEnd ?? licence.Model.ExpiresAt)!.Value.UtcDateTime)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
+        ("until", Until(licence.Model).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
         ("edition", licence.Edition), ("deviceUnits", Number(licence.Quotas.DeviceUnits)), ("desktopSeats", Number(licence.Quotas.DesktopSeats)), ("webSeats", Number(licence.Quotas.WebSeats)),
         ("mobileUsers", Number(licence.Quotas.MobileUsers)), ("nodes", Number(licence.Quotas.Nodes)), ("remoteHosts", Number(licence.Quotas.RemoteHosts)),
         ("countries", licence.Constraints.Countries is { } countries ? string.Join(' ', countries) : null),

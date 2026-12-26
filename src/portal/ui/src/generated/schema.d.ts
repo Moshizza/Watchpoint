@@ -13,24 +13,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
+        post: operations["uploadRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -342,28 +325,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: {
-            parameters: {
-                query?: {
-                    after?: string;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["OrderView"][];
-                    };
-                };
-            };
-        };
+        get: operations["listOrders"];
         put?: never;
         post: {
             parameters: {
@@ -400,26 +362,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
+        get: operations["getOrder"];
         put?: never;
         post?: never;
         delete?: never;
@@ -634,28 +577,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: {
-            parameters: {
-                query?: {
-                    after?: string;
-                    installation?: string;
-                    status?: string;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
+        get: operations["listRequests"];
         put?: never;
         post: {
             parameters: {
@@ -791,26 +713,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
+        get: operations["getRequest"];
         put?: never;
         post?: never;
         delete?: never;
@@ -828,30 +731,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        post: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    id: string;
-                };
-                cookie?: never;
-            };
-            requestBody: {
-                content: {
-                    "application/json": components["schemas"]["NewComment"];
-                };
-            };
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
-                };
-            };
-        };
+        post: operations["addComment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1060,28 +940,23 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: {
-            parameters: {
-                query?: {
-                    after?: string;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["InstallationView"][];
-                    };
-                };
-            };
+        get: operations["listInstallations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/installations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
         };
+        get: operations["getInstallation"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1245,30 +1120,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: {
-            parameters: {
-                query?: {
-                    after?: string;
-                    installation?: string;
-                    version?: number | string;
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description OK */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["LicenceRow"][];
-                    };
-                };
-            };
-        };
+        get: operations["listLicences"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1358,7 +1210,7 @@ export interface components {
     schemas: {
         Approval: {
             /** Format: int32 */
-            revision: number | string;
+            revision: number;
             lines: string[];
             /** @default false */
             registerNewKey: boolean;
@@ -1366,7 +1218,7 @@ export interface components {
         };
         AuditView: {
             /** Format: int64 */
-            id: number | string;
+            id: number;
             /** Format: date-time */
             at: string;
             /** Format: uuid */
@@ -1378,12 +1230,46 @@ export interface components {
             organisationId: null | string;
             details: string;
         };
+        /** @enum {unknown} */
+        CheckKind: "usageAboveOrder" | "hardwareElsewhere" | "manyRehosts" | "countryNotInOrder" | "severalAddresses" | "oldVersion" | "otherKey";
+        CheckView: {
+            kind: components["schemas"]["CheckKind"];
+            values: string[];
+        };
         Choice: {
             lines: string[];
             type?: components["schemas"]["LicenceType"];
         };
         CodeRequest: {
             code: string;
+        };
+        CommentView: {
+            /** Format: date-time */
+            at: string;
+            author: null | string;
+            fromTeam: boolean;
+            internal: boolean;
+            text: string;
+        };
+        Difference: {
+            what: string;
+            from: null | string;
+            to: null | string;
+        };
+        DraftView: {
+            licenceId: null | string;
+            /** Format: int32 */
+            version: number;
+            type: components["schemas"]["LicenceType"];
+            model: components["schemas"]["LicenceModel"];
+            edition: string;
+            quotas: components["schemas"]["LicenceQuotas"];
+            features: string[];
+            countries: null | string[];
+            currentLicenceId: null | string;
+            /** Format: int32 */
+            currentVersion: null | number;
+            differences: components["schemas"]["Difference"][];
         };
         DuplicateDecision: {
             duplicate: boolean;
@@ -1421,17 +1307,46 @@ export interface components {
             lastCheckInAt: null | string;
             duplicate: boolean;
             /** Format: int32 */
-            openFlags: null | number | string;
+            openFlags: null | number;
+            licence?: null | components["schemas"]["SiteLicence"];
         };
         /** @enum {unknown} */
         ItemKind: "edition" | "deviceUnits" | "desktopSeats" | "webSeats" | "mobileUsers" | "nodes" | "remoteHosts" | "feature";
         JsonElement: unknown;
+        LicenceContent: {
+            edition: string;
+            quotas: components["schemas"]["LicenceQuotas"];
+            features: string[];
+        };
+        LicenceModel: {
+            kind: components["schemas"]["LicenceModelKind"];
+            /** Format: date */
+            supportUntil?: null | string;
+            /** Format: date-time */
+            termEnd?: null | string;
+            /** Format: date-time */
+            expiresAt?: null | string;
+        };
         /** @enum {unknown} */
         LicenceModelKind: "perpetual" | "subscription" | "trial" | "demo" | "nfr" | "developer";
+        LicenceQuotas: {
+            /** Format: double */
+            deviceUnits?: null | number;
+            /** Format: int32 */
+            desktopSeats?: null | number;
+            /** Format: int32 */
+            webSeats?: null | number;
+            /** Format: int32 */
+            mobileUsers?: null | number;
+            /** Format: int32 */
+            nodes?: null | number;
+            /** Format: int32 */
+            remoteHosts?: null | number;
+        };
         LicenceRow: {
             licenceId: string;
             /** Format: int32 */
-            version: number | string;
+            version: number;
             installationId: string;
             siteName: string;
             /** Format: uuid */
@@ -1442,11 +1357,17 @@ export interface components {
             /** Format: date-time */
             revokedAt: null | string;
         };
-        /**
-         * @default hardwareBound
-         * @enum {unknown}
-         */
-        LicenceType: "hardwareBound" | "onlineValidated";
+        /** @enum {unknown} */
+        LicenceType: "hardwareBound" | "onlineValidated" | null;
+        LineView: {
+            /** Format: uuid */
+            id: string;
+            orderNumber: string;
+            /** Format: int32 */
+            site: number;
+            item: components["schemas"]["OrderItemView"];
+            chosen: boolean;
+        };
         MeView: {
             /** Format: uuid */
             id: string;
@@ -1474,17 +1395,17 @@ export interface components {
         NewOrderLine: {
             product: string;
             /** Format: int32 */
-            quantity: number | string;
+            quantity: number;
             /**
              * Format: int32
              * @default 1
              */
-            site: number | string;
+            site: number;
             /**
              * Format: int32
              * @default 0
              */
-            line: number | string;
+            line: number;
         };
         NewOrganisation: {
             kind: components["schemas"]["OrganisationKind"];
@@ -1511,16 +1432,16 @@ export interface components {
         };
         OrderItemView: {
             /** Format: int32 */
-            line: number | string;
+            line: number;
             productCode: string;
             kind: components["schemas"]["ItemKind"];
             value: null | string;
             /** Format: int32 */
-            quantity: number | string;
+            quantity: number;
         };
         OrderSiteView: {
             /** Format: int32 */
-            number: number | string;
+            number: number;
             codeEnding: string;
             used: boolean;
             items: components["schemas"]["OrderItemView"][];
@@ -1532,8 +1453,10 @@ export interface components {
             number: string;
             /** Format: uuid */
             customerId: string;
+            customerName: string;
             /** Format: uuid */
             partnerId: null | string;
+            partnerName: null | string;
             model: components["schemas"]["LicenceModelKind"];
             /** Format: date */
             until: string;
@@ -1574,7 +1497,7 @@ export interface components {
             kind: components["schemas"]["ItemKind"];
             value: null | string;
             /** Format: int32 */
-            amount: number | string;
+            amount: number;
             disabled: boolean;
         };
         RecoveryCodes: {
@@ -1582,8 +1505,69 @@ export interface components {
         };
         Refusal: {
             /** Format: int32 */
-            revision: number | string;
+            revision: number;
             message: string;
+        };
+        /** @enum {unknown} */
+        RequestKind: "activation" | "modification" | "rehost" | "renewal";
+        RequestReceipt: {
+            /** Format: uuid */
+            requestId: string;
+            status: components["schemas"]["RequestStatus"];
+        };
+        RequestRow: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["RequestKind"];
+            status: components["schemas"]["RequestStatus"];
+            /** Format: date-time */
+            receivedAt: string;
+            installationId: string;
+            siteName: string;
+            /** Format: uuid */
+            customerId: string;
+            customerName: string;
+        };
+        RequestSite: {
+            name: string;
+            installationId: string;
+            timezone: string;
+            country: null | string;
+        };
+        /** @enum {unknown} */
+        RequestStatus: "submitted" | "inReview" | "approved" | "issued" | "rejected" | "needsCorrection";
+        RequestUsage: {
+            /** Format: double */
+            deviceUnits: number;
+            /** Format: int32 */
+            desktopSeats: number;
+            /** Format: int32 */
+            webSeats: number;
+            /** Format: int32 */
+            mobileUsers: number;
+            /** Format: int32 */
+            nodes: number;
+            /** Format: int32 */
+            remoteHosts: number;
+            features: string[];
+        };
+        RequestView: {
+            request: components["schemas"]["RequestRow"];
+            /** Format: int32 */
+            revision: number;
+            uploaded: boolean;
+            hasCode: boolean;
+            currentLicenceId: null | string;
+            site: components["schemas"]["RequestSite"];
+            nodes: string[];
+            usage: components["schemas"]["RequestUsage"];
+            watchpointVersion: string;
+            /** Format: date-time */
+            createdAt: string;
+            text: null | string;
+            message: null | string;
+            comments: components["schemas"]["CommentView"][];
+            team: null | components["schemas"]["TeamView"];
         };
         Revocation: {
             reason: string;
@@ -1609,12 +1593,33 @@ export interface components {
             staffSignIn: boolean;
             user: null | components["schemas"]["MeView"];
         };
+        SiteLicence: {
+            licenceId: string;
+            /** Format: int32 */
+            version: number;
+            revoked: boolean;
+            edition: string;
+            model: components["schemas"]["LicenceModelKind"];
+            /** Format: date */
+            until: string;
+            quotas: components["schemas"]["LicenceQuotas"];
+        };
         StageView: {
             stage: components["schemas"]["SessionStage"];
         };
         Take: {
             /** Format: int32 */
-            revision: number | string;
+            revision: number;
+        };
+        TeamView: {
+            assignedTo: null | string;
+            firstApprovedBy: null | string;
+            decidedBy: null | string;
+            checks: components["schemas"]["CheckView"][];
+            lines: components["schemas"]["LineView"][];
+            content: null | components["schemas"]["LicenceContent"];
+            type: null | components["schemas"]["LicenceType"];
+            licence: null | components["schemas"]["DraftView"];
         };
         TimeView: {
             /** Format: date-time */
@@ -1647,6 +1652,30 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    uploadRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestReceipt"];
+                };
+            };
+        };
+    };
     getSession: {
         parameters: {
             query?: never;
@@ -2114,7 +2143,7 @@ export interface operations {
     listAudit: {
         parameters: {
             query?: {
-                before?: number | string;
+                before?: number;
             };
             header?: never;
             path?: never;
@@ -2129,6 +2158,189 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuditView"][];
+                };
+            };
+        };
+    };
+    listOrders: {
+        parameters: {
+            query?: {
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderView"][];
+                };
+            };
+        };
+    };
+    getOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderView"];
+                };
+            };
+        };
+    };
+    listRequests: {
+        parameters: {
+            query?: {
+                after?: string;
+                installation?: string;
+                newest?: boolean;
+                status?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestRow"][];
+                };
+            };
+        };
+    };
+    getRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestView"];
+                };
+            };
+        };
+    };
+    addComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewComment"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listInstallations: {
+        parameters: {
+            query?: {
+                after?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallationView"][];
+                };
+            };
+        };
+    };
+    getInstallation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallationView"];
+                };
+            };
+        };
+    };
+    listLicences: {
+        parameters: {
+            query?: {
+                after?: string;
+                installation?: string;
+                version?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LicenceRow"][];
                 };
             };
         };

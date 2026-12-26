@@ -21,7 +21,7 @@ internal sealed record NewOrderLine(string Product, int Quantity, int Site = 1, 
 internal sealed record ProductView(string Code, string Name, ItemKind Kind, string? Value, int Amount, bool Disabled);
 
 internal sealed record OrderView(
-    Guid Id, string Number, Guid CustomerId, Guid? PartnerId, LicenceModelKind Model, DateOnly Until, DateTimeOffset CreatedAt, bool Cancelled, IReadOnlyList<string> Countries, IReadOnlyList<OrderSiteView> Sites);
+    Guid Id, string Number, Guid CustomerId, string CustomerName, Guid? PartnerId, string? PartnerName, LicenceModelKind Model, DateOnly Until, DateTimeOffset CreatedAt, bool Cancelled, IReadOnlyList<string> Countries, IReadOnlyList<OrderSiteView> Sites);
 
 /// <summary><paramref name="Code"/> only in the answer that made it.</summary>
 internal sealed record OrderSiteView(int Number, string CodeEnding, bool Used, IReadOnlyList<OrderItemView> Items, string? Code = null);
@@ -75,10 +75,10 @@ internal sealed partial class OrderService(PortalDbContext db, TimeProvider time
 
     /// <summary>The orders a person sees: the staff all, a partner those it placed.</summary>
     public async Task<IReadOnlyList<OrderView>> OrdersAsync(Actor actor, Guid? after, CancellationToken ct) =>
-        [.. (await Visible(actor).Where(o => after == null || o.Id > after).OrderBy(o => o.Id).Take(PageSize).ToListAsync(ct)).Select(o => View(o))];
+        await ViewAsync(await Visible(actor).Where(o => after == null || o.Id > after).OrderBy(o => o.Id).Take(PageSize).ToListAsync(ct), ct);
 
     public async Task<Outcome<OrderView>> OrderAsync(Actor actor, Guid id, CancellationToken ct) =>
-        await Visible(actor).SingleOrDefaultAsync(o => o.Id == id, ct) is { } order ? View(order) : Problems.NotFound;
+        await Visible(actor).SingleOrDefaultAsync(o => o.Id == id, ct) is { } order ? (await ViewAsync([order], ct))[0] : Problems.NotFound;
 
     /// <summary>Takes all of the orders or, when anything is wrong with one, none, and says which lines are wrong.</summary>
     public async Task<Outcome<IReadOnlyList<OrderView>>> AddAsync(Actor actor, IReadOnlyList<NewOrder> requests, CancellationToken ct)
@@ -114,7 +114,13 @@ internal sealed partial class OrderService(PortalDbContext db, TimeProvider time
             db.Record(time.GetUtcNow(), actor.UserId, "order.created", order.Id, order.CustomerId, new { order.Number, order.PartnerId, sites = order.Sites.Count });
         }
 
-        return await SaveAsync(ct) ? orders.ConvertAll(o => View(o.Order, o.Codes)) : Problems.Conflict;
+        if (!await SaveAsync(ct))
+        {
+            return Problems.Conflict;
+        }
+
+        var names = organisations.Values.ToDictionary(o => o.Id, o => o.Name);
+        return orders.ConvertAll(o => View(o.Order, names, o.Codes));
     }
 
     /// <summary>A cancelled order activates nothing any more. A licence that was issued with it stays until it is revoked.</summary>
@@ -132,7 +138,7 @@ internal sealed partial class OrderService(PortalDbContext db, TimeProvider time
             await db.SaveChangesAsync(ct);
         }
 
-        return View(order);
+        return (await ViewAsync([order], ct))[0];
     }
 
     /// <summary>Makes a new code in place of a lost one, which is over with that. A site that used the old one stays the only one.</summary>
@@ -264,8 +270,15 @@ internal sealed partial class OrderService(PortalDbContext db, TimeProvider time
         }
     }
 
-    private static OrderView View(Order order, Dictionary<int, string>? codes = null) => new(
-        order.Id, order.Number, order.CustomerId, order.PartnerId, order.Model, order.Until, order.CreatedAt, order.CancelledAt is not null, order.Countries,
+    private async Task<List<OrderView>> ViewAsync(List<Order> orders, CancellationToken ct)
+    {
+        var ids = orders.SelectMany(o => new[] { o.CustomerId, o.PartnerId }).ToHashSet();
+        var names = await db.Organisations.Where(o => ids.Contains(o.Id)).ToDictionaryAsync(o => o.Id, o => o.Name, ct);
+        return orders.ConvertAll(o => View(o, names));
+    }
+
+    private static OrderView View(Order order, Dictionary<Guid, string> names, Dictionary<int, string>? codes = null) => new(
+        order.Id, order.Number, order.CustomerId, names[order.CustomerId], order.PartnerId, order.PartnerId is { } partner ? names[partner] : null, order.Model, order.Until, order.CreatedAt, order.CancelledAt is not null, order.Countries,
         [.. order.Sites.OrderBy(s => s.Number).Select(s => View(s, codes?[s.Number]))]);
 
     private static OrderSiteView View(OrderSite site, string? code) => new(

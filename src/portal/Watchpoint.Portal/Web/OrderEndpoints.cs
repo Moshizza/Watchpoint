@@ -14,9 +14,9 @@ internal static class OrderEndpoints
         api.MapPut("products", async (ProductView request, Actor actor, OrderService orders, CancellationToken ct) =>
             (await orders.SetProductAsync(actor, request, ct)).ToResult()).Needs(Permission.WriteOrders);
 
-        api.MapGet("orders", (Guid? after, Actor actor, OrderService orders, CancellationToken ct) => orders.OrdersAsync(actor, after, ct)).Needs(Permission.ReadOrders);
+        api.MapGet("orders", (Guid? after, Actor actor, OrderService orders, CancellationToken ct) => orders.OrdersAsync(actor, after, ct)).Needs(Permission.ReadOrders).Answers<IReadOnlyList<OrderView>>("listOrders");
         api.MapGet("orders/{id:guid}", async (Guid id, Actor actor, OrderService orders, CancellationToken ct) =>
-            (await orders.OrderAsync(actor, id, ct)).ToResult()).Needs(Permission.ReadOrders);
+            (await orders.OrderAsync(actor, id, ct)).ToResult()).Needs(Permission.ReadOrders).Answers<OrderView>("getOrder");
         api.MapPost("orders", async (NewOrder request, Actor actor, OrderService orders, CancellationToken ct) =>
             (await orders.AddAsync(actor, [request], ct)).ToResult(o => Results.Created($"/api/v1/orders/{o[0].Id}", o[0]))).Needs(Permission.ImportOrders);
         api.MapPost("orders/import", async (HttpRequest request, Actor actor, OrderService orders, CancellationToken ct) =>

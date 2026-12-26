@@ -26,8 +26,25 @@ internal sealed record Choice(IReadOnlyList<Guid> Lines, LicenceType Type = Lice
 
 internal sealed record NewComment(string Text, bool Internal = false);
 
-internal sealed record RequestRow(
-    Guid Id, RequestKind Kind, RequestStatus Status, DateTimeOffset ReceivedAt, string InstallationId, string SiteName, Guid CustomerId, string CustomerName);
+/// <summary>With named members, so that the database can sort by them.</summary>
+internal sealed record RequestRow
+{
+    public required Guid Id { get; init; }
+
+    public required RequestKind Kind { get; init; }
+
+    public required RequestStatus Status { get; init; }
+
+    public required DateTimeOffset ReceivedAt { get; init; }
+
+    public required string InstallationId { get; init; }
+
+    public required string SiteName { get; init; }
+
+    public required Guid CustomerId { get; init; }
+
+    public required string CustomerName { get; init; }
+}
 
 /// <summary><paramref name="Team"/> only for the staff.</summary>
 internal sealed record RequestView(
@@ -49,14 +66,16 @@ internal sealed partial class ReviewService(
     private const int PageSize = 100;
     private const int LongestText = 2000;
 
-    /// <summary>The requests a person sees, the oldest first: that is the order of the work.</summary>
-    public async Task<IReadOnlyList<RequestRow>> RequestsAsync(Actor actor, RequestStatus? status, string? installation, Guid? after, CancellationToken ct)
+    /// <summary>The requests a person sees, the oldest first: that is the order of the work. Whoever sent them wants the newest first.</summary>
+    public async Task<IReadOnlyList<RequestRow>> RequestsAsync(Actor actor, RequestStatus? status, string? installation, Guid? after, bool newest, CancellationToken ct)
     {
         var last = await Visible(actor).Where(r => r.Id == after).Select(r => (DateTimeOffset?)r.ReceivedAt).SingleOrDefaultAsync(ct);
-        return await Rows(Visible(actor)
-            .Where(r => (status == null || r.Status == status) && (installation == null || r.InstallationId == installation))
-            .Where(r => last == null || r.ReceivedAt > last || (r.ReceivedAt == last && r.Id > after))
-            .OrderBy(r => r.ReceivedAt).ThenBy(r => r.Id).Take(PageSize)).ToListAsync(ct);
+        var wanted = Visible(actor).Where(r => (status == null || r.Status == status) && (installation == null || r.InstallationId == installation));
+        return await (newest
+            ? Rows(wanted.Where(r => last == null || r.ReceivedAt < last || (r.ReceivedAt == last && r.Id < after)))
+                .OrderByDescending(r => r.ReceivedAt).ThenByDescending(r => r.Id)
+            : Rows(wanted.Where(r => last == null || r.ReceivedAt > last || (r.ReceivedAt == last && r.Id > after)))
+                .OrderBy(r => r.ReceivedAt).ThenBy(r => r.Id)).Take(PageSize).ToListAsync(ct);
     }
 
     public async Task<Outcome<RequestView>> RequestAsync(Actor actor, Guid id, CancellationToken ct)
@@ -317,8 +336,17 @@ internal sealed partial class ReviewService(
         from request in requests
         join installation in db.Installations on request.InstallationId equals installation.Id
         join customer in db.Organisations on installation.CustomerId equals customer.Id
-        orderby request.ReceivedAt, request.Id
-        select new RequestRow(request.Id, request.Kind, request.Status, request.ReceivedAt, installation.Id, installation.Name, customer.Id, customer.Name);
+        select new RequestRow
+        {
+            Id = request.Id,
+            Kind = request.Kind,
+            Status = request.Status,
+            ReceivedAt = request.ReceivedAt,
+            InstallationId = installation.Id,
+            SiteName = installation.Name,
+            CustomerId = customer.Id,
+            CustomerName = customer.Name,
+        };
 
     private static bool IsText(string text) => !string.IsNullOrWhiteSpace(text) && text.Length <= LongestText && text.All(c => !char.IsControl(c) || c is '\n' or '\r' or '\t');
 

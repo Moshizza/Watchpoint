@@ -234,6 +234,8 @@ public sealed class OrdersTests(PortalDatabase database)
         using var partner = await portal.SignedInAsync(await portal.WithDbAsync(db => db.Organisations.SingleAsync(o => o.Reference == "P-1", PortalHarness.Ct)), Roles.PartnerUser);
         var seen = await partner.JsonAsync(HttpMethod.Get, "orders");
         seen.EnumerateArray().Select(o => o.GetProperty("number").GetString()).ShouldBe(["SO-1"]);
+        var names = await portal.WithDbAsync(db => db.Organisations.ToDictionaryAsync(o => o.Reference, o => o.Name, PortalHarness.Ct));
+        (seen[0].GetProperty("customerName").GetString(), seen[0].GetProperty("partnerName").GetString()).ShouldBe((names["C-1"], names["P-1"]));
         seen[0].GetProperty("sites")[0].GetProperty("code").ValueKind.ShouldBe(JsonValueKind.Null);
         (await partner.StatusAsync(HttpMethod.Get, $"orders/{direct.GetProperty("id")}")).ShouldBe(HttpStatusCode.NotFound);
         (await partner.StatusAsync(HttpMethod.Post, $"orders/{mine.GetProperty("id")}/sites/1/code")).ShouldBe(HttpStatusCode.Forbidden);

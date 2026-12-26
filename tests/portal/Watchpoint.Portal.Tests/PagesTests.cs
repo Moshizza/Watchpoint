@@ -55,7 +55,16 @@ public sealed class PagesTests(PortalDatabase database) : IClassFixture<PortalDa
     [Fact]
     public async Task LPT_U_107_The_document_of_the_interface_is_the_committed_one()
     {
-        await using var portal = await PortalHarness.StartAsync(database, services: services => services.AddOpenApi("v1", options => options.AddDocumentTransformer((document, _, _) =>
+        await using var portal = await PortalHarness.StartAsync(database, services: services => services.AddOpenApi("v1", options => options.AddSchemaTransformer((schema, _, _) =>
+        {
+            // The portal reads a number also from a text, but it writes numbers.
+            if (schema.Type is { } type && (type & (JsonSchemaType.Integer | JsonSchemaType.Number)) != 0)
+            {
+                (schema.Type, schema.Pattern) = (type & ~JsonSchemaType.String, null);
+            }
+
+            return Task.CompletedTask;
+        }).AddDocumentTransformer((document, _, _) =>
         {
             document.Info = new OpenApiInfo { Title = "Watchpoint licensing portal", Version = "1" };
             document.Servers = [];
