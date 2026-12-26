@@ -22,6 +22,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Internal;
 using Watchpoint.Notifications.Internal.Contacts;
@@ -106,6 +107,34 @@ public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixtur
         await PublishAsync(node, ("scheduling.calendar", office, EntryOperation.Delete, null), ("scheduling.holidaySet", france, EntryOperation.Delete, null));
         Calendars(node).Get("office").IsSuccess.ShouldBeFalse();
         (await node.ScalarAsync<long>("SELECT count(*) FROM wp_scheduling.holiday_sets", Ct)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task CFG_I_033_Calendars_and_alarm_rules_follow_the_time_zone_of_the_site()
+    {
+        await using var node = await StartAsync("i033", new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new AlarmsModule());
+        var (site, own) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        var monday = new DateTimeOffset(2026, 1, 5, 8, 30, 0, TimeSpan.Zero);
+        string Calendar(string key, string zone) => $$$"""{"key":"{{{key}}}","name":{"default":"{{{key}}}"},{{{zone}}}"weekly":{"monday":[{"start":"09:00","end":"18:00"}]}}""";
+        string Site(string zone) => $$"""{"name":{"default":"HQ"},"timeZone":"{{zone}}"}""";
+        var siteId = node.Registry.Site.Id.Value;
+        string AlarmsZone() => node.Services.GetRequiredService<Func<SiteTimeZone>>()().Id;
+        await PublishAsync(node, ("registry.site", siteId, EntryOperation.Update, Site("UTC")),
+            ("scheduling.calendar", site, EntryOperation.Create, Calendar("site", "")), ("scheduling.calendar", own, EntryOperation.Create, Calendar("own", "\"timeZone\":\"UTC\",")));
+        Calendars(node).IsActive("site", monday).ShouldBeFalse();
+        AlarmsZone().ShouldBe("UTC");
+
+        var announced = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        Calendars(node).Changed += (_, e) => announced.Enqueue(e.CalendarKey);
+        await PublishAsync(node, ("registry.site", siteId, EntryOperation.Update, Site("Europe/Paris")));
+        Calendars(node).IsActive("site", monday).ShouldBeTrue("half past nine in Paris");
+        Calendars(node).IsActive("own", monday).ShouldBeFalse();
+        announced.ShouldBe(["site"]);
+        AlarmsZone().ShouldBe("Europe/Paris");
+
+        await node.RestartAsync(Ct);
+        Calendars(node).IsActive("site", monday).ShouldBeTrue();
+        AlarmsZone().ShouldBe("Europe/Paris");
     }
 
     [Fact]
@@ -868,8 +897,8 @@ public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixtur
         return editor;
     }
 
-    private static Task<Result<SignInOutcome>> SignInAsync(ConnectionNode node, string login) => node.Services.GetRequiredService<IAuthenticationService>()
-        .SignInLocalAsync(new SignInRequest(login, UserPassword, new ClientContext(ClientKind.Web, login)), Ct);
+    private static Task<Result<SignInOutcome>> SignInAsync(ConnectionNode node, string login, ClientKind client = ClientKind.Web) => node.Services.GetRequiredService<IAuthenticationService>()
+        .SignInLocalAsync(new SignInRequest(login, UserPassword, new ClientContext(client, login)), Ct);
 
     private static async Task<string> ReadSecretAsync(ConnectionNode node, IdentityProvider provider) =>
         (await node.Services.GetRequiredService<Watchpoint.Identity.Internal.Providers.IdentityProviderStore>().UseSecretAsync(provider, "test", s => s, Ct)).Value;

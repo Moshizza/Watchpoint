@@ -228,7 +228,13 @@ device, a live attribute the document no longer has is removed, and a document w
 `customFields` (values by the key of their definition) and `geometry` (`latitude`, `longitude`, `azimuth`, `fieldOfView`, `range`) are each the
 whole of it: a value or member left out is removed, `{}` clears, a document without the member leaves the device's as they are (T3.12c);
 a `registry.location` document has `name`, `kind`, `parentId`, `timeZone`, `address` (T3.12)
-and `customFields`, like the device's (T3.12e).
+and `customFields`, like the device's (T3.12e). `registry.site` (`name`, `timeZone`, `address`) and `registry.location` have `coordinates` (`latitude`,
+`longitude`, T1.26), the whole of it as a geometry: `{}` clears, a document without the member leaves them as they are; both or neither, in their bounds, else a
+problem at `/coordinates/<member>`. The tables of locations have a column for each.
+
+A draft that gives the site another time zone gets the warning `registry.site.time_zone_moves` (`from`, `to`) at `/timeZone` (T1.26). It says what follows from
+the publish on (times on the screens, automations at fixed times, alarm rules, calendars and rosters without a time zone of their own, new reports) and what does
+not (report schedules that exist); whoever publishes confirms it, as every warning.
 
 **A draft creates a device only from a discovered one** (T3.02i). The document of a device names `connectionId` and `nativeId`; neither ever changes, and
 documents from before that lack them stay valid for updates and rollbacks. For a device to create, the document decides `locationId`, `name`, `tags`,
@@ -513,8 +519,23 @@ public interface IVersionService
 ### 7.4 Diff format
 
 Per entry: `{ ref, operation, changes: [{ path, before, after }] }` computed by a JSON structural
-diff (objects by key, arrays by index or by `id` field when items have one); the UI renders it
-with translated field labels from the object type's schema.
+diff (objects by key, arrays by index or by `id` field when items have one); the UI renders it with the labels the fields have in
+the editor of the type, and with the names of the objects (§7.5).
+
+### 7.5 Names of objects
+
+Records keep the ids of objects. `IConfigObjectNames.ResolveAsync(reader, language, objects)` gives their names, for a whole page in
+one call, to the lists that show such records (first the audit trail, AUD §7):
+
+- The objects of one type are read together (`IConfigurableObjectType.LoadManyAsync`): one query for a type that keeps nothing in memory,
+  and one for the last names of all deleted objects.
+- The name of a document is `IConfigurableObjectType.NameOf(content)`: by default its `name`, else its `displayName`, else its `key`,
+  in the reader's language. The grants of a user go by the name of the user (`NamedBy`).
+- A deleted object has its last published name, marked as deleted. A deleted person (`IsPerson`: a user, a contact) has none (IDN §4).
+- A name is only for a reader who may view the object (the view permission of its type, at its place); for a deleted object the
+  permission is needed for the whole site. Everybody else has the type and the id.
+- A version, a draft's diff and a rebase have `names: { "<id>": { name, deleted } }` for the objects in them and those they refer to.
+  The objects of a draft or a version have the name they have there.
 
 ### 7.5 Names of objects
 

@@ -147,9 +147,12 @@ public static class AlarmsModule
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigApplier, AlarmConfigApplier>());
         services.TryAddSingleton<AlarmActionRights>();
         services.TryAddSingleton(TimeProvider.System);
-        services.TryAddSingleton(sp => SiteTimeZone.FromIana(sp.GetRequiredService<IRegistryReader>().Site.DefaultTimezone) is { IsSuccess: true } zone
-            ? zone.Value
-            : SiteTimeZone.FromIana("UTC").Value);
+        services.TryAddSingleton<SiteZone>();
+        services.TryAddSingleton<Func<SiteTimeZone>>(sp =>
+        {
+            var zone = sp.GetRequiredService<SiteZone>();
+            return () => zone.Now;
+        });
         services.TryAddSingleton<AlarmQuery>();
         services.TryAddSingleton<IAlarmQuery>(sp => sp.GetRequiredService<AlarmQuery>());
         services.TryAddSingleton<IAlarmService, AlarmService>();
@@ -212,7 +215,7 @@ public static class AlarmsModule
         services.AddSingleton<AlarmEvaluators>(sp => new AlarmEvaluators(() => new RuleEvaluator(
             () => sp.GetRequiredService<RuleSet>().Index, sp.GetRequiredService<ScopeResolver>(), sp.GetRequiredService<OverrideResolver>(),
             sp.GetRequiredService<IDeviceFactsSource>(), sp.GetRequiredService<IAlarmDeviceSource>(), sp.GetRequiredService<ICalendarProbe>(),
-            sp.GetRequiredService<SiteTimeZone>(), tickBudget, onEvicted: (rule, _) => AlarmsLog.CompositeEvicted(
+            sp.GetRequiredService<Func<SiteTimeZone>>(), tickBudget, onEvicted: (rule, _) => AlarmsLog.CompositeEvicted(
                 sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("Watchpoint.Alarms"),
                 sp.GetRequiredService<RuleSet>().Index.Rules.FirstOrDefault(r => r.Rule.Id == rule)?.Rule.Key ?? rule.ToString()))));
         services.TryAddSingleton<GlobalSystemAlarmLog>();

@@ -103,6 +103,8 @@ export interface ConnectionSummary {
   status: { state: string; reason: unknown; lastConnectedAt: string | null };
 }
 
+export type ClientKind = 'desktop' | 'web' | 'mobile';
+
 /**
  * API-level checks through the generated TypeScript client (UIC §4), signed in as a desktop client so the
  * configuration endpoints are available (API §ConfigurationEndpoint).
@@ -118,11 +120,13 @@ export class ApiDriver {
     this.baseUrl = baseUrl;
   }
 
+  /** Signs in; `code` answers when a second factor is asked for (IDN §10). */
   static async signIn(
     login: string,
     password: string,
     baseUrl = nodeUrl,
-    kind: 'desktop' | 'web' = 'desktop',
+    kind: ClientKind = 'desktop',
+    code?: () => Promise<string>,
   ): Promise<ApiDriver> {
     let refreshToken: string | undefined;
     const { api, auth } = createApiWithAuth({
@@ -150,6 +154,9 @@ export class ApiDriver {
         await new Promise((resolve) => setTimeout(resolve, 200));
       }
     }
+    if (result.status === 'mfa' && code !== undefined) {
+      result = await auth.verifyMfa(result.mfaToken, 'totp', await code());
+    }
     if (result.status !== 'signed') {
       throw new Error(`sign-in of ${login} answered ${result.status}`);
     }
@@ -157,6 +164,13 @@ export class ApiDriver {
   }
 
   /** Untyped JSON call (the harness reads fields the scenarios need, not whole DTOs). */
+  /** What the audit has of an action in the last hour, newest first. */
+  async audit<T>(action: string): Promise<T[]> {
+    const [from, to] = [-3_600_000, 60_000].map((offset) => new Date(Date.now() + offset).toISOString());
+    return (await this.get<{ items: T[] }>(`/api/v1/audit?${new URLSearchParams({ action, from: from!, to: to! })}`))
+      .items;
+  }
+
   async get<T>(path: string): Promise<T> {
     return (await this.api.request('GET', path)) as T;
   }

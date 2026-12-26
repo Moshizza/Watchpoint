@@ -93,6 +93,8 @@ public static class RegistryDocuments
                 {
                     Name = Name(c!) ?? registry.Site.Name,
                     DefaultTimezone = Text(c!, "timeZone") ?? registry.Site.DefaultTimezone,
+                    Address = Text(c!, "address"),
+                    Coordinates = CoordinatesOf(c!, registry.Site.Coordinates),
                 }, expected),
                 ("registry.location", EntryOperation.Create or EntryOperation.Update) => new RegistryChange.UpsertLocation(
                     LocationOf(registry, id, c!, published), entry.Operation == EntryOperation.Create ? null : expected),
@@ -137,7 +139,26 @@ public static class RegistryDocuments
         var kind = Text(c, "kind") is { } k ? Enum.Parse<LocationKind>(k, ignoreCase: true) : existing?.Kind ?? LocationKind.Zone;
         return new Location(LocationId.From(id), parent, Name(c)!, kind, existing?.Path ?? string.Empty, existing?.Depth ?? 0, Text(c, "timeZone"),
             Text(c, "address"), existing?.Notes, existing?.SortOrder ?? 0, existing?.Version ?? 0)
-        { CustomFields = LocationFieldsOf(c, published ?? CustomFields(registry).ToDictionary(f => f.Id)) };
+        {
+            CustomFields = LocationFieldsOf(c, published ?? CustomFields(registry).ToDictionary(f => f.Id)),
+            Coordinates = CoordinatesOf(c, existing?.Coordinates),
+        };
+    }
+
+    /// <summary>The coordinates of a document; without the member those there are, half of them is refused.</summary>
+    private static GeoPoint? CoordinatesOf(JsonObject c, GeoPoint? live)
+    {
+        if (GeometryOf(c, "coordinates") is not { } given)
+        {
+            return live;
+        }
+
+        if (given.Latitude is null != given.Longitude is null)
+        {
+            throw new FormatException("latitude and longitude only together");
+        }
+
+        return given.Latitude is { } latitude ? new GeoPoint(latitude, given.Longitude!.Value, null) : null;
     }
 
     /// <summary>The custom fields of a location document, the whole set by definition; <see langword="null"/>, which leaves them as they are, without the member.</summary>
@@ -302,10 +323,11 @@ public static class RegistryDocuments
 
     /// <summary>The geometry of a device document, the whole of it (an empty one for a device without), or <see langword="null"/> when the document does not have the member.</summary>
     /// <param name="document">The document.</param>
+    /// <param name="name">The member; <c>coordinates</c> of a place are the first two members of a geometry.</param>
     /// <returns>The geometry.</returns>
-    internal static DeviceGeometry? GeometryOf(JsonObject document)
+    internal static DeviceGeometry? GeometryOf(JsonObject document, string name = "geometry")
     {
-        if (document["geometry"] is not JsonObject g)
+        if (document[name] is not JsonObject g)
         {
             return null;
         }
@@ -326,7 +348,18 @@ public static class RegistryDocuments
     private static ConfigDocument Doc(ConfigObjectRef reference, long version, JsonObject content) =>
         new(reference, version, Internal.NodeJson.ToElement(content));
 
-    private static JsonObject Site(Site s) => new() { ["name"] = NameJson(s.Name), ["timeZone"] = s.DefaultTimezone };
+    private static JsonObject Site(Site s)
+    {
+        var o = new JsonObject { ["name"] = NameJson(s.Name), ["timeZone"] = s.DefaultTimezone, ["coordinates"] = CoordinatesJson(s.Coordinates) };
+        if (s.Address is { } address)
+        {
+            o["address"] = address;
+        }
+
+        return o;
+    }
+
+    private static JsonObject CoordinatesJson(GeoPoint? point) => GeometryJson(point is { } p ? new DeviceGeometry(p.Latitude, p.Longitude) : null);
 
     private static JsonObject Location(IRegistryReader registry, Location l)
     {
@@ -348,6 +381,7 @@ public static class RegistryDocuments
 
         // Always there, also when empty (see the device).
         o["customFields"] = CustomFieldsJson(registry, CustomFieldTarget.Location, l.CustomFields);
+        o["coordinates"] = CoordinatesJson(l.Coordinates);
         return o;
     }
 

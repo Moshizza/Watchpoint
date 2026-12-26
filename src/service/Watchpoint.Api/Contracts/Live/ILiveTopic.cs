@@ -133,6 +133,10 @@ public interface ILiveSystemPublisher
     /// <summary>Sets the licence banner state; <c>system</c> subscriptions receive a delta.</summary>
     /// <param name="banner">The banner code, <see langword="null"/> for none.</param>
     void SetLicenceBanner(string? banner);
+
+    /// <summary>Sets what the screens of this node have to say about its cluster; <c>system</c> subscriptions receive a delta.</summary>
+    /// <param name="alert">The code (<c>drainedAlone</c>), <see langword="null"/> for none.</param>
+    void SetClusterAlert(string? alert);
 }
 
 /// <summary>Tells the hub about events that concern open connections (spec API §8.6).</summary>

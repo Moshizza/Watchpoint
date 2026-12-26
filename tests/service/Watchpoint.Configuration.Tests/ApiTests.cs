@@ -50,6 +50,59 @@ public sealed class ApiTests
     }
 
     [Fact]
+    public async Task CFG_U_141_Diffs_conflicts_and_versions_bring_the_names_of_the_objects_in_them()
+    {
+        await using var h = await StartAsync();
+        foreach (var (n, name) in new[] { (1L, "Building A"), (2L, "Building B"), (3L, "Vault") })
+        {
+            h.Publish.LiveLocation(n, name);
+        }
+
+        h.Publish.LiveLocation(4, "Hall", parent: 1);
+        h.Config.Authorizer.DeniedObjects.Add(("config.registry.view", ConfigHarness.Ref(Location, 3)));
+        var alice = h.Client();
+        static object Child(long n, string operation, long? baseVersion, string name, long parent) => new
+        {
+            @ref = new { type = Location, id = L(n) },
+            operation,
+            baseVersion,
+            content = new { name = new { @default = name }, kind = "zone", parentId = L(parent) },
+        };
+        static Dictionary<Guid, (string, bool)> Names(JsonElement body) =>
+            body.GetProperty("names").EnumerateObject().ToDictionary(p => Guid.Parse(p.Name), p => (p.Value.GetProperty("name").GetString()!, p.Value.GetProperty("deleted").GetBoolean()));
+
+        // A new location goes by the name the draft gives it; one the reader may not see has no name.
+        var (draft, version) = await CreateDraftAsync(alice);
+        version = await SetLocationAsync(alice, draft, version, 5, "create", null, "Annex");
+        var set = await SendAsync(alice, HttpMethod.Put, $"/api/v1/drafts/{draft}/entries", version, Child(4, "update", 1, "Main hall", 5));
+        set.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var entryId = (await ReadAsync(set)).GetProperty("entry").GetProperty("entryId").GetGuid();
+        var diff = await ReadAsync(await alice.GetAsync($"/api/v1/drafts/{draft}/diff", TestContext.Current.CancellationToken));
+        Names(diff).ShouldBe(new Dictionary<Guid, (string, bool)> { [L(5)] = ("Annex", false), [L(4)] = ("Main hall", false), [L(1)] = ("Building A", false) }, ignoreOrder: true);
+
+        // Somebody else moves it meanwhile: the person chooses between names.
+        h.Publish.LiveLocation(4, "Hall", version: 2, parent: 3);
+        var rebased = await ReadAsync(await SendAsync(alice, HttpMethod.Post, $"/api/v1/drafts/{draft}/entries/{entryId}/rebase", ETag(set), new { }));
+        rebased.GetProperty("conflicts").EnumerateArray().Select(c => c.GetString()).ShouldContain("/parentId");
+        Names(rebased).ShouldBe(new Dictionary<Guid, (string, bool)> { [L(4)] = ("Main hall", false) }, ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task CFG_U_142_A_version_names_its_objects_as_they_were_and_what_they_refer_to_as_it_is()
+    {
+        await using var h = await StartAsync();
+        var alice = h.Client();
+        h.Publish.LiveLocation(1, "Building A");
+        (await h.Publish.PublishAsync(await h.Publish.DraftAsync((Location, 2, EntryOperation.Create, PublishHarness.LocationJson("Hall", parent: 1), null)))).IsSuccess.ShouldBeTrue();
+        (await h.Publish.PublishAsync(await h.Publish.DraftAsync((Location, 2, EntryOperation.Update, PublishHarness.LocationJson("Lobby", parent: 1), 1)))).IsSuccess.ShouldBeTrue();
+        h.Publish.LiveLocation(1, "Tower", version: 2);
+
+        var names = (await ReadAsync(await alice.GetAsync("/api/v1/config/versions/1", TestContext.Current.CancellationToken))).GetProperty("names");
+        names.EnumerateObject().ToDictionary(p => Guid.Parse(p.Name), p => p.Value.GetProperty("name").GetString())
+            .ShouldBe(new Dictionary<Guid, string?> { [L(2)] = "Hall", [L(1)] = "Tower" }, ignoreOrder: true);
+    }
+
+    [Fact]
     public async Task CFG_U_071_Draft_API_round_trip_with_draft_versions()
     {
         await using var h = await StartAsync();

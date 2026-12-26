@@ -41,6 +41,12 @@ internal sealed class CommandsOptions
 
     public TimeSpan IdempotencyWindow { get; set; } = TimeSpan.FromDays(1);
 
+    /// <summary>
+    /// Gets or sets how long after its time is over a child of a group counts as missing (CMD §10): by then it is over on the clock of the node that sends
+    /// too. 10 s, or what <c>Cluster:MaxClockSkew</c> allows when that is more.
+    /// </summary>
+    public TimeSpan MissingAfter { get; set; } = TimeSpan.FromSeconds(10);
+
     /// <summary>Reads the <c>Commands</c> section.</summary>
     /// <exception cref="InvalidOperationException">A setting is invalid.</exception>
     public static CommandsOptions FromConfiguration(IConfiguration configuration)
@@ -56,6 +62,11 @@ internal sealed class CommandsOptions
         options.StepUpForCritical = Flag(section, nameof(StepUpForCritical), options.StepUpForCritical, problems);
         options.MaxInFlightPerConnection = Number(section, nameof(MaxInFlightPerConnection), options.MaxInFlightPerConnection, 1, 256, problems);
         options.BatchSize = Number(section, nameof(BatchSize), options.BatchSize, 1, 1_000, problems);
+        if (TimeSpan.TryParse(configuration["Cluster:MaxClockSkew"], CultureInfo.InvariantCulture, out var skew) && skew > options.MissingAfter)
+        {
+            options.MissingAfter = skew; // the cluster module says what is wrong with its settings
+        }
+
         if (options.DefaultExpiry <= TimeSpan.Zero || options.ApprovalWindow <= TimeSpan.Zero || options.IdempotencyWindow <= TimeSpan.Zero)
         {
             problems.Add("Commands:DefaultExpiry, ApprovalWindow and IdempotencyWindow must be positive.");

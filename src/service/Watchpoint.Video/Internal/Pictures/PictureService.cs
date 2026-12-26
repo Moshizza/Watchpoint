@@ -25,6 +25,10 @@ internal sealed class PictureService(VideoRights rights, ICameras cameras, IConn
     private const int MaxText = 500;
     private static readonly TimeSpan _longestMark = TimeSpan.FromHours(2);
 
+    /// <summary>How late a recorder may be, and how often it is asked.</summary>
+    private static readonly TimeSpan _recorderDelay = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan _askAgain = TimeSpan.FromSeconds(2);
+
     private readonly Lock _lock = new();
     private readonly Dictionary<(UserId User, DeviceId Camera), Queue<DateTimeOffset>> _taken = [];
 
@@ -119,6 +123,13 @@ internal sealed class PictureService(VideoRights rights, ICameras cameras, IConn
         }
 
         var marked = await found.Provider.CreateBookmarkAsync(found.Handle, at, duration, text.Trim(), ct).ConfigureAwait(false);
+        while (alarm is not null && !marked.IsSuccess && marked.Error.Code.Value == VideoProviderErrors.NoRecording && time.GetUtcNow() - at < _recorderDelay)
+        {
+            // The recorder has not written the moment of the alarm yet.
+            await Task.Delay(_askAgain, time, ct).ConfigureAwait(false);
+            marked = await found.Provider.CreateBookmarkAsync(found.Handle, at, duration, text.Trim(), ct).ConfigureAwait(false);
+        }
+
         if (!marked.IsSuccess)
         {
             return cameras.Shown(camera, marked.Error);

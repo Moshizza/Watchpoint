@@ -10,6 +10,7 @@ using Watchpoint.Integrations.Testing;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Rights.Contracts;
+using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Ids;
 using Watchpoint.Video.Contracts;
 using Watchpoint.Video.Internal.Pictures;
@@ -179,6 +180,44 @@ public sealed class PictureTests
         (await _service.MarkAsync(VideoHarness.Camera, _now.AddSeconds(-3), null, "Door forced", VideoHarness.Alice, AlarmId.New(), Ct)).IsSuccess.ShouldBeTrue();
         _cameras.Provider.Calls[^1].ShouldStartWith($"bookmark {_now.AddSeconds(-3):O} ");
         (await _service.MarkAsync(VideoHarness.Camera, _now.AddSeconds(3), null, "Door forced", VideoHarness.Alice, null, Ct)).Error.Code.Value.ShouldBe("common.validation.failed", "a person chose the time");
+    }
+
+    [Fact]
+    public async Task VID_U_126_The_bookmark_of_an_alarm_waits_a_moment_for_the_recorder()
+    {
+        Task<Result> MarkAsync(DateTimeOffset at, AlarmId? alarm) => _service.MarkAsync(VideoHarness.Camera, at, null, "Door forced", VideoHarness.Alice, alarm, Ct);
+        async Task AskedAsync(int calls)
+        {
+            _time.Advance(TimeSpan.FromSeconds(2));
+            await Eventually.UntilAsync(() => _cameras.Provider.Calls.Count == calls, TestTimeouts.Default, $"asked {calls} times", ct: Ct);
+        }
+
+        // Written after two seconds: the bookmark is at the time of the alarm.
+        _cameras.Provider.Refusal = VideoProviderErrors.NoRecordingError();
+        var marking = MarkAsync(_now, AlarmId.New());
+        (marking.IsCompleted, _cameras.Provider.Calls.Count).ShouldBe((false, 1));
+        _cameras.Provider.Refusal = null;
+        await AskedAsync(2);
+        (await marking).IsSuccess.ShouldBeTrue();
+        _cameras.Provider.Calls[^1].ShouldStartWith($"bookmark {_now:O} ");
+
+        // Never written: refused when the alarm is ten seconds old.
+        _cameras.Provider.Refusal = VideoProviderErrors.NoRecordingError();
+        marking = MarkAsync(_now.AddSeconds(2), AlarmId.New());
+        for (var calls = 4; calls <= 8; calls++)
+        {
+            marking.IsCompleted.ShouldBeFalse();
+            await AskedAsync(calls);
+        }
+
+        (await marking).Error.Code.Value.ShouldBe(VideoProviderErrors.NoRecording);
+
+        // Asked once: an older alarm, a person, another refusal.
+        (await MarkAsync(_now, AlarmId.New())).Error.Code.Value.ShouldBe(VideoProviderErrors.NoRecording);
+        (await MarkAsync(_time.GetUtcNow(), null)).Error.Code.Value.ShouldBe(VideoProviderErrors.NoRecording);
+        _cameras.Provider.Refusal = VideoProviderErrors.UnsupportedError("bookmarks");
+        (await MarkAsync(_time.GetUtcNow(), AlarmId.New())).Error.Code.Value.ShouldBe(VideoProviderErrors.Unsupported);
+        _cameras.Provider.Calls.Count.ShouldBe(11);
     }
 
     private Task<Result<FileInfo>> TakeAsync(DateTimeOffset? at = null) => _service.TakeAsync(VideoHarness.Camera, at, VideoHarness.Alice, null, Ct);

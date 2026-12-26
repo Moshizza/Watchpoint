@@ -1,4 +1,3 @@
-import { CustomFieldsForm, type PendingTexts } from './DeviceValues.tsx';
 import { useQueryClient } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
@@ -11,7 +10,9 @@ import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import { useBulkEntries, type BulkChange } from './bulk.ts';
+import { CustomFieldsForm, GeometryForm, type PendingTexts } from './DeviceValues.tsx';
 import { Field, LocationField, NameField, fieldClass, setMember } from './fields.tsx';
+import { PlaceFields, PointThatCounts } from './places.tsx';
 import { registryKeys, useLocationRecords, useNameText, useRegistryApi } from './queries.ts';
 import type { LocationRecord } from './registryApi.ts';
 import { deviceDocument, locationDocument, locationKinds, locationObjectType, registryTypes } from './registryTypes.ts';
@@ -308,6 +309,9 @@ export function LocationsPage() {
         <p className="text-sm text-wp-text-muted">{t('config.editor.needsDraft')}</p>
       ) : null}
       {error === undefined ? null : <PageError error={error} />}
+      <p className="text-sm">
+        <TabLink to="/config/locations/site">{t('config.registry.locations.site')}</TabLink>
+      </p>
       {chosen === undefined ? null : (
         <p className="text-sm">
           <TabLink to={`/config/locations/${chosen.id}`}>
@@ -402,12 +406,8 @@ function InitialParent(props: { parts: EditorParts; parent: string | undefined }
   return null;
 }
 
-/** IANA time zones the runtime knows. */
-const timeZones = (): string[] =>
-  typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : ['UTC'];
-
 /**
- * `/config/locations/:id` (UIF §8): name, parent (never itself or below), kind, time zone (IANA), address. A new location
+ * `/config/locations/:id` (UIF §8): name, parent (never itself or below), kind, time zone (IANA), address, coordinates. A new location
  * (`?new=1&parent=`) is saved as a `create` entry.
  */
 export function LocationEditor() {
@@ -418,17 +418,18 @@ export function LocationEditor() {
   const isNew = search.get('new') === '1';
   const list = useLocationRecords().data ?? [];
   const below = subtreeOf(list, id);
-  const zones = useMemo(() => timeZones(), []);
   const [pending, setPending] = useState<PendingTexts>({});
+  const [pendingPoint, setPendingPoint] = useState<PendingTexts>({});
   return (
     <ObjectEditor
       objectType={locationObjectType}
       id={id}
       title={t('config.registry.types.location')}
       isNew={isNew}
-      invalid={Object.keys(pending).length > 0}
+      invalid={[pending, pendingPoint].some((texts) => Object.keys(texts).length > 0)}
       onRevert={() => {
         setPending({});
+        setPendingPoint({});
       }}
     >
       {(parts) => (
@@ -461,38 +462,16 @@ export function LocationEditor() {
               </select>
             )}
           </Field>
-          <Field label={t('config.registry.locations.timeZone')} pointer="/timeZone" parts={parts}>
-            {(fieldId) => (
-              <select
-                id={fieldId}
-                className={fieldClass}
-                value={(parts.value['timeZone'] as string | undefined) ?? ''}
-                onChange={(event) => {
-                  setMember(parts, 'timeZone', event.target.value);
-                }}
-              >
-                <option value="">{t('config.registry.locations.timeZoneInherit')}</option>
-                {zones.map((zone) => (
-                  <option key={zone} value={zone}>
-                    {zone}
-                  </option>
-                ))}
-              </select>
-            )}
-          </Field>
-          <Field label={t('config.registry.locations.address')} pointer="/address" parts={parts}>
-            {(fieldId) => (
-              <textarea
-                id={fieldId}
-                className={fieldClass}
-                rows={2}
-                value={(parts.value['address'] as string | undefined) ?? ''}
-                onChange={(event) => {
-                  setMember(parts, 'address', event.target.value);
-                }}
-              />
-            )}
-          </Field>
+          <PlaceFields parts={parts} noZone={t('config.registry.locations.timeZoneInherit')} />
+          <GeometryForm
+            parts={parts}
+            member="coordinates"
+            live={list.find((location) => location.id === id)?.coordinates}
+            pending={pendingPoint}
+            onPending={setPendingPoint}
+          >
+            <PointThatCounts parts={parts} locations={list} pending={Object.keys(pendingPoint).length > 0} />
+          </GeometryForm>
           <CustomFieldsForm
             parts={parts}
             target="location"

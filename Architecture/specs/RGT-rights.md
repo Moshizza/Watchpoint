@@ -86,7 +86,7 @@ Grant patterns: a grant's permission may end with `.*` (all permissions under th
 | operation.video (M6) | `video.live`, `video.playback` (MaxLookback), `video.export` (Sensitive; RequireReason, RequireFourEyes, RequireStepUp), `video.ptz` (PtzPriority), all Devices. `video.unmask` comes with the first connector that can show what a mask hides |
 | operation.workspace | `operate.workspaces.save` (None), `operate.workspaces.publish` (None), `operate.duringMaintenance` (None; Sensitive — operation side stays available during maintenance mode, MNT) |
 | configuration | M3 codes, explicit: `config.registry.view`, `config.registry.edit`, `config.integrations.view`, `config.integrations.edit`, `config.integrations.install`, `config.integrations.operate`, `config.alarms.view`, `config.alarms.edit`, `config.calendars.view`, `config.calendars.edit`, `config.history.view`, `config.history.edit` (Sensitive: a shorter retention deletes history), `config.users.view`, `config.users.edit`, `config.rights.view`, `config.rights.edit`, `config.synoptics.view`, `config.synoptics.edit`; `config.automations.view`, `config.automations.edit`; later families: `config.scripts.*` (M8), `config.notifications.*` (M5), `config.system.*`, `config.publish` (publish drafts), `config.approve`, `config.locks.break`, `config.maintenance` (start/stop maintenance mode), `config.licence` (licence panel, requests, import — M7; Sensitive), `config.system.cluster` (join tokens, roles, drain, moves — M9; Sensitive: a node that joins gets every secret of the site), `config.system.health` (thresholds — M9), `config.federation.*` (M9) — scope Locations for registry/alarms/automations/synoptics, None otherwise |
-| automations (M8) | `automations.view`, `automations.run`, `automations.control` (Locations), `automations.answer`, `automations.testReal` (None); scripts: `scripts.testReal` (None), `alarms.raise.script` (Devices) |
+| automations (M8) | `automations.view`, `automations.run`, `automations.control` (Locations), `automations.answer` (None); scripts: `scripts.testReal` (None), `alarms.raise.script` (Devices) |
 | reports (M5) | `reports.run`, `reports.operators` (Sensitive: the work of named people), `reports.schedule`, `reports.schedule.manage`, `config.reports.view`, `config.reports.edit`, `admin.bi.manage` (all None) |
 | administration | `admin.audit.view`, `admin.sessions.view`, `admin.sessions.manage`, `admin.workstations.view`, `admin.workstations.manage` (T3.16b, DSK §11.1), `admin.health.view`, `admin.diagnostics.export`, `admin.privacy` (None) |
 
@@ -297,17 +297,20 @@ public sealed record CopyOperation(Guid Id, CopyRequest Request, UserId Actor, D
     IReadOnlyList<FieldWriteFailure>? FieldFailures = null /* §8.1 step 7 */);
 public sealed record FieldWriteFailure(string Kind /* user | group */, Guid Id, string Code);
 
-// Used by IDN directory sync (group → template mapping): merges the template's grants into the user, source DirectoryMapping,
-// written to the grant store directly (system change, no CFG version). Returns the number of grants added.
+// Used by IDN directory sync (group → template mapping): the user has the template's grants, source DirectoryMapping, and no
+// longer those of that source that the template does not give (all of them without a template; none while !groupsComplete).
+// A template user that was deleted gives nothing: the same, and rights.copy.source_unknown (IDN logs it, 2762, and the sign-in goes on).
+// Written to the grant store directly (system change, no CFG version). Returns the number of grants added and taken away.
 public interface IDirectoryRightsMapping
 {
-    Task<Result<int>> ApplyTemplateAsync(UserId user, UserId templateUser, Guid providerId, string groupDn, CancellationToken ct);
+    Task<Result<int>> ApplyTemplateAsync(UserId user, UserId? templateUser, Guid providerId, string groupDn, bool groupsComplete, CancellationToken ct);
 }
 ```
 
 IDN calls it through its hook `IDirectoryMappingTarget` (IDN §8 step 4), implemented by RGT's `DirectoryMappingTarget`:
 the template of the first matching mapping through `ApplyTemplateAsync`, then the mapped user groups (members added and
-removed as a system change, no actor check; a group deleted since is skipped and reported as `rights.group.not_found`).
+removed as a system change, no actor check; a group to add that was deleted since is skipped and reported as
+`rights.group.not_found`).
 
 Skip reasons of a target: `rights.copy.target_unknown`, `rights.copy.target_is_source`,
 `rights.self_change_forbidden` (the actor), `rights.copy.target_administrator` (with `skipAdministrators`, and always when the
