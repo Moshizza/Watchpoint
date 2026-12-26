@@ -429,7 +429,14 @@ export interface ProcedureRunnerProps {
  * Runs an alarm's procedure (UIO §8, ALM §12): the reachable steps in order, each answered and saved at once;
  * question answers follow the step's branches; a progress indicator.
  */
-export function ProcedureRunner({ procedure, answers, alarmDevice, onAnswer, testMode, sendPhoto }: ProcedureRunnerProps) {
+export function ProcedureRunner({
+  procedure,
+  answers,
+  alarmDevice,
+  onAnswer,
+  testMode,
+  sendPhoto,
+}: ProcedureRunnerProps) {
   const { t } = useAlarmText();
   const text = useProcedureText();
   const steps = reachableSteps(procedure, answers);

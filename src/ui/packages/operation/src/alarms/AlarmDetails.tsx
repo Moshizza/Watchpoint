@@ -327,7 +327,13 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
             disabled={may?.acknowledge === false}
             aria-describedby={may?.acknowledge === false ? 'alarm-steps-refused' : undefined}
           >
-            <ProcedureRunner procedure={procedure} answers={answers} alarmDevice={alarm.device} onAnswer={onAnswer} sendPhoto={sendPhoto} />
+            <ProcedureRunner
+              procedure={procedure}
+              answers={answers}
+              alarmDevice={alarm.device}
+              onAnswer={onAnswer}
+              sendPhoto={sendPhoto}
+            />
           </fieldset>
         </>
       )}
