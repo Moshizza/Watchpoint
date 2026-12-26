@@ -478,7 +478,7 @@ the creation fails (e.g. the password of the variable does not meet the policy) 
 | Method and path | Auth | Description |
 |---|---|---|
 | `POST /api/v1/auth/sign-in` | anonymous | Body `{ login, password, clientKind, clientInstanceId, workstationId?, side?, workstationName? }` (`workstationName`: §12) (`side`: `operation` default, or `configuration` — Desktop only, ignored otherwise, MNT §5.1-5.2) → `200 { accessToken, accessExpiresAt, refreshToken?, refreshExpiresAt, sessionId, user }` or `200 { "next": "mfa", mfaToken, methods }` or `200 { "next": "changePassword", changeToken }`; errors 401 with codes |
-| `POST /api/v1/auth/refresh` | refresh token (body or cookie) | Body also takes `side?` (re-declared each refresh, same rules) → new pair |
+| `POST /api/v1/auth/refresh` | refresh token (body or cookie) | Body also takes `side?` (re-declared each refresh, same rules) → new pair, with `user` like every answer that gives tokens |
 | `POST /api/v1/auth/sign-out` | access token | Revokes the current session |
 | `POST /api/v1/auth/change-password` | access token or `changeToken` | `{ current?, new }` |
 | `GET /api/v1/auth/me` | access token | Current user, session, effective permissions summary (RGT, M3) |

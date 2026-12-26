@@ -434,6 +434,8 @@ public sealed partial class AdapterAndAdminTests : IDisposable
         var invalid = await _h.Contacts.SaveAsync(id, new ContactDocument("Carl", "carl@x", "0612", "fr", "Mars/Olympus", null, null), null, actor, Ct);
         invalid.Error.Code.Value.ShouldBe(NotificationErrors.ContactInvalid);
         invalid.Error.FieldErrors.Select(f => f.Path).ShouldBe(["/email", "/phone", "/timeZone"]);
+        var nowhere = (await _h.Contacts.SaveAsync(id, new ContactDocument("Carl", null, null, null, null, null, null), null, actor, Ct)).Error.FieldErrors.ShouldHaveSingleItem();
+        (nowhere.Path, nowhere.Code.Value, nowhere.Args["reason"]).ShouldBe(("/email", NotificationErrors.ContactInvalid, "no_address"));
 
         var created = (await _h.Contacts.SaveAsync(id, new ContactDocument("Carl Contractor", "carl@contractor.example", "+33612345678", "fr", "Europe/Paris", [ChannelKind.Email], "Night shift"),
             null, actor, Ct)).Value;

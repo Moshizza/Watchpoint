@@ -882,8 +882,8 @@
     },
     "contact": {
       "not_found": "Le contact {id} est introuvable.",
-      "invalid": "Le contact est invalide ({reason}).",
-      "in_use": "Le contact {id} figure dans un planning d’astreinte. Retirez-le d’abord du planning."
+      "invalid": "{reason, select, missing {Ceci est obligatoire.} time_zone {Ce fuseau horaire n’existe pas.} no_address {Un contact a besoin d’une adresse e-mail ou d’un numéro de téléphone.} other {Le contact est invalide. Vérifiez les champs marqués.}}",
+      "in_use": "Ce contact figure dans des plannings d’astreinte : {reason}. Retirez-le d’abord de ces plannings."
     },
     "roster": {
       "not_found": "Le planning d’astreinte {id} est introuvable.",

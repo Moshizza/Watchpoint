@@ -3,7 +3,7 @@ import { useT } from '@watchpoint/i18n';
 import { type FormEvent, useState } from 'react';
 import { useOperation } from '../app/context.tsx';
 import { useErrorText, type ErrorText } from '../shared/errors.ts';
-import { buttonClass, inputClass } from './SignInPage.tsx';
+import { buttonClass, inputClass } from './styles.ts';
 
 /** Second sign-in step when the password must change; shows the policy errors of the server (spec UIO §4.1). */
 export function ChangePasswordStep(props: { changeToken: string; onDone(result: SignInResult): void }) {
