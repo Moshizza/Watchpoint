@@ -4,6 +4,7 @@ packages:
   - "src/ui/packages/*"
   - "src/ui/apps/*"
   - "src/mobile/*"
+  - "src/portal/ui" # a product of its own (LPT §3); it shares @watchpoint/ui and @watchpoint/i18n
   - "tests/e2e"
   - "tests/ui/contract"
 

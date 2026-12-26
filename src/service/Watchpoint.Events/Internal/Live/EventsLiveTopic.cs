@@ -244,6 +244,8 @@ internal sealed partial class EventsLiveTopic(EventsTopic topic, ILogger<EventsL
                 LogSnapshotFailed(owner._logger, error.Code.Value);
             }
 
+            // Published after the subscription and in the snapshot already.
+            var sent = items.Cast<EventLiveItem>().Select(i => i.Id).ToHashSet();
             long sequence;
             lock (_gate)
             {
@@ -251,16 +253,21 @@ internal sealed partial class EventsLiveTopic(EventsTopic topic, ILogger<EventsL
                 sink.SendSnapshot(sequence, items);
             }
 
-            _pump = PumpAsync(inner, _stop.Token);
+            _pump = PumpAsync(inner, sent, _stop.Token);
             return sequence;
         }
 
-        private async Task PumpAsync(EventsSubscription inner, CancellationToken ct)
+        private async Task PumpAsync(EventsSubscription inner, HashSet<Guid> sent, CancellationToken ct)
         {
             try
             {
                 await foreach (var e in inner.Channel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
                 {
+                    if (sent.Contains(e.Id))
+                    {
+                        continue;
+                    }
+
                     Rights rights;
                     try
                     {

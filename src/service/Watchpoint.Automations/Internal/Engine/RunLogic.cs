@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Watchpoint.Automations.Contracts;
 using Watchpoint.Automations.Internal.Compile;
 using Watchpoint.Automations.Internal.Document;
@@ -66,6 +67,13 @@ internal abstract record EffectRequest
     /// <param name="What">The change.</param>
     internal sealed record Change(AlarmToChange What) : EffectRequest;
 
+    /// <summary>Starts another automation; the engine does it itself, in the log of the runs.</summary>
+    /// <param name="Automation">The automation.</param>
+    /// <param name="Parameters">What it is given.</param>
+    /// <param name="Waits">Whether its end is waited for.</param>
+    /// <param name="Timeout">How long.</param>
+    internal sealed record Start(AutomationId Automation, JsonElement Parameters, bool Waits, TimeSpan Timeout) : EffectRequest;
+
     /// <summary>Sends a message.</summary>
     /// <param name="Message">The message.</param>
     internal sealed record Send(MessageToSend Message) : EffectRequest;
@@ -76,7 +84,8 @@ internal abstract record EffectRequest
 /// <param name="Failed">The devices that did not.</param>
 /// <param name="Error">Why the step failed as a whole or in part; <see langword="null"/>: it did not.</param>
 /// <param name="Alarm">The alarm it raised.</param>
-internal sealed record StepResult(int Succeeded, int Failed, string? Error, AlarmId? Alarm = null)
+/// <param name="Run">The run it asked for.</param>
+internal sealed record StepResult(int Succeeded, int Failed, string? Error, AlarmId? Alarm = null, AutomationRunId? Run = null)
 {
     /// <summary>Gets the answer to what it asked.</summary>
     public IReadOnlyDictionary<string, WpValue>? Answer { get; init; }
@@ -282,6 +291,8 @@ internal static class RunLogic
                 }
 
                 return Does([.. changes]);
+            case Step.StartAutomation s:
+                return Does(new EffectRequest.Start(s.Automation, context.Fill(s.Parameters), s.Waits, s.Timeout));
             case Step.Notify s:
                 var (subject, text) = (Text(s.Subject, 200), Text(s.Text, 4000));
                 return subject.Length == 0 || text.Length == 0 ? Cannot(AutomationErrors.StepTextEmpty)
@@ -330,7 +341,7 @@ internal static class RunLogic
             throw new ArgumentException($"{step.GetType().Name} has no result.", nameof(step));
         }
 
-        var counts = step is Step.AskOperator ? result.Answer ?? new Dictionary<string, WpValue>() : step is Step.Effect ? result.Alarm is { } alarm ? new(StringComparer.Ordinal) { ["alarm"] = WpValue.String(alarm.Value.ToString("D")) } : [] : new Dictionary<string, WpValue>(StringComparer.Ordinal)
+        var counts = step is Step.AskOperator ? result.Answer ?? new Dictionary<string, WpValue>() : step is Step.Effect ? ValuesOf(result) : new Dictionary<string, WpValue>(StringComparer.Ordinal)
         {
             ["succeeded"] = WpValue.Int(result.Succeeded),
             ["failed"] = WpValue.Int(result.Failed),
@@ -344,6 +355,23 @@ internal static class RunLogic
         }
 
         return new RunEvent.StepCompleted(strand, NumberOf(run, strand), step.Id, NextOf(compiled, step.Id, null), null, result.Error) { Results = counts, Vars = vars };
+    }
+
+    /// <summary>What the flow learns from a step that did something else than send a command.</summary>
+    private static Dictionary<string, WpValue> ValuesOf(StepResult result)
+    {
+        Dictionary<string, WpValue> values = new(StringComparer.Ordinal);
+        if (result.Alarm is { } alarm)
+        {
+            values["alarm"] = WpValue.String(alarm.Value.ToString("D"));
+        }
+
+        if (result.Run is { } run)
+        {
+            values["run"] = WpValue.String(run.Value.ToString("D"));
+        }
+
+        return values;
     }
 
     /// <summary>A step failed and nothing says to go on: the nearest <c>try</c> around it takes its way for failures; without one the run ends.</summary>

@@ -201,7 +201,10 @@ class Changes(unittest.TestCase):
         self.assertEqual(decide("src/portal/Watchpoint.Portal/Program.cs", "tests/portal/a.cs", "Architecture/specs/LPT-licensing-portal.md"), (False, False, True))
         self.assertEqual(decide("src/portal/README.md"), (False, False, True))
         self.assertEqual(decide("src/service/Watchpoint.Registry/a.cs"), (True, True, False))
-        for shared in ("src/service/Watchpoint.Licensing.Format/a.cs", "Directory.Packages.props", ".github/workflows/ci.yml"):
+        self.assertEqual(decide("src/ui/packages/configuration/src/a.tsx"), (True, True, False))
+        for shared in ("src/service/Watchpoint.Licensing.Format/a.cs", "Directory.Packages.props", ".github/workflows/ci.yml",
+                       "src/ui/packages/ui/src/a.tsx", "src/ui/packages/i18n/locales/en/common.json", "src/ui/tailwind/preset.ts",
+                       "src/ui/eslint.config.ts", "pnpm-lock.yaml"):
             self.assertEqual(decide(shared), (True, True, True), shared)
         self.assertEqual(decide("README.md"), (False, False, False))
         self.assertTrue(changes.decide("push", [])["portal"])

@@ -82,10 +82,10 @@ internal sealed class HistoryWriters(
         var properties = new PropertyWriter(registry, enrichment, policies, cache, personal, store, logger, "his-properties");
         IReadOnlyList<HistoryConsumerDefinition> definitions =
         [
-            new("his-events", LogStream.Log, [RecordKinds.Event, HistoryRecordKinds.SysEvent, HistoryRecordKinds.OperatorNote], "events",
-                (records, ct) => WriteEvents("his-events", LogStream.Log, records, ct)),
-            new("his-events-sys", LogStream.Sys, [HistoryRecordKinds.SysEvent, HistoryRecordKinds.OperatorNote], "events",
-                (records, ct) => WriteEvents("his-events-sys", LogStream.Sys, records, ct)),
+            new(HistoryConsumers.Events, LogStream.Log, [RecordKinds.Event, HistoryRecordKinds.SysEvent, HistoryRecordKinds.OperatorNote], "events",
+                (records, ct) => WriteEvents(HistoryConsumers.Events, LogStream.Log, records, ct)),
+            new(HistoryConsumers.SystemEvents, LogStream.Sys, [HistoryRecordKinds.SysEvent, HistoryRecordKinds.OperatorNote], "events",
+                (records, ct) => WriteEvents(HistoryConsumers.SystemEvents, LogStream.Sys, records, ct)),
             new("his-alarms", LogStream.Log, [HistoryRecordKinds.AlarmFilter], "alarms",
                 (records, ct) =>
                 {
