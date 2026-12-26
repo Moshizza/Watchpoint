@@ -84,7 +84,8 @@ Measurements and reasons: [ADR-004](../decisions/ADR-004-media-gateway-go2rtc.md
   offer of the same peer with ICE credentials that nobody has. If go2rtc still lists the viewer 45 s later (it takes about 30 s by
   itself to forget one), the gateway is started again: log 3303, and `video.forcedRestarts` in health.
 
-- **Open** (T6.05): go2rtc on Windows and macOS (its interface is a Unix socket there too) and a real camera are not tried.
+- **Open** (T6.05): go2rtc on Windows and macOS (its interface is a Unix socket there too) and a real camera are not tried; nor are two
+  whole nodes with a go2rtc each and a camera on one of them (for the scenarios).
 
 ## 5. Video provider contract (T6.05)
 

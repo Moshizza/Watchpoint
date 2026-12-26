@@ -29,7 +29,7 @@ internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership o
     private static readonly TimeSpan _interval = TimeSpan.FromSeconds(5);
     private const int Head = 8 + 16;
 
-    private readonly Dictionary<ConnectionId, IAsyncDisposable> _listening = [];
+    private readonly Dictionary<ConnectionId, Listener> _listening = [];
     /// <summary>The questions of the last seconds: none is answered twice.</summary>
     private readonly Dictionary<Guid, DateTimeOffset> _answered = [];
     private readonly SemaphoreSlim _changed = new(0, 1);
@@ -67,9 +67,9 @@ internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership o
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         await base.StopAsync(cancellationToken).ConfigureAwait(false);
-        foreach (var subscription in _listening.Values)
+        foreach (var listener in _listening.Values)
         {
-            await subscription.DisposeAsync().ConfigureAwait(false);
+            await listener.EndAsync(logger).ConfigureAwait(false);
         }
 
         _listening.Clear();
@@ -93,7 +93,17 @@ internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership o
         {
             while (true)
             {
-                await ListenAsync(stoppingToken).ConfigureAwait(false);
+                try
+                {
+                    await ListenAsync(stoppingToken).ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // An error that leaves a background service ends the host.
+                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+#pragma warning restore CA1031
+                {
+                    IntegrationLog.VideoNotListening(logger, ex.GetType().Name);
+                }
+
                 using var nap = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
                 await Task.WhenAny(Task.Delay(_interval, time, nap.Token), _changed.WaitAsync(nap.Token)).ConfigureAwait(false);
                 await nap.CancelAsync().ConfigureAwait(false);
@@ -110,27 +120,31 @@ internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership o
         }
     }
 
-    /// <summary>Listens for exactly the connections of this node.</summary>
+    /// <summary>Listens for exactly the connections of this node. What goes wrong is tried again in the next round: this must not end the node.</summary>
     private async Task ListenAsync(CancellationToken ct)
     {
         var owned = local.Known.Where(ownership.OwnsConnection).ToHashSet();
-        try
+        foreach (var lost in _listening.Keys.Where(id => !owned.Contains(id)).ToList())
         {
-            foreach (var lost in _listening.Keys.Where(id => !owned.Contains(id)).ToList())
-            {
-                _listening.Remove(lost, out var subscription);
-                await subscription!.DisposeAsync().ConfigureAwait(false);
-            }
-
-            foreach (var gained in owned.Where(id => !_listening.ContainsKey(id)))
-            {
-                _listening[gained] = await calls.ListenAsync(Topic, gained.Value, question => AnswerAsync(gained, question), ct).ConfigureAwait(false);
-            }
+            _listening.Remove(lost, out var listener);
+            await listener!.EndAsync(logger).ConfigureAwait(false);
         }
-        catch (PipelineException ex)
+
+        foreach (var gained in owned.Where(id => !_listening.ContainsKey(id)))
         {
-            // The next round tries again; until then the other nodes hear that the connection does not run.
-            IntegrationLog.VideoNotListening(logger, ex.Error.Code.Value);
+            var listener = new Listener(question => AnswerAsync(gained, question));
+            try
+            {
+                listener.Subscription = await calls.ListenAsync(Topic, gained.Value, listener.AnswerAsync, ct).ConfigureAwait(false);
+                _listening[gained] = listener;
+            }
+#pragma warning disable CA1031 // Until the next round the other nodes hear that the connection does not run.
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+#pragma warning restore CA1031
+            {
+                listener.Ended = true;
+                IntegrationLog.VideoNotListening(logger, ex is PipelineException known ? known.Error.Code.Value : ex.GetType().Name);
+            }
         }
     }
 
@@ -205,4 +219,38 @@ internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership o
     private static string Question(ConnectionId connection) => $"video|{connection.Value:N}";
 
     private static string Answer(ConnectionId connection, Guid id) => $"video|{connection.Value:N}|{id:N}";
+
+    /// <summary>
+    /// A subscription. Once it was given up it answers nobody, also when its end failed and questions still arrive: another one, here or on the next
+    /// node, may answer them.
+    /// </summary>
+    private sealed class Listener(Func<ReadOnlyMemory<byte>, Task<byte[]>> answer)
+    {
+        private volatile bool _ended;
+
+        public bool Ended
+        {
+            set => _ended = value;
+        }
+
+        public IAsyncDisposable? Subscription { get; set; }
+
+        public Task<byte[]> AnswerAsync(ReadOnlyMemory<byte> question) =>
+            _ended ? throw new InvalidOperationException("This node no longer listens for the connection.") : answer(question);
+
+        public async Task EndAsync(ILogger logger)
+        {
+            _ended = true;
+            try
+            {
+                await Subscription!.DisposeAsync().ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // It answers nobody any more; the others still have to be ended.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                IntegrationLog.VideoNotListening(logger, ex.GetType().Name);
+            }
+        }
+    }
 }

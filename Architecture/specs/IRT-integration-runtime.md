@@ -552,7 +552,8 @@ can be on any of them, now or after a failover. The table `connections` is the o
 ### 7.7 Video calls in a cluster (T6.05)
 
 `IConnectionVideoChannel` works on every node (`NodeVideoChannel`): here when this node runs the connection, else as a question (PIP §8.4, topic `video`, key = the
-connection) to the node that does. That node listens for exactly the connections it owns; it looks at every change of ownership and every 5 s.
+connection) to the node that does. That node listens for exactly the connections it owns; it looks at every change of ownership and every 5 s. What goes wrong there
+is logged (1907) and tried again; a subscription that was given up answers nobody any more, also when its end failed.
 
 - **Sealed** both ways (SEC §6.5): an answer can hold the password of a camera. A question carries its time and a one-time value; the node that is asked refuses one that is
   more than 19 s old or that it has answered before, and the answer opens only for that question. Refusals are logged (1906), without an answer.

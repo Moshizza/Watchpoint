@@ -86,6 +86,33 @@ public sealed class NodeVideoChannelTests
     }
 
     [Fact]
+    public async Task VID_U_077_A_node_goes_on_listening_after_an_error_and_never_answers_twice()
+    {
+        await using var site = await Site.StartAsync();
+        var first = site.Wire.Listeners[site.Id.Value];
+
+        // The end of a subscription fails, and it goes on listening.
+        site.Wire.EndFails = true;
+        site.A.Ownership.Lose(site.Id);
+        await Eventually.UntilAsync(() => site.A.Harness.Logs.WithEventId(1907).Any(), ct: Ct);
+        site.Wire.EndFails = false;
+        await Should.ThrowAsync<InvalidOperationException>(() => first(new byte[1]), "without an answer the asking node takes that of the other one");
+
+        // The start fails too, and with an error nobody expected.
+        site.Wire.StartFails = true;
+        site.A.Ownership.Gain(site.Id, 9);
+        await Eventually.UntilAsync(() => site.A.Harness.Logs.WithEventId(1907).Count() == 2, ct: Ct);
+        site.Wire.StartFails = false;
+        site.A.Harness.Clock.Advance(TimeSpan.FromSeconds(5));
+        await Eventually.UntilAsync(() => site.Wire.Listeners[site.Id.Value] != first, ct: Ct);
+        await site.A.Harness.WaitForAsync(site.Id, ConnectionState.Connected);
+
+        (await site.B.LiveAsync(site.Id)).IsSuccess.ShouldBeTrue();
+        await Should.ThrowAsync<InvalidOperationException>(() => first(site.Wire.Messages.First()));
+        site.A.Camera.Calls.Count.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task VID_U_072_Refusals_pass_and_pictures_do_not()
     {
         await using var site = await Site.StartAsync();
@@ -184,6 +211,10 @@ public sealed class NodeVideoChannelTests
 
         public bool Silent { get; set; }
 
+        public bool StartFails { get; set; }
+
+        public bool EndFails { get; set; }
+
         public Task<byte[]> AskAsync(ConnectionId id, byte[] question) => Listeners[id.Value](question);
 
         public async Task<Result<byte[]>> CallAsync(string topic, Guid key, ReadOnlyMemory<byte> request, TimeSpan timeout, CancellationToken ct)
@@ -206,8 +237,21 @@ public sealed class NodeVideoChannelTests
 
         public Task<IAsyncDisposable> ListenAsync(string topic, Guid key, Func<ReadOnlyMemory<byte>, Task<byte[]>> handler, CancellationToken ct)
         {
+            if (StartFails)
+            {
+                throw new IOException("no connection");
+            }
+
             Listeners[key] = handler;
-            return Task.FromResult<IAsyncDisposable>(new Subscription(() => Listeners.TryRemove(key, out _)));
+            return Task.FromResult<IAsyncDisposable>(new Subscription(() =>
+            {
+                if (EndFails)
+                {
+                    throw new IOException("the connection is gone");
+                }
+
+                Listeners.TryRemove(key, out _);
+            }));
         }
 
         private sealed class Subscription(Action end) : IAsyncDisposable
