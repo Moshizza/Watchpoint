@@ -21,16 +21,26 @@ internal interface ILogBroker
     /// <exception cref="BrokerUnavailableException">The broker did not answer.</exception>
     ValueTask<BrokerLastMessage?> GetLastAsync(string stream, string filter, CancellationToken ct);
 
-    /// <summary>Returns the first and last sequence of a stream.</summary>
+    /// <summary>
+    /// Returns the first and last sequence of a stream. In a cluster the last one can, for a moment, be the one of a former leader: for who
+    /// looks again and again. What decides that there is no more uses <see cref="GetConfirmedStateAsync"/>.
+    /// </summary>
     /// <exception cref="BrokerUnavailableException">The broker did not answer.</exception>
     ValueTask<BrokerStreamState> GetStateAsync(string stream, CancellationToken ct);
 
-    /// <summary>Returns the message at a sequence as the leader of the stream has it, or <see langword="null"/> when it holds none there.</summary>
+    /// <summary>
+    /// The same, and everything that was acknowledged before the call is in it. In a cluster this takes up to about a second: the leader must
+    /// have heard from the majority after it answered.
+    /// </summary>
+    /// <exception cref="BrokerUnavailableException">The broker did not answer.</exception>
+    ValueTask<BrokerStreamState> GetConfirmedStateAsync(string stream, CancellationToken ct);
+
+    /// <summary>Returns the message at a sequence, or <see langword="null"/> when the stream holds none there.</summary>
     /// <exception cref="BrokerUnavailableException">The broker did not answer.</exception>
     ValueTask<BrokerStoredMessage?> GetMessageAsync(string stream, long sequence, CancellationToken ct);
 
     /// <summary>
-    /// Returns the first message at or after a sequence as the leader has it, with that message's sequence, or <see langword="null"/> when
+    /// Returns the first message at or after a sequence, with that message's sequence, or <see langword="null"/> when
     /// there is none. Sequences have holes: deleted targets are purged, and retention removes messages.
     /// </summary>
     /// <exception cref="BrokerUnavailableException">The broker did not answer.</exception>
@@ -38,22 +48,15 @@ internal interface ILogBroker
 
     /// <summary>
     /// Reads the messages matching <paramref name="filters"/> with sequences <paramref name="fromSequence"/> to
-    /// <paramref name="toSequence"/> (inclusive), in sequence order, then completes.
+    /// <paramref name="toSequence"/> (inclusive), in sequence order, then completes: also in a cluster, only when it has read all there are.
     /// </summary>
-    /// <exception cref="BrokerUnavailableException">The read broke off; the caller resumes after the last message it got.</exception>
+    /// <exception cref="BrokerUnavailableException">The read broke off, or the server that delivered is behind; the caller resumes after the last message it got.</exception>
     IAsyncEnumerable<BrokerDelivery> ReadAsync(
         string stream, IReadOnlyList<string> filters, long fromSequence, long toSequence, CancellationToken ct);
 
-    /// <summary>
-    /// The first message stored at or after a time; <see langword="null"/> when the server that answered has none. In a cluster that may be
-    /// one that has just come back: only <see cref="GetLastTimeAsync"/> says whether there is really none.
-    /// </summary>
-    /// <exception cref="BrokerUnavailableException">The broker cannot be reached.</exception>
+    /// <summary>The first message stored at or after a time; <see langword="null"/> when there is none.</summary>
+    /// <exception cref="BrokerUnavailableException">The broker cannot be reached, or the server that searched is behind.</exception>
     ValueTask<long?> FindSequenceAsync(string stream, IReadOnlyList<string> filters, DateTimeOffset from, CancellationToken ct);
-
-    /// <summary>When the last message matching <paramref name="filter"/> was stored, as the leader of the stream has it; <see langword="null"/> when there is none.</summary>
-    /// <exception cref="BrokerUnavailableException">The leader did not answer.</exception>
-    ValueTask<DateTimeOffset?> GetLastTimeAsync(string stream, string filter, CancellationToken ct);
 
     /// <summary>
     /// Creates or updates a durable consumer and rewinds it to its last acknowledged message, so that messages delivered

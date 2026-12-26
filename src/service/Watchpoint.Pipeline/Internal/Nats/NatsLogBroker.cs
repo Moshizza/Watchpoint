@@ -24,6 +24,12 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
     private const int EmptyReadsBeforeFailure = 5;
     private static readonly TimeSpan _leaderContact = TimeSpan.FromSeconds(4);
 
+    /// <summary>How often a leader is asked again until the others answered it: it hears from them at least once a second.</summary>
+    private static readonly TimeSpan _askAgain = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>With one replica there is no server that could be behind: nothing is asked twice.</summary>
+    private bool Replicated => options.Replicas > 1;
+
     /// <summary>The shortest long poll JetStream accepts is just above one second.</summary>
     private static readonly TimeSpan _minLongPoll = TimeSpan.FromMilliseconds(1100);
 
@@ -170,11 +176,26 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
         return null;
     }
 
-    public async ValueTask<BrokerStreamState> GetStateAsync(string stream, CancellationToken ct)
+    public ValueTask<BrokerStreamState> GetStateAsync(string stream, CancellationToken ct) => StateAsync(stream, LeaderAsync, ct);
+
+    public async ValueTask<BrokerStreamState> GetConfirmedStateAsync(string stream, CancellationToken ct)
+    {
+        using var timeout = new Deadline(options.OperationTimeout, timeProvider, ct);
+        try
+        {
+            return await StateAsync(stream, (name, token) => ConfirmedAsync(t => LeaderAsync(name, t), name, timeProvider, token), timeout.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsUnavailable(ex, ct))
+        {
+            throw new BrokerUnavailableException(Describe(ex), ex);
+        }
+    }
+
+    private static async ValueTask<BrokerStreamState> StateAsync(string stream, Func<string, CancellationToken, Task<StreamInfo>> ask, CancellationToken ct)
     {
         try
         {
-            var info = (await LeaderAsync(stream, ct).ConfigureAwait(false)).Info;
+            var info = await ask(stream, ct).ConfigureAwait(false);
             var state = info.State;
             return new BrokerStreamState(checked((long)state.FirstSeq), checked((long)state.LastSeq), state.Messages, info.Created);
         }
@@ -190,99 +211,118 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
 
     public async ValueTask<long?> FindSequenceAsync(string stream, IReadOnlyList<string> filters, DateTimeOffset from, CancellationToken ct)
     {
-        try
+        var start = new NatsJSOrderedConsumerOpts { DeliverPolicy = ConsumerConfigDeliverPolicy.ByStartTime, OptStartTime = from };
+        await foreach (var found in ReadAvailableAsync(stream, filters, start, 1, ct).ConfigureAwait(false))
         {
-            using var timeout = new Deadline(options.OperationTimeout + options.OperationTimeout, timeProvider, ct);
-            var consumer = await connections.ReaderContext().CreateOrderedConsumerAsync(
-                stream,
-                new NatsJSOrderedConsumerOpts { FilterSubjects = [.. filters], DeliverPolicy = ConsumerConfigDeliverPolicy.ByStartTime, OptStartTime = from },
-                timeout.Token).ConfigureAwait(false);
-            await foreach (var message in consumer.FetchNoWaitAsync<byte[]>(new NatsJSFetchOpts { MaxMsgs = 1 }, cancellationToken: timeout.Token).ConfigureAwait(false))
+            return found.Sequence;
+        }
+
+        if (!Replicated)
+        {
+            return null;
+        }
+
+        // The server that searched may be one that has just come back (#419): there is nothing only when it got as far as the last message.
+        var state = await GetConfirmedStateAsync(stream, ct).ConfigureAwait(false);
+        if (await FindLastAsync(stream, 1, state.LastSequence, ct).ConfigureAwait(false) is not { } last || last.Time < from)
+        {
+            return null;
+        }
+
+        await foreach (var delivery in ReadAvailableAsync(stream, With(filters, last.Subject), start, options.ReadPageSize, ct).ConfigureAwait(false))
+        {
+            if (Matches(filters, delivery))
             {
-                return ToDelivery(message).Sequence;
+                return delivery.Sequence;
             }
 
-            return null;
+            if (delivery.Sequence >= last.Sequence)
+            {
+                return null;
+            }
         }
-        catch (Exception ex) when (IsUnavailable(ex, ct))
-        {
-            throw new BrokerUnavailableException(Describe(ex), ex);
-        }
-    }
 
-    public async ValueTask<DateTimeOffset?> GetLastTimeAsync(string stream, string filter, CancellationToken ct)
-    {
-        try
-        {
-            using var timeout = new Deadline(options.OperationTimeout, timeProvider, ct);
-            var handle = await LeaderAsync(stream, timeout.Token).ConfigureAwait(false);
-            return (await handle.GetAsync(new StreamMsgGetRequest { LastBySubj = filter }, timeout.Token).ConfigureAwait(false)).Message.Time;
-        }
-        catch (NatsJSApiException ex) when (ex.Error.ErrCode == NoMessageFound)
-        {
-            return null;
-        }
-        catch (Exception ex) when (IsUnavailable(ex, ct))
-        {
-            throw new BrokerUnavailableException(Describe(ex), ex);
-        }
+        throw Behind(stream, last.Sequence);
     }
 
     public async ValueTask<BrokerStoredMessage?> GetMessageAsync(string stream, long sequence, CancellationToken ct)
     {
-        try
+        if (await FindAsync(stream, new StreamMsgGetRequest { Seq = checked((ulong)sequence) }, ct).ConfigureAwait(false) is { } message)
         {
-            using var timeout = new Deadline(options.OperationTimeout, timeProvider, ct);
-            var handle = await LeaderAsync(stream, timeout.Token).ConfigureAwait(false);
-            var message = (await handle.GetAsync(new StreamMsgGetRequest { Seq = checked((ulong)sequence) }, timeout.Token).ConfigureAwait(false)).Message;
             return new BrokerStoredMessage(MessageIdOf(message.Hdrs), message.Time);
         }
-        catch (NatsJSApiException ex) when (ex.Error.ErrCode == NoMessageFound)
-        {
-            return null;
-        }
-        catch (Exception ex) when (IsUnavailable(ex, ct))
-        {
-            throw new BrokerUnavailableException(Describe(ex), ex);
-        }
+
+        await ConfirmNothingAsync(stream, sequence, sequence, ct).ConfigureAwait(false);
+        return null;
     }
 
     public async ValueTask<(long Sequence, BrokerStoredMessage Message)?> GetNextMessageAsync(string stream, long sequence, CancellationToken ct)
     {
-        try
+        if (await FindAsync(stream, new StreamMsgGetRequest { Seq = checked((ulong)sequence), NextBySubj = ">" }, ct).ConfigureAwait(false) is { } message)
         {
-            using var timeout = new Deadline(options.OperationTimeout, timeProvider, ct);
-            var handle = await LeaderAsync(stream, timeout.Token).ConfigureAwait(false);
-            var request = new StreamMsgGetRequest { Seq = checked((ulong)sequence), NextBySubj = ">" };
-            var message = (await handle.GetAsync(request, timeout.Token).ConfigureAwait(false)).Message;
             return (checked((long)message.Seq), new BrokerStoredMessage(MessageIdOf(message.Hdrs), message.Time));
         }
-        catch (NatsJSApiException ex) when (ex.Error.ErrCode == NoMessageFound)
-        {
-            return null;
-        }
-        catch (Exception ex) when (IsUnavailable(ex, ct))
-        {
-            throw new BrokerUnavailableException(Describe(ex), ex);
-        }
+
+        await ConfirmNothingAsync(stream, sequence, long.MaxValue, ct).ConfigureAwait(false);
+        return null;
     }
 
     public async IAsyncEnumerable<BrokerDelivery> ReadAsync(
         string stream, IReadOnlyList<string> filters, long fromSequence, long toSequence, [EnumeratorCancellation] CancellationToken ct)
     {
+        var next = fromSequence;
+        await foreach (var delivery in ReadAvailableAsync(stream, filters, From(next), options.ReadPageSize, ct).ConfigureAwait(false))
+        {
+            if (delivery.Sequence > toSequence)
+            {
+                yield break;
+            }
+
+            next = delivery.Sequence + 1;
+            yield return delivery;
+        }
+
+        if (!Replicated || next > toSequence)
+        {
+            yield break;
+        }
+
+        // That was everything the server has that delivered it: in a cluster it may be one that has just come back (#419). A server has a
+        // stream without gaps up to some point, so the rest is read again together with the last message there is: the server that delivers
+        // that one had everything before it.
+        if (await FindLastAsync(stream, next, toSequence, ct).ConfigureAwait(false) is not { } last)
+        {
+            yield break;
+        }
+
+        await foreach (var delivery in ReadAvailableAsync(stream, With(filters, last.Subject), From(next), options.ReadPageSize, ct).ConfigureAwait(false))
+        {
+            if (delivery.Sequence <= toSequence && Matches(filters, delivery))
+            {
+                yield return delivery;
+            }
+
+            if (delivery.Sequence >= last.Sequence)
+            {
+                yield break;
+            }
+        }
+
+        throw Behind(stream, last.Sequence);
+
+        static NatsJSOrderedConsumerOpts From(long sequence) =>
+            new() { DeliverPolicy = ConsumerConfigDeliverPolicy.ByStartSequence, OptStartSeq = checked((ulong)sequence) };
+    }
+
+    /// <summary>What the server that JetStream chooses has, until it says that nothing more matches. That server may be behind.</summary>
+    private async IAsyncEnumerable<BrokerDelivery> ReadAvailableAsync(
+        string stream, IReadOnlyList<string> filters, NatsJSOrderedConsumerOpts start, int pageSize, [EnumeratorCancellation] CancellationToken ct)
+    {
         INatsJSConsumer consumer;
         try
         {
             using var timeout = new Deadline(options.OperationTimeout, timeProvider, ct);
-            consumer = await connections.ReaderContext().CreateOrderedConsumerAsync(
-                stream,
-                new NatsJSOrderedConsumerOpts
-                {
-                    FilterSubjects = [.. filters],
-                    DeliverPolicy = ConsumerConfigDeliverPolicy.ByStartSequence,
-                    OptStartSeq = checked((ulong)fromSequence),
-                },
-                timeout.Token).ConfigureAwait(false);
+            consumer = await connections.ReaderContext().CreateOrderedConsumerAsync(stream, start with { FilterSubjects = [.. filters] }, timeout.Token).ConfigureAwait(false);
         }
         catch (Exception ex) when (IsUnavailable(ex, ct))
         {
@@ -290,17 +330,16 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
         }
 
         var emptyReads = 0;
-        var next = fromSequence;
         while (true)
         {
-            var page = new List<BrokerDelivery>(options.ReadPageSize);
+            var page = new List<BrokerDelivery>(pageSize);
             ulong pending;
             try
             {
                 // The ordered consumer starts every request after the last message it delivered; the client detects gaps.
                 using var timeout = new Deadline(options.OperationTimeout + options.OperationTimeout, timeProvider, ct);
                 await foreach (var message in consumer.FetchNoWaitAsync<byte[]>(
-                    new NatsJSFetchOpts { MaxMsgs = options.ReadPageSize }, cancellationToken: timeout.Token).ConfigureAwait(false))
+                    new NatsJSFetchOpts { MaxMsgs = pageSize }, cancellationToken: timeout.Token).ConfigureAwait(false))
                 {
                     page.Add(ToDelivery(message));
                 }
@@ -314,12 +353,6 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
 
             foreach (var delivery in page)
             {
-                if (delivery.Sequence > toSequence)
-                {
-                    yield break;
-                }
-
-                next = delivery.Sequence + 1;
                 yield return delivery;
             }
 
@@ -329,15 +362,9 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
                 continue;
             }
 
-            // An empty answer is the end only when the server says nothing matched when it created the consumer, and only
-            // when that server has the stream up to the end: in a cluster it may be one that has just come back (#419).
+            // An empty answer is the end only when the server says nothing matched when it created the consumer.
             if (pending == 0)
             {
-                if (next <= toSequence && await FindFirstAsync(stream, filters, next, ct).ConfigureAwait(false) is { } missed && missed <= toSequence)
-                {
-                    throw new BrokerUnavailableException($"The server that delivers {stream} is behind: it ended before sequence {missed}.");
-                }
-
                 yield break;
             }
 
@@ -348,16 +375,147 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
         }
     }
 
+    private static bool Matches(IReadOnlyList<string> filters, BrokerDelivery delivery) => filters.Any(f => LogNaming.Matches(f, delivery.Subject));
+
+    /// <summary>The filters and one subject; JetStream refuses filters that overlap.</summary>
+    private static IReadOnlyList<string> With(IReadOnlyList<string> filters, string subject) =>
+        filters.Any(f => LogNaming.Matches(f, subject)) ? filters : [.. filters, subject];
+
+    private static BrokerUnavailableException Behind(string stream, long sequence) =>
+        new($"The server that delivers {stream} is behind: it ended before sequence {sequence}.");
+
+    /// <summary>One stored message, or <see langword="null"/> when the server that answered finds none: that server may be behind.</summary>
+    private async Task<StoredMessage?> FindAsync(string stream, StreamMsgGetRequest request, CancellationToken ct)
+    {
+        try
+        {
+            using var timeout = new Deadline(options.OperationTimeout, timeProvider, ct);
+            var handle = await connections.ReaderContext().GetStreamAsync(stream, cancellationToken: timeout.Token).ConfigureAwait(false);
+            return (await handle.GetAsync(request, timeout.Token).ConfigureAwait(false)).Message;
+        }
+        catch (NatsJSApiException ex) when (ex.Error.ErrCode == NoMessageFound)
+        {
+            return null;
+        }
+        catch (Exception ex) when (IsUnavailable(ex, ct))
+        {
+            throw new BrokerUnavailableException(Describe(ex), ex);
+        }
+    }
+
+    /// <summary>Fails unless the stream really has no message in a range: a server that is behind finds none either.</summary>
+    private async Task ConfirmNothingAsync(string stream, long fromSequence, long toSequence, CancellationToken ct)
+    {
+        if (!Replicated)
+        {
+            return;
+        }
+
+        var end = Math.Min(toSequence, (await GetConfirmedStateAsync(stream, ct).ConfigureAwait(false)).LastSequence);
+        if (fromSequence <= end && await FindLastAsync(stream, fromSequence, end, ct).ConfigureAwait(false) is { } last)
+        {
+            throw Behind(stream, last.Sequence);
+        }
+    }
+
+    /// <summary>
+    /// The last message there is in a range that ends at or before the end of the stream; <see langword="null"/> only when a server that has
+    /// the whole range says that none is left of it. A message that is found is true from any server.
+    /// </summary>
+    private async Task<(long Sequence, string Subject, DateTimeOffset Time)?> FindLastAsync(string stream, long fromSequence, long toSequence, CancellationToken ct)
+    {
+        if (toSequence < Math.Max(fromSequence, 1))
+        {
+            return null;
+        }
+
+        var sequence = toSequence;
+        if (await FindAsync(stream, new StreamMsgGetRequest { Seq = checked((ulong)sequence) }, ct).ConfigureAwait(false) is { } message)
+        {
+            return (sequence, message.Subject, message.Time);
+        }
+
+        // The last ones are gone (retention, a damaged file), or the server is behind.
+        StreamInfo info;
+        try
+        {
+            using var timeout = new Deadline(options.OperationTimeout, timeProvider, ct);
+            info = (await connections.ReaderContext().GetStreamAsync(stream, new StreamInfoRequest { DeletedDetails = true }, timeout.Token).ConfigureAwait(false)).Info;
+        }
+        catch (Exception ex) when (IsUnavailable(ex, ct))
+        {
+            throw new BrokerUnavailableException(Describe(ex), ex);
+        }
+
+        if (checked((long)info.State.LastSeq) < toSequence)
+        {
+            throw Behind(stream, toSequence);
+        }
+
+        var first = Math.Max(fromSequence, checked((long)info.State.FirstSeq));
+        if (info.State.Messages == 0 || first > toSequence)
+        {
+            return null;
+        }
+
+        var gone = (info.State.Deleted ?? []).Select(d => checked((long)d)).ToHashSet();
+        while (gone.Contains(sequence))
+        {
+            if (--sequence < first)
+            {
+                return null;
+            }
+        }
+
+        return await FindAsync(stream, new StreamMsgGetRequest { Seq = checked((ulong)sequence) }, ct).ConfigureAwait(false) is { } left
+            ? (sequence, left.Subject, left.Time)
+            : throw Behind(stream, sequence);
+    }
+
     /// <summary>
     /// The stream as its leader has it. A server that was cut off may still take itself for the leader when it comes back,
     /// and its copy ends earlier (#419).
     /// </summary>
-    private async Task<INatsJSStream> LeaderAsync(string stream, CancellationToken ct)
+    private async Task<StreamInfo> LeaderAsync(string stream, CancellationToken ct)
     {
-        var handle = await connections.ReaderContext().GetStreamAsync(stream, cancellationToken: ct).ConfigureAwait(false);
-        return IsFromLeader(handle.Info.Cluster)
-            ? handle
+        var info = (await connections.ReaderContext().GetStreamAsync(stream, cancellationToken: ct).ConfigureAwait(false)).Info;
+        return IsFromLeader(info.Cluster)
+            ? info
             : throw new BrokerUnavailableException($"The server that answered for {stream} is not its leader, or not in contact with the others.");
+    }
+
+    /// <summary>
+    /// The stream as its leader has it, and it was the leader when it said so. One answer does not prove that: a former leader notes that it
+    /// heard from another server before it looks at what that server says, namely that there is a new leader. So the answer counts when more than
+    /// half of the servers were heard after it, and when the same leader still leads after that.
+    /// </summary>
+    internal static async Task<StreamInfo> ConfirmedAsync(Func<CancellationToken, Task<StreamInfo>> ask, string stream, TimeProvider timeProvider, CancellationToken ct)
+    {
+        var info = await ask(ct).ConfigureAwait(false);
+        if (info.Cluster?.Replicas is not { Count: > 0 })
+        {
+            return info;
+        }
+
+        var answered = timeProvider.GetTimestamp();
+        var heard = false;
+        while (!heard)
+        {
+            await Task.Delay(_askAgain, timeProvider, ct).ConfigureAwait(false);
+            var asked = timeProvider.GetTimestamp();
+            heard = IsInContact(await StillLeadsAsync().ConfigureAwait(false), timeProvider.GetElapsedTime(answered, asked));
+        }
+
+        await StillLeadsAsync().ConfigureAwait(false);
+        return info;
+
+        async Task<ClusterInfo> StillLeadsAsync()
+        {
+            var again = (await ask(ct).ConfigureAwait(false)).Cluster;
+            return again is not null && IsSameLeader(info.Cluster, again)
+                ? again
+                : throw new BrokerUnavailableException($"The leader of {stream} has just changed.");
+        }
     }
 
     /// <summary>
@@ -366,41 +524,23 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
     /// </summary>
     internal static bool IsFromLeader(ClusterInfo? cluster)
     {
-        if (cluster?.Replicas is not { Count: > 0 } replicas)
+        if (cluster?.Replicas is not { Count: > 0 })
         {
             return true; // one server, or a stream with one replica
         }
 
-        return !string.IsNullOrEmpty(cluster.Leader) && 2 * (1 + replicas.Count(r => r.Active < _leaderContact)) > 1 + replicas.Count;
+        return !string.IsNullOrEmpty(cluster.Leader) && IsInContact(cluster, _leaderContact);
     }
 
-    /// <summary>The first sequence from <paramref name="fromSequence"/> on that matches a filter, as the leader of the stream has it.</summary>
-    private async Task<long?> FindFirstAsync(string stream, IReadOnlyList<string> filters, long fromSequence, CancellationToken ct)
-    {
-        try
-        {
-            using var timeout = new Deadline(options.OperationTimeout, timeProvider, ct);
-            var handle = await LeaderAsync(stream, timeout.Token).ConfigureAwait(false);
-            var found = await Task.WhenAll(filters.Select(filter => FindAsync(handle, filter, timeout.Token))).ConfigureAwait(false);
-            return found.Min();
-        }
-        catch (Exception ex) when (IsUnavailable(ex, ct))
-        {
-            throw new BrokerUnavailableException(Describe(ex), ex);
-        }
+    /// <summary>Whether two answers are of one leader that did not stop leading in between.</summary>
+    internal static bool IsSameLeader(ClusterInfo? one, ClusterInfo? other) =>
+        string.Equals(one?.Leader, other?.Leader, StringComparison.Ordinal) && one?.LeaderSince == other?.LeaderSince;
 
-        async Task<long?> FindAsync(INatsJSStream handle, string filter, CancellationToken token)
-        {
-            try
-            {
-                var request = new StreamMsgGetRequest { Seq = checked((ulong)fromSequence), NextBySubj = filter };
-                return checked((long)(await handle.GetAsync(request, token).ConfigureAwait(false)).Message.Seq);
-            }
-            catch (NatsJSApiException ex) when (ex.Error.ErrCode == NoMessageFound)
-            {
-                return null;
-            }
-        }
+    /// <summary>Whether the leader heard from the majority within a time. A server it has never heard of has no time: zero.</summary>
+    internal static bool IsInContact(ClusterInfo cluster, TimeSpan within)
+    {
+        var replicas = cluster.Replicas ?? [];
+        return 2 * (1 + replicas.Count(r => r.Active > TimeSpan.Zero && r.Active < within)) > 1 + replicas.Count;
     }
 
     public async ValueTask<IBrokerConsumer> OpenConsumerAsync(string stream, BrokerConsumerSettings settings, CancellationToken ct)

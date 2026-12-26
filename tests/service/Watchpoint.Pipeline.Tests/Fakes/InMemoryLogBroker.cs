@@ -26,8 +26,11 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
     /// <summary>The next read breaks off with "unavailable" after this many messages.</summary>
     public int? BreakNextReadAfter { get; set; }
 
-    /// <summary>The next so many searches by time find nothing, whatever the stream has: the server that answers has not got it yet.</summary>
+    /// <summary>The next so many searches by time are answered by a server that has not got the records yet: the broker says so.</summary>
     public int SearchesInVain { get; set; }
+
+    /// <summary>The simple question for the state is answered by a former leader that has the streams only up to here.</summary>
+    public long? FormerLeaderEnd { get; set; }
 
     /// <summary>Questions for the state of a stream get no answer.</summary>
     public bool StateUnavailable { get; set; }
@@ -258,7 +261,10 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
         }
     }
 
-    public ValueTask<BrokerStreamState> GetStateAsync(string stream, CancellationToken ct)
+    public ValueTask<BrokerStreamState> GetStateAsync(string stream, CancellationToken ct) =>
+        FormerLeaderEnd is { } end ? OfFormerLeaderAsync(stream, end, ct) : GetConfirmedStateAsync(stream, ct);
+
+    public ValueTask<BrokerStreamState> GetConfirmedStateAsync(string stream, CancellationToken ct)
     {
         if (StateUnavailable)
         {
@@ -289,7 +295,7 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
             if (SearchesInVain > 0)
             {
                 SearchesInVain--;
-                return ValueTask.FromResult<long?>(null);
+                throw new BrokerUnavailableException("injected: the server that searched is behind");
             }
 
             return ValueTask.FromResult(_streams.TryGetValue(stream, out var s)
@@ -298,13 +304,8 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
         }
     }
 
-    public ValueTask<DateTimeOffset?> GetLastTimeAsync(string stream, string filter, CancellationToken ct)
-    {
-        lock (_gate)
-        {
-            return ValueTask.FromResult(_streams.TryGetValue(stream, out var s) ? s.Messages.LastOrDefault(m => LogNaming.Matches(filter, m.Subject))?.Time : null);
-        }
-    }
+    private async ValueTask<BrokerStreamState> OfFormerLeaderAsync(string stream, long end, CancellationToken ct) =>
+        await GetConfirmedStateAsync(stream, ct) is var state && state.LastSequence > end ? state with { LastSequence = end } : state;
 
     public async IAsyncEnumerable<BrokerDelivery> ReadAsync(
         string stream, IReadOnlyList<string> filters, long fromSequence, long toSequence, [EnumeratorCancellation] CancellationToken ct)

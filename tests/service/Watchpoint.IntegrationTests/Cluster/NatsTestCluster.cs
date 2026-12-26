@@ -140,6 +140,37 @@ internal sealed class NatsTestCluster : IAsyncDisposable
         }
     }
 
+    /// <summary>Makes a server the leader of a stream and waits until it is.</summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="node">The server.</param>
+    /// <param name="ct">The cancellation token.</param>
+    public async Task LeadAsync(string stream, int node, CancellationToken ct)
+    {
+        await using var client = new NatsConnection(new NatsOpts { Url = Urls });
+        var js = new NatsJSContext(client);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while ((await js.GetStreamAsync(stream, cancellationToken: ct)).Info.Cluster?.Leader != Name(node))
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                throw new TimeoutException($"{Name(node)} does not become the leader of {stream}; logs: {_folder}");
+            }
+
+            await client.RequestAsync<string, string>($"$JS.API.STREAM.LEADER.STEPDOWN.{stream}", $$$"""{"placement":{"preferred":"{{{Name(node)}}}"}}""", cancellationToken: ct);
+            await Task.Delay(TimeSpan.FromMilliseconds(500), TimeProvider.System, ct);
+        }
+    }
+
+    /// <summary>Removes the messages of a subject filter, as the purge of a deleted target does.</summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="filter">The subjects.</param>
+    /// <param name="ct">The cancellation token.</param>
+    public async Task PurgeAsync(string stream, string filter, CancellationToken ct)
+    {
+        await using var client = new NatsConnection(new NatsOpts { Url = Urls });
+        await new NatsJSContext(client).PurgeStreamAsync(stream, new StreamPurgeRequest { Filter = filter }, ct);
+    }
+
     /// <summary>Kills a server (no graceful shutdown).</summary>
     public void Kill(int node)
     {

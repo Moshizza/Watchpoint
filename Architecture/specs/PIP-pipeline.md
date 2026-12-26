@@ -341,13 +341,24 @@ continues the trace of the append (`traceparent`).
 Replay of a partition uses an **ordered consumer** with filter `wp.log.<pp>.>` and
 `DeliverPolicy.ByStartSequence`. `ReadPartitionsAsync` uses one ordered consumer with filter
 `wp.log.>` when all 64 partitions are requested, otherwise one filter per partition.
-A replay covers the sequences up to the last one present when it started. The end is reached when
-JetStream reports no pending message for the consumer, never on an empty answer alone; in a cluster
-that is only the view of the server the consumer runs on, which may have just come back and still be
-catching up, so a replay that ends before the last sequence asks the **leader** of the stream for the
-next matching record, and goes on when there is one. The last sequence itself is only taken from a leader
-that was in contact with more than half of the replicas within 4 s: a former leader that was cut
-off answers too until it hears of its successor (the others elect one after at least 4 s) (#419). After a
+A replay covers the sequences up to the last one present when it started. **It ends without an error only when it is complete.**
+JetStream saying that nothing is pending is only the view of the server the consumer runs on; in a cluster that one may have just come
+back and still be catching up, and a single question may be answered by a former leader (#419). So in a cluster (`Log:Replicas` > 1):
+
+- **The reading proves its end itself.** A server has a stream without gaps up to some point. When nothing is pending before the last
+  sequence, the rest is read again with the subject of the last message there is as one more filter: a server that delivers that
+  message had everything before it, and one that ends without it is behind, so the replay goes on elsewhere. When the last
+  messages are gone (retention, a damaged file), the list of the deleted sequences names the last one there is.
+- **The end is the one of the majority** (`GetConfirmedStateAsync`). The answer must come from a leader that heard from more than half of
+  the replicas within 4 s: a former leader that was cut off answers too until it hears of its successor (the others elect one
+  after at least 4 s). That alone is no proof: a former leader notes the contact before it reads that there is a new one. So the
+  leader is asked again until it heard from the majority after its first answer, and once more after that; it must be the same leader all the
+  time. The others answer it at least once a second, so this takes up to about a second.
+- **A message that is found is true from any server; "none" is not.** A search by time (`FindSequenceAsync`) or a question for a message
+  (§5.6) that finds nothing is confirmed in the same way before it counts.
+- **A follower** looks at the end again and again; it asks once, and reads up to there with the same proof.
+
+With one replica nothing of this is asked. After a
 connection loss the replay resumes after the last record it yielded (no gap, no duplicate), and
 fails with `pipeline.log.unavailable` after `Log:AppendTimeout` without progress.
 Measured ([ADR-001](../decisions/ADR-001-nats-jetstream-event-log-and-leases.md)): whole-log
@@ -450,7 +461,8 @@ goes on from a position (start-up phase `Recovery`, before the handshake of §7.
 The stream was **replaced** when its creation time differs, when it ends before the stored sequence, or when it holds another message id
 at it (a restore of the server's files keeps the creation time, and the stream may already have passed the old number). The same is asked
 of a record a reader saw, before it drops a delivery as already acknowledged. A record that retention removed proves nothing, nor does a
-hole. Only answers of the stream's leader count: no answer decides nothing, so an outage is never taken for a replaced log.
+hole. Before a stream counts as replaced, its state is confirmed (§5.4): a former leader has less for a moment. No answer decides nothing,
+so an outage is never taken for a replaced log.
 
 The first node to see it raises the generation, and one system event is written (`eventLog.replaced`: stream, time of the newest record
 known, time of the newest one there is now). The health item `log.replaced.<stream>` (HLT §5) says the same on every node until an
@@ -936,8 +948,8 @@ again.
   have been done, or its handler failed (1682); asked again **with the same id** it is not done twice.
 - **The same id again** within 10 min joins the running operation or gets its answer at the same owner. At another owner the log decides: the ids of its
   records come from the id of the operation (`PartitionOperation.RecordId`), and an owner that has run the partition for less than 10 min reads the
-  last 11 min of it once before the first operation. Where they begin is a search by time (`FindSequenceAsync`) on whichever server JetStream chooses; that it
-  finds nothing counts only when the leader of the stream has no record of that time either (§5.4), otherwise it is asked again. `IsRecorded` tells the
+  last 11 min of it once before the first operation. Where they begin is a search by time (`FindSequenceAsync`); that it
+  finds nothing counts only when that is proven (§5.4), otherwise it is asked again. `IsRecorded` tells the
   handler that it is done. A worker never runs the same operation twice, also
   when its record was refused: what the handler changed in memory is still there.
 
@@ -1188,7 +1200,7 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-U-064 | U | Too few peers after the placement timeout | 10005 for ever → `pipeline.stream.too_few_peers` after 5 min (fake time), not ready; a cancellation ends the wait at once |
 | PIP-U-065 | U | Other refusals fail at once | 10005 is a storage shortage only for `insufficient storage` without `peer offline` / `miscellaneous issue`, else placement; another refusal → `pipeline.stream.incompatible` after one call, no 1616 |
 | PIP-U-066 | U | An observation sent again with its id (T1.16f) | The log answers with the old sequence → accepted, dispatched once, the partition's sequence does not go back, also inside a batch |
-| PIP-U-067 | U | Which answers about a stream count (#419) | One server or one replica → yes; leader in contact with more than half of the replicas → yes; no leader, or no contact for 4 s (a former leader) → no |
+| PIP-U-067 | U | Which answers about a stream count (#419) | One server or one replica → yes; leader in contact with more than half of the replicas → yes; no leader, no contact for 4 s (a former leader), or nobody heard yet → no |
 | PIP-U-068 | U | Subscribers told once per recovery (T1.25g) | At the start, and for partitions gained together: one `OnPartitionsRecovered` after the last `OnRecoveryCompleted`; one that throws does not stop the partitions; none for a lost partition |
 | PIP-U-069 | U | Partition gained between recovery and start (T9.02i) | Another node wrote to it → its records are replayed, once, before the first new observation is processed |
 | PIP-U-070 | U | Partition lost between recovery and start (T9.02i) | Gained back → recovered again before it runs; not gained back → not started, observations that waited are rejected |

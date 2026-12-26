@@ -171,9 +171,14 @@ internal sealed class EventLogWatcher(
             return;
         }
 
-        var replaced = row.Created != state.Created.UtcTicks
-            || await LacksAsync(name, state, row.Sequence, row.RecordId, ct).ConfigureAwait(false)
-            || (seen is { } anchor && await LacksAsync(name, state, anchor.Sequence, anchor.RecordId.ToString("D"), ct).ConfigureAwait(false));
+        var replaced = await IsReplacedAsync(name, state, row, seen, ct).ConfigureAwait(false);
+        if (replaced)
+        {
+            // A former leader of a cluster has less for a moment, and is no other log: this answer must be the one of the majority.
+            state = await broker.GetConfirmedStateAsync(name, ct).ConfigureAwait(false);
+            replaced = await IsReplacedAsync(name, state, row, seen, ct).ConfigureAwait(false);
+        }
+
         if (!replaced && state.LastSequence <= row.Sequence)
         {
             return;
@@ -260,6 +265,11 @@ internal sealed class EventLogWatcher(
 
         return low;
     }
+
+    private async ValueTask<bool> IsReplacedAsync(string name, BrokerStreamState state, EventLogIdentity row, LogAnchor? seen, CancellationToken ct) =>
+        row.Created != state.Created.UtcTicks
+        || await LacksAsync(name, state, row.Sequence, row.RecordId, ct).ConfigureAwait(false)
+        || (seen is { } anchor && await LacksAsync(name, state, anchor.Sequence, anchor.RecordId.ToString("D"), ct).ConfigureAwait(false));
 
     /// <summary>Whether the stream lacks a record that was in it, other than by retention. A hole proves nothing by itself.</summary>
     private async ValueTask<bool> LacksAsync(string name, BrokerStreamState state, long sequence, string? recordId, CancellationToken ct)
