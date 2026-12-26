@@ -21,6 +21,14 @@ public interface IPtzChannel
     /// <returns>Success, <see cref="PtzErrors.Locked"/>, or what the connector says.</returns>
     Task<Result> MoveAsync(ConnectionId connection, DeviceKey camera, PtzOperation operation, PtzCaller caller, CancellationToken ct);
 
+    /// <summary>A client is gone: what it moves stops now. When somebody else moved the camera since, or it stands still, nothing happens.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="camera">The camera.</param>
+    /// <param name="source">The client, <see cref="PtzCaller.Source"/>.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Success, or that the connection does not run.</returns>
+    Task<Result> EndAsync(ConnectionId connection, DeviceKey camera, Guid source, CancellationToken ct);
+
     /// <summary>The caller lets go, and the next one need not wait. Whoever does not have the camera changes nothing.</summary>
     /// <param name="connection">The connection.</param>
     /// <param name="camera">The camera.</param>

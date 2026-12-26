@@ -15,10 +15,11 @@ internal enum PtzAct
     State,
     Move,
     LetGo,
+    End,
 }
 
 /// <summary>A question about the lock of a camera (spec IRT §7.8). A move is encoded as everywhere else (<see cref="VideoCalls"/>).</summary>
-internal sealed record PtzQuestion(PtzAct Act, DeviceKey Camera, PtzCaller? Caller = null, ulong? Lease = null, JsonElement? Call = null)
+internal sealed record PtzQuestion(PtzAct Act, DeviceKey Camera, PtzCaller? Caller = null, ulong? Lease = null, JsonElement? Call = null, Guid? Source = null)
 {
     [JsonIgnore]
     public PtzCaller TheCaller => Caller ?? throw new JsonException("The question has no caller.");

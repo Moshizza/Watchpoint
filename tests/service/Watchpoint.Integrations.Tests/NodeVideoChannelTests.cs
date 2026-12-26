@@ -149,6 +149,11 @@ public sealed class NodeVideoChannelTests
         site.A.Harness.Clock.Advance(TimeSpan.FromSeconds(1));
         await Eventually.UntilAsync(() => site.A.Camera.Calls.Count(c => c.Contains("Stop", StringComparison.Ordinal)) == 1, ct: Ct);
 
+        // And at once when that node knows that the client is gone.
+        (await site.B.Moves.MoveAsync(site.Id, _camera.Key, left, alice with { Number = 2 }, Ct)).IsSuccess.ShouldBeTrue();
+        (await site.B.Moves.EndAsync(site.Id, _camera.Key, alice.Source, Ct)).IsSuccess.ShouldBeTrue();
+        site.A.Camera.Calls.Count(c => c.Contains("Stop", StringComparison.Ordinal)).ShouldBe(2);
+
         (await site.B.Moves.MoveAsync(site.Id, _camera.Key, new PtzOperation.Home(), chief, Ct)).IsSuccess.ShouldBeTrue();
         (await site.B.Moves.LetGoAsync(site.Id, _camera.Key, chief, Ct)).IsSuccess.ShouldBeTrue();
         (await site.B.Moves.GetStateAsync(site.Id, _camera.Key, Ct)).Value.ShouldBe(PtzState.Free);

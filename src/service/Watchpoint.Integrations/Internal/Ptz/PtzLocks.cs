@@ -121,6 +121,45 @@ internal sealed class PtzLocks(TimeProvider time, TimeSpan hold, Action<Connecti
         }
     }
 
+    /// <summary>A source is gone: what it moves stops now, and nothing of it that is still on its way starts the camera again.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="camera">The camera.</param>
+    /// <param name="source">The source.</param>
+    /// <returns>A task that ends when the camera was told.</returns>
+    public async Task EndAsync(ConnectionId connection, DeviceKey camera, Guid source)
+    {
+        Lane? lane;
+        lock (_gate)
+        {
+            if (!_lanes.TryGetValue((connection, camera), out lane))
+            {
+                return;
+            }
+
+            lane.Users++;
+        }
+
+        await lane.Turn.WaitAsync().ConfigureAwait(false);
+        Func<Task>? stop = null;
+        if (lane.Hold is ({ } last, var until) && last.Source == source)
+        {
+            lane.Hold = (last with { Number = long.MaxValue }, until);
+            stop = lane.StopNow();
+        }
+
+        lane.Turn.Release();
+        if (stop is not null)
+        {
+            await stop().ConfigureAwait(false);
+        }
+
+        lock (_gate)
+        {
+            lane.Users--;
+            Tidy();
+        }
+    }
+
     /// <summary>Who has a camera now.</summary>
     /// <param name="connection">The connection.</param>
     /// <param name="camera">The camera.</param>
@@ -240,6 +279,7 @@ internal sealed class PtzLocks(TimeProvider time, TimeSpan hold, Action<Connecti
         private readonly Lock _gate = new();
         private ITimer? _timer;
         private DateTimeOffset? _stopAt;
+        private Func<Task>? _stop;
         private (PtzCaller? Last, DateTimeOffset Until) _hold;
 
         public SemaphoreSlim Turn { get; } = new(1, 1);
@@ -299,8 +339,23 @@ internal sealed class PtzLocks(TimeProvider time, TimeSpan hold, Action<Connecti
             lock (_gate)
             {
                 _timer?.Dispose();
-                _stopAt = time.GetUtcNow() + silence;
+                (_stopAt, _stop) = (time.GetUtcNow() + silence, stop);
                 _timer = time.CreateTimer(_ => _ = stop(), null, silence, Timeout.InfiniteTimeSpan);
+            }
+        }
+
+        /// <summary>The stop of a camera that moves, due now.</summary>
+        public Func<Task>? StopNow()
+        {
+            lock (_gate)
+            {
+                if (_stopAt is null)
+                {
+                    return null;
+                }
+
+                _stopAt = time.GetUtcNow();
+                return _stop;
             }
         }
 
@@ -309,7 +364,7 @@ internal sealed class PtzLocks(TimeProvider time, TimeSpan hold, Action<Connecti
             lock (_gate)
             {
                 _timer?.Dispose();
-                (_timer, _stopAt) = (null, null);
+                (_timer, _stopAt, _stop) = (null, null, null);
             }
         }
     }
