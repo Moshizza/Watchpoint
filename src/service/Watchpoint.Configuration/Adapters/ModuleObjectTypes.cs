@@ -50,15 +50,17 @@ public static class ModuleObjectTypes
     /// <summary>The registry types (REG): site, custom field, location, tag family, tag, server, device, link.</summary>
     public static IReadOnlyList<ObjectTypeDefinition> Registry { get; } =
     [
-        new("registry.site", "Registry", _registry, S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"timeZone":{"type":"string","minLength":1,"maxLength":64},"address":{"type":"string","maxLength":500}}}"""), []),
+        new("registry.site", "Registry", _registry, S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"timeZone":{"type":"string","minLength":1,"maxLength":64},"address":{"type":"string","maxLength":500},"coordinates":{"type":"object","additionalProperties":false,"properties":{"latitude":{"type":"number"},"longitude":{"type":"number"}}}}}"""), []),
         // Before the locations and devices: a publish can define a field and give it values.
         new("registry.customField", "Registry", _registry, S("""{"type":"object","required":["key","name","target","valueType"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-zA-Z0-9]*$","maxLength":64},"name":@NAME,"target":{"type":"string","enum":["device","server","location"]},"valueType":{"type":"string","enum":["string","integer","decimal","boolean","date","enum"]},"options":{"type":"array","items":{"type":"string"}},"required":{"type":"boolean","default":false}}}"""), []) { MatchKey = "/key" },
-        new("registry.location", "Registry", _registry, S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"parentId":@UUID,"kind":{"type":"string","enum":["site","building","floor","zone","room"]},"timeZone":{"type":"string","maxLength":64},"address":{"type":"string","maxLength":500},"customFields":{"type":"object"}}}"""), [new("/parentId", "registry.location")])
+        new("registry.location", "Registry", _registry, S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"parentId":@UUID,"kind":{"type":"string","enum":["site","building","floor","zone","room"]},"timeZone":{"type":"string","maxLength":64},"address":{"type":"string","maxLength":500},"coordinates":{"type":"object","additionalProperties":false,"properties":{"latitude":{"type":"number"},"longitude":{"type":"number"}}},"customFields":{"type":"object"}}}"""), [new("/parentId", "registry.location")])
         {
             SupportsSoftLock = true,
             Tabular = true,
             Mapping = new([_nameColumn, Column("/parentId", "Parent location", "Emplacement parent", "الموقع الأصل"), Column("/kind", "Kind", "Type", "النوع"),
-                Column("/timeZone", "Time zone", "Fuseau horaire", "المنطقة الزمنية")]),
+                Column("/timeZone", "Time zone", "Fuseau horaire", "المنطقة الزمنية"),
+                Column("/coordinates/latitude", "Latitude", "Latitude", "خط العرض", TabularValueKind.Number),
+                Column("/coordinates/longitude", "Longitude", "Longitude", "خط الطول", TabularValueKind.Number)]),
         },
         new("registry.tagFamily", "Registry", _registry, S("""{"type":"object","required":["key","name"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-zA-Z0-9]*$","maxLength":64},"name":@NAME,"exclusive":{"type":"boolean","default":false}}}"""), []) { MatchKey = "/key" },
         new("registry.tag", "Registry", _registry, S("""{"type":"object","required":["key","name","familyId"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-zA-Z0-9]*$","maxLength":64},"name":@NAME,"familyId":@UUID,"color":{"type":"string","pattern":"^#[0-9a-fA-F]{6}$"}}}"""), [new("/familyId", "registry.tagFamily")])
