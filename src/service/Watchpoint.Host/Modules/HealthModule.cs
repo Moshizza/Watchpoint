@@ -37,7 +37,7 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<IHealthEnvironment>(sp => new HostHealthEnvironment(self, node.Site.Id, version, sp.GetService<IClusterMembership>()));
         services.AddSingleton<INodeLoadSource>(sp => new ClusterLoadSource(sp.GetService<IClusterMembership>()));
         services.AddSingleton<IIntegrationHealthSource>(sp => new IntegrationSource(sp.GetService<IConnectionManager>(), sp.GetService<IHostRegistry>(), sp.GetRequiredService<TimeProvider>()));
-        services.AddSingleton<IClusterHealthSource>(sp => new ClusterSource(sp.GetService<IClusterNodesStatus>()));
+        services.AddSingleton<IClusterHealthSource>(sp => new ClusterSource(sp.GetService<IClusterNodesStatus>(), sp.GetService<EventLogCopiesService>(), sp.GetService<IFirstNodeStatus>()));
         services.AddSingleton<ICalendarHealthSource>(sp => new CalendarSource(sp.GetService<ICalendarFaults>()));
         services.AddSingleton<INotificationHealthSource>(sp => new NotificationSource(sp.GetService<INotificationStatistics>(), sp.GetService<Watchpoint.Notifications.Contracts.Rosters.IRosterStatus>(), sp.GetService<INotificationQuotaStatus>(), sp.GetService<IModemStatus>()));
         services.AddSingleton<IAlarmNotifierHealthSource>(sp => new AlarmNotifierSource(() => sp.GetService<Watchpoint.Alarms.Contracts.IAlarmNotifierStatus>()));
@@ -219,11 +219,16 @@ public sealed class HealthModule : IWatchpointModule
     }
 
     /// <summary>The servers and the removed nodes of the cluster.</summary>
-    internal sealed class ClusterSource(IClusterNodesStatus? cluster) : IClusterHealthSource
+    internal sealed class ClusterSource(IClusterNodesStatus? cluster, EventLogCopiesService? copies = null, IFirstNodeStatus? firstNode = null) : IClusterHealthSource
     {
+        public FirstNodeSample? FirstNode => firstNode is { Problem: null, OldLogBytes: null } or null
+            ? null
+            : new FirstNodeSample(firstNode.Problem is not null, firstNode.Problem?.NeededBytes, firstNode.Problem?.FreeBytes, firstNode.OldLogBytes);
+
         public async ValueTask<ClusterSample?> SampleAsync(CancellationToken ct) => cluster is null
             ? null
-            : new ClusterSample(await cluster.CountServersAsync(ct).ConfigureAwait(false), [.. cluster.Unacknowledged.Select(n => new RemovedNodeSample(n.Id, n.Name, n.RemovedAt))]);
+            : new ClusterSample(await cluster.CountServersAsync(ct).ConfigureAwait(false), [.. cluster.Unacknowledged.Select(n => new RemovedNodeSample(n.Id, n.Name, n.RemovedAt))],
+                copies is null ? null : await copies.FewestCopiesAsync(ct).ConfigureAwait(false));
     }
 
     /// <summary>The pipeline counters of this node as rates since the last snapshot.</summary>

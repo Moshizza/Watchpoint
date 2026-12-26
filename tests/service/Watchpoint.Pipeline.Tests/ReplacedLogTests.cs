@@ -239,6 +239,65 @@ public sealed class ReplacedLogTests : IAsyncDisposable
         read.Select(r => (r.Sequence, r.Generation)).ShouldBe([(1L, 0), (2L, 0), (3L, 0), (4L, 1), (5L, 1)]);
     }
 
+    [Fact]
+    public async Task PIP_U_129_A_stream_that_moved_to_another_store_is_the_same_one()
+    {
+        await AppendAsync(5);
+        await Watcher().CheckAllAsync(Ct);
+        var before = Watcher();
+        await before.CheckAllAsync(Ct);
+        var known = before.Stream(LogStream.Log).ShouldNotBeNull();
+
+        // The records and numbers are the same, the creation time is not.
+        var moves = new Moves();
+        MoveStream(moves);
+        var watcher = Watcher(moves);
+        await watcher.CheckAllAsync(Ct);
+        (watcher.Generation(LogStream.Log), watcher.Stream(LogStream.Log), watcher.Unacknowledged.Count).ShouldBe((0, known, 0));
+        var end = (await new EventLogReader(_harness.Broker, _harness.Options, _harness.Time, _harness.Logger<EventLogReader>(), watcher).GetEndAsync(LogStream.Log, Ct))!;
+        (end.Stream, end.LastSequence).ShouldBe((known, 5L));
+
+        // It goes on, a node that joined later knows it from the database alone, and a second move changes nothing either.
+        await AppendAsync(2);
+        await watcher.CheckAllAsync(Ct);
+        var joined = Watcher();
+        await joined.CheckAllAsync(Ct);
+        (joined.Generation(LogStream.Log), joined.Stream(LogStream.Log)).ShouldBe((0, known));
+        MoveStream(moves);
+        await watcher.CheckAllAsync(Ct);
+        (watcher.Generation(LogStream.Log), watcher.Stream(LogStream.Log)).ShouldBe((0, known));
+        _reports.All.ShouldBeEmpty();
+
+        // Another creation time nobody knows of, and one that was moved but lacks a record: replaced.
+        MoveStream(null);
+        await watcher.CheckAllAsync(Ct);
+        watcher.Generation(LogStream.Log).ShouldBe(1);
+        watcher.Stream(LogStream.Log).ShouldNotBe(known);
+        var backup = _harness.Broker.Take(Stream);
+        await AppendAsync(1);
+        await watcher.CheckAllAsync(Ct);
+        _harness.Broker.Restore(backup);
+        MoveStream(moves);
+        await watcher.CheckAllAsync(Ct);
+        watcher.Generation(LogStream.Log).ShouldBe(2);
+    }
+
+    /// <summary>The stream in another store; <paramref name="moves"/> knows it.</summary>
+    private void MoveStream(Moves? moves)
+    {
+        var before = _harness.Broker.Take(Stream);
+        var after = before with { Created = before.Created.AddDays(1) };
+        _harness.Broker.Restore(after);
+        moves?.All.Add((Stream, before.Created.UtcTicks, after.Created.UtcTicks));
+    }
+
+    private sealed class Moves : IEventLogMoves
+    {
+        public HashSet<(string, long, long)> All { get; } = [];
+
+        public bool IsSameStream(string stream, long before, long now) => All.Contains((stream, before, now));
+    }
+
     /// <summary>Reads until <paramref name="count"/> records came.</summary>
     private async Task<List<LogRecord>> ReadAsync(IAsyncEnumerator<LogFollowerBatch> batches, int count)
     {
@@ -259,10 +318,10 @@ public sealed class ReplacedLogTests : IAsyncDisposable
         return read;
     }
 
-    private EventLogWatcher Watcher()
+    private EventLogWatcher Watcher(IEventLogMoves? moves = null)
     {
         var setup = new StreamProvisioner(_harness.Broker, _harness.Options, _harness.Time, _harness.Logger<StreamProvisioner>());
-        var watcher = new EventLogWatcher(_harness.Broker, _store, setup, _harness.Options, _harness.Time, _harness.Logger<EventLogWatcher>(), _reports);
+        var watcher = new EventLogWatcher(_harness.Broker, _store, setup, _harness.Options, _harness.Time, _harness.Logger<EventLogWatcher>(), _reports, moves);
         _watchers.Add(watcher);
         return watcher;
     }
