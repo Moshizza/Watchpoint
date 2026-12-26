@@ -71,7 +71,7 @@ database (likely T9.02: SCH/retention). The registry outbox publisher, today's o
 
 ```csharp
 public enum NodeRole { Front, Integration, Pipeline, History, Media }      // flags; default all
-public enum NodeState { Joining, Active, Draining, Standby /* licence or majority */, Isolated, Left,
+public enum NodeState { Joining, Active, Draining, Drained, Standby /* licence or majority */, Isolated, Left,
     Unreachable /* not seen for Cluster:UnreachableAfter; shown by the others, never written */ }
 public sealed record NodeInfo(NodeId Id, string Name, IReadOnlySet<NodeRole> Roles, NodeState State, string Version,
     IReadOnlyList<Uri> Endpoints /* https, nats */, string Os, DateTimeOffset LastHeartbeat, NodeLoad Load)
@@ -397,13 +397,25 @@ public interface IPlacementSource                                               
 - **Moves** (`Internal/Placement/PlacementMoves`): one entry `moves` in the bucket `wp_placement` with the moves of the last 10 min `{ key, from, to, token, at }`, written with the
   revision that was read. Of two nodes that decide at once one loses, and the limits, read from the same entry, hold also when the singleton changes hands. A move is about the
   lease with that token and no later one, and is forgotten after 60 s.
+- **Pins** (T9.03): somebody pins a connection to a node when moving it by hand. A pin is in the entry `orders` of `wp_placement` with who and when, **not in the configuration: a
+  backup or an export of the configuration does not hold it**. A pin to a node that is gone, is drained, or lacks the role, the platform or the remote host does not count:
+  the connection runs elsewhere, health says so (HLT §5, `cluster.pin.<connection>`), and it goes back with the next rebalance once it can. A pin never keeps a connection stopped.
+- **By hand**: a move by hand goes ahead whatever the loads and however short ago the last one was, and rests afterwards like any other. `cluster.move.constraint_violation` with
+  `reason` `eligibility` (the node cannot run it) or `pin` (it is pinned to another node, and would come back).
 
 ## 10. Drain, rolling upgrade, client node lists (T9.03)
 
 - **Drain** (`POST /api/v1/cluster/nodes/{id}/drain`, `config.system.cluster`): node state
-  `Draining`; leases released one by one with the handover below;
-  when empty → `Drained` (ready for maintenance). `undrain` returns to `Active`.
+  `Draining`; its singletons are released, its partitions and connections get moves to the nodes the placement chooses, with the handover below;
+  when empty → `Drained` (ready for maintenance). `undrain` returns to `Active`; the rebalance then gives it work again.
+  - The order is in the entry `orders` of `wp_placement` (`PlacementOrders`), with who and when, and stays until it is taken back: a node that restarts while it is drained
+    takes nothing. A node takes no work before it has read the orders. Clients do not get it in the node list (below), and no other node gives it work.
+  - A node is not drained when no other active node has one of its roles `Pipeline` and `Integration` (`cluster.node.no_other_active`); the entry is written with the revision
+    read, so two orders at once cannot leave no node. When the others fail after the order, a node that is still `Draining` keeps its work; one that is `Drained` takes none.
+  - Work goes only to nodes past their settle delay (§6), 100 pieces at a time; such a move is forgotten after 60 s and does not have to rest (§9).
+  - **At most 1 min for modules that hang**: 15 s for a piece, 60 s for the whole drain, then 1 s for each piece that is left.
 - **Handover** of a lease that moves (`OwnershipService`, T9.03): a lease has one holder, so the old node stops, releases, and the new one starts; there is a short pause, no overlap.
+  0. Handovers run in a loop of their own, eight at a time: a module that hangs does not keep the node from taking free leases.
   1. The owner sees its move and gives the work away only while the node named is `Active`. Modules register what finishes their work with `IWorkOwnership.OnHandover`.
   2. A **partition** takes nothing more; what waits in its queue is processed and written while the lease still allows it (PIP); then the lease is released and the loss
      announced. A **connection** is announced as lost first, so that no command is sent to it any more, then its connector stops (IRT), then the lease is released. A command that
@@ -445,16 +457,19 @@ public interface IPlacementSource                                               
 | `POST /api/v1/cluster/join-tokens` `{ stepUpToken, withoutWitness }` | `config.system.cluster` | Join token, shown once (§4.1) |
 | `POST /api/v1/cluster/join` `{ tokenId, payload, proof }` | anonymous, by the proof | A node joins (§4.1) |
 | `PATCH /api/v1/cluster/nodes/{id}` | `config.system.cluster` | Roles, name |
-| `POST /api/v1/cluster/nodes/{id}/drain` / `undrain` | `config.system.cluster` | T9.03 |
+| `POST /api/v1/cluster/nodes/{id}/drain` / `undrain` | `config.system.cluster` | Empties a node for maintenance, and lets it work again (§10). 204 when ordered; the state shows how far it is |
 | `DELETE /api/v1/cluster/nodes/{id}` | `config.system.cluster` | Remove a node that has left or does not answer (§4.2) |
 | `POST /api/v1/cluster/nodes/{id}/acknowledge-removal` `{ reason }` | `config.system.cluster` | Somebody knows what it still has (§4.2) |
-| `POST /api/v1/cluster/connections/{id}/move` `{ toNode }` | `config.system.cluster` | Manual move (pin optional) |
+| `POST /api/v1/cluster/connections/{id}/move` `{ toNode, pin }` | `config.system.cluster` | Moves a connection now, and pins it there with `pin` (§9). 204 when ordered |
+| `DELETE /api/v1/cluster/connections/{id}/pin` | `config.system.cluster` | Takes the pin away; the connection stays where it is for now |
 | `GET /api/v1/cluster/nodes/public` | anonymous | Front node URLs (no internal details) |
 
 T9.01 maps `GET /api/v1/cluster` (`ClusterDto`: `enabled`, `self`, `hasQuorum`, `state`, `members`, `leases` with
 counts per owner; a node without the cluster module answers `enabled: false`) and `GET /api/v1/cluster/leases`
 (page of `{ key, owner, token, acquiredAt, expiresAt }` from the watched cache). Without the
-module the two join endpoints answer `cluster.disabled`. Node changes, drain, moves and the public node list come with T9.03.
+module the endpoints that change something answer `cluster.disabled`. T9.03 adds to `ClusterDto` the `pins` (`connection`, `node`, `by`, `at`, `counts`) and to each member `drain`
+(`by`, `at`). Audited, each with severity Sensitive and only when something changed: `cluster.nodeDrained`, `cluster.nodeUndrained`, `cluster.connectionMoved`,
+`cluster.connectionPinned`, `cluster.connectionUnpinned`. `PATCH /nodes/{id}` is not built: roles and name come from the node's own settings.
 
 | Key | Default |
 |---|---|
@@ -471,7 +486,7 @@ module the two join endpoints answer `cluster.disabled`. Node changes, drain, mo
 
 Errors: `cluster.disabled`, `cluster.no_quorum`, `cluster.join.token_invalid`, `cluster.join.rate_limited`, `cluster.join.no_witness`,
 `cluster.join.node_exists`, `cluster.join.database_local`, `cluster.node.not_found`,
-`cluster.node.not_drained`, `cluster.node.no_majority_without`, `cluster.lease.held`, `cluster.lease.lost`, `cluster.fence.stale_token`, `cluster.site.mismatch`,
+`cluster.node.not_drained`, `cluster.node.not_active`, `cluster.node.no_other_active`, `cluster.connection.not_found`, `cluster.node.no_majority_without`, `cluster.lease.held`, `cluster.lease.lost`, `cluster.fence.stale_token`, `cluster.site.mismatch`,
 `cluster.version.incompatible`, `cluster.move.constraint_violation`.
 
 | EventId | Level | Message |
@@ -494,6 +509,8 @@ Errors: `cluster.disabled`, `cluster.no_quorum`, `cluster.join.token_invalid`, `
 | 3531 | Information | Lease {Key} handed over after {ElapsedMs} ms |
 | 3532 | Warning | The work of {Key} did not finish within {Seconds} s; it is given away as after a failure |
 | 3533 | Warning | A module could not finish the work of {Key}; it is given away as after a failure |
+| 3534 | Information | Move of {Key} from {From} to {To} ordered by {User} |
+| 3535 | Information | Node {Node} is {State} now |
 | 3540 | Error | Cluster loop {Loop} failed; restarting |
 | 3541 | Warning | The NATS connection of the cluster did not close cleanly: {Reason} |
 | 3550 | Information | Join token {Token} created by {User}, valid until {ExpiresAt} |

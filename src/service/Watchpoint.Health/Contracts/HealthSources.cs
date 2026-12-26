@@ -154,7 +154,17 @@ public interface IPipelineHealthSource
 /// <summary>The nodes of the cluster (spec CLU §4.2).</summary>
 /// <param name="Servers">The servers that form the majority of the event log, or null when that is not known.</param>
 /// <param name="Removed">The removed nodes nobody has acknowledged: they still know the secrets of the site.</param>
-public sealed record ClusterSample(int? Servers, IReadOnlyList<RemovedNodeSample> Removed);
+public sealed record ClusterSample(int? Servers, IReadOnlyList<RemovedNodeSample> Removed)
+{
+    /// <summary>Gets the pinned connections that cannot run on their node now and run elsewhere.</summary>
+    public IReadOnlyList<UnmetPinSample> UnmetPins { get; init; } = [];
+}
+
+/// <summary>A connection that somebody pinned to a node where it cannot run now (spec CLU §9).</summary>
+/// <param name="Connection">The connection.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="Node">The name of the node; its id when the node is no member any more.</param>
+public sealed record UnmetPinSample(Guid Connection, string Name, string Node);
 
 /// <summary>A node that was removed.</summary>
 /// <param name="Id">The node id.</param>

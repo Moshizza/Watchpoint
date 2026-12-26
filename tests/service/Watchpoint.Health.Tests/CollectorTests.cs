@@ -151,6 +151,16 @@ public sealed class CollectorTests
         (items[$"cluster.removed.{gone:N}"].Status, items[$"cluster.removed.{gone:N}"].Message!.Key).ShouldBe((HealthStatus.Warning, "health.messages.clusterRemoved"));
     }
 
+    [Fact]
+    public async Task HLT_U_105_A_pin_to_a_node_where_the_connection_cannot_run()
+    {
+        var id = Guid.CreateVersion7();
+        var items = await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, []) { UnmetPins = [new UnmetPinSample(id, "Doors", "node-2")] })));
+        var item = items[$"cluster.pin.{id:N}"];
+        (item.Status, item.Message!.Key).ShouldBe((HealthStatus.Warning, "health.messages.clusterPin"));
+        item.Message.Args!["node"].ShouldBe("node-2");
+    }
+
     private sealed class FakeCluster(ClusterSample? sample) : IClusterHealthSource
     {
         public ValueTask<ClusterSample?> SampleAsync(CancellationToken ct) => ValueTask.FromResult(sample);
