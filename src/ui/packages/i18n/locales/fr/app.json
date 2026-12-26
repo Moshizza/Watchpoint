@@ -195,6 +195,8 @@
       },
       "video": {
         "liveViewed": "Vidéo en direct consultée",
+        "playbackStarted": "Enregistrement ouvert",
+        "playbackViewed": "Enregistrement consulté",
         "ptzRefused": "Pilotage d'une caméra refusé : quelqu'un d'autre la pilote",
         "ptzTaken": "Caméra prise pour la piloter"
       }

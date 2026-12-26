@@ -1222,6 +1222,10 @@
     "ptz": {
       "locked": "{by} is moving this camera. It is free when they have not moved it for a while."
     },
+    "playback": {
+      "lookback_exceeded": "You may view recordings from {earliest} on.",
+      "limit_reached": "This server plays {max, number} recordings, which is its limit. Try again later."
+    },
     "recording": {
       "none": "There is no recording at this time."
     },
