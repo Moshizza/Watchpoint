@@ -218,6 +218,7 @@ public sealed class ReviewTests(PortalDatabase database)
         (await ApproveAsync(two, 3, all)).ShouldBe("approved");
 
         // Other lines that are large too start again.
+        await portal.WithDbAsync(db => db.LicenceDrafts.ExecuteDeleteAsync(PortalHarness.Ct));
         await SetStatusAsync(portal, id, RequestStatus.InReview);
         await portal.WithDbAsync(db => db.Requests.ExecuteUpdateAsync(r => r.SetProperty(x => x.FirstApprovedBy, (Guid?)null), PortalHarness.Ct));
         (await ApproveAsync(one, 4, all)).ShouldBe("inReview");
@@ -423,10 +424,12 @@ public sealed class ReviewTests(PortalDatabase database)
         (await team.StatusAsync(HttpMethod.Get, "requests?status=1")).ShouldBe(HttpStatusCode.BadRequest);
     }
 
-    private static OrderItem Item(ItemKind kind, string? value, int quantity = 1) => new() { Id = Guid.CreateVersion7(), Line = 1, ProductCode = "X", Kind = kind, Value = value, Quantity = quantity };
+    internal static OrderItem Item(ItemKind kind, string? value, int quantity = 1) => new() { Id = Guid.CreateVersion7(), Line = 1, ProductCode = "X", Kind = kind, Value = value, Quantity = quantity };
 
     /// <summary>Professional, 100 more units and an integration, for one site. Entered by nobody who reviews.</summary>
-    private static async Task<string> AddOrderAsync(PortalHarness portal, Organisation customer, string[]? countries = null, string? number = null, bool cancelled = false)
+    internal static async Task<string> AddOrderAsync(
+        PortalHarness portal, Organisation customer, string[]? countries = null, string? number = null, bool cancelled = false,
+        LicenceModelKind model = LicenceModelKind.Perpetual, DateOnly? until = null, Organisation? partner = null)
     {
         var code = ActivationCode.Create();
         await portal.WithDbAsync(db =>
@@ -436,8 +439,9 @@ public sealed class ReviewTests(PortalDatabase database)
                 Id = Guid.CreateVersion7(),
                 Number = number ?? Guid.NewGuid().ToString("N"),
                 CustomerId = customer.Id,
-                Model = LicenceModelKind.Perpetual,
-                Until = new DateOnly(2030, 1, 1),
+                PartnerId = partner?.Id,
+                Model = model,
+                Until = until ?? new DateOnly(2030, 1, 1),
                 CreatedAt = portal.Time.GetUtcNow(),
                 CancelledAt = cancelled ? portal.Time.GetUtcNow() : null,
                 Countries = [.. countries ?? []],
@@ -455,7 +459,7 @@ public sealed class ReviewTests(PortalDatabase database)
         return code;
     }
 
-    private static async Task<(TestSite Site, Guid Request)> SiteAsync(PortalHarness portal, Organisation customer, string[]? countries = null)
+    internal static async Task<(TestSite Site, Guid Request)> SiteAsync(PortalHarness portal, Organisation customer, string[]? countries = null)
     {
         var site = new TestSite(portal);
         var request = site.Request(await AddOrderAsync(portal, customer, countries));
@@ -463,7 +467,7 @@ public sealed class ReviewTests(PortalDatabase database)
         return (site, request.RequestId);
     }
 
-    private static async Task<List<Guid>> LinesAsync(Browser team, Guid request) =>
+    internal static async Task<List<Guid>> LinesAsync(Browser team, Guid request) =>
         [.. (await team.JsonAsync(HttpMethod.Get, $"requests/{request}/review")).GetProperty("team").GetProperty("lines").EnumerateArray().Select(l => l.GetProperty("id").GetGuid())];
 
     private static async Task<List<string>> ChecksAsync(Browser team, Guid request) =>

@@ -281,7 +281,7 @@ public sealed class LicenceDocument
 
     private static Error Refused(string code, string reason) => Error.Create(ErrorKind.Validation, code, ("reason", reason));
 
-    private static LicencePayload ParsePayload(JsonElement payload)
+    internal static LicencePayload ParsePayload(JsonElement payload)
     {
         var customerElement = payload.GetProperty("customer");
         var customer = new CustomerInfo(customerElement.GetProperty("id").GetString()!, customerElement.GetProperty("name").GetString()!);

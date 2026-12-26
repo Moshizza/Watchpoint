@@ -54,6 +54,11 @@ internal static class Problems
     public static readonly Problem LinesInvalid = new(StatusCodes.Status400BadRequest, "portal.request.lines_invalid");
     public static readonly Problem OwnOrder = new(StatusCodes.Status409Conflict, "portal.request.own_order");
     public static readonly Problem KeyNotConfirmed = new(StatusCodes.Status409Conflict, "portal.request.key_not_confirmed");
+    public static readonly Problem ModelsDiffer = new(StatusCodes.Status400BadRequest, "portal.request.models_differ");
+    public static readonly Problem TermOver = new(StatusCodes.Status400BadRequest, "portal.request.term_over");
+    public static readonly Problem SignerUnavailable = new(StatusCodes.Status503ServiceUnavailable, "portal.signer.unavailable");
+    public static readonly Problem SignerRefused = new(StatusCodes.Status502BadGateway, "portal.signer.refused");
+    public static readonly Problem LicenceNotVerified = new(StatusCodes.Status502BadGateway, "portal.signer.not_verified");
     public static readonly Problem CheckInInvalid = new(StatusCodes.Status400BadRequest, "portal.checkIn.invalid");
     public static readonly Problem CheckInClock = new(StatusCodes.Status400BadRequest, "portal.checkIn.clock");
     public static readonly Problem CheckInRefused = new(StatusCodes.Status422UnprocessableEntity, "portal.checkIn.refused");

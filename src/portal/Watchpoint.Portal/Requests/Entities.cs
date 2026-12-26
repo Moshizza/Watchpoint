@@ -48,6 +48,9 @@ internal sealed class LicenceRequest
     /// <summary>The first of the two people that a large licence needs.</summary>
     public Guid? FirstApprovedBy { get; set; }
 
+    /// <summary>What kind of licence the reviewer chose; the second person must choose the same.</summary>
+    public LicenceType LicenceType { get; set; }
+
     public DateTimeOffset? DecidedAt { get; set; }
 
     public Guid? DecidedBy { get; set; }

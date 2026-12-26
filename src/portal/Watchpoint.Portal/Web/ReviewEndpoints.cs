@@ -1,4 +1,5 @@
 using Watchpoint.Portal.Accounts;
+using Watchpoint.Portal.Issuance;
 using Watchpoint.Portal.Requests;
 using Watchpoint.Portal.Review;
 using Watchpoint.Portal.Sites;
@@ -22,8 +23,19 @@ internal static class ReviewEndpoints
             (await review.CommentAsync(actor, id, comment, ct)).ToResult()).Needs(Permission.ReadRequests);
         api.MapPost("requests/{id:guid}/assign", async (Guid id, Take change, Actor actor, ReviewService review, CancellationToken ct) =>
             (await review.AssignAsync(actor, id, change, ct)).ToResult()).Needs(Permission.ReviewRequests);
-        api.MapPost("requests/{id:guid}/approve", async (Guid id, Approval change, Actor actor, ReviewService review, CancellationToken ct) =>
-            (await review.ApproveAsync(actor, id, change, ct)).ToResult()).Needs(Permission.ReviewRequests);
+        api.MapPost("requests/{id:guid}/approve", async (Guid id, Approval change, Actor actor, ReviewService review, IssueService issue, CancellationToken ct) =>
+        {
+            // The decision counts also when the signer is away: the request stays approved, and somebody tries again.
+            var approved = await review.ApproveAsync(actor, id, change, ct);
+            if (approved is { Problem: null, Value: RequestStatus.Approved })
+            {
+                await issue.IssueAsync(actor, id, ct);
+            }
+
+            return approved.ToResult(_ => Results.NoContent());
+        }).Needs(Permission.ReviewRequests);
+        api.MapPost("requests/{id:guid}/draft", async (Guid id, Choice choice, Actor actor, ReviewService review, CancellationToken ct) =>
+            (await review.DraftAsync(id, choice, ct)).ToResult()).Needs(Permission.ReviewRequests);
         api.MapPost("requests/{id:guid}/reject", async (Guid id, Refusal change, Actor actor, ReviewService review, CancellationToken ct) =>
             (await review.RefuseAsync(actor, id, change, correct: false, ct)).ToResult()).Needs(Permission.ReviewRequests);
         api.MapPost("requests/{id:guid}/correction", async (Guid id, Refusal change, Actor actor, ReviewService review, CancellationToken ct) =>
