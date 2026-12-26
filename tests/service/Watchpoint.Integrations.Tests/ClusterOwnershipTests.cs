@@ -3,6 +3,7 @@ using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Testing.Async;
 
 namespace Watchpoint.Integrations.Tests;
 
@@ -99,6 +100,7 @@ public sealed class ClusterOwnershipTests
         var ownership = new TestWorkOwnership();
         await using var h = new ConnectionHarness { Ownership = ownership };
         var id = await h.CreateAsync();
+        h.Registry.AddDevice(h.Registry.AddServer(id, "root"), "d1");
         await h.Manager.ActivateAsync(Ct);
         ownership.Gain(id, 7);
         await h.WaitForAsync(id, ConnectionState.Connected);
