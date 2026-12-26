@@ -54,7 +54,7 @@ afterEach(() => {
 });
 
 describe('directories', () => {
-  it('UIF-U-168 lists the providers; without the right of an administrator nothing can be changed', async () => {
+  it('UIF-U-186 lists the providers; without the right of an administrator nothing can be changed', async () => {
     await render('/config/directories', {}, false);
     const table = await screen.findByTestId('directories');
     const rows = within(table)
@@ -75,7 +75,7 @@ describe('directories', () => {
     expect(screen.queryByRole('button', { name: 'Test the connection' })).toBeNull();
   });
 
-  it('UIF-U-169 creates a directory; what the server refuses is shown at its field', async () => {
+  it('UIF-U-187 creates a directory; what the server refuses is shown at its field', async () => {
     const user = userEvent.setup();
     const sent: Record<string, unknown>[] = [];
     await render('/config/directories/new-ldap', {
@@ -135,7 +135,7 @@ describe('directories', () => {
     expect(screen.getByRole('heading', { name: 'Corp AD' })).toBeTruthy();
   });
 
-  it('UIF-U-170 a stored secret is never shown, kept when nothing is typed, and goes with a client that becomes public', async () => {
+  it('UIF-U-188 a stored secret is never shown, kept when nothing is typed, and goes with a client that becomes public', async () => {
     const user = userEvent.setup();
     const puts: { body: Record<string, unknown>; ifMatch: string | null }[] = [];
     await render('/config/directories/p2', {
@@ -163,7 +163,7 @@ describe('directories', () => {
     expect(puts[1]).toMatchObject({ ifMatch: '"3"', body: { secret: '', oidc: { confidentialClient: false } } });
   });
 
-  it('UIF-U-173 keeps what was typed when somebody else saved meanwhile, and asks', async () => {
+  it('UIF-U-191 keeps what was typed when somebody else saved meanwhile, and asks', async () => {
     const user = userEvent.setup();
     let current = corp;
     const puts: { body: Record<string, unknown>; ifMatch: string | null }[] = [];
@@ -226,7 +226,7 @@ describe('directories', () => {
     expect(screen.queryByTestId('conflict-prompt')).toBeNull();
   });
 
-  it('UIF-U-171 tests the settings of the form and shows each step in plain words', async () => {
+  it('UIF-U-189 tests the settings of the form and shows each step in plain words', async () => {
     const user = userEvent.setup();
     const asked: unknown[] = [];
     const passed = { outcome: 'passed', reason: null } as const;
@@ -291,7 +291,7 @@ describe('directories', () => {
     expect(screen.queryByTestId('provider-test')).toBeNull();
   });
 
-  it('UIF-U-172 deletes a provider after a question', async () => {
+  it('UIF-U-190 deletes a provider after a question', async () => {
     const user = userEvent.setup();
     const h = await render('/config/directories/p1', {
       [`DELETE ${path}/{id}`]: () => new Response(null, { status: 204 }),
@@ -306,7 +306,7 @@ describe('directories', () => {
     expect(h.server.requests.filter((r) => r.method === 'DELETE').map((r) => r.url.pathname)).toEqual([`${path}/p1`]);
   });
 
-  it('UIF-U-178 asks before unsaved text is left behind, and not after a save or a deletion', async () => {
+  it('UIF-U-192 asks before unsaved text is left behind, and not after a save or a deletion', async () => {
     const user = userEvent.setup();
     await render('/config/directories/new-ldap', {
       [`POST ${path}`]: () => corp,
