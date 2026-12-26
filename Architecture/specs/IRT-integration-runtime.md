@@ -549,6 +549,16 @@ can be on any of them, now or after a failover. The table `connections` is the o
   only follows records nothing (log 1873), else each change would be there once per node.
 - Not covered: a restart by hand, discovery and diagnostics act on the node that gets the request.
 
+### 7.7 Video calls in a cluster (T6.05)
+
+`IConnectionVideoChannel` works on every node (`NodeVideoChannel`): here when this node runs the connection, else as a question (PIP §8.4, topic `video`, key = the
+connection) to the node that does. That node listens for exactly the connections it owns; it looks at every change of ownership and every 5 s.
+
+- **Sealed** both ways (SEC §6.5): an answer can hold the password of a camera. A question carries its time and a one-time value; the node that is asked refuses one that is
+  more than 19 s old or that it has answered before, and the answer opens only for that question. Refusals are logged (1906), without an answer.
+- **No node runs it** (or it is moving): `irt.connection.not_running`, at once. No answer within 17 s: `video.source.failed`; the 15 s of a call count on the node that runs it.
+- **Pictures and parts of exports** do not travel this way: the node that runs the connection stores them (VID §5).
+
 ## 8. Connector context implementation
 
 | Service | Implementation notes |
@@ -857,6 +867,8 @@ Live stream topic `connections` (API §8): status changes.
 | 1897 (T4.02) | Information | Remote host {HostId} certificate renewed, valid until {NotAfter} |
 | 1898 (T4.02) | Information | Connection {ConnectionId} failed over to backup host {HostId}: its host {PrimaryHostId} is unavailable since {UnavailableSince} |
 | 1899 (T4.05j) | Warning | Connection {ConnectionId}: the source time of {Count} property values went back, last {Property} from {Previous} to {SourceTime}; the value that arrives last is kept |
+| 1906 (T6.05) | Warning | A video message about connection {ConnectionId} between nodes was refused: it is old, or not from a node of this cluster |
+| 1907 (T6.05) | Warning | This node cannot take the video questions of the other nodes; trying again: {Error} |
 | 1900 (T9.02s) | Warning | The packages of the other nodes could not be read; this node keeps what it has |
 | 1901 (T9.02s) | Warning | Package {PackageId} {Version} could not be fetched; trying again |
 | 1902 (T9.02s) | Information | Package {PackageId} {Version} fetched from the store |

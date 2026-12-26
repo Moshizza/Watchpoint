@@ -126,6 +126,9 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
 
     internal IEnumerable<ConnectionRuntime> Runtimes => _runtimes.Values;
 
+    /// <summary>Gets the connections this node knows, whoever runs them.</summary>
+    internal ICollection<ConnectionId> Known => _runtimes.Keys;
+
     internal ConnectionRuntime? Runtime(ConnectionId id) => _runtimes.TryGetValue(id, out var runtime) ? runtime : null;
 
     /// <summary>Loads the stored connections (start-up phase <c>Catalogue</c>, after the package scan); idempotent.</summary>
