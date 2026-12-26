@@ -691,7 +691,15 @@
     "node": {
       "not_found": "Le nœud {node} est introuvable dans le cluster.",
       "not_drained": "Le nœud {node} fonctionne encore. Arrêtez-le d'abord, puis retirez-le.",
+      "not_active": "Le nœud {node} n'est pas actif (état : {state}) ; cette opération est impossible avec lui pour l'instant.",
+      "no_other_active": "Le nœud {node} ne peut pas être vidé : aucun autre nœud actif n'a le rôle {role}, son travail s'arrêterait.",
       "no_majority_without": "{name} ne peut pas être retiré maintenant : sans lui, seuls {answering} serveurs de journal d'événements répondent, et il en faut {needed} pour une majorité. Rétablissez d'abord les autres."
+    },
+    "connection": {
+      "not_found": "La connexion {connection} est introuvable."
+    },
+    "move": {
+      "constraint_violation": "La connexion {connection} ne peut pas fonctionner sur le nœud {node} ({reason}). Vérifiez le rôle et les plateformes du nœud, où la connexion peut fonctionner, et si elle est épinglée à un autre nœud."
     },
     "lease": {
       "held": "{key} est détenu par le nœud {owner}.",

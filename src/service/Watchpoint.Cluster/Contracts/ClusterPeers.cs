@@ -50,6 +50,33 @@ public interface IClusterPeers
 /// <param name="AcknowledgedAt">When somebody said to know what that means.</param>
 public sealed record RemovedNode(Guid Id, string Name, DateTimeOffset RemovedAt, DateTimeOffset? AcknowledgedAt);
 
+/// <summary>A connection that somebody pinned to a node (spec CLU §9).</summary>
+/// <param name="Connection">The connection.</param>
+/// <param name="Node">The node.</param>
+/// <param name="By">Who pinned it.</param>
+/// <param name="At">When.</param>
+/// <param name="Counts">Whether the connection can run there now: the node works, and has the role, the platform and the remote host. Otherwise it runs elsewhere.</param>
+public sealed record PinStatus(Guid Connection, Guid Node, Guid By, DateTimeOffset At, bool Counts);
+
+/// <summary>What people ordered about the place of work.</summary>
+public interface IPlacementStatus
+{
+    /// <summary>Gets the pins.</summary>
+    IReadOnlyList<PinStatus> Pins { get; }
+
+    /// <summary>Gets a value indicating whether this node is drained.</summary>
+    bool IsDrained { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether this node is drained and no other node does the work of the partitions or of the connections: nobody supervises the site then,
+    /// until this node is let work again or another one comes back.
+    /// </summary>
+    bool IsDrainedAlone { get; }
+
+    /// <summary>Raised when one of these may have changed.</summary>
+    event Action? Changed;
+}
+
 /// <summary>What health shows of the cluster (spec HLT §5).</summary>
 public interface IClusterNodesStatus
 {

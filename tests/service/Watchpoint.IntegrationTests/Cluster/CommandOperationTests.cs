@@ -191,6 +191,53 @@ public sealed class CommandOperationTests
         }
     }
 
+    [Fact]
+    public async Task CMD_I_024_The_commands_a_node_did_not_ask_for_any_more_end_once_and_are_not_sent()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(3, Ct);
+        var (settings, pipeline) = Setup();
+        await using var a = await Node.StartAsync(nats.ClientUrl(0), settings, pipeline, provision: true, dispatch: true);
+        await using var b = await Node.StartAsync(nats.ClientUrl(1), settings, pipeline, provision: false, dispatch: true);
+        await Eventually.UntilAsync(
+            () => a.Owned.Count > 0 && b.Owned.Count > 0 && a.Owned.Count + b.Owned.Count == Partitioning.PartitionCount && a.HasConnection != b.HasConnection,
+            timeout: TimeSpan.FromSeconds(60), because: "the nodes share the partitions, one has the connection", ct: Ct);
+        var devices = Enumerable.Range(1, 2_000).Select(i => TestIds.Device(i)).DistinctBy(Partitioning.Of).ToList();
+        var (ofA, ofB) = (a.Owned, b.Owned);
+        List<DeviceId> doors = [.. devices.Where(d => ofA.Contains(Partitioning.Of(d))).Take(3), .. devices.Where(d => ofB.Contains(Partitioning.Of(d))).Take(3)];
+        foreach (var node in new[] { a, b })
+        {
+            doors.ForEach(d => node.Harness.AddDoor(d));
+            node.Harness.Channel.Handler = _ => ConnectorCommandResult.Succeeded();
+        }
+
+        // A node records the group six minutes ago and is gone at once.
+        var group = CommandId.New();
+        var now = TimeProvider.System.GetUtcNow();
+        await using (var gone = a.NewGroups())
+        {
+            var request = a.Harness.Request(reason: "drill", path: CommandsHarness.TamperTest) with { Target = new CommandTargetSpec.Devices(doors) };
+            await gone.BeginAsync(new GroupRequest(group, request, doors, now.AddMinutes(-6), null, ExpiresAt: now.AddMinutes(-1)), Ct);
+        }
+
+        // Both look at the same time, again and again.
+        await Eventually.UntilAsync(
+            async () =>
+            {
+                await Task.WhenAll(a.CheckMissingAsync(), b.CheckMissingAsync());
+                return a.Service.GetGroup(group) is { IsSuccess: true, Value.CompletedAt: not null } && b.Service.GetGroup(group) is { IsSuccess: true, Value.CompletedAt: not null };
+            },
+            timeout: TimeSpan.FromSeconds(60), because: "the group ends on both nodes", ct: Ct);
+
+        b.Service.GetGroup(group).Value.Counters.ShouldBe(new CommandGroupCounters(6, 0, 6, 0, 0, 0, 0, 0));
+        foreach (var door in doors)
+        {
+            (await a.KindsAsync(door)).ShouldBe([CommandRecordKinds.Requested, CommandRecordKinds.Queued, CommandRecordKinds.Expired]);
+        }
+
+        a.Harness.Channel.Calls.Concat(b.Harness.Channel.Calls).ShouldBeEmpty();
+        await Eventually.UntilAsync(async () => await a.GroupEndsAsync() == 1, timeout: TimeSpan.FromSeconds(30), because: "its end is in the log once", ct: Ct);
+    }
+
     internal static (Dictionary<string, string?> Settings, PipelineOptions Pipeline) Setup()
     {
         var name = Guid.NewGuid().ToString("N")[..8];
@@ -256,6 +303,12 @@ public sealed class CommandOperationTests
             await node._groups.StartAsync(Ct);
             return node;
         }
+
+        /// <summary>The groups as another node would record them.</summary>
+        public GroupCommandCoordinator NewGroups() => ActivatorUtilities.CreateInstance<GroupCommandCoordinator>(_cluster.Services);
+
+        public Task CheckMissingAsync() => new MissingChildren(
+            _cluster.Services.GetRequiredService<GroupCommandCoordinator>(), Service, TimeProvider.System, _cluster.Services.GetRequiredService<ILogger<MissingChildren>>()).CheckAsync();
 
         /// <summary>How often the log says that a group ended.</summary>
         public async Task<int> GroupEndsAsync()

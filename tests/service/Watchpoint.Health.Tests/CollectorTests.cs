@@ -152,6 +152,16 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_105_A_pin_to_a_node_where_the_connection_cannot_run()
+    {
+        var id = Guid.CreateVersion7();
+        var items = await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, []) { UnmetPins = [new UnmetPinSample(id, "Doors", "node-2")] })));
+        var item = items[$"cluster.pin.{id:N}"];
+        (item.Status, item.Message!.Key).ShouldBe((HealthStatus.Warning, "health.messages.clusterPin"));
+        item.Message.Args!["node"].ShouldBe("node-2");
+    }
+
+    [Fact]
     public async Task HLT_U_102_One_copy_of_the_event_log_and_a_first_node_that_is_not_ready()
     {
         var one = (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(1, [], Copies: 1)))))["cluster.copies"];
@@ -174,6 +184,19 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_107_A_drained_node_says_so_and_it_is_an_error_when_nobody_else_works()
+    {
+        var self = new HealthNode(Guid.CreateVersion7(), "a", []);
+        async Task<HealthItem?> Of(bool drained, bool alone) =>
+            (await RunAsync(new DrainedNodeCollector(self, new FakeCluster(null) { IsDrained = drained, IsDrainedAlone = alone }))).GetValueOrDefault($"cluster.drained.{self.Id:N}");
+        (await Of(false, false)).ShouldBeNull();
+        var drained = (await Of(true, false))!;
+        (drained.Status, drained.Message!.Key).ShouldBe((HealthStatus.Ok, "health.messages.clusterDrained"));
+        var alone = (await Of(true, true))!;
+        (alone.Status, alone.Message!.Key, alone.Message.Args["node"]).ShouldBe((HealthStatus.Error, "health.messages.clusterDrainedAlone", "a"));
+    }
+
+    [Fact]
     public async Task HLT_U_106_A_node_without_a_licence_is_a_warning_and_after_its_time_an_error()
     {
         foreach (var (until, status, message) in new[] { (At(3600), HealthStatus.Warning, "clusterStandby"), (At(-3600), HealthStatus.Error, "clusterStandbyOver") })
@@ -186,6 +209,10 @@ public sealed class CollectorTests
 
     private sealed class FakeCluster(ClusterSample? sample) : IClusterHealthSource
     {
+        public bool IsDrained { get; init; }
+
+        public bool IsDrainedAlone { get; init; }
+
         public FirstNodeSample? FirstNode { get; init; }
 
         public ValueTask<ClusterSample?> SampleAsync(CancellationToken ct) => ValueTask.FromResult(sample);

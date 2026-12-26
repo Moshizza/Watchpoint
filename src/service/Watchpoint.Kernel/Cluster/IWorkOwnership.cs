@@ -24,7 +24,10 @@ public readonly record struct OwnedWork(int Partition, ConnectionId Connection)
 /// <summary>A change of what this node owns.</summary>
 /// <param name="Work">The work.</param>
 /// <param name="Gained">Whether it was gained (otherwise lost).</param>
-/// <param name="Fence">The fencing token of a gained lease.</param>
+/// <param name="Fence">
+/// The fencing token of a gained lease. On a loss <see langword="null"/>, or the token of the lease that is still held while the work is handed over: there is time to
+/// finish what is under way (<see cref="IWorkOwnership.OnHandover"/>).
+/// </param>
 public sealed record WorkOwnershipChange(OwnedWork Work, bool Gained, ulong? Fence);
 
 /// <summary>

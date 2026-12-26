@@ -119,6 +119,14 @@ internal sealed class DispatchOperationHandler(CommandProcessor processor, Comma
             case CommandRecordKinds.Failed:
                 Write(emitter, operation, kind, command, new CommandFailedBody(command.Id, step.Failure!), 1);
                 break;
+            case CommandRecordKinds.Queued:
+                // Only one that was written down as sent goes back; one that still waits is in the queue already.
+                if (sent)
+                {
+                    Write(emitter, operation, kind, command, new CommandQueuedBody(command.Id, command.Priority, command.Attempt + 1), 1);
+                }
+
+                break;
             case CommandRecordKinds.Expired:
                 Write(emitter, operation, kind, command, new CommandByBody(command.Id, null), 1);
                 break;
