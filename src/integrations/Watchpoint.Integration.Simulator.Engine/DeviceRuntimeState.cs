@@ -76,6 +76,10 @@ public sealed class DeviceRuntimeState
             case "generic.analog-input":
                 Properties["measurement.value"] = AnalogValue;
                 break;
+            case "video.camera":
+                Properties["video.streaming"] = "available";
+                Properties["video.recording"] = Video.CameraFeatures.IsRecorded(Device.NativeId);
+                break;
         }
     }
 

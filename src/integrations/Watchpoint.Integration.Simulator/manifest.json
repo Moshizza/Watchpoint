@@ -22,7 +22,8 @@
         "stateRefresh",
         "commandExecution",
         "eventCatchUp",
-        "diagnostics"
+        "diagnostics",
+        "videoProvider"
       ],
       "settingsSchema": "settings/simulator.settings.json",
       "secretsSchema": {

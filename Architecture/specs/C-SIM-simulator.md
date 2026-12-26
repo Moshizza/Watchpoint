@@ -35,7 +35,8 @@ Log event ids: 5000–5099 ([README §8](../README.md#8-observability-convention
 ```
 Watchpoint.Integration.Simulator/
 ├── manifest.json, i18n/{en,fr,ar}.json, types/sim.server.json, settings/simulator.settings.json, docs/en.md
-├── SimulatorConnector.cs          ConnectorBase; IDiscovery, IStateRefresh, ICommandExecutor, IBatchCommandExecutor, IEventCatchUp, IDiagnostics
+├── SimulatorConnector.cs          ConnectorBase; IDiscovery, IStateRefresh, ICommandExecutor, IBatchCommandExecutor, IEventCatchUp, IDiagnostics, IVideoProvider
+├── Video/SimulatedCameras.cs, CameraStreamServer.cs
 ├── Embedded/EmbeddedTransport.cs
 ├── Remote/RemoteTransport.cs      WebSocket client (System.Net.WebSockets)
 └── Mapping/SimMapping.cs
@@ -44,6 +45,7 @@ Watchpoint.Integration.Simulator.Engine/   (no Watchpoint references except Kern
 ├── SimulatedSite.cs               devices, states, behaviour, event log with sequence
 ├── Behaviours/DoorBehaviour.cs, IntrusionBehaviour.cs, IoBehaviour.cs, AnalogBehaviour.cs, HealthBehaviour.cs
 ├── Scenario/ScenarioPlayer.cs
+├── Video/TestScene.cs, RawH264Encoder.cs, CameraMotion.cs, CameraFeatures.cs, VideoFrame.cs
 └── FailureInjector.cs
 tools/wpsim/
 └── Program.cs                     WebSocket endpoint /sim, control REST endpoints /control/*
@@ -65,6 +67,7 @@ schema cannot describe objects inside an array, so `failures` is declared as an 
 | `areas` | integer 0–1,000 | 2 | |
 | `zonesPerArea` | integer 0–200 | 5 | |
 | `inputs`, `outputs`, `analogs` | integer 0–20,000 | 4, 4, 2 | |
+| `cameras` (T6.05) | integer 0–200 | 0 | in every profile |
 | `seed` | integer | 1 | deterministic generation |
 | `activity` | enum `calm`, `normal`, `busy`, `stress` | `normal` | rates in §6.2 |
 | `commandLatency` | duration PT0S–PT30S | PT0.2S | |
@@ -101,6 +104,7 @@ No secrets (secrets schema empty); `remote` mode uses an optional shared token s
 | Input | `in-0001` | `generic.binary-input` | — | attributes `trueSeverity: warning` |
 | Output | `out-0001` | `generic.binary-output` | — | |
 | Analog | `ana-0001` | `generic.analog-input` | — | attributes `unit: Cel`, `warningAbove: 28`, `alarmAbove: 32`, `hysteresis: 0.5` |
+| Camera | `cam-0001` | `video.camera` | — | `Camera 0001`; on the root server; `ptz` unsupported for even numbers |
 
 Every 10th door has `tamper` unsupported (optional capability) to exercise
 `UnsupportedOptionalCapabilities`.
@@ -150,6 +154,7 @@ Random draws use `System.Random(seed ^ deviceIndex)` per device so runs are repr
 | `bypassable.bypass` / `unbypass` | flag set | — |
 | `switchable.switchOn/Off/toggle`, `pulse.pulse` | output state | — |
 | `health.refresh` | all properties re-reported | — |
+| `ptz.gotoPreset`, `ptz.home` (T6.05) | the camera looks there at once, in both modes | camera cannot move → `NotSupported`; offline → DeviceOffline; no such preset → `Failed(InvalidState, "sim.errors.presetNotFound")` |
 
 `failures` settings override outcomes with the given probability: `refuse` →
 `Failed(RefusedBySystem, "sim.errors.refused")`; `timeout` → never answers (until deadline);
@@ -183,6 +188,23 @@ them and a crash or stop within the hold loses them (5012). On reconnect (remote
 restart, `CatchUpAsync` requests events with `seq > lastSeq` (engine keeps the last 100,000
 events). Embedded mode: the engine persists nothing; after a node restart the embedded site is
 regenerated from the seed with fresh state (documented limitation).
+
+### 6.7 Cameras (T6.05)
+
+The connector implements `IVideoProvider` (VID §5) so that video can be shown and tested without a camera. It makes the pictures itself, in both modes.
+
+- **Picture** (`Engine/Video/TestScene`): a horizon in twelve colours with a mark every ten degrees, a door straight ahead, the name of the camera and the time (UTC). In
+  the first minute of every ten somebody walks past: that is the motion of the timeline. 320×192 (main) or 160×96 (sub), five pictures a second.
+- **Stream** (`RawH264Encoder`): H.264, constrained baseline, Annex B. A macroblock is sent as its samples or skipped because it did not change, so no library and no
+  file is needed. `CameraStreamServer` serves it over HTTP on `127.0.0.1`, on a port of its own that opens with the first stream, with a password that is new at every
+  start. Limit: a gateway on another node cannot reach it, so in a cluster the simulator shows video only on the node that runs it.
+- **What a camera can do** follows from its number: those with an odd number move (continuous moves, three presets, home, click to centre, area zoom); every third has no
+  recordings. An offline camera gives no stream and does not move.
+- **Moves**: 60° a second, less with zoom; the camera stops by itself at the `Limit` of the move.
+- **Recordings** go back seven days and are missing in the last five minutes of every hour. Playback speeds ½, 2, 4, 8. Bookmarks (100 per camera) and the last ten
+  exports are kept in memory. An export is a ZIP file with a raw H.264 file per camera, one small picture a second,
+  and holds at most one hour of pictures summed over its cameras (a longer one fails and says so). There is no picture call: the node takes one from
+  the stream.
 
 ## 7. Remote protocol (`wpsim`)
 
