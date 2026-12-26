@@ -11,7 +11,11 @@ interface Deps {
   readonly pictures: PictureNodes;
   readonly elements: Konva.Layer;
   /** The items on the canvas now. */
-  readonly drawn: () => readonly { readonly item: DrawItem; readonly node: Konva.Group }[];
+  readonly drawn: () => readonly {
+    readonly item: DrawItem;
+    readonly node: Konva.Group;
+    readonly hit?: Konva.Group | undefined;
+  }[];
   readonly isShown: (item: DrawItem, look: LiveLook | undefined) => boolean;
 }
 
@@ -181,7 +185,7 @@ export function createStageLooks({ options, pictures, elements, drawn, isShown }
   const apply = (next: ReadonlyMap<string, LiveLook>) => {
     looks = next;
     let changed = 0;
-    for (const { item, node } of drawn()) {
+    for (const { item, node, hit } of drawn()) {
       const look = next.get(item.id);
       const key = look === undefined ? '' : JSON.stringify(look);
       if ((shown.get(item.id)?.key ?? '') === key) {
@@ -193,6 +197,10 @@ export function createStageLooks({ options, pictures, elements, drawn, isShown }
       node.opacity(1);
       // Only what changed: the view did not move, the look may hide or show the item.
       node.visible(isShown(item, look));
+      if (hit !== undefined && hit.visible() !== node.visible()) {
+        hit.visible(node.visible());
+        hit.getLayer()?.batchDraw();
+      }
       if (look !== undefined) {
         try {
           shown.set(item.id, { key, ...dress(item, node, look) });

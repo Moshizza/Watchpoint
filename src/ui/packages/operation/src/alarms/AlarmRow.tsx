@@ -58,7 +58,7 @@ export const AlarmRow = memo(function AlarmRow(props: AlarmRowProps) {
       onFocus={() => props.onFocus(index)}
       onDoubleClick={() => props.onOpen(alarm.id)}
       className={`flex items-center gap-2 border-b border-wp-border px-1 text-sm ${
-        focused ? 'bg-wp-surface-raised outline outline-1 outline-wp-primary' : ''
+        focused ? 'bg-wp-surface-raised outline outline-1 outline-wp-accent' : ''
       } ${isUnacknowledged(alarm) ? 'font-semibold' : ''}`}
       style={{ height: '100%' }}
     >

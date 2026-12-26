@@ -46,7 +46,7 @@ public sealed class BundledNatsTests : IDisposable
             "  max_file_store: 21474836480\n" +
             "}\n" +
             "authorization {\n" +
-            $"  token: \"{token}\"\n" +
+            $"  users: [ {{ user: \"watchpoint\", password: \"{token}\" }} ]\n" +
             "}\n" +
             "max_payload: 4MB\n");
 
@@ -62,7 +62,7 @@ public sealed class BundledNatsTests : IDisposable
         spec.Readiness.ShouldBe(new ReadinessProbe.Tcp("127.0.0.1", 4333, TimeSpan.FromSeconds(30)));
         spec.Arguments.ShouldNotContain(a => a.Contains(token, StringComparison.Ordinal));
         spec.Environment.ShouldBeEmpty();
-        factory.Endpoint().ShouldBe(new NatsEndpoint("nats://127.0.0.1:4333", token));
+        factory.Endpoint().ShouldBe(new NatsEndpoint("nats://127.0.0.1:4333", token, "watchpoint"));
         factory.Endpoint().ToString().ShouldNotContain(token);
 
         // External mode: the settings, no token file involved.
@@ -163,7 +163,7 @@ public sealed class BundledNatsTests : IDisposable
         var free = 100 * Gigabyte;
         var factory = new NatsProcessSpecFactory(settings, Paths(), _ => free, new Certificates());
         factory.ChecksPeers.ShouldBeFalse();
-        factory.Endpoint().User.ShouldBeNull();
+        factory.Endpoint().User.ShouldBe("watchpoint", "clients do not depend on what the server is");
         var own = new ClusterPeer(node, "a", new string('a', 64), node.ToString());
         var other = new ClusterPeer(Guid.CreateVersion7(), "b", new string('b', 64), "b");
 
@@ -192,6 +192,50 @@ public sealed class BundledNatsTests : IDisposable
 
         Should.Throw<ArgumentException>(() => factory.WritePeers([own, other with { Key = "\"] } evil {" }]));
         File.ReadAllText(factory.ConfigPath).ShouldBe(config);
+    }
+
+    [Fact]
+    public void HST_U_060_The_first_node_of_a_cluster_has_a_route_to_itself_once_its_log_is_the_one_of_a_cluster()
+    {
+        var node = Guid.Parse("01937b5e-8c00-7000-8000-000000000001");
+        var settings = new NodeSettings { Node = { Id = node, Name = "a" }, Nats = { ClusterPort = 6333 } };
+        NatsProcessSpecFactory With(bool enabled) => new(settings, Paths(), _ => 100 * Gigabyte, new Certificates(), new ClusterSettings { Enabled = enabled });
+        With(false).FoundsCluster.ShouldBeFalse();
+        var factory = With(true);
+        factory.FoundsCluster.ShouldBeTrue();
+        factory.BuildConfig("tok").ShouldNotContain("cluster", customMessage: "the log of a single node is not found by a member");
+
+        factory.WritePeers([new ClusterPeer(node, "a", new string('a', 64), node.ToString())]);
+        var config = File.ReadAllText(factory.ConfigPath);
+        config.ShouldContain("  listen: \"0.0.0.0:6333\"\n");
+        config.ShouldContain("  routes: [\"nats-route://127.0.0.1:6333\"]\n");
+        config.ShouldContain("    verify: true\n");
+
+        // Also when the setting is taken back: a single server would not find the streams.
+        var back = With(false);
+        back.EnsureToken();
+        back.BuildConfig("tok").ShouldContain("cluster {");
+
+        settings.Nats.Routes = ["nats-route://10.0.0.2:6222"];
+        factory.FoundsCluster.ShouldBeFalse("it joins one");
+    }
+
+    [Fact]
+    public void HST_U_061_The_token_stays_the_same_while_the_node_runs_although_its_file_goes()
+    {
+        var node = Guid.Parse("01937b5e-8c00-7000-8000-000000000001");
+        var settings = new NodeSettings { Node = { Id = node, Name = "a" } };
+        var factory = new NatsProcessSpecFactory(settings, Paths(), _ => 100 * Gigabyte, new Certificates());
+        var peer = new ClusterPeer(node, "a", new string('a', 64), node.ToString());
+        factory.WritePeers([peer]);
+        factory.Create();
+        var (services, system) = (factory.Endpoint(), factory.SystemEndpoint());
+
+        // The secrets module takes the file over at every start, after the server has begun (SEC §9).
+        File.Delete(factory.TokenPath);
+        factory.WritePeers([peer, peer with { Id = Guid.CreateVersion7(), Key = new string('b', 64) }]).ShouldBeTrue();
+        File.ReadAllText(factory.ConfigPath).ShouldContain($"password: \"{services.Token}\"");
+        (factory.Endpoint(), factory.SystemEndpoint()).ShouldBe((services, system));
     }
 
     private sealed class Certificates : ISiteCertificateService
