@@ -178,7 +178,8 @@ An automation that is **not enabled** gets these as warnings and needs no proof:
   - A time before the version in force was published starts nothing: the automation was off then, or had other times.
 - **`maintenance`**: `{ changes: ["started", "ended"] }`. An automation with a place starts for periods of the whole site, of its place, of a place around it or
   in it; one without a place for every period. An extended period starts nothing.
-  - The node that runs the automations looks at the periods when one changes and when it takes over, 15 min back. The id of the run comes from the
+  - The node that runs the automations looks at the periods when one changes and when it takes over, 15 min back. **Limit**: a period that started or ended
+    longer before a takeover starts nothing, and nothing says so; for that, no node ran the automations in all that time. The id of the run comes from the
     automation, the period and the change.
   - An automation the period pauses is not started by it (`aut.start.maintenance`, §7.5); one with `safety` is, and so is every one when the period ends.
 - **By hand**: `POST /api/v1/automations/{id}/start { parameters, stepUpToken?, clientKey? }` on any node → `202 { run }`. It writes the same

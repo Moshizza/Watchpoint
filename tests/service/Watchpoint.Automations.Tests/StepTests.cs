@@ -218,6 +218,10 @@ public sealed class StepTests : IDisposable
         await _s.UntilAsync(() => Run(node, forgotten)?.Sent is not null, "it waits");
         (await AskAsync(other.Control.HoldAsync, forgotten)).ShouldBeNull();
         await _s.UntilAsync(() => Run(node, forgotten)!.IsHeld, "it is held");
+
+        // Its command is over long before the week: else both would be due in the same moment, and either could end the run.
+        _s.AnswerAll(CommandRecordKinds.Succeeded);
+        await _s.UntilAsync(() => Run(node, forgotten)?.Next == "two", "its step ends");
         _s.Harness.Time.Advance(AutomationEngine.LongestHold);
         await _s.UntilAsync(() => _s.Ended().Count == 3, "after a week it ends", TimeSpan.FromSeconds(5));
         _s.Ended().Skip(1).ShouldBe([$"Cancelled {AutomationErrors.RunCancelled}", $"Cancelled {AutomationErrors.RunHeldTooLong}"]);
