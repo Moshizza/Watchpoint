@@ -25,6 +25,9 @@ internal sealed record OrderSiteView(int Number, string CodeEnding, bool Used, I
 
 internal sealed record OrderItemView(int Line, string ProductCode, ItemKind Kind, string? Value, int Quantity);
 
+/// <summary>The part of an order that a code opens, and whose it is.</summary>
+internal sealed record GoodCode(Guid OrderSiteId, Guid CustomerId);
+
 /// <summary>Products, orders and activation codes (spec LPT §5).</summary>
 internal sealed partial class OrderService(PortalDbContext db, TimeProvider time)
 {
@@ -145,22 +148,28 @@ internal sealed partial class OrderService(PortalDbContext db, TimeProvider time
     }
 
     /// <summary>
-    /// Uses a code for an installation: the first one that comes has it, and it stays good for that one. <see langword="null"/> whenever it
-    /// cannot be used; the caller does not tell the site why (§6.1). Part of the caller's transaction.
+    /// What a code is good for when this installation may use it, or <see langword="null"/>. Unknown, used by another and cancelled take the
+    /// same way, so that neither the answer nor its time tells them apart; a code that is none looks for one that nobody has.
     /// </summary>
-    public async Task<OrderSite?> UseCodeAsync(string code, string installationId, CancellationToken ct)
+    public async Task<GoodCode?> FindCodeAsync(string? code, string installationId, CancellationToken ct)
     {
-        if (ActivationCode.Normalize(code) is not { } normal)
-        {
-            return null;
-        }
+        var hash = ActivationCode.Hash(code is null ? "" : ActivationCode.Normalize(code) ?? "");
+        var found = await db.OrderSites.Where(s => s.CodeHash == hash)
+            .Join(db.Orders, s => s.OrderId, o => o.Id, (s, o) => new { s.Id, s.InstallationId, o.CustomerId, o.CancelledAt }).SingleOrDefaultAsync(ct);
+        return found is { CancelledAt: null } && (found.InstallationId is null || found.InstallationId == installationId) ? new GoodCode(found.Id, found.CustomerId) : null;
+    }
 
-        var (hash, now) = (ActivationCode.Hash(normal), time.GetUtcNow());
-        await db.OrderSites
-            .Where(s => s.CodeHash == hash && s.InstallationId == null && db.Orders.Any(o => o.Id == s.OrderId && o.CancelledAt == null))
-            .ExecuteUpdateAsync(s => s.SetProperty(x => x.InstallationId, installationId).SetProperty(x => x.UsedAt, now), ct);
-        return await db.OrderSites.AsNoTracking().Include(s => s.Items)
-            .SingleOrDefaultAsync(s => s.CodeHash == hash && s.InstallationId == installationId && db.Orders.Any(o => o.Id == s.OrderId && o.CancelledAt == null), ct);
+    /// <summary>
+    /// Uses a code for an installation: the first one that comes has it, and it stays good for that one. False when another one was
+    /// faster or the order was cancelled meanwhile. Part of the caller's transaction.
+    /// </summary>
+    public async Task<bool> BindCodeAsync(GoodCode code, string installationId, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        return await db.OrderSites
+            .Where(s => s.Id == code.OrderSiteId && (s.InstallationId == null || s.InstallationId == installationId)
+                && db.Orders.Any(o => o.Id == s.OrderId && o.CancelledAt == null))
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.InstallationId, installationId).SetProperty(x => x.UsedAt, x => x.UsedAt ?? now), ct) == 1;
     }
 
     private (Order Order, Dictionary<int, string> Codes) Read(

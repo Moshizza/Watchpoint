@@ -58,4 +58,7 @@ internal static partial class NotificationsLog
 
     [LoggerMessage(EventId = 3124, Level = LogLevel.Warning, Message = "SMS template {Key} uses personal data; the shipped text is sent instead")]
     public static partial void TemplateNotForSms(ILogger logger, string key);
+
+    [LoggerMessage(EventId = 3130, Level = LogLevel.Warning, Message = "GSM modem {Instance}: {Status} (signal {Signal})")]
+    public static partial void ModemFault(ILogger logger, string instance, string status, int? signal);
 }

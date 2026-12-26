@@ -82,6 +82,7 @@ internal sealed partial class PostgresHistoryStore
         }
 
         q.Scope(f.Scope, "source_id");
+        q.Parts(f.Parts, "source_id");
         return q;
     }
 
@@ -651,6 +652,45 @@ internal sealed partial class PostgresHistoryStore
             {
                 Where(Or($"{entityColumn} = ANY(@scopeEntities)"), ("scopeEntities", scope.EntityIds.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Uuid));
             }
+        }
+
+        /// <summary>Only the rows one of the parts covers: its place and its priorities together.</summary>
+        public void Parts(IReadOnlyList<HistoryPartClause>? parts, string entityColumn)
+        {
+            if (parts is null || parts.Any(p => p is { Scope: { LocationIds: null, EntityIds: null }, MinPriority: null, MaxPriority: null }))
+            {
+                return;
+            }
+
+            var any = new List<string>();
+            for (var i = 0; i < parts.Count; i++)
+            {
+                var (scope, min, max) = parts[i];
+                var n = i.ToString(CultureInfo.InvariantCulture);
+                var all = new List<string>();
+                if ((scope.LocationIds ?? scope.EntityIds) is { } ids)
+                {
+                    Param("part" + n, ids.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Uuid);
+                    var here = scope.LocationIds is not null ? $"location_ids && @part{n}" : $"{entityColumn} = ANY(@part{n})";
+                    all.Add(scope.WithoutEntity ? $"({here} OR {entityColumn} IS NULL)" : here);
+                }
+
+                if (min is { } from)
+                {
+                    Param("partMin" + n, from, NpgsqlDbType.Integer);
+                    all.Add($"priority_final >= @partMin{n}");
+                }
+
+                if (max is { } to)
+                {
+                    Param("partMax" + n, to, NpgsqlDbType.Integer);
+                    all.Add($"priority_final <= @partMax{n}");
+                }
+
+                any.Add("(" + string.Join(" AND ", all) + ")");
+            }
+
+            Where(any.Count == 0 ? "false" : "(" + string.Join(" OR ", any) + ")");
         }
 
         public void Keyset(HistoryKeyset? after, bool descending)

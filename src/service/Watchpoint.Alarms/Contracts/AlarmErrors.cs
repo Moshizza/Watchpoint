@@ -90,6 +90,9 @@ public static class AlarmErrors
     /// <summary>A transfer needs exactly one of a user and a group.</summary>
     public const string TransferTarget = "alarms.transfer.target_invalid";
 
+    /// <summary>The user, or every member of the group, an alarm is transferred to may not see it.</summary>
+    public const string TransferTargetCannotSee = "alarms.transfer.target_cannot_see";
+
     /// <summary>A batch has more than 500 alarms.</summary>
     public const string BatchTooLarge = "alarms.batch.too_large";
 
@@ -162,7 +165,7 @@ public static class AlarmErrors
         RuleScopeEmpty, RuleKeyInvalid, RuleKeyDuplicate, RulePriorityRange, RuleDelayRange, RuleEventKindUnknown, RuleCalendarUnknown,
         RuleProcedureUnknown, RuleCountRange, RuleStepsRange, RuleAbsentPosition, RuleEscalationOrder, RuleEscalationInvalid, RuleExpressionInvalid, RuleConditionNotBool,
         RuleTriggerEmpty, RuleNotFound, RuleInvalid, OverrideNotFound, NotFound, AlreadyAcknowledged, InvalidState, CloseReportRequired, CloseWhileActive, ShelveTooLong, ShelveDuration,
-        CommentLength, TransferTarget, BatchTooLarge, Forbidden, ProcedureIncomplete, ProcedureStepUnknown, ProcedureAnswerInvalid, ProcedureNotFound,
+        CommentLength, TransferTarget, TransferTargetCannotSee, BatchTooLarge, Forbidden, ProcedureIncomplete, ProcedureStepUnknown, ProcedureAnswerInvalid, ProcedureNotFound,
         ProcedureInvalid, ProcedureStepsRange, ProcedureStepIdInvalid, ProcedureStepIdDuplicate, ProcedureBranchUnknown, ProcedureBranchCycle,
         ProcedureParametersInvalid, ProcedureInUse, OverrideInvalid, OverrideScopeInvalid, RuleTitleInvalid, RuleActionInvalid, ActionNoSource,
         ActionTimeout, ActionUnavailable, ActionFailed,

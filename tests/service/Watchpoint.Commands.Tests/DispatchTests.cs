@@ -403,6 +403,30 @@ public sealed class DispatchTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task CMD_U_125_Recovery_goes_on_with_a_command_whose_first_state_was_not_written()
+    {
+        _h.Processor.Sink = null; // the two requests below are only the models of the others
+        var accepted = _h.Command((await _h.AcceptAsync(_h.Request())).Id);
+        _h.Authorizer.Allowed[_h.Operator] = new CommandConstraints(ApprovalRequired: true);
+        var waiting = _h.Command((await _h.AcceptAsync(_h.Request())).Id);
+        (await _h.Service.CancelAsync(accepted.Id, _h.User(), TestContext.Current.CancellationToken)).ShouldBeSuccess();
+        _h.Processor.Sink = _h.Dispatch;
+
+        // The node died between the two records of a request.
+        var queued = await RequestedOnlyAsync(accepted.Id);
+        var approval = await RequestedOnlyAsync(waiting.Id);
+        _h.Command(queued).State.ShouldBe(CommandState.Requested);
+
+        _h.Dispatch!.Recovered(Partitioning.Of(_h.Door));
+
+        await UntilStateAsync(queued, CommandState.Dispatched);
+        _h.Channel.ReleaseAll();
+        await UntilStateAsync(queued, CommandState.Succeeded);
+        (await UntilStateAsync(approval, CommandState.AwaitingApproval)).Approval!.RequestExpiresAt.ShouldBe(waiting.Approval!.RequestExpiresAt);
+        CalledIds().ShouldBe([queued]);
+    }
+
+    [Fact]
     public async Task CMD_U_045_Queue_lanes_are_FIFO_within_a_priority()
     {
         Use(o => o.MaxInFlightPerConnection = 1);
@@ -525,6 +549,15 @@ public sealed class DispatchTests : IAsyncDisposable
     {
         var accepted = await _h.AcceptAsync(_h.Request(path: path, target: door, priority: priority, issuer: _h.User(user)));
         return accepted.Id;
+    }
+
+    /// <summary>A request like <paramref name="model"/> of which only the first record is in the log.</summary>
+    private async Task<CommandId> RequestedOnlyAsync(CommandId model)
+    {
+        var record = _h.RecordsOf(model).First(r => r.Envelope.Kind == CommandRecordKinds.Requested);
+        var command = record.BodyAs<Command>(CommandsHarness.Records) with { Id = CommandId.From(Guid.CreateVersion7()), ClientCommandId = null };
+        await _h.Partitions.DeliverAsync(record.Envelope.P, _h.Codec.Envelope(CommandRecordKinds.Requested, command, command, _h.Time.GetUtcNow()));
+        return command.Id;
     }
 
     /// <summary>A command recorded as dispatched (attempt <paramref name="attempt"/>) by a node that then stopped.</summary>

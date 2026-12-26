@@ -1,9 +1,12 @@
 using System.Text.Json;
+using Google.Protobuf;
 using Watchpoint.Integration.Abstractions;
 using Watchpoint.Integration.Abstractions.Features;
+using Watchpoint.Integration.Abstractions.Features.Video;
 using Watchpoint.IntegrationHost.Context;
 using Watchpoint.Integrations.HostProtocol;
 using Watchpoint.Integrations.Loading;
+using Watchpoint.Integrations.Loading.Video;
 using Watchpoint.Kernel.Protobuf;
 using Model = Watchpoint.Integration.Abstractions.Model;
 
@@ -176,6 +179,9 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
                 return new Reply { Time = (await time.GetTimeAsync(ct).ConfigureAwait(false)).ToProto() };
             case Request.KindOneofCase.SetTimeUs when connector is ITimeSync time:
                 return new Reply { Result = (await time.SetTimeAsync(WpValueProto.FromMicroseconds(request.SetTimeUs), ct).ConfigureAwait(false)).ToProto() };
+            case Request.KindOneofCase.Video when connector is IVideoProvider video:
+                var answer = await VideoCalls.ServeAsync(video, Map, new(request.Video.Json.Memory, request.Video.Data.Memory), ct).ConfigureAwait(false);
+                return new Reply { Video = new() { Json = UnsafeByteOperations.UnsafeWrap(answer.Json), Data = UnsafeByteOperations.UnsafeWrap(answer.Data) } };
             default:
                 return Faults.Of(Faults.NotImplemented, request.KindCase.ToString(), Model.FailureCategory.NotSupported);
         }

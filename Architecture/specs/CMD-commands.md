@@ -406,6 +406,8 @@ the node with the connection queues the commands of all its devices. It asks the
 
 - After recovery, commands found in `Queued` are requeued; in `AwaitingApproval` keep waiting
   (expiry still applies).
+- Commands found in `Requested` get their first state record (`command.queued`, or `command.awaitingApproval` when they need an
+  approval): the two records of a request are one batch, but the log takes them one by one, and a node can end between them.
 - The subscriber does not feed the dispatchers while the partition replays (`PartitionContext.IsRecovering`);
   `OnRecoveryCompleted` runs these rules as posted work on the recovered pending store.
 - Commands found in `Dispatched` without outcome (node crashed during the call): if the command

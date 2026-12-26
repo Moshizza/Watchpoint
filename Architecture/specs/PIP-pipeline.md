@@ -928,8 +928,8 @@ What a person asks for is decided by the owner of the partition, whichever node 
 id again from its memory; it neither sends nor reads the log for it. Known limit: it forgets them at a restart, so an operation repeated after one runs
 again.
 
-- **Rights are checked where the person is signed in**, and who did it travels with the request. The owner checks the state only. It takes requests from
-  the nodes of the cluster, over their authenticated NATS connection (§13).
+- **Rights are checked where the person is signed in**, and who did it travels with the request. The owner checks the state; a handler may ask for the rights
+  again, as the actions on alarms do (ALM §7.3). It takes requests from the nodes of the cluster, over their authenticated NATS connection (§13).
 - **The answer comes when the records are in the log.** For records in another stream the handler gives a `Written` task.
 - **No late operation.** The caller waits 5 s (attempts of 2 s, 100 ms apart). The owner does not start one that was asked for more than 3 s ago: 5 s
   less 2 s that the clocks of the nodes may differ.
