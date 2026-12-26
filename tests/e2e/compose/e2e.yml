@@ -41,7 +41,8 @@ services:
     image: osixia/openldap:1.5.0@sha256:18742e9c449c9c1afe129d3f2f3ee15fb34cc43e5f940a20f3399728f41d7c28
     profiles: [directory]
     command: ['--copy-service']
-    environment: { LDAP_ORGANISATION: Corp, LDAP_DOMAIN: corp.example, LDAP_ADMIN_PASSWORD: E2e-Ldap-Admin-1, LDAP_TLS: 'false' }
+    environment:
+      { LDAP_ORGANISATION: Corp, LDAP_DOMAIN: corp.example, LDAP_ADMIN_PASSWORD: E2e-Ldap-Admin-1, LDAP_TLS: 'false' }
     ports: ['127.0.0.1:10389:389']
     volumes: ['../fixtures/ldap/seed.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/50-seed.ldif:ro']
     # slapd sizes its tables from the open file limit; with the "infinity" default of recent engines it hangs.
@@ -49,7 +50,10 @@ services:
     healthcheck:
       # The image starts slapd once to set it up, with the socket only: over TCP it is the one that stays.
       test:
-        ['CMD-SHELL', 'ldapsearch -x -H ldap://127.0.0.1 -D cn=admin,dc=corp,dc=example -w "$$LDAP_ADMIN_PASSWORD" -b ou=groups,dc=corp,dc=example -s base | grep -q "^dn: ou=groups"']
+        [
+          'CMD-SHELL',
+          'ldapsearch -x -H ldap://127.0.0.1 -D cn=admin,dc=corp,dc=example -w "$$LDAP_ADMIN_PASSWORD" -b ou=groups,dc=corp,dc=example -s base | grep -q "^dn: ou=groups"',
+        ]
       interval: 1s
       timeout: 3s
       retries: 60

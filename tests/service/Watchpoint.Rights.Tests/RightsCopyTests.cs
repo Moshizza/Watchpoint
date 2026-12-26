@@ -533,7 +533,7 @@ public sealed class RightsCopyTests : IDisposable
     }
 
     [Fact]
-    public async Task RGT_U_141_Mapped_grants_follow_the_mapping_and_no_other_grant_does()
+    public async Task RGT_U_147_Mapped_grants_follow_the_mapping_and_no_other_grant_does()
     {
         var guards = _h.Template("guards", "operate.devices.view", "alarms.view");
         var night = _h.Template("night", "alarms.view", "alarms.acknowledge");
@@ -577,7 +577,7 @@ public sealed class RightsCopyTests : IDisposable
     }
 
     [Fact]
-    public async Task RGT_U_142_Out_of_a_group_that_was_deleted_is_no_failure()
+    public async Task RGT_U_148_Out_of_a_group_that_was_deleted_is_no_failure()
     {
         var u = _h.NewUser("u");
         var day = await _h.GroupAsync(u);
