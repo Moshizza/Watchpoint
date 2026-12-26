@@ -189,7 +189,7 @@ export function createAuthProvider(api: ApiClient, store: PlatformTokenStore, cl
 | Source | Namespace | Location |
 |---|---|---|
 | Application strings | `app`, `errors`, `common` | `packages/i18n/locales/<culture>/<ns>.json` (bundled) |
-| Types, capabilities, packages | `types` | fetched from `GET /api/v1/i18n/types/<culture>` (ETag-cached in memory and IndexedDB) |
+| Types, capabilities, packages | `types` | fetched from `GET /api/v1/i18n/types/<culture>` (ETag-cached in memory and IndexedDB); a fetch that fails is tried again after 2 s, then at doubling intervals up to 60 s, and the screen redraws when it arrives |
 
 Keys: lowercase dotted (`app.devices.list.title`); ICU MessageFormat via `i18next-icu`.
 
