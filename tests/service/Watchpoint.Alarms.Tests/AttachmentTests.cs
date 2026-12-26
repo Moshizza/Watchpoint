@@ -4,7 +4,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Alarms.Internal.Service;
+using Watchpoint.Alarms.Internal.Storage;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.History.Contracts;
@@ -204,6 +206,26 @@ public sealed class AttachmentTests : AlarmRig
         _history.Fails = true;
         (await RefusedAsync()).ShouldNotBeNull();
     }
+
+    [Fact]
+    public async Task ALM_U_253_The_files_of_a_closed_alarm_keep_to_the_window_of_the_history()
+    {
+        var user = new LiveOrderTests.User();
+        _granted.Sights[user.UserId] = [new AlarmSight(null, true, 1, 1000)];
+        using var rules = new AlarmRuleService(new InMemoryAlarmRuleStore(), _h.Compiler, new RuleSet(), _h.Overrides);
+        var closed = AlarmId.New();
+        _history.Alarms[closed] = _t0.AddDays(-10);
+        var file = (await _files.GetInfoAsync(_files.Add(closed, _me), Ct)).Value;
+        var used = await _files.GetAsync(file.Id, Ct);
+        ValueTask<bool> OpensAsync(DateTimeOffset? oldest) => new AlarmAttachmentPolicy(_runtime, _rights, _history,
+            new AlarmHistoryReader(_history, rules, _granted, _rights, _bands, new Window(oldest)), _files).CanReadAsync(file, used, user, Ct);
+
+        (await OpensAsync(null)).ShouldBeTrue();
+        (await OpensAsync(_t0.AddDays(-11))).ShouldBeTrue();
+        (await OpensAsync(_t0.AddDays(-9))).ShouldBeFalse();
+    }
+
+    private sealed record Window(DateTimeOffset? OldestShown) : IHistoryWindow;
 
     private sealed class FakeFiles : IFileStore, IFileReferences
     {
