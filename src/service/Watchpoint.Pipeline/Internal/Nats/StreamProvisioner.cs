@@ -21,7 +21,7 @@ namespace Watchpoint.Pipeline.Internal.Nats;
 /// </list>
 /// </summary>
 internal sealed class StreamProvisioner(
-    ILogBroker broker, PipelineOptions options, TimeProvider timeProvider, ILogger<StreamProvisioner> logger) : IEventLogSetup
+    ILogBroker broker, PipelineOptions options, TimeProvider timeProvider, ILogger<StreamProvisioner> logger, IEventLogServers? servers = null) : IEventLogSetup
 {
     /// <summary>
     /// The servers of a cluster report what they have reserved at most once a second. A stream placed before that report counts as if
@@ -54,8 +54,10 @@ internal sealed class StreamProvisioner(
         var wait = new PlacementWait(options, timeProvider, logger);
         foreach (var stream in desired)
         {
+            var copies = await CopiesAsync(stream, ct).ConfigureAwait(false);
+
             // This node or another one that starts now may have created the stream before this one a moment ago.
-            if (stream.Replicas > 1 && stream != desired[0]
+            if (copies > 1 && stream != desired[0]
                 && await BrokerRetry.RunAsync(token => broker.GetStreamAsync(stream.Name, token), options, timeProvider, logger, ct).ConfigureAwait(false) is null)
             {
                 await Task.Delay(_reservationReport, timeProvider, ct).ConfigureAwait(false);
@@ -172,9 +174,16 @@ internal sealed class StreamProvisioner(
         Replicas = options.Replicas,
     };
 
+    /// <summary>With a cluster that grows by itself, no more copies than it has servers for; they are raised when the servers are there (CLU §4.4).</summary>
+    private async ValueTask<int> CopiesAsync(StreamSettings stream, CancellationToken ct, int existing = 0) =>
+        servers is not null && await servers.CountAsync(ct).ConfigureAwait(false) is { } count
+            ? EventLogCopies.For(options.ReplicasSet ? options.Replicas : null, count, existing)
+            : stream.Replicas;
+
     private async ValueTask EnsureAsync(StreamSettings desired, CancellationToken ct)
     {
         var existing = await broker.GetStreamAsync(desired.Name, ct).ConfigureAwait(false);
+        desired = desired with { Replicas = await CopiesAsync(desired, ct, existing?.Replicas ?? 0).ConfigureAwait(false) };
         if (existing is null)
         {
             await ApplyFittingAsync(desired, null, ct).ConfigureAwait(false);

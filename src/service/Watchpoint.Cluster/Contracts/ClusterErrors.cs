@@ -24,6 +24,9 @@ public static class ClusterErrors
     /// <summary>The database is set to an address only this machine reaches.</summary>
     public const string DatabaseLocalCode = "cluster.join.database_local";
 
+    /// <summary>The event log of this node is not the one of a cluster (yet): no other server can join it.</summary>
+    public const string LogAloneCode = "cluster.join.log_alone";
+
     /// <summary>The nodes run versions that do not work together.</summary>
     public const string VersionIncompatibleCode = "cluster.version.incompatible";
 
@@ -77,6 +80,10 @@ public static class ClusterErrors
     /// <param name="database">The key of the database.</param>
     /// <returns>The error.</returns>
     public static Error DatabaseLocal(string database) => Error.Conflict(DatabaseLocalCode, ("database", database));
+
+    /// <summary>Creates <c>cluster.join.log_alone</c>.</summary>
+    /// <returns>The error.</returns>
+    public static Error LogAlone() => Error.Conflict(LogAloneCode);
 
     /// <summary>Creates <c>cluster.version.incompatible</c>.</summary>
     /// <param name="expected">The version of the cluster.</param>

@@ -16,6 +16,10 @@ internal interface IMasterKeyProvider
     /// <summary>Loads the key, creating it on first start where allowed; logs 2201/2202.</summary>
     /// <exception cref="SecretsException"><c>secrets.master_key.unavailable</c>.</exception>
     MasterKey LoadOrCreate();
+
+    /// <summary>Keeps the key of a cluster; one that exists already is never replaced.</summary>
+    /// <exception cref="SecretsException"><c>secrets.master_key.unavailable</c>.</exception>
+    void Import(MasterKey key);
 }
 
 /// <summary><c>file</c>: raw 32 bytes in <c>&lt;Data&gt;/secrets/master.key</c>, mode 0400 (default on Linux).</summary>
@@ -61,6 +65,12 @@ internal sealed class FileMasterKeyProvider(SecretsOptions options, ILogger logg
         SecureFiles.WriteNew(KeyPath, created.Bytes, readOnly: true);
         SecretsLog.MasterKeyCreated(logger, created.KeyId, Name);
         return created;
+    }
+
+    public void Import(MasterKey key)
+    {
+        SecureFiles.ThrowIfExists(KeyPath, Name);
+        SecureFiles.WriteNew(KeyPath, key.Bytes, readOnly: true);
     }
 }
 
@@ -114,6 +124,11 @@ internal sealed class EnvironmentMasterKeyProvider(Func<string, string?> environ
             CryptographicOperations.ZeroMemory(bytes);
         }
     }
+
+    /// <summary>The operator sets the variable: nothing is written, and the caller checks that it is the same key.</summary>
+    public void Import(MasterKey key)
+    {
+    }
 }
 
 /// <summary><c>dpapi</c>: the key protected by DPAPI (LocalMachine) in <c>&lt;Data&gt;/secrets/master.key.dpapi</c> (default on Windows).</summary>
@@ -131,6 +146,31 @@ internal sealed class DpapiMasterKeyProvider(SecretsOptions options, ILogger log
         OperatingSystem.IsWindows()
             ? LoadOrCreateWindows()
             : throw new SecretsException(SecretsErrors.MasterKeyUnavailable(Name, "DPAPI exists on Windows only"));
+
+    public void Import(MasterKey key)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            throw new SecretsException(SecretsErrors.MasterKeyUnavailable(Name, "DPAPI exists on Windows only"));
+        }
+
+        SecureFiles.ThrowIfExists(KeyPath, Name);
+        Protect(key);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private void Protect(MasterKey key)
+    {
+        var plain = key.Bytes.ToArray();
+        try
+        {
+            SecureFiles.WriteNew(KeyPath, ProtectedData.Protect(plain, Encoding.UTF8.GetBytes("watchpoint-master|" + options.NodeId), DataProtectionScope.LocalMachine), readOnly: true);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plain);
+        }
+    }
 
     [SupportedOSPlatform("windows")]
     private MasterKey LoadOrCreateWindows()
@@ -161,7 +201,7 @@ internal sealed class DpapiMasterKeyProvider(SecretsOptions options, ILogger log
         }
 
         var created = MasterKey.Generate();
-        SecureFiles.WriteNew(KeyPath, ProtectedData.Protect(created.Bytes.ToArray(), entropy, DataProtectionScope.LocalMachine), readOnly: true);
+        Protect(created);
         SecretsLog.MasterKeyCreated(logger, created.KeyId, Name);
         return created;
     }
@@ -179,6 +219,14 @@ internal static class SecureFiles
         else
         {
             Directory.CreateDirectory(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    public static void ThrowIfExists(string path, string provider)
+    {
+        if (File.Exists(path))
+        {
+            throw new SecretsException(SecretsErrors.MasterKeyUnavailable(provider, $"{path} exists: this node has secrets of its own"));
         }
     }
 

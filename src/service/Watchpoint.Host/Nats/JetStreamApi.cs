@@ -1,0 +1,164 @@
+using System.Text.Json;
+using NATS.Client.Core;
+using Watchpoint.Hosting;
+
+namespace Watchpoint.Host.Nats;
+
+/// <summary>The API of JetStream as it is: a configuration is handed on as received, also what the client library does not know.</summary>
+internal sealed class JetStreamApi(NatsEndpoint endpoint, string name = "watchpoint-first-node") : IAsyncDisposable
+{
+    private static readonly TimeSpan _timeout = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan _short = TimeSpan.FromSeconds(2);
+
+    public NatsConnection Connection { get; } = new(NatsOpts.Default with
+    {
+        Url = endpoint.Url,
+        Name = name,
+        AuthOpts = NatsClientCheck.AuthOf(endpoint),
+        ConnectTimeout = TimeSpan.FromSeconds(5),
+    });
+
+    public ValueTask DisposeAsync() => Connection.DisposeAsync();
+
+    public string Inbox() => Connection.NewInbox();
+
+    /// <summary>Waits until JetStream answers: a cluster elects its leader first.</summary>
+    public async Task WaitAsync(TimeSpan timeout, TimeProvider time, CancellationToken ct)
+    {
+        var began = time.GetTimestamp();
+        while (true)
+        {
+            try
+            {
+                await RequestAsync("$JS.API.STREAM.NAMES", [], _short, ct).ConfigureAwait(false);
+                return;
+            }
+            catch (Exception ex) when (ex is NatsException or InvalidOperationException && time.GetElapsedTime(began) < timeout)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(200), time, ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>The leader and the size of the cluster as the server itself (its system user asks) sees them.</summary>
+    public async Task<(string? Leader, int Servers)> ClusterAsync(CancellationToken ct)
+    {
+        try
+        {
+            await Connection.ConnectAsync().ConfigureAwait(false);
+            var answer = await RequestAsync($"$SYS.REQ.SERVER.{Connection.ServerInfo?.Id}.JSZ", [], _short, ct).ConfigureAwait(false);
+            return answer.TryGetProperty("data", out var data) && data.TryGetProperty("meta_cluster", out var meta)
+                ? (meta.TryGetProperty("leader", out var leader) ? leader.GetString() : null, meta.TryGetProperty("cluster_size", out var size) ? size.GetInt32() : 0)
+                : default;
+        }
+        catch (Exception ex) when (ex is NatsException or InvalidOperationException)
+        {
+            return default;
+        }
+    }
+
+    /// <summary>Asks, whatever the answer.</summary>
+    public async Task TryAsync(string subject, object body, CancellationToken ct)
+    {
+        try
+        {
+            await RequestAsync(subject, JsonSerializer.SerializeToUtf8Bytes(body), _short, ct, orThrow: false).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is NatsException or InvalidOperationException)
+        {
+            // Asked again.
+        }
+    }
+
+    public async Task<JsonElement> RequestAsync(string subject, byte[] body, TimeSpan timeout, CancellationToken ct, bool orThrow = true)
+    {
+        var answer = await Connection.RequestAsync<byte[], byte[]>(subject, body, replyOpts: new NatsSubOpts { Timeout = timeout }, cancellationToken: ct).ConfigureAwait(false);
+        if (answer.Data is not { Length: > 0 } data)
+        {
+            // The answer to a chunk of a restore.
+            return answer.Headers is { Code: >= 400 } headers ? throw new InvalidOperationException($"{subject}: {headers.Code} {headers.MessageText}") : default;
+        }
+
+        using var json = JsonDocument.Parse(data);
+        return orThrow && json.RootElement.TryGetProperty("error", out var error)
+            ? throw new InvalidOperationException($"{subject}: {error}")
+            : json.RootElement.Clone();
+    }
+
+    public async Task<List<JetStreamInfo>> ListAsync(CancellationToken ct) => [.. (await PagesAsync("$JS.API.STREAM.LIST", "streams", ct).ConfigureAwait(false)).Select(Read)];
+
+    public async Task<JetStreamInfo> InfoAsync(string stream, CancellationToken ct) =>
+        Read(await RequestAsync("$JS.API.STREAM.INFO." + stream, [], _timeout, ct).ConfigureAwait(false));
+
+    /// <summary>The durable consumers with what was delivered and acknowledged.</summary>
+    public async Task<Dictionary<string, (long Delivered, long Acknowledged)>> ConsumersAsync(string stream, CancellationToken ct) =>
+        (await PagesAsync("$JS.API.CONSUMER.LIST." + stream, "consumers", ct).ConfigureAwait(false))
+        .Where(c => c.GetProperty("config").TryGetProperty("durable_name", out _))
+        .ToDictionary(c => c.GetProperty("name").GetString()!,
+            c => (c.GetProperty("delivered").GetProperty("stream_seq").GetInt64(), c.GetProperty("ack_floor").GetProperty("stream_seq").GetInt64()), StringComparer.Ordinal);
+
+    /// <summary>The fewest complete copies the positions of a stream's durable consumers have; they get theirs after the stream has its own (measured).</summary>
+    public async Task<int?> ConsumerCopiesAsync(string stream, CancellationToken ct) =>
+        (await PagesAsync("$JS.API.CONSUMER.LIST." + stream, "consumers", ct).ConfigureAwait(false))
+        .Where(c => c.GetProperty("config").TryGetProperty("durable_name", out _))
+        .Min(c => (int?)UpToDate(c));
+
+    /// <summary>Whether the record of a number is gone, or old enough to go.</summary>
+    public async Task<bool> IsExpiredAsync(JetStreamInfo stream, long sequence, DateTimeOffset now, CancellationToken ct)
+    {
+        var found = await RequestAsync("$JS.API.STREAM.MSG.GET." + stream.Name, JsonSerializer.SerializeToUtf8Bytes(new { seq = sequence }), _timeout, ct, orThrow: false)
+            .ConfigureAwait(false);
+        return !found.TryGetProperty("message", out var message)
+            || (stream.MaxAge > TimeSpan.Zero && message.GetProperty("time").GetDateTimeOffset() < now - stream.MaxAge + TimeSpan.FromSeconds(5));
+    }
+
+    /// <summary>A consumer has its name at the top, a stream in its configuration.</summary>
+    private static string NameOf(JsonElement item) => (item.TryGetProperty("name", out var name) ? name : item.GetProperty("config").GetProperty("name")).GetString()!;
+
+    /// <summary>The leader, and the others that have everything.</summary>
+    private static int UpToDate(JsonElement info) => 1 + (info.TryGetProperty("cluster", out var cluster) && cluster.TryGetProperty("replicas", out var others) && others.ValueKind == JsonValueKind.Array
+        ? others.EnumerateArray().Count(o => o.TryGetProperty("current", out var current) && current.GetBoolean() && !(o.TryGetProperty("offline", out var offline) && offline.GetBoolean()))
+        : 0);
+
+    private static JetStreamInfo Read(JsonElement info)
+    {
+        var (config, state) = (info.GetProperty("config"), info.GetProperty("state"));
+        long Number(string name) => state.TryGetProperty(name, out var value) ? value.GetInt64() : 0;
+        return new JetStreamInfo(config.GetProperty("name").GetString()!, info.GetProperty("created").GetDateTimeOffset().UtcTicks, Number("first_seq"), Number("last_seq"),
+            Number("num_deleted"), Number("bytes"), config.TryGetProperty("max_age", out var age) ? TimeSpan.FromTicks(age.GetInt64() / 100) : TimeSpan.Zero,
+            config.GetProperty("num_replicas").GetInt32(), config, UpToDate(info));
+    }
+
+    /// <summary>All pages. A list that changes between two of them names an item twice (measured, while a restore puts consumers in their place): the later one counts.</summary>
+    private async Task<IEnumerable<JsonElement>> PagesAsync(string subject, string property, CancellationToken ct)
+    {
+        var all = new List<JsonElement>();
+        while (true)
+        {
+            var page = await RequestAsync(subject, JsonSerializer.SerializeToUtf8Bytes(new { offset = all.Count }), _timeout, ct).ConfigureAwait(false);
+            var items = page.TryGetProperty(property, out var found) && found.ValueKind == JsonValueKind.Array ? found.EnumerateArray().ToList() : [];
+            all.AddRange(items);
+            if (items.Count == 0 || all.Count >= page.GetProperty("total").GetInt32())
+            {
+                return all.GroupBy(NameOf, StringComparer.Ordinal).Select(g => g.Last());
+            }
+        }
+    }
+}
+
+/// <summary>A stream as the server describes it.</summary>
+/// <param name="Name">The name.</param>
+/// <param name="Created">The ticks of its creation time.</param>
+/// <param name="FirstSequence">The first number.</param>
+/// <param name="LastSequence">The last number.</param>
+/// <param name="Deleted">The holes between them.</param>
+/// <param name="Bytes">Its size.</param>
+/// <param name="MaxAge">How long it keeps a record; zero: for ever.</param>
+/// <param name="Replicas">The copies it should have.</param>
+/// <param name="Config">Its configuration.</param>
+/// <param name="UpToDate">The copies that are complete.</param>
+internal sealed record JetStreamInfo(
+    string Name, long Created, long FirstSequence, long LastSequence, long Deleted, long Bytes, TimeSpan MaxAge, int Replicas, JsonElement Config, int UpToDate)
+{
+    public override string ToString() => $"{FirstSequence}-{LastSequence} with {Deleted} holes";
+}
