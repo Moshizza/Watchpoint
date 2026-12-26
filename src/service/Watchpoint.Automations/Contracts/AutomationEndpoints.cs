@@ -58,7 +58,7 @@ public static class AutomationEndpoints
         automations.MapPost("/{id:guid}/start", StartAsync).RequirePermission(AutomationPermissions.Run).WithName("Automations_Start").WithSummary("Start an automation by hand");
         automations.MapPost("/{id:guid}/hook-secret", MakeHookSecretAsync).RequirePermission(AutomationPermissions.ConfigEdit).ConfigurationEndpoint().WithName("Automations_MakeHookSecret")
             .WithSummary("Make the secret of a webhook, shown once; an older one counts no more");
-        automations.MapPost("/{id:guid}/test", Test).RequirePermission(AutomationPermissions.ConfigEdit).Heavy().WithName("Automations_Test")
+        automations.MapPost("/{id:guid}/test", Test).RequirePermission(AutomationPermissions.ConfigEdit).ConfigurationEndpoint().Heavy().WithName("Automations_Test")
             .WithSummary("Go through an automation, published or not, without doing anything");
         automations.MapPost("/hooks/{id:guid}", TakeHookAsync).AllowAnonymous().WithMetadata(new RequestSizeLimitAttribute(AutomationHooks.MaxBody)).WithName("Automations_Hook")
             .WithSummary("Start an automation from another system (signature validated)");
