@@ -268,7 +268,8 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
 **Bookmarks**: `POST …/bookmarks { at, text, duration? }` needs `video.playback` with the look back; 1 to 500 characters, 2 h at most, not in the future. Audit `video.bookmarkCreated`.
 
 **Alarm actions** `Snapshot` and `Bookmark` (ALM §14): with the rights of the identity of the alarm actions, on every camera named or linked. The picture refers to the alarm and goes with it
-(ALM §7.5); it has no retention of its own and does not count for the limit. The clock behind the time of an alarm can be ahead: its bookmark is never later than now.
+(ALM §7.5); it has no retention of its own and does not count for the limit. The clock behind the time of an alarm can be ahead: its bookmark is never later than now. A recorder
+writes a little later than now: when it says that it has no recording of an alarm less than 10 s old, it is asked again every 2 s until then.
 
 - Export: `video.export` permission; request (cameras, range ≤ `Video:MaxExportDuration` 2 h,
   format from capabilities, optional password) → job; status polled from the provider; when

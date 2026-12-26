@@ -709,7 +709,8 @@ The database gets the places with their priorities as parts (`IAlarmAuthorizer.S
 
 - Run by `AlarmActionRunner` on the transitions `raised`, `acknowledged`, `resolved`, `closed`,
   `escalated` (`AlarmActionOn`), for the actions of the rule's current version.
-- Executed through the side-effect queue class `AlarmAction` with timeout 30 s; results recorded
+- Executed through the side-effect queue (PIP §9) with timeout 30 s: `Snapshot` and `Bookmark` in the class `Snapshot`, all others in
+  `AlarmAction`, so that a command never waits for cameras that do not answer. The actions of one alarm have no order. Results recorded
   as `alarm.actionExecuted { action (index), on, kind, outcome: succeeded | failed | timedOut, error? }`
   (timeline; record emitted on the alarm's partition, system alarms on the system stream).
   An action that times out is cancelled; an unexpected exception is `failed` with

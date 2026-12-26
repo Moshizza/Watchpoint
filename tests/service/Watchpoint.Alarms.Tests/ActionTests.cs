@@ -23,6 +23,9 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Pipeline;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Pipeline.Internal;
+using Watchpoint.Pipeline.Internal.SideEffects;
+using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Logging;
 using Xunit;
 using AlarmActor = Watchpoint.Alarms.Contracts.AlarmActor;
@@ -44,6 +47,7 @@ public sealed class ActionTests : IDisposable
     private readonly FakeCommands _commands = new();
     private readonly AlarmPopupChannel _popups = new();
     private FakeAutomations? _automations;
+    private FakeVideo? _video;
     private readonly LogCollector _logs = new();
     private readonly ILoggerFactory _loggers;
     private readonly AlarmMetrics _metrics = new();
@@ -60,7 +64,8 @@ public sealed class ActionTests : IDisposable
         codec.Register();
         _loggers = LoggerFactory.Create(b => b.AddProvider(_logs));
         var runner = new AlarmActionRunner(
-            [new CommandActionHandler(new FixedIdentity(), _commands), new PopupActionHandler(_popups), new AutomationActionHandler(new FixedIdentity(), () => _automations)],
+            [new CommandActionHandler(new FixedIdentity(), _commands), new PopupActionHandler(_popups), new AutomationActionHandler(new FixedIdentity(), () => _automations),
+                new VideoActionHandler(AlarmActionKind.Snapshot, new FixedIdentity(), () => _video), new VideoActionHandler(AlarmActionKind.Bookmark, new FixedIdentity(), () => _video)],
             _partitions, _time, _metrics, _loggers.CreateLogger<AlarmActionRunner>());
         _runtime = new AlarmRuntime(_rules, codec, registry, notifications: _hook, actions: runner);
         _service = new AlarmService(_runtime, new FakeOperations(new AlarmActionHandler(_runtime, new AlarmActionRights(new FakeRights()), _time), _partitions), new AlarmActionRights(new FakeRights()), _time);
@@ -281,6 +286,33 @@ public sealed class ActionTests : IDisposable
         (await RunAsync(AlarmActionKind.Snapshot, """{ "cameras": "linked" }""", linked)).Error.Code.Value.ShouldBe("video.camera.offline");
         video.Done.Count.ShouldBe(2);
         new VideoActionHandler(AlarmActionKind.Snapshot, new FixedIdentity(), () => null).Available.ShouldBeFalse("without video the kind is ignored with a warning");
+    }
+
+    [Fact]
+    public async Task ALM_U_263_Cameras_that_do_not_answer_do_not_hold_up_the_commands_of_alarms()
+    {
+        _video = new FakeVideo { Holds = true };
+        var options = new IngestOptions();
+        using var metrics = new PipelineMetrics();
+        await using var queue = new SideEffectQueue(options, _time, metrics, _loggers.CreateLogger<SideEffectQueue>());
+        void Enqueue()
+        {
+            _partitions.Effects.ForEach(e => queue.TryEnqueue(e).ShouldBeTrue());
+            _partitions.Effects.Clear();
+        }
+
+        // More pictures and bookmarks than there are workers, of whatever class.
+        var held = options.SideEffectWorkers.Values.Max();
+        var camera = $$"""{ "cameras": ["{{Ids.D2.Value}}"], "text": "Forced" }""";
+        Raise(Use([.. Enumerable.Range(0, held + 2).Select(i => Action(AlarmActionOn.Raised, i % 2 == 0 ? AlarmActionKind.Snapshot : AlarmActionKind.Bookmark, camera))]), Ids.D1);
+        Enqueue();
+        await Eventually.UntilAsync(() => _video.Held == held, TestTimeouts.Default, "every worker waits for a camera", ct: Ct);
+
+        Raise(Use(Harness.Rule(_forced, key: "next") with { Actions = [Action(AlarmActionOn.Raised, AlarmActionKind.Command, _open)] }), Ids.D1);
+        Enqueue();
+        await Eventually.UntilAsync(() => _commands.Requests.Count == 1, TestTimeouts.Default, "the command of the next alarm", ct: Ct);
+        _video.Held.ShouldBe(held, "the cameras have still not answered");
+        queue.GetStats().Classes[SideEffectClass.Snapshot].Queued.ShouldBe(2);
     }
 
     [Fact]
@@ -525,15 +557,28 @@ public sealed class ActionTests : IDisposable
 
         public DeviceId? Fails { get; set; }
 
-        public Task<Result> TakePictureAsync(AlarmId alarm, DeviceId camera, UserId identity, CancellationToken ct) => Do($"picture {alarm} {camera} {identity}", camera);
+        /// <summary>Whether the cameras never answer, and how many are asked now.</summary>
+        public bool Holds { get; init; }
+
+        public int Held => _held;
+
+        private int _held;
+
+        public Task<Result> TakePictureAsync(AlarmId alarm, DeviceId camera, UserId identity, CancellationToken ct) => Do($"picture {alarm} {camera} {identity}", camera, ct);
 
         public Task<Result> SetBookmarkAsync(AlarmId alarm, DeviceId camera, DateTimeOffset at, string text, UserId identity, CancellationToken ct) =>
-            Do($"bookmark {alarm} {camera} {at:O} {text} {identity}", camera);
+            Do($"bookmark {alarm} {camera} {at:O} {text} {identity}", camera, ct);
 
-        private Task<Result> Do(string what, DeviceId camera)
+        private async Task<Result> Do(string what, DeviceId camera, CancellationToken ct)
         {
+            if (Holds)
+            {
+                Interlocked.Increment(ref _held);
+                await new TaskCompletionSource().Task.WaitAsync(ct);
+            }
+
             Done.Add(what);
-            return Task.FromResult(camera == Fails ? Result.Failure(Error.Unavailable("video.camera.offline")) : Result.Success());
+            return camera == Fails ? Result.Failure(Error.Unavailable("video.camera.offline")) : Result.Success();
         }
     }
 
