@@ -170,7 +170,8 @@ public sealed record StreamTicket(string Ticket /* 256-bit random, base64url */,
    camera that was disabled or has another password is noticed. When the address is another one and nobody watches, the stream starts afresh in go2rtc, which may
    still be trying the old address for somebody who has left; who watches keeps the stream, and go2rtc goes on with the new address when the old one ends.
    A recording has a start and a speed (1, or one of the speeds of the camera, else `video.capability.unsupported`); another time or speed is another request. When its
-   source ends before it does, the connector is asked for a new one from the time the recording will have got to. It is dropped 5 s after its viewer.
+   source ends before it does, the connector is asked for a new one from the time the recording will have got to. It is dropped 5 s after its viewer; one that nobody came for
+   stays as long as its ticket is good. A client that comes when its stream is gone hears `gatewayLost`, and no record says that something was shown.
 4. Get source (with credentials from the provider; credentials embedded in the go2rtc source URL
    only, never logged: every address in what go2rtc writes is cut to its kind), register with go2rtc
    if not registered; refresh sources that expire (`ExpiresAt` − 10 s) transparently.

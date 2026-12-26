@@ -75,6 +75,56 @@ public sealed class PlaybackTests
     }
 
     [Fact]
+    public async Task VID_U_099_A_recording_waits_for_its_viewer_as_long_as_the_ticket_is_good()
+    {
+        await using var node = await VideoHarness.StartAsync();
+        var used = (await PlayAsync(node, _now.AddHours(-1))).Value;
+        await PlayAsync(node, _now.AddHours(-1));
+        for (var second = 0; second < 29; second++)
+        {
+            node.Time.Advance(TimeSpan.FromSeconds(1));
+            await node.Broker.TidyAsync(Ct);
+        }
+
+        // Tidied in the moment between the ticket and the connection.
+        var grant = node.Viewers.Admit(used.Ticket, VideoHarness.Alice.Address).Value;
+        await node.Broker.TidyAsync(Ct);
+        node.Go2rtc.Streams.Count.ShouldBe(2);
+        var (near, far) = await SocketPair.CreateAsync();
+        var served = node.Viewers.ServeAsync(grant, far, Ct);
+        await Eventually.UntilAsync(() => node.Go2rtc.Signallings.Count == 1, ct: Ct);
+        var viewer = new TestViewer(near, served, node.Go2rtc.Signallings.Single());
+
+        node.Time.Advance(TimeSpan.FromSeconds(6));
+        await node.Broker.TidyAsync(Ct);
+        node.Go2rtc.Streams.Keys.ShouldBe([viewer.Gateway.Stream]);
+        await viewer.CloseAsync();
+        await served;
+        node.Time.Advance(TimeSpan.FromSeconds(5));
+        await node.Broker.TidyAsync(Ct);
+        node.Go2rtc.Streams.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task VID_U_099_Nobody_is_shown_a_recording_that_is_gone_and_none_is_audited()
+    {
+        await using var node = await VideoHarness.StartAsync();
+        var grant = node.Viewers.Admit((await PlayAsync(node, _now.AddHours(-1))).Value.Ticket, VideoHarness.Alice.Address).Value;
+        node.Time.Advance(TimeSpan.FromSeconds(35));
+        await node.Broker.TidyAsync(Ct);
+        node.Go2rtc.Streams.ShouldBeEmpty();
+        var (near, far) = await SocketPair.CreateAsync();
+
+        var served = node.Viewers.ServeAsync(grant, far, Ct);
+        (await SocketPair.ReadAsync(near)).ShouldBeNull();
+        await served;
+
+        near.CloseStatusDescription.ShouldBe(EndReasons.GatewayLost);
+        node.Audit.Records.ShouldBeEmpty();
+        node.Go2rtc.Signallings.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task VID_U_013_A_node_plays_so_many_recordings_at_a_time()
     {
         await using var node = await VideoHarness.StartAsync(new VideoSettings { MaxPlaybackSessions = 2 });
@@ -85,7 +135,7 @@ public sealed class PlaybackTests
         (await node.Service.RequestLiveAsync(VideoHarness.Camera, StreamProfile.Main, VideoHarness.Alice, Ct)).IsSuccess.ShouldBeTrue();
 
         // Tickets nobody used are given back.
-        node.Time.Advance(TimeSpan.FromSeconds(30));
+        node.Time.Advance(TimeSpan.FromSeconds(35));
         await node.Broker.TidyAsync(Ct);
         (await PlayAsync(node, _now.AddHours(-1))).IsSuccess.ShouldBeTrue();
     }

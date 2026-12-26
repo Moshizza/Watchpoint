@@ -36,6 +36,8 @@ internal sealed class LiveStream(DeviceId camera, StreamProfile profile, Playbac
 
     public int Viewers { get; set; }
 
+    public bool HadViewer { get; set; }
+
     public DateTimeOffset LastUsed { get; set; }
 
     /// <summary>Gets or sets a value indicating whether the stream was given up: whoever still holds it asks for a new one.</summary>
@@ -67,7 +69,7 @@ internal sealed class StreamBroker : IAsyncDisposable
     private static readonly TimeSpan _refreshBefore = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan _interval = TimeSpan.FromSeconds(1);
 
-    /// <summary>How long a recording stays without its viewer: from the ticket to the connection.</summary>
+    /// <summary>How long a recording stays after its viewer. One that nobody came for stays as long as its ticket is good, and this long for the connection.</summary>
     private static readonly TimeSpan _playbackIdle = TimeSpan.FromSeconds(5);
 
     private readonly ICameras _cameras;
@@ -219,6 +221,7 @@ internal sealed class StreamBroker : IAsyncDisposable
             }
 
             stream.Viewers += change;
+            stream.HadViewer = true;
             stream.LastUsed = _time.GetUtcNow();
             return true;
         }
@@ -283,7 +286,7 @@ internal sealed class StreamBroker : IAsyncDisposable
 
         lock (_lock)
         {
-            if (stream.Viewers > 0 || now - stream.LastUsed < (stream.Playback is null ? _settings.StreamIdleTimeout : _playbackIdle))
+            if (stream.Viewers > 0 || now - stream.LastUsed < IdleOf(stream))
             {
                 return false;
             }
@@ -292,6 +295,9 @@ internal sealed class StreamBroker : IAsyncDisposable
             return _streams.Remove(stream.Key);
         }
     }
+
+    private TimeSpan IdleOf(LiveStream stream) =>
+        stream.Playback is null ? _settings.StreamIdleTimeout : stream.HadViewer ? _playbackIdle : Tickets.Life + _playbackIdle;
 
     private bool IsUnwatched(LiveStream stream)
     {
