@@ -291,3 +291,14 @@ internal sealed class AutomationHoldsMigration : Migration
         migrationBuilder.DropColumn(name: "held_at", schema: "wp_automations", table: "runs");
     }
 }
+
+/// <summary>Adds the run of another automation that started a run (AUT §7.7).</summary>
+[DbContext(typeof(AutomationsPostgresDbContext))]
+[Migration("20261226060000_AutomationCallers")]
+internal sealed class AutomationCallersMigration : Migration
+{
+    protected override void Up(MigrationBuilder migrationBuilder) =>
+        migrationBuilder.AddColumn<Guid>(name: "caller_run", schema: "wp_automations", table: "runs", type: "uuid", nullable: true);
+
+    protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.DropColumn(name: "caller_run", schema: "wp_automations", table: "runs");
+}

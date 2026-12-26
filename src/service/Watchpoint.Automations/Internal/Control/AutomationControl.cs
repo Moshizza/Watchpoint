@@ -7,7 +7,6 @@ using Watchpoint.Automations.Internal.Engine;
 using Watchpoint.Automations.Internal.History;
 using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Commands.Contracts;
-using Watchpoint.Expressions.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -48,9 +47,6 @@ internal sealed record StartByHand(JsonElement? Parameters, string? StepUpToken,
 internal sealed class AutomationControl(AutomationCatalog catalog, RunStore runs, RunJournal journal, IRunHistoryStore history, IdentityCheck identities, IStepUpProofs proofs,
     IRightsEvaluator rights, IUserNames names, TimeProvider time, IAuditSink? audit = null)
 {
-    /// <summary>The longest text a parameter can have.</summary>
-    public const int MaxText = 1000;
-
     /// <summary>The longest key a client can give a start.</summary>
     public const int MaxClientKey = 64;
 
@@ -69,10 +65,10 @@ internal sealed class AutomationControl(AutomationCatalog catalog, RunStore runs
     public bool May(UserId user, string permission, LiveAutomation? automation) => rights.Authorize(user, PermissionCode.FromTrusted(permission),
         automation?.Automation?.Location is { } place ? new AuthorizationTarget.WholeLocation(place) : new AuthorizationTarget.System(), time.GetUtcNow()).Allowed;
 
-    /// <summary>Whether somebody who starts an automation by hand needs a fresh proof, as whoever published it did (spec AUT §5.1).</summary>
+    /// <summary>Whether somebody who starts an automation by hand needs a fresh proof, as whoever published it did (spec AUT §5.1), or one it starts.</summary>
     /// <param name="automation">The automation.</param>
     /// <returns>Whether they do.</returns>
-    public bool NeedsProof(Automation automation) => identities.Check(automation, null).StepUp;
+    public bool NeedsProof(Automation automation) => AutomationCalls.WithCalled(automation, id => catalog.All.GetValueOrDefault(id)?.Automation).Any(a => identities.Check(a, null).StepUp);
 
     /// <summary>Starts an automation.</summary>
     /// <param name="id">The automation.</param>
@@ -109,7 +105,7 @@ internal sealed class AutomationControl(AutomationCatalog catalog, RunStore runs
         }
 
         List<FieldError> errors = [];
-        var trigger = Values(manual, start.Parameters, errors);
+        var trigger = GivenValues.Read(manual.Parameters, start.Parameters, errors);
         if (start.ClientKey is { Length: 0 or > MaxClientKey })
         {
             errors.Add(CommonErrors.TooLongAt("/clientKey", MaxClientKey));
@@ -354,67 +350,4 @@ internal sealed class AutomationControl(AutomationCatalog catalog, RunStore runs
 
         return detail;
     }
-
-    /// <summary>The values of <c>trigger</c> from what the client gave, each checked against its declaration.</summary>
-    private static Dictionary<string, WpValue> Values(Trigger.Manual manual, JsonElement? given, List<FieldError> errors)
-    {
-        Dictionary<string, WpValue> values = new(StringComparer.Ordinal);
-        Dictionary<string, JsonElement> fields = new(StringComparer.Ordinal);
-        if (given is { ValueKind: JsonValueKind.Object } body)
-        {
-            foreach (var field in body.EnumerateObject())
-            {
-                fields[field.Name] = field.Value;
-            }
-        }
-        else if (given is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) })
-        {
-            errors.Add(CommonErrors.InvalidFormatAt("/parameters", "object"));
-            return values;
-        }
-
-        foreach (var parameter in manual.Parameters)
-        {
-            var path = "/parameters/" + parameter.Name;
-            if (!fields.Remove(parameter.Name, out var field) || field.ValueKind == JsonValueKind.Null)
-            {
-                if (parameter.Required)
-                {
-                    errors.Add(CommonErrors.RequiredAt(path));
-                }
-
-                continue;
-            }
-
-            if (field is { ValueKind: JsonValueKind.String } && field.GetString()!.Length > MaxText)
-            {
-                errors.Add(CommonErrors.TooLongAt(path, MaxText));
-            }
-            else if (ValueOf(parameter.Type.Kind, field) is { } value)
-            {
-                values["parameters." + parameter.Name] = value;
-            }
-            else
-            {
-                errors.Add(CommonErrors.InvalidFormatAt(path, NameOf(parameter.Type)));
-            }
-        }
-
-        errors.AddRange(fields.Keys.Select(name => CommonErrors.NotAllowedAt("/parameters", [.. manual.Parameters.Select(p => p.Name)])).Take(1));
-        return values;
-    }
-
-    /// <summary>The name of a type as documents write it.</summary>
-    /// <param name="type">The type.</param>
-    /// <returns>The name.</returns>
-    internal static string NameOf(ExprType type) => JsonNamingPolicy.CamelCase.ConvertName(type.Kind.ToString());
-
-    private static WpValue? ValueOf(ExprTypeKind type, JsonElement field) => (type, field.ValueKind) switch
-    {
-        (ExprTypeKind.Bool, JsonValueKind.True or JsonValueKind.False) => WpValue.Bool(field.GetBoolean()),
-        (ExprTypeKind.Int, JsonValueKind.Number) when field.TryGetInt64(out var number) => WpValue.Int(number),
-        (ExprTypeKind.Decimal, JsonValueKind.Number) when field.TryGetDecimal(out var number) => WpValue.Decimal(number),
-        (ExprTypeKind.String, JsonValueKind.String) => WpValue.String(field.GetString()!),
-        _ => null,
-    };
 }
