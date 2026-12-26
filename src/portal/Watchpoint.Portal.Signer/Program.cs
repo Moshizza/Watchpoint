@@ -7,7 +7,7 @@ if (args is ["make-key", var keyId, var path])
     var (file, publicKey) = KeyFile.Create(keyId, passphrases);
     await using var target = new StreamWriter(new FileStream(path, FileMode.CreateNew));
     await target.WriteAsync(file);
-    Console.WriteLine($"{keyId} {Convert.ToBase64String(publicKey)}");
+    await Console.Out.WriteLineAsync($"{keyId} {Convert.ToBase64String(publicKey)}");
     return;
 }
 
