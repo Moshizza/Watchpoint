@@ -199,6 +199,7 @@ internal static class PortalApp
             headers.Pragma = "no-cache";
             await next();
         });
+        app.UsePageAssets();
         app.UseRouting();
         app.UseRateLimiter();
         app.UseAuthentication();
@@ -211,6 +212,7 @@ internal static class PortalApp
         app.MapSites();
         app.MapReview();
         app.MapLicences();
+        app.MapPages();
     }
 
     // Every change made with the browser's cookies needs the token that only the portal's own pages can read. A service account has none,

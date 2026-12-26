@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Watchpoint.Automations.Contracts;
 using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Automations.Internal.Engine;
@@ -99,6 +100,24 @@ internal static class AutomationCalls
         ArgumentNullException.ThrowIfNull(called);
         return caller.Automation is null || !caller.Automation.Steps.OfType<Step.StartAutomation>().Where(s => s.Automation == called.Id)
             .Any(s => Fit(s, caller.Gives.GetValueOrDefault(s.Path), called).Any());
+    }
+
+    /// <summary>Whether an automation starts when a rule or a procedure asks for it.</summary>
+    /// <param name="automation">The automation, as it will be.</param>
+    /// <param name="given">What it is given.</param>
+    /// <param name="byHand">Whether an operator starts it, in a procedure.</param>
+    /// <returns>Whether it does.</returns>
+    public static bool Starts(Automation automation, JsonElement? given, bool byHand)
+    {
+        ArgumentNullException.ThrowIfNull(automation);
+        List<FieldError> errors = [];
+        if (automation.Enabled && (byHand ? automation.Trigger is Trigger.Manual : automation.Trigger is Trigger.Called))
+        {
+            GivenValues.Read(automation.Trigger.Given, given, errors);
+            return errors.Count == 0;
+        }
+
+        return false;
     }
 
     /// <summary>Whether what a step gives is what the other automation takes.</summary>

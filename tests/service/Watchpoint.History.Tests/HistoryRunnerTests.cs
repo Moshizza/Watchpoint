@@ -4,9 +4,11 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.History.Contracts;
 using Watchpoint.History.Internal.Writers;
+using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Testing.Async;
 using Xunit;
 
 namespace Watchpoint.History.Tests;
@@ -36,6 +38,64 @@ public sealed class HistoryRunnerTests
     }
 
     private static HistoryConsumerDefinition Definition(HistoryHarness h, string name) => h.Writers.Create().Single(d => d.Name == name);
+
+    [Fact]
+    public async Task HIS_U_079_A_consumer_is_read_only_while_its_lease_is_held()
+    {
+        using var h = new HistoryHarness();
+        var gate = new TestLeaseGate();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var run = h.RunnerWith(gate).RunAsync(Definition(h, "his-events"), stop.Token);
+        Task WrittenAsync(int batches) => Eventually.UntilAsync(() => h.Consumers.Acked.Count == batches, ct: Ct);
+
+        h.Consumers.Enqueue(h.Property(1, "t.temp", WpValue.Int(1)));
+        gate.Gain("his-properties");
+        h.Consumers.Created.ShouldBeEmpty("the lease of another consumer");
+        gate.Gain("his-events");
+        await WrittenAsync(1);
+
+        gate.Lose("his-events");
+        await Eventually.UntilAsync(() => h.Consumers.Closed == 1, ct: Ct);
+        h.Consumers.Enqueue(h.Property(2, "t.temp", WpValue.Int(2)));
+        h.Consumers.Created.Count.ShouldBe(1);
+        h.Consumers.Acked.Count.ShouldBe(1);
+
+        gate.Gain("his-events");
+        await WrittenAsync(2);
+        h.Consumers.Created.Count.ShouldBe(2);
+        await stop.CancelAsync();
+        await run.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+    }
+
+    [Fact]
+    public async Task HIS_U_080_Who_gains_the_properties_judges_by_what_the_other_node_stored_last()
+    {
+        const string Path = "temperature.value";
+        using var h = new HistoryHarness(null, (Path, new HistoryPolicy("deadband", "absolute", 5, null)));
+        var gate = new TestLeaseGate();
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var run = h.RunnerWith(gate).RunAsync(Definition(h, "his-properties"), stop.Token);
+        Task WrittenAsync(int batches) => Eventually.UntilAsync(() => h.Consumers.Acked.Count == batches, ct: Ct);
+
+        gate.Gain("his-properties");
+        h.Consumers.Enqueue(h.Property(1, Path, WpValue.Int(100)));
+        await WrittenAsync(1);
+        var stored = h.Store.PropertyWrites.ShouldHaveSingleItem().ShouldHaveSingleItem();
+
+        // Another node reads for a while and stores 120.
+        gate.Lose("his-properties");
+        await Eventually.UntilAsync(() => h.Consumers.Closed == 1, ct: Ct);
+        h.Store.LastRows.Add(stored with { VNum = 120m, Time = stored.Time.AddSeconds(1), RecordId = Guid.CreateVersion7() });
+        gate.Gain("his-properties");
+        h.Consumers.Enqueue(h.Property(3, Path, WpValue.Int(121)));
+        await WrittenAsync(2);
+        h.Consumers.Enqueue(h.Property(4, Path, WpValue.Int(101)));
+        await WrittenAsync(3);
+
+        h.Store.PropertyWrites.SelectMany(w => w).Select(r => r.VNum).ShouldBe([100m, 101m], "121 is within the deadband of 120, 101 is not");
+        await stop.CancelAsync();
+        await run.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+    }
 
     [Fact]
     public async Task HIS_U_014_Batches_are_bounded_by_size_and_time_and_unreadable_records_are_skipped()

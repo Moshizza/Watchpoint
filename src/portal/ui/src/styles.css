@@ -1,0 +1,3 @@
+@import 'tailwindcss';
+@config '../../../ui/tailwind/preset.ts';
+@source '../../../ui/packages/ui/src';

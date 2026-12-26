@@ -30,6 +30,11 @@ internal sealed class GrantValidator(PermissionCatalogueAccess catalogue)
                 }
             }
 
+            if (grant.Constraints.PtzPriority is < 1 or > GrantConstraints.MaxPtzPriority)
+            {
+                errors.Add(RightsErrors.ConstraintValue(code, ConstraintKind.PtzPriority, 1, GrantConstraints.MaxPtzPriority));
+            }
+
             if (!ScopeIsConsistent(grant.Scope))
             {
                 errors.Add(RightsErrors.InvalidScope(code, "everything_with_lists"));
@@ -91,6 +96,11 @@ internal sealed class GrantValidator(PermissionCatalogueAccess catalogue)
         if (c.MaxLookback is not null)
         {
             yield return ConstraintKind.MaxLookback;
+        }
+
+        if (c.PtzPriority is not null)
+        {
+            yield return ConstraintKind.PtzPriority;
         }
     }
 

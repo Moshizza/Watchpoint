@@ -7,8 +7,10 @@ namespace Watchpoint.Host.Nats;
 /// <summary>The API of JetStream as it is: a configuration is handed on as received, also what the client library does not know.</summary>
 internal sealed class JetStreamApi(NatsEndpoint endpoint, string name = "watchpoint-first-node") : IAsyncDisposable
 {
-    private static readonly TimeSpan _timeout = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan _short = TimeSpan.FromSeconds(2);
+
+    /// <summary>How long a question waits, each time: short first for one that was lost, longer then for a server that is busy.</summary>
+    private static readonly TimeSpan[] _attempts = [.. new[] { 5, 10, 20, 40 }.Select(s => TimeSpan.FromSeconds(s))];
 
     public NatsConnection Connection { get; } = new(NatsOpts.Default with
     {
@@ -85,10 +87,37 @@ internal sealed class JetStreamApi(NatsEndpoint endpoint, string name = "watchpo
             : json.RootElement.Clone();
     }
 
+    /// <summary>
+    /// Asks for something that changes nothing, again when nobody answers: while a cluster has no leader, for example because a server has just joined or left,
+    /// a question is dropped without a word (seen in CI, NATS 2.15.2) or refused as unavailable for now.
+    /// </summary>
+    private async Task<JsonElement> AskAsync(string subject, byte[] body, CancellationToken ct, bool orThrow = true)
+    {
+        for (var i = 0; ; i++)
+        {
+            var last = i == _attempts.Length - 1;
+            try
+            {
+                var answer = await RequestAsync(subject, body, _attempts[i], ct, orThrow: false).ConfigureAwait(false);
+                var error = answer.ValueKind == JsonValueKind.Object && answer.TryGetProperty("error", out var found) ? found : (JsonElement?)null;
+                if (last || !(error is { } e && e.TryGetProperty("code", out var code) && code.GetInt32() == 503))
+                {
+                    return orThrow && error is not null ? throw new InvalidOperationException($"{subject}: {error}") : answer;
+                }
+            }
+            catch (NatsNoReplyException) when (!last)
+            {
+                // Asked again.
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(1), ct).ConfigureAwait(false);
+        }
+    }
+
     public async Task<List<JetStreamInfo>> ListAsync(CancellationToken ct) => [.. (await PagesAsync("$JS.API.STREAM.LIST", "streams", ct).ConfigureAwait(false)).Select(Read)];
 
     public async Task<JetStreamInfo> InfoAsync(string stream, CancellationToken ct) =>
-        Read(await RequestAsync("$JS.API.STREAM.INFO." + stream, [], _timeout, ct).ConfigureAwait(false));
+        Read(await AskAsync("$JS.API.STREAM.INFO." + stream, [], ct).ConfigureAwait(false));
 
     /// <summary>The durable consumers with what was delivered and acknowledged.</summary>
     public async Task<Dictionary<string, (long Delivered, long Acknowledged)>> ConsumersAsync(string stream, CancellationToken ct) =>
@@ -106,7 +135,7 @@ internal sealed class JetStreamApi(NatsEndpoint endpoint, string name = "watchpo
     /// <summary>Whether the record of a number is gone, or old enough to go.</summary>
     public async Task<bool> IsExpiredAsync(JetStreamInfo stream, long sequence, DateTimeOffset now, CancellationToken ct)
     {
-        var found = await RequestAsync("$JS.API.STREAM.MSG.GET." + stream.Name, JsonSerializer.SerializeToUtf8Bytes(new { seq = sequence }), _timeout, ct, orThrow: false)
+        var found = await AskAsync("$JS.API.STREAM.MSG.GET." + stream.Name, JsonSerializer.SerializeToUtf8Bytes(new { seq = sequence }), ct, orThrow: false)
             .ConfigureAwait(false);
         return !found.TryGetProperty("message", out var message)
             || (stream.MaxAge > TimeSpan.Zero && message.GetProperty("time").GetDateTimeOffset() < now - stream.MaxAge + TimeSpan.FromSeconds(5));
@@ -135,7 +164,7 @@ internal sealed class JetStreamApi(NatsEndpoint endpoint, string name = "watchpo
         var all = new List<JsonElement>();
         while (true)
         {
-            var page = await RequestAsync(subject, JsonSerializer.SerializeToUtf8Bytes(new { offset = all.Count }), _timeout, ct).ConfigureAwait(false);
+            var page = await AskAsync(subject, JsonSerializer.SerializeToUtf8Bytes(new { offset = all.Count }), ct).ConfigureAwait(false);
             var items = page.TryGetProperty(property, out var found) && found.ValueKind == JsonValueKind.Array ? found.EnumerateArray().ToList() : [];
             all.AddRange(items);
             if (items.Count == 0 || all.Count >= page.GetProperty("total").GetInt32())

@@ -32,7 +32,9 @@ E2E = re.compile(
 PORTAL_ONLY = re.compile(r"^(src|tests)/portal/")
 PORTAL = re.compile(
     r"^((src|tests)/portal/|src/service/Watchpoint\.(Licensing\.Format|Kernel|Analyzers|Analyzers\.CodeFixes)/|tools/ci/|\.github/workflows/ci\.yml$"
-    r"|(Directory\.(Build|Packages)\.props|global\.json|\.editorconfig)$)")
+    # Its pages use the controls, languages, colours and lint rules of the product's interface.
+    r"|src/ui/(packages/(ui|i18n|eslint-plugin-watchpoint)/|tailwind/|[^/]+$)"
+    r"|(Directory\.(Build|Packages)\.props|global\.json|\.editorconfig|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.nvmrc|\.npmrc)$)")
 
 
 def decide(event, files, draft=False, tested=None):

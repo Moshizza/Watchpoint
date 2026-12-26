@@ -255,8 +255,8 @@ describe('notification channels', () => {
       page.channels[0] = theirs;
       await page.user.click(save());
       const diff = await screen.findByTestId('field-diff');
-      expect(within(diff).getByText('/email/port')).toBeTruthy();
-      expect(within(diff).getByText('/email/password')).toBeTruthy();
+      expect(within(diff).getByText('E-mail › port')).toBeTruthy();
+      expect(within(diff).getByText('E-mail › password')).toBeTruthy();
       expect(diff.textContent).not.toContain('secret-id');
       expect(diff.textContent).not.toContain('/email/host');
       expect(screen.getByLabelText<HTMLInputElement>('Password').value).toBe('typed');
