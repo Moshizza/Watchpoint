@@ -107,6 +107,7 @@ internal sealed class EscalationGuard(IGrantStore grants, IRightsUserLookup user
         // Ranges and clients are joined, so their ends and members can come from different grants.
         yield return own => own.Priorities is not { } p || given.Priorities?.Min >= p.Min;
         yield return own => own.Priorities is not { } p || given.Priorities?.Max <= p.Max;
+        yield return own => given.EffectivePtzPriority <= own.EffectivePtzPriority;
         if (given.ClientKinds is null)
         {
             yield return own => own.ClientKinds is null;
@@ -164,6 +165,7 @@ internal sealed class EscalationGuard(IGrantStore grants, IRightsUserLookup user
             && (!own.RequireStepUp || granted.RequireStepUp)
             && (own.MaxDuration is not { } d || (granted.MaxDuration is { } gd && gd <= d))
             && (own.MaxLookback is not { } l || (granted.MaxLookback is { } gl && gl <= l))
+            && granted.EffectivePtzPriority <= own.EffectivePtzPriority
             && (own.Priorities is not { } p || (granted.Priorities is { } gp && gp.Min >= p.Min && gp.Max <= p.Max))
             && (own.ClientKinds is not { } k || (granted.ClientKinds is { } gk && gk.IsSubsetOf(k)));
     }

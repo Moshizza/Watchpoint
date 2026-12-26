@@ -42,6 +42,9 @@ internal sealed class FakeGo2rtc : IGatewayClient, IGatewayProcess, IGatewayFile
 
     public bool RefusesSignalling { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether the first message to go2rtc is written at once, but its sending ends only with its cancellation.</summary>
+    public bool SendsSlowly { get; set; }
+
     public event Action? Ended;
 
     public GatewayProgram Prepare() => new(Program, [], "/", line => line);
@@ -107,7 +110,7 @@ internal sealed class FakeGo2rtc : IGatewayClient, IGatewayProcess, IGatewayFile
         _sockets.Add(far);
         var signalling = new FakeSignalling(this, name, userAgent, far);
         Signallings.Add(signalling);
-        return near;
+        return SendsSlowly ? new SlowSocket(near) : near;
     }
 
     public void Dispose()
@@ -169,6 +172,52 @@ internal sealed class FakeSignalling
             {
                 await SendAsync(SignalMessage.Answer, "answer");
             }
+        }
+    }
+}
+
+/// <summary>As a WebSocket whose sending is cancelled when the message is already on its way: it is cut, whoever cancelled.</summary>
+/// <param name="inner">The connection.</param>
+/// <param name="taken">When the other side has taken the first message; never without one.</param>
+internal sealed class SlowSocket(WebSocket inner, Task? taken = null) : WebSocket
+{
+    private int _sent;
+
+    public override WebSocketCloseStatus? CloseStatus => inner.CloseStatus;
+
+    public override string? CloseStatusDescription => inner.CloseStatusDescription;
+
+    public override WebSocketState State => inner.State;
+
+    public override string? SubProtocol => inner.SubProtocol;
+
+    public override void Abort() => inner.Abort();
+
+    public override void Dispose() => inner.Dispose();
+
+    public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) => inner.CloseAsync(closeStatus, statusDescription, cancellationToken);
+
+    public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) =>
+        inner.CloseOutputAsync(closeStatus, statusDescription, cancellationToken);
+
+    public override Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken) => inner.ReceiveAsync(buffer, cancellationToken);
+
+    public override async Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken)
+    {
+        await inner.SendAsync(buffer, messageType, endOfMessage, CancellationToken.None);
+        if (Interlocked.Increment(ref _sent) > 1)
+        {
+            return;
+        }
+
+        try
+        {
+            await (taken ?? Task.Delay(Timeout.InfiniteTimeSpan, TimeProvider.System, cancellationToken)).WaitAsync(cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            inner.Abort();
+            throw;
         }
     }
 }

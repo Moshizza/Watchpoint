@@ -7,7 +7,6 @@ using Watchpoint.Audit.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
-using Watchpoint.Video.Contracts;
 using Watchpoint.Video.Internal.Gateway;
 using Watchpoint.Video.Internal.Streams;
 
@@ -22,8 +21,7 @@ internal sealed class Viewers
     private readonly StreamBroker _broker;
     private readonly IGatewayClient _gateway;
     private readonly Tickets _tickets;
-    private readonly VideoRights _rights;
-    private readonly ISessionRegistry _sessions;
+    private readonly AccessWatch _watch;
     private readonly IAuditSink _audit;
     private readonly ICameras _cameras;
     private readonly IUserNames _names;
@@ -34,11 +32,11 @@ internal sealed class Viewers
     private readonly ConcurrentDictionary<(UserId User, DeviceId Camera), DateTimeOffset> _audited = new();
     private readonly ConcurrentQueue<DateTimeOffset> _failures = new();
 
-    public Viewers(StreamBroker broker, IGatewayClient gateway, GatewayMonitor monitor, Tickets tickets, VideoRights rights, ISessionRegistry sessions, IAuditSink audit,
+    public Viewers(StreamBroker broker, IGatewayClient gateway, GatewayMonitor monitor, Tickets tickets, AccessWatch watch, IAuditSink audit,
         ICameras cameras, IUserNames names, VideoMetrics metrics, TimeProvider time, ILogger<Viewers> logger)
     {
-        (_broker, _gateway, _tickets, _rights, _sessions, _audit, _cameras, _names, _metrics, _time, _logger) =
-            (broker, gateway, tickets, rights, sessions, audit, cameras, names, metrics, time, logger);
+        (_broker, _gateway, _tickets, _watch, _audit, _cameras, _names, _metrics, _time, _logger) =
+            (broker, gateway, tickets, watch, audit, cameras, names, metrics, time, logger);
         monitor.Viewers = () => _viewers.Keys.ToHashSet(StringComparer.Ordinal);
         metrics.Observe(() => _broker.Count, () => _viewers.Count);
     }
@@ -69,11 +67,9 @@ internal sealed class Viewers
     public Result<TicketGrant> Admit(string? ticket, string address)
     {
         var redeemed = _tickets.Redeem(ticket, address);
-        if (redeemed.TryGetValue(out var grant, out var error))
+        if (redeemed.TryGetValue(out var grant, out _))
         {
-            redeemed = _sessions.IsRevoked(grant.Requester.Session) ? VideoErrors.TicketInvalidError()
-                : _rights.Check(grant.Camera, grant.Requester, VideoRights.Live).TryGetValue(out _, out error) ? grant
-                : error;
+            redeemed = _watch.Admit(grant, VideoRights.Live);
         }
 
         _metrics.Ticket(redeemed.IsSuccess ? "used" : redeemed.Error.Code.Value);
@@ -87,9 +83,10 @@ internal sealed class Viewers
     /// <returns>A task that ends with the stream.</returns>
     public async Task ServeAsync(TicketGrant grant, WebSocket client, CancellationToken ct)
     {
-        using var viewer = new Viewer(GatewayMonitor.ViewerAgent + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12)), grant, client, _gateway, _rights, _sessions, _cameras, _time, _logger);
+        using var viewer = new Viewer(GatewayMonitor.ViewerAgent + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12)), grant, client, _gateway, _watch, _time, _logger);
         _viewers[viewer.Agent] = viewer;
-        var counted = _broker.TryCount(grant.Stream, 1);
+        var stream = grant.Stream ?? throw new InvalidOperationException("The ticket is not for a stream.");
+        var counted = _broker.TryCount(stream, 1);
         var reason = EndReasons.GatewayLost;
         try
         {
@@ -102,7 +99,7 @@ internal sealed class Viewers
             _viewers.TryRemove(viewer.Agent, out _);
             if (counted)
             {
-                _broker.TryCount(grant.Stream, -1);
+                _broker.TryCount(stream, -1);
             }
 
             if (viewer.Failed)
@@ -133,7 +130,7 @@ internal sealed class Viewers
             await _audit.WriteAsync(new AuditRecord(new AuditAction("video.liveViewed"), AuditOutcome.Success,
                 AuditActor.User(requester.User.Value, _names.NameOf(requester.User) ?? requester.User.Value.ToString("D"), client, requester.Workstation, requester.Address),
                 [new AuditObjectRef("registry.device", grant.Camera.Value, _cameras.NameOf(grant.Camera))], null,
-                JsonSerializer.SerializeToElement(new Dictionary<string, string> { ["profile"] = grant.Stream.Profile.ToString() }, VideoJson.Default.DictionaryStringString)), CancellationToken.None).ConfigureAwait(false);
+                JsonSerializer.SerializeToElement(new Dictionary<string, string> { ["profile"] = grant.Stream!.Profile.ToString() }, VideoJson.Default.DictionaryStringString)), CancellationToken.None).ConfigureAwait(false);
         }
         catch
         {

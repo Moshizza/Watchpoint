@@ -262,7 +262,10 @@ internal sealed class CommandAudit : ICommandAuditStatistics, IAsyncDisposable
 
     private AuditActor UserActor(UserId id) => AuditActor.User(id.Value, _names?.NameOf(id) ?? id.Value.ToString("D"));
 
-    private AuditActor ActorOf(CommandIssuer? issuer) => issuer switch
+    /// <summary>Who an issuer is in the audit trail.</summary>
+    /// <param name="issuer">The issuer.</param>
+    /// <returns>The actor.</returns>
+    public AuditActor ActorOf(CommandIssuer? issuer) => issuer switch
     {
         CommandIssuer.User u => UserActor(u.UserId) with { Client = Enum.Parse<AuditClientKind>(u.ClientKind.ToString()), Workstation = u.WorkstationId },
         CommandIssuer.Automation a => Of(ActorKind.Automation, a.AutomationId.Value),

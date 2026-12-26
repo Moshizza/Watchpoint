@@ -259,8 +259,9 @@ internal sealed class ClusterJoin(
     }
 
     private Error? CannotServe() => site.LocalDatabase is { } database ? ClusterErrors.DatabaseLocal(database)
-        : peers.CanLetIn ? null
-        : ClusterErrors.LogAlone();
+        : !peers.CanLetIn ? ClusterErrors.LogAlone()
+        : members().FirstOrDefault(m => m.State != NodeState.Left && m.StandbyUntil < time.GetUtcNow()) is { } unlicensed ? ClusterErrors.NotLicensed(unlicensed.Name)
+        : null;
 
     /// <summary>The JSON pointer of the first field that cannot be used, or <see langword="null"/>.</summary>
     private static string? Invalid(JoinRequest r) =>

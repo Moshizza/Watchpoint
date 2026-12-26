@@ -20,6 +20,9 @@ internal sealed record HistoryConsumerDefinition(
 {
     /// <summary>Gets a value indicating whether records of kinds this node has not registered are left out (false: the consumer reads the JSON body itself).</summary>
     public bool RequiresKnownKind { get; init; } = true;
+
+    /// <summary>Gets what has to be forgotten before this node begins to read: another one may have written since it did last.</summary>
+    public Action? BeforeReading { get; init; }
 }
 
 /// <summary>Creates the four consumers of history (spec HIS §5).</summary>
@@ -82,10 +85,10 @@ internal sealed class HistoryWriters(
         var properties = new PropertyWriter(registry, enrichment, policies, cache, personal, store, logger, "his-properties");
         IReadOnlyList<HistoryConsumerDefinition> definitions =
         [
-            new("his-events", LogStream.Log, [RecordKinds.Event, HistoryRecordKinds.SysEvent, HistoryRecordKinds.OperatorNote], "events",
-                (records, ct) => WriteEvents("his-events", LogStream.Log, records, ct)),
-            new("his-events-sys", LogStream.Sys, [HistoryRecordKinds.SysEvent, HistoryRecordKinds.OperatorNote], "events",
-                (records, ct) => WriteEvents("his-events-sys", LogStream.Sys, records, ct)),
+            new(HistoryConsumers.Events, LogStream.Log, [RecordKinds.Event, HistoryRecordKinds.SysEvent, HistoryRecordKinds.OperatorNote], "events",
+                (records, ct) => WriteEvents(HistoryConsumers.Events, LogStream.Log, records, ct)),
+            new(HistoryConsumers.SystemEvents, LogStream.Sys, [HistoryRecordKinds.SysEvent, HistoryRecordKinds.OperatorNote], "events",
+                (records, ct) => WriteEvents(HistoryConsumers.SystemEvents, LogStream.Sys, records, ct)),
             new("his-alarms", LogStream.Log, [HistoryRecordKinds.AlarmFilter], "alarms",
                 (records, ct) =>
                 {
@@ -104,7 +107,7 @@ internal sealed class HistoryWriters(
             {
                 RequiresKnownKind = false,
             },
-            new("his-properties", LogStream.Log, [RecordKinds.Property], "property_changes", properties.WriteAsync),
+            new("his-properties", LogStream.Log, [RecordKinds.Property], "property_changes", properties.WriteAsync) { BeforeReading = cache.Clear },
         ];
         return registryCatchUp is { HasOtherNodes: true } ? [.. definitions.Select(d => d with { Write = (records, ct) => WriteKnownAsync(d, records, ct) })] : definitions;
     }

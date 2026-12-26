@@ -136,7 +136,10 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
   Plans and symbols are **soft references** (CFG §4): deleting a device, a location or a linked plan is never blocked by a
   plan, which then says what is missing; an import maps them and warns.
 - **Addresses.** A `url` of a link or web page widget is `http(s)`, without user information, and at or below an entry of
-  `Synoptics:AllowedUrls`. The Markdown `text` widget takes no links, images, HTML or addresses. No document holds markup:
+  `Synoptics:AllowedUrls`. A web page widget takes https only; the viewer asks for the listed addresses
+  (`GET /synoptics/web-addresses`) and checks again, so one taken off the list shows a notice, as does our own origin. The
+  UI's content security policy names exactly the https origins of the list in `frame-src` (none: no entry). The frame has
+  `sandbox="allow-scripts allow-forms"` (never `allow-same-origin`, popups or top navigation) and no referrer. The Markdown `text` widget takes no links, images, HTML or addresses. No document holds markup:
   drawings and images are files of the file store.
 - **Expressions** compile with the engine of EXP and its limits, at most 500 characters, on the element's own device only
   (no `refs`), and yield a boolean.
@@ -262,9 +265,9 @@ the sender or an editor of the whole site.
 |---|---|
 | Click device | Device popover (UIO `DeviceSummaryCard` with commands); `onClick=page` opens device tab; `video` opens VID tile |
 | Double-click device | Device page |
-| Right-click / long-press / menu key | Context menu of a device, kept inside the drawing: acknowledge those of its alarms the caller may (else disabled with the reason), open in a new window (desktop); show video (with VID) and copy link (with deep links, §8) come later |
-| Click zone / link | Navigate (push history). A zone or link of a location opens its first plan, else says there is none; links to a workspace or web address come later |
-| Command button | A click opens a card with the same button as elsewhere (CMD confirmations, reason, four-eyes), only when the caller may run the command; `arguments` are not asked for, `confirm` is added to the confirmation, which still names the command and device. A `group` target comes later |
+| Right-click / long-press / menu key | Context menu of a device, kept inside the drawing: acknowledge those of its alarms the caller may (else disabled with the reason), open in a new window (desktop), copy the link (§8); show video comes with the video pages |
+| Click zone / link | Navigate (push history). A zone or link of a location opens its first plan, else says there is none. A link to a web address opens outside (new window, no way back), only if listed |
+| Command button | A click opens a card with the same button as elsewhere (CMD confirmations, reason, four-eyes), only when the caller may run the command; `arguments` are not asked for, `confirm` is added to the confirmation, which still names the command and device. A `group` button lists its devices (types, place and below, one tag; at most 200) and commands the devices this person sees, and sends through the same panel as a selection, whose number is that number; several tags are refused until they have one meaning |
 | Wheel / pinch | Zoom around pointer; keyboard `+`/`-`/`0` (fit), arrows pan |
 | Tab | The drawing takes the keys that zoom and move it; the list beside it holds one control per interactive element, row by row from the side the language starts at; Enter does what a click does |
 | Search (Ctrl+F while the plan has the focus, or its button) | Device/label search within the document → centre and pulse for 5 s (a still ring with reduced motion) |
@@ -285,6 +288,9 @@ After a change of rights the hub resyncs it (API §8.6), and the client drops th
 
 The viewer reads the plan again when `version` or `view` changes and closes it on a removal. On a resync and after a reconnect
 it shows nothing of the plan until it has read it again. Device states come from the `devices` topic, which the server filters.
+
+Open in the viewer: "show video" and video tiles come with the video pages (T6.06); links to a workspace wait until there
+are workspaces. Until then a tile says that video is not available and such a link does nothing.
 
 ## 8. Alarm focus and navigation (T6.02)
 

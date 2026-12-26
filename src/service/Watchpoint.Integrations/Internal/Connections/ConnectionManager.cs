@@ -10,6 +10,7 @@ using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Integrations.Internal.Context;
 using Watchpoint.Integrations.Internal.Hosting;
 using Watchpoint.Integrations.Internal.Packages;
+using Watchpoint.Integrations.Internal.Ptz;
 using Watchpoint.Integrations.Internal.Storage;
 using Watchpoint.Integrations.Loading;
 using Watchpoint.Kernel.Cluster;
@@ -58,6 +59,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
     private readonly List<ITimer> _staggerTimers = [];
     private readonly CancellationTokenSource _shutdown = new();
     private readonly IWorkOwnership _ownership;
+    private readonly PtzLocks _ptz;
     private readonly IAuditSink? _audit;
     private readonly Lock _ownershipGate = new();
     private readonly Dictionary<ConnectionId, long> _ownershipChanges = [];
@@ -80,8 +82,9 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         ISecretVault vault, IRegistryReader registry, IRegistryWriter registryWriter, IConnectionAdmission admission, ConnectorContextFactory contexts,
         InventoryCoordinator inventory, ConnectionStateRecorder recorder, ConnectionsOptions options, TimeProvider time, ILogger<ConnectionManager> logger,
         Func<double>? random = null, IWorkOwnership? ownership = null, IAuditSink? audit = null, IUpgradePolicy? policy = null,
-        IConnectionUpgradeRepository? upgrades = null, IUpgradeBatchRepository? batches = null)
+        IConnectionUpgradeRepository? upgrades = null, IUpgradeBatchRepository? batches = null, PtzOptions? ptz = null)
     {
+        _ptz = new PtzLocks(time, (ptz ?? PtzOptions.Default).HoldTime, (connection, camera, error) => IntegrationLog.CameraNotStopped(logger, connection.Value, camera.NativeId, error));
         _upgrades = upgrades ?? repository as IConnectionUpgradeRepository;
         _batches = batches ?? repository as IUpgradeBatchRepository;
         _policy = policy;
@@ -129,6 +132,9 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
     public event EventHandler<ConnectionStatusChangedEventArgs>? StatusChanged;
 
     internal IEnumerable<ConnectionRuntime> Runtimes => _runtimes.Values;
+
+    /// <summary>Gets the connections this node knows, whoever runs them.</summary>
+    internal ICollection<ConnectionId> Known => _runtimes.Keys;
 
     internal ConnectionRuntime? Runtime(ConnectionId id) => _runtimes.TryGetValue(id, out var runtime) ? runtime : null;
 
@@ -811,6 +817,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             _staggerTimers.Clear();
         }
 
+        await _ptz.DisposeAsync().ConfigureAwait(false);
         await Task.WhenAll(_runtimes.Values.Select(r => r.ShutdownAsync())).ConfigureAwait(false);
         foreach (var runtime in _runtimes.Values)
         {
@@ -1280,6 +1287,8 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             number = _ownershipChanges[id] = _ownershipChanges.GetValueOrDefault(id) + 1;
             if (!change.Gained)
             {
+                // The next node starts without the locks of this one; a camera that moves stops by the limit in its connector.
+                _ptz.Forget(id);
                 StopDriving(id);
             }
 

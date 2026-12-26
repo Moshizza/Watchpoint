@@ -27,6 +27,9 @@ internal sealed class ScriptedLogConsumers : ILogConsumerFactory
 
     public Action<int>? OnAcked { get; set; }
 
+    /// <summary>The consumers that were read to their end.</summary>
+    public int Closed { get; private set; }
+
     public void Enqueue(params LogRecord[] records)
     {
         lock (_gate)
@@ -108,6 +111,10 @@ internal sealed class ScriptedLogConsumers : ILogConsumerFactory
             }
         }
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync()
+        {
+            owner.Closed++;
+            return ValueTask.CompletedTask;
+        }
     }
 }
