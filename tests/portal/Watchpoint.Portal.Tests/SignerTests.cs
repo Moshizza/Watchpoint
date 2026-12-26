@@ -109,6 +109,12 @@ public sealed partial class SignerTests
         await signer.StopAsync();
         (await File.ReadAllTextAsync(signer.SignatureFile, PortalHarness.Ct)).ShouldStartWith(before);
 
+        // What was cut off is gone, and every line can be read.
+        using (var record = new SignatureRecord(signer.SignatureFile))
+        {
+            record.HasOther(good.LicenceId, 4, "").ShouldBeTrue();
+        }
+
         // A file that somebody changed stops the signer.
         await File.AppendAllTextAsync(signer.SignatureFile, "nothing\n", PortalHarness.Ct);
         Should.Throw<System.Text.Json.JsonException>(() => new SignatureRecord(signer.SignatureFile));

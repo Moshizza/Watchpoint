@@ -225,8 +225,8 @@ public sealed class IssuingTests(PortalDatabase database)
 
         await signer.StartAgainAsync();
         portal.Time.Advance(TimeSpan.FromHours(1));
-        using var again = await portal.SignedInAsync(null, Roles.StaffLicensing);
-        var tries = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => again.StatusAsync(HttpMethod.Post, $"requests/{id}/issue")));
+        var people = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => portal.SignedInAsync(null, Roles.StaffLicensing)));
+        var tries = await Task.WhenAll(people.Select(p => p.StatusAsync(HttpMethod.Post, $"requests/{id}/issue")));
         tries.Order().ShouldBe([HttpStatusCode.NoContent, HttpStatusCode.Conflict, HttpStatusCode.Conflict, HttpStatusCode.Conflict]);
         (await portal.WithDbAsync(db => db.Licences.CountAsync(PortalHarness.Ct))).ShouldBe(1);
         (await portal.AuditAsync(id)).Count(a => a == "licence.issued").ShouldBe(1);
