@@ -53,6 +53,9 @@ internal static partial class AutomationsLog
     [LoggerMessage(2914, LogLevel.Warning, "The history of the automation runs could not be written; it is tried again. The runs go on")]
     public static partial void HistoryFailed(ILogger logger, Exception exception);
 
+    [LoggerMessage(2915, LogLevel.Information, "Automation {Key} run {RunId} stands: maintenance pauses the automations")]
+    public static partial void RunHeld(ILogger logger, string key, Guid runId);
+
     [LoggerMessage(2931, LogLevel.Error, "The trigger of automation {Key} could not be evaluated for record {RecordId}")]
     public static partial void TriggerFailed(ILogger logger, string key, Guid recordId, Exception exception);
 }

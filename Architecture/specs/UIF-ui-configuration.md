@@ -121,7 +121,9 @@ Comment (required if site setting says so: `GET /api/v1/config/settings` → `pu
 "publish now" / "schedule at" (date-time input in the user's time zone, sent as UTC `publishAt`),
 shows approval requirement (types needing approval: `approvalRequiredFor` of the same endpoint), blocking errors list (publish disabled
 while errors exist), warnings (acknowledge checkbox). Result: version number with link to
-version page, or "awaiting approval", or failure with problems.
+version page, or "awaiting approval", or failure with problems. When somebody else published the same objects first
+(`config.publish.conflict`), "Take over the other changes" merges them into the draft, object by object (§5.6); then the form is back,
+with what was typed.
 
 **Confirming the identity** (T8.02a). A publish answered `403 identity.stepup.required` (CFG §7.1), now or for later, opens the step-up dialog of
 the commands (UIO §10.1) in place of the form, then publishes again with the `stepUpToken`. A wrong password or code keeps asking; cancelled, or
@@ -138,7 +140,7 @@ user cannot approve their own draft (button hidden; server enforces).
 
 `ConflictResolver` shows three columns (base, live, mine) per conflicting field from CFG's merge
 result (`POST …/rebase` answers `base`, `live` and `mine` with `merged` and `conflicts`); per field choose live/mine
-or edit; resolution (`POST …/rebase {resolved}`) updates the entry with the new base version.
+or edit; resolution (`POST …/rebase {resolved}`) updates the entry with the new base version. Without a conflicting field it closes by itself.
 
 ### 5.7 Versions page
 
@@ -149,7 +151,11 @@ detail (diff), **Roll back** (creates a draft with inverse entries, CFG §7.3) �
 
 On opening an editor for a lockable type, the UI acquires a soft lock (CFG §9) and renews it
 every 60 s; if another user holds it, the editor opens read-only with "being edited by X since
-…", and holders of `config.locks.break` see "take over". Lock released on close.
+…" (the name, `userName` of the answer), and holders of `config.locks.break` see "take over". Lock released on close. A read-only
+editor asks every 5 s whether the lock is free; then it takes it, reads the object again and becomes editable. An
+editor whose lock is gone at a renewal (expired, taken over) asks for a new one and is read-only when somebody else holds it.
+Unsaved text stays in the form. When the object read again is another than the one the form started from, the editor says what
+changed and asks (*Reload and keep my changes*, *Reload*); until then nothing can be saved, because it would undo the other change.
 
 ## 6. Forms and validation (T3.10)
 

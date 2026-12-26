@@ -44,7 +44,7 @@ internal sealed class NotificationsHarness : IDisposable
     {
         _connection.Open();
         Clock = new TestClock(new DateTimeOffset(2026, 12, 17, 9, 0, 0, TimeSpan.Zero));
-        Factory = new SqliteFactory(_connection, Clock, Interceptor);
+        Factory = new SqliteFactory(_connection, Clock, Interceptor, OtherNode);
         using (var db = Factory.CreateDbContext())
         {
             db.Database.EnsureCreated();
@@ -68,7 +68,7 @@ internal sealed class NotificationsHarness : IDisposable
         Duty = new RosterDuty(Config, Calendar, () => "Europe/Paris");
         Timeline = new AlarmTimeline(Log, LogRegistry, Clock, NullLogger<AlarmTimeline>.Instance);
         Unreached = new UnreachedReport(Timeline, Events, Clock, NullLogger<UnreachedReport>.Instance);
-        Router = new NotificationRouter(Outbox, Config, Resolver, new SubscriptionMatcher(Ancestors), new AlarmVisibility(Rights, Viewers), new QuietHours(Calendar),
+        Router = new NotificationRouter(Outbox, Config, Resolver, new SubscriptionMatcher(Ancestors), new AlarmVisibility(Rights), new QuietHours(Calendar),
             Messages, Verified, Signal, Rights, Options, Clock, NullLogger<NotificationRouter>.Instance, Unreached, Maintenance, Duty);
         Calls = new RosterCalls(Outbox, Router, Unreached, Clock, NullLogger<RosterCalls>.Instance, Alarms);
         Rosters = new RosterService(Config, Duty, Resolver, Verified, Users, Audit, Clock, Calendars, NotifyActions);
@@ -97,6 +97,8 @@ internal sealed class NotificationsHarness : IDisposable
 
     public FailingInterceptor Interceptor { get; } = new();
 
+    public CountingNode OtherNode { get; } = new();
+
     public IDbContextFactory<NotificationsDbContext> Factory { get; }
 
     public IOptions<NotificationsOptions> Options { get; }
@@ -124,8 +126,6 @@ internal sealed class NotificationsHarness : IDisposable
     public Watchpoint.Testing.Scheduling.FakeCalendarUsage Calendars { get; } = new("night", "holidays");
 
     public FakeRights Rights { get; } = new();
-
-    public FakeViewers Viewers { get; } = new();
 
     public FakeMaintenance Maintenance { get; } = new();
 
@@ -264,10 +264,10 @@ internal sealed class NotificationsHarness : IDisposable
         _connection.Dispose();
     }
 
-    private sealed class SqliteFactory(SqliteConnection connection, TimeProvider clock, FailingInterceptor interceptor) : IDbContextFactory<NotificationsDbContext>
+    private sealed class SqliteFactory(SqliteConnection connection, TimeProvider clock, params Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[] interceptors) : IDbContextFactory<NotificationsDbContext>
     {
         public NotificationsDbContext CreateDbContext() =>
-            new(new DbContextOptionsBuilder().UseSqlite(connection).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).AddInterceptors(interceptor).Options,
+            new(new DbContextOptionsBuilder().UseSqlite(connection).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).AddInterceptors(interceptors).Options,
                 new StorageContextInfo(NotificationsDbContext.ModuleName, StorageNaming.TablePrefixes, clock));
     }
 
@@ -324,6 +324,38 @@ internal sealed class FailingInterceptor : Microsoft.EntityFrameworkCore.Diagnos
         }
 
         return base.SavingChangesAsync(eventData, result, cancellationToken);
+    }
+}
+
+/// <summary>Another node that begins each counter right after this one found that there is none yet.</summary>
+internal sealed class CountingNode : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+{
+    private readonly HashSet<string> _begun = [];
+
+    public bool Armed { get; set; }
+
+    /// <summary>Gets the counters it began.</summary>
+    public IReadOnlyCollection<string> Begun => _begun;
+
+    public override async ValueTask<int> NonQueryExecutedAsync(System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandExecutedEventData eventData, int result,
+        CancellationToken cancellationToken = default)
+    {
+        if (Armed && result == 0 && command.CommandText.StartsWith("UPDATE", StringComparison.Ordinal) && command.CommandText.Contains("quota_counters", StringComparison.Ordinal) && _begun.Add((string)command.Parameters["@scope"].Value!))
+        {
+            await using var insert = command.Connection!.CreateCommand();
+            insert.Transaction = command.Transaction;
+            insert.CommandText = $"INSERT INTO \"{command.CommandText.Split('"')[1]}\" (scope, window_start, count) VALUES (@scope, @start, 1)";
+            foreach (var name in new[] { "@scope", "@start" })
+            {
+                var parameter = insert.CreateParameter();
+                (parameter.ParameterName, parameter.Value) = (name, command.Parameters[name].Value);
+                insert.Parameters.Add(parameter);
+            }
+
+            await insert.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        return result;
     }
 }
 
@@ -395,6 +427,9 @@ internal sealed class FakeRights : IRightsEvaluator
     /// <summary>Gets the alarm scope per user: devices, or <see langword="null"/> for everything (default).</summary>
     public Dictionary<UserId, HashSet<DeviceId>?> Scopes { get; } = [];
 
+    /// <summary>Gets the range of priorities per user; everybody else has all.</summary>
+    public Dictionary<UserId, PriorityRange> Priorities { get; } = [];
+
     /// <summary>Gets the visible locations per user; everybody else sees every one.</summary>
     public Dictionary<UserId, HashSet<LocationId>> VisibleLocations { get; } = [];
 
@@ -402,11 +437,22 @@ internal sealed class FakeRights : IRightsEvaluator
 
     public bool HasPermission(UserId user, PermissionCode permission, DateTimeOffset now) => _grants.Contains((user, permission.Value));
 
-    public AuthorizationDecision Authorize(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now, ClientKind? client = null) =>
-        throw new NotSupportedException();
+    public AuthorizationDecision Authorize(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now, ClientKind? client = null)
+    {
+        var scope = GetVisibleScope(user, permission, now);
+        var allowed = target switch
+        {
+            AuthorizationTarget.Device d => scope.ContainsDevice(d.Id),
+            AuthorizationTarget.Location l => scope.ContainsLocation(l.Id),
+            _ => scope.Everything,
+        };
+        return new AuthorizationDecision(allowed, new GrantConstraints(Priorities: Priorities.GetValueOrDefault(user)), null);
+    }
 
     public IVisibleScope GetVisibleScope(UserId user, PermissionCode permission, DateTimeOffset now) =>
         new Scope(Scopes.TryGetValue(user, out var devices) ? devices : null, VisibleLocations.GetValueOrDefault(user));
+
+    public IReadOnlyList<PriorityScope> GetPriorityScopes(UserId user, PermissionCode permission, DateTimeOffset now) => throw new NotSupportedException();
 
     public IReadOnlyList<GrantExplanation> Explain(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now) => throw new NotSupportedException();
 
@@ -424,13 +470,6 @@ internal sealed class FakeRights : IRightsEvaluator
 
         public bool ContainsLocation(LocationId id) => locations?.Contains(id) ?? devices is null;
     }
-}
-
-internal sealed class FakeViewers : IAlarmViewerDirectory
-{
-    public Dictionary<UserId, AlarmViewer> Viewers { get; } = [];
-
-    public AlarmViewer Viewer(UserId user) => Viewers.GetValueOrDefault(user) ?? AlarmViewer.Unrestricted;
 }
 
 internal sealed class FakeMaintenance : IMaintenanceStatus

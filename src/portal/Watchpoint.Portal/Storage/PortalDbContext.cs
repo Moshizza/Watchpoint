@@ -5,7 +5,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Watchpoint.Portal.Accounts;
 using Watchpoint.Portal.Audit;
+using Watchpoint.Portal.CheckIn;
+using Watchpoint.Portal.Orders;
+using Watchpoint.Portal.Requests;
 using Watchpoint.Portal.SignIn;
+using Watchpoint.Portal.Sites;
 
 namespace Watchpoint.Portal.Storage;
 
@@ -21,6 +25,24 @@ internal sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
     public DbSet<UserRole> UserRoles => Set<UserRole>();
 
     public DbSet<PortalSession> Sessions => Set<PortalSession>();
+
+    public DbSet<ServiceAccount> ServiceAccounts => Set<ServiceAccount>();
+
+    public DbSet<Product> Products => Set<Product>();
+
+    public DbSet<Order> Orders => Set<Order>();
+
+    public DbSet<OrderSite> OrderSites => Set<OrderSite>();
+
+    public DbSet<Installation> Installations => Set<Installation>();
+
+    public DbSet<SiteFlag> Flags => Set<SiteFlag>();
+
+    public DbSet<IssuedLicence> Licences => Set<IssuedLicence>();
+
+    public DbSet<LicenceRequest> Requests => Set<LicenceRequest>();
+
+    public DbSet<CheckInEntry> CheckIns => Set<CheckInEntry>();
 
     public DbSet<AuditEntry> Audit => Set<AuditEntry>();
 
@@ -86,6 +108,90 @@ internal sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
             session.HasOne<PortalUser>().WithMany().HasForeignKey(s => s.UserId).OnDelete(DeleteBehavior.Restrict);
             session.HasIndex(s => s.UserId);
             session.HasIndex(s => s.CreatedAt);
+        });
+        builder.Entity<ServiceAccount>(account =>
+        {
+            account.ToTable("service_accounts");
+            account.Property(a => a.Name).HasMaxLength(200);
+            account.HasIndex(a => a.TokenHash).IsUnique();
+        });
+        builder.Entity<Product>(product =>
+        {
+            product.ToTable("products");
+            product.HasKey(p => p.Code);
+            product.Property(p => p.Code).HasMaxLength(50);
+            product.Property(p => p.Name).HasMaxLength(200);
+            product.Property(p => p.Kind).HasConversion<string>().HasMaxLength(20);
+            product.Property(p => p.Value).HasMaxLength(100);
+        });
+        builder.Entity<Order>(order =>
+        {
+            order.ToTable("orders");
+            order.Property(o => o.Number).HasMaxLength(50);
+            order.Property(o => o.Model).HasConversion<string>().HasMaxLength(20);
+            order.HasIndex(o => o.Number).IsUnique();
+            order.HasOne<Organisation>().WithMany().HasForeignKey(o => o.CustomerId).OnDelete(DeleteBehavior.Restrict);
+            order.HasOne<Organisation>().WithMany().HasForeignKey(o => o.PartnerId).OnDelete(DeleteBehavior.Restrict);
+            order.HasMany(o => o.Sites).WithOne().HasForeignKey(s => s.OrderId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<OrderSite>(site =>
+        {
+            site.ToTable("order_sites");
+            site.Property(s => s.CodeEnding).HasMaxLength(5);
+            site.Property(s => s.InstallationId).HasMaxLength(100);
+            site.HasIndex(s => new { s.OrderId, s.Number }).IsUnique();
+            site.HasIndex(s => s.CodeHash).IsUnique();
+            site.HasMany(s => s.Items).WithOne().HasForeignKey(i => i.OrderSiteId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<OrderItem>(item =>
+        {
+            item.ToTable("order_items");
+            item.Property(i => i.ProductCode).HasMaxLength(50);
+            item.Property(i => i.Kind).HasConversion<string>().HasMaxLength(20);
+            item.Property(i => i.Value).HasMaxLength(100);
+        });
+        builder.Entity<Installation>(installation =>
+        {
+            installation.ToTable("installations");
+            installation.Property(i => i.Id).HasMaxLength(100);
+            installation.Property(i => i.Name).HasMaxLength(200);
+            installation.Property(i => i.Country).HasMaxLength(2);
+            installation.HasOne<Organisation>().WithMany().HasForeignKey(i => i.CustomerId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<SiteFlag>(flag =>
+        {
+            flag.ToTable("site_flags");
+            flag.Property(f => f.Kind).HasConversion<string>().HasMaxLength(30);
+            flag.Property(f => f.Details).HasColumnType("jsonb");
+            flag.HasOne<Installation>().WithMany().HasForeignKey(f => f.InstallationId).OnDelete(DeleteBehavior.Restrict);
+            flag.HasIndex(f => new { f.InstallationId, f.Kind }).IsUnique().HasFilter("closed_at IS NULL");
+        });
+        builder.Entity<LicenceRequest>(request =>
+        {
+            request.ToTable("requests");
+            request.Property(r => r.Kind).HasConversion<string>().HasMaxLength(20);
+            request.Property(r => r.Status).HasConversion<string>().HasMaxLength(20);
+            request.Property(r => r.Message).HasMaxLength(2000);
+            request.HasOne<Installation>().WithMany().HasForeignKey(r => r.InstallationId).OnDelete(DeleteBehavior.Restrict);
+            request.HasOne<OrderSite>().WithMany().HasForeignKey(r => r.OrderSiteId).OnDelete(DeleteBehavior.Restrict);
+            request.HasIndex(r => new { r.InstallationId, r.ReceivedAt });
+        });
+        builder.Entity<IssuedLicence>(licence =>
+        {
+            licence.ToTable("licences");
+            licence.HasKey(l => new { l.LicenceId, l.Version });
+            licence.Property(l => l.LicenceId).HasMaxLength(100);
+            licence.HasOne<Installation>().WithMany().HasForeignKey(l => l.InstallationId).OnDelete(DeleteBehavior.Restrict);
+            licence.HasOne<LicenceRequest>().WithMany().HasForeignKey(l => l.RequestId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<CheckInEntry>(checkIn =>
+        {
+            checkIn.ToTable("check_ins");
+            checkIn.Property(c => c.LicenceId).HasMaxLength(100);
+            checkIn.Property(c => c.Usage).HasColumnType("jsonb");
+            checkIn.Property(c => c.Address).HasMaxLength(50);
+            checkIn.HasOne<Installation>().WithMany().HasForeignKey(c => c.InstallationId).OnDelete(DeleteBehavior.Restrict);
+            checkIn.HasIndex(c => new { c.InstallationId, c.At });
         });
         builder.Entity<AuditEntry>(audit =>
         {

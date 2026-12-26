@@ -143,6 +143,7 @@ Record kind for system events: `sysevent` with body `{ kind, payload, severity?,
 | `eventLog.recordsLost` | STA (T9.02k) | fault |
 | `eventLog.replaced` | PIP (T9.02o) | fault |
 | `automations.runsInterrupted` | AUT (T8.01) | fault |
+| `automations.runNotResumed` | AUT (T8.01) | warning |
 | `notifications.nobodyReached` | NOT (T5.05) | fault |
 | `notifications.quotaReached` | NOT (T5.05) | warning |
 | `notifications.modemFault` | NOT (T5.05) | warning |

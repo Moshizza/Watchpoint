@@ -10,7 +10,7 @@ using Watchpoint.Registry.Contracts;
 
 namespace Watchpoint.Automations.Internal.Engine;
 
-/// <summary>What a run does next.</summary>
+/// <summary>What a run does next in one of its flows.</summary>
 internal abstract record RunMove
 {
     private RunMove()
@@ -19,12 +19,26 @@ internal abstract record RunMove
 
     /// <summary>Something that has no effect outside the run.</summary>
     /// <param name="Event">What happens.</param>
-    internal sealed record Happens(RunEvent Event) : RunMove;
+    /// <param name="Begins">Whether a step begins with it; else one ends.</param>
+    internal sealed record Happens(RunEvent Event, bool Begins = false) : RunMove;
 
     /// <summary>A command to send, after the start of the step is recorded.</summary>
+    /// <param name="Strand">The flow the step is in.</param>
     /// <param name="Step">The step.</param>
-    /// <param name="Request">The command.</param>
-    internal sealed record Sends(Step.Command Step, CommandRequest Request) : RunMove;
+    /// <param name="Request">
+    /// The command; <see langword="null"/> for a step under way whose target can no longer be made, because another flow changed a value: what was sent is waited for
+    /// all the same.
+    /// </param>
+    internal sealed record Sends(string Strand, Step.Command Step, CommandRequest? Request) : RunMove;
+
+    /// <summary>Nothing, until a time or a change.</summary>
+    /// <param name="Until">When to look again at the latest.</param>
+    /// <param name="Looks">Whether a condition can come true before.</param>
+    internal sealed record Waits(DateTimeOffset Until, bool Looks) : RunMove;
+
+    /// <summary>A step would begin, but the run is held.</summary>
+    /// <param name="Strand">The flow.</param>
+    internal sealed record Stands(string Strand) : RunMove;
 }
 
 /// <summary>The result of a command step.</summary>
@@ -39,98 +53,197 @@ internal sealed record StepResult(int Succeeded, int Failed, string? Error);
 /// </summary>
 internal static class RunLogic
 {
-    /// <summary>What a run does next.</summary>
+    /// <summary>What a run does next: one thing that happens, or what each of its flows waits for.</summary>
     /// <param name="compiled">The version the run started with.</param>
     /// <param name="run">The run.</param>
     /// <param name="context">The values at this moment (<see cref="Objects"/>, and <c>device</c>).</param>
-    /// <returns>The move.</returns>
-    public static RunMove Next(CompiledAutomation compiled, RunState run, FlowContext context)
+    /// <param name="mayBegin">Whether steps may begin; else only those under way come to their end.</param>
+    /// <returns>The moves: a single <see cref="RunMove.Happens"/>, or others.</returns>
+    public static IReadOnlyList<RunMove> Next(CompiledAutomation compiled, RunState run, FlowContext context, bool mayBegin = true)
     {
         ArgumentNullException.ThrowIfNull(compiled);
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(context);
-        var limits = compiled.Automation.Limits;
-        if (context.Now - run.StartedAt >= limits.MaxDuration)
+        if (run.RanFor(context.Now) >= compiled.Automation.Limits.MaxDuration)
         {
-            return Ends(RunStatus.TimedOut, AutomationErrors.LimitsExceeded, run.Next);
+            return [Ends(RunStatus.TimedOut, AutomationErrors.LimitsExceeded, run.Places.Count > 0 ? run.Places[0] : null)];
         }
 
-        if (run.Next is not { } id)
+        List<RunMove> moves = [];
+        foreach (var (key, strand) in run.Strands.OrderBy(s => s.Key, StringComparer.Ordinal))
         {
-            return Ends(RunStatus.Succeeded, null, null);
+            var move = strand switch
+            {
+                { Next: null } => key.Length == 0 ? Ends(RunStatus.Succeeded, null, null) : null,
+                { Current: { } current } => GoesOn(compiled, run, key, StepOf(compiled, strand.Next), current, context),
+                _ => mayBegin ? Begins(compiled, run, key, StepOf(compiled, strand.Next), context) : new RunMove.Stands(key),
+            };
+            if (move is RunMove.Happens)
+            {
+                return [move];
+            }
+
+            if (move is not null)
+            {
+                moves.Add(move);
+            }
         }
 
-        if (!run.UnderWay && run.Steps >= limits.MaxSteps)
+        return moves;
+    }
+
+    private static Step StepOf(CompiledAutomation compiled, string id) => compiled.Automation.Steps.First(s => s.Id == id);
+
+    /// <summary>What a step that is under way does now.</summary>
+    private static RunMove? GoesOn(CompiledAutomation compiled, RunState run, string key, Step step, StepUnderWay current, FlowContext context)
+    {
+        switch (step)
         {
-            return Ends(RunStatus.Failed, AutomationErrors.LimitsExceeded, id);
+            case Step.Command s:
+                return new RunMove.Sends(key, s, Request(compiled, run, key, s, context));
+            case Step.Wait:
+                return context.Now >= current.Until ? Completes(compiled, run, key, step, null) : new RunMove.Waits(current.Until!.Value, false);
+            case Step.WaitUntil s:
+                var condition = compiled.Expressions[s.Path + "/condition"].Evaluate(context);
+                return condition.ErrorCode is { } wrong ? Fails(compiled, run, key, step.Id, wrong)
+                    : condition.AsCondition() ? Completes(compiled, run, key, step, "met")
+                    : context.Now >= current.Until ? Completes(compiled, run, key, step, "timeout")
+                    : new RunMove.Waits(current.Until!.Value, true);
+            case Step.Repeat s:
+                return run.Strands[s.Body.Key] is not { Next: null } body ? null
+                    : body.Round < s.Count ? new RunMove.Happens(new RunEvent.RoundStarted(s.Body.Key, body.Round + 1, compiled.Graph.First[s.Body.Key]))
+                    : Completes(compiled, run, key, step, null);
+            case Step.Try s:
+                return run.Strands[s.Body.Key].Next is null ? Completes(compiled, run, key, step, "done") : null;
+            case Step.Parallel s:
+                var ended = s.Ways.Count(w => run.Strands[w.Key].Next is null);
+                return ended == s.Ways.Count || (s.Any && ended > 0) ? Completes(compiled, run, key, step, null) : null;
+            default:
+                return Ends(RunStatus.Failed, AutomationErrors.BlockNotAvailable, step.Id);
+        }
+    }
+
+    /// <summary>What a step does that is next.</summary>
+    private static RunMove Begins(CompiledAutomation compiled, RunState run, string key, Step step, FlowContext context)
+    {
+        if (run.Steps >= compiled.Automation.Limits.MaxSteps)
+        {
+            return Ends(RunStatus.Failed, AutomationErrors.LimitsExceeded, step.Id);
         }
 
-        var step = compiled.Automation.Steps.First(s => s.Id == id);
         switch (step)
         {
             case Step.If s:
                 var condition = compiled.Expressions[s.Path + "/condition"].Evaluate(context);
-                return condition.ErrorCode is { } wrong ? Ends(RunStatus.Failed, wrong, id) : Takes(compiled, id, condition.AsCondition() ? "then" : "else");
+                return condition.ErrorCode is { } wrong ? Fails(compiled, run, key, s.Id, wrong) : Completes(compiled, run, key, s, condition.AsCondition() ? "then" : "else");
             case Step.Switch s:
                 var value = compiled.Expressions[s.Path + "/value"].Evaluate(context);
-                return value.ErrorCode is { } error ? Ends(RunStatus.Failed, error, id) : Takes(compiled, id, s.Cases.FirstOrDefault(c => Same(c.Value, value.Value))?.Branch ?? "default");
+                return value.ErrorCode is { } error ? Fails(compiled, run, key, s.Id, error)
+                    : Completes(compiled, run, key, s, s.Cases.FirstOrDefault(c => Same(c.Value, value.Value))?.Branch ?? "default");
             case Step.SetVariable s:
-                return Sets(compiled, run, s, compiled.Expressions[s.Path + "/value"].Evaluate(context));
+                return Sets(compiled, run, key, s, compiled.Expressions[s.Path + "/value"].Evaluate(context));
             case Step.End s:
                 return new RunMove.Happens(new RunEvent.Finished(s.Failed ? RunStatus.Failed : RunStatus.Succeeded, s.Failed ? AutomationErrors.FlowFailed : null,
-                    s.Message is { } message ? FlowContext.TextOf(context.Fill(message)) : null, id, CanBePersonal(run, s.Message)));
+                    s.Message is { } message ? FlowContext.TextOf(context.Fill(message)) : null, s.Id, CanBePersonal(run, s.Message)), Begins: true);
             case Step.Command s:
-                return Target(s.Target, context) is { } target
-                    ? new RunMove.Sends(s, new CommandRequest(target, s.CommandPath, context.Fill(s.Arguments),
-                        new CommandIssuer.Automation(run.Automation, run.Id, compiled.Automation.Identity, compiled.Automation.Safety), s.Reason ?? compiled.Automation.Name.Default,
-                        null, KeyOf(run), s.Priority, null, null, new Pipeline.Contracts.RecordCorrelation(AutomationRun: run.Id)))
-                    : new RunMove.Happens(Done(compiled, run, s, new StepResult(0, 0, AutomationErrors.StepTargetInvalid)));
+                return Request(compiled, run, key, s, context) is { } request ? new RunMove.Sends(key, s, request)
+                    : new RunMove.Happens(Done(compiled, run, key, s, new StepResult(0, 0, AutomationErrors.StepTargetInvalid)), Begins: true);
+            case Step.Wait s:
+                return Starts(run, key, s, context.Now + s.Duration);
+            case Step.WaitUntil s:
+                return Starts(run, key, s, context.Now + s.Timeout);
+            case Step.Repeat or Step.Try or Step.Parallel:
+                return new RunMove.Happens(new RunEvent.StepStarted(key, run.Steps + 1, step.Id)
+                {
+                    Opens = step.Flows.ToDictionary(f => f.Key, f => compiled.Graph.First[f.Key], StringComparer.Ordinal),
+                }, Begins: true);
             default:
-                return Ends(RunStatus.Failed, AutomationErrors.BlockNotAvailable, id);
+                return Ends(RunStatus.Failed, AutomationErrors.BlockNotAvailable, step.Id);
         }
     }
 
-    /// <summary>What follows from the result of a command step: the next step, or the end of the run.</summary>
+    private static RunMove.Happens Starts(RunState run, string key, Step step, DateTimeOffset until) =>
+        new(new RunEvent.StepStarted(key, run.Steps + 1, step.Id, Until: until), Begins: true);
+
+    /// <summary>The command of a step; <see langword="null"/> when a placeholder in its target gives no id.</summary>
+    private static CommandRequest? Request(CompiledAutomation compiled, RunState run, string key, Step.Command step, FlowContext context) => Target(step.Target, context) is { } target
+        ? new CommandRequest(target, step.CommandPath, context.Fill(step.Arguments),
+            new CommandIssuer.Automation(run.Automation, run.Id, compiled.Automation.Identity, compiled.Automation.Safety), step.Reason ?? compiled.Automation.Name.Default,
+            null, KeyOf(run, key), step.Priority, null, null, new Pipeline.Contracts.RecordCorrelation(AutomationRun: run.Id))
+        : null;
+
+    /// <summary>What follows from the result of a command step: the next step, the way of a <c>try</c> for failures, or the end of the run.</summary>
     /// <param name="compiled">The automation.</param>
     /// <param name="run">The run.</param>
+    /// <param name="strand">The flow the step is in.</param>
     /// <param name="step">The step.</param>
     /// <param name="result">Its result.</param>
     /// <returns>What happens.</returns>
-    public static RunEvent Done(CompiledAutomation compiled, RunState run, Step.Command step, StepResult result)
+    public static RunEvent Done(CompiledAutomation compiled, RunState run, string strand, Step.Command step, StepResult result)
     {
         ArgumentNullException.ThrowIfNull(compiled);
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(step);
         ArgumentNullException.ThrowIfNull(result);
-        if (result.Error is not null && !(step.ContinueOnFailure ?? compiled.Automation.FailurePolicy == FailurePolicy.Continue))
-        {
-            return new RunEvent.Finished(RunStatus.Failed, result.Error, null, step.Id);
-        }
-
         var counts = new Dictionary<string, WpValue>(StringComparer.Ordinal)
         {
             ["succeeded"] = WpValue.Int(result.Succeeded),
             ["failed"] = WpValue.Int(result.Failed),
             ["total"] = WpValue.Int(result.Succeeded + result.Failed),
         };
-        return new RunEvent.StepCompleted(step.Id, NextOf(compiled, step.Id, null), null, result.Error)
+        var vars = step.Outputs.ToDictionary(o => o.Value, o => counts[o.Key], StringComparer.Ordinal);
+        if (result.Error is { } error && !(step.ContinueOnFailure ?? compiled.Automation.FailurePolicy == FailurePolicy.Continue))
         {
-            Results = counts,
-            Vars = step.Outputs.ToDictionary(o => o.Value, o => counts[o.Key], StringComparer.Ordinal),
-        };
+            return Fails(compiled, run, strand, step.Id, error).Event is RunEvent.StepCompleted caught ? caught with { Results = counts, Vars = vars }
+                : new RunEvent.Finished(RunStatus.Failed, error, null, step.Id);
+        }
+
+        return new RunEvent.StepCompleted(strand, NumberOf(run, strand), step.Id, NextOf(compiled, step.Id, null), null, result.Error) { Results = counts, Vars = vars };
     }
+
+    /// <summary>A step failed and nothing says to go on: the nearest <c>try</c> around it takes its way for failures; without one the run ends.</summary>
+    private static RunMove.Happens Fails(CompiledAutomation compiled, RunState run, string key, string step, string error)
+    {
+        var failed = run.Strands[key].Current?.Number;
+        for (var at = key; run.Strands[at].Parent is { } parent; at = parent)
+        {
+            if (compiled.Graph.Holders[at] is Step.Try holder)
+            {
+                return new(new RunEvent.StepCompleted(parent, NumberOf(run, parent), holder.Id, NextOf(compiled, holder.Id, "failed"), "failed", error)
+                {
+                    Cause = step,
+                    Stopped = Stopped(run, parent, failed, error),
+                });
+            }
+        }
+
+        return Ends(RunStatus.Failed, error, step);
+    }
+
+    /// <summary>The steps under way in the flows below a flow: they end with the step that holds them.</summary>
+    private static List<StoppedStep> Stopped(RunState run, string key, int? failed = null, string? error = null) =>
+        [.. run.Below(key).Select(k => run.Strands[k].Current?.Number).OfType<int>().Order().Select(n => new StoppedStep(n, n == failed ? error! : AutomationErrors.StepStopped))];
 
     /// <summary>
     /// The key of the command of the step under way or about to start: the same in every attempt to go on with this run, another one for every step.
     /// The command service answers a known key with the command it has (CMD §5).
     /// </summary>
     /// <param name="run">The run.</param>
+    /// <param name="strand">The flow the step is in.</param>
     /// <returns>The key, at most 64 characters.</returns>
-    public static string KeyOf(RunState run)
+    public static string KeyOf(RunState run, string strand)
     {
         ArgumentNullException.ThrowIfNull(run);
-        return string.Create(CultureInfo.InvariantCulture, $"aut:{run.Id.Value:N}:{(run.UnderWay ? run.Steps : run.Steps + 1)}");
+        return KeyOf(run.Id, NumberOf(run, strand));
     }
+
+    /// <summary>The key of the command of a step.</summary>
+    /// <param name="run">The run.</param>
+    /// <param name="number">The number of the step.</param>
+    /// <returns>The key.</returns>
+    public static string KeyOf(AutomationRunId run, int number) => string.Create(CultureInfo.InvariantCulture, $"aut:{run.Value:N}:{number}");
+
+    private static int NumberOf(RunState run, string strand) => run.Strands[strand].Current?.Number ?? run.Steps + 1;
 
     /// <summary>The objects of a run for its expressions and placeholders, without <c>device</c>.</summary>
     /// <param name="run">The run.</param>
@@ -149,12 +262,12 @@ internal static class RunLogic
 
     private static RunMove.Happens Ends(RunStatus status, string? error, string? step) => new(new RunEvent.Finished(status, error, null, step));
 
-    private static RunMove.Happens Takes(CompiledAutomation compiled, string step, string branch) =>
-        new(new RunEvent.StepCompleted(step, NextOf(compiled, step, branch), branch));
+    private static RunMove.Happens Completes(CompiledAutomation compiled, RunState run, string key, Step step, string? branch) =>
+        new(new RunEvent.StepCompleted(key, NumberOf(run, key), step.Id, NextOf(compiled, step.Id, branch), branch) { Stopped = Stopped(run, key) }, Begins: run.Strands[key].Current is null);
 
     private static string? NextOf(CompiledAutomation compiled, string step, string? branch) => compiled.Graph.Next.GetValueOrDefault((step, branch ?? string.Empty));
 
-    private static RunMove.Happens Sets(CompiledAutomation compiled, RunState run, Step.SetVariable step, EvalResult result)
+    private static RunMove.Happens Sets(CompiledAutomation compiled, RunState run, string key, Step.SetVariable step, EvalResult result)
     {
         var type = run.Vars[step.Name].Kind;
         var value = type == WpValueKind.Decimal && result.Value.Kind == WpValueKind.Int ? WpValue.Decimal(result.Value.AsInt())
@@ -166,11 +279,11 @@ internal static class RunLogic
         if (error is not null)
         {
             return compiled.Automation.FailurePolicy == FailurePolicy.Continue
-                ? new(new RunEvent.StepCompleted(step.Id, NextOf(compiled, step.Id, null), null, error))
-                : Ends(RunStatus.Failed, error, step.Id);
+                ? new(new RunEvent.StepCompleted(key, NumberOf(run, key), step.Id, NextOf(compiled, step.Id, null), null, error), Begins: true)
+                : Fails(compiled, run, key, step.Id, error);
         }
 
-        return new(new RunEvent.StepCompleted(step.Id, NextOf(compiled, step.Id, null)) { Vars = new Dictionary<string, WpValue> { [step.Name] = value } });
+        return new(new RunEvent.StepCompleted(key, NumberOf(run, key), step.Id, NextOf(compiled, step.Id, null)) { Vars = new Dictionary<string, WpValue> { [step.Name] = value } }, Begins: true);
     }
 
     private static CommandTargetSpec? Target(CommandTarget target, FlowContext context)

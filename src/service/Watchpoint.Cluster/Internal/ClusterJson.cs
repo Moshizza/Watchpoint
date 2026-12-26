@@ -22,10 +22,12 @@ internal sealed record MemberValue(
     string Os,
     DateTimeOffset Heartbeat,
     MemberLoad Load,
-    Guid SiteId);
+    Guid SiteId,
+    string? Runtime = null,
+    IReadOnlyList<Guid>? Hosts = null);
 
 /// <summary>The load in a heartbeat.</summary>
-internal sealed record MemberLoad(double Cpu, long MemoryBytes, int Partitions, int Connections, int Devices, double EventRate);
+internal sealed record MemberLoad(double Cpu, long MemoryBytes, int Partitions, int Connections, int Devices, double EventRate, long Backlog = 0);
 
 /// <summary>The JSON of the cluster KV values.</summary>
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]

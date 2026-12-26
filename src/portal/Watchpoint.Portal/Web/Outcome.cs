@@ -3,8 +3,23 @@ namespace Watchpoint.Portal.Web;
 /// <summary>A refusal: the HTTP status and a code that the user interface translates (spec LPT §15).</summary>
 internal sealed record Problem(int Status, string Code)
 {
-    public IResult ToResult() => Results.Problem(statusCode: Status, extensions: new Dictionary<string, object?> { ["code"] = Code });
+    /// <summary>What is wrong in which line, for a request with many.</summary>
+    public IReadOnlyList<LineError>? Lines { get; init; }
+
+    public IResult ToResult()
+    {
+        var extensions = new Dictionary<string, object?> { ["code"] = Code };
+        if (Lines is not null)
+        {
+            extensions["lines"] = Lines;
+        }
+
+        return Results.Problem(statusCode: Status, extensions: extensions);
+    }
 }
+
+/// <summary><paramref name="What"/> names the field that is wrong.</summary>
+internal sealed record LineError(int Line, string What);
 
 /// <summary>Nothing to return.</summary>
 internal readonly record struct None;
@@ -29,6 +44,15 @@ internal static class Problems
     public static readonly Problem PasswordWeak = new(StatusCodes.Status400BadRequest, "portal.password.too_weak");
     public static readonly Problem NotFound = new(StatusCodes.Status404NotFound, "portal.not_found");
     public static readonly Problem Invalid = new(StatusCodes.Status400BadRequest, "portal.invalid");
+    public static readonly Problem Conflict = new(StatusCodes.Status409Conflict, "portal.conflict");
+    public static readonly Problem CsvInvalid = new(StatusCodes.Status400BadRequest, "portal.order.csv_invalid");
+    public static readonly Problem OrderInvalid = new(StatusCodes.Status400BadRequest, "portal.order.invalid");
+    public static readonly Problem RequestInvalid = new(StatusCodes.Status400BadRequest, "portal.request.invalid");
+    public static readonly Problem RequestRefused = new(StatusCodes.Status422UnprocessableEntity, "portal.request.refused");
+    public static readonly Problem TooManyRequests = new(StatusCodes.Status429TooManyRequests, "portal.request.too_many");
+    public static readonly Problem CheckInInvalid = new(StatusCodes.Status400BadRequest, "portal.checkIn.invalid");
+    public static readonly Problem CheckInClock = new(StatusCodes.Status400BadRequest, "portal.checkIn.clock");
+    public static readonly Problem CheckInRefused = new(StatusCodes.Status422UnprocessableEntity, "portal.checkIn.refused");
     public static readonly Problem Csrf = new(StatusCodes.Status400BadRequest, "portal.csrf");
     public static readonly Problem UserNotCreated = new(StatusCodes.Status409Conflict, "portal.user.not_created");
     public static readonly Problem TooManyLinks = new(StatusCodes.Status429TooManyRequests, "portal.user.too_many_links");

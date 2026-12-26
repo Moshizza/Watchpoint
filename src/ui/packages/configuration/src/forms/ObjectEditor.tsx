@@ -1,7 +1,7 @@
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
 import { ConfirmDialog, SchemaForm, type JSONSchemaProperty } from '@watchpoint/ui';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FieldDiff } from '../drafts/DiffView.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
@@ -109,7 +109,11 @@ export function ObjectEditor(props: {
   const loaded = useDraftObject(objectType.type, id, { enabled: props.isNew !== true });
   const save = useObjectSave(objectType.type, id);
   const saveInNewDraft = useSaveInNewDraft(objectType.type, id);
-  const lock = useSoftLock(ref, objectType.lockable === true && props.isNew !== true);
+  const { refetch } = loaded;
+  const readAgain = useCallback(async () => {
+    await refetch();
+  }, [refetch]);
+  const lock = useSoftLock(ref, objectType.lockable === true && props.isNew !== true, readAgain);
   const breakLocks = usePermission('config.locks.break');
   const [baseline, setBaseline] = useState<Doc>({});
   const [value, setValue] = useState<Doc>({});
@@ -126,16 +130,21 @@ export function ObjectEditor(props: {
 
   // A newly loaded document replaces the form unless the user has unsaved changes to the same object. While rendering, not
   // in an effect: an effect runs some time after the form is open, and would replace what was typed until then.
+  // With unsaved changes, another document than the one the form started from is a conflict: a save would send the new
+  // version with the old document, and undo what the other person changed. Not during a save, which brings its own.
   const data = loaded.data;
   const [shown, setShown] = useState<{ id: string; draftId: string | undefined; data: typeof data } | undefined>(
     undefined,
   );
   const sameObject = shown?.id === id;
   const inForm = sameObject && shown.draftId === draftId;
-  if (data !== undefined && (!inForm || shown.data !== data)) {
+  if (data !== undefined && !saving && (!inForm || shown.data !== data)) {
     if (!dirty || !sameObject) {
       setBaseline(data.content ?? {});
       setValue(data.content ?? {});
+    } else if (!same(data.content ?? {}, baseline)) {
+      setStatus('conflict');
+      setTheirs(data.content == null ? [] : changesBetween(baseline, data.content));
     }
     setShown({ id, draftId, data });
   }
@@ -289,7 +298,7 @@ export function ObjectEditor(props: {
           <button
             type="button"
             className={primaryButtonClass}
-            disabled={!dirty || readOnly || !canSave || saving || props.invalid === true}
+            disabled={!dirty || readOnly || !canSave || saving || status === 'conflict' || props.invalid === true}
             onClick={() => void store(operation)}
           >
             {t('form.save')}
@@ -299,6 +308,10 @@ export function ObjectEditor(props: {
             className={buttonClass}
             disabled={!dirty && props.invalid !== true}
             onClick={() => {
+              if (status === 'conflict') {
+                void reload(false);
+                return;
+              }
               setValue(baseline);
               props.onRevert?.();
             }}
@@ -323,7 +336,7 @@ export function ObjectEditor(props: {
         <div role="status" data-testid="lock-banner" className="flex items-center gap-2 text-sm">
           <span>
             {t('config.locks.heldBy', {
-              user: lock.state.lock.user,
+              user: lock.state.lock.userName ?? lock.state.lock.user,
               since: formatDateTime(lock.state.lock.acquiredAt, { culture, timeZone, style: 'short' }),
             })}
           </span>

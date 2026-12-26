@@ -24,6 +24,9 @@ public static class AutomationErrors
     /// <summary>Steps lead back to themselves (argument <c>steps</c>).</summary>
     public const string FlowCycle = "aut.flow.cycle";
 
+    /// <summary>Steps hold others deeper than allowed (argument <c>max</c>).</summary>
+    public const string FlowTooDeep = "aut.flow.too_deep";
+
     /// <summary>An edge names a step that does not exist (argument <c>step</c>).</summary>
     public const string FlowStepUnknown = "aut.flow.step_unknown";
 
@@ -110,6 +113,18 @@ public static class AutomationErrors
 
     /// <summary>The run does not exist, or whoever asks may not see it.</summary>
     public const string RunNotFound = "aut.run.not_found";
+
+    /// <summary>Maintenance held the run longer than its start may be old: it was ended instead of resumed.</summary>
+    public const string RunMaintenance = "aut.run.maintenance";
+
+    /// <summary>Nobody resumed the run for as long as a run can be held.</summary>
+    public const string RunHeldTooLong = "aut.run.held_too_long";
+
+    /// <summary>Maintenance pauses the automation.</summary>
+    public const string StartMaintenance = "aut.start.maintenance";
+
+    /// <summary>The step was under way when the step around it ended: another way was first, or one failed.</summary>
+    public const string StepStopped = "aut.step.stopped";
 
     /// <summary>The run has ended already.</summary>
     public const string RunNotRunning = "aut.run.not_running";

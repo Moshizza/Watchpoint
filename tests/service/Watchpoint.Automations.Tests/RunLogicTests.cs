@@ -37,39 +37,76 @@ public sealed class RunLogicTests : IDisposable
             ["location"] = WpValue.String(_h.BuildingA.Value.ToString()),
             ["time"] = WpValue.Timestamp(_h.Time.GetUtcNow()),
         },
-        compiled.Automation.Variables.ToDictionary(v => v.Name, v => v.Initial), new Dictionary<string, WpValue>(), compiled.Graph.Start);
+        compiled.Automation.Variables.ToDictionary(v => v.Name, v => v.Initial), new Dictionary<string, WpValue>(), RunState.At(compiled.Graph.Start));
 
     private FlowContext Context(RunState run) => new(_h.Time.GetUtcNow(), SiteTimeZone.FromIana("UTC").Value, RunLogic.Objects(run), (_, _) => false);
 
-    /// <summary>Runs to the end, sends commands to a fake that answers, and writes down what happened.</summary>
-    private (RunState End, List<string> Steps, List<CommandRequest> Sent) Run(CompiledAutomation compiled, Func<CommandRequest, StepResult> send, RunState? from = null)
+    /// <summary>Runs to the end, sends commands to a fake that answers, lets time go by for steps that wait, and writes down what happened.</summary>
+    private (RunState End, List<string> Steps, List<CommandRequest> Sent) Run(CompiledAutomation compiled, Func<CommandRequest, StepResult?> send, RunState? from = null, Action? second = null)
     {
         var run = from ?? Start(compiled);
         List<string> steps = [];
         List<CommandRequest> sent = [];
         while (run.Status == RunStatus.Running)
         {
-            var move = RunLogic.Next(compiled, run, Context(run));
+            var moves = RunLogic.Next(compiled, run, Context(run));
 
             // Asked again, the answer is the same.
-            RunLogic.Next(compiled, run, Context(run)).GetType().ShouldBe(move.GetType());
-            RunEvent happened;
-            if (move is RunMove.Sends s)
+            RunLogic.Next(compiled, run, Context(run)).Select(m => m.GetType()).ShouldBe(moves.Select(m => m.GetType()));
+            if (moves is [RunMove.Happens { Event: var happened }])
             {
-                run = run.UnderWay ? run : run.After(new RunEvent.StepStarted(s.Step.Id));
-                sent.Add(s.Request);
-                happened = RunLogic.Done(compiled, run, s.Step, send(s.Request));
-            }
-            else
-            {
-                happened = move.ShouldBeOfType<RunMove.Happens>().Event;
+                Note(happened);
+                run = run.After(happened, _h.Time.GetUtcNow());
+                continue;
             }
 
-            steps.Add(happened is RunEvent.StepCompleted c ? c.Step + (c.Branch is null ? "" : ":" + c.Branch) : "end");
-            run = run.After(happened);
+            var commands = moves.OfType<RunMove.Sends>().ToList();
+            if (commands.Find(c => run.Strands[c.Strand].Current is null) is { } begins)
+            {
+                run = run.After(new RunEvent.StepStarted(begins.Strand, run.Steps + 1, begins.Step.Id), _h.Time.GetUtcNow());
+                sent.Add(begins.Request!);
+                continue;
+            }
+
+            // Each command is asked for its answer; one that has none lets the others go on.
+            var before = run;
+            foreach (var c in commands)
+            {
+                if (send(c.Request!) is { } answer)
+                {
+                    if (sent.TrueForAll(s => s.ClientCommandId != c.Request!.ClientCommandId))
+                    {
+                        sent.Add(c.Request!);
+                    }
+
+                    var done = RunLogic.Done(compiled, run, c.Strand, c.Step, answer);
+                    Note(done);
+                    run = run.After(done, _h.Time.GetUtcNow());
+                    break;
+                }
+            }
+
+            if (ReferenceEquals(before, run))
+            {
+                _h.Time.Advance(TimeSpan.FromSeconds(1));
+                second?.Invoke();
+            }
         }
 
         return (run, steps, sent);
+
+        void Note(RunEvent e)
+        {
+            switch (e)
+            {
+                case RunEvent.StepCompleted c:
+                    steps.Add(c.Step + (c.Branch is null ? "" : ":" + c.Branch));
+                    break;
+                case RunEvent.Finished:
+                    steps.Add("end");
+                    break;
+            }
+        }
     }
 
     [Fact]
@@ -127,7 +164,7 @@ public sealed class RunLogicTests : IDisposable
         var compiled = Compile();
         var run = Start(compiled);
         _h.Time.Advance(TimeSpan.FromMinutes(10));
-        RunLogic.Next(compiled, run, Context(run)).ShouldBeOfType<RunMove.Happens>().Event.ShouldBe(new RunEvent.Finished(RunStatus.TimedOut, AutomationErrors.LimitsExceeded, null, "unlock"));
+        RunLogic.Next(compiled, run, Context(run)).Single().ShouldBeOfType<RunMove.Happens>().Event.ShouldBe(new RunEvent.Finished(RunStatus.TimedOut, AutomationErrors.LimitsExceeded, null, "unlock"));
     }
 
     [Fact]
@@ -139,9 +176,9 @@ public sealed class RunLogicTests : IDisposable
             d["edges"]!.AsArray().Add(Json("""{"from":"check","to":"again","branch":"else"}"""));
         });
         var run = Start(compiled);
-        var before = RunLogic.Next(compiled, run, Context(run)).ShouldBeOfType<RunMove.Sends>().Request;
-        run = run.After(new RunEvent.StepStarted("unlock"));
-        var after = RunLogic.Next(compiled, run, Context(run)).ShouldBeOfType<RunMove.Sends>().Request;
+        var before = RunLogic.Next(compiled, run, Context(run)).Single().ShouldBeOfType<RunMove.Sends>().Request!;
+        run = run.After(new RunEvent.StepStarted("", run.Steps + 1, "unlock"));
+        var after = RunLogic.Next(compiled, run, Context(run)).Single().ShouldBeOfType<RunMove.Sends>().Request!;
         after.ClientCommandId.ShouldBe(before.ClientCommandId);
         after.ClientCommandId!.Length.ShouldBeLessThanOrEqualTo(64);
 
@@ -149,8 +186,8 @@ public sealed class RunLogicTests : IDisposable
         sent.Select(s => s.ClientCommandId).Distinct().Count().ShouldBe(2);
         sent[1].Target.ShouldBe(new CommandTargetSpec.Device(_h.DoorA1));
         sent[1].Arguments.GetProperty("until").GetDateTimeOffset().ShouldBe(run.StartedAt);
-        Should.Throw<InvalidOperationException>(() => run.After(new RunEvent.StepStarted("unlock")));
-        Should.Throw<InvalidOperationException>(() => run.After(new RunEvent.StepCompleted("note", null)));
+        Should.Throw<InvalidOperationException>(() => run.After(new RunEvent.StepStarted("", run.Steps + 1, "unlock")));
+        Should.Throw<InvalidOperationException>(() => run.After(new RunEvent.StepCompleted("", 1, "note", null)));
     }
 
     [Fact]
@@ -192,5 +229,137 @@ public sealed class RunLogicTests : IDisposable
         {
             Holds(condition).ShouldBeTrue(condition);
         }
+    }
+
+    private const string Unlock = """{"id":"NAME","type":"command","target":{"deviceId":"{{trigger.device}}"},"command":"doorMode.setMode","arguments":{"mode":"unlocked"},"reason":"NAME"}""";
+
+    private static string Cmd(string id) => Unlock.Replace("NAME", id, StringComparison.Ordinal);
+
+    private CompiledAutomation Flow(string nodes, string edges = "", Action<JsonObject>? change = null) => Compile(d =>
+    {
+        d["nodes"] = JsonNode.Parse($"[{nodes}]");
+        d["edges"] = JsonNode.Parse($"[{edges}]");
+        d["limits"] = Json("""{"maxDuration":"PT1H"}""");
+        change?.Invoke(d);
+    });
+
+    [Fact]
+    public void AUT_U_052_Repeat_goes_through_its_steps_as_often_as_it_says_each_with_its_own_key()
+    {
+        var compiled = Flow($$$"""
+            {"id":"three","type":"repeat","count":3,"body":{"nodes":[{{{Cmd("open")}}},{"id":"pause","type":"wait","duration":"PT5S"}],"edges":[{"from":"open","to":"pause"}]}},
+            {"id":"count","type":"setVariable","variable":"failures","value":"steps.open.total + 1"}
+            """, """{"from":"three","to":"count"}""");
+        var from = _h.Time.GetUtcNow();
+        var (end, steps, sent) = Run(compiled, _ => new StepResult(1, 0, null));
+        steps.ShouldBe(["open", "pause", "open", "pause", "open", "pause", "three", "count", "end"]);
+        sent.Select(s => s.ClientCommandId).Distinct().Count().ShouldBe(3);
+        (_h.Time.GetUtcNow() - from).ShouldBe(TimeSpan.FromSeconds(15));
+        (end.Status, end.Vars["failures"].AsInt(), end.Steps).ShouldBe((RunStatus.Succeeded, 2, 8));
+
+        // Its rounds count for the most steps of a run.
+        Run(Flow("""{"id":"many","type":"repeat","count":100,"body":{"nodes":[{"id":"again","type":"repeat","count":100,"body":{"nodes":[{"id":"x","type":"if","condition":"true"}]}}]}}"""),
+            _ => null).End.ShouldSatisfyAllConditions(e => e.Error.ShouldBe(AutomationErrors.LimitsExceeded), e => e.Steps.ShouldBe(500));
+    }
+
+    [Fact]
+    public void AUT_U_053_Wait_until_goes_on_when_the_condition_holds_or_its_time_is_over_and_unknown_is_not_true()
+    {
+        const string Wait = """{"id":"closed","type":"waitUntil","condition":"trigger.severity == 'fault'","timeout":"PT30S"},{"id":"ok","type":"end","message":"ok"}""";
+        const string Edge = """{"from":"closed","to":"ok","branch":"met"}""";
+        var compiled = Flow(Wait, Edge);
+        var from = _h.Time.GetUtcNow();
+        Run(compiled, _ => null).ShouldSatisfyAllConditions(r => r.Steps.ShouldBe(["closed:timeout", "end"]), r => r.End.Message.ShouldBeNull());
+        (_h.Time.GetUtcNow() - from).ShouldBe(TimeSpan.FromSeconds(30));
+
+        var run = Start(compiled);
+        run = run with { Trigger = new Dictionary<string, WpValue>(run.Trigger) { ["severity"] = WpValue.String("fault") } };
+        Run(compiled, _ => null, run).ShouldSatisfyAllConditions(r => r.Steps.ShouldBe(["closed:met", "end"]), r => r.End.Message.ShouldBe("ok"));
+    }
+
+    [Fact]
+    public void AUT_U_125_Parallel_waits_for_all_its_ways_or_goes_on_with_the_first_one()
+    {
+        CompiledAutomation Ways(string join) => Flow($$$"""
+            {"id":"both","type":"parallel","join":"{{{join}}}","branches":[
+              {"name":"left","nodes":[{{{Cmd("open")}}},{"id":"soon","type":"wait","duration":"PT5S"}],"edges":[{"from":"open","to":"soon"}]},
+              {"name":"right","nodes":[{"id":"late","type":"wait","duration":"PT20S"},{{{Cmd("close")}}}],"edges":[{"from":"late","to":"close"}]}]},
+            {"id":"after","type":"setVariable","variable":"failures","value":"1"}
+            """, """{"from":"both","to":"after"}""");
+        var from = _h.Time.GetUtcNow();
+        Run(Ways("all"), _ => new StepResult(1, 0, null)).ShouldSatisfyAllConditions(
+            r => r.Steps.ShouldBe(["open", "soon", "late", "close", "both", "after", "end"]), r => r.Sent.Select(s => s.ClientCommandId).Distinct().Count().ShouldBe(2),
+            r => r.End.Strands.Keys.ShouldHaveSingleItem());
+        (_h.Time.GetUtcNow() - from).ShouldBe(TimeSpan.FromSeconds(20));
+
+        // The other way ends: what it waited for does not count any more, and it sends nothing.
+        from = _h.Time.GetUtcNow();
+        var any = Ways("any");
+        Run(any, _ => new StepResult(1, 0, null)).ShouldSatisfyAllConditions(r => r.Steps.ShouldBe(["open", "soon", "both", "after", "end"]), r => r.Sent.Count.ShouldBe(1));
+        (_h.Time.GetUtcNow() - from).ShouldBe(TimeSpan.FromSeconds(5));
+
+        // A failure in one way ends the run, unless something catches it.
+        Run(Ways("all"), _ => new StepResult(0, 1, "x")).End.ShouldSatisfyAllConditions(e => e.Status.ShouldBe(RunStatus.Failed), e => e.Error.ShouldBe("x"));
+    }
+
+    [Fact]
+    public void AUT_U_054_Try_takes_its_way_for_failures_with_what_failed_and_ends_what_is_under_way_in_it()
+    {
+        string Try(string inside, string edges = "") => $$$"""
+            {"id":"safe","type":"try","body":{"nodes":[{{{inside}}}],"edges":[{{{edges}}}]}},
+            {"id":"well","type":"end","message":"done"},
+            {"id":"badly","type":"end","message":"{{steps.open.failed}} failed"}
+            """;
+        const string Edges = """{"from":"safe","to":"well","branch":"done"},{"from":"safe","to":"badly","branch":"failed"}""";
+        var simple = Flow(Try(Cmd("open") + "," + Cmd("then"), """{"from":"open","to":"then"}"""), Edges);
+        Run(simple, _ => new StepResult(1, 0, null)).ShouldSatisfyAllConditions(r => r.Steps.ShouldBe(["open", "then", "safe:done", "end"]), r => r.End.Message.ShouldBe("done"));
+        Run(simple, _ => new StepResult(1, 2, "x")).ShouldSatisfyAllConditions(r => r.Steps.ShouldBe(["safe:failed", "end"]), r => r.End.Message.ShouldBe("2 failed"),
+            r => r.End.Status.ShouldBe(RunStatus.Succeeded));
+
+        // Also a decision that cannot be made, and a failure deep inside; the nearest one catches it.
+        Run(Flow(Try("""{"id":"open","type":"command","target":{"deviceId":"{{trigger.device}}"},"command":"doorMode.setMode","arguments":{"mode":"unlocked"}},{"id":"divide","type":"if","condition":"10 / vars.failures > 1"}""",
+            """{"from":"open","to":"divide"}"""), Edges), _ => new StepResult(1, 0, null)).Steps.ShouldBe(["open", "safe:failed", "end"]);
+        var deep = Flow(Try($$$"""
+            {"id":"both","type":"parallel","join":"all","branches":[{"name":"a","nodes":[{"id":"long","type":"wait","duration":"PT10M"}]},
+              {"name":"b","nodes":[{"id":"inner","type":"try","body":{"nodes":[{{{Cmd("open")}}}]}},{{{Cmd("again")}}}],"edges":[{"from":"inner","to":"again","branch":"failed"}]}]}
+            """), Edges);
+        var compiledRun = Start(deep);
+        List<RunEvent.StepCompleted> completed = [];
+        while (compiledRun.Status == RunStatus.Running)
+        {
+            var moves = RunLogic.Next(deep, compiledRun, Context(compiledRun));
+            var happens = moves is [RunMove.Happens h] ? h.Event
+                : moves.OfType<RunMove.Sends>().Single() is var c && compiledRun.Strands[c.Strand].Current is null ? new RunEvent.StepStarted(c.Strand, compiledRun.Steps + 1, c.Step.Id)
+                : RunLogic.Done(deep, compiledRun, c.Strand, c.Step, new StepResult(0, 1, "x"));
+            completed.AddRange(happens is RunEvent.StepCompleted done ? [done] : []);
+            compiledRun = compiledRun.After(happens, _h.Time.GetUtcNow());
+        }
+
+        completed.Select(c => $"{c.Step}:{c.Branch} {c.Cause} {string.Join(" ", c.Stopped.Select(s => $"{s.Number}={s.Error}"))}").ShouldBe(
+            ["inner:failed open 5=x", $"safe:failed again 2={AutomationErrors.StepStopped} 3={AutomationErrors.StepStopped} 6=x"]);
+        compiledRun.Message.ShouldBe("1 failed");
+    }
+
+    [Fact]
+    public void AUT_U_126_A_run_that_is_held_ends_what_is_under_way_and_begins_nothing_and_the_time_does_not_count()
+    {
+        var compiled = Flow($$$"""{"id":"wait","type":"wait","duration":"PT5S"},{{{Cmd("open")}}}""", """{"from":"wait","to":"open"}""", d => d["limits"] = Json("""{"maxDuration":"PT1M"}"""));
+        var run = Start(compiled);
+        var began = run.StartedAt;
+        run = run.After(((RunMove.Happens)RunLogic.Next(compiled, run, Context(run)).Single()).Event, began).After(new RunEvent.Held(UserId.New()), began.AddSeconds(1));
+        _h.Time.Advance(TimeSpan.FromHours(3));
+        run = run.After(((RunMove.Happens)RunLogic.Next(compiled, run, Context(run), mayBegin: false).Single()).Event, _h.Time.GetUtcNow());
+        run.Places.ShouldBe(["open"]);
+        RunLogic.Next(compiled, run, Context(run), mayBegin: false).Single().ShouldBeOfType<RunMove.Stands>();
+
+        // Maintenance as well: it goes on when nobody holds it any more, and the time is counted once.
+        run = run.After(new RunEvent.Held(null), began.AddHours(2));
+        Should.Throw<InvalidOperationException>(() => run.After(new RunEvent.Held(null), began.AddHours(2)));
+        run = run.After(new RunEvent.Resumed(ByMaintenance: false), began.AddHours(3));
+        (run.IsHeld, run.HeldSince).ShouldBe((true, began.AddSeconds(1)));
+        run = run.After(new RunEvent.Resumed(ByMaintenance: true), began.AddHours(4));
+        (run.IsHeld, run.HeldFor, run.RanFor(began.AddHours(4).AddSeconds(9))).ShouldBe((false, TimeSpan.FromHours(4) - TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(10)));
+        _h.Time.Advance(began.AddHours(4) - _h.Time.GetUtcNow());
+        RunLogic.Next(compiled, run, Context(run)).Single().ShouldBeOfType<RunMove.Sends>();
     }
 }

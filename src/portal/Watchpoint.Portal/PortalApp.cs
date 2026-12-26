@@ -12,8 +12,12 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Serilog;
 using Serilog.Events;
 using Watchpoint.Portal.Accounts;
+using Watchpoint.Portal.CheckIn;
 using Watchpoint.Portal.Notifications;
+using Watchpoint.Portal.Orders;
+using Watchpoint.Portal.Requests;
 using Watchpoint.Portal.SignIn;
+using Watchpoint.Portal.Sites;
 using Watchpoint.Portal.Storage;
 using Watchpoint.Portal.Web;
 
@@ -90,6 +94,11 @@ internal static class PortalApp
         services.AddScoped<SignInService>();
         services.AddScoped<StaffSignIn>();
         services.AddScoped<AccountService>();
+        services.AddScoped<ServiceAccounts>();
+        services.AddScoped<OrderService>();
+        services.AddScoped<SiteRegister>();
+        services.AddScoped<RequestIntake>();
+        services.AddScoped<CheckInService>();
         services.TryAddSingleton<IMailSender, SmtpMailSender>();
         services.AddSingleton<MailQueue>();
         services.AddHostedService(provider => provider.GetRequiredService<MailQueue>());
@@ -106,7 +115,7 @@ internal static class PortalApp
         foreach (var permission in Enum.GetValues<Permission>())
         {
             authorization.AddPolicy(permission.ToString(), policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-                context.Resource is HttpContext http && http.Features.Get<CurrentSession>()?.Actor?.May(permission) == true));
+                context.Resource is HttpContext http && http.Features.Get<Actor>()?.May(permission) == true));
         }
 
         services.AddAntiforgery(options =>
@@ -122,8 +131,9 @@ internal static class PortalApp
         services.AddRateLimiter(limiter =>
         {
             limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
-            limiter.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context => PerMinute(context, settings.RequestsPerMinute));
-            limiter.AddPolicy(Endpoints.SignInLimit, context => PerMinute(context, settings.SignInsPerMinute));
+            limiter.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context => PerAddress(context, settings.RequestsPerMinute, TimeSpan.FromMinutes(1)));
+            limiter.AddPolicy(Endpoints.SignInLimit, context => PerAddress(context, settings.SignInsPerMinute, TimeSpan.FromMinutes(1)));
+            limiter.AddPolicy(SiteEndpoints.RequestLimit, context => PerAddress(context, settings.SiteRequestsPerHour, TimeSpan.FromHours(1)));
         });
         services.Configure<ForwardedHeadersOptions>(options =>
         {
@@ -183,12 +193,16 @@ internal static class PortalApp
         app.MapHealthChecks("/health/live", new() { Predicate = _ => false }).AllowAnonymous();
         app.MapHealthChecks("/health/ready", new() { Predicate = check => check.Tags.Contains("ready") }).AllowAnonymous();
         app.MapPortal();
+        app.MapOrders();
+        app.MapSites();
     }
 
-    // Every change made with the browser's cookies needs the token that only the portal's own pages can read.
+    // Every change made with the browser's cookies needs the token that only the portal's own pages can read. A service account has none,
+    // and a site signs what it sends.
     private static async Task CheckCsrfAsync(HttpContext context, RequestDelegate next)
     {
-        if (context.GetEndpoint() is not null && !(HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
+        if (context.GetEndpoint() is { } endpoint && endpoint.Metadata.GetMetadata<ForSites>() is null && !(HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
+            && context.Features.Get<Actor>() is not { IsService: true }
             && !await context.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(context))
         {
             await Problems.Csrf.ToResult().ExecuteAsync(context);
@@ -199,11 +213,11 @@ internal static class PortalApp
     }
 
     // One home or office has a whole /64 of IPv6 addresses, so that counts as one.
-    private static RateLimitPartition<string> PerMinute(HttpContext context, int permits)
+    private static RateLimitPartition<string> PerAddress(HttpContext context, int permits, TimeSpan window)
     {
         var from = context.Connection.RemoteIpAddress ?? IPAddress.None;
         from = from.IsIPv4MappedToIPv6 ? from.MapToIPv4() : from;
         var key = from.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 ? Convert.ToHexString(from.GetAddressBytes().AsSpan(0, 8)) : from.ToString();
-        return RateLimitPartition.GetSlidingWindowLimiter(key, _ => new SlidingWindowRateLimiterOptions { PermitLimit = permits, Window = TimeSpan.FromMinutes(1), SegmentsPerWindow = 6 });
+        return RateLimitPartition.GetSlidingWindowLimiter(key, _ => new SlidingWindowRateLimiterOptions { PermitLimit = permits, Window = window, SegmentsPerWindow = 6 });
     }
 }

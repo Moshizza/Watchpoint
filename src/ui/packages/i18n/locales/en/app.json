@@ -124,6 +124,8 @@
         "cancelled": "Command cancelled"
       },
       "automations": {
+        "held": "Automation run paused by hand",
+        "resumed": "Automation run resumed by hand",
         "started": "Automation started by hand",
         "cancelled": "Automation run ended by hand"
       },
@@ -542,6 +544,24 @@
           "label": "Test automations on real devices",
           "description": "Let a test of an automation send commands to chosen test devices."
         }
+      },
+      "video": {
+        "live": {
+          "label": "View live video",
+          "description": "See the live picture of cameras and take pictures."
+        },
+        "playback": {
+          "label": "View recordings",
+          "description": "Play recorded video and set bookmarks (optionally only for a limited time back)."
+        },
+        "ptz": {
+          "label": "Move cameras",
+          "description": "Turn and zoom cameras, and go to presets."
+        },
+        "export": {
+          "label": "Export video",
+          "description": "Take recorded video out of the system."
+        }
       }
     },
     "family": {
@@ -550,7 +570,8 @@
         "commands": "Commands",
         "devices": "Devices",
         "workspace": "Workspace",
-        "automations": "Automations"
+        "automations": "Automations",
+        "video": "Video"
       },
       "configuration": "Configuration",
       "administration": "Administration",
@@ -750,6 +771,9 @@
       }
     },
     "automations": {
+      "runNotResumed": {
+        "title": "An automation run was ended instead of resumed"
+      },
       "runsInterrupted": {
         "title": "Automation runs were interrupted"
       }
@@ -1157,6 +1181,13 @@
       "save": "Save filter",
       "delete": "Delete saved filter"
     },
+    "refused": {
+      "actions": "You do not have the right to do this on this alarm: {actions}.",
+      "acknowledge": "You do not have the right to acknowledge this alarm.",
+      "acknowledgeAny": "You do not have the right to acknowledge any of these alarms.",
+      "comment": "You do not have the right to comment on this alarm.",
+      "steps": "You do not have the right to answer the steps of this alarm."
+    },
     "actions": {
       "acknowledge": "Acknowledge",
       "acknowledgeSelected": "Acknowledge selected ({count})",
@@ -1420,6 +1451,7 @@
       "awaitingApproval": "Sent for approval.",
       "scheduled": "Publication scheduled.",
       "failed": "Publishing failed.",
+      "merge": "Take over the other changes",
       "stepUp": "Publishing this draft requires you to sign in again."
     },
     "approval": {
@@ -1647,7 +1679,7 @@
         "moveTitle": "Move location",
         "moveText": "Move {name} under {target}? It holds {sublocations, plural, =0 {no sub-locations} one {# sub-location} other {# sub-locations}} and {more, select, more {more than {devices, number} devices} other {{devices, plural, one {# device} other {# devices}}}}.",
         "moveConfirm": "Move",
-        "notEmpty": "{name} is not empty ({children, plural, one {# sub-location} other {# sub-locations}}, {devices, plural, one {# device} other {# devices}}): it cannot be deleted.",
+        "notEmpty": "{name} is not empty ({children, plural, one {# sub-location} other {# sub-locations}}, {more, select, more {more than {devices, number} devices} other {{devices, plural, one {# device} other {# devices}}}}): it cannot be deleted.",
         "moveContents": "Move contents to parent",
         "address": "Address"
       },
@@ -2564,6 +2596,8 @@
         "remove": "Remove"
       },
       "cel": {
+        "didYouMean": "Did you mean {suggestion}?",
+        "use": "Use {suggestion}",
         "loading": "Loading the editor…",
         "testDevice": "Test against device",
         "pickDevice": "Choose a device",
