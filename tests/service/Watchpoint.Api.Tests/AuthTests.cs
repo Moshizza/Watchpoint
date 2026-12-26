@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -117,6 +118,7 @@ public sealed class AuthTests
         {
             MapGuarded(app);
             app.MapPost("/api/v1/tests/{id}/change", (string id) => Results.Ok(id)).RequirePermission("operate.devices.view").ConfigurationEndpoint().WithName("Tests_Change");
+            app.MapPost("/api/v1/tests/body", (NeededBody body) => Results.Ok(body.Count)).RequirePermission("operate.devices.view").ConfigurationEndpoint().WithName("Tests_Body");
         }, services: s => s.AddSingleton<IRefusedRequestAudit>(audit));
 
         using var desktop = host.ClientFor(admin: true);
@@ -130,7 +132,15 @@ public sealed class AuthTests
 
         await ProblemOf(await web.PostAsync("/api/v1/tests/7/change", null, Ct), HttpStatusCode.Forbidden, "api.client_kind.not_allowed");
         audit.Records.ShouldBe([(ClientKind.Web, "POST", "/api/v1/tests/{id}/change")]);
+
+        // Before the body is read: one that does not fit gets the same answer, and the same record.
+        await ProblemOf(await web.PostAsJsonAsync("/api/v1/tests/body", new { count = "seven" }, Ct), HttpStatusCode.Forbidden, "api.client_kind.not_allowed");
+        audit.Records.Last().ShouldBe((ClientKind.Web, "POST", "/api/v1/tests/body"));
+        audit.Records.Count.ShouldBe(2);
+        (await desktop.PostAsJsonAsync("/api/v1/tests/body", new { count = "seven" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
+
+    private sealed record NeededBody(int Count);
 
     private sealed class RecordingAudit : IRefusedRequestAudit
     {

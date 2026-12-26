@@ -38,34 +38,9 @@ internal static partial class ApiEndpointFilter
         var metadata = context.GetEndpoint()?.Metadata ?? new EndpointMetadataCollection();
         var user = context.CurrentUser();
 
-        if (metadata.GetMetadata<PermissionRequirement>() is { } required)
+        if (await RefusalAsync(context, metadata, user).ConfigureAwait(false) is { } refusal)
         {
-            if (!user.IsAuthenticated)
-            {
-                return HttpResults.Problem(CommonErrors.Unauthenticated());
-            }
-
-            if (!await user.HasPermissionAsync(required.Permission, context.RequestAborted).ConfigureAwait(false))
-            {
-                return HttpResults.Problem(CommonErrors.Forbidden(required.Permission));
-            }
-        }
-
-        if (metadata.GetMetadata<AuthenticationRequired>() is not null && !user.IsAuthenticated)
-        {
-            return HttpResults.Problem(CommonErrors.Unauthenticated());
-        }
-
-        if (metadata.GetMetadata<ConfigurationEndpointMarker>() is not null && user.ClientKind != Identity.Contracts.ClientKind.Desktop)
-        {
-            // A client that only reads asks by mistake; a change is an attempt that the audit keeps.
-            if (IsChange(context.Request.Method) && context.RequestServices.GetService<IRefusedRequestAudit>() is { } audit)
-            {
-                await audit.ConfigurationRefusedAsync(user, context.Request.Method, RouteOf(context), context.Connection.RemoteIpAddress?.ToString(), context.RequestAborted)
-                    .ConfigureAwait(false);
-            }
-
-            return HttpResults.Problem(ApiErrors.ClientKindNotAllowed("desktop"));
+            return HttpResults.Problem(refusal);
         }
 
         if (metadata.GetMetadata<AllowedClientKinds>() is { } kinds && !kinds.Kinds.Contains(user.ClientKind))
@@ -97,6 +72,45 @@ internal static partial class ApiEndpointFilter
         }
 
         return await next(invocation).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Who may not use the endpoint, and why: sign-in, permission, then the client kind of a configuration endpoint. A refused change of
+    /// the configuration goes to the audit (spec API §5.3).
+    /// </summary>
+    internal static async ValueTask<Error?> RefusalAsync(HttpContext context, EndpointMetadataCollection metadata, ICurrentUser user)
+    {
+        if (metadata.GetMetadata<PermissionRequirement>() is { } required)
+        {
+            if (!user.IsAuthenticated)
+            {
+                return CommonErrors.Unauthenticated();
+            }
+
+            if (!await user.HasPermissionAsync(required.Permission, context.RequestAborted).ConfigureAwait(false))
+            {
+                return CommonErrors.Forbidden(required.Permission);
+            }
+        }
+
+        if (metadata.GetMetadata<AuthenticationRequired>() is not null && !user.IsAuthenticated)
+        {
+            return CommonErrors.Unauthenticated();
+        }
+
+        if (metadata.GetMetadata<ConfigurationEndpointMarker>() is null || user.ClientKind == Identity.Contracts.ClientKind.Desktop)
+        {
+            return null;
+        }
+
+        // A client that only reads asks by mistake; a change is an attempt that the audit keeps.
+        if (IsChange(context.Request.Method) && context.RequestServices.GetService<IRefusedRequestAudit>() is { } audit)
+        {
+            await audit.ConfigurationRefusedAsync(user, context.Request.Method, RouteOf(context), context.Connection.RemoteIpAddress?.ToString(), context.RequestAborted)
+                .ConfigureAwait(false);
+        }
+
+        return ApiErrors.ClientKindNotAllowed("desktop");
     }
 
     private static bool IsChange(string method) =>

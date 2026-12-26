@@ -148,6 +148,27 @@ internal sealed class BodyLimitMiddleware(RequestDelegate next, IOptions<ApiOpti
 }
 
 /// <summary>
+/// The client kind rule of the configuration (spec API §5.3) before the body is read: an endpoint filter runs after it, and a body that
+/// does not fit would be answered first.
+/// </summary>
+internal sealed class ConfigurationClientMiddleware(RequestDelegate next)
+{
+    public async Task InvokeAsync(HttpContext context)
+    {
+        var user = context.CurrentUser();
+        if (user.IsAuthenticated && user.ClientKind != Identity.Contracts.ClientKind.Desktop
+            && context.GetEndpoint()?.Metadata is { } metadata && metadata.GetMetadata<ConfigurationEndpointMarker>() is not null
+            && await ApiEndpointFilter.RefusalAsync(context, metadata, user).ConfigureAwait(false) is { } refusal)
+        {
+            await ProblemDetailsWriter.WriteAsync(context, refusal).ConfigureAwait(false);
+            return;
+        }
+
+        await next(context).ConfigureAwait(false);
+    }
+}
+
+/// <summary>
 /// Read-only mode (spec API §4, CLU §4): while an <see cref="IApiWriteGate"/> refuses, mutating requests under <c>/api/</c>
 /// except <c>/api/v1/auth/</c> answer its error, and every response carries <see cref="IApiWriteGate.ReadOnlyHeader"/>. A gate
 /// with <see cref="IApiWriteGate.OperationReadsOnly"/> leaves signed-in users only the reads of the operation side and sign-out.
