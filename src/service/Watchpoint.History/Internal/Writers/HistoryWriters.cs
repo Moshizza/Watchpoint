@@ -20,6 +20,9 @@ internal sealed record HistoryConsumerDefinition(
 {
     /// <summary>Gets a value indicating whether records of kinds this node has not registered are left out (false: the consumer reads the JSON body itself).</summary>
     public bool RequiresKnownKind { get; init; } = true;
+
+    /// <summary>Gets what has to be forgotten before this node begins to read: another one may have written since it did last.</summary>
+    public Action? BeforeReading { get; init; }
 }
 
 /// <summary>Creates the four consumers of history (spec HIS §5).</summary>
@@ -104,7 +107,7 @@ internal sealed class HistoryWriters(
             {
                 RequiresKnownKind = false,
             },
-            new("his-properties", LogStream.Log, [RecordKinds.Property], "property_changes", properties.WriteAsync),
+            new("his-properties", LogStream.Log, [RecordKinds.Property], "property_changes", properties.WriteAsync) { BeforeReading = cache.Clear },
         ];
         return registryCatchUp is { HasOtherNodes: true } ? [.. definitions.Select(d => d with { Write = (records, ct) => WriteKnownAsync(d, records, ct) })] : definitions;
     }
