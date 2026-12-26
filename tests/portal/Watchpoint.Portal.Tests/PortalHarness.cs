@@ -252,15 +252,18 @@ internal sealed class MailBox : IMailSender
     /// <summary>The mail server is away.</summary>
     public bool Away { get; set; }
 
-    public Task SendAsync(Mail mail, CancellationToken ct)
+    /// <summary>The mail server answers only when this is done.</summary>
+    public Task Slow { get; set; } = Task.CompletedTask;
+
+    public async Task SendAsync(Mail mail, CancellationToken ct)
     {
+        await Slow.WaitAsync(ct);
         if (Away)
         {
             throw new IOException("away");
         }
 
         _mails.Add(mail, ct);
-        return Task.CompletedTask;
     }
 
     public int Count => _mails.Count;

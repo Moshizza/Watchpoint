@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Shouldly;
 using Watchpoint.Licensing.Format;
 using Watchpoint.Portal.Accounts;
@@ -112,6 +113,34 @@ public sealed class RenewalTests(PortalDatabase database)
         }
 
         mail.ShouldNotBeNull().Subject.ShouldBe("Watchpoint licences end soon");
+    }
+
+    [Fact]
+    public async Task LPT_U_068_Two_portals_send_a_reminder_once()
+    {
+        await using var portal = await PortalHarness.StartAsync(database);
+        portal.Time.Advance(new DateTimeOffset(portal.Time.GetUtcNow().UtcDateTime.Date.AddDays(1).AddHours(12), TimeSpan.Zero) - portal.Time.GetUtcNow());
+        var bank = await portal.AddOrganisationAsync(OrganisationKind.Customer);
+        await portal.AddUserAsync(bank, Roles.CustomerAdmin);
+        var answered = new TaskCompletionSource();
+        portal.Mails.Slow = answered.Task;
+        var (site, request) = await portal.KnownSiteAsync(bank);
+        await portal.IssueAsync(site, request, "L-1", 1, DateOnly.FromDateTime(portal.Time.GetUtcNow().UtcDateTime).AddDays(30));
+
+        // Both saw that nothing was sent yet; the second one waits until the first one is done.
+        var reminders = portal.Services.GetRequiredService<ReminderService>();
+        var both = Task.WhenAll(reminders.SendAsync(PortalHarness.Ct), reminders.SendAsync(PortalHarness.Ct));
+        await using var source = NpgsqlDataSource.Create(portal.Owner);
+        await using var waiting = source.CreateCommand(
+            "SELECT count(*) FROM pg_sleep(0.05), pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'INSERT INTO portal.reminders%'");
+        while ((long)(await waiting.ExecuteScalarAsync(PortalHarness.Ct))! == 0)
+        {
+            both.IsCompleted.ShouldBeFalse();
+        }
+
+        answered.SetResult();
+        await both;
+        portal.Mails.Count.ShouldBe(1);
     }
 
     [Fact]
