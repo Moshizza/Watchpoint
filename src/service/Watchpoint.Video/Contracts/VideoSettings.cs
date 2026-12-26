@@ -1,0 +1,32 @@
+namespace Watchpoint.Video.Contracts;
+
+/// <summary>The settings of video (spec VID §12), section <c>Video</c>.</summary>
+public sealed record VideoSettings
+{
+    /// <summary>The configuration section.</summary>
+    public const string SectionName = "Video";
+
+    /// <summary>Gets the port of the media (UDP and TCP), the only one of the gateway that others reach.</summary>
+    public int WebRtcPort { get; init; } = 8555;
+
+    /// <summary>Gets more addresses of this node to offer to clients, e.g. the one a router shows: <c>host</c> or <c>host:port</c>. Its own are offered always.</summary>
+    public IReadOnlyList<string> WebRtcCandidates { get; init; } = [];
+
+    /// <summary>Gets how long a stream stays registered after its last viewer.</summary>
+    public TimeSpan StreamIdleTimeout { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>Gets the most streams of a person at a time.</summary>
+    public int MaxStreamsPerUser { get; init; } = 32;
+
+    /// <summary>Checks the values.</summary>
+    /// <returns>What is wrong, or <see langword="null"/>.</returns>
+    public string? Problem() =>
+        WebRtcPort is < 1 or > 65535 ? "WebRtcPort must be between 1 and 65535."
+        : StreamIdleTimeout < TimeSpan.FromSeconds(1) || StreamIdleTimeout > TimeSpan.FromHours(1) ? "StreamIdleTimeout must be between 1 second and 1 hour."
+        : MaxStreamsPerUser is < 1 or > 1000 ? "MaxStreamsPerUser must be between 1 and 1000."
+        : WebRtcCandidates.FirstOrDefault(c => !IsAddress(c)) is { } bad ? $"WebRtcCandidates: '{bad}' is not host or host:port."
+        : null;
+
+    private static bool IsAddress(string text) =>
+        Uri.TryCreate("tcp://" + text, UriKind.Absolute, out var uri) && uri.Host.Length > 0 && uri.PathAndQuery is "" or "/" && uri.UserInfo.Length == 0;
+}

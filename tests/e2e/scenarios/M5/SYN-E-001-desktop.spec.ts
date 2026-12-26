@@ -122,6 +122,32 @@ test('SYN-E-001 a plan on a real node', async () => {
   await expect(list.getByRole('listitem').filter({ hasText: 'Temperature' })).toContainText(/\d/);
 
   const whole = await view(page);
+  // The standard symbol is painted inside its ring, in the colour of its state: not a blank picture, not the "?" that
+  // stands for one that never came.
+  await expect
+    .poll(() =>
+      page.evaluate(({ x, y, scale }) => {
+        const canvas = document.querySelectorAll('canvas')[1]!;
+        const ratio = canvas.width / canvas.getBoundingClientRect().width;
+        const half = 10 * scale * ratio;
+        const { data } = canvas
+          .getContext('2d')!
+          .getImageData((x + 200 * scale) * ratio - half, (y + 200 * scale) * ratio - half, 2 * half, 2 * half);
+        let green = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          green += data[i + 3]! > 100 && data[i + 1]! > data[i]! + 40 && data[i + 1]! > data[i + 2]! + 20 ? 1 : 0;
+        }
+        return green;
+      }, whole),
+    )
+    .toBeGreaterThan(5);
+  // A click on the door itself opens its card, with its commands.
+  const drawing = await page.locator('canvas').first().boundingBox();
+  await page.mouse.click(drawing!.x + whole.x + 200 * whole.scale, drawing!.y + whole.y + 200 * whole.scale);
+  const card = page.getByRole('dialog', { name: 'Element details' });
+  await expect(card.getByTestId('device-commands')).toBeVisible();
+  await card.getByRole('button', { name: 'Close' }).click();
+  await expect(card).toBeHidden();
   await page.getByRole('button', { name: 'Zoom in' }).click();
   await expect.poll(async () => (await view(page)).scale).toBeGreaterThan(whole.scale);
   const zoomed = await view(page);

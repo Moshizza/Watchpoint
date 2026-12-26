@@ -45,6 +45,11 @@ public sealed class OrdersTests(PortalDatabase database)
             (await RefusedLinesAsync(sales, "orders", order)).ShouldBe(("portal.order.invalid", lines));
         }
 
+        foreach (var countries in new[] { "Morocco", "ma", "MA,FR", "M1" })
+        {
+            (await RefusedLinesAsync(sales, "orders", new { number = "SO-2", customer = "C-1", model = "trial", until = today, countries, lines = new[] { Line("WP-PRO") } })).ShouldBe(("portal.order.invalid", "1 countries"));
+        }
+
         (await sales.StatusAsync(HttpMethod.Post, "orders", new { number = "SO-2", customer = "C-1", partner = "P-1", model = "rented", until = today, lines = new[] { Line("WP-PRO") } })).ShouldBe(HttpStatusCode.BadRequest);
         (await portal.WithDbAsync(db => db.Orders.CountAsync(PortalHarness.Ct))).ShouldBe(1);
     }
@@ -64,6 +69,10 @@ public sealed class OrdersTests(PortalDatabase database)
         orders.Select(o => $"{o.GetProperty("number")} {o.GetProperty("model")} {o.GetProperty("until")} {o.GetProperty("partnerId").ValueKind}")
             .ShouldBe(["SO-1 perpetual 2030-06-30 String", "SO-2 subscription 2029-01-31 Null"]);
         orders[0].GetProperty("sites")[0].GetProperty("items").EnumerateArray().Select(i => (i.GetProperty("line").GetInt32(), i.GetProperty("quantity").GetInt32())).ShouldBe([(2, 1), (5, 200)]);
+
+        // The countries are the only column that may be missing.
+        var limited = await sales.JsonAsync(HttpMethod.Post, "orders/import", "order,customer,partner,model,until,site,product,quantity,countries\nSO-3,C-1,,nfr,2030-06-30,1,WP-PRO,1,MA FR MA");
+        limited[0].GetProperty("countries").EnumerateArray().Select(c => c.GetString()).ShouldBe(["MA", "FR"]);
 
         // The table changes for the orders to come, not for those that are there.
         await sales.JsonAsync(HttpMethod.Put, "products", new { code = "WP-DU100", name = "Units", kind = "deviceUnits", amount = 50, value = (string?)null, disabled = false });
@@ -93,6 +102,7 @@ public sealed class OrdersTests(PortalDatabase database)
         }
 
         (await RefusedLinesAsync(sales, "orders/import", "order,customer\nSO-1,C-1")).ShouldBe(("portal.order.csv_invalid", "1 columns"));
+        (await RefusedLinesAsync(sales, "orders/import", header.Replace("\n", ",colour\n", StringComparison.Ordinal) + "SO-1,C-1,,perpetual,2030-06-30,1,WP-PRO,1,red")).ShouldBe(("portal.order.csv_invalid", "1 columns"));
         (await sales.StatusAsync(HttpMethod.Post, "orders/import", "")).ShouldBe(HttpStatusCode.BadRequest);
         (await sales.StatusAsync(HttpMethod.Post, "orders/import", header)).ShouldBe(HttpStatusCode.BadRequest);
         (await portal.WithDbAsync(db => db.Orders.CountAsync(PortalHarness.Ct))).ShouldBe(0);

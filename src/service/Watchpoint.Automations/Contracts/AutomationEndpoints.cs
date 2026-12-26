@@ -28,6 +28,9 @@ public static class AutomationPermissions
 
     /// <summary>End runs.</summary>
     public const string Control = "automations.control";
+
+    /// <summary>Answer the questions of automations.</summary>
+    public const string Answer = "automations.answer";
 }
 
 /// <summary>The HTTP endpoints of the automations (spec AUT §11). The documents are edited through the drafts of the configuration.</summary>
@@ -54,8 +57,43 @@ public static class AutomationEndpoints
             .RequirePermission(AutomationPermissions.Control).WithName("AutomationRuns_Pause").WithSummary("Hold a run: steps under way come to their end, no other begins");
         runs.MapPost("/{id:guid}/resume", (Guid id, HttpContext http, [FromServices] AutomationControl control, CancellationToken ct) => DoneAsync(control.ResumeAsync(AutomationRunId.From(id), CallerOf(http), ct)))
             .RequirePermission(AutomationPermissions.Control).WithName("AutomationRuns_Resume").WithSummary("Let a run go on that somebody held");
+        var tasks = endpoints.MapGroup("/api/v1/automation-tasks").WithTags("Automations");
+        tasks.MapGet("/", ListTasks).RequirePermission(AutomationPermissions.Answer).OperationRead().WithName("AutomationTasks_List").WithSummary("The open questions of automations the caller may answer");
+        tasks.MapPost("/{run:guid}/{number:int}/answer", (Guid run, int number, AnswerBody? body, HttpContext http, [FromServices] OperatorQuestions questions, CancellationToken ct) =>
+            DoneAsync(questions.AnswerAsync(AutomationRunId.From(run), number, body?.Answer, CallerOf(http), ct)))
+            .RequirePermission(AutomationPermissions.Answer).WithName("AutomationTasks_Answer").WithSummary("Answer a question of an automation: the first answer counts");
         return endpoints;
     }
+
+    /// <summary>The body of <c>answer</c>.</summary>
+    internal sealed record AnswerBody(string? Answer);
+
+    /// <summary>An answer to choose.</summary>
+    internal sealed record OptionDto(string Key, LocalizedName Label);
+
+    /// <summary>A question of an automation.</summary>
+    /// <param name="Run">The run that asks.</param>
+    /// <param name="Number">The number of the step that asks.</param>
+    /// <param name="AutomationId">The automation.</param>
+    /// <param name="AutomationName">Its name.</param>
+    /// <param name="Kind">What it wants: <c>confirm</c> (<c>yes</c> or <c>no</c>), <c>choose</c> (the key of an option) or <c>text</c>.</param>
+    /// <param name="Text">The question.</param>
+    /// <param name="Options">What to choose from.</param>
+    /// <param name="AskedAt">Since when it waits.</param>
+    /// <param name="Until">When it stops waiting.</param>
+    /// <param name="DeviceId">The device that started the run.</param>
+    /// <param name="AlarmId">The alarm that started the run.</param>
+    internal sealed record TaskDto(Guid Run, int Number, Guid AutomationId, LocalizedName AutomationName, string Kind, LocalizedName Text, IReadOnlyList<OptionDto> Options, DateTimeOffset AskedAt,
+        DateTimeOffset Until, Guid? DeviceId, Guid? AlarmId);
+
+    private static IResult ListTasks(HttpContext http, [FromServices] OperatorQuestions questions, [FromServices] AutomationCatalog catalog) =>
+        ApiResults.Ok(questions.For(CallerOf(http)).Select(q => new TaskDto(q.Run.Id.Value, q.Step.Number, q.Run.Automation.Value,
+            catalog.All.GetValueOrDefault(q.Run.Automation)?.Automation?.Name ?? LocalizedName.Of(q.Run.Automation.Value.ToString("D")),
+            JsonNamingPolicy.CamelCase.ConvertName(q.Question.Kind.ToString()), q.Question.Text, [.. q.Question.Options.Select(o => new OptionDto(o.Key, o.Label))], q.Step.At, q.Step.Until!.Value,
+            Of(q.Run, "device"), Of(q.Run, "alarm"))).ToList());
+
+    private static Guid? Of(RunState run, string name) =>
+        run.Trigger.TryGetValue(name, out var value) && value.Kind == Kernel.Values.WpValueKind.String && Guid.TryParse(value.AsString(), out var id) ? id : null;
 
     /// <summary>The body of <c>start</c>.</summary>
     internal sealed record StartBody(JsonElement? Parameters, string? StepUpToken, string? ClientKey);

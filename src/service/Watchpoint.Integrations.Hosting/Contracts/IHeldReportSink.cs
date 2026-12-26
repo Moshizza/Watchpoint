@@ -18,6 +18,15 @@ public interface IHeldReportSink
     void ReportAs(Guid id, Action report);
 
     /// <summary>
+    /// Whether reports of the target are still on their way to the event log. After a flush that means, in a cluster, that their
+    /// partition waits for its next owner (PIP §8.1): these are named apart as well.
+    /// </summary>
+    /// <param name="serverNativeId">The server.</param>
+    /// <param name="deviceNativeId">The device, or <see langword="null"/> for reports about the server itself.</param>
+    /// <returns><see langword="false"/> on a single node, where a flush waits for all.</returns>
+    bool IsOnItsWay(string serverNativeId, string? deviceNativeId);
+
+    /// <summary>
     /// Completes when no report of the target made before the call is held any more and those delivered meanwhile are durable.
     /// </summary>
     /// <param name="serverNativeId">The server.</param>

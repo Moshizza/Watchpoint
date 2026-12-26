@@ -80,13 +80,43 @@ internal sealed class EscalationGuard(IGrantStore grants, IRightsUserLookup user
             return "schedule_not_held";
         }
 
-        if (!ScopeContainment.Contains([.. held.Select(g => g.Scope)], grant.Scope, evaluator.ScopeCoversDevice, evaluator.LocationWithin))
+        if (!Cover(held, grant.Scope))
         {
             return "scope_wider";
         }
 
-        var own = held.Select(g => g.Constraints).Aggregate(RightsEvaluator.Combine);
-        return NotWeaker(grant.Constraints, own) ? null : "constraints_weaker";
+        // A limit counts for the places it is held for: what allows each limit of the new grant must cover the whole of its scope.
+        return Limits(grant.Constraints).All(allows => Cover(held.Where(g => allows(g.Constraints)), grant.Scope)) ? null : "constraints_weaker";
+    }
+
+    private bool Cover(IEnumerable<RightGrant> held, GrantScope scope) =>
+        ScopeContainment.Contains([.. held.Select(g => g.Scope)], scope, evaluator.ScopeCoversDevice, evaluator.LocationWithin);
+
+    /// <summary>
+    /// What a held grant must be like to allow a new one, limit by limit. The same as joining the grants that match a target (spec RGT §6 step 5,
+    /// <see cref="RightsEvaluator.Combine"/>) and comparing, for every target: each limit is joined for itself, so one grant may allow one and another the next.
+    /// </summary>
+    private static IEnumerable<Func<GrantConstraints, bool>> Limits(GrantConstraints given)
+    {
+        yield return own => !own.RequireReason || given.RequireReason;
+        yield return own => !own.RequireFourEyes || given.RequireFourEyes;
+        yield return own => !own.RequireStepUp || given.RequireStepUp;
+        yield return own => own.MaxDuration is not { } longest || given.MaxDuration <= longest;
+        yield return own => own.MaxLookback is not { } furthest || given.MaxLookback <= furthest;
+
+        // Ranges and clients are joined, so their ends and members can come from different grants.
+        yield return own => own.Priorities is not { } p || given.Priorities?.Min >= p.Min;
+        yield return own => own.Priorities is not { } p || given.Priorities?.Max <= p.Max;
+        if (given.ClientKinds is null)
+        {
+            yield return own => own.ClientKinds is null;
+            yield break;
+        }
+
+        foreach (var kind in given.ClientKinds)
+        {
+            yield return own => own.ClientKinds is null || own.ClientKinds.Contains(kind);
+        }
     }
 
     /// <summary>
