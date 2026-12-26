@@ -7,7 +7,6 @@ using Watchpoint.Automations.Internal.Engine;
 using Watchpoint.Automations.Internal.History;
 using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Commands.Contracts;
-using Watchpoint.Expressions.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;

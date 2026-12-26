@@ -112,7 +112,7 @@ public sealed class ControlTests : IDisposable
             "/parameters common.value.not_allowed, /parameters/door common.value.required, /parameters/level common.value.invalid_format, /parameters/loud common.value.invalid_format, "
             + "/parameters/minutes common.value.invalid_format");
         (await RefusedAsync(id, Give("[1]"))).ShouldBe("/parameters common.value.invalid_format");
-        (await RefusedAsync(id, Give($$"""{"door":"{{new string('x', AutomationControl.MaxText + 1)}}"}"""))).ShouldBe("/parameters/door common.value.too_long");
+        (await RefusedAsync(id, Give($$"""{"door":"{{new string('x', GivenValues.MaxText + 1)}}"}"""))).ShouldBe("/parameters/door common.value.too_long");
         (await RefusedAsync(id, Give(key: new string('k', AutomationControl.MaxClientKey + 1)))).ShouldBe("/clientKey common.value.too_long");
 
         // The right counts for the place of the automation; without the right to see it, it is not there.
