@@ -390,7 +390,7 @@ public sealed class VideoGatewayTests(VideoNodeFixture node) : IClassFixture<Vid
 
         var now = DateTimeOffset.UtcNow;
         var live = await TakenAsync(watcher, "/snapshot", null);
-        var timeline = JsonNode.Parse(await player.GetStringAsync($"{path}/timeline?from={now.AddHours(-2):yyyy-MM-ddTHH:mm:ssZ}&to={now:yyyy-MM-ddTHH:mm:ssZ}", Ct))!;
+        var timeline = JsonNode.Parse(await player.GetStringAsync($"{path}/timeline?from={now.AddMinutes(-50):yyyy-MM-ddTHH:mm:ssZ}&to={now:yyyy-MM-ddTHH:mm:ssZ}", Ct))!;
         var at = timeline["recordings"]!.AsArray()[0]!["from"]!.GetValue<DateTimeOffset>().AddMinutes(1);
         var recorded = await TakenAsync(player, "/playback/snapshot", new { at });
 
