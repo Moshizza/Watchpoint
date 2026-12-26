@@ -53,7 +53,7 @@ const open = (path: string, extra: Record<string, Handler> = {}) =>
 /** The list's entry of the door device. */
 const door = () =>
   within(screen.getByRole('navigation', { name: 'On this plan' }))
-    .getByRole('link', { name: /Front door|Door 1/ })
+    .getByRole('button', { name: /Front door|Door 1/ })
     .closest('li') as HTMLElement;
 
 const item = (view: string, removed = false) => ['p1', 1, view, removed];
@@ -67,12 +67,12 @@ describe('plan pages', () => {
     act(() => app.live.emitSnapshot('synoptics', [decode(item('a'))], 1));
     expect(await screen.findByRole('heading', { name: 'Ground floor 1' })).toBeDefined();
     const list = screen.getByRole('navigation', { name: 'On this plan' });
-    expect(within(list).getByRole('link', { name: 'Front door' })).toBeDefined();
+    expect(within(list).getByRole('button', { name: 'Front door' })).toBeDefined();
     expect(within(door()).getByLabelText(/unknown/i)).toBeDefined();
 
-    // A button that commands a device is not the device: no link, no state.
-    expect(within(list).getAllByRole('link')).toHaveLength(1);
-    expect(within(list).getByText('Unlock')).toBeDefined();
+    // A button that commands a device is not the device: no state. The device and the zone have one each.
+    expect(within(list).getAllByRole('status')).toHaveLength(2);
+    expect(within(within(list).getByText('Unlock').closest('li') as HTMLElement).queryByRole('status')).toBeNull();
 
     act(() => app.live.emitDelta('synoptics', decode(item('b')), 2));
     expect(await screen.findByRole('heading', { name: 'Ground floor 2' })).toBeDefined();
@@ -368,6 +368,35 @@ describe('clicks on a plan', () => {
     expect(within(card).queryByTestId('command-button')).toBeNull();
     fireEvent.keyDown(card, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Element details' })).toBeNull();
+    app.unmount();
+  });
+});
+
+describe('keyboard and search', () => {
+  it('SYN-U-044 opens the search of the plan with Ctrl+F on the plan and finds an element by its name', async () => {
+    const app = await open('/synoptics/p1');
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    const list = await screen.findByRole('navigation', { name: 'On this plan' });
+    expect(screen.queryByRole('search', { name: '' })).toBeNull();
+    fireEvent.keyDown(list, { key: 'f', ctrlKey: true });
+    const box = screen.getByRole('searchbox', { name: 'Search this plan' });
+    fireEvent.change(box, { target: { value: 'nothing like it' } });
+    expect(screen.getByText('Nothing found')).toBeDefined();
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(screen.queryByRole('searchbox', { name: 'Search this plan' })).toBeNull();
+    app.unmount();
+  });
+
+  it('SYN-U-040 gives the menu of a device from its row', async () => {
+    const app = await open('/synoptics/p1');
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    await screen.findByRole('navigation', { name: 'On this plan' });
+    fireEvent.contextMenu(within(door()).getByRole('button'));
+    const menu = screen.getByRole('menu', { name: 'Actions of the element' });
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
     app.unmount();
   });
 });
