@@ -31,6 +31,9 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
 
     private static readonly PermissionCode _view = PermissionCode.FromTrusted("operate.devices.view");
     private static readonly PermissionCode _viewAlarms = PermissionCode.FromTrusted("alarms.view");
+    private static readonly PermissionCode _acknowledge = PermissionCode.FromTrusted("alarms.acknowledge");
+    private static readonly PermissionCode _comment = PermissionCode.FromTrusted("alarms.comment");
+    private static readonly PermissionCode _close = PermissionCode.FromTrusted("alarms.close");
 
     /// <summary>Checks an automation.</summary>
     /// <param name="automation">The automation.</param>
@@ -66,6 +69,11 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
             foreach (var step in automation.Steps.OfType<Step.Command>())
             {
                 stepUp |= CheckStep(automation, step, name, now, problems);
+            }
+
+            foreach (var step in automation.Steps.OfType<Step.Effect>())
+            {
+                CheckEffect(automation, step, name, now, problems);
             }
         }
 
@@ -241,6 +249,53 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
                     with
                 { Severity = warning ? ProblemSeverity.Warning : ProblemSeverity.Error });
             }
+        }
+    }
+
+    /// <summary>
+    /// What a step needs on alarms (ALM §7.3): on the device it names or that started the run, else anywhere. Whether it is enough for the alarm a run
+    /// finds is asked again then.
+    /// </summary>
+    private void CheckEffect(Automation automation, Step.Effect step, string identity, DateTimeOffset now, List<Problem> problems)
+    {
+        IReadOnlyList<PermissionCode> needed = step switch
+        {
+            Step.RaiseAlarm => [_viewAlarms],
+            Step.ChangeAlarm s => [_viewAlarms, .. s.Closes ? [_acknowledge] : Array.Empty<PermissionCode>(), .. s.Comment is not null ? [_comment] : Array.Empty<PermissionCode>(),
+                .. s.Closes ? [_close] : Array.Empty<PermissionCode>()],
+            _ => [],
+        };
+        var scope = FlowCompiler.ScopeOf(automation.Trigger);
+        IReadOnlyList<Device>? devices = step switch
+        {
+            Step.RaiseAlarm { Device: { IsPlain: true } one } => site.Find(DeviceId.From(Guid.Parse(one.Source))) is { } device ? [device] : [],
+            Step.RaiseAlarm { Device.Single: "trigger.device" } or Step.ChangeAlarm { Alarm.Single: "trigger.alarm" } when scope is not null => site.Devices(scope.Widest()),
+            _ => null,
+        };
+        // More urgent needs the one, less urgent the other (ALM §7.3): which it will be is known in a run only.
+        var either = step is Step.ChangeAlarm { Priority: not null, Closes: false } ? new[] { _acknowledge, _close } : [];
+        var none = either.Length > 0 && !either.Any(p => rights.HasPermission(automation.Identity, p, now));
+        foreach (var permission in needed.Concat(either))
+        {
+            // A system alarm belongs to the whole site.
+            var everywhere = step is not Step.RaiseAlarm { Device: null } || Holds(permission, new AuthorizationTarget.System());
+            var missing = devices?.Where(d => !Holds(permission, new AuthorizationTarget.Device(d.Id))).ToList() ?? [];
+            if (!everywhere || missing.Count > 0 || !rights.HasPermission(automation.Identity, permission, now))
+            {
+                // Which of the devices it will be is known in a run only.
+                var some = either.Contains(permission) ? !none : missing.Count > 0 && missing.Count < devices!.Count;
+                problems.Add(Fields.Error(AutomationErrors.IdentityMissingRights, step.Path, ("identity", identity), ("permission", permission.Value), ("count", missing.Count), ("devices", Some(missing)))
+                    with
+                { Severity = some ? ProblemSeverity.Warning : ProblemSeverity.Error });
+            }
+        }
+
+        // An alarm that is raised has its priority here already.
+        bool Holds(PermissionCode permission, AuthorizationTarget target)
+        {
+            var decision = rights.Authorize(automation.Identity, permission, target, now);
+            return decision.Allowed && (step is not Step.RaiseAlarm raised || decision.EffectiveConstraints.Priorities is not { } range
+                || (raised.Priority >= range.Min && raised.Priority <= range.Max));
         }
     }
 
