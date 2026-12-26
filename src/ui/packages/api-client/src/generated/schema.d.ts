@@ -6169,6 +6169,7 @@ export interface components {
         };
         WebAddressesDto: {
             items: string[];
+            links: string[];
         };
         WebhookSettings: {
             url: string;

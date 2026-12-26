@@ -25015,11 +25015,18 @@
       },
       "WebAddressesDto": {
         "required": [
-          "items"
+          "items",
+          "links"
         ],
         "type": "object",
         "properties": {
           "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "links": {
             "type": "array",
             "items": {
               "type": "string"

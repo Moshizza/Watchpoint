@@ -25,7 +25,7 @@ public static class SynopticsEndpoints
         var group = endpoints.MapGroup("/api/v1/synoptics").WithTags("Synoptics").RequirePermission(View);
         group.MapGet("/", ListAsync).WithPaging().OperationRead().WithName("Synoptics_List").WithSummary("The plans the caller may open");
         group.MapGet("/web-addresses", ([FromServices] SynopticsSettings settings) => Results.Json(
-                new WebAddressesDto([.. UrlAllowList.Pages(settings.AllowedUrls).Select(a => a.AbsoluteUri)]), ApiJson.Options))
+                new WebAddressesDto([.. UrlAllowList.Pages(settings.AllowedUrls).Select(a => a.AbsoluteUri)], settings.AllowedUrls), ApiJson.Options))
             .OperationRead().Produces<WebAddressesDto>().WithName("Synoptics_WebAddresses").WithSummary("The addresses a web page widget may show");
         group.MapGet("/{id:guid}", GetAsync).OperationRead().WithName("Synoptics_Get").WithSummary("A plan, without what the caller may not see");
         group.MapGet("/for-location/{id:guid}", ForLocationAsync).OperationRead().WithName("Synoptics_ForLocation")
@@ -45,7 +45,7 @@ public static class SynopticsEndpoints
         return endpoints;
     }
 
-    internal sealed record WebAddressesDto(IReadOnlyList<string> Items);
+    internal sealed record WebAddressesDto(IReadOnlyList<string> Items, IReadOnlyList<string> Links);
 
     private static async Task<IResult> ListAsync(HttpContext http, [FromServices] IServiceProvider services,
         [FromQuery] Guid? location = null, [FromQuery] string? kind = null, [FromQuery] string? text = null)

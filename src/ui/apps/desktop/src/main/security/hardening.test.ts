@@ -164,6 +164,11 @@ describe('session guards', () => {
     ]) {
       expect(isPermissionAllowed(permission, `${site}/`, site)).toBe(false);
     }
+    // DSK-U-038: copying is for the node's own page; a frame inside it, another origin and reading stay refused.
+    expect(isPermissionAllowed('clipboard-sanitized-write', `${site}/app/desktop/`, site, [], true)).toBe(true);
+    expect(isPermissionAllowed('clipboard-sanitized-write', `${site}/app/desktop/`, site, [], false)).toBe(false);
+    expect(isPermissionAllowed('clipboard-sanitized-write', 'https://evil.example/', site, [], true)).toBe(false);
+    expect(isPermissionAllowed('clipboard-read', `${site}/`, site, [], true)).toBe(false);
     expect(isPermissionAllowed('media', `${site}/`, site, ['audio'])).toBe(false);
     expect(isPermissionAllowed('media', `${site}/`, site, ['video'])).toBe(false);
   });

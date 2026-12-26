@@ -446,7 +446,7 @@ export function drawList(
         appearance: e.appearance,
         visibleWhen: e.visibleWhen,
         action: actionOf(e, options.culture),
-        widget: widgetOf(e),
+        widget: widgetOf(e, options.culture),
       },
     });
   };

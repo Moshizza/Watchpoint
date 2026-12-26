@@ -82,7 +82,11 @@ export interface Wanted {
   readonly tooMany: boolean;
 }
 
-const devicesOf = (item: DrawItem) => (item.device === undefined ? item.members : [item.device, ...item.members]);
+const devicesOf = (item: DrawItem) => [
+  ...(item.device === undefined ? [] : [item.device]),
+  ...item.members,
+  ...(item.widget?.kind === 'chart' ? item.widget.series.map((s) => s.device) : []),
+];
 
 /**
  * The devices and zones of the items that touch the screen with a 10 % margin and show at this zoom. A plain scan:
@@ -119,7 +123,7 @@ export function trendsIn(placed: readonly Placed[], view: Box, scale: number): s
   return placed
     .filter(
       ({ item, box }) =>
-        item.trend !== undefined &&
+        (item.trend !== undefined || item.widget?.kind === 'chart') &&
         box.right >= view.left &&
         box.left <= view.right &&
         box.bottom >= view.top &&
