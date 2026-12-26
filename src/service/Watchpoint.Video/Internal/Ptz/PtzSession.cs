@@ -233,7 +233,8 @@ internal sealed class PtzSession(PtzSessions sessions, TicketGrant grant, WebSoc
         await _sending.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await client.SendAsync(JsonSerializer.SerializeToUtf8Bytes(message, ApiJson.Options), WebSocketMessageType.Text, true, ct).ConfigureAwait(false);
+            // Not cancelled: that would cut the connection, and the client would not hear why it ends. One that takes nothing is cut by the end.
+            await client.SendAsync(JsonSerializer.SerializeToUtf8Bytes(message, ApiJson.Options), WebSocketMessageType.Text, true, CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is WebSocketException or IOException or ObjectDisposedException)
         {

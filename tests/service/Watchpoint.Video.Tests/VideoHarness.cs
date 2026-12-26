@@ -116,6 +116,33 @@ internal sealed class VideoHarness : IAsyncDisposable
         return new TestViewer(near, served, Go2rtc.Signallings.LastOrDefault());
     }
 
+    /// <summary>
+    /// Lets time pass and waits for what follows from it. For the end of a connection: time that goes on while both sides say goodbye also uses up the second
+    /// they have for it, so another second passes only when nothing happened for half a real one (the watch may not have begun when the first passed).
+    /// </summary>
+    public async Task AdvanceAsync(TimeSpan by, Func<bool> condition)
+    {
+        Time.Advance(by);
+        var waited = TimeProvider.System.GetTimestamp();
+        await Eventually.UntilAsync(
+            () =>
+            {
+                if (condition())
+                {
+                    return true;
+                }
+
+                if (TimeProvider.System.GetElapsedTime(waited) > TimeSpan.FromMilliseconds(500))
+                {
+                    waited = TimeProvider.System.GetTimestamp();
+                    Time.Advance(TimeSpan.FromSeconds(1));
+                }
+
+                return false;
+            },
+            ct: Ct);
+    }
+
     /// <summary>Lets time pass in steps of a second until something is so.</summary>
     public Task AdvanceUntilAsync(Func<bool> condition) => Eventually.UntilAsync(
         () =>
@@ -324,8 +351,16 @@ internal sealed class FakeAudit : IAuditSink
 {
     public ConcurrentQueue<AuditRecord> Records { get; } = new();
 
+    /// <summary>Gets or sets a value indicating whether nothing can be written.</summary>
+    public bool Fails { get; set; }
+
     public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
     {
+        if (Fails)
+        {
+            throw new IOException("no space left");
+        }
+
         Records.Enqueue(record);
         return ValueTask.CompletedTask;
     }

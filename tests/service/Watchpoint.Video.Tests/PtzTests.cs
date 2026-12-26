@@ -122,6 +122,7 @@ public sealed class PtzTests
         await client.SendAsync(Left);
         await Eventually.UntilAsync(() => node.Lock.Moves.Count == 1, ct: Ct);
         node.Lock.Ended.ShouldBeEmpty();
+        var said = client.ReasonAsync();
 
         switch (reason)
         {
@@ -148,14 +149,31 @@ public sealed class PtzTests
                 break;
         }
 
-        await node.AdvanceUntilAsync(() => client.Served.IsCompleted);
+        await node.AdvanceAsync(TimeSpan.FromSeconds(1), () => client.Served.IsCompleted);
+        await client.Served;
         node.Lock.Ended.ShouldBe([node.Lock.Moves[0].Caller.Source]);
         node.Lock.LetGo.Count.ShouldBe(reason == "rightLost" ? 1 : 0);
         node.Ptz.CountOf(VideoHarness.Alice.User).ShouldBe(0);
         if (reason is not ("left" or "shutdown"))
         {
-            (await client.ReasonAsync()).ShouldBe(reason);
+            (await said).ShouldBe(reason);
         }
+    }
+
+    [Fact]
+    public async Task VID_U_087_A_client_that_is_being_told_something_is_told_the_end_too()
+    {
+        await using var node = await VideoHarness.StartAsync();
+        var taken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = await OpenAsync(node, wrap: s => new SlowSocket(s, taken.Task));
+        var said = client.ReasonAsync();
+
+        node.Sessions.Revoked[VideoHarness.Alice.Session] = true;
+        await node.AdvanceAsync(TimeSpan.FromSeconds(1), () => !node.Lock.Ended.IsEmpty);
+        taken.SetResult();
+
+        await client.Served;
+        (await said).ShouldBe("sessionRevoked");
     }
 
     [Fact]
@@ -222,13 +240,13 @@ public sealed class PtzTests
         await open.Served;
     }
 
-    private static async Task<Client> OpenAsync(VideoHarness node, CancellationTokenSource? gone = null)
+    private static async Task<Client> OpenAsync(VideoHarness node, CancellationTokenSource? gone = null, Func<WebSocket, WebSocket>? wrap = null)
     {
         var ticket = (await node.Service.RequestPtzAsync(VideoHarness.Camera, VideoHarness.Alice, Ct)).Value;
         ticket.WsUrl.ShouldBe("/video/v1/ptz?ticket=" + ticket.Ticket);
         var grant = node.Ptz.Admit(ticket.Ticket, VideoHarness.Alice.Address).Value;
         var (near, far) = await SocketPair.CreateAsync();
-        return new Client(near, node.Ptz.ServeAsync(grant, far, gone?.Token ?? CancellationToken.None));
+        return new Client(near, node.Ptz.ServeAsync(grant, wrap?.Invoke(far) ?? far, gone?.Token ?? CancellationToken.None));
     }
 
     private sealed class Client(WebSocket socket, Task served)
