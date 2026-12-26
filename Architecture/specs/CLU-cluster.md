@@ -137,7 +137,8 @@ A node that joins gets every secret of the site, so this exchange trusts neither
   secret itself is never sent**, so no proxy or log can have it.
 - **Answer**: `JoinBundle` (site id, database settings without passwords, routes, CA, the two certificates, the known nodes (§4.2), the secrets) under AES-256-GCM; the key comes by
   HKDF-SHA256 from an ephemeral ECDH agreement and an HMAC of the request with the token. Who reads the connection cannot open it; who answers in place
-  of the cluster without the token cannot make one. The new node also accepts only a server whose chain ends in the CA of the token.
+  of the cluster without the token cannot make one. The new node checks the
+  certificate the server showed with the answer (§4.5): only then it knows the CA whose hash is in the token.
 - **Once**: the token is used up (compare-and-set) just before the answer is made; the same request again gets nothing. Unknown, used, expired and wrong are
   one answer after the same work. The audit record `cluster.nodeJoined` is written before the answer.
 - **A refusal costs nothing** once the token is proved: another version, an id or name that is a member, fields or CSRs that cannot be used, two nodes without a
@@ -227,16 +228,17 @@ stream or bucket has as many as there are servers for: 1 with one or two servers
 started. It does not talk to the service, which must not run.
 
 1. **A site of its own** (`Site:Id`, `secrets`, `certs` or an event log in its folders) is refused before the token is read: it would be lost.
-2. **The token** comes from `--token-file`, a prompt that shows nothing, or the input; a word too many on the command line is refused and not repeated.
+2. **A master key provider** that can hold no key here (`environment` without its variable) is told next. **The token** comes from `--token-file`, a prompt that shows nothing, or the input; a word too many on the command line is refused and not repeated.
 3. **The request** of §4.1. The id of the node is the same at the next try. The CA is known only from the answer (a server does not send it, the token has only
    its hash), so the certificate the server showed is checked with the answer: of the site CA, or one this machine trusts for the address. Until then nothing
    secret was sent, and only a holder of the token can make the answer. `http` only to this machine.
-4. **`<Data>/join.pending`** (this account only) holds everything in the layout of a data folder: the secrets sealed under the master key (SEC §6.4), the
+4. **`<Data>/join.pending`** (this account only; on Windows SYSTEM, the administrators and the service, set before the first secret is written) holds everything in the layout of a data folder: the secrets sealed under the master key (SEC §6.4), the
    certificates, and last `plan.json`, which has no secret. No key is a plain file, except the master key of the provider `file`, as on every node.
 5. **Tried with it**: the database of the site with its password, and the event log servers: TLS with the new certificate, a known key on the other side,
    and its greeting, which a server gives only to a node it knows. One must answer; the first is reached by the address that was typed.
 6. **Put in its place**: `secrets`, `certs`, `peers.json`, `watchpoint.json` (site, node id, database, routes, `Cluster:Enabled`; everything else of the node
-   stays, but not `Nats:ServerName`), then the folder goes. As root the files get the owner of the data folder.
+   stays, but not `Nats:ServerName`), then the folder is renamed to `join.done`, which ends the join in one step, and deleted. As root, what is new gets the owner of the
+   data folder; the settings file keeps its own.
 
 - **Cut off or not reached** (exit code 75): `--continue`, without a token. While `join.pending` exists the host does not start (log 1108, exit code 78): half
   of a join would begin a site of its own with the secrets of the cluster. Before the folder is complete there is nothing to continue: a new token.

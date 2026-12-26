@@ -17,6 +17,23 @@ public sealed record JoinedNodeCertificates(string Ca, string Server, ECDsa Serv
 /// <summary>The other side of <see cref="IClusterJoinSecrets.Export"/> (spec SEC §6.4): the secrets of a cluster in the data folder of a new node.</summary>
 public static class JoinedNodeSecrets
 {
+    /// <summary>Whether the provider of the node can hold the key of a cluster, asked before a token is used.</summary>
+    /// <param name="options">The node.</param>
+    /// <returns>Success, or <c>secrets.master_key.unavailable</c>.</returns>
+    public static Result CanWrite(SecretsOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var keys = new MasterKeyAccessor(options, Environment.GetEnvironmentVariable, Microsoft.Extensions.Logging.Abstractions.NullLogger<MasterKeyAccessor>.Instance);
+        try
+        {
+            return keys.IsAvailable ? Result.Success() : SecretsErrors.MasterKeyUnavailable(keys.ProviderName, "it holds no key here; set the master key of the cluster first");
+        }
+        catch (SecretsException ex)
+        {
+            return ex.Error;
+        }
+    }
+
     /// <summary>
     /// Writes the master key where the provider of the node keeps it, and the shared secrets and the own keys sealed under it. Only into a folder without a
     /// master key: a node with secrets of its own would lose them.

@@ -44,6 +44,16 @@ public sealed class MasterKeyAndBootstrapTests : IDisposable
         X509Certificate2.CreateFromPem(there.GetNodeLink().Certificate).Thumbprint.ShouldBe(node.Thumbprint);
         second.Bootstrap.Exists("nats.token").ShouldBeFalse();
 
+        if (OperatingSystem.IsWindows())
+        {
+            using var windows = new SecretsHarness();
+            windows.Options.MasterKeyProvider = DpapiMasterKeyProvider.ProviderName;
+            JoinedNodeSecrets.Write(windows.Options, bytes, certificates, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
+            windows.Keys.Ring.Current.KeyId.ShouldBe(first.Keys.Ring.Current.KeyId);
+            File.Exists(Path.Combine(windows.Options.SecretsDirectory, "master.key")).ShouldBeFalse("protected, not plain");
+            JoinedNodeSecrets.Write(windows.Options, bytes, certificates, NullLoggerFactory.Instance).IsSuccess.ShouldBeFalse();
+        }
+
         // A node with secrets of its own keeps them; with the environment provider the operator must have set the key of the cluster.
         JoinedNodeSecrets.Write(second.Options, bytes, certificates, NullLoggerFactory.Instance).Error.Code.Value.ShouldBe(SecretsErrors.MasterKeyUnavailableCode);
         using var third = new SecretsHarness(new Dictionary<string, string> { [EnvironmentMasterKeyProvider.KeyVariable] = Convert.ToBase64String(new byte[32]) });

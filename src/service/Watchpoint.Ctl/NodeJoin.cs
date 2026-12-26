@@ -64,6 +64,11 @@ internal sealed class NodeJoin
         if (_options.Address is { } address)
         {
             RefuseSiteOfItsOwn();
+            if (JoinedNodeSecrets.CanWrite(Secrets(_settings.Node.Id)) is { IsSuccess: false } cannot)
+            {
+                throw new CtlException($"This node cannot keep the secrets of a cluster (Secrets:MasterKeyProvider): {Reason(cannot)}. The token was not used.");
+            }
+
             var token = ReadToken();
             plan = await RequestAsync(address, token, ct).ConfigureAwait(false);
         }
@@ -158,12 +163,12 @@ internal sealed class NodeJoin
                 : Array.Empty<string>();
             var plan = new JoinPlan(nodeId, bundle.SiteId, bundle.Settings, [.. typed.Concat(bundle.Routes).Distinct(StringComparer.OrdinalIgnoreCase)], bundle.Peers);
             _pending.Create();
-            var written = JoinedNodeSecrets.Write(Secrets(plan), bundle.Secrets, new JoinedNodeCertificates(bundle.CaCertificate, bundle.ServerCertificate, serverKey, bundle.NodeCertificate, nodeKey),
+            var written = JoinedNodeSecrets.Write(Secrets(nodeId), bundle.Secrets, new JoinedNodeCertificates(bundle.CaCertificate, bundle.ServerCertificate, serverKey, bundle.NodeCertificate, nodeKey),
                 NullLoggerFactory.Instance);
             if (!written.IsSuccess)
             {
                 _pending.Discard();
-                throw new CtlException("The secrets of the cluster cannot be kept on this node: " + (written.Error.Args.TryGetValue("reason", out var reason) ? reason : written.Error.Code.Value)
+                throw new CtlException("The secrets of the cluster cannot be kept on this node: " + Reason(written)
                     + ". The token is used up: make a new one.");
             }
 
@@ -327,10 +332,13 @@ internal sealed class NodeJoin
     private static CtlException Later(string what, string? why) => new(
         $"This node was let in, but it does not reach {what}: {why}. Nothing is in its place yet. Open the way (firewall, name, address), then: wpctl cluster join --continue", ExitCodes.Temporary);
 
-    private SecretsOptions Secrets(JoinPlan plan) => new()
+    private static string Reason(Watchpoint.Kernel.Results.Result failed) =>
+        Convert.ToString(failed.Error.Args.TryGetValue("reason", out var reason) ? reason : failed.Error.Code.Value, CultureInfo.InvariantCulture)!;
+
+    private SecretsOptions Secrets(Guid nodeId) => new()
     {
         DataDirectory = _pending.Folder,
-        NodeId = plan.NodeId.ToString("D"),
+        NodeId = nodeId.ToString("D"),
         MasterKeyProvider = _configuration["Secrets:MasterKeyProvider"],
     };
 

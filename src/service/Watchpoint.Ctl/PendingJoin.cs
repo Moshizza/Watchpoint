@@ -25,17 +25,22 @@ internal sealed class PendingJoin(string data, string natsStore, string configPa
     /// <summary>Gets the folder; it has the layout of a data folder.</summary>
     public string Folder { get; } = Path.Combine(data, "join.pending");
 
+    private readonly string _gone = Path.Combine(data, "join.done");
+
     private string PlanPath => Path.Combine(Folder, "plan.json");
 
     public JoinPlan? Read() => File.Exists(PlanPath) ? JsonSerializer.Deserialize<JoinPlan>(File.ReadAllBytes(PlanPath), JsonSerializerOptions.Web) : null;
 
-    /// <summary>An empty folder for this account only.</summary>
+    /// <summary>An empty folder that no other account can read, before the first secret is written to it.</summary>
+    /// <exception cref="CtlException">The rights cannot be set.</exception>
     public void Create()
     {
         Discard();
         if (OperatingSystem.IsWindows())
         {
+            // The data folder of a node that was never started can still have the rights of the folder above it.
             Directory.CreateDirectory(Folder);
+            WindowsRights.Restrict(Folder);
         }
         else
         {
@@ -43,15 +48,22 @@ internal sealed class PendingJoin(string data, string natsStore, string configPa
         }
     }
 
+    /// <summary>One step ends it: a folder is not deleted in one, and half of it would be taken for a join that is not finished.</summary>
     public void Discard()
     {
+        if (Directory.Exists(_gone))
+        {
+            Directory.Delete(_gone, recursive: true);
+        }
+
         if (Directory.Exists(Folder))
         {
-            Directory.Delete(Folder, recursive: true);
+            Directory.Move(Folder, _gone);
+            Directory.Delete(_gone, recursive: true);
         }
     }
 
-    public void Write(JoinPlan plan) => Replace(PlanPath, JsonSerializer.Serialize(plan, JsonSerializerOptions.Web));
+    public void Write(JoinPlan plan) => Replace(PlanPath, JsonSerializer.Serialize(plan, JsonSerializerOptions.Web), null);
 
     /// <summary>Puts everything in its place; what is there already from an earlier time is left alone.</summary>
     /// <param name="plan">The plan.</param>
@@ -62,14 +74,27 @@ internal sealed class PendingJoin(string data, string natsStore, string configPa
             var from = Path.Combine(Folder, name);
             if (Directory.Exists(from))
             {
+                if (OperatingSystem.IsWindows())
+                {
+                    WindowsRights.Restrict(from);
+                }
+
+                GiveToOwnerOf(data, from);
                 Directory.Move(from, Path.Combine(data, name));
             }
         }
 
-        Directory.CreateDirectory(natsStore);
-        Replace(Path.Combine(natsStore, "peers.json"), JsonSerializer.Serialize(plan.Peers, JsonSerializerOptions.Web));
-        Replace(configPath, Merge(File.Exists(configPath) ? File.ReadAllText(configPath) : "{}", plan));
-        GiveToOwnerOf(data, [Path.Combine(data, "secrets"), Path.Combine(data, "certs"), natsStore, configPath]);
+        // What is new belongs to the account of the service, the owner of the data folder; what was there keeps its owner.
+        if (!Directory.Exists(natsStore))
+        {
+            Directory.CreateDirectory(natsStore);
+            GiveToOwnerOf(data, natsStore);
+        }
+
+        var peers = Path.Combine(natsStore, "peers.json");
+        Replace(peers, JsonSerializer.Serialize(plan.Peers, JsonSerializerOptions.Web), File.Exists(peers) ? peers : natsStore);
+        var exists = File.Exists(configPath);
+        Replace(configPath, Merge(exists ? File.ReadAllText(configPath) : "{}", plan), exists ? configPath : data);
         Discard();
     }
 
@@ -117,38 +142,56 @@ internal sealed class PendingJoin(string data, string natsStore, string configPa
         return section;
     }
 
-    private static void Replace(string path, string text)
+    /// <summary>Replaces a file in one step.</summary>
+    /// <param name="path">The file.</param>
+    /// <param name="text">Its text.</param>
+    /// <param name="ownerOf">Whose owner and group it gets, when root writes it.</param>
+    private static void Replace(string path, string text, string? ownerOf)
     {
-        var temp = path + ".tmp";
-        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write, Share = FileShare.None };
+        // Another name each time, and never one that is there: what appeared meanwhile is not written to.
+        var temp = path + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
         if (!OperatingSystem.IsWindows())
         {
-            File.Delete(temp);
             options.UnixCreateMode = File.Exists(path) ? File.GetUnixFileMode(path) : UnixFileMode.UserRead | UnixFileMode.UserWrite;
         }
 
-        using (var stream = new FileStream(temp, options))
+        try
         {
-            stream.Write(System.Text.Encoding.UTF8.GetBytes(text));
-            stream.Flush(flushToDisk: true);
-        }
+            using (var stream = new FileStream(temp, options))
+            {
+                stream.Write(System.Text.Encoding.UTF8.GetBytes(text));
+                stream.Flush(flushToDisk: true);
+            }
 
-        File.Move(temp, path, overwrite: true);
+            if (ownerOf is not null)
+            {
+                GiveToOwnerOf(ownerOf, temp);
+            }
+
+            File.Move(temp, path, overwrite: true);
+        }
+        catch
+        {
+            File.Delete(temp);
+            throw;
+        }
     }
 
-    /// <summary>Root writes the files, the service account reads them: they get the owner of the data folder. Windows: they inherit its rights.</summary>
-    private static void GiveToOwnerOf(string folder, IReadOnlyList<string> paths)
+    /// <summary>Root writes the files, the service account reads them. Windows: the rights say it.</summary>
+    private static void GiveToOwnerOf(string reference, string path)
     {
         if (OperatingSystem.IsWindows() || !Environment.IsPrivilegedProcess)
         {
             return;
         }
 
-        using var chown = Process.Start(new ProcessStartInfo("chown", ["-R", "--reference=" + folder, "--", .. paths]) { UseShellExecute = false })!;
+        var tool = File.Exists("/usr/bin/chown") ? "/usr/bin/chown" : "/bin/chown";
+        using var chown = Process.Start(new ProcessStartInfo(tool, ["-R", "--reference=" + reference, "--", path]) { UseShellExecute = false })!;
         chown.WaitForExit();
         if (chown.ExitCode != 0)
         {
-            throw new CtlException("The files could not be given to the account of the service (the owner of the data folder). Run wpctl cluster join --continue again.");
+            throw new CtlException($"{path} could not be given to the owner of {reference}. Then: wpctl cluster join --continue");
         }
     }
 }
