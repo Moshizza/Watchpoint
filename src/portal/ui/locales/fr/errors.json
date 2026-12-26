@@ -1,0 +1,58 @@
+{
+  "page": {
+    "offline": "Le portail est injoignable. Vérifiez votre connexion et réessayez.",
+    "failed": "Une erreur est survenue. Réessayez plus tard.",
+    "signedOut": "Vous n’êtes plus connecté. Reconnectez-vous.",
+    "tooMany": "Trop de tentatives. Attendez une minute et réessayez.",
+    "passwordsDiffer": "Les deux mots de passe ne sont pas identiques."
+  },
+  "portal": {
+    "signIn": {
+      "refused": "La connexion a été refusée. Vérifiez votre saisie. Après plusieurs essais, attendez 15 minutes."
+    },
+    "secondFactor": {
+      "not_open": "Le second facteur ne peut pas être configuré ou réinitialisé maintenant. S’il est déjà activé, un administrateur peut le réinitialiser.",
+      "code_wrong": "Ce code n’est pas correct. Saisissez celui que l’application affiche maintenant et vérifiez l’heure de votre téléphone."
+    },
+    "password": {
+      "link_invalid": "Ce lien n’est plus valable. Demandez-en un nouveau.",
+      "too_weak": "Ce mot de passe est trop facile à deviner. Utilisez au moins 12 caractères, dont au moins 5 différents."
+    },
+    "not_found": "Cet élément n’existe pas ou vous ne pouvez pas le voir.",
+    "invalid": "Le formulaire contient une valeur non valide. Vérifiez votre saisie.",
+    "conflict": "Cet élément a changé entre-temps. Rechargez la page.",
+    "forbidden": "Vous n’êtes pas autorisé à faire cela.",
+    "csrf": "Cette page est trop ancienne. Rechargez-la.",
+    "user": {
+      "not_created": "Le compte n’a pas été créé. L’adresse est peut-être déjà utilisée.",
+      "own_account": "Une autre personne doit le faire pour votre compte.",
+      "too_many_links": "Un lien a été envoyé récemment. Attendez cinq minutes ; cinq liens par jour au maximum."
+    },
+    "role": {
+      "not_allowed": "Ce compte ne peut pas avoir ce rôle.",
+      "last_administrator": "C’est le dernier administrateur. Nommez d’abord quelqu’un d’autre."
+    },
+    "organisation": {
+      "reference_in_use": "Une autre organisation a cette référence."
+    },
+    "order": {
+      "invalid": "La commande n’est pas valide. Vérifiez votre saisie.",
+      "csv_invalid": "Le fichier contient des lignes non valides. Rien n’a été importé."
+    },
+    "request": {
+      "invalid": "Ce n’est pas une demande de licence valide.",
+      "refused": "La demande de licence a été refusée. Vérifiez le code d’activation avec votre partenaire.",
+      "too_many": "Il y a trop de demandes pour cette installation. Réessayez demain.",
+      "lines_invalid": "Les lignes de la licence ne sont pas valides.",
+      "own_order": "La personne qui a saisi la commande ne peut pas approuver sa demande.",
+      "key_not_confirmed": "Confirmez d’abord que la nouvelle clé appartient au client.",
+      "models_differ": "Une demande ne peut pas contenir des produits avec des types de licence différents.",
+      "term_over": "La durée de cette commande est écoulée."
+    },
+    "signer": {
+      "unavailable": "Le service de signature est injoignable. La demande garde son approbation ; réessayez plus tard.",
+      "refused": "Le service de signature a refusé cette licence. Prévenez l’exploitant du portail.",
+      "not_verified": "La signature n’a pas pu être vérifiée ; la licence n’a pas été enregistrée. Prévenez l’exploitant du portail."
+    }
+  }
+}

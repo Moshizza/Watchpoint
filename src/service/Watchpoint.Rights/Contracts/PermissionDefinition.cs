@@ -41,6 +41,9 @@ public enum ConstraintKind
 
     /// <summary>Maximum look-back of a playback.</summary>
     MaxLookback,
+
+    /// <summary>Who gets a camera when several want to move it.</summary>
+    PtzPriority,
 }
 
 /// <summary>A permission of the catalogue (spec RGT §4).</summary>

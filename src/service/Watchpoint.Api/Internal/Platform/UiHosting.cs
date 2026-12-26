@@ -1,3 +1,5 @@
+using Microsoft.Extensions.DependencyInjection;
+using Watchpoint.Api.Contracts;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -83,7 +85,11 @@ internal static partial class UiHosting
     {
         var host = request.Host.ToUriComponent();
         var socket = HostPattern().IsMatch(host) ? $" {(request.IsHttps ? "wss" : "ws")}://{host}" : string.Empty;
-        return "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; " +
+        // Never our own origin: a page framed from it could act as the person looking at it. None named: no entry.
+        var own = $"{request.Scheme}://{host}";
+        var frames = (request.HttpContext.RequestServices?.GetServices<IFrameSources>() ?? [])
+            .SelectMany(s => s.Origins).Where(o => !string.Equals(o, own, StringComparison.OrdinalIgnoreCase)).Distinct().ToList();
+        return (frames.Count == 0 ? string.Empty : $"frame-src {string.Join(' ', frames)}; ") + "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; " +
             $"connect-src 'self'{socket}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'";
     }
 

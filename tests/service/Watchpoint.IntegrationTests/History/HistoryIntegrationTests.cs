@@ -224,7 +224,7 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         var third = Enumerable.Range(51, 25).Select(n => Envelope(node, RecordKinds.Event, Forced(n), door)).ToList();
         await writer.AppendAsync(third, Ct);
         using var crashed = new CancellationTokenSource();
-        var dying = await node.StartServiceAsync(c => new CrashBeforeAckFactory(c, () => crashed.Cancel()), Ct);
+        var dying = await node.StartServiceAsync(c => new CrashBeforeAckFactory(c, () => crashed.Cancel()), ct: Ct);
         (await node.WaitForCountAsync(Count, 77, Wait, Ct)).ShouldBe(77);
         await dying.StopAsync(Ct);
         var survivor = await node.StartServiceAsync(ct: Ct);
@@ -239,6 +239,58 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         page.Items.Count.ShouldBe(30);
         page.NextCursor.ShouldNotBeNull();
         page.Items.Select(e => e.ReceivedTime).ShouldBe(page.Items.Select(e => e.ReceivedTime).OrderDescending());
+    }
+
+    /// <summary>Two nodes on one log and one database; the leases go back and forth while records come, and for a moment both read.</summary>
+    [Fact]
+    public async Task HIS_I_051_Two_nodes_take_turns_and_each_record_is_stored_once()
+    {
+        var node = await StartAsync(nameof(HIS_I_051_Two_nodes_take_turns_and_each_record_is_stored_once), new HistorySettings { MaxWait = TimeSpan.FromMilliseconds(50), LagWarning = TimeSpan.FromHours(1) });
+        var door = node.AddDevice(3);
+        TestLeaseGate a = new(), b = new();
+        string[] consumers = ["his-events", "his-properties"];
+        await node.StartServiceAsync(ct: Ct, gate: a);
+        await node.StartServiceAsync(ct: Ct, gate: b);
+        Array.ForEach(consumers, a.Gain);
+        TestLeaseGate reads = a, waits = b;
+        var sent = 0;
+        async Task SendAsync()
+        {
+            for (var i = 0; i < 20; i++)
+            {
+                await node.Pipeline.Writer.AppendAsync(
+                    [
+                        Envelope(node, RecordKinds.Event, Forced(++sent), door),
+                        Envelope(node, RecordKinds.Property, new PropertyRecordBody("temperature.value", WpValue.Int(sent), Quality.Good, null), door),
+                    ],
+                    Ct);
+            }
+        }
+
+        for (var turn = 0; turn < 6; turn++)
+        {
+            await SendAsync();
+            if (turn % 2 == 0)
+            {
+                // The next one begins before the last one has stopped.
+                Array.ForEach(consumers, waits.Gain);
+                await SendAsync();
+                Array.ForEach(consumers, reads.Lose);
+            }
+            else
+            {
+                Array.ForEach(consumers, reads.Lose);
+                Array.ForEach(consumers, waits.Gain);
+            }
+
+            (reads, waits) = (waits, reads);
+        }
+
+        (await node.WaitForCountAsync("SELECT count(*) FROM wp_history.events", sent, Wait, Ct)).ShouldBe(sent);
+        (await node.WaitForCountAsync("SELECT count(*) FROM wp_history.property_changes", sent, Wait, Ct)).ShouldBe(sent);
+        await Task.Delay(TimeSpan.FromMilliseconds(500), TimeProvider.System, Ct);
+        (await node.CountAsync("SELECT count(*) FROM wp_history.events", Ct)).ShouldBe(sent);
+        (await node.CountAsync("SELECT count(DISTINCT record_id) FROM wp_history.property_changes", Ct)).ShouldBe(sent);
     }
 
     private static AlarmTransitionBody Alarm(Guid id, AlarmHistoryState state, int count, DateTimeOffset raised, Guid? by = null, DateTimeOffset? ack = null, DateTimeOffset? closed = null, int priority = 3) => new(
@@ -266,7 +318,7 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
 
         // The crash trick again: the batch is stored, not acknowledged, and read a second time by the next process.
         using var crashed = new CancellationTokenSource();
-        var dying = await node.StartServiceAsync(c => new CrashBeforeAckFactory(c, () => crashed.Cancel()), Ct);
+        var dying = await node.StartServiceAsync(c => new CrashBeforeAckFactory(c, () => crashed.Cancel()), ct: Ct);
         (await node.WaitForCountAsync("SELECT count(*) FROM wp_history.alarm_timeline", 5, Wait, Ct)).ShouldBe(5);
         await dying.StopAsync(Ct);
         await node.StartServiceAsync(ct: Ct);

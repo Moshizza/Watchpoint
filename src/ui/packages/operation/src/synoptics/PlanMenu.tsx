@@ -1,4 +1,5 @@
 import { useT } from '@watchpoint/i18n';
+import { ProblemToast } from '@watchpoint/ui';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
 import { useAcknowledge } from '../alarms/actions.ts';
@@ -8,6 +9,14 @@ import { useAlarmText } from '../alarms/text.ts';
 import { useOperation } from '../app/context.tsx';
 import { within } from './keyboard.ts';
 
+/**
+ * The address of a route of this application: the route after `#`, where it is read at a start. Without the query,
+ * which names a profile of this machine.
+ */
+function linkTo(route: string): string {
+  return `${window.location.origin}${window.location.pathname}#${route}`;
+}
+
 export interface MenuAt {
   readonly device: string;
   /** Pixels from the top left of the drawing and its list. */
@@ -16,7 +25,7 @@ export interface MenuAt {
 }
 
 /** The context menu of a device on a plan (spec SYN §7.3): right click, long press or the menu key. */
-export function PlanMenu({ at, onClose }: { at: MenuAt; onClose: () => void }) {
+export function PlanMenu({ plan, at, onClose }: { plan: string; at: MenuAt; onClose: () => void }) {
   const t = useT('app');
   const { platform, extensions } = useOperation();
   const menu = useRef<HTMLDivElement>(null);
@@ -59,6 +68,20 @@ export function PlanMenu({ at, onClose }: { at: MenuAt; onClose: () => void }) {
       {extensions.some((e) => e.id === 'alarms') ? (
         <Acknowledge device={at.device} className={entry} onClose={onClose} />
       ) : null}
+      <button
+        type="button"
+        role="menuitem"
+        className={entry}
+        onClick={() => {
+          // A failed copy is said: else one pastes what was copied before.
+          navigator.clipboard.writeText(linkTo(`/synoptics/${plan}?focus=${at.device}`)).catch(() => {
+            ProblemToast.error(t('synoptics.copyFailed'));
+          });
+          onClose();
+        }}
+      >
+        {t('synoptics.copyLink')}
+      </button>
       {open === undefined ? null : (
         <button
           type="button"

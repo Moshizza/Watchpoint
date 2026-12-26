@@ -6,17 +6,21 @@ using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Actions;
+using Watchpoint.Alarms.Internal.Configuration;
 using Watchpoint.Alarms.Internal.Engine;
 using Watchpoint.Alarms.Internal.Lifecycle;
+using Watchpoint.Alarms.Internal.Procedures;
 using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Alarms.Internal.Storage;
 using Watchpoint.Commands.Contracts;
+using Watchpoint.Configuration.Contracts;
 using Watchpoint.History.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Pipeline;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Logging;
@@ -39,6 +43,7 @@ public sealed class ActionTests : IDisposable
     private readonly RecordingHook _hook = new();
     private readonly FakeCommands _commands = new();
     private readonly AlarmPopupChannel _popups = new();
+    private FakeAutomations? _automations;
     private readonly LogCollector _logs = new();
     private readonly ILoggerFactory _loggers;
     private readonly AlarmMetrics _metrics = new();
@@ -55,7 +60,7 @@ public sealed class ActionTests : IDisposable
         codec.Register();
         _loggers = LoggerFactory.Create(b => b.AddProvider(_logs));
         var runner = new AlarmActionRunner(
-            [new CommandActionHandler(new FixedIdentity(), _commands), new PopupActionHandler(_popups)],
+            [new CommandActionHandler(new FixedIdentity(), _commands), new PopupActionHandler(_popups), new AutomationActionHandler(new FixedIdentity(), () => _automations)],
             _partitions, _time, _metrics, _loggers.CreateLogger<AlarmActionRunner>());
         _runtime = new AlarmRuntime(_rules, codec, registry, notifications: _hook, actions: runner);
         _service = new AlarmService(_runtime, new FakeOperations(new AlarmActionHandler(_runtime, new AlarmActionRights(new FakeRights()), _time), _partitions), new AlarmActionRights(new FakeRights()), _time);
@@ -284,7 +289,7 @@ public sealed class ActionTests : IDisposable
     [Fact]
     public void ALM_U_122_Unavailable_action_kinds_ignored_with_warning()
     {
-        var rule = Use(Action(AlarmActionOn.Raised, AlarmActionKind.Automation, """{ "automationId": "x" }"""),
+        var rule = Use(Action(AlarmActionOn.Raised, AlarmActionKind.Automation, """{ "automationId": "0198f000-0000-7000-8000-000000000001" }"""),
             Action(AlarmActionOn.Raised, AlarmActionKind.Snapshot, """{ "cameras": "linked" }"""),
             Action(AlarmActionOn.Raised, AlarmActionKind.Bookmark, """{ "cameras": "linked", "text": "t" }"""),
             Action(AlarmActionOn.Raised, AlarmActionKind.Script, """{ "scriptId": "s", "function": "f" }"""),
@@ -296,6 +301,141 @@ public sealed class ActionTests : IDisposable
             _unavailableKinds.Select(k => $"Alarm action {k} for {alarm.Id.Value} ignored: its module is not available"));
         _logs.WithEventId(2631).ShouldAllBe(l => l.Level == LogLevel.Warning);
         _partitions.Records.Select(r => r.Kind).ShouldBe(["alarm.raised"], "nothing on the timeline");
+    }
+
+    [Fact]
+    public async Task ALM_U_254_Action_Automation_asks_for_a_run_with_what_makes_it_the_same_one()
+    {
+        _automations = new FakeAutomations();
+        var id = Guid.NewGuid();
+        var rule = Use(Action(AlarmActionOn.Raised, AlarmActionKind.Popup, "{}"),
+            Action(AlarmActionOn.Raised, AlarmActionKind.Automation, $$$"""{ "automationId": "{{{id}}}", "parameters": { "door": "main" } }"""),
+            Action(AlarmActionOn.Raised, AlarmActionKind.Automation, $$"""{ "automationId": "{{id}}" }"""));
+        var alarm = Raise(rule, Ids.D1);
+        _automations.Answer = s => s.Action == 2 ? Error.Conflict("aut.call.not_called") : Result.Success();
+        await RunEffects();
+
+        _automations.Started.Select(s => (s.Automation.Value, s.Identity, s.Alarm, s.RuleKey, s.On, s.Action, s.At, s.Cause)).ShouldBe(
+            [(id, _identity, alarm.Id, "forced", AlarmActionOn.Raised, 1, _t0, null), (id, _identity, alarm.Id, "forced", AlarmActionOn.Raised, 2, _t0, null)]);
+        _automations.Started[0].Parameters!.Value.GetProperty("door").GetString().ShouldBe("main");
+        _automations.Started[1].Parameters.ShouldBeNull();
+        Executed().Where(e => e.GetProperty("kind").GetString() == "automation").Select(e => e.GetProperty("outcome").GetString()).ShouldBe(["succeeded", "failed"]);
+
+        // An automation made the change: the run is handed on, for the rule against loops.
+        var run = AutomationRunId.New();
+        await new AutomationActionHandler(new FixedIdentity(), () => _automations).ExecuteAsync(new AlarmActionRequest(alarm, rule, rule.Actions[2], 2, _t0, run), Ct);
+        _automations.Started[^1].Cause.ShouldBe(run);
+    }
+
+    [Fact]
+    public void ALM_U_255_A_rule_is_no_way_around_the_checks_of_the_automation_it_starts()
+    {
+        var automations = new FakeAutomations();
+        var check = new RuleAutomations(automations);
+        var user = UserId.New();
+        var rule = Harness.Rule(_forced, key: "starts") with
+        {
+            Enabled = false,
+            Actions = [Action(AlarmActionOn.Raised, AlarmActionKind.Popup, "{}"), Action(AlarmActionOn.Closed, AlarmActionKind.Automation, $$"""{ "automationId": "{{Guid.NewGuid()}}" }""")],
+        };
+        List<string> Problems(UserId? who) => [.. check.Check(rule, who).Problems.Select(e => $"{e.Code.Value} {e.Path}")];
+
+        Problems(user).ShouldBeEmpty();
+        check.Check(rule, user).NeedsProof.ShouldBeFalse();
+        automations.Critical = true;
+        check.Check(rule, user).NeedsProof.ShouldBeTrue("also for a rule that is off: an override can switch it on");
+        Problems(null).ShouldBe([$"{AlarmErrors.ActionAutomationForbidden} /actions/1/parameters/automationId"]);
+        automations.Forbidden = true;
+        Problems(user).ShouldBe([$"{AlarmErrors.ActionAutomationForbidden} /actions/1/parameters/automationId"]);
+        automations.Refuses = CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/parameters/door")]);
+        Problems(user).ShouldBe(["common.value.required /actions/1/parameters/parameters/door"]);
+        automations.Refuses = Error.Conflict("aut.call.not_called");
+        Problems(user).ShouldBe(["aut.call.not_called /actions/1/parameters/automationId"]);
+        automations.ByHand.ShouldAllBe(h => !h);
+
+        // Procedures: a person starts it, and is asked then.
+        List<string> Steps(string parameters) => [.. check.Check(new Procedure(ProcedureId.New(), LocalizedName.Of("p"),
+            [new ProcedureStep("start", ProcedureStepKind.Action, LocalizedName.Of("s"), false, JsonDocument.Parse(parameters).RootElement.Clone(), null)], 1)).Select(e => $"{e.Code.Value} {e.Path}")];
+        automations.ByHand.Clear();
+        Steps($$"""{ "automation": "{{Guid.NewGuid()}}" }""").ShouldBe(["aut.call.not_called /steps/0/parameters/automation"]);
+        Steps("""{ "automation": "x" }""").ShouldBe(["common.value.invalid_format /steps/0/parameters/automation"]);
+        automations.Refuses = null;
+        Steps($$"""{ "automation": "{{Guid.NewGuid()}}" }""").ShouldBeEmpty();
+        automations.ByHand.ShouldBe([true, true]);
+        Steps("""{ "command": { "path": "lockable.lock" } }""").ShouldBeEmpty();
+        new RuleAutomations(null).Check(rule, null).Problems.ShouldBeEmpty("a site without automations");
+    }
+
+    [Fact]
+    public async Task ALM_U_257_A_draft_is_no_way_around_either()
+    {
+        var automations = new FakeAutomations { Critical = true };
+        var type = new AlarmRuleObjectType(new AlarmRuleService(new InMemoryAlarmRuleStore(), _h.Compiler, _rules, _h.Overrides), new RuleAutomations(automations));
+        var id = Guid.NewGuid();
+        var rule = Harness.Rule(_forced, key: "starts") with { Actions = [Action(AlarmActionOn.Raised, AlarmActionKind.Automation, $$"""{ "automationId": "{{id}}" }""")] };
+        var content = AlarmDocuments.Of(rule).Content;
+        type.GetReferences(content).ShouldContain(new ConfigObjectRef("automations.automation", id));
+        var entry = new DraftEntry(Guid.NewGuid(), new ConfigObjectRef(AlarmDocuments.RuleType, rule.Id.Value), EntryOperation.Create, null, content, _t0);
+        async Task<List<string>> ProblemsAsync(View draft) => [.. (await type.ValidateAsync(entry, draft, Ct)).Select(p => $"{p.Severity} {p.Code}")];
+
+        (await ProblemsAsync(new View(UserId.New(), entry))).ShouldBeEmpty();
+        (await type.RequiresStepUpAsync(entry, new View(UserId.New(), entry), Ct)).ShouldBeTrue();
+        automations.Critical = false;
+        (await type.RequiresStepUpAsync(entry, new View(UserId.New(), entry), Ct)).ShouldBeFalse();
+        automations.Drafts.ShouldAllBe(d => d != null, "what is created in the same draft counts");
+        automations.Forbidden = true;
+        (await ProblemsAsync(new View(UserId.New(), entry))).ShouldBe([$"Error {AlarmErrors.ActionAutomationForbidden}"]);
+        (await ProblemsAsync(new View(UserId.New(), entry) { IsRollback = true })).ShouldBe([$"Error {AlarmErrors.ActionAutomationForbidden}"]);
+        automations.Refuses = Error.Conflict("aut.call.not_called");
+        (await ProblemsAsync(new View(UserId.New(), entry))).ShouldBe(["Error aut.call.not_called"]);
+        (await ProblemsAsync(new View(UserId.New(), entry) { IsRollback = true })).ShouldBe(["Warning aut.call.not_called"]);
+    }
+
+    [Fact]
+    public async Task ALM_U_258_The_rules_and_procedures_that_start_an_automation_are_known_as_a_draft_leaves_them()
+    {
+        var (automation, other) = (AutomationId.New(), AutomationId.New());
+        AlarmRule Rule(string key, AutomationId starts) => Harness.Rule(_forced, key: key) with
+        {
+            Enabled = false,
+            Name = LocalizedName.Of(key),
+            Actions = [Action(AlarmActionOn.Raised, AlarmActionKind.Popup, "{}"),
+                Action(AlarmActionOn.Raised, AlarmActionKind.Automation, $$"""{ "automationId": "{{starts.Value}}", "parameters": { "door": "north" } }""")],
+        };
+        Procedure Procedure(string name, AutomationId starts) => new(ProcedureId.New(), LocalizedName.Of(name),
+            [new ProcedureStep("start", ProcedureStepKind.Action, LocalizedName.Of("s"), false, JsonDocument.Parse($$"""{ "automation": "{{starts.Value}}" }""").RootElement.Clone(), null)], 1);
+        var (stays, changes, goes) = (Rule("stays", automation), Rule("changes", automation), Rule("goes", automation));
+        var store = new InMemoryAlarmRuleStore();
+        foreach (var rule in new[] { stays, changes, goes, Rule("unrelated", other) })
+        {
+            await store.SaveRuleAsync(rule, Ct);
+        }
+
+        var rules = new AlarmRuleService(store, _h.Compiler, _rules, _h.Overrides);
+        await rules.LoadAsync(Ct);
+        using var procedures = new ProcedureService(new InMemoryProcedureStore());
+        var uses = new AutomationUses(rules, procedures);
+        List<string> Of(params DraftEntry[] entries) => [.. uses.UsesOf(automation, new View(null, entries)).Select(u => $"{u.By.Kind} {u.By.Name} {u.ByHand} {u.Parameters}")];
+        static DraftEntry Entry(string type, Guid id, JsonElement? content) =>
+            new(Guid.NewGuid(), new ConfigObjectRef(type, id), content is null ? EntryOperation.Delete : EntryOperation.Update, null, content, _t0);
+
+        const string given = """False { "door": "north" }""";
+        Of().ShouldBe([$"alarms.rule changes {given}", $"alarms.rule goes {given}", $"alarms.rule stays {given}"]);
+        var (added, unreadable) = (Procedure("added", automation), JsonDocument.Parse("[]").RootElement.Clone());
+        Of(Entry(AlarmDocuments.RuleType, changes.Id.Value, AlarmDocuments.Of(Rule("changes", other)).Content), Entry(AlarmDocuments.RuleType, goes.Id.Value, null),
+            Entry(AlarmDocuments.RuleType, Guid.NewGuid(), unreadable), Entry(AlarmDocuments.ProcedureType, added.Id.Value, AlarmDocuments.Of(added).Content))
+            .ShouldBe([$"alarms.rule stays {given}", "alarms.procedure added True "]);
+    }
+
+    [Theory]
+    [InlineData("""{}""", "/actions/0/parameters/automationId")]
+    [InlineData("""{ "automationId": "x" }""", "/actions/0/parameters/automationId")]
+    [InlineData("""{ "automationId": "0198f000-0000-7000-8000-000000000001", "parameters": [] }""", "/actions/0/parameters/parameters")]
+    public void ALM_U_256_What_an_automation_action_says_is_checked_when_it_is_saved_and_a_stored_rule_goes_on(string parameters, string path)
+    {
+        var rule = Harness.Rule(_forced, key: "starts") with { Actions = [Action(AlarmActionOn.Raised, AlarmActionKind.Automation, parameters)] };
+        _h.Compiler.Compile(rule).Problems.Select(p => $"{p.Code} {p.Path}").ShouldBe([$"{AlarmErrors.RuleActionInvalid} {path}"]);
+        _h.Compiler.Compile(rule, stored: true).Problems.ShouldBeEmpty();
     }
 
     private const string _open = """{ "target": "source", "command": "lockable.lock" }""";
@@ -416,5 +556,50 @@ public sealed class ActionTests : IDisposable
 
         public Task<Result> ChangeOwnPasswordAsync(UserId id, string current, string newPassword, SessionId? currentSession, CancellationToken ct) =>
             throw new NotSupportedException();
+    }
+
+    private sealed class FakeAutomations : IAlarmAutomations
+    {
+        public List<AlarmAutomationStart> Started { get; } = [];
+
+        public List<bool> ByHand { get; } = [];
+
+        public Func<AlarmAutomationStart, Result> Answer { get; set; } = _ => Result.Success();
+
+        public Error? Refuses { get; set; }
+
+        public bool Forbidden { get; set; }
+
+        public bool Critical { get; set; }
+
+        public List<IDraftView?> Drafts { get; } = [];
+
+        public Result Check(AutomationId automation, JsonElement? parameters, bool byHand, IDraftView? draft)
+        {
+            Drafts.Add(draft);
+            ByHand.Add(byHand);
+            return Refuses is { } refusal ? Result.Failure(refusal) : Result.Success();
+        }
+
+        public bool May(UserId user, AutomationId automation, IDraftView? draft) => !Forbidden;
+
+        public bool NeedsProof(AutomationId automation, IDraftView? draft) => Critical;
+
+        public Task<Result> StartAsync(AlarmAutomationStart start, CancellationToken ct)
+        {
+            Started.Add(start);
+            return Task.FromResult(Answer(start));
+        }
+    }
+
+    private sealed class View(UserId? actor, params DraftEntry[] entries) : IDraftView
+    {
+        public UserId? Actor => actor;
+
+        public bool IsRollback { get; init; }
+
+        public IReadOnlyCollection<DraftEntry> Entries => entries;
+
+        public ValueTask<DraftObjectState> GetAsync(ConfigObjectRef reference, CancellationToken ct) => throw new NotSupportedException();
     }
 }

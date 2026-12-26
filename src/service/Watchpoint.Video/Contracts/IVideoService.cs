@@ -32,7 +32,18 @@ public sealed record StreamTicket(string Ticket, DateTimeOffset ExpiresAt, strin
     public override string ToString() => $"{nameof(StreamTicket)} {{ {ExpiresAt:O}, {Info} }}";
 }
 
-/// <summary>Streams of cameras (spec VID §6).</summary>
+/// <summary>The right to open one connection that moves a camera, once (spec VID §7).</summary>
+/// <param name="Ticket">256 random bits.</param>
+/// <param name="ExpiresAt">Until when it can be used.</param>
+/// <param name="WsUrl">Where to connect, with the ticket. It is on the node that answered.</param>
+public sealed record PtzTicket(string Ticket, DateTimeOffset ExpiresAt, string WsUrl)
+{
+    /// <summary>Returns a text without the ticket.</summary>
+    /// <returns>The text.</returns>
+    public override string ToString() => $"{nameof(PtzTicket)} {{ {ExpiresAt:O} }}";
+}
+
+/// <summary>Streams and movements of cameras (spec VID §6, §7).</summary>
 public interface IVideoService
 {
     /// <summary>Says what a camera can do, to somebody who may see its live video.</summary>
@@ -49,6 +60,28 @@ public interface IVideoService
     /// <param name="ct">Cancellation.</param>
     /// <returns>The ticket.</returns>
     Task<Result<StreamTicket>> RequestLiveAsync(DeviceId camera, StreamProfile profile, VideoRequester requester, CancellationToken ct);
+
+    /// <summary>Lists the saved positions of a camera, for somebody who may move it.</summary>
+    /// <param name="camera">The camera.</param>
+    /// <param name="requester">Who asks.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The positions.</returns>
+    Task<Result<IReadOnlyList<PtzPreset>>> GetPresetsAsync(DeviceId camera, VideoRequester requester, CancellationToken ct);
+
+    /// <summary>Runs one operation on a camera (spec VID §7). A move ends after 1 s; to go on moving there is <see cref="RequestPtzAsync"/>.</summary>
+    /// <param name="camera">The camera.</param>
+    /// <param name="request">The operation.</param>
+    /// <param name="requester">Who asks.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Success, or <c>video.ptz.locked</c> when somebody else has the camera.</returns>
+    Task<Result> MoveAsync(DeviceId camera, PtzRequest request, VideoRequester requester, CancellationToken ct);
+
+    /// <summary>Gives a ticket for a connection that moves a camera.</summary>
+    /// <param name="camera">The camera.</param>
+    /// <param name="requester">Who asks.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The ticket.</returns>
+    Task<Result<PtzTicket>> RequestPtzAsync(DeviceId camera, VideoRequester requester, CancellationToken ct);
 }
 
 /// <summary>A media gateway.</summary>

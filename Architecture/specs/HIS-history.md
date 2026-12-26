@@ -196,6 +196,14 @@ gets its source; when that fails the batch is tried again like a failed write.
 (`his-events` and `his-events-sys`, and `his-alarms` and `his-alarms-sys`, are two consumers because a table is fed from two streams. `commandGroup.*` records
 of WP_SYS are not consumed: group rows are not stored, groups are derivable from `group_id`.)
 
+**One node reads a consumer** (T9.02y, #732). In a cluster each consumer has a lease of its name (`ILeaseGate`, CLU §5); only its holder reads. Two readers of one durable
+consumer take records from each other and rewind it again and again (log 1617), and each judges a deadband by what it stored itself. A node on its own holds them all.
+- A drain gives the leases away, and a node that stops releases them; after a node died the next one reads when the lease has expired (about 17 s). The log keeps the records.
+- **The one who loses a lease and the one who gains it may overlap for a moment.** What is being written is not waited for: the same record written twice changes nothing
+  (below).
+- **Who gains `his-properties` forgets the values it remembers** (§6) and takes the last ones from the database. While both write, a value may be judged by the row before
+  the last: then one more value is stored than the deadband asks for.
+
 **Batch.** Up to `History:BatchSize` (5,000, at most 10,000) records, or what arrived within the consumer's `MaxWait` (1 s); one
 transaction per batch; the batch is acknowledged only after the commit. The runner reads **one batch at a time**: it asks the
 consumer for the next batch only after the previous one was acknowledged, so a slow or stuck database holds the log back

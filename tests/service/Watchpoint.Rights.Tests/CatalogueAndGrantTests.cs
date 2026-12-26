@@ -3,7 +3,9 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Model.Documents;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Internal.Catalogue;
+using Watchpoint.Rights.Internal.Copy;
 using Watchpoint.Rights.Internal.Evaluation;
+using Watchpoint.Rights.Internal.Storage;
 using Xunit;
 
 namespace Watchpoint.Rights.Tests;
@@ -43,6 +45,33 @@ public sealed class CatalogueAndGrantTests
         var day = new GrantConstraints(MaxLookback: TimeSpan.FromDays(1));
         validator.Validate([Harness.Grant(u, "video.playback", new GrantScope(Devices: [h.CameraA]), constraints: day)]).ShouldBeEmpty();
         validator.Validate([Harness.Grant(u, "video.live", constraints: day)]).Single().Code.Value.ShouldBe("rights.grant.constraint_not_allowed");
+    }
+
+    [Fact]
+    public void RGT_U_142_The_ptz_priority_is_from_one_to_ten_and_the_highest_of_several_counts()
+    {
+        static GrantConstraints Ptz(int? priority) => new(PtzPriority: priority);
+        using var h = new Harness();
+        var validator = new GrantValidator(new PermissionCatalogueAccess(h.Catalogue));
+        var u = UserId.New();
+        string[] Problems(string permission, int priority) => [.. validator.Validate([Harness.Grant(u, permission, constraints: Ptz(priority))]).Select(e => e.Code.Value)];
+        Problems("video.ptz", 1).ShouldBeEmpty();
+        Problems("video.ptz", 10).ShouldBeEmpty();
+        Problems("video.ptz", 0).ShouldBe(["rights.grant.constraint_value"]);
+        Problems("video.ptz", 11).ShouldBe(["rights.grant.constraint_value"]);
+        Problems("video.live", 5).ShouldBe(["rights.grant.constraint_not_allowed"]);
+
+        RightsEvaluator.Combine(Ptz(8), Ptz(3)).PtzPriority.ShouldBe(8);
+        RightsEvaluator.Combine(Ptz(3), Ptz(null)).PtzPriority.ShouldBe(5, "a grant without a number is one of 5");
+        RightsEvaluator.Combine(Ptz(null), Ptz(null)).PtzPriority.ShouldBeNull();
+
+        // It is stored, told apart from another one, and seen by the comparison and the copy of rights.
+        RightsJson.Constraints(RightsJson.Constraints(Ptz(7))).ShouldBe(Ptz(7));
+        RightsJson.Constraints("{}").PtzPriority.ShouldBeNull();
+        GrantIdentity.CanonicalConstraints(Ptz(7)).ShouldNotBe(GrantIdentity.CanonicalConstraints(Ptz(8)));
+        GrantIdentity.CanonicalConstraints(Ptz(null)).ShouldBe(GrantIdentity.CanonicalConstraints(GrantConstraints.None));
+        CopyEngine.Relaxed(Ptz(null), Ptz(8)).ShouldBe(["PtzPriority"]);
+        CopyEngine.Relaxed(Ptz(8), Ptz(null)).ShouldBeEmpty();
     }
 
     [Fact]
