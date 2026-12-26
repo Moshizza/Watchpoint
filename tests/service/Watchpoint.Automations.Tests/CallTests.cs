@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Shouldly;
 using Watchpoint.Automations.Contracts;
+using Watchpoint.Automations.Internal.Compile;
 using Watchpoint.Automations.Internal.Control;
 using Watchpoint.Automations.Internal.Engine;
 using Watchpoint.Configuration.Contracts;
@@ -122,6 +123,19 @@ public sealed class CallTests : IDisposable
             problem.Code.ShouldBe("aut.call.circle");
             problem.Args["automations"].ShouldBe(string.Join(" → ", Enumerable.Range(back, 5 - back).Prepend(5).Append(5).Select(i => "n" + i)));
         }
+
+        // Five rows of eight, each starting all of the next: 4,096 ways, and none is walked again behind an automation another way came by.
+        var rows = Enumerable.Range(0, 5).Select(_ => Enumerable.Range(0, 8).Select(_ => AutomationId.New()).ToList()).ToList();
+        var asked = 0;
+        Compilation Of(int row, int i) => H.Compiler.Compile(rows[row][i].Value,
+            Harness.Element(Called($"r{row}-{i}", row == 4 ? [End] : [.. rows[row + 1].Select((id, n) => Call(id.Value, id: "c" + n))])), _ => true);
+        var others = rows.SelectMany((row, r) => row.Select((id, i) => (id, Of(r, i).Automation))).ToDictionary(o => o.id, o => o.Automation);
+        AutomationCalls.Check(Of(0, 0), id =>
+        {
+            asked++;
+            return others.GetValueOrDefault(id);
+        }).ShouldBeEmpty();
+        asked.ShouldBeLessThan(1500);
 
         // Both ends in one draft.
         var (a, b) = (Harness.Entry(Called("x", Call(ids[3])), id: ids[5]), Harness.Entry(Called("n3", Call(ids[5])), id: ids[3]));
