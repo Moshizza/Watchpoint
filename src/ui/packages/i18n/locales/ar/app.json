@@ -2245,7 +2245,8 @@
         "audit": "التدقيق",
         "reports": "التقارير",
         "licence": "الترخيص",
-        "automations": "الأتمتة"
+        "automations": "الأتمتة",
+        "video": "الفيديو"
       },
       "columns": {
         "occurredAt": "الوقت",

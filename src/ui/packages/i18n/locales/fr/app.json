@@ -2245,7 +2245,8 @@
         "audit": "Audit",
         "reports": "Rapports",
         "licence": "Licence",
-        "automations": "Automatisations"
+        "automations": "Automatisations",
+        "video": "Vidéo"
       },
       "columns": {
         "occurredAt": "Date",
