@@ -30,6 +30,7 @@ export const requestRow: Schema['RequestRow'] = {
   siteName: 'Head office',
   customerId: 'org-1',
   customerName: 'Bank',
+  work: null,
 };
 
 export const request: Schema['RequestView'] = {
@@ -73,5 +74,58 @@ export const order: Schema['OrderView'] = {
       ],
     },
     { number: 2, codeEnding: 'Q3M8A', used: false, items: [] },
+  ],
+};
+
+const line = { orderNumber: 'SO-17', site: 1, taken: true, chosen: false };
+/** The same request as the team sees it, taken by Nadia. */
+export const reviewed: Schema['RequestView'] = {
+  ...request,
+  revision: 1,
+  request: {
+    ...requestRow,
+    status: 'inReview',
+    work: { assignedTo: 'Nadia', firstApproval: false, dueAt: '2099-01-01T00:00:00Z' },
+  },
+  team: {
+    assignedTo: 'Nadia',
+    firstApprovedBy: null,
+    decidedBy: null,
+    checks: [],
+    lines: [
+      {
+        ...line,
+        id: 'l-1',
+        item: { line: 1, productCode: 'WP-PRO', kind: 'edition', value: 'professional', quantity: 1 },
+      },
+      {
+        ...line,
+        id: 'l-2',
+        orderNumber: 'SO-18',
+        taken: false,
+        item: { line: 1, productCode: 'WP-DU', kind: 'deviceUnits', value: null, quantity: 100 },
+      },
+    ],
+    content: null,
+    type: null,
+    licence: null,
+  },
+};
+
+export const draft: Schema['DraftView'] = {
+  licenceId: 'LIC-2026-1',
+  version: 3,
+  type: 'hardwareBound',
+  model: { kind: 'perpetual', supportUntil: '2030-01-31', termEnd: null, expiresAt: null },
+  edition: 'professional',
+  quotas: { deviceUnits: 10, desktopSeats: 8, webSeats: null, mobileUsers: 10, nodes: 2, remoteHosts: 5 },
+  features: [],
+  countries: null,
+  currentLicenceId: 'LIC-2026-1',
+  currentVersion: 2,
+  differences: [
+    { what: 'model', from: 'subscription', to: 'perpetual' },
+    { what: 'hardware', from: 'node-1', to: '4/5' },
+    { what: 'feature', from: null, to: 'int.salto' },
   ],
 };

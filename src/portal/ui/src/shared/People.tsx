@@ -3,7 +3,7 @@ import { useT } from '@watchpoint/i18n';
 import { type FormEvent, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { type Schema, result } from '../api.ts';
-import { Button, Choice, Done, Field, Problem, useAction } from './forms.tsx';
+import { Button, Checkbox, Choice, Done, Field, Problem, useAction } from './forms.tsx';
 import { Loading, Title } from './Frame.tsx';
 import { languages } from './language.ts';
 import { useApi, useMe } from './session.tsx';
@@ -102,16 +102,12 @@ function RoleChoice({
     <fieldset className="flex flex-col gap-1">
       <legend className="text-sm font-medium">{t('people.roles')}</legend>
       {roles.map((role) => (
-        <label key={role} className="flex items-center gap-2">
-          <input
-            type="checkbox"
-            checked={chosen.includes(role)}
-            onChange={(event) =>
-              onChange(event.target.checked ? [...chosen, role] : chosen.filter((other) => other !== role))
-            }
-          />
-          {t(`role.${role}`)}
-        </label>
+        <Checkbox
+          key={role}
+          label={t(`role.${role}`)}
+          checked={chosen.includes(role)}
+          onChange={(on) => onChange(on ? [...chosen, role] : chosen.filter((other) => other !== role))}
+        />
       ))}
     </fieldset>
   );
@@ -265,10 +261,7 @@ function PersonForm({ user }: { user: User }) {
         ) : (
           <>
             <RoleChoice roles={roles} chosen={chosen} onChange={setChosen} />
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={disabled} onChange={(event) => setDisabled(event.target.checked)} />
-              {t('people.disable')}
-            </label>
+            <Checkbox label={t('people.disable')} checked={disabled} onChange={setDisabled} />
           </>
         )}
         <Button type="submit" disabled={busy || (!staff && chosen.length === 0)}>

@@ -93,15 +93,36 @@ internal sealed partial class IssueService(
         return default(None);
     }
 
-    /// <summary>The licences a person sees, the newest version of each first. The next page starts after the last line of this one.</summary>
-    public async Task<IReadOnlyList<LicenceRow>> LicencesAsync(Actor actor, string? installation, string? after, int? version, CancellationToken ct) => await (
-        from licence in db.Licences
-        join site in db.Installations on licence.InstallationId equals site.Id
-        join customer in db.OrganisationsOf(actor) on site.CustomerId equals customer.Id
-        where (installation == null || licence.InstallationId == installation)
-            && (after == null || EF.Functions.Collate(licence.LicenceId, "C").CompareTo(after) > 0 || (licence.LicenceId == after && licence.Version < version))
-        orderby EF.Functions.Collate(licence.LicenceId, "C"), licence.Version descending
-        select new LicenceRow(licence.LicenceId, licence.Version, site.Id, site.Name, customer.Id, customer.Name, licence.IssuedAt, licence.RevokedAt)).Take(PageSize).ToListAsync(ct);
+    /// <summary>
+    /// The licences a person sees, by number with the newest version first, or with <paramref name="newest"/> the ones issued last first.
+    /// The next page starts after the last line of this one.
+    /// </summary>
+    public async Task<IReadOnlyList<LicenceRow>> LicencesAsync(Actor actor, string? installation, string? after, int? version, bool newest, CancellationToken ct)
+    {
+        var lines =
+            from licence in db.Licences
+            join site in db.Installations on licence.InstallationId equals site.Id
+            join customer in db.OrganisationsOf(actor) on site.CustomerId equals customer.Id
+            where installation == null || licence.InstallationId == installation
+            select new { Licence = licence, Site = site, Customer = customer };
+        if (newest)
+        {
+            var last = await lines.Where(l => l.Licence.LicenceId == after && l.Licence.Version == version).Select(l => (DateTimeOffset?)l.Licence.IssuedAt).SingleOrDefaultAsync(ct);
+            lines = lines
+                .Where(l => last == null || l.Licence.IssuedAt < last || (l.Licence.IssuedAt == last
+                    && (EF.Functions.Collate(l.Licence.LicenceId, "C").CompareTo(after) > 0 || (l.Licence.LicenceId == after && l.Licence.Version < version))))
+                .OrderByDescending(l => l.Licence.IssuedAt).ThenBy(l => EF.Functions.Collate(l.Licence.LicenceId, "C")).ThenByDescending(l => l.Licence.Version);
+        }
+        else
+        {
+            lines = lines
+                .Where(l => after == null || EF.Functions.Collate(l.Licence.LicenceId, "C").CompareTo(after) > 0 || (l.Licence.LicenceId == after && l.Licence.Version < version))
+                .OrderBy(l => EF.Functions.Collate(l.Licence.LicenceId, "C")).ThenByDescending(l => l.Licence.Version);
+        }
+
+        return await lines.Take(PageSize)
+            .Select(l => new LicenceRow(l.Licence.LicenceId, l.Licence.Version, l.Site.Id, l.Site.Name, l.Customer.Id, l.Customer.Name, l.Licence.IssuedAt, l.Licence.RevokedAt)).ToListAsync(ct);
+    }
 
     /// <summary>The text of the <c>.wplic</c>. A licence that was taken back is not handed out any more.</summary>
     public async Task<Outcome<string>> DocumentAsync(Actor actor, string licence, int version, CancellationToken ct) => await db.Licences

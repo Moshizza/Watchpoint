@@ -201,6 +201,17 @@ public sealed class IssuingTests(PortalDatabase database)
         // Page after page, the newest version of a licence first.
         (await team.JsonAsync(HttpMethod.Get, $"licences?after={number}&version=1")).EnumerateArray().Select(l => l.GetProperty("licenceId").GetString()).ShouldNotContain(number);
         (await team.JsonAsync(HttpMethod.Get, $"licences?after={number}&version=2")).EnumerateArray().Select(l => l.GetProperty("licenceId").GetString()).ShouldContain(number);
+
+        // Or what was issued last first, also when its number comes last; of the same moment the one with the lower number.
+        async Task<List<string>> NewestAsync(string query) =>
+            [.. (await team.JsonAsync(HttpMethod.Get, "licences?newest=true" + query)).EnumerateArray().Select(l => l.GetProperty("licenceId").GetString()!)];
+        var byNumber = new[] { number!, others }.Order(StringComparer.Ordinal).ToList();
+        (await NewestAsync("")).ShouldBe(byNumber);
+        (await NewestAsync($"&after={byNumber[0]}&version=1")).ShouldBe([byNumber[1]]);
+        await portal.WithDbAsync(db => db.Licences.Where(l => l.LicenceId == byNumber[1]).ExecuteUpdateAsync(l => l.SetProperty(x => x.IssuedAt, x => x.IssuedAt.AddMinutes(1)), PortalHarness.Ct));
+        (await NewestAsync("")).ShouldBe([byNumber[1], byNumber[0]]);
+        (await NewestAsync($"&after={byNumber[1]}&version=1")).ShouldBe([byNumber[0]]);
+        (await NewestAsync($"&after={byNumber[0]}&version=1")).ShouldBeEmpty();
     }
 
     [Fact]

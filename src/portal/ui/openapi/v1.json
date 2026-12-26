@@ -1504,6 +1504,13 @@
             }
           },
           {
+            "name": "newest",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "version",
             "in": "query",
             "schema": {

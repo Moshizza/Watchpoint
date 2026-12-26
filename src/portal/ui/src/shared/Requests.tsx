@@ -5,7 +5,7 @@ import { Link, useLocation, useParams } from 'react-router';
 import { type Schema, result } from '../api.ts';
 import { Badge, type Look } from './Badge.tsx';
 import { useFormat } from './format.ts';
-import { Button, Done, Problem, TextArea, useAction } from './forms.tsx';
+import { Button, Checkbox, Done, Problem, TextArea, useAction } from './forms.tsx';
 import { Loading, Title } from './Frame.tsx';
 import { quotaNames } from './licence.ts';
 import { manyCustomers, may, useApi, useMe } from './session.tsx';
@@ -187,7 +187,7 @@ export function RequestFacts({ view }: { view: Schema['RequestView'] }) {
 
 const longestComment = 2000;
 
-/** The thread of a request; `children` adds a choice to the form for the team. */
+/** The thread of a request; the team chooses for each comment who may read it. */
 export function Comments({ view }: { view: Schema['RequestView'] }) {
   const t = useT();
   const api = useApi();
@@ -195,6 +195,9 @@ export function Comments({ view }: { view: Schema['RequestView'] }) {
   const format = useFormat();
   const queries = useQueryClient();
   const [text, setText] = useState('');
+  const team = may(me, 'reviewRequests');
+  // A note stays inside unless somebody of the team decides otherwise.
+  const [internal, setInternal] = useState(team);
   const { busy, error, run } = useAction();
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -202,7 +205,7 @@ export function Comments({ view }: { view: Schema['RequestView'] }) {
       await result(
         api.client.POST('/api/v1/requests/{id}/comments', {
           params: { path: { id: view.request.id } },
-          body: { text: text.trim(), internal: false },
+          body: { text: text.trim(), internal },
         }),
       );
       setText('');
@@ -219,7 +222,8 @@ export function Comments({ view }: { view: Schema['RequestView'] }) {
         {view.comments.map((comment, index) => (
           <li key={index} className="rounded-md border border-wp-border bg-wp-surface p-3">
             <p className="text-sm text-wp-text-muted">
-              <bdi>{comment.author ?? t('comments.team')}</bdi> · {format.time(comment.at)}
+              <bdi>{comment.author ?? t('comments.team')}</bdi> · {format.time(comment.at)}{' '}
+              {comment.internal && <Badge look="look">{t('comments.note')}</Badge>}
             </p>
             <p className="break-words whitespace-pre-wrap" dir="auto">
               {comment.text}
@@ -227,7 +231,7 @@ export function Comments({ view }: { view: Schema['RequestView'] }) {
           </li>
         ))}
       </ol>
-      {(may(me, 'createRequests') || may(me, 'reviewRequests')) && (
+      {(may(me, 'createRequests') || team) && (
         <form className="flex max-w-xl flex-col gap-3" onSubmit={submit}>
           <TextArea
             label={t('comments.new')}
@@ -237,6 +241,7 @@ export function Comments({ view }: { view: Schema['RequestView'] }) {
             value={text}
             onChange={(event) => setText(event.target.value)}
           />
+          {team && <Checkbox label={t('comments.internal')} checked={internal} onChange={setInternal} />}
           {error !== undefined && <Problem error={error} />}
           <Button type="submit" disabled={busy || text.trim() === ''}>
             {t('comments.send')}

@@ -2324,6 +2324,7 @@ export interface operations {
             query?: {
                 after?: string;
                 installation?: string;
+                newest?: boolean;
                 version?: number;
             };
             header?: never;

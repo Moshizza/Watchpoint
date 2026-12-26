@@ -120,8 +120,7 @@
     "notSet": "The sign-in with the company account is not set up on this portal.",
     "refused": "The sign-in was refused. Use your company account with a second factor, or ask an administrator.",
     "toCustomers": "Sign-in for customers and partners",
-    "noRole": "Your account has no role yet. An administrator gives it one.",
-    "roles": "Your roles: {roles}"
+    "noRole": "Your account has no role yet. An administrator gives it one."
   },
   "sites": {
     "title": "Sites",
@@ -232,7 +231,9 @@
     "none": "There are no comments.",
     "team": "Licensing team",
     "new": "New comment",
-    "send": "Send"
+    "send": "Send",
+    "internal": "Only for the team",
+    "note": "Note of the team"
   },
   "upload": {
     "title": "Send a request file",
@@ -256,5 +257,128 @@
     "codeUsed": "Code used",
     "codeOpen": "Code not used yet",
     "codeEnds": "The activation code ends with"
+  },
+  "queue": {
+    "title": "Review",
+    "show": "Show",
+    "filter": {
+      "open": "Everything that waits",
+      "mine": "What I took",
+      "all": "All requests"
+    },
+    "assignedTo": "Taken by",
+    "dueAt": "Decide until",
+    "late": "Late",
+    "secondPerson": "Second person needed"
+  },
+  "review": {
+    "take": "Take this request",
+    "takeOver": "Take over",
+    "firstApprovedBy": "First approval by",
+    "decidedBy": "Decided by",
+    "waitsForSigner": "The licence is not signed yet",
+    "waitsForSignerText": "The request is approved, but the signing service did not answer or refused. The approval stays; try again.",
+    "issue": "Sign the licence",
+    "secondPerson": "{name} approved the lines below. This licence is large, so a second person approves the same ones. With other lines, that person is the first again.",
+    "type": "Tied to",
+    "types": {
+      "hardwareBound": "The hardware of the site",
+      "onlineValidated": "Regular check-ins with the portal"
+    },
+    "chooseLines": "Choose the lines of the orders that the licence is made of.",
+    "newKey": "I have confirmed with the customer that the new key is theirs. It replaces the old one.",
+    "approve": "Approve",
+    "refuse": "Without a licence",
+    "message": "Message to the customer",
+    "correction": "Ask for a correction",
+    "reject": "Reject",
+    "lines": "Lines of the orders",
+    "noLines": "This customer has no order with a part that is free.",
+    "part": "Order {order}, site {site}",
+    "taken": "Belongs to this site",
+    "free": "Free",
+    "tooLittle": "Not enough",
+    "firstLicence": "First licence of this site",
+    "licence": "Licence {number}, version {version}",
+    "comparison": "Use and licence",
+    "what": "What",
+    "uses": "The site uses",
+    "has": "It has now",
+    "gets": "It would get",
+    "licensed": "Licensed",
+    "features": "Functions",
+    "same": "Nothing changes compared with the licence before.",
+    "changes": "What changes",
+    "before": "Before",
+    "after": "After",
+    "sameHardware": "{of} parts are the same",
+    "fields": {
+      "customer": "Customer",
+      "partner": "Partner",
+      "site": "Name of the site",
+      "type": "Tied to",
+      "model": "Kind of licence",
+      "until": "End",
+      "countries": "Countries",
+      "feature": "Function",
+      "node": "Server",
+      "hardware": "Hardware of a server",
+      "edition": "Edition",
+      "deviceUnits": "Device units",
+      "desktopSeats": "Desktop seats",
+      "webSeats": "Web seats",
+      "mobileUsers": "Mobile users",
+      "nodes": "Servers",
+      "remoteHosts": "Remote hosts"
+    }
+  },
+  "checks": {
+    "title": "Look at this first",
+    "none": "Nothing about this request is unusual.",
+    "usageAboveOrder": "The site uses more than was ordered:",
+    "hardwareElsewhere": "The same hardware has a licence at another site:",
+    "manyRehosts": "Many moves to other hardware in 12 months:",
+    "countryNotInOrder": "The order is not for this country:",
+    "severalAddresses": "The check-ins came from several network addresses:",
+    "oldVersion": "The site runs an old version of Watchpoint:",
+    "otherKey": "The request has another key than the one we know. Ask the customer before you approve."
+  },
+  "licences": {
+    "title": "Licences",
+    "none": "No licence was issued yet.",
+    "issued": "Issued"
+  },
+  "revoke": {
+    "title": "Take back {number}",
+    "text": "All versions of this licence are taken back, and this cannot be undone. A site that checks in hears it with the next check-in; one that never does is not reached.",
+    "reason": "Reason",
+    "do": "Take the licence back",
+    "done": "The licence was taken back."
+  },
+  "flags": {
+    "title": "Notices",
+    "text": "What the portal noticed. Nothing happens by itself: look at each, then close it with a remark.",
+    "none": "There is nothing to look at.",
+    "kinds": {
+      "requestWithOtherKey": "A request came with another key",
+      "checkInWithOtherKey": "A check-in came with another key",
+      "checkInsTooOften": "The check-ins come too often"
+    },
+    "raisedAt": "Noticed",
+    "reason": "Why",
+    "sameHardware": "The hardware is that of the last request.",
+    "otherHardware": "The hardware is another one too.",
+    "request": "Open the request",
+    "tooSoon": "{at}, {minutes} minutes after the one before",
+    "remark": "Remark",
+    "close": "Close"
+  },
+  "siteWork": {
+    "title": "For the licensing team",
+    "flags": "Open notices: {count}",
+    "isDuplicate": "This installation is marked as running twice. Its check-ins are told so.",
+    "isNotDuplicate": "If the same installation runs in two places, mark it here. Its check-ins are told so from then on.",
+    "duplicate": "It runs twice",
+    "notDuplicate": "It does not run twice after all"
   }
 }

@@ -218,7 +218,7 @@ is over; the site sends a new one.
 
 | Method and path (`/api/v1`) | Permission | Description |
 |---|---|---|
-| `GET requests` | `ReadRequests` | 100 a page in the order of arrival, or with `newest=true` the newest first; `status`, `installation`, `after` = last id |
+| `GET requests` | `ReadRequests` | 100 a page in the order of arrival, or with `newest=true` the newest first; `status`, `installation`, `open=true` (what waits for the team), `mine=true` (of these, what the reader took), `after` = last id |
 | `GET requests/{id}/review` | `ReadRequests` | The request and the thread; for the staff also who works on it, the checks and the lines |
 | `POST requests/{id}/comments` | `CreateRequests` or `ReviewRequests` | `{ text, internal }` |
 | `POST requests/{id}/assign`, `…/approve`, `…/reject`, `…/correction` | `ReviewRequests` | `{ revision }` with `lines`, `type` and `registerNewKey`, or `message` |
@@ -282,7 +282,7 @@ and the portal hands the file out no more. A site that never checks in is not re
 |---|---|---|
 | `POST requests/{id}/draft` | `ReviewRequests` | `{ lines, type }` → the licence that they give and what differs; changes nothing |
 | `POST requests/{id}/issue` | `IssueLicences` | Asks the signer again for an approved request |
-| `GET licences` | `ReadLicences` | 100 a page, the newest version of a number first; `installation`, `after` and `version` of the last line |
+| `GET licences` | `ReadLicences` | 100 a page, the newest version of a number first, or with `newest=true` what was issued last first; `installation`, `after` and `version` of the last line |
 | `GET licences/{number}/{version}/file` | `ReadLicences` | The `.wplic` |
 | `POST licences/{number}/revoke` | `IssueLicences` | `{ reason }` |
 
@@ -333,10 +333,12 @@ and the portal hands the file out no more. A site that never checks in is not re
   team and comments, upload `.wprq`, orders (partners; of a code only its last characters), notifications settings, language en/fr/ar (RTL).
   A licence "ends soon" from 90 days before, and its last day (UTC) still counts. A perpetual one stays valid when its support ends.
   A licence that was taken back has no download. A customer sees no orders and, as it has only its own sites, no names of customers.
-- **Licensing team area**: review queue (filters, assignment, SLA timers), request page
-  (request vs order comparison table, anomaly flags, footprint matches with previous licence
-  "4/5 components", licence draft diff, approve/reject/needs correction with message, second
-  approval), issuance history, revocation, accounts/orders management (sales), reporting
+- **Licensing team area**: review queue (the oldest first; what waits, what the person took, or one state; who took it; until when to decide,
+  `Portal:ReviewWithinHours`), request page (the checks of §6.2 first; what the site uses next to what it has and would get; the lines of
+  the orders to choose from, with the parts that the site has already chosen, and the draft with its differences and "4/5 parts are the same"
+  for every change; approve, reject or ask for a correction with a message; the second person starts with the lines of the first), a comment
+  is a note of the team until the person decides otherwise, licences (what was issued last first), taking back on a page of its own, notices (the
+  flags of §6.2) and whether a site runs twice, accounts/orders management (sales), reporting
   (installed base by edition/version/country, renewals pipeline 90/30/7 days, requests volume and
   review time).
 - **Renewals**: reminders e-mails 90/30/7 days before SUP/subscription end to partner and
@@ -461,6 +463,7 @@ signer sends nothing.
 | `Portal:RequestsPerMinute`, `Portal:SignInsPerMinute` | 300, 10 |
 | `Portal:SiteRequestsPerHour` | 30 |
 | `Portal:SecondApprovalAbove` | None: one person approves |
+| `Portal:ReviewWithinHours` | 48: a request that waits longer for a decision is shown as late in the queue |
 | `Portal:OldestVersion` | None: no check |
 | `Portal:Signer:Address`, `KeyId` | None: approved requests wait. The key that signs now |
 | `Portal:Signer:ServerFingerprint`, `Certificate`, `CertificateKey` | The SHA-256 fingerprint of the signer's certificate (hex); the portal's own certificate and key (PEM files) |

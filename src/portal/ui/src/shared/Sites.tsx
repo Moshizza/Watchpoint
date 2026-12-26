@@ -88,15 +88,19 @@ export function Sites({ children }: { children?: ReactNode }) {
   );
 }
 
-/** One site: its licence, all licences it had with their files, and its requests (LPT-U-052, LPT-U-053). */
-export function SitePage() {
-  const t = useT();
+export function useSite(id: string) {
   const api = useApi();
-  const { id = '' } = useParams();
-  const site = useQuery({
+  return useQuery({
     queryKey: ['sites', id],
     queryFn: () => result(api.client.GET('/api/v1/installations/{id}', { params: { path: { id } } })),
   });
+}
+
+/** One site: its licence, all licences it had with their files, and its requests (LPT-U-052, LPT-U-053). The staff has `more` of it. */
+export function SitePage({ more }: { more?: (site: Site) => ReactNode }) {
+  const t = useT();
+  const { id = '' } = useParams();
+  const site = useSite(id);
   if (site.data === undefined) {
     return (
       <>
@@ -105,10 +109,10 @@ export function SitePage() {
       </>
     );
   }
-  return <SiteDetails site={site.data} />;
+  return <SiteDetails site={site.data} more={more?.(site.data)} />;
 }
 
-function SiteDetails({ site }: { site: Site }) {
+function SiteDetails({ site, more }: { site: Site; more: ReactNode }) {
   const t = useT();
   const me = useMe();
   const format = useFormat();
@@ -162,6 +166,7 @@ function SiteDetails({ site }: { site: Site }) {
           <p>{t('licence.none')}</p>
         )}
       </section>
+      {more}
       {may(me, 'readLicences') && <History site={site} />}
       {may(me, 'readRequests') && (
         <section className="flex flex-col gap-3" aria-labelledby="requests">

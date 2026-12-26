@@ -167,6 +167,50 @@ test('LPT-I-011 a customer signs in, sees its sites, sends a request and invites
   await other.close();
 });
 
+test('LPT-I-011 a reviewer takes a request and approves it', async ({ context, page }) => {
+  // The company's sign-in is not here, so the session comes from the test.
+  const cookies = value('PORTAL_REVIEWER').split('; ');
+  await context.addCookies(
+    cookies.map((cookie) => ({
+      name: cookie.slice(0, cookie.indexOf('=')),
+      value: cookie.slice(cookie.indexOf('=') + 1),
+      url: value('PORTAL_ADDRESS'),
+      secure: true,
+    })),
+  );
+  const wrong = await watch(context);
+  await page.goto('/staff');
+  await expect(page.getByRole('heading', { name: 'Review' })).toBeVisible();
+  const waits = page.getByRole('row').filter({ hasText: 'Waits for the browser' });
+  await expect(page.getByRole('row').nth(1)).toBeVisible();
+  // The oldest come first, a hundred at once, and other tests may have sent many before.
+  const more = page.getByRole('button', { name: 'Show more' });
+  while (!(await waits.isVisible())) {
+    const shown = await page.getByRole('row').count();
+    await more.click();
+    await expect.poll(() => page.getByRole('row').count()).toBeGreaterThan(shown);
+  }
+  await accessible(page, 'queue');
+  await waits.getByRole('link').click();
+  await page.getByRole('button', { name: 'Take this request' }).click();
+  await expect(page.getByRole('region', { name: 'Use and licence' })).toBeVisible();
+  await accessible(page, 'review');
+  await page.getByRole('button', { name: 'Approve' }).click();
+  await expect(page.getByText('Licence issued', { exact: true })).toBeVisible();
+
+  for (const name of ['Sites', 'Licences', 'Notices']) {
+    await page.getByRole('navigation').getByRole('link', { name }).click();
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+    await expect(page.getByText('Loading')).toHaveCount(0);
+    await accessible(page, name);
+  }
+  await page.getByRole('navigation').getByRole('link', { name: 'Licences' }).click();
+  await page.getByRole('row').filter({ hasText: 'Waits for the browser' }).getByRole('link').click();
+  await page.getByRole('link', { name: 'Take the licence back' }).click();
+  await accessible(page, 'take back');
+  expect(wrong).toEqual([]);
+});
+
 for (const [language, colorScheme, title] of [
   ['ar', 'light', 'تسجيل الدخول'],
   ['fr', 'dark', 'Connexion'],
