@@ -421,6 +421,27 @@ public interface IAlarmAuthorizer                        // in memory, no I/O
 public readonly record struct AlarmRight(bool Allowed, TimeSpan? MaxDuration = null);
 ```
 
+### 7.4 Alarms of automations (T8.01)
+
+An automation (AUT §7.7) raises alarms without a rule of the site: `IAutomationAlarms.RaiseAsync`, the operation `alarms.raise` at the owner of the partition
+(PIP §8.3). They belong to two rules that are part of the service; nobody sees or edits them, and their alarms are not closed for want of a rule (§10).
+
+| Rule key | Alarm | Life |
+|---|---|---|
+| `automation.raised` | What a `raiseAlarm` step says (`alarms.title`), new each time | Active until it is closed; it can be closed once acknowledged |
+| `automation.failed` | `alarms.automationFailed` with the name of the automation | Its condition ends at once, so that to acknowledge it closes it. While it is open, more failures of the same automation are counted in it |
+
+- The **id** comes from the step. One that exists, also closed in the last 24 hours, is not raised again.
+- **Source**: the device, or none for a system alarm (its records are in `WP_SYS`, as for other rules without a device), and the automation (`AlarmSource.Automation`,
+  `detail.automation` of every record). Records of what a run does have the run in their correlation (`corr.automationRun`).
+- **Too many** (AUT §7.7): the request names an open alarm of the automation, and is counted there (`alarm.occurred`, `detail.text`). When that one is closed, the alarm is raised.
+- **After an update** the partitions of the two rules have no position in `WP_SYS` yet, also on a site without rules of its own for the system: the first start reads the stream once from its beginning,
+  in the background. Measured with 1,000,000 records: 18 s (100,000: 2.3 s); the stream has 30 days or 2 GB at most (PIP §5). Until then the node runs, automations raise alarms, and
+  device alarms are as always; rules on system events are evaluated when the reading has caught up, in the order of the log.
+- **Right**: the identity must be able to see the alarm it raises (`alarms.view`, place and priority), else `alarms.forbidden`. That an automation failed is said by the
+  service and needs none.
+- `IAlarmService.FinishAsync` acknowledges, when nobody has, and closes; `SetPriorityAsync` changes the priority (`alarm.priorityChanged`). For automations only: no endpoint.
+
 ## 8. Queries and live topic (T2.10)
 
 ```csharp

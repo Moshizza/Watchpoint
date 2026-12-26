@@ -38,6 +38,9 @@ public sealed record ProcessSpec
     /// </summary>
     public LogLevel StandardErrorLevel { get; init; } = LogLevel.Warning;
 
+    /// <summary>Gets what every line of the child goes through before it is logged, e.g. to hide secrets; as it is when <see langword="null"/>.</summary>
+    public Func<string, string>? OutputFilter { get; init; }
+
     /// <summary>Gets the resource limits (used by IHO/SCR from M4). Not supported before T4.01: a spec with limits is refused.</summary>
     public ResourceLimits? Limits { get; init; }
 }

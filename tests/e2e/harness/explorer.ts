@@ -23,17 +23,22 @@ export async function showDevice(page: Page, name: string): Promise<Locator> {
   const grid = page.getByRole('region', { name: 'Devices' }).getByTestId('data-grid');
   const cell = grid.getByRole('cell', { name, exact: true }).first();
   await expect(grid.getByRole('cell').nth(1)).toBeVisible();
-  await grid.evaluate((element) => element.scrollTo({ top: 0 }));
-  await grid.hover();
-  await expect(async () => {
-    if (!(await cell.isVisible())) {
-      await page.mouse.wheel(0, 200);
-    }
-    await expect(cell).toBeVisible({ timeout: 250 });
-  }, `device ${name} in the list`).toPass({ timeout: 30_000, intervals: [50] });
+  await scrollTo(page, grid, cell, `device ${name} in the list`);
   await cell.scrollIntoViewIfNeeded();
   await expect(cell).toBeInViewport();
   return cell;
+}
+
+/** Scrolls a grid from its top with the mouse wheel until `target` is there: only the rows near the visible part are. */
+export async function scrollTo(page: Page, grid: Locator, target: Locator, what: string): Promise<void> {
+  await grid.evaluate((element) => element.scrollTo({ top: 0 }));
+  await grid.hover();
+  await expect(async () => {
+    if (!(await target.isVisible())) {
+      await page.mouse.wheel(0, 200);
+    }
+    await expect(target).toBeVisible({ timeout: 250 });
+  }, what).toPass({ timeout: 30_000, intervals: [50] });
 }
 
 /** Opens a device page from the explorer list (double click on the row, DeviceList). */
