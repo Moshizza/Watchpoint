@@ -234,6 +234,10 @@ public sealed class HealthModule : IWatchpointModule
         IClusterNodesStatus? cluster, EventLogCopiesService? copies = null, IFirstNodeStatus? firstNode = null, IPlacementStatus? placement = null,
         IClusterMembership? membership = null, IConnectionManager? connections = null) : IClusterHealthSource
     {
+        public bool IsDrained => placement?.IsDrained == true;
+
+        public bool IsDrainedAlone => placement?.IsDrainedAlone == true;
+
         public FirstNodeSample? FirstNode => firstNode is { Problem: null, OldLogBytes: null } or null
             ? null
             : new FirstNodeSample(firstNode.Problem is not null, firstNode.Problem?.NeededBytes, firstNode.Problem?.FreeBytes, firstNode.OldLogBytes);

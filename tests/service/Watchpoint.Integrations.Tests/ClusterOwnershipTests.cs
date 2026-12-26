@@ -90,4 +90,50 @@ public sealed class ClusterOwnershipTests
         ownership.Gain(id, 9);
         await h.WaitForAsync(id, ConnectionState.Connected);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task IRT_U_150_A_command_under_way_ends_before_the_connector_stops_or_its_outcome_is_unknown(bool answers)
+    {
+        var ownership = new TestWorkOwnership();
+        await using var h = new ConnectionHarness { Ownership = ownership };
+        var id = await h.CreateAsync();
+        await h.Manager.ActivateAsync(Ct);
+        ownership.Gain(id, 7);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var given = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answer = new TaskCompletionSource<ConnectorCommandResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Host.Created[^1].OnExecute = async (_, ct) =>
+        {
+            given.TrySetResult();
+            return await answer.Task.WaitAsync(ct);
+        };
+        var command = h.Manager.ExecuteAsync(id, ConnectionRuntimeTests.Command("d1", h.Clock.GetUtcNow().AddSeconds(30)), 7, Ct).AsTask();
+        await given.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        var handover = ownership.HandOverAsync(id, Ct);
+        await h.WaitForAsync(id, ConnectionState.Stopping);
+        (await h.Manager.ExecuteAsync(id, ConnectionRuntimeTests.Command("d1", h.Clock.GetUtcNow().AddSeconds(30)), 7, Ct)).Message!.Key
+            .ShouldBe("cluster.fence.stale_token", "nothing new is sent");
+        command.IsCompleted.ShouldBeFalse();
+        if (answers)
+        {
+            answer.SetResult(ConnectorCommandResult.Succeeded());
+            (await command.WaitAsync(TimeSpan.FromSeconds(10), Ct)).Outcome.ShouldBe(CommandOutcome.Succeeded);
+        }
+        else
+        {
+            await Eventually.UntilAsync(
+                () =>
+                {
+                    h.Clock.Advance(TimeSpan.FromSeconds(1));
+                    return command.IsCompleted;
+                },
+                ct: Ct);
+            (await command).Message!.Key.ShouldBe(InterruptedCommand.Key, "it may have reached the system");
+        }
+
+        await handover.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+    }
 }

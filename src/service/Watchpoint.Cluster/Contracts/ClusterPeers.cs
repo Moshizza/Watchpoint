@@ -63,6 +63,18 @@ public interface IPlacementStatus
 {
     /// <summary>Gets the pins.</summary>
     IReadOnlyList<PinStatus> Pins { get; }
+
+    /// <summary>Gets a value indicating whether this node is drained.</summary>
+    bool IsDrained { get; }
+
+    /// <summary>
+    /// Gets a value indicating whether this node is drained and no other node does the work of the partitions or of the connections: nobody supervises the site then,
+    /// until this node is let work again or another one comes back.
+    /// </summary>
+    bool IsDrainedAlone { get; }
+
+    /// <summary>Raised when one of these may have changed.</summary>
+    event Action? Changed;
 }
 
 /// <summary>What health shows of the cluster (spec HLT §5).</summary>

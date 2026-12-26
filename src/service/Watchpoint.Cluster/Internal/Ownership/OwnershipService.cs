@@ -291,7 +291,11 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         var proposed = _placement.Propose(
             others, DeclaredConnections, key => _renewer.Find(key) is not { } mine ? Holder(key) ?? _membership.Self : _moves!.Pending(key, mine.Lease) is { } move ? NodeId.From(move.To) : null);
         var now = _time.GetUtcNow();
-        var moves = held.Where(h => proposed.ContainsKey(h.Key)).Take(DrainBatch)
+
+        // The connections first, while every partition has an owner: a connector that stops then knows of all it reported that it is recorded, and stores its cursor.
+        // One that waits for a partition on the move would leave it to the next node to ask for the event again.
+        var first = held.Where(h => h.Key.TryGetConnection(out _) && (proposed.ContainsKey(h.Key) || _moves!.Pending(h.Key, h.Lease) is not null)).ToList();
+        var moves = (first.Count > 0 ? first : held).Where(h => proposed.ContainsKey(h.Key)).Take(DrainBatch)
             .Select(h => new MoveValue(h.Key.Value, _membership.Self.Value, proposed[h.Key].Value, h.Token.Value, now, Drain: true)).ToList();
         if (moves.Count > 0)
         {
@@ -321,7 +325,8 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         {
             if (isConnection)
             {
-                Raise(key, gained: false, token: null);
+                // With its token: it is still held, a command under way can end.
+                Raise(key, gained: false, handle.Token);
             }
 
             if (work is { } w)

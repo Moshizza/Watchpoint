@@ -183,8 +183,25 @@ public sealed class CollectorTests
         (space.Status, space.Message!.Key, space.Message.Args["needed"], space.Message.Args["free"]).ShouldBe((HealthStatus.Error, "health.messages.clusterFirstNodeSpace", 2L, 1L));
     }
 
+    [Fact]
+    public async Task HLT_U_107_A_drained_node_says_so_and_it_is_an_error_when_nobody_else_works()
+    {
+        var self = new HealthNode(Guid.CreateVersion7(), "a", []);
+        async Task<HealthItem?> Of(bool drained, bool alone) =>
+            (await RunAsync(new DrainedNodeCollector(self, new FakeCluster(null) { IsDrained = drained, IsDrainedAlone = alone }))).GetValueOrDefault($"cluster.drained.{self.Id:N}");
+        (await Of(false, false)).ShouldBeNull();
+        var drained = (await Of(true, false))!;
+        (drained.Status, drained.Message!.Key).ShouldBe((HealthStatus.Ok, "health.messages.clusterDrained"));
+        var alone = (await Of(true, true))!;
+        (alone.Status, alone.Message!.Key, alone.Message.Args["node"]).ShouldBe((HealthStatus.Error, "health.messages.clusterDrainedAlone", "a"));
+    }
+
     private sealed class FakeCluster(ClusterSample? sample) : IClusterHealthSource
     {
+        public bool IsDrained { get; init; }
+
+        public bool IsDrainedAlone { get; init; }
+
         public FirstNodeSample? FirstNode { get; init; }
 
         public ValueTask<ClusterSample?> SampleAsync(CancellationToken ct) => ValueTask.FromResult(sample);

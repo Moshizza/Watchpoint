@@ -186,16 +186,50 @@ internal sealed class PlacementControl(
     }
 }
 
-/// <summary>The pins, and whether each one counts now.</summary>
-internal sealed class PlacementStatus(PlacementOrders orders, LeasePlacement placement, MembershipService membership) : IPlacementStatus
+/// <summary>The pins, whether each one counts now, and whether this node is drained while nobody else works.</summary>
+internal sealed class PlacementStatus : IPlacementStatus
 {
+    private readonly PlacementOrders _orders;
+    private readonly LeasePlacement _placement;
+    private readonly MembershipService _membership;
+
+    public PlacementStatus(PlacementOrders orders, LeasePlacement placement, MembershipService membership)
+    {
+        _orders = orders;
+        _placement = placement;
+        _membership = membership;
+        orders.Changed += () => Changed?.Invoke();
+        membership.Changed += _ => Changed?.Invoke();
+    }
+
+    /// <inheritdoc />
+    public event Action? Changed;
+
     /// <inheritdoc />
     public IReadOnlyList<PinStatus> Pins
     {
         get
         {
-            var members = membership.Members;
-            return [.. orders.Pins.Select(p => new PinStatus(p.Connection, p.Node, p.By, p.At, placement.CanRun(ConnectionId.From(p.Connection), NodeId.From(p.Node), members)))];
+            var members = _membership.Members;
+            return [.. _orders.Pins.Select(p => new PinStatus(p.Connection, p.Node, p.By, p.At, _placement.CanRun(ConnectionId.From(p.Connection), NodeId.From(p.Node), members)))];
+        }
+    }
+
+    /// <inheritdoc />
+    public bool IsDrained => _membership.State == NodeState.Drained;
+
+    /// <inheritdoc />
+    public bool IsDrainedAlone
+    {
+        get
+        {
+            if (!IsDrained)
+            {
+                return false;
+            }
+
+            var working = _membership.Members.Where(m => m.State == NodeState.Active && !_orders.IsDrained(m.Id)).ToList();
+            return new[] { NodeRole.Pipeline, NodeRole.Integration }.Any(role => !working.Exists(m => m.Roles.Contains(role)));
         }
     }
 }

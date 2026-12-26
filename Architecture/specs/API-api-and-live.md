@@ -361,7 +361,7 @@ generated formatters) — schemas listed per topic (§8.5) and exported as TypeS
 | `devices` | `{ "ids": [...] }` (≤ 2,000) **or** `{ "query": <REG DeviceQuery JSON> }` (result ≤ 5,000 devices; above → `api.live.too_many_devices`) | `DeviceStateDto` (STA §7.1 shape, plus `displayName`) | `DeviceStateDeltaDto { id, seq, changed: { path: PropertyStateDto }, health?, overall?, serverUnavailable? }`; `serverUnavailable` comes with every change of the health, the availability or the overall state, also when the overall state stays the same (unknown, disabled, maintenance) | 20 `devices` subscriptions per connection |
 | `aggregates` | `{ "scopes": [{ kind, id }] }` (≤ 500) | `AggregateDto { scope, total, byState }` | same (only changed scopes, all of one change in one delta) | counts within the user's rights (STA §6.4); while a scope is only partly visible, deltas at most once a second; after a change of rights the snapshot is counted anew at once; a count that fails sends nothing and is made again with the next change or after a second (API-U-086) |
 | `connections` | `{}` or `{ "ids": [...] }` | `ConnectionStatusDto` | same | config permission |
-| `system` | `{}` | node info, maintenance status, licence banner state | changes | always available |
+| `system` | `{}` | node info, maintenance status, licence banner state, cluster alert (`drainedAlone`, CLU §10) | changes | always available |
 | `jobs` | `{ "ids": [...] }` | job status | progress changes | own jobs |
 | `synoptics` | `{}` or `{ "ids": [...] }` (≤ 20) | `{ id, version, view?, removed }` (SYN §7.4) | same, all of one change in one delta | only plans the caller may open; 10 subscriptions per connection |
 

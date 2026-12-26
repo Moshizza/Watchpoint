@@ -71,6 +71,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
     private static readonly TimeSpan _sinkDrain = TimeSpan.FromSeconds(5);
 
+    /// <summary>How long the commands under way may take when the connection goes to another node: well within the limit of the handover (spec CLU §10).</summary>
+    internal static readonly TimeSpan HandoverDrain = TimeSpan.FromSeconds(5);
+
     private readonly ConnectionRuntimeServices _services;
     private readonly ConnectionsOptions _options;
     private readonly TimeProvider _time;
@@ -443,8 +446,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     /// when it is stopped) in a cluster (spec CLU §6).
     /// </summary>
     /// <param name="owned">Whether this node owns the connection now.</param>
+    /// <param name="handover">Whether a lost one is handed over: the commands under way may end first, for <see cref="HandoverDrain"/> at most.</param>
     /// <returns>A task that completes when the change is applied (on loss: when the connector stopped).</returns>
-    public async Task SetOwnedAsync(bool owned)
+    public async Task SetOwnedAsync(bool owned, bool handover = false)
     {
         var stopped = await InvokeAsync(() =>
         {
@@ -453,6 +457,12 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             if (!owned)
             {
                 CancelRestartTimer();
+            }
+
+            if (handover && _instance is not null)
+            {
+                _instance.DrainLimit = HandoverDrain;
+                _instance.Drain = true;
             }
 
             Converge();
@@ -1429,12 +1439,14 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         }
     }
 
-    /// <summary>Waits for the commands in flight, each to its deadline at most.</summary>
+    /// <summary>Waits for the commands in flight, each to its deadline at most, and all to the limit of the instance.</summary>
     private async Task DrainAsync(Instance instance)
     {
+        var limit = instance.DrainLimit is { } within ? _time.GetUtcNow() + within : DateTimeOffset.MaxValue;
         while (!instance.Commands.IsEmpty)
         {
-            var until = instance.Commands.Values.Max() - _time.GetUtcNow();
+            var last = instance.Commands.Values.Max();
+            var until = (last < limit ? last : limit) - _time.GetUtcNow();
             if (until <= TimeSpan.Zero)
             {
                 return;
@@ -1812,7 +1824,15 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         }
 
         var token = linked.Token;
-        var task = Task.Run(() => instance.Services!.Gate.RunAsync(CommandPriority.Normal, async t => await call(t).ConfigureAwait(false), token).AsTask(), CancellationToken.None);
+        var began = false;
+        var task = Task.Run(() => instance.Services!.Gate.RunAsync(
+            CommandPriority.Normal,
+            async t =>
+            {
+                Volatile.Write(ref began, true);
+                return await call(t).ConfigureAwait(false);
+            },
+            token).AsTask(), CancellationToken.None);
         _ = task.ContinueWith(_ =>
         {
             foreach (var id in ids)
@@ -1836,7 +1856,8 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         }
         catch (OperationCanceledException)
         {
-            return (null, ConnectorCommandResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of("connectionDown")));
+            // The connector stops. One that was given to it may have reached the system.
+            return (null, ConnectorCommandResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of(Volatile.Read(ref began) ? InterruptedCommand.Key : "connectionDown")));
         }
         catch (Exception ex)
         {
@@ -1884,6 +1905,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
         /// <summary>Gets or sets a value indicating whether the teardown lets the commands in flight end first.</summary>
         public volatile bool Drain;
+
+        /// <summary>How long <see cref="Drain"/> waits in all; set before it. <see langword="null"/>: to the deadline of each command.</summary>
+        public TimeSpan? DrainLimit;
 
         /// <summary>Gets or sets a value indicating whether the teardown gave up on the instance.</summary>
         public volatile bool LeftRunning;

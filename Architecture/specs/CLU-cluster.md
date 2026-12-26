@@ -454,6 +454,12 @@ public interface IPlacementSource                                               
     takes nothing. A node takes no work before it has read the orders. Clients do not get it in the node list (below), and no other node gives it work.
   - A node is not drained when no other active node has one of its roles `Pipeline` and `Integration` (`cluster.node.no_other_active`); the entry is written with the revision
     read, so two orders at once cannot leave no node. When the others fail after the order, a node that is still `Draining` keeps its work; one that is `Drained` takes none.
+  - **The connections first, then the partitions**: while every partition has an owner a connector that stops knows that all it reported is recorded, and stores its cursor. With
+    both at once the next node asked for some events again, and they were in the log twice (CLU-I-030).
+  - **Drained and alone**: a drained node takes nothing, also when all the others fail; whoever works on the machine relies on it. When no other active node has the role
+    `Pipeline` or `Integration`, its health is an error that says so and what to do (HLT §5, `cluster.drained.<node>`), and each of its screens shows it (topic `system`,
+    `clusterAlert: drainedAlone`). `undrain` works then too, as long as the event log has its majority.
+  - Only `Pipeline` and `Integration` are asked for: `History` and `Media` have no work of their own that is given to a node by its role.
   - Work goes only to nodes past their settle delay (§6), 100 pieces at a time; such a move is forgotten after 60 s and does not have to rest (§9).
   - **At most 1 min for modules that hang**: 15 s for a piece, 60 s for the whole drain, then 1 s for each piece that is left.
 - **Handover** of a lease that moves (`OwnershipService`, T9.03): a lease has one holder, so the old node stops, releases, and the new one starts; there is a short pause, no overlap.
@@ -461,7 +467,7 @@ public interface IPlacementSource                                               
   1. The owner sees its move and gives the work away only while the node named is `Active`. Modules register what finishes their work with `IWorkOwnership.OnHandover`.
   2. A **partition** takes nothing more; what waits in its queue is processed and written while the lease still allows it (PIP); then the lease is released and the loss
      announced. A **connection** is announced as lost first, so that no command is sent to it any more, then its connector stops (IRT), then the lease is released. A command that
-     was sent is settled as after a failover (CMD §8), never sent again blindly.
+     was sent may end first, for 5 s at most; then its outcome is unknown. It is never sent again blindly.
   3. After 15 s, or when a module fails (logs 3532, 3533), the work is given away as it is, which is what a failure does.
   4. The node named acquires as soon as its watch shows the release; the others wait `TakeoverGrace`, so a target that dies leaves the work to them.
   Observations that arrive meanwhile wait for the next owner (PIP §8.1): none is lost or written twice (CLU-I-029).

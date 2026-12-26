@@ -57,9 +57,22 @@ public sealed class DrainTests
         var singleton = await a.Gate.WaitUntilHeldAsync("reports", Ct);
         a.Renewer.Held.Count.ShouldBeGreaterThan(20);
 
+        var lost = new List<bool>();
+        a.Ownership.Changed += change =>
+        {
+            lock (lost)
+            {
+                if (!change.Gained && !change.Key.Value.StartsWith(LeaseKey.SingletonPrefix, StringComparison.Ordinal))
+                {
+                    lost.Add(change.Key.TryGetConnection(out _));
+                }
+            }
+        };
         (await nodes[1].Control.DrainAsync(a.Id, _admin, Ct)).ShouldBeSuccess();
-        await RunAsync(nodes, 4);
+        await RunAsync(nodes, 5);
         a.Renewer.Held.ShouldBeEmpty();
+        lost.ShouldContain(true);
+        lost.SkipWhile(isConnection => isConnection).ShouldAllBe(isConnection => !isConnection, "the connections before the partitions");
         singleton.IsCancellationRequested.ShouldBeTrue();
         Everything(nodes, connections);
         nodes.ShouldAllBe(n => n.Membership.Members.Single(m => m.Id == a.Id).State == NodeState.Drained);
@@ -167,11 +180,14 @@ public sealed class DrainTests
         (await b.Control.DrainAsync(a.Id, _admin, Ct)).ShouldBeSuccess();
         a.Sync();
 
+        // The connections go first.
+        int Left() => a.Renewer.Held.Count(h => h.Key.TryGetConnection(out _)) is > 0 and var first ? first : a.Renewer.Held.Count;
+
         var started = _clock.GetUtcNow();
         while (a.Renewer.Held.Count > 0 && _clock.GetUtcNow() - started < TimeSpan.FromMinutes(5))
         {
             var round = a.Ownership.HandOverDueAsync(Ct);
-            await Eventually.UntilAsync(() => round.IsCompleted || Volatile.Read(ref hanging) == Math.Min(8, a.Renewer.Held.Count), ct: Ct);
+            await Eventually.UntilAsync(() => round.IsCompleted || Volatile.Read(ref hanging) == Math.Min(8, Left()), ct: Ct);
             while (!round.IsCompleted)
             {
                 // The rest of the node goes on.
@@ -181,12 +197,13 @@ public sealed class DrainTests
                 await a.Ownership.ReconcileAsync(Ct);
                 await b.TickAsync(Ct);
                 a.Sync();
-                await Eventually.UntilAsync(() => round.IsCompleted || Volatile.Read(ref hanging) == Math.Min(8, a.Renewer.Held.Count), ct: Ct);
+                await Eventually.UntilAsync(() => round.IsCompleted || Volatile.Read(ref hanging) == Math.Min(8, Left()), ct: Ct);
             }
 
             await round;
             _clock.Advance(TimeSpan.FromSeconds(1));
-            await a.TickAsync(Ct);
+            await a.Renewer.RenewAllAsync(Ct);
+            a.Sync();
         }
 
         a.Renewer.Held.ShouldBeEmpty();
@@ -272,6 +289,33 @@ public sealed class DrainTests
         var last = await b.Control.DrainAsync(a.Id, _admin, Ct);
         last.ShouldFailWith(ClusterErrors.NoOtherActiveCode);
         last.Error.Args["role"].ShouldBe("integration");
+    }
+
+    [Fact]
+    public async Task CLU_U_071_A_drained_node_that_is_alone_says_so_and_is_let_work_again_without_the_others()
+    {
+        ConnectionId[] connections = [ConnectionId.New()];
+        var nodes = await StartAsync(2, connections);
+        TestNode a = nodes[0], b = nodes[1];
+        var status = new Internal.Placement.PlacementStatus(a.Orders, new Internal.Placement.LeasePlacement(Internal.Placement.PlacementEngine.Instance, null, a.Orders), a.Membership);
+        var changes = 0;
+        status.Changed += () => changes++;
+        (await a.Control.DrainAsync(a.Id, _admin, Ct)).ShouldBeSuccess();
+        await RunAsync(nodes, 5);
+        (status.IsDrained, status.IsDrainedAlone).ShouldBe((true, false));
+
+        // The other one fails. Whoever works on the machine of a can rely on it: it takes nothing.
+        b.Isolated = true;
+        changes = 0;
+        await RunAsync([a], 20);
+        a.Renewer.Held.ShouldBeEmpty();
+        (status.IsDrained, status.IsDrainedAlone).ShouldBe((true, true));
+        changes.ShouldBeGreaterThan(0);
+
+        (await a.Control.UndrainAsync(a.Id, _admin, Ct)).ShouldBeSuccess();
+        await RunAsync([a], 6);
+        Everything([a], connections);
+        (status.IsDrained, status.IsDrainedAlone).ShouldBe((false, false));
     }
 
     private static bool PinCounts(TestNode node) => new Internal.Placement.PlacementStatus(

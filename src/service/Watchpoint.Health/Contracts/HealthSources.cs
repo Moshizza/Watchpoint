@@ -190,6 +190,12 @@ public interface IClusterHealthSource
 
     /// <summary>Gets what there is to say about the event log of this node, or null.</summary>
     FirstNodeSample? FirstNode => null;
+
+    /// <summary>Gets a value indicating whether this node is drained: it takes no work.</summary>
+    bool IsDrained => false;
+
+    /// <summary>Gets a value indicating whether this node is drained and no other one does the work (spec CLU §10).</summary>
+    bool IsDrainedAlone => false;
 }
 
 /// <summary>The state of a connection or an integration host, as the health dashboard groups them.</summary>

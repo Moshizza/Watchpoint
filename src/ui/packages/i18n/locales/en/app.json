@@ -867,6 +867,9 @@
     "ar": "العربية"
   },
   "shell": {
+    "cluster": {
+      "drainedAlone": "This node is drained, and no other node does the work: nothing is supervised now. Let this node work again (undrain it), or bring another node back."
+    },
     "product": "Watchpoint",
     "back": "Back",
     "forward": "Forward",
@@ -3671,6 +3674,7 @@
       "certificate": "Certificate {name} ({subject})",
       "clock": "Clock of {node}",
       "clusterCopies": "Copies of the event log",
+      "clusterDrained": "Drained node {node}",
       "clusterFirstNode": "Event log of {node} for the cluster",
       "clusterPin": "Pinned connection {connection}",
       "clusterRemoved": "Removed node {node}",
@@ -3732,6 +3736,8 @@
       "clusterNoWitness": "The cluster has two event log servers and no witness: one that stops, stops both. Add a third node or a witness.",
       "clusterOneCopy": "There is one copy of the event log: if this server fails, the event log stops. With three servers it is copied to all of them by itself.",
       "clusterOldLog": "The event log of before the cluster is kept on the disk ({size, number} MB) until the next start of this node has found the new one complete.",
+      "clusterDrained": "{node} is drained: it takes no work until somebody lets it work again.",
+      "clusterDrainedAlone": "{node} is drained, and no other node does the work: nothing is supervised, no alarm is raised and no command is sent. Let {node} work again (undrain it), or bring another node back.",
       "clusterFirstNodeFailed": "The event log could not be prepared for the cluster: the node works alone, nothing is lost, and no other node can join. The next start tries again; the log says why.",
       "clusterFirstNodeSpace": "The event log could not be prepared for the cluster: {needed, number} MB of free disk space are needed, {free, number} MB are free. The node works alone and no other node can join. Free some space, then start the node again.",
       "clusterPin": "{connection} is pinned to {node}, but cannot run there now: the node is drained or does not answer, or lacks the role, the platform or the integration host. It runs on another node meanwhile and returns by itself. Remove the pin if it is no longer wanted.",

@@ -238,4 +238,19 @@ describe('licence panel', () => {
     act(() => h.live.emitDelta('system', state(null)[0] as never, 4));
     await waitFor(() => expect(screen.queryByTestId('licence-banner')).toBeNull());
   });
+
+  it('UIO-U-144 a drained node of which nobody took the work over says so on every screen until that ends', async () => {
+    const h = await open();
+    await waitFor(() => expect(h.live.subscriptions.get('system')).toBeDefined());
+    const state = (cluster: string | null) => [['n1', 'node-1', '1.0.0', false, null, cluster]];
+
+    act(() => h.live.emitSnapshot('system', state('drainedAlone'), 1));
+    const banner = await screen.findByTestId('cluster-banner');
+    expect([banner.getAttribute('role'), banner.textContent]).toEqual(['alert', en.shell.cluster.drainedAlone]);
+    expect([fr.shell.cluster.drainedAlone, ar.shell.cluster.drainedAlone].every((text) => text.length > 20)).toBe(true);
+    expect(screen.queryByTestId('licence-banner')).toBeNull();
+
+    act(() => h.live.emitDelta('system', state(null)[0] as never, 2));
+    await waitFor(() => expect(screen.queryByTestId('cluster-banner')).toBeNull());
+  });
 });

@@ -1287,7 +1287,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             {
                 if (_runtimes.TryGetValue(id, out var runtime))
                 {
-                    var set = runtime.SetOwnedAsync(change.Gained);
+                    var set = runtime.SetOwnedAsync(change.Gained, handover: !change.Gained && change.Fence is not null);
                     if (!change.Gained)
                     {
                         _givenUp[id] = set;

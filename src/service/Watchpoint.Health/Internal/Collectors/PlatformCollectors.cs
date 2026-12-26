@@ -218,3 +218,16 @@ internal sealed class FirstNodeCollector(HealthNode self, IClusterHealthSource? 
         ]);
     }
 }
+
+/// <summary>A node that somebody drained (HLT §5): it says so, and it is an error when no other node does the work.</summary>
+internal sealed class DrainedNodeCollector(HealthNode self, IClusterHealthSource? source) : IHealthCollector
+{
+    public string Name => "DrainedNode";
+
+    public string Category => HealthCategories.Pipeline;
+
+    public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct) => ValueTask.FromResult<IReadOnlyList<HealthReading>>(
+        source is not { IsDrained: true } ? []
+        : [new($"cluster.drained.{self.Id:N}", Category, Texts.Item("clusterDrained", ("node", self.Name)), [], source.IsDrainedAlone ? HealthStatus.Error : HealthStatus.Ok,
+            Texts.Says(source.IsDrainedAlone ? "clusterDrainedAlone" : "clusterDrained", ("node", self.Name)), "health.cluster.drained", HealthScope.Node)]);
+}
