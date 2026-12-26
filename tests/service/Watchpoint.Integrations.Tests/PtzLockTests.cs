@@ -146,6 +146,25 @@ public sealed class PtzLockTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task VID_U_091_What_a_client_moves_stops_at_once_when_it_is_gone()
+    {
+        var camera = new DeviceKey("srv", "cam-1");
+        await MoveAsync(Alice with { Number = 3 }, _left, numbered: true);
+        await _locks.EndAsync(_connection, camera, Bob.Source);
+        _done.Count.ShouldBe(1, "Bob moves nothing");
+
+        await _locks.EndAsync(_connection, camera, Alice.Source);
+        _done[^1].ShouldBeOfType<PtzOperation.Stop>();
+        await MoveAsync(Alice with { Number = 4 }, _left, numbered: true);
+        _done.Count.ShouldBe(2, "it was still on its way when the client left");
+        _locks.StateOf(_connection, camera).By.ShouldBe(Alice.Id, "she has it until the hold time is over, or from another client");
+
+        await MoveAsync(Alice with { Source = TestIds.Uuid(14) }, _home);
+        await _locks.EndAsync(_connection, camera, TestIds.Uuid(14));
+        _done.Count.ShouldBe(3, "a camera that goes home is not stopped");
+    }
+
+    [Fact]
     public async Task VID_U_078_What_the_camera_refuses_does_not_take_it_and_an_uncertain_move_is_stopped()
     {
         _refusal = VideoProviderErrors.UnsupportedError("ptz");

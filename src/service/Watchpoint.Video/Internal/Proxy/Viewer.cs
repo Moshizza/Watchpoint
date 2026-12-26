@@ -1,6 +1,5 @@
 using System.Net.WebSockets;
 using Microsoft.Extensions.Logging;
-using Watchpoint.Identity.Contracts;
 using Watchpoint.Video.Internal.Gateway;
 using Watchpoint.Video.Internal.Streams;
 
@@ -30,11 +29,10 @@ internal static class EndReasons
 /// One person who watches one stream (spec VID §4): the connection of the client on one side, the signalling of go2rtc on the other. The stream ends with the
 /// connection, with the session and with the right.
 /// </summary>
-internal sealed class Viewer(string agent, TicketGrant grant, WebSocket client, IGatewayClient gateway, VideoRights rights, ISessionRegistry sessions, ICameras cameras, TimeProvider time, ILogger logger) : IDisposable
+internal sealed class Viewer(string agent, TicketGrant grant, WebSocket client, IGatewayClient gateway, AccessWatch watch, TimeProvider time, ILogger logger) : IDisposable
 {
     public const int MaxMessageBytes = 64 * 1024;
     private const int MaxMessages = 200;
-    private static readonly TimeSpan _checkEvery = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan _answerWithin = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan _closeWithin = TimeSpan.FromSeconds(1);
 
@@ -64,7 +62,7 @@ internal sealed class Viewer(string agent, TicketGrant grant, WebSocket client, 
         WebSocket signalling;
         try
         {
-            signalling = await gateway.OpenAsync(grant.Stream.Name, agent, ct).ConfigureAwait(false);
+            signalling = await gateway.OpenAsync(grant.Stream!.Name, agent, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is WebSocketException or HttpRequestException or OperationCanceledException)
         {
@@ -78,7 +76,7 @@ internal sealed class Viewer(string agent, TicketGrant grant, WebSocket client, 
             // Both sides are read until the end was agreed on: go2rtc has to answer, and a socket whose read is cancelled cannot say goodbye.
             using var stopReading = new CancellationTokenSource();
             var fromClient = FromClientAsync(signalling, ct);
-            List<Task<string>> parts = [fromClient, FromGatewayAsync(signalling, stopReading.Token), WatchAsync(stop.Token)];
+            List<Task<string>> parts = [fromClient, FromGatewayAsync(signalling, stopReading.Token), watch.UntilLostAsync(grant, VideoRights.Live, stop.Token)];
             var reason = await (await Task.WhenAny(parts).ConfigureAwait(false)).ConfigureAwait(false);
 
             lock (_gate)
@@ -102,7 +100,7 @@ internal sealed class Viewer(string agent, TicketGrant grant, WebSocket client, 
         {
             for (var count = 0; count < MaxMessages; count++)
             {
-                var (type, length) = await ReceiveAsync(client, buffer, ct).ConfigureAwait(false);
+                var (type, length) = await ClientSocket.ReceiveAsync(client, buffer, ct).ConfigureAwait(false);
                 if (type == WebSocketMessageType.Close)
                 {
                     return EndReasons.Left;
@@ -214,48 +212,6 @@ internal sealed class Viewer(string agent, TicketGrant grant, WebSocket client, 
         }
     }
 
-    /// <summary>Asks every second whether the session and the right are still there: that way it does not matter on which node they were taken away.</summary>
-    private async Task<string> WatchAsync(CancellationToken ct)
-    {
-        using var timer = new PeriodicTimer(_checkEvery, time);
-        try
-        {
-            while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
-            {
-                if (sessions.IsRevoked(grant.Requester.Session))
-                {
-                    return EndReasons.SessionRevoked;
-                }
-
-                if (time.GetUtcNow() >= grant.Until)
-                {
-                    return EndReasons.SessionEnded;
-                }
-
-                if (!cameras.IsInUse(grant.Camera))
-                {
-                    return EndReasons.CameraGone;
-                }
-
-                if (sessions.MayMissRevocations && !(time.GetUtcNow() < grant.Requester.SignedUntil))
-                {
-                    return EndReasons.Unconfirmed;
-                }
-
-                if (!rights.Check(grant.Camera, grant.Requester, VideoRights.Live).IsSuccess)
-                {
-                    return EndReasons.RightLost;
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Ended in another way.
-        }
-
-        return EndReasons.Shutdown;
-    }
-
     private async Task ToClientAsync(ReadOnlyMemory<byte> data, WebSocketMessageType type, bool last, CancellationToken ct)
     {
         if (_ending)
@@ -317,7 +273,7 @@ internal sealed class Viewer(string agent, TicketGrant grant, WebSocket client, 
             await _sending.WaitAsync(late.Token).ConfigureAwait(false);
             if (client.State is WebSocketState.Open or WebSocketState.CloseReceived)
             {
-                await client.CloseOutputAsync(reason == EndReasons.Left ? WebSocketCloseStatus.NormalClosure : (WebSocketCloseStatus)4000, reason, late.Token).ConfigureAwait(false);
+                await client.CloseOutputAsync(reason == EndReasons.Left ? WebSocketCloseStatus.NormalClosure : ClientSocket.Ended, reason, late.Token).ConfigureAwait(false);
                 await fromClient.WaitAsync(late.Token).ConfigureAwait(false);
             }
         }
@@ -327,24 +283,5 @@ internal sealed class Viewer(string agent, TicketGrant grant, WebSocket client, 
         }
 
         client.Abort();
-    }
-
-    private static async Task<(WebSocketMessageType Type, int Length)> ReceiveAsync(WebSocket socket, byte[] buffer, CancellationToken ct)
-    {
-        var length = 0;
-        while (true)
-        {
-            if (length == buffer.Length)
-            {
-                return (WebSocketMessageType.Text, buffer.Length + 1);
-            }
-
-            var result = await socket.ReceiveAsync(buffer.AsMemory(length), ct).ConfigureAwait(false);
-            length += result.Count;
-            if (result.EndOfMessage || result.MessageType == WebSocketMessageType.Close)
-            {
-                return (result.MessageType, length);
-            }
-        }
     }
 }

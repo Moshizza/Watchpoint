@@ -9,6 +9,7 @@ internal sealed class VideoMetrics : IDisposable
 
     private readonly Meter _meter;
     private readonly Counter<long> _tickets;
+    private readonly Counter<long> _ptz;
     private Func<int> _streams = () => 0;
     private Func<int> _viewers = () => 0;
 
@@ -16,6 +17,7 @@ internal sealed class VideoMetrics : IDisposable
     {
         _meter = factory?.Create(MeterName) ?? new Meter(MeterName);
         _tickets = _meter.CreateCounter<long>("watchpoint.video.tickets", description: "Tickets, by what became of them");
+        _ptz = _meter.CreateCounter<long>("watchpoint.video.ptz.commands", description: "Operations of people on cameras, by what became of them");
         _meter.CreateObservableGauge("watchpoint.video.streams", () => _streams(), description: "Streams registered in the media gateway");
         _meter.CreateObservableGauge("watchpoint.video.viewers", () => _viewers(), description: "Open viewers");
     }
@@ -23,6 +25,8 @@ internal sealed class VideoMetrics : IDisposable
     public void Observe(Func<int> streams, Func<int> viewers) => (_streams, _viewers) = (streams, viewers);
 
     public void Ticket(string outcome) => _tickets.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
+
+    public void Ptz(string outcome) => _ptz.Add(1, new KeyValuePair<string, object?>("outcome", outcome));
 
     public void Dispose() => _meter.Dispose();
 }
