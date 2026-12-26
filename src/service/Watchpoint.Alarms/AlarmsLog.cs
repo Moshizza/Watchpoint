@@ -79,4 +79,10 @@ internal static partial class AlarmsLog
 
     [LoggerMessage(EventId = 2653, Level = LogLevel.Warning, Message = "The notifications of alarm {AlarmId} could not be stored; they wait and are tried again")]
     public static partial void NotificationWaits(ILogger logger, Guid alarmId, Exception exception);
+
+    [LoggerMessage(EventId = 2654, Level = LogLevel.Warning, Message = "The files of alarms that are no longer in the history are looked for again tomorrow: the history does not answer ({Code})")]
+    public static partial void AttachmentsNotCleaned(ILogger logger, string code);
+
+    [LoggerMessage(EventId = 2655, Level = LogLevel.Warning, Message = "The files of alarms that are no longer in the history could not be let go; it is tried again tomorrow")]
+    public static partial void AttachmentCleaningFailed(ILogger logger, Exception exception);
 }

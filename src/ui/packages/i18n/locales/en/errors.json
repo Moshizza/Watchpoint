@@ -753,6 +753,8 @@
       "report_required": "A report is required to close this alarm."
     },
     "comment": {
+      "attachment_invalid": "This file cannot be attached. Send it again for this alarm.",
+      "attachments_too_many": "At most {max} files can be attached to a comment.",
       "length": "The comment is too long."
     },
     "forbidden": "You are not allowed to do this on this alarm.",

@@ -127,7 +127,7 @@ stored in a registered category. v1 categories:
 | `video.export` | VID | 4 GB | video/mp4, application/zip | 30 days | yes |
 | `report.output` | RPT | 200 MB | application/pdf, xlsx, text/csv, text/html | 90 days | yes |
 | `export.events`, `export.audit` | EVT, AUD | 2 GB | text/csv, xlsx | 7 days | yes |
-| `alarm.attachment` | ALM | 20 MB | images, application/pdf | with the alarm history retention | yes |
+| `alarm.attachment` | ALM | 20 MB | image/png, image/jpeg, application/pdf | with the alarm history retention (ALM §7.4) | yes |
 | `integration.package` | IRT | 500 MB | application/vnd.watchpoint.package (`.wpkg`) | 1 day (IRT moves it to the package folder) | no |
 | `client.update` | DEP | 1 GB | application/octet-stream | while referenced | no |
 | `diagnostics.bundle` | HLT | 2 GB | application/zip | 7 days | yes |

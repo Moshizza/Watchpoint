@@ -753,6 +753,8 @@
       "report_required": "Un rapport est requis pour clôturer cette alarme."
     },
     "comment": {
+      "attachment_invalid": "Ce fichier ne peut pas être joint. Envoyez-le de nouveau pour cette alarme.",
+      "attachments_too_many": "Un commentaire peut avoir au plus {max} fichiers joints.",
       "length": "Le commentaire est trop long."
     },
     "forbidden": "Vous n'êtes pas autorisé à effectuer cette action sur cette alarme.",

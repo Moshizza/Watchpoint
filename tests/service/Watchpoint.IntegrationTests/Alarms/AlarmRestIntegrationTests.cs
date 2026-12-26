@@ -344,6 +344,63 @@ public sealed class AlarmRestIntegrationTests(AlarmDesktopNodeFixture node) : IC
     }
 
     [Fact]
+    public async Task ALM_I_033_A_file_is_sent_for_an_alarm_and_opened_by_whoever_sees_it()
+    {
+        using var admin = await AdminAsync();
+        var (mine, other) = await OnTwoDoorsAsync(admin);
+        object Grant(string permission, params Guid[] devices) => new { permission, scope = new { devices } };
+        var (one, two) = (mine.Device!.Value, other.Device!.Value);
+        var (sender, _) = await UserAsync(admin, "file-sender", [Grant("alarms.view", one, two), Grant("alarms.comment", one, two)]);
+        var (seer, _) = await UserAsync(admin, "file-seer", [Grant("alarms.view", one)]);
+        var (stranger, _) = await UserAsync(admin, "file-stranger", [Grant("alarms.view", two), Grant("alarms.comment", two)]);
+        using (sender)
+        using (seer)
+        using (stranger)
+        {
+            // Sent by who may comment on the alarm, for that alarm.
+            (await UploadAsync(seer, mine.Id)).Status.ShouldBe(HttpStatusCode.Forbidden);
+            (await UploadAsync(stranger, mine.Id)).Status.ShouldBe(HttpStatusCode.Forbidden);
+            (await UploadAsync(sender, null)).Status.ShouldBe(HttpStatusCode.Forbidden);
+            var (status, id) = await UploadAsync(sender, mine.Id);
+            status.ShouldBe(HttpStatusCode.Created);
+
+            // On another alarm the comment is refused, with the place of the file; on its own the timeline has it.
+            using (var wrong = await sender.PostAsJsonAsync($"api/v1/alarms/{other.Id}/comment", new { text = "photo", attachments = new[] { id } }, Ct))
+            {
+                wrong.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+                var body = await wrong.Content.ReadAsStringAsync(Ct);
+                body.ShouldContain("/attachments/0");
+                body.ShouldContain("alarms.comment.attachment_invalid");
+            }
+
+            (await PostAsync(sender, $"api/v1/alarms/{mine.Id}/comment", new { text = "photo", attachments = new[] { id } })).Status.ShouldBe(HttpStatusCode.NoContent);
+            await ApiNodeFixture.PollAsync(async () => (await seer.GetStringAsync($"api/v1/alarms/{mine.Id}", Ct)).Contains(id!, StringComparison.Ordinal), _wait, "the file in the timeline", Ct);
+
+            // Opened by who sees the alarm; for everybody else it is not there. Nobody deletes it.
+            foreach (var (client, expected) in new[] { (sender, HttpStatusCode.OK), (seer, HttpStatusCode.OK), (stranger, HttpStatusCode.NotFound) })
+            {
+                using var opened = await client.GetAsync($"api/v1/files/{id}/content", Ct);
+                opened.StatusCode.ShouldBe(expected);
+            }
+
+            using (var deleted = await sender.DeleteAsync($"api/v1/files/{id}", Ct))
+            {
+                deleted.IsSuccessStatusCode.ShouldBeFalse();
+            }
+        }
+    }
+
+    private static async Task<(HttpStatusCode Status, string? Id)> UploadAsync(HttpClient client, Guid? alarm)
+    {
+        var png = new ByteArrayContent(Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="));
+        png.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/png");
+        using var content = new MultipartFormDataContent { { png, "file", "photo.png" } };
+        var target = alarm is { } a ? $"&ownerModule=alarms&entityType=alarm&entityId={a}&role=attachment" : string.Empty;
+        using var response = await client.PostAsync($"api/v1/files?category=alarm.attachment{target}", content, Ct);
+        return (response.StatusCode, response.IsSuccessStatusCode ? (await response.Content.ReadFromJsonAsync<JsonNode>(Ct))!["id"]!.GetValue<string>() : null);
+    }
+
+    [Fact]
     public async Task ALM_I_020_Alarm_endpoints_require_authentication()
     {
         using var anonymous = node.Client();

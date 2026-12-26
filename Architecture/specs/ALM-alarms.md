@@ -421,6 +421,19 @@ public interface IAlarmAuthorizer                        // in memory, no I/O
 public readonly record struct AlarmRight(bool Allowed, TimeSpan? MaxDuration = null);
 ```
 
+### 7.4 Files of comments
+
+A comment may have files: photos and PDF documents (`alarm.attachment`, FIL §4), at most 10 (`alarms.comment.attachments_too_many`).
+
+- **A file is sent for one open alarm** (`ownerModule=alarms`, `entityType=alarm`, `entityId=<alarm>`, FIL §6.1), by whoever may comment on it (§7.3). The
+  reference to the alarm is stored in one transaction with the file: from then on the file belongs to that alarm and to no other, and it is not collected.
+- **A comment names files its author sent for the same alarm.** Any other one is refused at `/attachments/<n>` with `alarms.comment.attachment_invalid`,
+  whatever the reason, and nothing is written. The right to comment is asked first.
+- **Whoever sees the alarm opens its files** (§13): an open one by its audience and the right of now, a closed one as in the history, inside its window.
+  For everybody else the file is not there (`files.file.not_found`).
+- **Nobody deletes a file by hand.** Once a day one node (lease `alarm-attachments`) takes the reference from the files older than 7 days whose alarm is
+  neither open nor in the history any more; the collector of FIL then deletes them. When the history does not answer, nothing is taken.
+
 ## 8. Queries and live topic (T2.10)
 
 ```csharp
@@ -726,7 +739,7 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 `alarms.close.report_required`, `alarms.close.condition_active`, `alarms.procedure.incomplete`,
 `alarms.procedure.step_unknown`, `alarms.procedure.answer_invalid`, `alarms.shelve.too_long`,
 `alarms.transfer.target_invalid`, `alarms.transfer.target_cannot_see`, `alarms.batch.too_large`, `alarms.forbidden`, `alarms.shelve.duration_invalid`,
-`alarms.comment.length`, `alarms.rule.escalation_invalid`, `alarms.rule.title_invalid`,
+`alarms.comment.length`, `alarms.comment.attachments_too_many` (arg `max`), `alarms.comment.attachment_invalid`, `alarms.rule.escalation_invalid`, `alarms.rule.title_invalid`,
 `alarms.override.invalid`, `alarms.override.scope_invalid`, `alarms.procedure.not_found`,
 `alarms.procedure.invalid` (with field errors: `steps_range`, `step_id_invalid`, `step_id_duplicate`,
 `branch_unknown`, `branch_cycle`, `parameters_invalid`), `alarms.procedure.in_use`,
