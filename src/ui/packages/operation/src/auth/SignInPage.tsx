@@ -6,21 +6,17 @@ import { useLocation, useNavigate } from 'react-router';
 import { useOperation } from '../app/context.tsx';
 import { useErrorText } from '../shared/errors.ts';
 import { useSiteInfo } from '../shared/queries.ts';
-import { ChangePasswordStep } from './ChangePasswordStep.tsx';
 import { type ActiveMaintenance, MaintenanceMessage } from './MaintenanceMessage.tsx';
+import { SignInStep, type PendingSignIn } from './SignInStep.tsx';
+import { buttonClass, inputClass } from './styles.ts';
 
 const cultures = ['en', 'fr', 'ar'] as const;
-export const inputClass =
-  'w-full rounded-md border border-wp-border bg-wp-bg px-3 py-2 text-wp-text focus:outline-none focus:ring-2 focus:ring-wp-accent';
-export const buttonClass =
-  'rounded-md bg-wp-accent px-4 py-2 font-medium text-wp-accent-fg disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-wp-accent';
-
 interface LocationState {
   from?: string;
   reason?: string;
 }
 
-/** `/sign-in` (spec UIO §4.1): login and password, language, change-password step, maintenance message. */
+/** `/sign-in` (spec UIO §4.1): login and password, language, the steps that may follow, maintenance message. */
 export function SignInPage() {
   const t = useT('app');
   const { culture, setCulture } = useCulture();
@@ -34,7 +30,19 @@ export function SignInPage() {
   const [reveal, setReveal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
-  const [step, setStep] = useState<SignInResult & { status: 'changePassword' | 'mfa' | 'mfaEnrolment' }>();
+  const [step, setStep] = useState<PendingSignIn>();
+
+  const [over, setOver] = useState(false);
+
+  /** Back to the form: the password is asked again. */
+  const restart = useCallback(() => {
+    setStep(undefined);
+    setPassword('');
+  }, []);
+  const stepOver = useCallback(() => {
+    restart();
+    setOver(true);
+  }, [restart]);
 
   const done = (result: SignInResult) => {
     if (result.status !== 'signed') {
@@ -50,6 +58,7 @@ export function SignInPage() {
     event.preventDefault();
     setBusy(true);
     setError(undefined);
+    setOver(false);
     try {
       done(await auth.signIn(login, password));
     } catch (cause) {
@@ -113,10 +122,14 @@ export function SignInPage() {
           </p>
         )}
 
-        {step?.status === 'changePassword' ? (
-          <ChangePasswordStep changeToken={step.changeToken} onDone={done} />
-        ) : step ? (
-          <p role="alert">{t('signIn.mfaUnavailable')}</p>
+        {over && (
+          <p role="status" className="rounded-md bg-wp-state-warning-bg p-2 text-sm text-wp-state-warning-fg">
+            {t('signIn.secondFactor.over')}
+          </p>
+        )}
+
+        {step ? (
+          <SignInStep step={step} onDone={done} onOver={stepOver} onCancel={restart} />
         ) : (
           <form
             className="space-y-3"
