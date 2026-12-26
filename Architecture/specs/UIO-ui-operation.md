@@ -253,7 +253,8 @@ package): the hosting app adds it to `OperationApp`'s extensions.
 - **Procedure runner.** Driven by the optional `procedure` and `procedureAnswers` of `GET /alarms/{id}` (ALM §8). Each
   answer is posted at once (`POST /alarms/{id}/procedure/{stepId} { value, falseAlarm? }`) and shown optimistically
   (reverted on error). Answer values: instruction/call `done`/`called`, checklist the ticked indexes (`0,1`),
-  question/choice the choice value, text/number as typed, photo the file name (upload: M5), action the accepted
+  question/choice the choice value, text/number as typed, photo the id of the file,
+  which is sent first (ALM §7.5; in the preview of the editor the name stands for it), action the accepted
   command id (`POST /commands`, offered only if `GET /devices/{id}/commands` lists it), wait `waited` after the timer (sent once; if it is not saved, a *Done* button sends it again).
   Branches jump to `gotoStepId` when the answer matches; skipped steps are not mandatory. Progress = answered /
   reachable steps.
@@ -431,7 +432,7 @@ coverage in [tests/e2e-scenarios.md](../tests/e2e-scenarios.md).
 | UIO-U-045 | Details summary with live source state |
 | UIO-U-046 | Procedure: instruction and checklist steps saved |
 | UIO-U-047 | Procedure: question branching |
-| UIO-U-048 | Procedure: input types including photo upload (mock) |
+| UIO-U-048 | Procedure: input types (photo: UIO-U-143) |
 | UIO-U-049 | Procedure: action button executes command with rights |
 | UIO-U-050 | Procedure: wait step timer |
 | UIO-U-051 | Mandatory steps block closing |

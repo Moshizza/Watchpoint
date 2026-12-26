@@ -90,10 +90,10 @@ public static class AlarmErrors
     /// <summary>A comment names more than 10 files (argument <c>max</c>).</summary>
     public const string AttachmentsTooMany = "alarms.comment.attachments_too_many";
 
-    /// <summary>A file of a comment was not sent by the same person for the same alarm, or is not there.</summary>
+    /// <summary>A file of a comment, or the photo of a step, was not sent by the same person for the same alarm, or is not there.</summary>
     public const string AttachmentInvalid = "alarms.comment.attachment_invalid";
 
-    /// <summary>The person has sent as many files for the alarm as may wait for a comment (argument <c>max</c>).</summary>
+    /// <summary>The person has sent as many files for the alarm as may wait for a comment or an answer (argument <c>max</c>).</summary>
     public const string AttachmentsWaiting = "alarms.attachment.too_many_waiting";
 
     /// <summary>A transfer needs exactly one of a user and a group.</summary>

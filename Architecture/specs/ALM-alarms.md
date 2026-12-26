@@ -446,17 +446,19 @@ An automation (AUT §7.7) raises alarms without a rule of the site: `IAutomation
 
 A comment may have files: photos and PDF documents (`alarm.attachment`, FIL §4), at most 10 (`alarms.comment.attachments_too_many`).
 
-- **A file is sent for one open alarm** (`ownerModule=alarms`, `entityType=alarm`, `entityId=<alarm>`, FIL §6.1), by whoever may comment on it (§7.3). The
-  reference to the alarm is stored in one transaction with the file: from then on the file belongs to that alarm and to no other, and it is not collected.
-- **At most 20 files of a person wait for a comment** on one alarm; the next one is refused with `alarms.attachment.too_many_waiting` (409), also when a
+- **A file is sent for one open alarm** (`ownerModule=alarms`, `entityType=alarm`, `entityId=<alarm>`, FIL §6.1), by whoever may comment on it or answer the
+  steps of its procedure (§7.3). The reference to the alarm is stored in one transaction with the file: from then on the file belongs to that alarm and to no other, and it is not collected.
+- **At most 20 files of a person wait for a comment or an answer** on one alarm; the next one is refused with `alarms.attachment.too_many_waiting` (409), also when a
   resumable upload ends.
 - **A comment names files its author sent for the same alarm in the last 6 days** (the daily round below looks at those of
   7 days). Any other one is refused at `/attachments/<n>` with `alarms.comment.attachment_invalid`, whatever the reason, and nothing is written. The
   right to comment is asked first.
+- **The photo of a procedure step** (§12) is such a file too: the answer is its id, under the same conditions, refused at `/value`; the timeline names it as a
+  comment does.
 - **Whoever sees the alarm opens its files** (§13): an open one by its audience and the right of now, a closed one as in the history, inside its window.
   For everybody else the file is not there (`files.file.not_found`).
 - **Nobody deletes a file by hand.** Once a day one node (lease `alarm-attachments`) takes the reference from the files older than 7 days that no comment
-  names, or whose alarm is neither open nor in the history any more; the collector of FIL then deletes them. When the history does not answer, nothing is taken.
+  and no answer names, or whose alarm is neither open nor in the history any more; the collector of FIL then deletes them. When the history does not answer, nothing is taken.
 
 ## 8. Queries and live topic (T2.10)
 
@@ -665,7 +667,8 @@ ids unique, branch targets exist and go forward (no cycle), branch answers among
 per kind (checklist 1–50 items; question ≥ 2 choices; call: location, or fixed with phone or intercom
 device; action: command XOR automation; wait 0 < duration ≤ PT24H) → `alarms.procedure.invalid` with field
 errors. Answer values (1–2000 chars): instruction `done`; checklist all item indexes, comma-separated;
-question/choice input a choice value; number input a number; photo input a file reference; call `called`;
+question/choice input a choice value; number input a number; photo input the id of a file sent for
+the alarm (§7.5); call `called`;
 action the accepted command id (the UI sends the command through CMD with the operator's rights); wait
 `waited`. Otherwise `alarms.procedure.answer_invalid` (with `expected`). Call steps with
 `contactSource: location` get `contact` (nearest location with an address: name, address) merged into

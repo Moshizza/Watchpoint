@@ -9,6 +9,7 @@ import {
   type ProcedureAnswers,
   type ProcedureStep,
 } from './procedure.ts';
+import { AttachedFile, isFileId, maxFileBytes, photoTypes, refusalOf } from './files.tsx';
 import { useAlarmText } from './text.ts';
 
 /** A procedure text: a localized name, or plain text. */
@@ -40,6 +41,8 @@ interface StepProps {
   onAnswer(value: string): void;
   /** Preview of the procedure editor (UIF §9): action steps send nothing. */
   testMode?: boolean | undefined;
+  /** Sends a photo for the alarm and answers its id, or nothing when it failed (said there); undefined in the preview. */
+  sendPhoto?: ((file: File) => Promise<string | undefined>) | undefined;
 }
 
 function Choices({ step, answered, onAnswer }: StepProps) {
@@ -104,6 +107,71 @@ function Checklist({ step, answered, onAnswer }: StepProps) {
   );
 }
 
+/** A photo is sent for the alarm, and the answer names it (ALM §7.5); in the preview it stays here and its name stands for it. */
+function Photo({ answered, onAnswer, sendPhoto }: StepProps) {
+  const { t } = useAlarmText();
+  const [sending, setSending] = useState(false);
+  const [refused, setRefused] = useState(false);
+  if (answered !== undefined) {
+    return isFileId(answered) ? (
+      <AttachedFile id={answered} />
+    ) : (
+      <span className="text-sm" data-testid="step-photo-attached">
+        {t('alarms.procedure.photoAttached')}: {answered}
+      </span>
+    );
+  }
+  const choose = async (file: File) => {
+    const wrong = refusalOf(file) !== undefined || !file.type.startsWith('image/');
+    setRefused(wrong);
+    if (wrong) {
+      return;
+    }
+    if (sendPhoto === undefined) {
+      onAnswer(file.name);
+      return;
+    }
+    setSending(true);
+    try {
+      const id = await sendPhoto(file);
+      if (id !== undefined) {
+        onAnswer(id);
+      }
+    } finally {
+      setSending(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-1 text-sm">
+      <label className="flex items-center gap-1">
+        {t('alarms.procedure.photo')}
+        <input
+          type="file"
+          accept={photoTypes.join(',')}
+          data-testid="step-photo"
+          disabled={sending}
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file !== undefined) {
+              void choose(file);
+            }
+            // The same photo can be chosen again when it was not sent.
+            e.target.value = '';
+          }}
+        />
+      </label>
+      <span role="status" data-testid="step-photo-sending" className="text-xs text-wp-text-muted">
+        {sending ? t('alarms.procedure.photoSending') : ''}
+      </span>
+      {refused ? (
+        <span role="alert" data-testid="step-photo-refused" className="text-xs text-wp-state-alarm">
+          {t('alarms.procedure.photoRefused', { max: maxFileBytes / 1024 / 1024 })}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function Input(props: StepProps) {
   const { step, answered, onAnswer } = props;
   const { t } = useAlarmText();
@@ -113,27 +181,7 @@ function Input(props: StepProps) {
     return <Choices {...props} />;
   }
   if (type === 'photo') {
-    // Files arrive with M5: the photo's name stands for it until then.
-    return answered === undefined ? (
-      <label className="flex items-center gap-1 text-sm">
-        {t('alarms.procedure.photo')}
-        <input
-          type="file"
-          accept="image/*"
-          data-testid="step-photo"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file !== undefined) {
-              onAnswer(file.name);
-            }
-          }}
-        />
-      </label>
-    ) : (
-      <span className="text-sm" data-testid="step-photo-attached">
-        {t('alarms.procedure.photoAttached')}: {answered}
-      </span>
-    );
+    return <Photo {...props} />;
   }
   return (
     <form
@@ -373,13 +421,15 @@ export interface ProcedureRunnerProps {
   onAnswer(stepId: string, value: string): void;
   /** Read-only test mode (procedure editor preview, UIF §9): answers stay local and action steps send nothing. */
   testMode?: boolean;
+  /** Sends the photo of a step for the alarm (ALM §7.5); without it the name of the photo stands for it. */
+  sendPhoto?: (file: File) => Promise<string | undefined>;
 }
 
 /**
  * Runs an alarm's procedure (UIO §8, ALM §12): the reachable steps in order, each answered and saved at once;
  * question answers follow the step's branches; a progress indicator.
  */
-export function ProcedureRunner({ procedure, answers, alarmDevice, onAnswer, testMode }: ProcedureRunnerProps) {
+export function ProcedureRunner({ procedure, answers, alarmDevice, onAnswer, testMode, sendPhoto }: ProcedureRunnerProps) {
   const { t } = useAlarmText();
   const text = useProcedureText();
   const steps = reachableSteps(procedure, answers);
@@ -411,6 +461,7 @@ export function ProcedureRunner({ procedure, answers, alarmDevice, onAnswer, tes
             answered={answers[step.id]?.value}
             alarmDevice={alarmDevice}
             testMode={testMode}
+            sendPhoto={sendPhoto}
             onAnswer={(value) => onAnswer(step.id, value)}
           />
         ))}

@@ -40,7 +40,7 @@ public enum ProcedureStepKind
     /// <summary>A question with choices; answered with a choice value.</summary>
     Question,
 
-    /// <summary>A value to enter (text, number, choice or photo name).</summary>
+    /// <summary>A value to enter (text, number, choice, or the id of a photo).</summary>
     Input,
 
     /// <summary>A call to make (phone from the source's location, or fixed); answered <c>called</c>.</summary>

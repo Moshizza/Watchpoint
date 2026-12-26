@@ -228,6 +228,15 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
   const may = detail.data?.rights;
   const refused: string[] = [];
 
+  const sendPhoto = async (file: File) => {
+    try {
+      return (await sendFiles([file], () => undefined))[0];
+    } catch (error) {
+      fail(error);
+      return undefined;
+    }
+  };
+
   const onAnswer = (stepId: string, value: string) => {
     setGiven((previous) => ({ ...previous, [stepId]: { value } }));
     answer.mutate(
@@ -318,7 +327,7 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
             disabled={may?.acknowledge === false}
             aria-describedby={may?.acknowledge === false ? 'alarm-steps-refused' : undefined}
           >
-            <ProcedureRunner procedure={procedure} answers={answers} alarmDevice={alarm.device} onAnswer={onAnswer} />
+            <ProcedureRunner procedure={procedure} answers={answers} alarmDevice={alarm.device} onAnswer={onAnswer} sendPhoto={sendPhoto} />
           </fieldset>
         </>
       )}

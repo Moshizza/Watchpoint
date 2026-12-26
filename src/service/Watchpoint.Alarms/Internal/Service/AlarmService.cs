@@ -115,8 +115,29 @@ internal sealed class AlarmService(AlarmRuntime runtime, IPartitionOperations op
         ActAsync(new AlarmAction(AlarmActionVerb.Close, [id], actor) { Text = report }, ct);
 
     /// <inheritdoc />
-    public Task<Result> AnswerProcedureStepAsync(AlarmId id, AlarmActor actor, string stepId, ProcedureAnswer answer, CancellationToken ct) =>
-        ActAsync(new AlarmAction(AlarmActionVerb.AnswerStep, [id], actor) { Step = stepId, Answer = answer }, ct);
+    public async Task<Result> AnswerProcedureStepAsync(AlarmId id, AlarmActor actor, string stepId, ProcedureAnswer answer, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(answer);
+        var action = new AlarmAction(AlarmActionVerb.AnswerStep, [id], actor) { Step = stepId, Answer = answer };
+
+        // A photo is a file of the alarm, as those of a comment.
+        if (runtime.Find(id) is { } alarm && runtime.Partition(alarm.Partition).ProcedureOf(alarm)?.Steps.FirstOrDefault(s => s.Id == stepId) is { } step
+            && Procedures.ProcedureRules.PhotoOf(step, answer.Value) is { } photo)
+        {
+            if (!Check(action).TryGetValue(out _, out var error))
+            {
+                return error;
+            }
+
+            if (!await _attachments.AcceptsAsync(id, actor.User, photo, ct).ConfigureAwait(false))
+            {
+                return Error.Validation(AlarmErrors.AttachmentInvalid, [new FieldError("/value", ErrorCode.FromTrusted(AlarmErrors.AttachmentInvalid), new Dictionary<string, object?>())]);
+            }
+        }
+
+        return await ActAsync(action, ct).ConfigureAwait(false);
+    }
 
     /// <inheritdoc />
     public Task<Result> FinishAsync(AlarmId id, AlarmActor actor, string? report, CancellationToken ct) =>
