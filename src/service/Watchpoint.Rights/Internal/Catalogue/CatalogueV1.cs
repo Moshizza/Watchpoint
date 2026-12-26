@@ -17,13 +17,13 @@ internal static class CatalogueV1
 
         yield return Def("operate.notes.create", "operation.devices", "rights", PermissionScopeKind.Locations);
 
-        yield return Def("alarms.view", "operation.alarms", "alarms", PermissionScopeKind.Devices, ConstraintKind.PriorityRange);
+        yield return Def("alarms.view", "operation.alarms", "alarms", PermissionScopeKind.Devices, [ConstraintKind.PriorityRange]);
         foreach (var code in new[] { "alarms.acknowledge", "alarms.comment", "alarms.transfer", "alarms.close", "alarms.closeWithoutReport" })
         {
-            yield return Def(code, "operation.alarms", "alarms", PermissionScopeKind.Devices, sensitive: code == "alarms.closeWithoutReport");
+            yield return Def(code, "operation.alarms", "alarms", PermissionScopeKind.Devices, [ConstraintKind.PriorityRange], sensitive: code == "alarms.closeWithoutReport");
         }
 
-        yield return Def("alarms.shelve", "operation.alarms", "alarms", PermissionScopeKind.Devices, ConstraintKind.MaxDuration);
+        yield return Def("alarms.shelve", "operation.alarms", "alarms", PermissionScopeKind.Devices, [ConstraintKind.MaxDuration, ConstraintKind.PriorityRange]);
         yield return Def("alarms.mute", "operation.alarms", "alarms", PermissionScopeKind.None);
         yield return Def("admin.systemEvents.view", "operation.alarms", "alarms", PermissionScopeKind.System);
         yield return Def("operate.notifications.subscribe", "operation.alarms", "notifications", PermissionScopeKind.None);
@@ -37,7 +37,7 @@ internal static class CatalogueV1
 
         foreach (var code in new[] { "video.live", "video.playback", "video.ptz", "video.export" })
         {
-            yield return Def(code, "operation.video", "video", PermissionScopeKind.Devices, code == "video.playback" ? ConstraintKind.MaxLookback : null, sensitive: code == "video.export");
+            yield return Def(code, "operation.video", "video", PermissionScopeKind.Devices, code == "video.playback" ? [ConstraintKind.MaxLookback] : null, sensitive: code == "video.export");
         }
 
         foreach (var code in new[] { "automations.view", "automations.run", "automations.control" })
@@ -86,7 +86,7 @@ internal static class CatalogueV1
         "rights.permission." + code.Value + ".label", "rights.permission." + code.Value + ".description", PermissionScopeKind.Devices,
         new HashSet<ConstraintKind> { ConstraintKind.RequireReason, ConstraintKind.RequireFourEyes, ConstraintKind.RequireStepUp, ConstraintKind.ClientKinds }, false);
 
-    private static PermissionDefinition Def(string code, string family, string module, PermissionScopeKind kind, ConstraintKind? constraint = null, bool sensitive = false) =>
+    private static PermissionDefinition Def(string code, string family, string module, PermissionScopeKind kind, ConstraintKind[]? constraints = null, bool sensitive = false) =>
         new(PermissionCode.FromTrusted(code), family, module, "rights.permission." + code + ".label", "rights.permission." + code + ".description", kind,
-            constraint is { } c ? new HashSet<ConstraintKind> { c } : NoConstraints, sensitive);
+            constraints is { } c ? new HashSet<ConstraintKind>(c) : NoConstraints, sensitive);
 }

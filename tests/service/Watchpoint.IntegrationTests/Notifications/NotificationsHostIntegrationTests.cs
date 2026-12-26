@@ -198,11 +198,11 @@ public sealed class NotificationsHostIntegrationTests(NotificationsNodeFixture n
     {
         await using var gateway = await SmsGateway.StartAsync(Ct);
         using var admin = node.Client(await node.SignInAsync("desktop", Ct));
-        async Task<(HttpStatusCode Status, JsonNode? Body)> Channel(HttpMethod method, string path, SmsSettings settings, Dictionary<string, string>? secrets, long? version = null)
+        async Task<(HttpStatusCode Status, JsonNode? Body)> Channel(HttpMethod method, string path, SmsSettings settings, Dictionary<string, string>? secrets, long? version = null, string instance = "sms-1")
         {
             using var request = new HttpRequestMessage(method, "api/v1/notification-channels" + path)
             {
-                Content = JsonContent.Create(new { document = new ChannelDocument("sms-1", ChannelKind.Sms, Sms: settings), secrets }, options: AlarmActionNodeFixture.Json),
+                Content = JsonContent.Create(new { document = new ChannelDocument(instance, ChannelKind.Sms, instance == "sms-1", Sms: settings), secrets }, options: AlarmActionNodeFixture.Json),
             };
             if (version is { } v)
             {
@@ -232,6 +232,13 @@ public sealed class NotificationsHostIntegrationTests(NotificationsNodeFixture n
         why!.ToJsonString().ShouldContain("enter_again");
         (status, channel) = await Channel(HttpMethod.Put, "/" + id, stored with { Short = false, TimeoutSeconds = 20 }, null, channel["version"]!.GetValue<long>());
         status.ShouldBe(HttpStatusCode.OK, "nothing about the address changed: " + channel?.ToJsonString());
+
+        // A modem goes into one channel only.
+        var modem = new SmsSettings("modem", Modem: new ModemSettings("server-1", "/dev/ttyUSB0"));
+        (await Channel(HttpMethod.Post, "", modem, null, instance: "modem-1")).Status.ShouldBe(HttpStatusCode.Created);
+        var (twice, used) = await Channel(HttpMethod.Post, "", modem with { Short = true }, null, instance: "modem-2");
+        twice.ShouldBe(HttpStatusCode.BadRequest);
+        used!.ToJsonString().ShouldContain("modem_in_use");
 
         using var parameters = JsonDocument.Parse("""{"channels":["sms"],"recipients":[{"address":{"channel":"sms","value":"+212600000001"}}]}""");
         var rule = await AlarmActionNodeFixture.CreateRuleAsync(admin, new AlarmRule

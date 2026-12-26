@@ -321,6 +321,9 @@ internal sealed class NotificationsCollector(INotificationHealthSource? source) 
 {
     public static readonly TimeSpan Period = TimeSpan.FromHours(24);
 
+    /// <summary>Percent; below about -101 dBm.</summary>
+    private const int WeakSignal = 20;
+
     public string Name => "Notifications";
 
     public string Category => HealthCategories.Notifications;
@@ -342,7 +345,21 @@ internal sealed class NotificationsCollector(INotificationHealthSource? source) 
             new("notifications.rosters", Category, Texts.Item("notificationsRosters"), [], s.RostersWithoutFallback.Count > 0 ? HealthStatus.Error : HealthStatus.Ok,
                 s.RostersWithoutFallback.Count > 0 ? Texts.Says("rosterWithoutFallback", ("rosters", string.Join(", ", s.RostersWithoutFallback))) : null, "health.notifications"),
             Quotas(s.Quotas ?? new NotificationQuotaSample(0, 0, [])),
+            .. (s.Modems ?? []).Select(Modem),
         ];
+    }
+
+    /// <summary>One item for a modem: red when it cannot send, a warning when the signal is so weak that it soon may not.</summary>
+    private HealthReading Modem(NotificationModemSample m)
+    {
+        var (status, message) = m switch
+        {
+            { Status: not "ready" } => (HealthStatus.Error, Texts.Says("notificationsModem", ("channel", m.Channel), ("status", m.Status))),
+            { Signal: < WeakSignal } => (HealthStatus.Warning, Texts.Says("notificationsModemWeak", ("channel", m.Channel), ("signal", m.Signal))),
+            _ => (HealthStatus.Ok, null),
+        };
+        return new("notifications.modem." + m.Channel, Category, Texts.Item("notificationsModem"), m.Signal is { } signal ? [new MetricReading("notifications.modem.signal", signal, "%")] : [],
+            status, message, "health.notifications");
     }
 
     private HealthReading Quotas(NotificationQuotaSample q)
