@@ -1107,6 +1107,7 @@
   },
   "alarms": {
     "title": "{name}",
+    "automationFailed": "فشلت الأتمتة «{name}»",
     "history": {
       "title": "السجل (آخر 30 يومًا)",
       "empty": "لا توجد إنذارات مغلقة في آخر 30 يومًا",
