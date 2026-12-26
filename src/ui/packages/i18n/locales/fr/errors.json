@@ -1103,6 +1103,7 @@
     "identity": {
       "unusable": "{reason, select, not_script {L'automatisation ne peut agir que comme utilisateur de script, pas comme une personne.} disabled {L'utilisateur de script de l'automatisation est désactivé ou n'est pas valide actuellement.} other {L'utilisateur de script de l'automatisation n'existe pas.}}",
       "missing_rights": "{identity} n'a pas le droit de faire cela{count, plural, =0 {} one { sur # équipement} other { sur # équipements}} : le droit {permission} manque.",
+      "priorities": "{identity} ne voit que les alarmes de priorité {min} à {max} sur {count, plural, one {# équipement} other {# équipements}}. Limitez les priorités à celles-ci, ou donnez à l'identité le droit de voir les autres.",
       "rights_by_calendar": "{identity} ne peut faire cela qu'à certaines heures sur {count, plural, one {# équipement} other {# équipements}}. En dehors, l'étape échoue.",
       "not_delegable": "Vous ne pouvez pas faire agir {identity} : cet utilisateur a des droits que vous n'avez pas."
     },
@@ -1121,7 +1122,11 @@
       "outcome_unknown": "Le service s'est arrêté pendant cette étape. On ne sait pas si la commande a été envoyée ; elle n'a donc pas été renvoyée.",
       "effect_unknown": "On ne sait pas si cela a été fait : aucune réponse n'est arrivée à temps.",
       "text_empty": "Le texte est vide : ce que nomment ses variables n'a pas de valeur.",
+      "not_answered": "Personne n'a répondu à temps, et aucune réponse n'est prévue pour ce cas.",
       "nobody_notified": "Le message n'a atteint personne : aucun destinataire n'a de canal utilisable."
+    },
+    "task": {
+      "over": "Cette question n'est plus ouverte : quelqu'un y a répondu, ou son délai est écoulé."
     },
     "run": {
       "maintenance": "La maintenance a retenu cette exécution trop longtemps ; elle a été arrêtée au lieu de reprendre. Ce qu'elle avait commencé n'est pas terminé.",

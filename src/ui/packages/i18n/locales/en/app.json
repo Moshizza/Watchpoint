@@ -124,6 +124,7 @@
         "cancelled": "Command cancelled"
       },
       "automations": {
+        "answered": "Question of an automation answered",
         "held": "Automation run paused by hand",
         "resumed": "Automation run resumed by hand",
         "started": "Automation started by hand",

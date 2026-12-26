@@ -124,6 +124,7 @@
         "cancelled": "Commande annulée"
       },
       "automations": {
+        "answered": "Réponse à la question d'une automatisation",
         "held": "Exécution d'automatisation mise en pause à la main",
         "resumed": "Exécution d'automatisation reprise à la main",
         "started": "Automatisation démarrée à la main",

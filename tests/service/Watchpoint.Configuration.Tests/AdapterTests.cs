@@ -38,9 +38,9 @@ public sealed class AdapterTests
         new ConfigHarness().Types.Find("automations.automation")!.GetReferences(flow)
             .ShouldBe([Ref("registry.device", 1), Ref("registry.location", 2), Ref("registry.device", 3)], ignoreOrder: true);
 
-        var steps = Doc($$$"""{"nodes":[{"type":"raiseAlarm","deviceId":"{{{Id(4)}}}"},{"type":"try","body":{"nodes":[{"type":"notify","recipients":{"users":["{{{Id(5)}}}"],"groups":["{{{Id(6)}}}"],"contacts":["{{{Id(7)}}}"],"rosters":["{{{Id(8)}}}"]} } ]} }]}""");
+        var steps = Doc($$$"""{"nodes":[{"type":"askOperator","audience":{"users":["{{{Id(9)}}}"],"groups":["{{{Id(6)}}}"]} },{"type":"raiseAlarm","deviceId":"{{{Id(4)}}}"},{"type":"try","body":{"nodes":[{"type":"notify","recipients":{"users":["{{{Id(5)}}}"],"groups":["{{{Id(6)}}}"],"contacts":["{{{Id(7)}}}"],"rosters":["{{{Id(8)}}}"]} } ]} }]}""");
         new ConfigHarness().Types.Find("automations.automation")!.GetReferences(steps).ShouldBe(
-            [Ref("registry.device", 4), Ref("identity.user", 5), Ref("rights.userGroup", 6), Ref("notifications.contact", 7), Ref("notifications.roster", 8)], ignoreOrder: true);
+            [Ref("identity.user", 9), Ref("rights.userGroup", 6), Ref("registry.device", 4), Ref("identity.user", 5), Ref("rights.userGroup", 6), Ref("notifications.contact", 7), Ref("notifications.roster", 8)], ignoreOrder: true);
     }
 
     [Fact]
