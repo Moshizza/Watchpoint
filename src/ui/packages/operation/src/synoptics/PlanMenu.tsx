@@ -1,4 +1,5 @@
 import { useT } from '@watchpoint/i18n';
+import { ProblemToast } from '@watchpoint/ui';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
 import { useAcknowledge } from '../alarms/actions.ts';
@@ -11,7 +12,8 @@ import { within } from './keyboard.ts';
 /** The address of a route of this application, as another person would open it. */
 function linkTo(route: string): string {
   const [page = ''] = window.location.href.split('#');
-  return window.location.hash === '' ? `${window.location.origin}${route}` : `${page}#${route}`;
+  // Without the query: it names a profile of this machine.
+  return window.location.hash === '' ? `${window.location.origin}${route}` : `${page.split('?')[0] ?? page}#${route}`;
 }
 
 export interface MenuAt {
@@ -70,7 +72,10 @@ export function PlanMenu({ plan, at, onClose }: { plan: string; at: MenuAt; onCl
         role="menuitem"
         className={entry}
         onClick={() => {
-          void navigator.clipboard.writeText(linkTo(`/synoptics/${plan}?focus=${at.device}`));
+          // A failed copy is said: else one pastes what was copied before.
+          navigator.clipboard.writeText(linkTo(`/synoptics/${plan}?focus=${at.device}`)).catch(() => {
+            ProblemToast.error(t('synoptics.copyFailed'));
+          });
           onClose();
         }}
       >

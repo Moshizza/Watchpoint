@@ -295,6 +295,7 @@ function Chart(props: {
   range: Range | undefined;
 }) {
   const { culture, dir } = useCulture();
+  const stale = useLiveStale();
   const number = new Intl.NumberFormat(culture, { maximumFractionDigits: 2 });
   return (
     <section dir={dir} aria-label={props.title} className="flex h-full flex-col">
@@ -306,6 +307,8 @@ function Chart(props: {
           </span>
         )}
       </p>
+      {/* Without a connection there is nothing to draw: said, not left empty. */}
+      {stale ? <StaleNote /> : null}
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="min-h-0 flex-1" aria-hidden="true">
         {props.lines.map((line, i) =>
           (line ?? []).map((run) => {

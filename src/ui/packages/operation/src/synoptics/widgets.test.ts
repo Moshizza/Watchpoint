@@ -52,6 +52,10 @@ describe('widgets', () => {
       widgetOf({ type: 'widget', widget: 'chart', series: [{ device: 'd', property: 'a.b' }, { device: 'e' }] }),
     ).toEqual({ kind: 'chart', series: [{ device: 'd', property: 'a.b', label: 'a.b' }] });
     expect(widgetOf({ type: 'widget', widget: 'chart', series: [] })).toBeUndefined();
+    const named = { device: 'd', property: 'a.b', label: { en: 'Heat', fr: 'Chaleur' } };
+    expect(widgetOf({ type: 'widget', widget: 'chart', series: [named] }, 'fr')).toMatchObject({
+      series: [{ label: 'Chaleur' }],
+    });
   });
 
   it('SYN-U-051 puts a tile in the place of video', () => {

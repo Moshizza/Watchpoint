@@ -171,8 +171,11 @@ export function isPermissionAllowed(
   requestingUrl: string | undefined,
   activeOrigin: string | undefined,
   mediaTypes: readonly string[] = [],
+  isMainFrame = false,
 ): boolean {
-  if (!allowedPermissions.has(permission) || activeOrigin === undefined) {
+  // Writing text to the clipboard ("copy link"): for the node's page itself, never a frame inside it.
+  const copies = permission === 'clipboard-sanitized-write' && isMainFrame;
+  if (!(allowedPermissions.has(permission) || copies) || activeOrigin === undefined) {
     return false;
   }
   if (requestingUrl === undefined || originOfUrl(requestingUrl) !== activeOrigin) {
@@ -188,7 +191,7 @@ export interface SessionGuardsTarget {
       webContents: unknown,
       permission: string,
       callback: (granted: boolean) => void,
-      details: { requestingUrl?: string; mediaTypes?: string[] },
+      details: { requestingUrl?: string; mediaTypes?: string[]; isMainFrame?: boolean },
     ) => void,
   ): void;
   setPermissionCheckHandler(
@@ -196,7 +199,7 @@ export interface SessionGuardsTarget {
       webContents: unknown,
       permission: string,
       requestingOrigin: string,
-      details: { mediaType?: string },
+      details: { mediaType?: string; isMainFrame?: boolean },
     ) => boolean,
   ): void;
   setDevicePermissionHandler(handler: () => boolean): void;
@@ -219,6 +222,7 @@ export function installSessionGuards(
       details.requestingUrl,
       options.activeOrigin(),
       details.mediaTypes ?? [],
+      details.isMainFrame,
     );
     if (!granted) {
       options.log?.(`permission ${permission} denied`);
@@ -231,6 +235,7 @@ export function installSessionGuards(
       requestingOrigin,
       options.activeOrigin(),
       details.mediaType ? [details.mediaType].filter((t) => t !== 'unknown') : [],
+      details.isMainFrame,
     ),
   );
   // HID, serial, USB, Bluetooth: never.

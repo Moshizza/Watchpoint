@@ -1,4 +1,4 @@
-import { isRecord, str, type Fields } from './document.ts';
+import { isRecord, pick, str, textOf, type Fields } from './document.ts';
 
 /** The widgets drawn over the plan as real text, so that they are read and follow the live data (spec SYN §4). */
 export type Widget =
@@ -24,7 +24,7 @@ export interface Series {
   readonly label: string;
 }
 
-export function widgetOf(e: Fields): Widget | undefined {
+export function widgetOf(e: Fields, culture = 'en'): Widget | undefined {
   if (e.type !== 'widget') {
     return undefined;
   }
@@ -40,10 +40,9 @@ export function widgetOf(e: Fields): Widget | undefined {
         const fields = isRecord(one) ? (one as Readonly<Record<string, unknown>>) : {};
         const device = str(fields['device']);
         const property = str(fields['property']);
-        const label = isRecord(fields['label']) ? (Object.values(fields['label'])[0] as unknown) : undefined;
         return device === undefined || property === undefined
           ? []
-          : [{ device, property, label: str(label) ?? property }];
+          : [{ device, property, label: pick(textOf(fields['label']), culture) || property }];
       });
       return series.length === 0 ? undefined : { kind: 'chart', series };
     }
