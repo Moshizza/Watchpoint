@@ -141,6 +141,7 @@ internal sealed class RunFold(IEnumerable<RunRow> runs, IEnumerable<RunStepRow> 
         trigger is not null && trigger.TryGetValue(name, out var value) && value.Kind == WpValueKind.String && Guid.TryParse(value.AsString(), out var id) ? id : null;
 
     private static string KindOf(IReadOnlyDictionary<string, WpValue> trigger) => trigger.ContainsKey("user") ? "manual"
+        : trigger.ContainsKey("caller") ? "called"
         : trigger.ContainsKey("alarm") ? "alarm"
         : trigger.ContainsKey("commandId") ? "commandResult"
         : trigger.ContainsKey("event") ? "event"
@@ -193,6 +194,7 @@ internal sealed class RunFold(IEnumerable<RunRow> runs, IEnumerable<RunStepRow> 
             DeviceId = Id(trigger, "device"),
             AlarmId = Id(trigger, "alarm"),
             CommandId = Id(trigger, "commandId"),
+            CallerRun = Id(trigger, "callerRun"),
             RequestedAt = at,
         };
         _runs[id] = row;

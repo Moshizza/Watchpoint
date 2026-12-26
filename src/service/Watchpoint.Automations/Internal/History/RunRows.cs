@@ -86,6 +86,9 @@ internal sealed class RunRow
 
     /// <summary>Whether maintenance holds it.</summary>
     public bool InMaintenance { get; set; }
+
+    /// <summary>The run of another automation that started it.</summary>
+    public Guid? CallerRun { get; set; }
 }
 
 /// <summary>Row of <c>wp_automations.run_steps</c>: a step of a run, without the values of variables.</summary>

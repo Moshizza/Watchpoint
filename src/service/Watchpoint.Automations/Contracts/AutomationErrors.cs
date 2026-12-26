@@ -186,6 +186,27 @@ public static class AutomationErrors
     /// <summary>The condition of a property trigger names no property, so that nothing tells when it changes.</summary>
     public const string TriggerNoProperty = "aut.trigger.no_property";
 
+    /// <summary>The automation to start does not start by a call (trigger <c>called</c>).</summary>
+    public const string CallNotCalled = "aut.call.not_called";
+
+    /// <summary>The automation to start is off (warning).</summary>
+    public const string CallDisabled = "aut.call.disabled";
+
+    /// <summary>Automations would start each other in a circle (argument <c>automations</c>).</summary>
+    public const string CallCircle = "aut.call.circle";
+
+    /// <summary>More automations would start each other in a row than may (arguments <c>automations</c>, <c>max</c>).</summary>
+    public const string CallTooDeep = "aut.call.too_deep";
+
+    /// <summary>Another automation starts this one and what it gives would no longer fit (argument <c>automations</c>).</summary>
+    public const string CallBreaksCaller = "aut.call.breaks_caller";
+
+    /// <summary>What a step gives does not fit the automation it starts, as it is now.</summary>
+    public const string CallParameters = "aut.call.parameters";
+
+    /// <summary>The automation a step waited for did not succeed.</summary>
+    public const string CallFailed = "aut.call.failed";
+
     /// <summary>The times of a schedule never come: a day no month has, or a place where the sun never rises.</summary>
     public const string TriggerNever = "aut.trigger.never";
 

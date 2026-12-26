@@ -147,9 +147,10 @@ public static class AutomationEndpoints
     /// <param name="HeldBy">Who holds it.</param>
     /// <param name="HeldByName">Their name.</param>
     /// <param name="InMaintenance">Whether maintenance holds it.</param>
+    /// <param name="CallerRun">The run of another automation that started it.</param>
     internal sealed record RunDto(Guid Id, Guid AutomationId, LocalizedName AutomationName, long? Version, RunStage Status, string? Trigger, Guid? DeviceId, Guid? AlarmId, Guid? CommandId,
         Guid? StartedBy, string? StartedByName, DateTimeOffset RequestedAt, DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt, string? Error, string? Message, bool MessageLeftOut,
-        string? Step, int Count, Guid? CancelledBy, string? CancelledByName, DateTimeOffset? HeldAt, Guid? HeldBy, string? HeldByName, bool InMaintenance);
+        string? Step, int Count, Guid? CancelledBy, string? CancelledByName, DateTimeOffset? HeldAt, Guid? HeldBy, string? HeldByName, bool InMaintenance, Guid? CallerRun);
 
     /// <summary>A step of a run.</summary>
     /// <param name="Number">Its number in the run.</param>
@@ -190,7 +191,7 @@ public static class AutomationEndpoints
         var mayStart = manual is not null && a.Enabled && live.Compiled is not null && control.May(user, AutomationPermissions.Run, live);
         return new AutomationDto(a.Id.Value, a.Key, a.Name, a.Location?.Value, live.Version, a.Enabled, a.Safety, live.Compiled is not null,
             JsonNamingPolicy.CamelCase.ConvertName(a.Trigger.GetType().Name),
-            [.. (manual?.Parameters ?? []).Select(p => new ParameterDto(p.Name, AutomationControl.NameOf(p.Type), p.Required))],
+            [.. (manual?.Parameters ?? []).Select(p => new ParameterDto(p.Name, GivenValues.NameOf(p.Type), p.Required))],
             mayStart, mayStart && control.NeedsProof(a), control.May(user, AutomationPermissions.Control, live));
     }
 
@@ -246,7 +247,7 @@ public static class AutomationEndpoints
     private static RunDto ToDto(RunRow r, AutomationCatalog catalog, IUserNames names) => new(r.Id, r.AutomationId,
         catalog.All.GetValueOrDefault(AutomationId.From(r.AutomationId))?.Automation?.Name ?? LocalizedName.Of(r.Name), r.Version, r.Status, r.Kind, r.DeviceId, r.AlarmId, r.CommandId,
         r.StartedBy, Name(names, r.StartedBy), r.RequestedAt, r.StartedAt, r.FinishedAt, r.Error, r.Message, r.MessageLeftOut, r.Step, r.Count, r.CancelledBy, Name(names, r.CancelledBy),
-        r.HeldAt, r.HeldBy, Name(names, r.HeldBy), r.InMaintenance);
+        r.HeldAt, r.HeldBy, Name(names, r.HeldBy), r.InMaintenance, r.CallerRun);
 
     private static string? Name(IUserNames names, Guid? user) => names.NameOf(user is { } id ? UserId.From(id) : null);
 }

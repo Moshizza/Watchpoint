@@ -46,9 +46,14 @@ internal static class TriggerNames
                 members["commandId"] = ExprType.String;
                 members["outcome"] = ExprType.EnumString([.. r.Outcomes.Select(o => JsonNamingPolicy.CamelCase.ConvertName(o.ToString()))]);
                 break;
-            case Trigger.Manual m:
+            case Trigger.Manual:
                 members["user"] = ExprType.String;
-                members["parameters"] = ExprType.ObjectOf(m.Parameters.ToDictionary(p => p.Name, p => p.Type, StringComparer.Ordinal));
+                members["parameters"] = Parameters();
+                break;
+            case Trigger.Called:
+                members["caller"] = ExprType.String;
+                members["callerRun"] = ExprType.String;
+                members["parameters"] = Parameters();
                 break;
             case Trigger.Schedule { When: AutomationTimes.Calendar }:
                 members["edge"] = ExprType.EnumString(["start", "end"]);
@@ -61,6 +66,8 @@ internal static class TriggerNames
         }
 
         return ExprType.ObjectOf(members);
+
+        ExprType Parameters() => ExprType.ObjectOf(trigger.Given.ToDictionary(p => p.Name, p => p.Type, StringComparer.Ordinal));
     }
 
     /// <summary>The fields of a parameter schema and their types; <see cref="ExprType.Unknown"/> for what expressions do not have.</summary>

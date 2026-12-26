@@ -23,13 +23,15 @@ internal static partial class AutomationReader
     public static readonly TimeSpan LongestStartAge = TimeSpan.FromMinutes(15);
 
     private static readonly TimeSpan _maxSunOffset = TimeSpan.FromHours(12);
+    private static readonly TimeSpan _callTimeout = TimeSpan.FromMinutes(5);
+    private static readonly JsonElement _nothing = JsonSerializer.SerializeToElement(new Dictionary<string, string>());
 
     /// <summary>The triggers of the specification this version does not run.</summary>
-    private static readonly HashSet<string> _laterTriggers = new(["webhook", "called"], StringComparer.Ordinal);
+    private static readonly HashSet<string> _laterTriggers = new(["webhook"], StringComparer.Ordinal);
 
     /// <summary>The steps of the specification this version does not run.</summary>
     private static readonly HashSet<string> _laterSteps = new(
-        ["showOnScreens", "setVirtual", "startAutomation", "callScript", "http", "bookmark", "snapshot"],
+        ["showOnScreens", "setVirtual", "callScript", "http", "bookmark", "snapshot"],
         StringComparer.Ordinal);
 
     /// <summary>The longest text somebody can answer.</summary>
@@ -211,6 +213,9 @@ internal static partial class AutomationReader
             case "manual":
                 trigger = new Trigger.Manual(Parameters(f));
                 break;
+            case "called":
+                trigger = new Trigger.Called(Parameters(f));
+                break;
             case "schedule":
                 trigger = Times(f) is { } times ? new Trigger.Schedule(times) : null;
                 break;
@@ -218,7 +223,7 @@ internal static partial class AutomationReader
                 trigger = f.Words<MaintenanceEdge>("changes") is { } changes ? new Trigger.Maintenance(changes) : null;
                 break;
             default:
-                Unknown(f, "kind", kind, _laterTriggers, ["event", "property", "alarm", "commandResult", "schedule", "maintenance", "manual"]);
+                Unknown(f, "kind", kind, _laterTriggers, ["event", "property", "alarm", "commandResult", "schedule", "maintenance", "manual", "called"]);
                 return null;
         }
 
@@ -329,6 +334,9 @@ internal static partial class AutomationReader
                 case "askOperator":
                     step = AskOperator(f, at);
                     break;
+                case "startAutomation":
+                    step = StartAutomation(f, at);
+                    break;
                 case "wait":
                     f.Get("duration", required: true);
                     step = new Step.Wait(at, f.Path, f.Duration("duration", TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), TimeSpan.FromDays(7)));
@@ -356,7 +364,7 @@ internal static partial class AutomationReader
                     step = new Step.End(at, f.Path, f.Word("status", (EndStatus?)EndStatus.Succeeded) == EndStatus.Failed, f.Template("message"));
                     break;
                 default:
-                    Unknown(f, "type", type, _laterSteps, ["command", "if", "switch", "setVariable", "raiseAlarm", "updateAlarm", "comment", "closeAlarm", "notify", "askOperator", "wait", "waitUntil", "repeat", "parallel", "try", "end"]);
+                    Unknown(f, "type", type, _laterSteps, ["command", "if", "switch", "setVariable", "raiseAlarm", "updateAlarm", "comment", "closeAlarm", "notify", "askOperator", "startAutomation", "wait", "waitUntil", "repeat", "parallel", "try", "end"]);
                     continue;
             }
 
@@ -481,6 +489,24 @@ internal static partial class AutomationReader
     }
 
     private static bool? GoesOn(Fields f) => f.Get("onFailure") is null ? null : f.Word<OnFailure>("onFailure") == OnFailure.Continue;
+
+    private static Step.StartAutomation? StartAutomation(Fields f, string id)
+    {
+        var automation = Id(f, "automationId", required: true);
+        var parameters = f.Get("parameters");
+        if (parameters is { ValueKind: not JsonValueKind.Object })
+        {
+            f.Format<string>("parameters", "object");
+        }
+
+        var waits = f.Word("await", (CallAwait?)CallAwait.Started) == CallAwait.Finished;
+
+        // Only a step that waits has a time: one that does not would keep it for nothing.
+        var timeout = waits ? f.Duration("timeout", _callTimeout, TimeSpan.FromSeconds(1), TimeSpan.FromDays(7)) : TimeSpan.Zero;
+        var goesOn = GoesOn(f);
+        return automation is not { } called ? null
+            : new Step.StartAutomation(id, f.Path, AutomationId.From(called), parameters is { ValueKind: JsonValueKind.Object } given ? given : _nothing, waits, timeout, goesOn);
+    }
 
     private static Step.RaiseAlarm? RaiseAlarm(Fields f, string id)
     {
