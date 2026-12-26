@@ -28,6 +28,10 @@ public static class VideoEndpoints
         cameras.MapGet("/capabilities", CapabilitiesAsync).OperationRead().WithName("Video_GetCapabilities").WithSummary("What a camera can do");
         cameras.MapPost("/live", LiveAsync).OperationRead().WithName("Video_RequestLive").WithSummary("A ticket for the live video of a camera: good once, for 30 s, on this node");
 
+        var recordings = endpoints.MapGroup("/api/v1/video/cameras/{id:guid}").WithTags("Video").RequirePermission("video.playback");
+        recordings.MapPost("/playback", PlaybackAsync).WithName("Video_RequestPlayback").WithSummary("A ticket for a recording of a camera: good once, for 30 s, on this node");
+        recordings.MapGet("/timeline", TimelineAsync).WithName("Video_GetTimeline").WithSummary("When a camera was recorded, 31 days at most");
+
         // Not among the operation reads: while nobody can say who was signed out, a camera is not moved (spec IDN §6.2).
         var moves = endpoints.MapGroup("/api/v1/video/cameras/{id:guid}").WithTags("Video").RequirePermission("video.ptz");
         moves.MapGet("/presets", PresetsAsync).WithName("Video_ListPresets").WithSummary("The saved positions of a camera");
@@ -55,8 +59,17 @@ public static class VideoEndpoints
                 c.ExportFormats, c.ExportPassword, c.Bookmarks, c.Audio), ApiJson.Options));
 
     private static async Task<IResult> LiveAsync(Guid id, LiveRequest request, HttpContext http, [FromServices] IVideoService video) =>
-        HttpResults.From(await video.RequestLiveAsync(DeviceId.From(id), request.Profile ?? StreamProfile.Auto, Requester(http), http.RequestAborted).ConfigureAwait(false),
-            t => Results.Json(new StreamTicketDto(t.Ticket, t.ExpiresAt, t.WsUrl, t.Info.Profile, t.Info.Codec, t.Info.Audio), ApiJson.Options));
+        Ticket(await video.RequestLiveAsync(DeviceId.From(id), request.Profile ?? StreamProfile.Auto, Requester(http), http.RequestAborted).ConfigureAwait(false));
+
+    private static async Task<IResult> PlaybackAsync(Guid id, PlaybackRequest request, HttpContext http, [FromServices] IVideoService video) =>
+        Ticket(await video.RequestPlaybackAsync(DeviceId.From(id), request.Start, request.Speed ?? 1, Requester(http), http.RequestAborted).ConfigureAwait(false));
+
+    private static IResult Ticket(Result<StreamTicket> result) =>
+        HttpResults.From(result, t => Results.Json(new StreamTicketDto(t.Ticket, t.ExpiresAt, t.WsUrl, t.Info.Profile, t.Info.Codec, t.Info.Audio), ApiJson.Options));
+
+    private static async Task<IResult> TimelineAsync(Guid id, DateTimeOffset from, DateTimeOffset to, HttpContext http, [FromServices] IVideoService video) =>
+        HttpResults.From(await video.GetTimelineAsync(DeviceId.From(id), from, to, Requester(http), http.RequestAborted).ConfigureAwait(false),
+            t => Results.Json(new TimelineDto(t.Recordings, t.Motion, t.Bookmarks), ApiJson.Options));
 
     private static async Task<IResult> PresetsAsync(Guid id, HttpContext http, [FromServices] IVideoService video) =>
         HttpResults.From(await video.GetPresetsAsync(DeviceId.From(id), Requester(http), http.RequestAborted).ConfigureAwait(false), p => Results.Json(new PresetListDto(p), ApiJson.Options));
@@ -114,6 +127,17 @@ public static class VideoEndpoints
 /// <summary>A request for live video.</summary>
 /// <param name="Profile">The profile; the connector chooses without one.</param>
 public sealed record LiveRequest(StreamProfile? Profile);
+
+/// <summary>A request for a recording.</summary>
+/// <param name="Start">Where to start.</param>
+/// <param name="Speed">1 without one, or one of the speeds of the camera.</param>
+public sealed record PlaybackRequest(DateTimeOffset Start, double? Speed);
+
+/// <summary>When a camera was recorded.</summary>
+/// <param name="Recordings">Where there is video.</param>
+/// <param name="Motion">Where something moved.</param>
+/// <param name="Bookmarks">The bookmarks.</param>
+public sealed record TimelineDto(IReadOnlyList<VideoRange> Recordings, IReadOnlyList<VideoRange> Motion, IReadOnlyList<VideoBookmark> Bookmarks);
 
 /// <summary>A ticket for a stream.</summary>
 /// <param name="Ticket">The ticket.</param>

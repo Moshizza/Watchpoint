@@ -195,6 +195,8 @@
       },
       "video": {
         "liveViewed": "Live video viewed",
+        "playbackStarted": "Recording opened",
+        "playbackViewed": "Recording viewed",
         "ptzRefused": "Moving a camera refused: somebody else has it",
         "ptzTaken": "Camera taken over to move it"
       }

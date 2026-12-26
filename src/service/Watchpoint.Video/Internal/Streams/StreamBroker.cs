@@ -8,11 +8,17 @@ using Watchpoint.Video.Internal.Gateway;
 
 namespace Watchpoint.Video.Internal.Streams;
 
-/// <summary>A live stream of a camera in the gateway, shared by everybody who watches it (spec VID §6).</summary>
+/// <summary>A stream of a camera in the gateway (spec VID §6): live, shared by everybody who watches it, or a recording, for one viewer.</summary>
 /// <param name="camera">The camera.</param>
 /// <param name="profile">The profile.</param>
-internal sealed class LiveStream(DeviceId camera, StreamProfile profile)
+/// <param name="playback">Which part of the recording; <see langword="null"/> for live.</param>
+internal sealed class LiveStream(DeviceId camera, StreamProfile profile, Playback? playback = null)
 {
+    public Playback? Playback { get; } = playback;
+
+    /// <summary>Gets what makes it the same stream for the next one who asks: a recording is nobody else's.</summary>
+    public (DeviceId, StreamProfile, Playback?) Key => (Camera, Profile, Playback);
+
     public DeviceId Camera { get; } = camera;
 
     public StreamProfile Profile { get; } = profile;
@@ -30,6 +36,8 @@ internal sealed class LiveStream(DeviceId camera, StreamProfile profile)
 
     public int Viewers { get; set; }
 
+    public bool HadViewer { get; set; }
+
     public DateTimeOffset LastUsed { get; set; }
 
     /// <summary>Gets or sets a value indicating whether the stream was given up: whoever still holds it asks for a new one.</summary>
@@ -46,7 +54,7 @@ internal sealed class LiveStream(DeviceId camera, StreamProfile profile)
 
     /// <summary>Returns the camera and the profile only.</summary>
     /// <returns>The text.</returns>
-    public override string ToString() => $"live-{Camera.Value:N}-{Profile}";
+    public override string ToString() => $"{(Playback is null ? "live" : "playback")}-{Camera.Value:N}-{Profile}";
 
     private static string NewName() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
 }
@@ -61,6 +69,9 @@ internal sealed class StreamBroker : IAsyncDisposable
     private static readonly TimeSpan _refreshBefore = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan _interval = TimeSpan.FromSeconds(1);
 
+    /// <summary>How long a recording stays after its viewer. One that nobody came for stays as long as its ticket is good, and this long for the connection.</summary>
+    private static readonly TimeSpan _playbackIdle = TimeSpan.FromSeconds(5);
+
     private readonly ICameras _cameras;
     private readonly IGatewayClient _gateway;
     private readonly GatewayMonitor _monitor;
@@ -69,7 +80,7 @@ internal sealed class StreamBroker : IAsyncDisposable
     private readonly TimeProvider _time;
     private readonly ILogger<StreamBroker> _logger;
     private readonly Lock _lock = new();
-    private readonly Dictionary<(DeviceId, StreamProfile), LiveStream> _streams = [];
+    private readonly Dictionary<(DeviceId, StreamProfile, Playback?), LiveStream> _streams = [];
     private readonly CancellationTokenSource _stopping = new();
     private Task _loop = Task.CompletedTask;
 
@@ -86,6 +97,18 @@ internal sealed class StreamBroker : IAsyncDisposable
             lock (_lock)
             {
                 return _streams.Count;
+            }
+        }
+    }
+
+    /// <summary>Gets how many of them are recordings.</summary>
+    public int Playbacks
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _streams.Values.Count(s => s.Playback is not null);
             }
         }
     }
@@ -110,9 +133,10 @@ internal sealed class StreamBroker : IAsyncDisposable
             LiveStream stream;
             lock (_lock)
             {
-                if (!_streams.TryGetValue((camera, profile), out stream!))
+                if (!_streams.TryGetValue((camera, profile, null), out stream!))
                 {
-                    _streams[(camera, profile)] = stream = new LiveStream(camera, profile);
+                    stream = new LiveStream(camera, profile);
+                    _streams[stream.Key] = stream;
                 }
 
                 stream.LastUsed = _time.GetUtcNow();
@@ -136,6 +160,53 @@ internal sealed class StreamBroker : IAsyncDisposable
         }
     }
 
+    /// <summary>A recording of a camera, ready in the gateway for one viewer.</summary>
+    /// <param name="camera">The camera.</param>
+    /// <param name="playback">Which part.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The stream.</returns>
+    public async Task<Result<LiveStream>> PlayAsync(DeviceId camera, Playback playback, CancellationToken ct)
+    {
+        if (!_monitor.IsUp)
+        {
+            return VideoErrors.GatewayUnavailableError();
+        }
+
+        var stream = new LiveStream(camera, StreamProfile.Main, playback) { LastUsed = _time.GetUtcNow() };
+        lock (_lock)
+        {
+            if (_streams.Values.Count(s => s.Playback is not null) >= _settings.MaxPlaybackSessions)
+            {
+                return VideoErrors.PlaybackLimitReachedError(_settings.MaxPlaybackSessions);
+            }
+
+            _streams[stream.Key] = stream;
+        }
+
+        await stream.Gate.WaitAsync(ct).ConfigureAwait(false);
+        var ready = false;
+        try
+        {
+            var asked = await RefreshAsync(stream, ct).ConfigureAwait(false);
+            ready = asked.IsSuccess;
+            stream.LastUsed = _time.GetUtcNow();
+            return ready ? stream : asked.Error;
+        }
+        finally
+        {
+            if (!ready)
+            {
+                lock (_lock)
+                {
+                    stream.Dropped = true;
+                    _streams.Remove(stream.Key);
+                }
+            }
+
+            stream.Gate.Release();
+        }
+    }
+
     /// <summary>Counts a viewer in or out.</summary>
     /// <param name="stream">The stream.</param>
     /// <param name="change">1 or −1.</param>
@@ -150,6 +221,7 @@ internal sealed class StreamBroker : IAsyncDisposable
             }
 
             stream.Viewers += change;
+            stream.HadViewer = true;
             stream.LastUsed = _time.GetUtcNow();
             return true;
         }
@@ -214,15 +286,18 @@ internal sealed class StreamBroker : IAsyncDisposable
 
         lock (_lock)
         {
-            if (stream.Viewers > 0 || now - stream.LastUsed < _settings.StreamIdleTimeout)
+            if (stream.Viewers > 0 || now - stream.LastUsed < IdleOf(stream))
             {
                 return false;
             }
 
             stream.Dropped = true;
-            return _streams.Remove((stream.Camera, stream.Profile));
+            return _streams.Remove(stream.Key);
         }
     }
+
+    private TimeSpan IdleOf(LiveStream stream) =>
+        stream.Playback is null ? _settings.StreamIdleTimeout : stream.HadViewer ? _playbackIdle : Tickets.Life + _playbackIdle;
 
     private bool IsUnwatched(LiveStream stream)
     {
@@ -236,7 +311,7 @@ internal sealed class StreamBroker : IAsyncDisposable
     private async Task<Result> RefreshAsync(LiveStream stream, CancellationToken ct)
     {
         if (!_cameras.Find(stream.Camera).TryGetValue(out var camera, out var error)
-            || !(await camera.Provider.GetLiveSourceAsync(camera.Handle, stream.Profile, ct).ConfigureAwait(false)).TryGetValue(out var source, out error))
+            || !(await AskAsync(camera, stream, ct).ConfigureAwait(false)).TryGetValue(out var source, out error))
         {
             return _cameras.Shown(stream.Camera, error);
         }
@@ -266,6 +341,18 @@ internal sealed class StreamBroker : IAsyncDisposable
 
         (stream.Address, stream.Source) = (address, source);
         return Result.Success();
+    }
+
+    /// <summary>A recording goes on where the source that ends will have got to: go2rtc takes the new one then.</summary>
+    private ValueTask<Result<StreamSource>> AskAsync(CameraProvider camera, LiveStream stream, CancellationToken ct)
+    {
+        if (stream.Playback is not { } playback)
+        {
+            return camera.Provider.GetLiveSourceAsync(camera.Handle, stream.Profile, ct);
+        }
+
+        var now = _time.GetUtcNow();
+        return camera.Provider.GetPlaybackSourceAsync(camera.Handle, playback.PositionAt(stream.Source?.ExpiresAt is { } end && end > now ? end : now), playback.Speed, ct);
     }
 
     /// <summary>go2rtc was started again and knows nothing.</summary>
