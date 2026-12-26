@@ -1,6 +1,8 @@
 using System.Text.Json;
+using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Simulator.Engine;
 using Watchpoint.Integration.Testing;
+using Watchpoint.Kernel.Values;
 
 namespace Watchpoint.Integration.Simulator.Tests;
 
@@ -85,6 +87,9 @@ public sealed class SimulatorVendorSimulator : IVendorSimulator
 public sealed class SimulatorConformanceTests : ConnectorConformanceTests<SimulatorConnector>, IAsyncDisposable
 {
     protected override (string Device, string Property, object NewValue)? RefreshedChange => ("door-0002", "doorPosition.position", "open");
+
+    protected override (DeviceHandle Camera, Func<object> Look)? MovingCamera(SimulatorConnector connector, IVendorSimulator sim) =>
+        (new DeviceHandle(new DeviceKey("sim-root", "cam-0001"), "video.camera", "1.0.0", new Dictionary<string, WpValue>(), []), () => connector.Cameras.ViewOf("cam-0001"));
 
     private SimulatorVendorSimulator? _currentSim;
 

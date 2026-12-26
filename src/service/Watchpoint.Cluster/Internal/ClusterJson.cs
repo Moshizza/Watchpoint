@@ -24,7 +24,8 @@ internal sealed record MemberValue(
     MemberLoad Load,
     Guid SiteId,
     string? Runtime = null,
-    IReadOnlyList<Guid>? Hosts = null);
+    IReadOnlyList<Guid>? Hosts = null,
+    DateTimeOffset? StandbyUntil = null);
 
 /// <summary>The moves in <c>wp_placement</c> (spec CLU §9): those to do and those done a while ago.</summary>
 internal sealed record MovesValue(IReadOnlyList<MoveValue> Moves);

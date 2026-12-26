@@ -2,19 +2,22 @@ import { useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import type { DiffChange, Draft, DraftDiffEntry, EntryOperation } from '../shared/configApi.ts';
+import type { DiffChange, Draft, DraftDiffEntry, EntryOperation, ObjectNames } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass } from '../shared/Dialog.tsx';
+import { useShown } from '../shared/shown.tsx';
 import { ConflictResolver } from './ConflictResolver.tsx';
 import { useDrafts } from './DraftProvider.tsx';
 
 const icons: Record<EntryOperation, typeof Plus> = { create: Plus, update: Pencil, delete: Trash2 };
 
-const show = (value: unknown) => (value === undefined || value === null ? '—' : JSON.stringify(value));
-
-/** Side-by-side field diff of one entry: live value, draft value (design tokens, logical properties for RTL). */
-export function FieldDiff(props: { changes: readonly DiffChange[] }) {
+/**
+ * Side-by-side field diff of one entry: live value, draft value (design tokens, logical properties for RTL). Fields have
+ * the labels of the editor of the `type`, ids of objects their `names`.
+ */
+export function FieldDiff(props: { changes: readonly DiffChange[]; type?: string; names?: ObjectNames | undefined }) {
   const t = useT('app');
+  const shown = useShown(props.names);
   return (
     <table data-testid="field-diff" className="w-full table-fixed text-sm">
       <thead>
@@ -32,20 +35,12 @@ export function FieldDiff(props: { changes: readonly DiffChange[] }) {
       </thead>
       <tbody>
         {props.changes.map((change) => (
-          <tr key={change.path} className="align-top">
-            <th scope="row" className="text-start font-mono font-normal">
-              <bdi>{change.path}</bdi>
+          <tr key={change.path} data-path={change.path} className="align-top">
+            <th scope="row" className="text-start font-normal">
+              <bdi>{shown.field(change.path, props.type)}</bdi>
             </th>
-            <td className="bg-wp-state-alarm-bg/30">
-              <code dir="ltr" className="break-all">
-                {show(change.before)}
-              </code>
-            </td>
-            <td className="bg-wp-state-normal-bg/30">
-              <code dir="ltr" className="break-all">
-                {show(change.after)}
-              </code>
-            </td>
+            <td className="bg-wp-state-alarm-bg/30">{shown.value(change.before)}</td>
+            <td className="bg-wp-state-normal-bg/30">{shown.value(change.after)}</td>
           </tr>
         ))}
       </tbody>
@@ -62,6 +57,7 @@ export function DiffView(props: { draft: Draft; readOnly?: boolean }) {
   const { api, typeOf, update } = useDrafts();
   const { draft } = props;
   const diff = useQuery({ queryKey: ['config', 'diff', draft.id, draft.version], queryFn: () => api.diff(draft.id) });
+  const shown = useShown(diff.data?.names);
   const [resolving, setResolving] = useState<string | undefined>(undefined);
   const [error, setError] = useState<unknown>(undefined);
 
@@ -100,7 +96,7 @@ export function DiffView(props: { draft: Draft; readOnly?: boolean }) {
           <ul className="flex flex-col gap-3">
             {entries.map((entry) => {
               const Icon = icons[entry.operation];
-              const label = typeOf(entry.ref.type)?.label?.(undefined) ?? entry.ref.id;
+              const label = shown.name(entry.ref.id) ?? entry.ref.id;
               return (
                 <li key={entry.entryId} data-testid="diff-entry" className="rounded border border-wp-border p-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -134,7 +130,9 @@ export function DiffView(props: { draft: Draft; readOnly?: boolean }) {
                       </span>
                     )}
                   </div>
-                  {entry.changes.length > 0 ? <FieldDiff changes={entry.changes} /> : null}
+                  {entry.changes.length > 0 ? (
+                    <FieldDiff changes={entry.changes} type={entry.ref.type} names={diff.data?.names} />
+                  ) : null}
                 </li>
               );
             })}

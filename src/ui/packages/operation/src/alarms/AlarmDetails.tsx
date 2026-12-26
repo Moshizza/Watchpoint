@@ -333,6 +333,7 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
               procedure={procedure}
               answers={answers}
               alarmDevice={alarm.device}
+              alarmId={alarm.id}
               onAnswer={onAnswer}
               sendPhoto={sendPhoto}
             />

@@ -755,6 +755,59 @@ describe('procedure editor', () => {
     ]);
   });
 
+  it('UIF-U-182 an action step starts an automation instead of a command, and keeps one it cannot name', async () => {
+    const h = await renderAlarms({
+      initialEntries: ['/config/procedures/p1'],
+      draft: draftOf(),
+      routes: {
+        'GET /api/v1/automations': () => [
+          { id: 'a-1', name: { default: 'Lock down', translations: {} }, trigger: 'manual' },
+          { id: 'a-2', name: { default: 'At night', translations: {} }, trigger: 'schedule' },
+        ],
+      },
+      procedures: [
+        {
+          id: 'p1',
+          name: { default: 'Break-in', translations: {} },
+          steps: [
+            {
+              id: 'one',
+              kind: 'action',
+              label: { default: 'First', translations: {} },
+              mandatory: false,
+              parameters: { command: { path: 'lock.lock' } },
+            },
+            {
+              id: 'two',
+              kind: 'action',
+              label: { default: 'Second', translations: {} },
+              mandatory: false,
+              parameters: { automation: 'gone' },
+            },
+          ],
+          version: 1,
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    const kinds = await screen.findAllByRole('combobox', { name: 'Action' });
+    expect((kinds[1] as HTMLSelectElement).value).toBe('automation');
+    expect((screen.getByRole('combobox', { name: 'Automation to start' }) as HTMLSelectElement).value).toBe('gone');
+    await user.selectOptions(kinds[0] as HTMLElement, 'automation');
+    const chosen = screen.getAllByRole('combobox', { name: 'Automation to start' })[0] as HTMLElement;
+    await within(chosen).findByRole('option', { name: 'Lock down' });
+    expect(within(chosen).queryByRole('option', { name: 'At night' })).toBeNull();
+    await user.selectOptions(chosen, 'a-1');
+    await user.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    expect((lastEntry(h).content['steps'] as { parameters: unknown }[]).map((s) => s.parameters)).toEqual([
+      { automation: 'a-1' },
+      { automation: 'gone' },
+    ]);
+  });
+
   it('UIF-U-087 preview runs the procedure with the operator runner in test mode', async () => {
     const h = await renderAlarms({
       initialEntries: ['/config/procedures/p1'],

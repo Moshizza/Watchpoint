@@ -92,7 +92,7 @@ internal sealed class HistoryNode : IAsyncDisposable
     }
 
     /// <summary>Starts the history service; <paramref name="factory"/> replaces the consumer factory (to lose an acknowledgement).</summary>
-    public async Task<HistoryService> StartServiceAsync(Func<ILogConsumerFactory, ILogConsumerFactory>? factory = null, CancellationToken ct = default)
+    public async Task<HistoryService> StartServiceAsync(Func<ILogConsumerFactory, ILogConsumerFactory>? factory = null, Watchpoint.Kernel.Time.ILeaseGate? gate = null, CancellationToken ct = default)
     {
         var registry = Pipeline.Registry;
         var enrichment = new DictionaryEnrichment(Devices);
@@ -100,7 +100,7 @@ internal sealed class HistoryNode : IAsyncDisposable
         var writers = new HistoryWriters(registry, enrichment, new NoCatalog(), Store, policies, new LastStoredCache(1000), _loggers);
         var lag = new LagMonitor(Settings, TimeProvider.System, _metrics, _loggers.CreateLogger<LagMonitor>(), Pipeline.Writer, registry);
         var consumers = factory?.Invoke(Pipeline.Consumers) ?? Pipeline.Consumers;
-        var runner = new ConsumerRunner(consumers, registry, Settings, TimeProvider.System, _metrics, lag, _loggers.CreateLogger<ConsumerRunner>());
+        var runner = new ConsumerRunner(consumers, registry, Settings, TimeProvider.System, _metrics, lag, _loggers.CreateLogger<ConsumerRunner>(), gate: gate);
         var service = new HistoryService(Store, writers, runner, Settings, TimeProvider.System, registry, _metrics, _loggers.CreateLogger<HistoryService>(), _loggers);
         _services.Add(service);
         await service.StartAsync(ct);

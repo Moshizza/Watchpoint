@@ -92,7 +92,7 @@ internal sealed class FailoverMonitor
                     .ToList();
                 if (remaining.Count > 0)
                 {
-                    if (states.GetValueOrDefault(owner) is NodeState.Active or NodeState.Joining && remaining.TrueForAll(l => l.ExpiresAt >= expiredBefore))
+                    if (states.GetValueOrDefault(owner) is NodeState.Active or NodeState.Joining or NodeState.Standby && remaining.TrueForAll(l => l.ExpiresAt >= expiredBefore))
                     {
                         _active.Remove(owner); // only slow: back before any lease expired
                     }
@@ -121,7 +121,7 @@ internal sealed class FailoverMonitor
     private bool IsReporter(NodeId failed)
     {
         var reporter = _membership.Members
-            .Where(m => m.State == NodeState.Active && m.Id != failed)
+            .Where(m => m.State is NodeState.Active or NodeState.Standby && m.Id != failed)
             .Select(m => m.Id.Value)
             .DefaultIfEmpty(_membership.Self.Value)
             .Min();

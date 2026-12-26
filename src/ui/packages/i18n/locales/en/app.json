@@ -194,7 +194,9 @@
         "importRefused": "Licence import refused"
       },
       "video": {
-        "liveViewed": "Live video viewed"
+        "liveViewed": "Live video viewed",
+        "ptzRefused": "Moving a camera refused: somebody else has it",
+        "ptzTaken": "Camera taken over to move it"
       }
     }
   },
@@ -1924,12 +1926,14 @@
           "priorityMin": "Lowest priority",
           "priorityMax": "Highest priority",
           "clientKinds": "Only from",
-          "maxLookbackSeconds": "Maximum history (seconds)"
+          "maxLookbackSeconds": "Maximum history (seconds)",
+          "ptzPriority": "Priority for moving cameras (1 to 10, 5 if empty)"
         },
         "chips": {
           "maxDuration": "At most {seconds} s",
           "priority": "Priority {min}–{max}",
-          "maxLookback": "History up to {seconds} s"
+          "maxLookback": "History up to {seconds} s",
+          "ptzPriority": "Camera priority {priority}"
         }
       },
       "inspector": {
@@ -2830,6 +2834,10 @@
         "contactFixed": "Fixed number",
         "phone": "Phone number",
         "command": "Command path",
+        "actionKind": "Action",
+        "actionCommand": "Device command",
+        "actionAutomation": "Automation",
+        "automation": "Automation to start",
         "wait": "Wait",
         "branchesHelp": "Skip ahead depending on the answer:",
         "branchAnswer": "Answer of branch {index}",
@@ -3861,6 +3869,7 @@
       "clock": "Clock of {node}",
       "clusterCopies": "Copies of the event log",
       "clusterFirstNode": "Event log of {node} for the cluster",
+      "clusterStandby": "{node} without a licence",
       "clusterRemoved": "Removed node {node}",
       "clusterWitness": "Majority of the cluster",
       "connection": "Connection {name}",
@@ -3922,6 +3931,8 @@
       "clusterOldLog": "The event log of before the cluster is kept on the disk ({size, number} MB) until the next start of this node has found the new one complete.",
       "clusterFirstNodeFailed": "The event log could not be prepared for the cluster: the node works alone, nothing is lost, and no other node can join. The next start tries again; the log says why.",
       "clusterFirstNodeSpace": "The event log could not be prepared for the cluster: {needed, number} MB of free disk space are needed, {free, number} MB are free. The node works alone and no other node can join. Free some space, then start the node again.",
+      "clusterStandby": "{node} is not in the licence: it is on standby and works only when no other node can. It has until {until} to be in a licence.",
+      "clusterStandbyOver": "{node} has been without a licence since {until}. When no other node can work it still takes over, but its configuration is locked; no other node can join. Request a licence that names it.",
       "clusterRemoved": "{node} was removed on {at}. It still knows the secrets of this site: the master key, the key of the site CA and the database passwords. If somebody else may have it, change them; the help says how. Then acknowledge this with a reason.",
       "configurationBehind": "{parts, plural, one {# part} other {# parts}} of the configuration could not be compared with the other nodes for more than a minute: this node may go on with an older state. The log names what is missing.",
       "connectionFlooding": "The connection is flooding the pipeline.",

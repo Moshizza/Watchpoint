@@ -226,7 +226,7 @@ public sealed class AttachmentTests : AlarmRig
     }
 
     [Fact]
-    public async Task ALM_U_254_The_photo_of_a_procedure_step_is_a_file_of_the_alarm()
+    public async Task ALM_U_261_The_photo_of_a_procedure_step_is_a_file_of_the_alarm()
     {
         var step = new ProcedureStep("photo", ProcedureStepKind.Input, LocalizedName.Of("Photo"), true, JsonDocument.Parse("""{ "type": "photo" }""").RootElement, null);
         var procedure = (await _procedures.SaveAsync(new Procedure(default, LocalizedName.Of("Door"), [step], 0), create: true, Ct)).Value;
