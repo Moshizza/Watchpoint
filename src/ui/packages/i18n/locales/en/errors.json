@@ -609,7 +609,8 @@
       "invalid_scope": "The scope of the permission {permission} is not valid ({reason}).",
       "group_target": "Permissions cannot be granted to user groups.",
       "invalid_document": "The permission grant cannot be read ({reason}).",
-      "calendar_unknown": "The calendar {calendar} does not exist."
+      "calendar_unknown": "The calendar {calendar} does not exist.",
+      "constraint_value": "The value of the constraint {constraint} for the permission {permission} must be between {min, number} and {max, number}."
     },
     "group": {
       "not_found": "User group {id} was not found.",
@@ -681,7 +682,8 @@
       "no_witness": "The cluster would have two nodes and no witness: one that stops, stops both. Accept that explicitly, or add a third node or a witness.",
       "node_exists": "A node named {name} is already in the cluster.",
       "database_local": "The database {database} is set to this machine (localhost), which another node cannot reach. Set an address every node reaches first.",
-      "log_alone": "The event log of this node is not ready for a cluster yet, so no other node can join. The page System health says why and what to do."
+      "log_alone": "The event log of this node is not ready for a cluster yet, so no other node can join. The page System health says why and what to do.",
+      "not_licensed": "Node {node} has been without a licence for too long, so no other node can join. Add a licence that names it, or remove the node."
     },
     "version": {
       "incompatible": "This node runs version {actual}, the cluster runs {expected}. Install the same version first."
@@ -742,6 +744,7 @@
     "action": {
       "failed": "The alarm action failed.",
       "no_source": "This alarm has no source device to act on.",
+      "automation_forbidden": "You may not start the automation this action starts.",
       "timeout": "The alarm action did not finish in time.",
       "unavailable": "This kind of alarm action is not available on this server."
     },
@@ -1076,6 +1079,7 @@
       "circle": "These automations would start each other in a circle: {automations}.",
       "too_deep": "At most {max} automations can start each other in a row: {automations}.",
       "breaks_caller": "These automations start this one, and what they give would no longer fit: {automations}. Change them in the same draft.",
+      "breaks_alarms": "{count, plural, one {# alarm rule or procedure starts} other {# alarm rules and procedures start}} this automation, and it would no longer start for them: it is off, is started in another way, or takes something else than they give.",
       "parameters": "What the step gives no longer fits the automation it starts.",
       "failed": "The automation that was started did not succeed."
     },
@@ -1214,6 +1218,9 @@
     },
     "source": {
       "failed": "The video system did not give the video."
+    },
+    "ptz": {
+      "locked": "{by} is moving this camera. It is free when they have not moved it for a while."
     },
     "recording": {
       "none": "There is no recording at this time."

@@ -3,6 +3,7 @@ import type { DeviceTypeInfo, TFunction } from '@watchpoint/expressions';
 import { useT } from '@watchpoint/i18n';
 import { useOperation } from '@watchpoint/operation';
 import { useEffect, useMemo, useState } from 'react';
+import type { LocalizedName } from '../shared/configApi.ts';
 import { alarmApi, defaultPriorityBands, typeInfoOf, type RuleScope, type TypeSummary } from './alarmApi.ts';
 
 export interface RuleFault {
@@ -53,6 +54,19 @@ export function useOverrideRecords() {
 export function useProcedureRecords() {
   const alarms = useAlarmApi();
   return useQuery({ queryKey: alarmKeys.procedures, queryFn: () => alarms.procedures() });
+}
+
+/** The automations a person can start, for a procedure step; none when the caller may not see them. */
+export function useManualAutomations() {
+  const { api } = useOperation();
+  return useQuery({
+    queryKey: ['alarms', 'manualAutomations'],
+    queryFn: async () =>
+      (
+        await api.send<{ id: string; name: LocalizedName; trigger: string }[]>('GET', '/api/v1/automations')
+      ).body.filter((a) => a.trigger === 'manual'),
+    retry: false,
+  });
 }
 
 /** The site's priority bands; the defaults when the caller may not read the settings (`config.alarms.edit`). */

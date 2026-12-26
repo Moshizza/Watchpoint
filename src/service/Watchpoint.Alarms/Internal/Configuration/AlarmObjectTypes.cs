@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Actions;
 using Watchpoint.Alarms.Internal.Procedures;
 using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Alarms.Internal.Service;
@@ -85,6 +86,9 @@ internal abstract class AlarmObjectType(string type) : IConfigurableObjectType
     /// <inheritdoc />
     public abstract IReadOnlyList<ConfigObjectRef> GetReferences(JsonElement content);
 
+    /// <inheritdoc />
+    public virtual ValueTask<bool> RequiresStepUpAsync(DraftEntry entry, IDraftView draft, CancellationToken ct) => ValueTask.FromResult(false);
+
     /// <summary>A problem of the entry.</summary>
     /// <param name="code">The code.</param>
     /// <param name="path">The JSON pointer.</param>
@@ -115,12 +119,21 @@ internal abstract class AlarmObjectType(string type) : IConfigurableObjectType
     protected static IReadOnlyList<Problem> FromRule(IEnumerable<(string Code, string Path, IReadOnlyDictionary<string, object?> Args)> problems) =>
         [.. problems.Where(p => p.Code != AlarmErrors.RuleProcedureUnknown).Select(p => Error(p.Code, p.Path, p.Args))];
 
+    /// <summary>The problems with automations. One that is gone is a missing reference, which CFG reports; what a rollback brings back may not fit any more, but nobody gets a right by it.</summary>
+    /// <param name="errors">The problems.</param>
+    /// <param name="draft">The draft.</param>
+    /// <returns>The configuration problems.</returns>
+    protected static IEnumerable<Problem> FromAutomations(IEnumerable<FieldError> errors, IDraftView draft) => errors.Where(e => e.Code.Value != "aut.automation.not_found")
+        .Select(e => Error(e.Code.Value, e.Path, e.Args) is var problem && draft.IsRollback && e.Code.Value != AlarmErrors.ActionAutomationForbidden
+            ? problem with { Severity = ProblemSeverity.Warning } : problem);
+
     private static Problem Invalid(string reason) => Error(ConfigurationErrors.EntryInvalid, null, new Dictionary<string, object?> { ["reason"] = reason });
 }
 
 /// <summary>The <c>alarms.rule</c> type: the rules of <see cref="AlarmRuleService"/>, checked by the rule compiler.</summary>
 /// <param name="rules">The rules.</param>
-internal sealed class AlarmRuleObjectType(AlarmRuleService rules) : AlarmObjectType(AlarmDocuments.RuleType)
+/// <param name="automations">The automations its actions start.</param>
+internal sealed class AlarmRuleObjectType(AlarmRuleService rules, RuleAutomations automations) : AlarmObjectType(AlarmDocuments.RuleType)
 {
     /// <inheritdoc />
     public override string? ImportMatchKey => "/key";
@@ -137,7 +150,17 @@ internal sealed class AlarmRuleObjectType(AlarmRuleService rules) : AlarmObjectT
 
     /// <inheritdoc />
     protected override IReadOnlyList<Problem> Check(DraftEntry entry, JsonElement content, IDraftView draft) =>
-        FromRule(rules.Validate(AlarmDocuments.ReadRule(entry.Ref.Id, entry.BaseVersion ?? 0, content), draft.Entries).Problems.Select(p => (p.Code, p.Path, p.Args)));
+        [.. FromRule(rules.Validate(AlarmDocuments.ReadRule(entry.Ref.Id, entry.BaseVersion ?? 0, content), draft.Entries).Problems.Select(p => (p.Code, p.Path, p.Args))),
+            .. FromAutomations(automations.Check(AlarmDocuments.ReadRule(entry.Ref.Id, entry.BaseVersion ?? 0, content), draft.Actor, draft).Problems, draft)];
+
+    /// <inheritdoc />
+    public override ValueTask<bool> RequiresStepUpAsync(DraftEntry entry, IDraftView draft, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        ArgumentNullException.ThrowIfNull(draft);
+        return ValueTask.FromResult(entry.Operation != EntryOperation.Delete && entry.Content is { } content
+            && automations.Check(AlarmDocuments.ReadRule(entry.Ref.Id, entry.BaseVersion ?? 0, content), draft.Actor, draft).NeedsProof);
+    }
 }
 
 /// <summary>The <c>alarms.override</c> type: the rule overrides of <see cref="AlarmRuleService"/>.</summary>
@@ -161,7 +184,8 @@ internal sealed class AlarmOverrideObjectType(AlarmRuleService rules) : AlarmObj
 
 /// <summary>The <c>alarms.procedure</c> type: the procedures of <see cref="ProcedureService"/> (large documents: soft locks).</summary>
 /// <param name="procedures">The procedures.</param>
-internal sealed class AlarmProcedureObjectType(ProcedureService procedures) : AlarmObjectType(AlarmDocuments.ProcedureType)
+/// <param name="automations">The automations its steps start.</param>
+internal sealed class AlarmProcedureObjectType(ProcedureService procedures, RuleAutomations automations) : AlarmObjectType(AlarmDocuments.ProcedureType)
 {
     /// <inheritdoc />
     public override bool SupportsSoftLock => true;
@@ -171,14 +195,15 @@ internal sealed class AlarmProcedureObjectType(ProcedureService procedures) : Al
         Task.FromResult(procedures.Current(ProcedureId.From(id)) is { } procedure ? AlarmDocuments.Of(procedure) : null);
 
     /// <inheritdoc />
-    public override IReadOnlyList<ConfigObjectRef> GetReferences(JsonElement content) => [];
+    public override IReadOnlyList<ConfigObjectRef> GetReferences(JsonElement content) => AlarmDocuments.ProcedureReferences(content);
 
     /// <inheritdoc />
     protected override IEnumerable<ConfigDocument> Documents() => procedures.List().Select(AlarmDocuments.Of);
 
     /// <inheritdoc />
     protected override IReadOnlyList<Problem> Check(DraftEntry entry, JsonElement content, IDraftView draft) =>
-        [.. ProcedureRules.Validate(AlarmDocuments.ReadProcedure(entry.Ref.Id, entry.BaseVersion ?? 0, content)).Select(e => Error(e.Code.Value, e.Path, e.Args))];
+        [.. ProcedureRules.Validate(AlarmDocuments.ReadProcedure(entry.Ref.Id, entry.BaseVersion ?? 0, content)).Select(e => Error(e.Code.Value, e.Path, e.Args)),
+            .. FromAutomations(automations.Check(AlarmDocuments.ReadProcedure(entry.Ref.Id, entry.BaseVersion ?? 0, content), draft), draft)];
 }
 
 /// <summary>The <c>alarms.settings</c> type: one document of the site, the priority bands; it is updated, never created or deleted.</summary>
