@@ -26,7 +26,7 @@ describe('touch', () => {
     expect(calls.drag.mock.calls).toEqual([[false], [true]]);
   });
 
-  it('SYN-U-182 does not take the lifting of a long press as a tap', () => {
+  it('SYN-U-186 does not take the lifting of a long press as a tap', () => {
     vi.useFakeTimers();
     const gestures = createGestures(to());
     gestures.start([{ x: 5, y: 5 }]);
