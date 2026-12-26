@@ -318,6 +318,37 @@ public sealed class DrainTests
         (status.IsDrained, status.IsDrainedAlone).ShouldBe((false, false));
     }
 
+    [Fact]
+    public async Task CLU_U_115_A_drain_and_a_node_without_a_licence()
+    {
+        var connection = ConnectionId.New();
+        DateTimeOffset? until = _clock.GetUtcNow().AddDays(14), later = null;
+        TestNode a = new(_cluster, _clock, standbyUntil: () => later), b = new(_cluster, _clock, standbyUntil: () => until);
+        a.Ownership.DeclareConnections([connection]);
+        b.Ownership.DeclareConnections([connection]);
+        await RunAsync([a, b], 8);
+        (await b.Control.DrainAsync(a.Id, _admin, Ct)).ShouldFailWith(ClusterErrors.NoOtherActiveCode);
+
+        // Both work, a is drained and then loses its licence too: it still shows that it is drained, until when it has time, and takes nothing.
+        until = null;
+        await RunAsync([a, b], 8);
+        (await b.Control.DrainAsync(a.Id, _admin, Ct)).ShouldBeSuccess();
+        await RunAsync([a, b], 8);
+        until = later = _clock.GetUtcNow().AddDays(14);
+        await RunAsync([a, b], 8);
+        b.Membership.Members.Single(m => m.Id == a.Id).ShouldSatisfyAllConditions(m => m.State.ShouldBe(NodeState.Drained), m => m.StandbyUntil.ShouldBe(later));
+        a.Renewer.Held.ShouldBeEmpty();
+        (b.Membership.State, b.Ownership.OwnedPartitions.Count, b.Ownership.OwnsConnection(connection)).ShouldBe((NodeState.Standby, 64, true));
+        new Internal.Placement.PlacementStatus(a.Orders, new Internal.Placement.LeasePlacement(Internal.Placement.PlacementEngine.Instance, null, a.Orders), a.Membership)
+            .IsDrainedAlone.ShouldBeFalse("the one on standby does the work");
+
+        // Undrained without a licence it is on standby at once, and the work stays where it is.
+        (await b.Control.UndrainAsync(a.Id, _admin, Ct)).ShouldBeSuccess();
+        await RunAsync([a, b], 8);
+        b.Membership.Members.Single(m => m.Id == a.Id).State.ShouldBe(NodeState.Standby);
+        (a.Renewer.Held.Count, b.Ownership.OwnedPartitions.Count).ShouldBe((0, 64));
+    }
+
     private static bool PinCounts(TestNode node) => new Internal.Placement.PlacementStatus(
         node.Orders, new Internal.Placement.LeasePlacement(Internal.Placement.PlacementEngine.Instance, null, node.Orders), node.Membership).Pins.Single().Counts;
 }

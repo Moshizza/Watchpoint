@@ -1,5 +1,6 @@
 using System.Net;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Api.Tests.Support;
 using Xunit;
@@ -82,6 +83,25 @@ public sealed class UiHostingTests : IDisposable
     }
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    private sealed class Frames : Watchpoint.Api.Contracts.IFrameSources
+    {
+        public IReadOnlyList<string> Origins { get; } = ["https://intranet.example", "https://node-1:8443"];
+    }
+
+    [Fact]
+    public async Task SYN_U_185_The_CSP_names_the_listed_origins_for_frames_and_never_our_own()
+    {
+        await using var bare = await Start(production: true);
+        using var without = await bare.Client.GetAsync("https://node-1:8443/app/desktop/", Ct);
+        string.Join(';', without.Headers.GetValues("Content-Security-Policy")).ShouldNotContain("frame-src");
+
+        await using var host = await ApiHost.StartAsync(_ => { }, new Dictionary<string, string?> { ["Api:UiRoot"] = _root }, production: true,
+            services: services => services.AddSingleton<Watchpoint.Api.Contracts.IFrameSources>(new Frames()));
+        using var with = await host.Client.GetAsync("https://node-1:8443/app/desktop/", Ct);
+
+        string.Join(';', with.Headers.GetValues("Content-Security-Policy")).ShouldStartWith("frame-src https://intranet.example; default-src 'self';");
+    }
 
     private Task<ApiHost> Start(bool production) =>
         ApiHost.StartAsync(_ => { }, new Dictionary<string, string?> { ["Api:UiRoot"] = _root }, production);

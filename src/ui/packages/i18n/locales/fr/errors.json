@@ -609,7 +609,8 @@
       "invalid_scope": "La portée de la permission {permission} n'est pas valide ({reason}).",
       "group_target": "Les permissions ne peuvent pas être accordées à des groupes d'utilisateurs.",
       "invalid_document": "L'attribution de permission ne peut pas être lue ({reason}).",
-      "calendar_unknown": "Le calendrier {calendar} n'existe pas."
+      "calendar_unknown": "Le calendrier {calendar} n'existe pas.",
+      "constraint_value": "La valeur de la contrainte {constraint} pour la permission {permission} doit être comprise entre {min, number} et {max, number}."
     },
     "group": {
       "not_found": "Le groupe d'utilisateurs {id} est introuvable.",
@@ -681,7 +682,8 @@
       "no_witness": "Le cluster aurait deux nœuds et aucun témoin : si l'un s'arrête, les deux s'arrêtent. Acceptez-le explicitement, ou ajoutez un troisième nœud ou un témoin.",
       "node_exists": "Un nœud nommé {name} fait déjà partie du cluster.",
       "database_local": "La base de données {database} est réglée sur cette machine (localhost), qu'un autre nœud ne peut pas atteindre. Indiquez d'abord une adresse accessible à tous les nœuds.",
-      "log_alone": "Le journal d'événements de ce nœud n'est pas encore prêt pour un cluster ; aucun autre nœud ne peut donc le rejoindre. La page État du système indique pourquoi et que faire."
+      "log_alone": "Le journal d'événements de ce nœud n'est pas encore prêt pour un cluster ; aucun autre nœud ne peut donc le rejoindre. La page État du système indique pourquoi et que faire.",
+      "not_licensed": "Le nœud {node} est sans licence depuis trop longtemps ; aucun autre nœud ne peut donc rejoindre le cluster. Ajoutez une licence qui le mentionne, ou retirez ce nœud."
     },
     "version": {
       "incompatible": "Ce nœud est en version {actual}, le cluster en version {expected}. Installez d'abord la même version."
@@ -750,6 +752,7 @@
     "action": {
       "failed": "L'action d'alarme a échoué.",
       "no_source": "Cette alarme n'a pas d'équipement source sur lequel agir.",
+      "automation_forbidden": "Vous n'avez pas le droit de démarrer l'automatisation de cette action.",
       "timeout": "L'action d'alarme ne s'est pas terminée à temps.",
       "unavailable": "Ce type d'action d'alarme n'est pas disponible sur ce serveur."
     },
@@ -1078,6 +1081,16 @@
     "automation": {
       "not_found": "Cette automatisation n'existe pas, ou vous n'avez pas le droit de la voir."
     },
+    "call": {
+      "not_called": "« {automation} » ne se laisse pas démarrer par d'autres automatisations : son déclencheur doit être « appelée ».",
+      "disabled": "« {automation} » est désactivée : l'étape échouera tant qu'elle n'est pas activée.",
+      "circle": "Ces automatisations se démarreraient en boucle : {automations}.",
+      "too_deep": "Au plus {max} automatisations peuvent se démarrer l'une après l'autre : {automations}.",
+      "breaks_caller": "Ces automatisations démarrent celle-ci, et ce qu'elles lui donnent ne conviendrait plus : {automations}. Modifiez-les dans le même brouillon.",
+      "breaks_alarms": "{count, plural, one {# règle d'alarme ou procédure démarre} other {# règles d'alarme et procédures démarrent}} cette automatisation, et cela ne marcherait plus : elle est désactivée, se démarre autrement, ou attend d'autres valeurs que celles données.",
+      "parameters": "Ce que l'étape donne ne convient plus à l'automatisation qu'elle démarre.",
+      "failed": "L'automatisation démarrée n'a pas réussi."
+    },
     "trigger": {
       "event_unknown": "Aucun équipement du périmètre choisi ne signale l'événement {kind}.",
       "scope_empty": "Choisissez quels équipements peuvent démarrer l'automatisation.",
@@ -1213,6 +1226,9 @@
     },
     "source": {
       "failed": "Le système vidéo n'a pas fourni la vidéo."
+    },
+    "ptz": {
+      "locked": "{by} pilote cette caméra. Elle sera libre après un moment sans mouvement."
     },
     "recording": {
       "none": "Il n'y a pas d'enregistrement à ce moment."

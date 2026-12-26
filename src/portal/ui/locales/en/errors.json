@@ -1,0 +1,58 @@
+{
+  "page": {
+    "offline": "The portal cannot be reached. Check your connection and try again.",
+    "failed": "Something went wrong. Try again later.",
+    "signedOut": "You are not signed in any more. Sign in again.",
+    "tooMany": "Too many attempts. Wait a minute and try again.",
+    "passwordsDiffer": "The two passwords are not the same."
+  },
+  "portal": {
+    "signIn": {
+      "refused": "The sign-in was refused. Check what you typed. After several attempts, wait 15 minutes."
+    },
+    "secondFactor": {
+      "not_open": "The second factor cannot be set up or reset now. If one is on already, an administrator can reset it.",
+      "code_wrong": "This code is not right. Type the one that the app shows now, and check the clock of your phone."
+    },
+    "password": {
+      "link_invalid": "This link is no longer valid. Ask for a new one.",
+      "too_weak": "This password is too easy to guess. Use at least 12 characters, with at least 5 different ones."
+    },
+    "not_found": "This does not exist, or you may not see it.",
+    "invalid": "Something in the form is not valid. Check what you typed.",
+    "conflict": "This has changed in the meantime. Load the page again.",
+    "forbidden": "You may not do this.",
+    "csrf": "This page is too old. Load it again.",
+    "user": {
+      "not_created": "The account was not created. Perhaps the address is in use already.",
+      "own_account": "Somebody else has to do this for your account.",
+      "too_many_links": "A link was sent a short time ago. Wait five minutes; there are five links a day at most."
+    },
+    "role": {
+      "not_allowed": "This account cannot have this role.",
+      "last_administrator": "This is the last administrator. Make somebody else one first."
+    },
+    "organisation": {
+      "reference_in_use": "Another organisation has this reference."
+    },
+    "order": {
+      "invalid": "The order is not valid. Check what you typed.",
+      "csv_invalid": "The file has lines that are not valid. Nothing was imported."
+    },
+    "request": {
+      "invalid": "This is not a valid licence request.",
+      "refused": "The licence request was refused. Check the activation code with your partner.",
+      "too_many": "There are too many requests for this installation. Try again tomorrow.",
+      "lines_invalid": "The lines of the licence are not valid.",
+      "own_order": "Who wrote the order cannot approve its request.",
+      "key_not_confirmed": "Confirm first that the new key belongs to the customer.",
+      "models_differ": "One request cannot hold products with different kinds of licence.",
+      "term_over": "The term of this order is over."
+    },
+    "signer": {
+      "unavailable": "The signing service cannot be reached. The request keeps its approval; try again later.",
+      "refused": "The signing service refused this licence. Tell the operator of the portal.",
+      "not_verified": "The signature could not be verified, so the licence was not stored. Tell the operator of the portal."
+    }
+  }
+}

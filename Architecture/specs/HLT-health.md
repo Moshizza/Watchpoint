@@ -67,6 +67,7 @@ public sealed record HealthSnapshot(DateTimeOffset At, HealthStatus Overall, IRe
 | Cluster (T9.01b) | `cluster.witness`: how many servers form the majority of the event log; `cluster.removed.<node>`: a removed node that still knows the secrets of the site, until somebody acknowledges it (CLU §4.2). Site-wide, only in a cluster | two servers → Warning; each removed node → Warning |
 | Cluster (T9.03) | `cluster.pin.<connection>`: an enabled connection is pinned to a node where it cannot run now, and runs elsewhere (CLU §9). Site-wide, only in a cluster | each → Warning |
 | Drained node (T9.03) | `cluster.drained.<node>`: the node is drained; whether another active node does the work of the partitions and connections (CLU §10) | nobody else → Error |
+| Node without a licence (T9.01b) | `cluster.standby.<node>`: a node on standby and until when it has time (CLU §4.6), site-wide | Warning; after the 14 days Error |
 | Copies and first node (T9.01c) | `cluster.copies`: the fewest complete copies any stream of the event log has (CLU §4.4), only in a cluster; `cluster.firstNode.<node>`: the event log could not be prepared for the cluster (with the disk space it needs), or the size of the log of before while it is kept (CLU §4.3) | one copy → Warning; not prepared → Error |
 | Integrations | Per connection state, reasons, flooding, silent connector; per host state, restarts | state Faulted → Error; Degraded/Reconnecting > 5 min → Warning |
 | Video | Gateways up, streams, WebRTC failures rate, forced restarts (VID §4) | gateway down → Error |

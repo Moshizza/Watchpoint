@@ -269,7 +269,7 @@ describe('licence panel', () => {
     await waitFor(() => expect(screen.queryByTestId('licence-banner')).toBeNull());
   });
 
-  it('UIO-U-144 a drained node of which nobody took the work over says so on every screen until that ends', async () => {
+  it('UIO-U-147 a drained node of which nobody took the work over says so on every screen until that ends', async () => {
     const h = await open();
     await waitFor(() => expect(h.live.subscriptions.get('system')).toBeDefined());
     const state = (cluster: string | null) => [['n1', 'node-1', '1.0.0', false, null, cluster]];

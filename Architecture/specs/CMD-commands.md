@@ -473,7 +473,8 @@ recovery: the live topics `commands` and `approvals`, `Get` and the lists cover 
   Known limit: a node killed while children still wait for an owner loses them. The group is in the log, they are not requested by anybody else.
 - Batch dispatch: when the command definition is `Batchable` and the connection supports batch,
   the dispatcher groups queued children of the same group and connection into batches of up to
-  `Commands:BatchSize` (100) and calls `ExecuteBatchAsync`; results mapped per child.
+  `Commands:BatchSize` (100) and calls `ExecuteBatchAsync`; results mapped per child. Commands of the capability `ptz` go one by one through the lock of
+  their camera (VID §7, IRT §7.8).
 - `GroupCommandCoordinator` maintains counters per group (`total, succeeded, failed, timedOut,
   verified, unverified, rejected, pending`) and publishes `commandGroup.progress` (WP_SYS) at most
   every 500 ms and `commandGroup.completed` when all children are terminal.

@@ -36,7 +36,8 @@ infrastructure.
 
 The portal has its own solution `src/portal/Portal.slnx`, its own tests in `tests/portal/`, its own database and its own job in CI. It
 shares one project with the product, `Watchpoint.Licensing.Format`, and nothing of it is in an image or installer of the product
-(LPT-U-084, LPT-U-085).
+(LPT-U-084, LPT-U-085). Its pages are a package of the pnpm workspace and use `@watchpoint/ui`, `@watchpoint/i18n` and the lint rules of the
+product's interface, so a change of those starts the portal's job too.
 
 Log event ids: 6000–6099 ([README §8](../README.md#8-observability-conventions)).
 
@@ -58,7 +59,7 @@ src/portal/
 │   └── Web/ (endpoints, refusals)
 ├── Watchpoint.Portal.Contracts/ (the call between portal and signer)
 ├── Watchpoint.Portal.Signer/   (gRPC service on an isolated network; holds the signing key)
-└── ui/                          (React app: customer/partner area, licensing team area)
+└── ui/                          (React: one page for customers and partners, one for the staff; `openapi/v1.json`)
 ```
 
 ## 4. Accounts and roles (T7.03)
@@ -95,7 +96,8 @@ elsewhere is refused without that reason (`portal.user.not_created`).
   codes (one use each). Somebody who must have one and has none sets it up before the first sign-in ends. An administrator can reset it: that
   ends the password too, and the person starts again with a link by e-mail, so the old password alone never sets up a new one.
   When an organisation starts to ask for it, the open sessions of its people who have none end.
-  Passkeys (WebAuthn) come with the pages of T7.04.
+  The person types the key into the app or opens it there with a link.
+  Passkeys (WebAuthn) are not in the first version; they come together with those of the product (issue #694).
 - **Staff**: only with the company's OpenID Connect provider (code flow with PKCE). The provider must say in `amr` that it checked a
   second factor. The first visit makes an account without a role; a `staff.admin` gives the roles. While there is no `staff.admin`, the
   person named in `Portal:StaffSignIn:FirstAdministrator` becomes one.
@@ -119,7 +121,7 @@ end all sessions of the person.
 | `DELETE session` | — | Sign out |
 | `GET`/`POST organisations`, `GET`/`PUT organisations/{id}` | `ReadOrganisations` / `WriteOrganisations` | 100 a page, `after` = last id |
 | `PUT`/`DELETE organisations/{partner}/customers/{customer}` | `WriteOrganisations` | Partner → customer relation |
-| `GET`/`POST users`, `PUT users/{id}` | `ReadUsers` / `WriteUsers` (staff accounts: `WriteStaff`) | Accounts, roles, disable |
+| `GET`/`POST users`, `GET`/`PUT users/{id}` | `ReadUsers` / `WriteUsers` (staff accounts: `WriteStaff`) | Accounts, roles, disable |
 | `POST users/{id}/invitation`, `DELETE users/{id}/second-factor` | `WriteUsers` | Send the link again; reset the second factor and the password |
 | `GET audit` | `ReadAudit` | 100 lines, newest first, `before` = last id |
 
@@ -308,6 +310,24 @@ and the portal hands the file out no more. A site that never checks in is not re
 
 ## 9. Portal UI (T7.04)
 
+### 9.1 Frame
+
+- **Two pages**: `/` for customers and partners, `/staff` for the staff. Each has its own program, and the build fails when one can load
+  the code of the other, so a customer never gets the staff's. Who opens the wrong one is sent to the right one. What a person may do
+  is decided by the server for every call; the pages only hide what would be refused.
+- The portal serves them itself, without a sign-in: files below `/assets` have the hash of their content in the name and are kept for a year,
+  everything else is asked for again. An unknown address below `/api`, `/health` and `/assets` is 404, any other is one of the two pages.
+- **Content policy**: only files of the portal itself, no `unsafe-inline` and no `unsafe-eval`. A control that puts a `<style>` into the page
+  (some dialogs and toasts do) does not work here, so forms are pages of their own.
+- **Texts** in en, fr and ar (right to left) from `src/portal/ui/locales`; the build fails when texts of the product get in, because the
+  portal is public. The first visit takes the language of the browser, later ones the language that the person chose.
+- **Types** come from `openapi/v1.json`, which a test compares with the running portal (`PORTAL_UPDATE_OPENAPI=1` writes it anew), and
+  then `pnpm gen:api`.
+- The token of a link for a password leaves the address of the browser at once. When a session ends, everything that was loaded is forgotten.
+- `build.sh` builds the pages and puts them into the portal's image.
+
+### 9.2 Areas
+
 - **Customer/partner area**: sites list (status, licence expiry, SUP/subscription end, last
   check-in), site page (licences history with download, requests with statuses and comments,
   upload `.wprq`), orders (partners), notifications settings, language en/fr/ar (RTL).
@@ -425,7 +445,7 @@ signer sends nothing.
 | Task | Sections | Tests |
 |---|---|---|
 | T7.03 | §4–§8, §10–§11 | LPT-U-001…LPT-U-050, LPT-I-001…LPT-I-010 |
-| T7.04 | §9 | LPT-U-051…LPT-U-070 |
+| T7.04 | §9 | LPT-U-051…LPT-U-070, LPT-I-011 |
 
 ## 14. Settings
 

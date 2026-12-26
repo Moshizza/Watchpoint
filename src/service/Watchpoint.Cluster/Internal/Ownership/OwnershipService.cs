@@ -89,6 +89,8 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         };
     }
 
+    private bool _covering;
+
     public event Action<OwnershipChange>? Changed;
 
     event Action<WorkOwnershipChange>? IWorkOwnership.Changed
@@ -166,7 +168,8 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
     /// <returns>A task that completes when the round is done.</returns>
     public async Task ReconcileAsync(CancellationToken ct)
     {
-        if (!_membership.HasQuorum || _membership.State is not (NodeState.Active or NodeState.Draining or NodeState.Drained)
+        var standby = _membership.State == NodeState.Standby;
+        if (!_membership.HasQuorum || (_membership.State is not (NodeState.Active or NodeState.Draining or NodeState.Drained) && !standby)
             || _membership.MembersReadAt is not { } readAt || _time.GetUtcNow() - readAt < _settings.SettleDelay)
         {
             return;
@@ -191,6 +194,7 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
 
         if (!MayTakeWork)
         {
+            SayCovering(standby);
             return;
         }
 
@@ -199,20 +203,57 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         var pipeline = Eligible(members, NodeRole.Pipeline);
         for (var p = 0; p < Partitioning.PartitionCount; p++)
         {
-            await ConsiderAsync(LeaseKey.Partition(p), pipeline, proposed, ct).ConfigureAwait(false);
+            await ConsiderAsync(LeaseKey.Partition(p), pipeline, standby, proposed, ct).ConfigureAwait(false);
         }
 
         var integration = Eligible(members, NodeRole.Integration);
         foreach (var connection in declared)
         {
-            await ConsiderAsync(LeaseKey.Connection(connection), integration, proposed, ct).ConfigureAwait(false);
+            await ConsiderAsync(LeaseKey.Connection(connection), integration, standby, proposed, ct).ConfigureAwait(false);
         }
 
+        SayCovering(standby);
         _failover?.Observe();
     }
 
     /// <summary>Gets a value indicating whether this node takes work: it is known that nobody ordered to drain it.</summary>
     internal bool MayTakeWork => _orders is null || (_orders.IsRead && !_orders.IsDrained(_membership.Self));
+
+    /// <summary>Raised when this node, on standby, began to work because no other one can (audited by the module).</summary>
+    public event Action<DateTimeOffset?>? StandbyTookOver;
+
+    /// <summary>A node on standby that works, or does not any more: said once each time.</summary>
+    private void SayCovering(bool standby)
+    {
+        var covering = standby && _renewer.Held.Any(h => h.IsHeld);
+        if (covering == _covering)
+        {
+            return;
+        }
+
+        _covering = covering;
+        ClusterLog.StandbyCovers(_logger, covering);
+        if (covering)
+        {
+            StandbyTookOver?.Invoke(_membership.StandbyUntil);
+        }
+    }
+
+    /// <summary>
+    /// On standby (spec CLU §4.6): what a node with a licence can do goes to it, once it has settled. Work nobody else can do stays: a site must not lose its
+    /// alarms because of a licence.
+    /// </summary>
+    private List<LeaseHandle> ToHandBack(IReadOnlyList<NodeInfo> members)
+    {
+        var now = _time.GetUtcNow();
+        List<NodeInfo> others = [.. members.Where(m => m.State == NodeState.Active && m.Id != _membership.Self && !IsDrained(m.Id)
+            && !(_membership.AppearedAt(m.Id) is { } appeared && now - appeared < _settings.SettleDelay))];
+        return others.Count == 0
+            ? []
+            : [.. _renewer.Held.Where(h =>
+                (h.Key.TryGetPartition(out _) ? NodeRole.Pipeline : h.Key.TryGetConnection(out _) ? NodeRole.Integration : (NodeRole?)null) is not { } needed
+                || others.Exists(m => m.Roles.Contains(needed)))];
+    }
 
     /// <summary>Returns whether a node is to be drained.</summary>
     /// <param name="node">The node.</param>
@@ -234,12 +275,23 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
     /// <returns>A task that completes when everything due was given away.</returns>
     public async Task HandOverDueAsync(CancellationToken ct)
     {
-        if (_moves is null || !_membership.HasQuorum || _orders is { IsRead: false })
+        if (!_membership.HasQuorum || _orders is { IsRead: false })
         {
             return;
         }
 
         var draining = IsDrained(_membership.Self);
+        if (!draining && _membership.State == NodeState.Standby)
+        {
+            // Finished first, as in a move.
+            await GiveAwayAsync(ToHandBack(_membership.Members), ct).ConfigureAwait(false);
+        }
+
+        if (_moves is null)
+        {
+            return;
+        }
+
         _drainingSince = draining ? _drainingSince ?? _time.GetUtcNow() : null;
         await ShowAsync(draining, ct).ConfigureAwait(false);
         var members = _membership.Members;
@@ -251,14 +303,23 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         var due = _renewer.Held
             .Where(h => _moves.Pending(h.Key, h.Lease) is { } move && (draining || !move.Drain) && members.Any(m => m.Id.Value == move.To && m.State == NodeState.Active))
             .ToList();
-        await Parallel.ForEachAsync(due, new ParallelOptions { MaxDegreeOfParallelism = HandoversAtOnce, CancellationToken = ct }, async (handle, token) =>
-            await HandOverAsync(handle, token).ConfigureAwait(false)).ConfigureAwait(false);
+        await GiveAwayAsync(due, ct).ConfigureAwait(false);
         await ShowAsync(draining, ct).ConfigureAwait(false);
         if (draining && due.Count > 0 && _renewer.Held.Count > 0)
         {
             _giveAway.Set();
         }
     }
+
+    /// <summary>Gives pieces of work away, some at a time; what was lost while another one finished needs nothing.</summary>
+    private Task GiveAwayAsync(IReadOnlyList<LeaseHandle> handles, CancellationToken ct) =>
+        Parallel.ForEachAsync(handles, new ParallelOptions { MaxDegreeOfParallelism = HandoversAtOnce, CancellationToken = ct }, async (handle, token) =>
+        {
+            if (_renewer.Find(handle.Key) == handle)
+            {
+                await HandOverAsync(handle, token).ConfigureAwait(false);
+            }
+        });
 
     private async Task ShowAsync(bool draining, CancellationToken ct)
     {
@@ -436,9 +497,11 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         : _leases.Find(key) is { } current && current.Owner != _membership.Self && current.ExpiresAt >= _time.GetUtcNow() - _settings.MaxClockSkew ? current.Owner
         : null;
 
-    private async Task ConsiderAsync(LeaseKey key, List<NodeInfo> candidates, IReadOnlyDictionary<LeaseKey, NodeId> proposals, CancellationToken ct)
+    private async Task ConsiderAsync(LeaseKey key, List<NodeInfo> candidates, bool standby, IReadOnlyDictionary<LeaseKey, NodeId> proposals, CancellationToken ct)
     {
-        if (_renewer.Find(key) is not null || !candidates.Exists(c => c.Id == _membership.Self))
+        // On standby only what is proposed to this node, which is nothing while another one can do it.
+        if (_renewer.Find(key) is not null
+            || (standby ? !(proposals.TryGetValue(key, out var mine) && mine == _membership.Self) : !candidates.Exists(c => c.Id == _membership.Self)))
         {
             return;
         }

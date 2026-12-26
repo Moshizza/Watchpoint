@@ -15,7 +15,7 @@ import { useNameText } from '../registry/queries.ts';
 import { procedureStepKinds, type ProcedureStepDocument, type ProcedureStepKind } from './alarmApi.ts';
 import { DurationField, EditorSection } from './alarmFields.tsx';
 import { newProcedureDocument, procedureObjectType } from './alarmTypes.ts';
-import { useProcedureRecords } from './queries.ts';
+import { useManualAutomations, useProcedureRecords } from './queries.ts';
 import { member, moved, setDocumentMember } from './RuleSections.tsx';
 
 const emptyName = (): LocalizedName => ({ default: '', translations: {} });
@@ -243,18 +243,7 @@ function StepParameters(props: {
       );
     }
     case 'action': {
-      const command = (parameters['command'] as { path?: string } | undefined) ?? {};
-      return (
-        <input
-          aria-label={t('config.alarms.procedures.command')}
-          className={fieldClass}
-          disabled={props.disabled}
-          value={command.path ?? ''}
-          onChange={(event) => {
-            props.onChange({ command: { ...command, path: event.target.value } });
-          }}
-        />
-      );
+      return <ActionParameters parameters={parameters} disabled={props.disabled} onChange={props.onChange} />;
     }
     case 'wait':
       return (
@@ -271,6 +260,67 @@ function StepParameters(props: {
     default:
       return null;
   }
+}
+
+/** What an action step does: a device command, or an automation that is started by hand (ALM §12). */
+function ActionParameters(props: {
+  parameters: Record<string, unknown>;
+  disabled: boolean | undefined;
+  onChange(parameters: Record<string, unknown>): void;
+}) {
+  const t = useT('app');
+  const text = useNameText();
+  const automations = useManualAutomations();
+  const command = (props.parameters['command'] as { path?: string } | undefined) ?? {};
+  const automation = props.parameters['automation'] as string | undefined;
+  const known = automations.data ?? [];
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <select
+        aria-label={t('config.alarms.procedures.actionKind')}
+        className={fieldClass}
+        disabled={props.disabled}
+        value={automation === undefined ? 'command' : 'automation'}
+        onChange={(event) => {
+          props.onChange(
+            event.target.value === 'command' ? { command: { path: '' } } : { automation: known[0]?.id ?? '' },
+          );
+        }}
+      >
+        <option value="command">{t('config.alarms.procedures.actionCommand')}</option>
+        <option value="automation">{t('config.alarms.procedures.actionAutomation')}</option>
+      </select>
+      {automation === undefined ? (
+        <input
+          aria-label={t('config.alarms.procedures.command')}
+          className={fieldClass}
+          disabled={props.disabled}
+          value={command.path ?? ''}
+          onChange={(event) => {
+            props.onChange({ command: { ...command, path: event.target.value } });
+          }}
+        />
+      ) : (
+        <select
+          aria-label={t('config.alarms.procedures.automation')}
+          className={fieldClass}
+          disabled={props.disabled}
+          value={automation}
+          onChange={(event) => {
+            // What the other one was given does not fit this one.
+            props.onChange({ automation: event.target.value });
+          }}
+        >
+          {known.some((a) => a.id === automation) ? null : <option value={automation}>{automation}</option>}
+          {known.map((a) => (
+            <option key={a.id} value={a.id}>
+              {text(a.name)}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  );
 }
 
 /** The answers that lead somewhere else: "if the answer is X, go to step Y" (steps in between are skipped). */

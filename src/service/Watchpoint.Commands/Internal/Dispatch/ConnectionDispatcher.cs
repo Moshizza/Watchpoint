@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Commands.Contracts;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Kernel.Cluster;
@@ -287,7 +288,7 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
 
             // CMD §10: the queued children of the same group go in one batch (one in-flight slot) when the command is
             // batchable and the connector executes batches.
-            if (next.GroupId is { } group && _s.Options.BatchSize > 1 && _s.Batchable(next) && _s.Channel.SupportsBatch(Connection))
+            if (next.GroupId is { } group && _s.Options.BatchSize > 1 && !DispatchServices.MovesCamera(next) && _s.Batchable(next) && _s.Channel.SupportsBatch(Connection))
             {
                 while (batch.Count < _s.Options.BatchSize
                     && _queue.TakeFirst(c => c.GroupId == group && c.Path == next.Path && Heard(c)) is { } mate)
@@ -701,11 +702,22 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         ConnectorCommandResult result;
         try
         {
-            var call = _s.Channel.ExecuteAsync(Connection, request, dispatched.Fence, linked.Token).AsTask();
-            ObserveLate(call);
-
             // The deadline also ends a connector call that ignores its token; its late result is dropped.
-            result = await call.WaitAsync(linked.Token).ConfigureAwait(false);
+            if (DispatchServices.MovesCamera(command))
+            {
+                var move = _s.Channel.MoveCameraAsync(Connection, request, dispatched.Fence, _s.CallerOf(command), linked.Token);
+                ObserveLate(move);
+                if (!(await move.WaitAsync(linked.Token).ConfigureAwait(false)).TryGetValue(out result!, out var refused))
+                {
+                    return Step(command, CommandRecordKinds.Failed) with { Failure = DispatchServices.Failure(FailureCategory.Conflict, refused) };
+                }
+            }
+            else
+            {
+                var call = _s.Channel.ExecuteAsync(Connection, request, dispatched.Fence, linked.Token).AsTask();
+                ObserveLate(call);
+                result = await call.WaitAsync(linked.Token).ConfigureAwait(false);
+            }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -776,8 +788,29 @@ internal sealed class DispatchServices(
     TimeProvider time,
     ILogger<CommandDispatch> logger,
     CommandRights rights,
-    IWorkOwnership? ownership = null)
+    ICommandAuthorizer authorizer,
+    CommandAudit audit,
+    IWorkOwnership? ownership = null,
+    IUserNames? names = null)
 {
+    private static readonly CapabilityId _ptz = CapabilityId.FromTrusted("ptz");
+
+    /// <summary>Whether a command goes to the lock of a camera first (spec VID §7), and so never in a batch.</summary>
+    public static bool MovesCamera(Command command) => command.Path.Capability == _ptz;
+
+    /// <summary>Who moves a camera with a command, and how much they count.</summary>
+    public PtzCaller CallerOf(Command command)
+    {
+        var priority = command.Issuer switch
+        {
+            CommandIssuer.User or CommandIssuer.Federation => authorizer.PtzPriorityOf(command.Issuer.Identity, command.Target, time.GetUtcNow()),
+            CommandIssuer.Automation { LifeSafety: true } => PtzCaller.SafetyPriority,
+            _ => PtzCaller.AutomationPriority,
+        };
+        var actor = audit.ActorOf(command.Issuer);
+        return new PtzCaller(actor, names?.NameOf(command.Issuer.Identity) ?? actor.DisplayName, priority, command.Id.Value, command.Attempt);
+    }
+
     /// <summary>Gets the ownership: dispatch carries the connection's lease token (spec CLU §5; none on a single node).</summary>
     public IWorkOwnership Ownership { get; } = ownership ?? new SingleNodeWorkOwnership();
 

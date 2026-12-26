@@ -49,7 +49,7 @@ internal static class Findings
                 {
                     Id = Guid.CreateVersion7(),
                     Kind = issue.Kind.ToString(),
-                    Node = issue.Kind is LicenceIssueKind.FootprintMismatch or LicenceIssueKind.ClockRollback ? node : Site,
+                    Node = issue.Kind is LicenceIssueKind.FootprintMismatch or LicenceIssueKind.ClockRollback or LicenceIssueKind.NodeNotLicensed ? node : Site,
                     Since = issue.Since,
                 });
             }

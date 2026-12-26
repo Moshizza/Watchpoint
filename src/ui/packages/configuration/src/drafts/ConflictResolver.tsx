@@ -4,11 +4,13 @@ import type { Draft, Rebase } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { Dialog, buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import { valueAt, withValueAt } from '../shared/problems.ts';
+import { useShown } from '../shared/shown.tsx';
 import { useDrafts } from './DraftProvider.tsx';
 
 type Choice = { kind: 'live' } | { kind: 'mine' } | { kind: 'edit'; text: string };
 
-const show = (value: unknown) => (value === undefined ? '—' : JSON.stringify(value));
+/** The text a person edits: the value as it is stored. */
+const raw = (value: unknown) => (value === undefined ? '—' : JSON.stringify(value));
 
 /**
  * Resolves the conflicts of one entry with live (UIF §5.6): CFG's three-way merge gives the merged document and the
@@ -27,6 +29,8 @@ export function ConflictResolver(props: {
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const [error, setError] = useState<unknown>(undefined);
   const { draft, entryId, onResolved } = props;
+  const shown = useShown(rebase?.names);
+  const type = draft.entries.find((entry) => entry.entryId === entryId)?.ref.type;
 
   useEffect(() => {
     let active = true;
@@ -126,17 +130,16 @@ export function ConflictResolver(props: {
           <tbody>
             {rebase.conflicts.map((path) => {
               const choice = choiceOf(path);
+              const field = shown.field(path, type);
               const pick = (next: Choice) => {
                 setChoices((previous) => ({ ...previous, [path]: next }));
               };
               return (
                 <tr key={path} data-testid="conflict-row" data-path={path} className="align-top">
-                  <th scope="row" className="text-start font-mono">
-                    <bdi>{path}</bdi>
+                  <th scope="row" className="text-start">
+                    <bdi>{field}</bdi>
                   </th>
-                  <td>
-                    <code dir="ltr">{show(valueAt(rebase.base, path))}</code>
-                  </td>
+                  <td>{shown.value(valueAt(rebase.base, path))}</td>
                   <td>
                     <label className="flex items-center gap-1">
                       <input
@@ -146,9 +149,9 @@ export function ConflictResolver(props: {
                         onChange={() => {
                           pick({ kind: 'live' });
                         }}
-                        aria-label={t('config.conflicts.keepLive', { field: path })}
+                        aria-label={t('config.conflicts.keepLive', { field })}
                       />
-                      <code dir="ltr">{show(valueAt(rebase.live, path))}</code>
+                      {shown.value(valueAt(rebase.live, path))}
                     </label>
                   </td>
                   <td>
@@ -160,9 +163,9 @@ export function ConflictResolver(props: {
                         onChange={() => {
                           pick({ kind: 'mine' });
                         }}
-                        aria-label={t('config.conflicts.keepMine', { field: path })}
+                        aria-label={t('config.conflicts.keepMine', { field })}
                       />
-                      <code dir="ltr">{show(valueAt(rebase.mine, path))}</code>
+                      {shown.value(valueAt(rebase.mine, path))}
                     </label>
                     <label className="mt-1 flex items-center gap-1">
                       <input
@@ -170,16 +173,16 @@ export function ConflictResolver(props: {
                         name={`choice-${path}`}
                         checked={choice.kind === 'edit'}
                         onChange={() => {
-                          pick({ kind: 'edit', text: show(valueAt(rebase.mine, path)) });
+                          pick({ kind: 'edit', text: raw(valueAt(rebase.mine, path)) });
                         }}
-                        aria-label={t('config.conflicts.edit', { field: path })}
+                        aria-label={t('config.conflicts.edit', { field })}
                       />
                       {t('config.conflicts.editShort')}
                     </label>
                     {choice.kind === 'edit' ? (
                       <textarea
                         dir="ltr"
-                        aria-label={t('config.conflicts.value', { field: path })}
+                        aria-label={t('config.conflicts.value', { field })}
                         value={choice.text}
                         onChange={(event) => {
                           pick({ kind: 'edit', text: event.target.value });

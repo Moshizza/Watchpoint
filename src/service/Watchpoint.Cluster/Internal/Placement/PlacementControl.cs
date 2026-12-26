@@ -228,7 +228,8 @@ internal sealed class PlacementStatus : IPlacementStatus
                 return false;
             }
 
-            var working = _membership.Members.Where(m => m.State == NodeState.Active && !_orders.IsDrained(m.Id)).ToList();
+            // One on standby does it when no other can (spec CLU §4.6).
+            var working = _membership.Members.Where(m => m.State is NodeState.Active or NodeState.Standby && !_orders.IsDrained(m.Id)).ToList();
             return new[] { NodeRole.Pipeline, NodeRole.Integration }.Any(role => !working.Exists(m => m.Roles.Contains(role)));
         }
     }

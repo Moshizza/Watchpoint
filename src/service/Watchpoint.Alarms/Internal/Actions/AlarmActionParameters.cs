@@ -37,6 +37,11 @@ internal sealed record CommandActionParameters(CommandActionTarget Target, Comma
 /// <param name="Workstations">The workstations.</param>
 internal sealed record PopupActionParameters(IReadOnlyList<UserGroupId> UserGroups, IReadOnlyList<WorkstationId> Workstations);
 
+/// <summary>The parameters of an <c>Automation</c> action.</summary>
+/// <param name="Automation">The automation.</param>
+/// <param name="Parameters">What it is given.</param>
+internal sealed record AutomationActionParameters(AutomationId Automation, JsonElement? Parameters);
+
 /// <summary>Reads and checks the parameters of the alarm actions (spec ALM §4.2, §14). A problem is the JSON pointer of the parameter, relative to <c>parameters</c>.</summary>
 internal static class AlarmActionParameters
 {
@@ -52,9 +57,37 @@ internal static class AlarmActionParameters
         {
             AlarmActionKind.Command => ParseCommand(action.Parameters, out _),
             AlarmActionKind.Popup => ParsePopup(action.Parameters, out _),
+            AlarmActionKind.Automation => ParseAutomation(action.Parameters, out _),
             AlarmActionKind.Notify => CheckNotify(action.Parameters),
             _ => action.Parameters.ValueKind == JsonValueKind.Object ? null : string.Empty,
         };
+    }
+
+    /// <summary>Reads the parameters of an <c>Automation</c> action.</summary>
+    /// <param name="parameters">The parameters.</param>
+    /// <param name="result">What they say.</param>
+    /// <returns>The pointer of the invalid parameter, or <see langword="null"/>.</returns>
+    public static string? ParseAutomation(JsonElement parameters, out AutomationActionParameters result)
+    {
+        result = null!;
+        if (parameters.ValueKind != JsonValueKind.Object)
+        {
+            return string.Empty;
+        }
+
+        if (!parameters.TryGetProperty("automationId", out var id) || id.ValueKind != JsonValueKind.String || !Guid.TryParse(id.GetString(), out var automation) || automation == Guid.Empty)
+        {
+            return "/automationId";
+        }
+
+        JsonElement? given = parameters.TryGetProperty("parameters", out var values) && values.ValueKind != JsonValueKind.Null ? values : null;
+        if (given is { ValueKind: not JsonValueKind.Object })
+        {
+            return "/parameters";
+        }
+
+        result = new AutomationActionParameters(AutomationId.From(automation), given);
+        return null;
     }
 
     /// <summary>

@@ -69,6 +69,25 @@ public sealed class NodeDrainTests(PostgresContainerFixture postgres)
         TestContext.Current.TestOutputHelper!.WriteLine(
             $"drained in {took}, moved back in {moving.Elapsed}; {load.Events.Values.Sum()} events, {load.Commands.Count} commands, {load.Unsure.Count} asked again: {string.Join(" | ", load.Unsure.Distinct().Take(3))}");
         (await load.CheckAsync([], TimeSpan.FromSeconds(60), moves: true)).ShouldBeEmpty();
+        Rewound(a.Data).Concat(Rewound(b.Data)).ShouldBeEmpty("no two nodes read the same consumer of the history (spec HIS §5)");
+    }
+
+    /// <summary>What a node logged of consumers of the history that did not get all records (log 1617).</summary>
+    private static List<string> Rewound(string data)
+    {
+        var lines = new List<string>();
+        foreach (var file in Directory.EnumerateFiles(data, "watchpoint-*.log", SearchOption.AllDirectories))
+        {
+            // The node still writes it.
+            using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            while (reader.ReadLine() is { } line)
+            {
+                lines.Add(line);
+            }
+        }
+
+        lines.ShouldNotBeEmpty("the node logs to a file");
+        return [.. lines.Where(l => l.Contains("\"Id\":1617,", StringComparison.Ordinal) && l.Contains("his-", StringComparison.Ordinal))];
     }
 
     private static async Task<JsonNode> PostAsync(ClusterSite.Node node, string path, HttpStatusCode expected, object? body = null)
