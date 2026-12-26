@@ -128,6 +128,7 @@
       },
       "automations": {
         "answered": "Question of an automation answered",
+        "hookSecretMade": "Secret of a webhook made",
         "held": "Automation run paused by hand",
         "resumed": "Automation run resumed by hand",
         "started": "Automation started by hand",

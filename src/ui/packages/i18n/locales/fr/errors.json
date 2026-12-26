@@ -1169,6 +1169,9 @@
       "internal": "L'exécution a rencontré une erreur interne. Le journal du service contient les détails.",
       "version_gone": "La version de l'automatisation utilisée par cette exécution n'existe plus ou ne peut pas s'exécuter."
     },
+    "hook": {
+      "not_webhook": "Seule une automatisation démarrée par d'autres systèmes (webhook) a un secret."
+    },
     "start": {
       "maintenance": "La maintenance met en pause les automatisations de cet emplacement.",
       "not_manual": "Cette automatisation est démarrée par un événement, pas par une personne.",
