@@ -48,7 +48,7 @@ public static class ModelModule
         // Register TypeCatalog and expose ITypeCatalog and ITypeResources
         services.AddSingleton<TypeCatalog>();
         services.AddSingleton<ITypeCatalog>(sp => sp.GetRequiredService<TypeCatalog>());
-        services.AddSingleton<ITypeResources>(sp => sp.GetRequiredService<TypeCatalog>().Resources);
+        services.AddSingleton<ITypeResources, CurrentTypeResources>();
 
         return services;
     }

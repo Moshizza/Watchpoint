@@ -191,6 +191,8 @@ public interface ITypeResources
 }
 ```
 
+The registered service answers with what the catalogue has now, also to whoever took it before a package was registered.
+
 ## 5. Internal design
 
 ### 5.1 Loading and resolution

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Kernel.Ids;
@@ -1032,6 +1033,26 @@ public class TypeCatalogTests
         {
             afterTypes.ContainsKey(key).ShouldBeTrue(key);
         }
+    }
+
+    [Fact]
+    public async Task MOD_U_041_Whoever_took_the_resources_at_start_sees_a_package_registered_later()
+    {
+        var (catalog, _) = CreateCatalog();
+        await using var services = new ServiceCollection().AddWatchpointModel().AddSingleton(catalog).BuildServiceProvider();
+        var resources = services.GetRequiredService<ITypeResources>();
+        var symbols = resources.ListSymbols().Count;
+
+        var registered = await catalog.RegisterPackageAsync(PackageId.FromTrusted("vendor.late"), SemVersion.Parse("1.0.0").Value, new PackageTypeDocuments(
+            [],
+            [],
+            new Dictionary<string, JsonDocument> { ["en"] = JsonDocument.Parse("{\"packages\":{\"late\":\"Text of the package\"}}") },
+            new Dictionary<string, ReadOnlyMemory<byte>> { ["vendor.late/default.svg"] = "<svg/>"u8.ToArray() }), CancellationToken.None);
+
+        registered.IsSuccess.ShouldBeTrue();
+        System.Text.Encoding.UTF8.GetString(resources.GetTranslationBundle("en", out _).Span).ShouldContain("Text of the package");
+        resources.GetSymbol("vendor.late", OverallState.Normal).IsSuccess.ShouldBeTrue();
+        resources.ListSymbols().Count.ShouldBe(symbols + 1);
     }
 
     [Fact]
