@@ -4,8 +4,8 @@ Capabilities, device/server types, symbols and translations embedded into the mo
 See [spec SCM §6](../Architecture/specs/SCM-schemas-and-types.md#6-standard-type-library-v0-types).
 
 ```
-capabilities/<capId>.json        15 capabilities (health, doorPosition, lockable, …)
-device-types/<typeId>.json       8 types (generic.server, ac.door, ac.reader, …)
+capabilities/<capId>.json        17 capabilities (health, doorPosition, lockable, …)
+device-types/<typeId>.json       9 types (generic.server, ac.door, ac.reader, …)
 symbols/<typeId>/<state>.svg     one SVG per overall state + default.svg (48×48, colours from CSS variables)
 i18n/en.json, fr.json, ar.json   derived translation keys (SCM §3.2); fr/ar machine-assisted, needs-review
 rules/<templateKey>.json         12 alarm rule templates (ALM §4.4), named by `defaultAlarmRules`

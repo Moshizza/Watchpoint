@@ -312,14 +312,14 @@
     },
     "function": {
       "arguments": "La fonction est appelée avec de mauvais arguments.",
-      "unknown": "Cette fonction n'existe pas."
+      "unknown": "Il n'y a pas de fonction {name}."
     },
     "list": {
       "too_large": "La liste est trop grande (1 000 éléments au plus)."
     },
     "member": {
       "not_common": "Cette propriété n'existe pas sur tous les types d'équipement de la règle ; protégez-la avec has(...).",
-      "unknown": "Cette propriété n'existe pas."
+      "unknown": "Il n'y a pas de propriété {name} ici."
     },
     "null": {
       "comparison": "Cette valeur peut être vide ; la comparaison est alors fausse."
@@ -887,7 +887,7 @@
     },
     "roster": {
       "not_found": "Le planning d’astreinte {id} est introuvable.",
-      "invalid": "Le planning d’astreinte est invalide ({reason}).",
+      "invalid": "{reason, select, missing {Ceci est obligatoire.} too_many {Il y en a trop.} time_zone {Ce fuseau horaire n’existe pas.} recipient {Quelqu’un ici n’existe plus ou ne peut pas être indiqué ici.} before_from {Le dernier jour est avant le premier.} calendar {Ce calendrier n’existe pas.} no_usable_address {Aucun message ne peut atteindre quelqu’un ici : au moins un doit avoir une adresse vérifiée et un canal pour elle.} other {Le planning d’astreinte est invalide. Vérifiez les champs marqués.}}",
       "in_use": "Des règles d’alarme utilisent ce planning d’astreinte : {reason}. Modifiez-les d’abord."
     },
     "subscription": {
@@ -1114,11 +1114,14 @@
     },
     "step": {
       "stopped": "Cette étape s'est arrêtée parce que l'étape qui la contient s'est terminée.",
-      "target_invalid": "La valeur de la cible ne désigne aucun équipement, emplacement, serveur ni étiquette.",
+      "target_invalid": "La valeur de la cible ne désigne aucun équipement, emplacement, serveur, étiquette ni alarme.",
       "value_unknown": "La valeur de la variable est inconnue ou d'un autre type.",
       "timed_out": "Tous les équipements n'ont pas répondu à temps.",
       "command_failed": "Au moins un équipement n'a pas exécuté la commande.",
-      "outcome_unknown": "Le service s'est arrêté pendant cette étape. On ne sait pas si la commande a été envoyée ; elle n'a donc pas été renvoyée."
+      "outcome_unknown": "Le service s'est arrêté pendant cette étape. On ne sait pas si la commande a été envoyée ; elle n'a donc pas été renvoyée.",
+      "effect_unknown": "On ne sait pas si cela a été fait : aucune réponse n'est arrivée à temps.",
+      "text_empty": "Le texte est vide : ce que nomment ses variables n'a pas de valeur.",
+      "nobody_notified": "Le message n'a atteint personne : aucun destinataire n'a de canal utilisable."
     },
     "run": {
       "maintenance": "La maintenance a retenu cette exécution trop longtemps ; elle a été arrêtée au lieu de reprendre. Ce qu'elle avait commencé n'est pas terminé.",
@@ -1178,6 +1181,27 @@
     "background": {
       "unsupported": "Ce fichier ne peut pas servir de fond de plan ({reason}, {type}).",
       "too_large": "{limit, select, side {L’image est trop longue : {width} × {height} pixels, au plus {maxSide, number} pixels par côté.} pixels {L’image est trop grande : {width} × {height} pixels, au plus {maxPixels, number} pixels au total.} other {Le dessin SVG est trop grand : au plus {maxBytes, number} octets et {maxNodes, number} éléments.}}"
+    }
+  },
+  "video": {
+    "capability": {
+      "unsupported": "La caméra ou son système ne permet pas cette action."
+    },
+    "camera": {
+      "offline": "La caméra ne répond pas.",
+      "no_provider": "Cet équipement n'a pas de vidéo."
+    },
+    "source": {
+      "failed": "Le système vidéo n'a pas fourni la vidéo."
+    },
+    "recording": {
+      "none": "Il n'y a pas d'enregistrement à ce moment."
+    },
+    "preset": {
+      "not_found": "Cette position prédéfinie n'existe plus."
+    },
+    "snapshot": {
+      "too_large": "L'image est trop grande."
     }
   }
 }

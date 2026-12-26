@@ -544,6 +544,24 @@
           "label": "Test automations on real devices",
           "description": "Let a test of an automation send commands to chosen test devices."
         }
+      },
+      "video": {
+        "live": {
+          "label": "View live video",
+          "description": "See the live picture of cameras and take pictures."
+        },
+        "playback": {
+          "label": "View recordings",
+          "description": "Play recorded video and set bookmarks (optionally only for a limited time back)."
+        },
+        "ptz": {
+          "label": "Move cameras",
+          "description": "Turn and zoom cameras, and go to presets."
+        },
+        "export": {
+          "label": "Export video",
+          "description": "Take recorded video out of the system."
+        }
       }
     },
     "family": {
@@ -552,7 +570,8 @@
         "commands": "Commands",
         "devices": "Devices",
         "workspace": "Workspace",
-        "automations": "Automations"
+        "automations": "Automations",
+        "video": "Video"
       },
       "configuration": "Configuration",
       "administration": "Administration",
@@ -1088,6 +1107,7 @@
   },
   "alarms": {
     "title": "{name}",
+    "automationFailed": "Automation \"{name}\" failed",
     "history": {
       "title": "History (last 30 days)",
       "empty": "No alarm closed in the last 30 days",
@@ -1359,7 +1379,8 @@
       "workstations": "Workstations",
       "health": "System health",
       "reportTemplates": "Report templates",
-      "licence": "Licence"
+      "licence": "Licence",
+      "notifications": "Notifications"
     },
     "groups": {
       "integrations": "Integrations",
@@ -1431,6 +1452,7 @@
       "awaitingApproval": "Sent for approval.",
       "scheduled": "Publication scheduled.",
       "failed": "Publishing failed.",
+      "merge": "Take over the other changes",
       "stepUp": "Publishing this draft requires you to sign in again."
     },
     "approval": {
@@ -1658,7 +1680,7 @@
         "moveTitle": "Move location",
         "moveText": "Move {name} under {target}? It holds {sublocations, plural, =0 {no sub-locations} one {# sub-location} other {# sub-locations}} and {more, select, more {more than {devices, number} devices} other {{devices, plural, one {# device} other {# devices}}}}.",
         "moveConfirm": "Move",
-        "notEmpty": "{name} is not empty ({children, plural, one {# sub-location} other {# sub-locations}}, {devices, plural, one {# device} other {# devices}}): it cannot be deleted.",
+        "notEmpty": "{name} is not empty ({children, plural, one {# sub-location} other {# sub-locations}}, {more, select, more {more than {devices, number} devices} other {{devices, plural, one {# device} other {# devices}}}}): it cannot be deleted.",
         "moveContents": "Move contents to parent",
         "address": "Address"
       },
@@ -2525,7 +2547,11 @@
           "roster": "On-call roster",
           "address": "E-mail address",
           "invalid": "Cannot be read: choose again"
-        }
+        },
+        "rosterCall": "How {name} is called",
+        "rosterAll": "{name}: everybody on duty at once",
+        "rosterStep": "{name}: one after the other",
+        "rosterMinutes": "Minutes until the next call"
       },
       "audience": {
         "everyone": "Everyone who sees the devices",
@@ -2575,6 +2601,8 @@
         "remove": "Remove"
       },
       "cel": {
+        "didYouMean": "Did you mean {suggestion}?",
+        "use": "Use {suggestion}",
         "loading": "Loading the editor…",
         "testDevice": "Test against device",
         "pickDevice": "Choose a device",
@@ -3305,6 +3333,271 @@
         "essential": "Essential",
         "professional": "Professional",
         "enterprise": "Enterprise"
+      }
+    },
+    "notifications": {
+      "channel": "Channel",
+      "channels": "Channels",
+      "newChannel": "New channel",
+      "dropMine": "Reload and drop my changes",
+      "noChannels": "There is no channel yet: no message can leave Watchpoint.",
+      "gone": "This channel does not exist any more.",
+      "kind": "Kind",
+      "kinds": {
+        "email": "E-mail",
+        "sms": "SMS",
+        "webhook": "Webhook"
+      },
+      "columns": {
+        "name": "Name",
+        "kind": "Kind",
+        "quota": "Sending limits",
+        "state": "State"
+      },
+      "states": {
+        "on": "On",
+        "off": "Off",
+        "default": "Preferred"
+      },
+      "advanced": "Advanced",
+      "checkFields": "The channel was not saved. Check the marked fields.",
+      "secretStored": "Stored. Type a new one to replace it.",
+      "forget": "Remove",
+      "forgetNamed": "Remove: {name}",
+      "headersHint": "One header in a line: Name: value. Everyone who sees this page can read them; a password belongs in its own field.",
+      "placeholdersHint": "May contain {list}.",
+      "webhookSigningHint": "The receiver can check with it that a message comes from here.",
+      "pinHint": "Tried only once: a wrong PIN is not used again until you enter a new one.",
+      "modemUntried": "Sending through a modem has not been tried with a real modem yet. Send yourself a test before you rely on it.",
+      "modemPlaces": {
+        "serial": "A serial port of a server",
+        "gateway": "A gateway in the network"
+      },
+      "shortHint": "Only the priority leaves the site: no device, no place.",
+      "callbackHint": "The public address of this site. Without it the provider cannot say whether an SMS arrived.",
+      "instanceHint": "Small letters, digits and hyphens. It cannot be changed later.",
+      "defaultHint": "Used first when there are several channels of this kind.",
+      "quota": "Sending limits",
+      "quotaHint": "A message beyond a limit waits. A part of the day’s limit, 20 % and at least 20 messages, is kept for critical alarms.",
+      "quotaParts": {
+        "perHour": "{count, number} an hour",
+        "perDay": "{count, number} a day",
+        "perRecipientPerHour": "{count, number} an hour to one person"
+      },
+      "unlimited": "No limit",
+      "usual": "{count, number} (usual)",
+      "beyondHint": "This can cost more than planned. System health warns when it happens.",
+      "test": "Test",
+      "testTo": {
+        "email": "Send to this e-mail address",
+        "sms": "Send to this phone number (+33…)"
+      },
+      "sendTest": "Send a test message",
+      "testSaveFirst": "Save first: the test uses the stored settings.",
+      "testSent": "The message was sent. Check that it arrived.",
+      "testFailed": "The message was not sent: {detail}",
+      "deleteTitle": "Delete the channel {name}?",
+      "deleteText": "No message leaves by it any more, and its passwords are deleted.",
+      "fields": {
+        "instanceId": "Name",
+        "enabled": "Send messages by this channel",
+        "isDefault": "Preferred channel of its kind",
+        "host": "Mail server",
+        "port": "Port",
+        "security": "Encryption",
+        "allowInsecure": "I accept that messages and passwords travel unencrypted",
+        "fromAddress": "Sender address",
+        "fromName": "Sender name",
+        "replyTo": "Answers go to",
+        "authentication": "Sign-in",
+        "username": "User name",
+        "password": "Password",
+        "oAuthProvider": "Provider",
+        "clientId": "Client ID",
+        "tenantId": "Tenant ID",
+        "tokenEndpoint": "Address of the token",
+        "clientSecret": "Client secret",
+        "refreshToken": "Refresh token",
+        "scope": "Scope",
+        "tlsMode": "Certificate check",
+        "caPem": "Certificate of the authority (PEM)",
+        "pinSha256": "Fingerprint of the key (SHA-256)",
+        "maxMessageBytes": "Largest message (bytes)",
+        "messageIdDomain": "Domain in the message ID",
+        "sessionMaxMessages": "Messages per connection",
+        "sessionMaxSeconds": "Longest connection (seconds)",
+        "url": "Address",
+        "allowHttp": "I accept an address without encryption (http)",
+        "preset": "Format for",
+        "signingSecret": "Signature key",
+        "headers": "Headers",
+        "bodyTemplate": "Content of the request",
+        "timeoutSeconds": "Wait for an answer (seconds)",
+        "modemAt": "Where the modem is",
+        "modemHost": "Address of the gateway",
+        "modemNode": "Server the modem is connected to",
+        "serialPort": "Serial port",
+        "baud": "Speed (baud)",
+        "parity": "Parity",
+        "flowControl": "Flow control",
+        "pin": "PIN of the SIM card",
+        "method": "Method",
+        "format": "Format",
+        "sender": "Sender (number or name)",
+        "authHeader": "Header of the password",
+        "authScheme": "Word before the password",
+        "secret": "Password or token",
+        "successPath": "Where the answer says that it worked",
+        "successValues": "Values that mean success (separated by commas)",
+        "idPath": "Where the answer has the message ID",
+        "provider": "Provider",
+        "accountSid": "Account SID",
+        "apiKeySid": "API key SID (only with an API key)",
+        "authToken": "Auth token or API key secret",
+        "apiKey": "API key",
+        "apiSecret": "API secret",
+        "short": "Short messages",
+        "callbackUrl": "Address for delivery reports",
+        "perHour": "Messages per hour",
+        "perDay": "Messages per day",
+        "perRecipientPerHour": "Messages per hour to one person",
+        "criticalBeyondQuota": "Send critical alarms also beyond the limit"
+      },
+      "securities": {
+        "startTls": "STARTTLS",
+        "sslOnConnect": "TLS from the start",
+        "none": "None"
+      },
+      "authentications": {
+        "none": "None",
+        "password": "Password",
+        "oAuth2": "OAuth 2"
+      },
+      "oAuthProviders": {
+        "microsoft365": "Microsoft 365",
+        "google": "Google",
+        "generic": "Other"
+      },
+      "tlsModes": {
+        "system": "Authorities known to the server",
+        "customCa": "An authority of your own",
+        "pin": "One fixed key"
+      },
+      "presets": {
+        "generic": "A program",
+        "teams": "Microsoft Teams",
+        "slack": "Slack"
+      },
+      "smsProviders": {
+        "twilio": "Twilio",
+        "vonage": "Vonage",
+        "generic": "Other provider",
+        "modem": "GSM modem"
+      },
+      "smsAuthentications": {
+        "none": "None",
+        "basic": "User name and password",
+        "header": "Token in a header"
+      },
+      "methods": {
+        "POST": "POST",
+        "PUT": "PUT",
+        "GET": "GET"
+      },
+      "formats": {
+        "json": "JSON",
+        "form": "Form"
+      },
+      "parities": {
+        "none": "None",
+        "even": "Even",
+        "odd": "Odd"
+      },
+      "flowControls": {
+        "none": "None",
+        "hardware": "Hardware (RTS/CTS)",
+        "software": "Software (XON/XOFF)"
+      },
+      "reasons": {
+        "missing": "This is needed.",
+        "unsupported": "This choice is not possible.",
+        "out_of_range": "This number is too small or too large.",
+        "address": "This is not an e-mail address.",
+        "url": "This is not a web address (https://…).",
+        "insecure_not_allowed": "This is not encrypted. Choose encryption, or tick that you accept it.",
+        "template": "The placeholders are wrong: the text and the number are needed, and the server and the password cannot come from one.",
+        "header": "A header name is wrong, or the password belongs in its own field.",
+        "pin": "This is not a SHA-256 fingerprint (64 hexadecimal digits).",
+        "instance_id": "Begin with a small letter; then small letters, digits and hyphens, 2 to 64 in all.",
+        "duplicate": "There is a channel with this name already.",
+        "secret": "This password cannot be stored: it is empty or too long.",
+        "secret_not_found": "The stored password is gone. Enter it again.",
+        "enter_again": "The address changed, so enter the password again: it only goes to the address it was entered for.",
+        "serial_port": "This is not a serial port (/dev/ttyUSB0, COM3).",
+        "host": "This is not a server name or address.",
+        "with_host": "Choose a serial port or a gateway, not both.",
+        "modem_in_use": "Another channel uses this modem already. A modem belongs to one channel."
+      },
+      "roster": "On-call roster",
+      "rosters": {
+        "title": "On-call rosters",
+        "new": "New roster",
+        "none": "There is no roster yet. A roster says who is told of an alarm at a given time.",
+        "now": "On duty now",
+        "plan": "Duty plan",
+        "planOf": "On duty: {name}",
+        "open": "Edit the roster",
+        "general": "Roster",
+        "name": "Name",
+        "timeZone": "Time zone",
+        "siteTimeZone": "That of the site",
+        "fallback": "Fallback",
+        "fallbackHint": "They are told when nobody on duty can be reached. At least one needs an address that can be used.",
+        "noFallback": "Nobody yet. A fallback is needed.",
+        "people": "On duty, in the order of calling",
+        "nobody": "Nobody yet",
+        "entryTitle": "Entry {number}",
+        "swapTitle": "Entry {number}: swap",
+        "shift": "Hours",
+        "start": "From",
+        "end": "To",
+        "nextDay": "Ends on the next day.",
+        "addShift": "Add hours",
+        "removeShift": "Remove hours",
+        "noShift": "Without hours: on duty all day.",
+        "firstDay": "First day",
+        "lastDay": "Last day",
+        "calendar": "Only while this calendar is active (key)",
+        "order": "Order",
+        "orderHint": "The entry with the lowest order is called first. Give a first or last day only for a swap.",
+        "swapHint": "On these days it replaces every entry with a higher order. A night that begins on the last day goes on to its end.",
+        "addEntry": "Add entry",
+        "addSwap": "Add swap",
+        "removeEntry": "Remove entry",
+        "unreachable": "cannot be reached",
+        "onlyFallback": "Only the fallback",
+        "allDay": "All day",
+        "hours": "{from} – {to}",
+        "previous": "Earlier",
+        "today": "Today",
+        "next": "Later",
+        "view": "View",
+        "week": "Week",
+        "month": "Month",
+        "weekFrom": "Week from {day}",
+        "zoneNote": "Times in {zone}.",
+        "swap": "Swap",
+        "swapOn": "Swap on {day}",
+        "days": {
+          "monday": "Mon",
+          "tuesday": "Tue",
+          "wednesday": "Wed",
+          "thursday": "Thu",
+          "friday": "Fri",
+          "saturday": "Sat",
+          "sunday": "Sun"
+        },
+        "newInDraft": "A new roster is made in a draft. Choose or make one on the left."
       }
     }
   },
