@@ -528,6 +528,8 @@ recovery: the live topics `commands` and `approvals`, `Get` and the lists cover 
       group and its time (`MissingChildren`, every 30 s; log 2447). They expire like any other command, the group ends, and "retry failed" takes them.
     - A device gets one command of a group: the owner of its partition records no second one, also when the first node still asks for it.
     - A record without `expiresAt` (older) counts as over after the longest time there can be.
+    - Known limit: when the whole site stops before a group record names a child that ended, and more than a minute after that end, nobody knows the child any
+      more and it is recorded as missing although it was sent. Nothing is sent twice by itself, but "retry failed" would take it.
 
 ## 11. API and live (T2.04)
 
