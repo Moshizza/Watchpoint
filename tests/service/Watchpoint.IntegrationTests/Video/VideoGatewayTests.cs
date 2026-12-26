@@ -1,0 +1,387 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json.Nodes;
+using Shouldly;
+using Watchpoint.IntegrationTests.Api;
+using Watchpoint.IntegrationTests.Host;
+using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Http;
+using Watchpoint.Testing.Net;
+using Xunit;
+
+namespace Watchpoint.IntegrationTests.Video;
+
+/// <summary>A node with the real go2rtc and three simulated cameras.</summary>
+public sealed class VideoNodeFixture(PostgresContainerFixture postgres) : ApiNodeFixture(postgres)
+{
+    internal const string Password = "Qv7#mK2!pL9@wZ4r";
+
+    internal int MediaPort { get; } = TestPorts.Free();
+
+    internal Guid[] Cameras { get; private set; } = [];
+
+    /// <summary>A ticket of the start, for the test that needs an old one.</summary>
+    internal JsonNode OldTicket { get; private set; } = new JsonObject();
+
+    protected override void Configure(Dictionary<string, JsonNode> sections)
+    {
+        var identity = (JsonObject)sections["Identity"];
+        identity["SignInRatePerIp"] = 1000;
+        identity["SignInRatePerLogin"] = 1000;
+        sections["Video"] = new JsonObject { ["WebRtcPort"] = MediaPort, ["MaxStreamsPerUser"] = 60 };
+    }
+
+    protected override async Task AfterReadyAsync(HttpClient admin, CancellationToken ct)
+    {
+        await Go2rtcBinary.InstallAsync(Path.Combine(DataDirectory, "bin"), ct);
+        await PatchSimulatorSettingsAsync(admin, new Dictionary<string, object> { ["cameras"] = 3 }, ct);
+        await RestartHostAsync(ct);
+        using var again = Client(AdminToken);
+        await PollAsync(async () => (Cameras = await CamerasAsync(again, ct)).Length == 3, TestTimeouts.Container * 3, "the cameras are imported", ct);
+        await PollAsync(async () => (await GatewayAsync(again, ct))?["up"]?.GetValue<bool>() == true, TestTimeouts.Container, "the gateway answers", ct);
+        OldTicket = (await PostAsync(again, $"api/v1/video/cameras/{Cameras[0]}/live", ct)).Body;
+    }
+
+    internal static async Task<JsonNode?> GatewayAsync(HttpClient admin, CancellationToken ct) =>
+        JsonNode.Parse(await admin.GetStringAsync("api/v1/video/gateways", ct))!["items"]!.AsArray().SingleOrDefault();
+
+    internal static async Task<(HttpStatusCode Status, JsonNode Body)> PostAsync(HttpClient client, string path, CancellationToken ct)
+    {
+        using var response = await client.PostAsJsonAsync(path, new { profile = "sub" }, ct);
+        return (response.StatusCode, JsonNode.Parse(await response.Content.ReadAsStringAsync(ct))!);
+    }
+
+    private static async Task<Guid[]> CamerasAsync(HttpClient admin, CancellationToken ct) =>
+        [.. JsonNode.Parse(await admin.GetStringAsync("api/v1/devices?limit=200", ct))!["items"]!.AsArray()
+            .Where(d => d!.ToJsonString().Contains("video.camera", StringComparison.Ordinal)).Select(d => d!["id"]!.GetValue<Guid>())];
+}
+
+/// <summary>Live video through a real node and the real go2rtc (VID §4, §6). What a browser shows is in the scenario VID-I-001.</summary>
+[Trait("layer", "I")]
+[Trait("spec", "VID")]
+[Collection(SerialHostProcesses.Name)]
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test naming convention")]
+public sealed class VideoGatewayTests(VideoNodeFixture node) : IClassFixture<VideoNodeFixture>
+{
+    private const string Codecs = "avc1.640029,avc1.64002A,avc1.640033,hvc1.1.6.L153.B0,mp4a.40.2";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task VID_I_003_A_ticket_opens_one_stream_once()
+    {
+        using var admin = node.Client(node.AdminToken);
+        var ticket = await TicketAsync(admin);
+
+        using (var viewer = await ConnectAsync(ticket))
+        {
+            (await PlayAsync(viewer)).ShouldBeGreaterThan(10_000);
+        }
+
+        (await RefusedAsync(ticket["ticket"]!.GetValue<string>())).ShouldBe("video.ticket.invalid");
+        (await RefusedAsync(string.Empty)).ShouldBe("video.ticket.invalid");
+        await ApiNodeFixture.PollAsync(() => Task.FromResult(DateTimeOffset.UtcNow > node.OldTicket["expiresAt"]!.GetValue<DateTimeOffset>()),
+            TimeSpan.FromSeconds(35), "the ticket of the start is old", Ct);
+        (await RefusedAsync(node.OldTicket["ticket"]!.GetValue<string>())).ShouldBe("video.ticket.expired");
+    }
+
+    [Fact]
+    public async Task VID_I_004_After_a_crash_of_the_gateway_a_new_ticket_shows_the_camera_again()
+    {
+        using var admin = node.Client(node.AdminToken);
+        using var viewer = await ConnectAsync(await TicketAsync(admin));
+        await PlayAsync(viewer);
+        var pid = int.Parse((await File.ReadAllLinesAsync(Path.Combine(node.DataDirectory, "run", "go2rtc.pid"), Ct))[0], CultureInfo.InvariantCulture);
+
+        using (var gateway = Process.GetProcessById(pid))
+        {
+            gateway.Kill();
+        }
+
+        (await EndAsync(viewer)).ShouldBe("gatewayLost");
+        await ApiNodeFixture.PollAsync(async () => (await VideoNodeFixture.PostAsync(admin, $"api/v1/video/cameras/{node.Cameras[0]}/live", Ct)).Status == HttpStatusCode.OK
+            && (await VideoNodeFixture.GatewayAsync(admin, Ct))!["up"]!.GetValue<bool>(), TestTimeouts.Container, "the gateway is there again", Ct);
+        using var second = await ConnectAsync(await TicketAsync(admin));
+        (await PlayAsync(second)).ShouldBeGreaterThan(10_000);
+    }
+
+    [Fact]
+    public async Task VID_I_006_Fifty_viewers_share_one_connection_to_the_camera()
+    {
+        using var admin = node.Client(node.AdminToken);
+        var viewers = new List<ClientWebSocket>();
+        try
+        {
+            for (var i = 0; i < 50; i++)
+            {
+                viewers.Add(await ConnectAsync(await TicketAsync(admin, camera: 1)));
+            }
+
+            (await Task.WhenAll(viewers.Select(PlayAsync))).ShouldAllBe(bytes => bytes > 10_000);
+            var stream = (await StreamsAsync()).Single(s => s!["consumers"] is JsonArray { Count: > 1 })!;
+            stream["consumers"]!.AsArray().Count.ShouldBe(50);
+            stream["producers"]!.AsArray().Count.ShouldBe(1);
+            (await VideoNodeFixture.GatewayAsync(admin, Ct))!["viewers"]!.GetValue<int>().ShouldBeGreaterThanOrEqualTo(50);
+        }
+        finally
+        {
+            viewers.ForEach(v => v.Dispose());
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task VID_I_007_The_gateway_sends_nothing_more_after_the_session_or_the_right_is_gone(bool session)
+    {
+        using var admin = node.Client(node.AdminToken);
+        var (id, person) = await UserAsync(admin, "video.live", "operate.devices.view");
+        using var _ = person;
+        var others = await ConsumersAsync();
+        using var viewer = await ConnectAsync(await TicketAsync(person, camera: 2));
+        await PlayAsync(viewer);
+        var mine = (await ConsumersAsync()).Except(others).ShouldHaveSingleItem();
+
+        if (session)
+        {
+            (await person.PostAsJsonAsync("api/v1/auth/sign-out", new { }, Ct)).IsSuccessStatusCode.ShouldBeTrue();
+        }
+        else
+        {
+            var version = JsonNode.Parse(await admin.GetStringAsync($"api/v1/users/{id}/grants", Ct))!["version"]!.GetValue<long>();
+            using var put = await admin.PutVersionedAsync($"api/v1/users/{id}/grants", version, new { grants = new[] { Grant("operate.devices.view") } }, Ct);
+            put.IsSuccessStatusCode.ShouldBeTrue(await put.Content.ReadAsStringAsync(Ct));
+        }
+
+        (await EndAsync(viewer)).ShouldBe(session ? "sessionRevoked" : "rightLost");
+        await ApiNodeFixture.PollAsync(async () => !(await ConsumersAsync()).Contains(mine), TestTimeouts.Default, "go2rtc does not send to them", Ct);
+    }
+
+    [Fact]
+    public async Task VID_I_008_The_media_port_answers_only_the_client_of_a_running_stream()
+    {
+        using var admin = node.Client(node.AdminToken);
+        var (_, person) = await UserAsync(admin, "video.live", "operate.devices.view");
+        using var __ = person;
+        using var viewer = await ConnectAsync(await TicketAsync(person));
+        var peer = new IcePeer();
+        await SendAsync(viewer, "webrtc/offer", peer.Offer);
+        string answer;
+        while (true)
+        {
+            var message = JsonNode.Parse(Encoding.UTF8.GetString((await ReadAsync(viewer)).Data))!;
+            message["type"]!.GetValue<string>().ShouldNotBe("error", message.ToJsonString());
+            if (message["type"]!.GetValue<string>() == "webrtc/answer")
+            {
+                answer = message["value"]!.GetValue<string>();
+                break;
+            }
+        }
+
+        var gateway = IcePeer.Credentials(answer);
+        (await peer.IsAnsweredAsync(node.MediaPort, gateway, Ct)).ShouldBeTrue("the client itself");
+        (await peer.IsAnsweredAsync(node.MediaPort, (gateway.User, "a" + gateway.Password[1..] + "b"), Ct)).ShouldBeFalse("without the password");
+        (await peer.IsAnsweredAsync(node.MediaPort, ("somebody", gateway.Password), Ct)).ShouldBeFalse("without the name");
+        (await TcpSaysAsync(node.MediaPort)).ShouldBe(0);
+
+        (await person.PostAsJsonAsync("api/v1/auth/sign-out", new { }, Ct)).IsSuccessStatusCode.ShouldBeTrue();
+        (await EndAsync(viewer)).ShouldBe("sessionRevoked");
+
+        // The client is told while go2rtc is: the end of the stream there can come some milliseconds later. "Not answered" is five questions in two seconds.
+        await ApiNodeFixture.PollAsync(async () => !await peer.IsAnsweredAsync(node.MediaPort, gateway, Ct), TestTimeouts.Default, "the stream has ended", Ct);
+    }
+
+    [Fact]
+    public async Task VID_I_009_Rights_decide_what_a_person_gets()
+    {
+        using var admin = node.Client(node.AdminToken);
+        var path = $"api/v1/video/cameras/{node.Cameras[0]}";
+        var (_, blind) = await UserAsync(admin, "video.live");
+        var (_, still) = await UserAsync(admin, "operate.devices.view");
+        using var _ = blind;
+        using var __ = still;
+        using var anonymous = node.Client();
+
+        (await VideoNodeFixture.PostAsync(blind, path + "/live", Ct)).Status.ShouldBe(HttpStatusCode.NotFound);
+        (await VideoNodeFixture.PostAsync(still, path + "/live", Ct)).Status.ShouldBe(HttpStatusCode.Forbidden);
+        (await still.GetAsync(path + "/capabilities", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await anonymous.GetAsync(path + "/capabilities", Ct)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await blind.GetAsync("api/v1/video/gateways", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        var capabilities = JsonNode.Parse(await admin.GetStringAsync(path + "/capabilities", Ct))!;
+        capabilities["live"]!.GetValue<bool>().ShouldBeTrue();
+        capabilities["subStream"]!.GetValue<bool>().ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task VID_I_010_The_password_of_a_camera_and_a_ticket_are_in_no_log()
+    {
+        using var admin = node.Client(node.AdminToken);
+        var ticket = await TicketAsync(admin);
+        using (var viewer = await ConnectAsync(ticket))
+        {
+            await PlayAsync(viewer);
+        }
+
+        // go2rtc itself has the address; the configuration file does not.
+        var configuration = await File.ReadAllTextAsync(ConfigurationFile, Ct);
+        configuration.ShouldNotContain("rtsp://");
+        configuration.ShouldNotContain("http://");
+        var gatewayPassword = JsonNode.Parse(configuration)!["api"]!["password"]!.GetValue<string>();
+        node.Host.Output.ShouldContain("Media gateway");
+        foreach (var secret in new[] { gatewayPassword, ticket["ticket"]!.GetValue<string>(), "@127.0.0.1:" })
+        {
+            node.Host.Output.ShouldNotContain(secret);
+        }
+    }
+
+    private string ConfigurationFile =>
+        Directory.EnumerateFiles(Path.Combine(node.DataDirectory, "video"), "go2rtc.json").Single();
+
+    private static object Grant(string permission) => new { permission, scope = new { everything = true } };
+
+    private async Task<(Guid Id, HttpClient Client)> UserAsync(HttpClient admin, params string[] permissions)
+    {
+        var login = "video-" + Guid.NewGuid().ToString("N")[..12];
+        using var created = await admin.PostAsJsonAsync("api/v1/users", new { login, displayName = login, password = VideoNodeFixture.Password }, Ct);
+        var id = JsonNode.Parse(await created.Content.ReadAsStringAsync(Ct))!["id"]!.GetValue<Guid>();
+        using var put = await admin.PutVersionedAsync($"api/v1/users/{id}/grants", 0, new { grants = permissions.Select(Grant) }, Ct);
+        put.IsSuccessStatusCode.ShouldBeTrue(await put.Content.ReadAsStringAsync(Ct));
+        using var anonymous = node.Client();
+        using var signed = await anonymous.PostAsJsonAsync("api/v1/auth/sign-in",
+            new { login, password = VideoNodeFixture.Password, clientKind = "web", clientInstanceId = login }, Ct);
+        return (id, node.Client(JsonNode.Parse(await signed.Content.ReadAsStringAsync(Ct))!["accessToken"]!.GetValue<string>()));
+    }
+
+    private async Task<JsonNode> TicketAsync(HttpClient client, int camera = 0)
+    {
+        var (status, body) = await VideoNodeFixture.PostAsync(client, $"api/v1/video/cameras/{node.Cameras[camera]}/live", Ct);
+        status.ShouldBe(HttpStatusCode.OK, body.ToJsonString());
+        return body;
+    }
+
+    private async Task<ClientWebSocket> ConnectAsync(JsonNode ticket)
+    {
+        var socket = new ClientWebSocket();
+        await socket.ConnectAsync(new Uri($"ws://127.0.0.1:{node.BaseAddress.Port}{ticket["wsUrl"]!.GetValue<string>()}"), Ct);
+        return socket;
+    }
+
+    /// <summary>The error of a connection that the node refuses.</summary>
+    private async Task<string> RefusedAsync(string ticket)
+    {
+        using var client = node.Client();
+        using var request = new HttpRequestMessage(HttpMethod.Get, "video/v1/ws?ticket=" + ticket);
+        request.Headers.Connection.Add("Upgrade");
+        request.Headers.Upgrade.Add(new ProductHeaderValue("websocket"));
+        request.Headers.Add("Sec-WebSocket-Version", "13");
+        request.Headers.Add("Sec-WebSocket-Key", Convert.ToBase64String(new byte[16]));
+        using var response = await client.SendAsync(request, Ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        return JsonNode.Parse(await response.Content.ReadAsStringAsync(Ct))!["code"]!.GetValue<string>();
+    }
+
+    private static Task SendAsync(ClientWebSocket viewer, string type, string value) =>
+        viewer.SendAsync(Encoding.UTF8.GetBytes(new JsonObject { ["type"] = type, ["value"] = value }.ToJsonString()), WebSocketMessageType.Text, true, Ct);
+
+    /// <summary>Asks for the media through the connection and reads the start of the film and some pictures.</summary>
+    private static async Task<int> PlayAsync(ClientWebSocket viewer)
+    {
+        await SendAsync(viewer, "mse", Codecs);
+        var bytes = 0;
+        for (var parts = 0; parts < 5;)
+        {
+            var (type, data) = await ReadAsync(viewer);
+            if (type == WebSocketMessageType.Text)
+            {
+                JsonNode.Parse(data)!["type"]!.GetValue<string>().ShouldBe("mse", Encoding.UTF8.GetString(data));
+                continue;
+            }
+
+            if (parts++ == 0)
+            {
+                Encoding.ASCII.GetString(data, 4, 4).ShouldBe("ftyp");
+            }
+
+            bytes += data.Length;
+        }
+
+        return bytes;
+    }
+
+    private static async Task<(WebSocketMessageType Type, byte[] Data)> ReadAsync(ClientWebSocket viewer)
+    {
+        using var late = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        late.CancelAfter(TestTimeouts.Default);
+        using var message = new MemoryStream();
+        var buffer = new byte[64 * 1024];
+        while (true)
+        {
+            var part = await viewer.ReceiveAsync(buffer, late.Token);
+            message.Write(buffer, 0, part.Count);
+            if (part.EndOfMessage)
+            {
+                return (part.MessageType, message.ToArray());
+            }
+        }
+    }
+
+    /// <summary>Reads until the node ends the stream; why it did.</summary>
+    private static async Task<string?> EndAsync(ClientWebSocket viewer)
+    {
+        while ((await ReadAsync(viewer)).Type != WebSocketMessageType.Close)
+        {
+        }
+
+        return viewer.CloseStatusDescription;
+    }
+
+    /// <summary>What go2rtc says about its streams, over its own socket and with its own password.</summary>
+    private async Task<JsonNode?[]> StreamsAsync()
+    {
+        var api = JsonNode.Parse(await File.ReadAllTextAsync(ConfigurationFile, Ct))!["api"]!;
+        using var handler = new SocketsHttpHandler
+        {
+            ConnectCallback = async (_, ct) =>
+            {
+                var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+                await socket.ConnectAsync(new UnixDomainSocketEndPoint(api["unix_listen"]!.GetValue<string>()), ct);
+                return new NetworkStream(socket, ownsSocket: true);
+            },
+        };
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://gateway/") };
+        (await http.GetAsync("api/streams", Ct)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
+            Convert.ToBase64String(Encoding.UTF8.GetBytes("watchpoint:" + api["password"]!.GetValue<string>())));
+        return [.. JsonNode.Parse(await http.GetStringAsync("api/streams", Ct))!.AsObject().Select(s => s.Value)];
+    }
+
+    /// <summary>The numbers of everybody go2rtc sends to.</summary>
+    private async Task<List<long>> ConsumersAsync() =>
+        [.. (await StreamsAsync()).SelectMany(s => s!["consumers"] as JsonArray ?? []).Select(c => c!["id"]!.GetValue<long>())];
+
+    /// <summary>How much the media port says over TCP to somebody who only talks to it.</summary>
+    private static async Task<int> TcpSaysAsync(int port)
+    {
+        using var client = new TcpClient();
+        await client.ConnectAsync(IcePeer.Address, port, Ct);
+        var stream = client.GetStream();
+        await stream.WriteAsync("GET /api/streams HTTP/1.1\r\nHost: x\r\n\r\n"u8.ToArray(), Ct);
+        using var late = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        late.CancelAfter(TimeSpan.FromSeconds(2));
+        try
+        {
+            return await stream.ReadAsync(new byte[1024], late.Token);
+        }
+        catch (Exception ex) when (ex is IOException || (ex is OperationCanceledException && !Ct.IsCancellationRequested))
+        {
+            return 0;
+        }
+    }
+}
