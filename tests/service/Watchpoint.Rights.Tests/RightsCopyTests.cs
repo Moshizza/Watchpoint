@@ -498,13 +498,13 @@ public sealed class RightsCopyTests : IDisposable
         await H.Give(u, manual);
         var provider = Guid.NewGuid();
 
-        var added = (await _h.Copy.ApplyTemplateAsync(u, t, provider, "CN=Guards", CopyHarness.Ct)).Value;
-        var again = (await _h.Copy.ApplyTemplateAsync(u, t, provider, "CN=Guards", CopyHarness.Ct)).Value;
+        var added = (await _h.Copy.ApplyTemplateAsync(u, t, provider, "CN=Guards", true, CopyHarness.Ct)).Value;
+        var again = (await _h.Copy.ApplyTemplateAsync(u, t, provider, "CN=Guards", true, CopyHarness.Ct)).Value;
 
         (added, again).ShouldBe((1, 0));
         _h.GrantsOf(u).Single(g => g.Permission.Value == "alarms.view").ShouldBe(manual);
         _h.GrantsOf(u).Single(g => g.Permission.Value == "operate.devices.view").Source.ShouldBe(new GrantSource.DirectoryMapping(provider, "CN=Guards", t));
-        (await _h.Copy.ApplyTemplateAsync(u, UserId.New(), provider, "CN=Guards", CopyHarness.Ct)).Error.Code.Value.ShouldBe(RightsErrors.CopySourceUnknownCode);
+        (await _h.Copy.ApplyTemplateAsync(u, UserId.New(), provider, "CN=Guards", true, CopyHarness.Ct)).Error.Code.Value.ShouldBe(RightsErrors.CopySourceUnknownCode);
     }
 
     [Fact]
@@ -530,6 +530,63 @@ public sealed class RightsCopyTests : IDisposable
         var result = await target.ApplyAsync(new DirectoryMappingRequest(u, provider, null, null, [night, gone], []), CopyHarness.Ct);
         result.Error.Code.Value.ShouldBe("rights.group.not_found");
         _h.Groups.Get(night).Value.Version.ShouldBe(version);
+    }
+
+    [Fact]
+    public async Task RGT_U_147_Mapped_grants_follow_the_mapping_and_no_other_grant_does()
+    {
+        var guards = _h.Template("guards", "operate.devices.view", "alarms.view");
+        var night = _h.Template("night", "alarms.view", "alarms.acknowledge");
+        var u = _h.NewUser("u");
+        await H.Give(u, Harness.Grant(u, "config.registry.view"));
+        var provider = Guid.NewGuid();
+        string[] Permissions() => [.. _h.GrantsOf(u).Select(g => g.Permission.Value).Order(StringComparer.Ordinal)];
+        await _h.Copy.ApplyTemplateAsync(u, guards, provider, "CN=Guards", true, CopyHarness.Ct);
+        Permissions().ShouldBe(["alarms.view", "config.registry.view", "operate.devices.view"]);
+
+        // The directory named the groups in part: only added.
+        (await _h.Copy.ApplyTemplateAsync(u, night, provider, "CN=Night", false, CopyHarness.Ct)).Value.ShouldBe(1);
+        Permissions().ShouldBe(["alarms.acknowledge", "alarms.view", "config.registry.view", "operate.devices.view"]);
+
+        // Another mapping, or a template that changed.
+        (await _h.Copy.ApplyTemplateAsync(u, night, provider, "CN=Night", true, CopyHarness.Ct)).Value.ShouldBe(1);
+        Permissions().ShouldBe(["alarms.acknowledge", "alarms.view", "config.registry.view"]);
+
+        // None any more, also when the user has another provider now.
+        (await _h.Copy.ApplyTemplateAsync(u, null, Guid.NewGuid(), string.Empty, true, CopyHarness.Ct)).Value.ShouldBe(2);
+        Permissions().ShouldBe(["config.registry.view"]);
+    }
+
+    [Fact]
+    public async Task RGT_U_146_A_template_that_was_deleted_gives_nothing_any_more()
+    {
+        var guards = _h.Template("guards", "operate.devices.view", "alarms.view");
+        var u = _h.NewUser("u");
+        await H.Give(u, Harness.Grant(u, "config.registry.view"));
+        var provider = Guid.NewGuid();
+        await _h.Copy.ApplyTemplateAsync(u, guards, provider, "CN=Guards", true, CopyHarness.Ct);
+        _h.GrantsOf(u).Count.ShouldBe(3);
+        _h.Directory.Delete(guards);
+
+        // The directory named the groups in part: nothing is taken away.
+        (await _h.Copy.ApplyTemplateAsync(u, guards, provider, "CN=Guards", false, CopyHarness.Ct)).Error.Code.Value.ShouldBe(RightsErrors.CopySourceUnknownCode);
+        _h.GrantsOf(u).Count.ShouldBe(3);
+
+        (await _h.Copy.ApplyTemplateAsync(u, guards, provider, "CN=Guards", true, CopyHarness.Ct)).Error.Code.Value.ShouldBe(RightsErrors.CopySourceUnknownCode);
+        _h.GrantsOf(u).Single().Permission.Value.ShouldBe("config.registry.view");
+    }
+
+    [Fact]
+    public async Task RGT_U_148_Out_of_a_group_that_was_deleted_is_no_failure()
+    {
+        var u = _h.NewUser("u");
+        var day = await _h.GroupAsync(u);
+        var target = new Watchpoint.Rights.Internal.Adapters.DirectoryMappingTarget(_h.Copy, _h.Groups);
+
+        var result = await target.ApplyAsync(new DirectoryMappingRequest(u, Guid.NewGuid(), null, null, [], [UserGroupId.New(), day]), CopyHarness.Ct);
+
+        result.IsSuccess.ShouldBeTrue();
+        _h.Groups.Get(day).Value.Members.ShouldBeEmpty();
     }
 
     [Fact]

@@ -195,11 +195,13 @@
         "importRefused": "Licence import refused"
       },
       "video": {
+        "bookmarkCreated": "Bookmark set in a recording",
         "liveViewed": "Live video viewed",
         "playbackStarted": "Recording opened",
         "playbackViewed": "Recording viewed",
         "ptzRefused": "Moving a camera refused: somebody else has it",
-        "ptzTaken": "Camera taken over to move it"
+        "ptzTaken": "Camera taken over to move it",
+        "snapshotTaken": "Camera picture taken"
       }
     }
   },

@@ -1,0 +1,22 @@
+dn: ou=people,dc=corp,dc=example
+objectClass: organizationalUnit
+ou: people
+
+dn: ou=groups,dc=corp,dc=example
+objectClass: organizationalUnit
+ou: groups
+
+dn: uid=guard7,ou=people,dc=corp,dc=example
+objectClass: inetOrgPerson
+uid: guard7
+cn: Guard Seven
+sn: Seven
+displayName: Guard Seven
+mail: guard7@corp.example
+userPassword: E2e-Directory-7!
+
+dn: cn=guards,ou=groups,dc=corp,dc=example
+objectClass: groupOfNames
+cn: guards
+member: cn=admin,dc=corp,dc=example
+member: uid=guard7,ou=people,dc=corp,dc=example

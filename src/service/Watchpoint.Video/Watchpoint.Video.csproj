@@ -7,6 +7,7 @@
     <ProjectReference Include="../Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
     <ProjectReference Include="../Watchpoint.Api/Watchpoint.Api.csproj" />
     <ProjectReference Include="../Watchpoint.Audit.Contracts/Watchpoint.Audit.Contracts.csproj" />
+    <ProjectReference Include="../Watchpoint.Files/Watchpoint.Files.csproj" />
     <ProjectReference Include="../Watchpoint.Identity/Watchpoint.Identity.csproj" />
     <ProjectReference Include="../Watchpoint.Integrations/Watchpoint.Integrations.csproj" />
     <ProjectReference Include="../Watchpoint.Integrations.Loading/Watchpoint.Integrations.Loading.csproj" />

@@ -20,6 +20,9 @@ internal static class AlarmAttachments
     /// <summary>The category of the files (spec FIL §4).</summary>
     public const string Category = "alarm.attachment";
 
+    /// <summary>The category of the pictures that the actions of an alarm took; video owns it (spec VID §10) and refers to the alarm.</summary>
+    public const string PictureCategory = "video.snapshot";
+
     /// <summary>The module that owns the category and the references.</summary>
     public const string OwnerModule = "alarms";
 

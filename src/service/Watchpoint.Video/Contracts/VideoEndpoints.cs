@@ -28,8 +28,14 @@ public static class VideoEndpoints
         cameras.MapGet("/capabilities", CapabilitiesAsync).OperationRead().WithName("Video_GetCapabilities").WithSummary("What a camera can do");
         cameras.MapPost("/live", LiveAsync).OperationRead().WithName("Video_RequestLive").WithSummary("A ticket for the live video of a camera: good once, for 30 s, on this node");
 
+        // Not among the operation reads: it writes.
+        endpoints.MapGroup("/api/v1/video/cameras/{id:guid}").WithTags("Video").RequirePermission("video.live")
+            .MapPost("/snapshot", PictureAsync).WithName("Video_TakeSnapshot").WithSummary("Stores a picture of a camera as it is now");
+
         var recordings = endpoints.MapGroup("/api/v1/video/cameras/{id:guid}").WithTags("Video").RequirePermission("video.playback");
         recordings.MapPost("/playback", PlaybackAsync).WithName("Video_RequestPlayback").WithSummary("A ticket for a recording of a camera: good once, for 30 s, on this node");
+        recordings.MapPost("/playback/snapshot", RecordedPictureAsync).WithName("Video_TakeRecordedSnapshot").WithSummary("Stores a picture of the recording of a camera");
+        recordings.MapPost("/bookmarks", BookmarkAsync).WithName("Video_CreateBookmark").WithSummary("Sets a bookmark in the recording of a camera");
         recordings.MapGet("/timeline", TimelineAsync).WithName("Video_GetTimeline").WithSummary("When a camera was recorded, 31 days at most");
 
         // Not among the operation reads: while nobody can say who was signed out, a camera is not moved (spec IDN §6.2).
@@ -56,13 +62,27 @@ public static class VideoEndpoints
     private static async Task<IResult> CapabilitiesAsync(Guid id, HttpContext http, [FromServices] IVideoService video) =>
         HttpResults.From(await video.GetCapabilitiesAsync(DeviceId.From(id), Requester(http), http.RequestAborted).ConfigureAwait(false),
             c => Results.Json(new VideoCapabilitiesDto(c.Live, c.SubStream, c.Playback, c.PlaybackSpeeds, [.. Enum.GetValues<PtzFeatures>().Where(f => f != PtzFeatures.None && c.Ptz.HasFlag(f))],
-                c.ExportFormats, c.ExportPassword, c.Bookmarks, c.Audio), ApiJson.Options));
+                c.ExportFormats, c.ExportPassword, c.Bookmarks, c.Audio, c.Snapshot), ApiJson.Options));
 
     private static async Task<IResult> LiveAsync(Guid id, LiveRequest request, HttpContext http, [FromServices] IVideoService video) =>
         Ticket(await video.RequestLiveAsync(DeviceId.From(id), request.Profile ?? StreamProfile.Auto, Requester(http), http.RequestAborted).ConfigureAwait(false));
 
     private static async Task<IResult> PlaybackAsync(Guid id, PlaybackRequest request, HttpContext http, [FromServices] IVideoService video) =>
         Ticket(await video.RequestPlaybackAsync(DeviceId.From(id), request.Start, request.Speed ?? 1, Requester(http), http.RequestAborted).ConfigureAwait(false));
+
+    private static async Task<IResult> PictureAsync(Guid id, HttpContext http, [FromServices] IVideoPictureService pictures) =>
+        Picture(await pictures.TakeAsync(DeviceId.From(id), null, Requester(http), null, http.RequestAborted).ConfigureAwait(false));
+
+    private static async Task<IResult> RecordedPictureAsync(Guid id, RecordedPictureRequest request, HttpContext http, [FromServices] IVideoPictureService pictures) =>
+        Picture(await pictures.TakeAsync(DeviceId.From(id), request.At, Requester(http), null, http.RequestAborted).ConfigureAwait(false));
+
+    private static IResult Picture(Result<Watchpoint.Files.Contracts.FileInfo> result) =>
+        HttpResults.From(result, f => Results.Json(new PictureDto(f.Id.Value, f.Name, f.ContentType, f.Size, f.Sha256, f.CreatedAt, f.ExpiresAt), ApiJson.Options));
+
+    private static async Task<IResult> BookmarkAsync(Guid id, BookmarkRequest request, HttpContext http, [FromServices] IVideoPictureService pictures) =>
+        (await pictures.MarkAsync(DeviceId.From(id), request.At, request.Duration, request.Text, Requester(http), null, http.RequestAborted).ConfigureAwait(false)) is { IsSuccess: false } refused
+            ? HttpResults.Problem(refused.Error)
+            : Results.NoContent();
 
     private static IResult Ticket(Result<StreamTicket> result) =>
         HttpResults.From(result, t => Results.Json(new StreamTicketDto(t.Ticket, t.ExpiresAt, t.WsUrl, t.Info.Profile, t.Info.Codec, t.Info.Audio), ApiJson.Options));
@@ -133,6 +153,26 @@ public sealed record LiveRequest(StreamProfile? Profile);
 /// <param name="Speed">1 without one, or one of the speeds of the camera.</param>
 public sealed record PlaybackRequest(DateTimeOffset Start, double? Speed);
 
+/// <summary>A picture of a recording.</summary>
+/// <param name="At">The time.</param>
+public sealed record RecordedPictureRequest(DateTimeOffset At);
+
+/// <summary>A stored picture; its content is at <c>/api/v1/files/{id}</c>.</summary>
+/// <param name="Id">The file.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="ContentType">The media type.</param>
+/// <param name="Size">The size in bytes.</param>
+/// <param name="Sha256">The SHA-256 of the content.</param>
+/// <param name="CreatedAt">When it was stored.</param>
+/// <param name="ExpiresAt">Until when it is kept.</param>
+public sealed record PictureDto(Guid Id, string Name, string ContentType, long Size, string Sha256, DateTimeOffset CreatedAt, DateTimeOffset? ExpiresAt);
+
+/// <summary>A bookmark to set.</summary>
+/// <param name="At">The time.</param>
+/// <param name="Text">1 to 500 characters.</param>
+/// <param name="Duration">How long the marked part is; without it a moment.</param>
+public sealed record BookmarkRequest(DateTimeOffset At, string Text, TimeSpan? Duration = null);
+
 /// <summary>When a camera was recorded.</summary>
 /// <param name="Recordings">Where there is video.</param>
 /// <param name="Motion">Where something moved.</param>
@@ -168,8 +208,9 @@ public sealed record PtzTicketDto(string Ticket, DateTimeOffset ExpiresAt, strin
 /// <param name="ExportPassword">Whether an export can have a password.</param>
 /// <param name="Bookmarks">Whether bookmarks can be set.</param>
 /// <param name="Audio">Whether it has sound.</param>
+/// <param name="Snapshot">Whether a picture can be stored.</param>
 public sealed record VideoCapabilitiesDto(bool Live, bool SubStream, bool Playback, IReadOnlyList<double> PlaybackSpeeds, IReadOnlyList<PtzFeatures> Ptz,
-    IReadOnlyList<string> ExportFormats, bool ExportPassword, bool Bookmarks, bool Audio);
+    IReadOnlyList<string> ExportFormats, bool ExportPassword, bool Bookmarks, bool Audio, bool Snapshot);
 
 /// <summary>The media gateways.</summary>
 /// <param name="Items">The gateways.</param>

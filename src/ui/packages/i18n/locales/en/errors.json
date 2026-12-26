@@ -743,6 +743,7 @@
   "alarms": {
     "action": {
       "failed": "The alarm action failed.",
+      "no_camera": "No camera is linked to the source of the alarm.",
       "no_source": "This alarm has no source device to act on.",
       "automation_forbidden": "You may not start the automation this action starts.",
       "timeout": "The alarm action did not finish in time.",
@@ -1236,7 +1237,8 @@
       "not_found": "This preset does not exist any more."
     },
     "snapshot": {
-      "too_large": "The picture is too large."
+      "too_large": "The picture is too large.",
+      "limit_reached": "You took {max, number} pictures of this camera in a minute, which is the limit. Wait a moment."
     },
     "ticket": {
       "invalid": "This link to the video was used already or is not valid. Open the camera again.",

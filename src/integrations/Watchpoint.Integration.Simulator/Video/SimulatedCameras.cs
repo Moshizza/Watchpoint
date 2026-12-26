@@ -60,6 +60,7 @@ internal sealed class SimulatedCameras(TimeProvider time, Func<string, bool> isO
             Ptz = CameraFeatures.CanMove(id) ? PtzFeatures.ContinuousMove | PtzFeatures.Presets | PtzFeatures.Home | PtzFeatures.ClickToCentre | PtzFeatures.AreaZoom : PtzFeatures.None,
             ExportFormats = recorded ? [ExportType] : [],
             Bookmarks = recorded,
+            Snapshot = true,
         });
     }
 
@@ -141,8 +142,19 @@ internal sealed class SimulatedCameras(TimeProvider time, Func<string, bool> isO
     public ValueTask<Result<IReadOnlyList<PtzPreset>>> GetPresetsAsync(DeviceHandle camera, CancellationToken ct) =>
         ValueTask.FromResult(CameraFeatures.CanMove(camera.Key.NativeId) ? Result.Success<IReadOnlyList<PtzPreset>>([.. _presets.Select(p => p.Preset)]) : VideoProviderErrors.UnsupportedError("ptz"));
 
-    public ValueTask<Result<VideoSnapshot>> GetSnapshotAsync(DeviceHandle camera, DateTimeOffset? at, CancellationToken ct) =>
-        ValueTask.FromResult<Result<VideoSnapshot>>(VideoProviderErrors.UnsupportedError("snapshot"));
+    public ValueTask<Result<VideoSnapshot>> GetSnapshotAsync(DeviceHandle camera, DateTimeOffset? at, CancellationToken ct)
+    {
+        var (id, now) = (camera.Key.NativeId, time.GetUtcNow());
+        if (at is null ? !isOnline(id) : !CameraFeatures.IsRecorded(id) || !HasRecording(at.Value, now))
+        {
+            return ValueTask.FromResult<Result<VideoSnapshot>>(at is null ? VideoProviderErrors.OfflineError()
+                : CameraFeatures.IsRecorded(id) ? VideoProviderErrors.NoRecordingError() : VideoProviderErrors.UnsupportedError("playback"));
+        }
+
+        var frame = new VideoFrame(20, 12);
+        TestScene.Draw(frame, id, at is null ? MotionOf(id).At(now) : CameraView.Home, at ?? now);
+        return ValueTask.FromResult<Result<VideoSnapshot>>(new VideoSnapshot(PngEncoder.Encode(frame), "image/png", at ?? now));
+    }
 
     public ValueTask<Result<VideoExportHandle>> StartExportAsync(VideoExportRequest request, CancellationToken ct)
     {

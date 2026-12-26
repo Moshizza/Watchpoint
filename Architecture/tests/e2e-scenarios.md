@@ -230,28 +230,28 @@ The steps on the web run through the API as client `web`; with the web app from 
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | `admin` configures LDAP provider (OpenLDAP container) with mapping group `cn=guards` → template `tpl-operator-a`, user group `Night shift`; test connection | Test OK |
+| 1 | `admin` configures LDAP provider (OpenLDAP container) with mapping group `cn=guards` → template `tpl-operator-a`, user group `Night shift`; test connection (page: T3.07) | Test OK |
 | 2 | LDAP user `guard7` (member of guards) signs in | JIT user created, source Directory, member of Night shift, grants copied from template (source DirectoryMapping), sees Building A only |
-| 3 | Remove `guard7` from `cn=guards` in LDAP; sign in again | Mapped grants removed; operation side shows no devices |
+| 3 | Remove `guard7` from `cn=guards` in LDAP; sign in again | Mapped grants and the user group removed; operation side shows no devices |
 | 4 | LDAP container stopped; `guard7` sign-in | Refused (`identity.directory.unavailable`); local `admin` still signs in |
 
 ### E-027 — MFA and step-up for a critical command
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | `op4` enrols TOTP (test reads the secret from the QR payload) | MFA active; recovery codes shown once |
-| 2 | Sign out/in | TOTP step required; wrong code refused; correct code accepted |
+| 1 | The second factor is required for `op4` (user setting); `op4` signs in and sets it up (the test reads the key beside the QR code) | QR code and key; recovery codes shown once, until they are kept; MFA active |
+| 2 | Sign out/in | Code step required; wrong code refused; correct code accepted |
 | 3 | `op4` grant for `commands.armable.disarm` has `RequireStepUp`; disarms Area 1 | Step-up dialog; TOTP accepted; command succeeds; audit shows step-up |
-| 4 | Disarm again within 5 min | No new prompt (step-up proof valid) |
+| 4 | Disarm again | Asked again: a proof is for one command (CMD §5); cancelled → nothing sent |
 
 ### E-028 — Configuration endpoints refuse non-desktop clients (security)
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | `config1` signs in on the web client | Operation only; no side switch; bundle has no configuration module |
-| 2 | With the web access token call `PUT /api/v1/drafts/{id}/entries`, `POST /api/v1/rights-copy/apply`, `POST /api/v1/maintenance` | `403 api.client_kind.not_allowed` for each; audit records `Denied` |
+| 1 | `config1` signs in on the web client (with T6.08) | Operation only; no side switch; bundle has no configuration module |
+| 2 | With the web access token call `PUT /api/v1/drafts/{id}/entries`, `POST /api/v1/rights-copy/apply`, `POST /api/v1/maintenance` | `403 api.client_kind.not_allowed` for each; audit records `config.changeRefused`, `Denied` |
 | 3 | Same with a mobile token | Same results |
-| 4 | Desktop token of `op4` (no config permissions) | `403 common.forbidden` |
+| 4 | Desktop token of `op4` (no config permissions): an entry in a draft of its own, and the two others | `403 common.forbidden` |
 
 ## 5. M4 scenarios — "Real protocols"
 
