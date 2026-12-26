@@ -25,6 +25,9 @@ public static partial class HostingLog
     /// <summary>1106: A change of <c>watchpoint.json</c> could not be read; the last good settings stay.</summary>
     public static readonly EventId SettingsReloadFailed = new(1106, nameof(SettingsReloadFailed));
 
+    /// <summary>1108: A join of a cluster is not finished; the node does not start.</summary>
+    public static readonly EventId JoinPending = new(1108, nameof(JoinPending));
+
     /// <summary>1107: No database is configured; the default one is used.</summary>
     public static readonly EventId DefaultDatabase = new(1107, nameof(DefaultDatabase));
 
@@ -108,6 +111,9 @@ public static partial class HostingLog
 
     [LoggerMessage(EventId = 1106, Level = LogLevel.Warning, Message = "The changed {Path} cannot be read, the last good settings stay in use: {Reason}")]
     public static partial void LogSettingsReloadFailed(ILogger logger, string path, string reason);
+
+    [LoggerMessage(EventId = 1108, Level = LogLevel.Critical, Message = "This node was let into a cluster but the join is not finished ({Folder}). Finish it: wpctl cluster join --continue")]
+    public static partial void LogJoinPending(ILogger logger, string folder);
 
     [LoggerMessage(EventId = 1107, Level = LogLevel.Warning, Message = "No database is configured (Database:Databases in {Path} or the environment): the node uses the default localhost:5432/watchpoint")]
     public static partial void LogDefaultDatabase(ILogger logger, string path);

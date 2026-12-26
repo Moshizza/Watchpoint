@@ -44,6 +44,9 @@ public sealed record ClusterSettings
     /// <summary>Gets the time a free lease waits for its preferred node before another node takes it.</summary>
     public TimeSpan TakeoverGrace { get; init; } = TimeSpan.FromSeconds(4);
 
+    /// <summary>Gets when work that is held moves to another node (spec CLU §9).</summary>
+    public RebalanceSettings Rebalance { get; init; } = new();
+
     /// <summary>Gets the local deadline of a lease: last successful renewal + TTL − clock skew (spec CLU §5).</summary>
     public TimeSpan LocalValidity => LeaseTtl - MaxClockSkew;
 
@@ -80,6 +83,31 @@ public sealed record ClusterSettings
         Require(Replicas is 1 or 3 or 5, "Cluster:Replicas must be 1, 3 or 5.");
         Require(RenewalConcurrency > 0, "Cluster:RenewalConcurrency must be positive.");
         Require(SettleDelay >= TimeSpan.Zero && TakeoverGrace >= TimeSpan.Zero, "Cluster:SettleDelay and Cluster:TakeoverGrace must not be negative.");
+        Require(Rebalance.Interval > TimeSpan.Zero && Rebalance.Rest >= TimeSpan.Zero, "Cluster:Rebalance:Interval must be positive and Cluster:Rebalance:Rest not negative.");
+        Require(Rebalance.Threshold > 0 && Rebalance.MaxMovesPerMinute > 0 && Rebalance.MaxBacklog >= 0,
+            "Cluster:Rebalance:Threshold and MaxMovesPerMinute must be positive and MaxBacklog not negative.");
         Require(!string.IsNullOrWhiteSpace(BucketPrefix), "Cluster:BucketPrefix must not be empty.");
     }
+}
+
+/// <summary>The settings <c>Cluster:Rebalance</c> (spec CLU §9, §12).</summary>
+public sealed record RebalanceSettings
+{
+    /// <summary>Gets a value indicating whether work moves by itself (on).</summary>
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>Gets how often the loads are compared when no node joined, left or changed (5 min).</summary>
+    public TimeSpan Interval { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>Gets how far above the mean load a node may be (0.25).</summary>
+    public double Threshold { get; init; } = 0.25;
+
+    /// <summary>Gets the most moves in a minute (2).</summary>
+    public int MaxMovesPerMinute { get; init; } = 2;
+
+    /// <summary>Gets how long work that moved stays where it is (10 min).</summary>
+    public TimeSpan Rest { get; init; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>Gets the observations waiting on a node above which nothing moves (5,000).</summary>
+    public long MaxBacklog { get; init; } = 5_000;
 }

@@ -77,9 +77,9 @@ public abstract record TriggerSpec
     public sealed record Cron(string Expression /* 5 fields */, string? TimeZone) : TriggerSpec;       // Cronos
     public sealed record CalendarEdge(string CalendarKey, EdgeKind Edge /* Start | End | Both */) : TriggerSpec;
     public sealed record Every(TimeSpan Interval /* ≥ PT1S */, DateTimeOffset? Anchor) : TriggerSpec;
-    public sealed record Sun(SunEvent Event /* Sunrise | Sunset */, TimeSpan Offset, LocationId? Location /* geo from REG; null = site */) : TriggerSpec;
+    public sealed record Sun(SunEvent Event /* Sunrise | Sunset */, TimeSpan Offset, LocationId? Location /* geo from REG; null = site */, GeoPoint? Point /* instead of a location */) : TriggerSpec;
 }
-public enum MissedPolicy { Skip, FireOnce }
+public enum MissedPolicy { Skip, FireOnce, FireLast }
 
 public interface ITimeTriggerService
 {
@@ -89,7 +89,8 @@ public interface ITimeTriggerService
     DateTimeOffset? NextFire(string owner, string key);
 }
 public interface ITriggerOwner { string Owner { get; } Task RegisterTriggersAsync(CancellationToken ct); }   // asked by the node that fires
-public sealed record TriggerFired(string Owner, string Key, DateTimeOffset ScheduledAt, DateTimeOffset FiredAt, bool CatchUp);
+public sealed record TriggerFired(string Owner, string Key, DateTimeOffset ScheduledAt, DateTimeOffset FiredAt, bool CatchUp,
+    int LeftOut /* FireLast: how many before it were missed too */, DateTimeOffset? LeftOutSince);
 ```
 
 - A single timer loop (driven by `TimeProvider`) keeps a min-heap of next fire times; callbacks
@@ -101,6 +102,8 @@ public sealed record TriggerFired(string Owner, string Key, DateTimeOffset Sched
   missed, and the policy decides:
   - `FireOnce`: fires once for all of them (`CatchUp = true`), also a one-shot `At` that was never handled. A callback that fails is
     logged (2358) and tried again every minute.
+  - `FireLast`: as `FireOnce`, with the **last** missed occurrence, how many were left out before it and since when. The same when the machine stood still over
+    several occurrences. Up to 10,000 are counted one by one; of a longer time only the last day.
   - `Skip`: only an occurrence at most **2 min** old still fires (a restart or a takeover must not lose the one that falls into it);
     older ones are dropped. A callback that fails is logged and not tried again.
 - **One node fires** (T2.08b): the one that holds the lease `scheduler` (CLU §5); on the others the registrations wait. The host starts it
@@ -115,12 +118,12 @@ public sealed record TriggerFired(string Owner, string Key, DateTimeOffset Sched
   | Owner | Policy | Missed | How a second call is recognised |
   |---|---|---|---|
   | `config` (scheduled publish, CFG §8) | `FireOnce` | Published late, at the start | Only a draft that is still `Scheduled` is published; who changes that first wins |
-  | Automations (AUT §6, T8.01) | `Skip` | Not started; up to 2 min late the start's own maximum age decides | Run id from the automation and `ScheduledAt` |
+  | Automations (AUT §6, T8.01) | `FireLast` | The last one is asked for; the start's own maximum age decides whether it runs, and the list of runs shows it | Run id from the automation and `ScheduledAt` |
   | Scheduled reports (RPT, later) | `FireOnce` | One report, made late, for the last period | Report id from schedule and `ScheduledAt` |
 
 - A wait longer than a day goes in steps: a system timer takes at most about 49 days.
 - Sunrise/sunset: NOAA solar position algorithm (own implementation, ±1 min accuracy) using the
-  location's geo point (REG) or the site's; polar day/night → no event that day (logged once).
+  location's geo point (REG), the site's, or the point of the trigger; polar day/night → no event that day (logged once).
 - Clock jumps: if the wall clock moves backwards by more than 1 minute, the heap is recomputed;
   one-shot `At` triggers never fire twice (state check).
 

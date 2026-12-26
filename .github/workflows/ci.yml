@@ -293,8 +293,9 @@ jobs:
     name: Licensing portal
     needs: changes
     if: ${{ needs.changes.outputs.portal == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # By name: the library of SoftHSM must fit the Ubuntu of the portal's images (LPT §10.1).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     env:
       SOLUTION: src/portal/Portal.slnx
     steps:
@@ -310,6 +311,13 @@ jobs:
           path: ${{ env.NUGET_PACKAGES }}
           key: nuget-portal-${{ runner.os }}-${{ hashFiles('src/portal/**/packages.lock.json', 'tests/portal/**/packages.lock.json') }}
           restore-keys: nuget-portal-${{ runner.os }}-
+
+      # A hardware token in software, for the tests of the signer (LPT-U-046, LPT-I-001…010).
+      - name: SoftHSM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends softhsm2
+          dpkg-query --show softhsm2
 
       - name: Restore
         run: dotnet restore "$SOLUTION"
@@ -427,6 +435,10 @@ jobs:
 
       - name: Host unit tests
         run: dotnet test --project tests/service/Watchpoint.Hosting.Tests --configuration Release
+
+      # The rights of the secrets a joining node gets (CLU §4.5).
+      - name: wpctl tests
+        run: dotnet test --project tests/service/Watchpoint.Ctl.Tests --configuration Release
 
       - name: Cache the browser of the PDF tests
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
