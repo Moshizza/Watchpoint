@@ -26,6 +26,11 @@ public static class VideoErrors
     /// <summary>The node plays as many recordings as it may.</summary>
     public const string PlaybackLimitReached = "video.playback.limit_reached";
 
+    /// <summary>The person took as many pictures of the camera as they may in a minute.</summary>
+    public const string SnapshotLimitReached = "video.snapshot.limit_reached";
+
+    internal static Error SnapshotLimitReachedError(int max) => Error.Create(ErrorKind.TooManyRequests, SnapshotLimitReached, ("max", max));
+
     internal static Error LookbackExceededError(DateTimeOffset earliest) => Error.Forbidden(LookbackExceeded, ("earliest", earliest.ToString("o")));
 
     internal static Error PlaybackLimitReachedError(int max) => Error.Create(ErrorKind.TooManyRequests, PlaybackLimitReached, ("max", max));

@@ -742,6 +742,7 @@
   "alarms": {
     "action": {
       "failed": "L'action d'alarme a échoué.",
+      "no_camera": "Aucune caméra n'est liée à la source de l'alarme.",
       "no_source": "Cette alarme n'a pas d'équipement source sur lequel agir.",
       "timeout": "L'action d'alarme ne s'est pas terminée à temps.",
       "unavailable": "Ce type d'action d'alarme n'est pas disponible sur ce serveur."
@@ -1221,7 +1222,8 @@
       "not_found": "Cette position prédéfinie n'existe plus."
     },
     "snapshot": {
-      "too_large": "L'image est trop grande."
+      "too_large": "L'image est trop grande.",
+      "limit_reached": "Vous avez pris {max, number} photos de cette caméra en une minute, c'est la limite. Attendez un instant."
     },
     "ticket": {
       "invalid": "Ce lien vers la vidéo a déjà été utilisé ou n'est pas valide. Rouvrez la caméra.",

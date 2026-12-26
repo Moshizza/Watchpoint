@@ -240,6 +240,44 @@ public sealed class ActionTests : IDisposable
         seen.IsCancellationRequested.ShouldBeTrue("the handler is told to stop");
     }
 
+    [Theory]
+    [InlineData(AlarmActionKind.Snapshot, """{ "cameras": "linked" }""", null)]
+    [InlineData(AlarmActionKind.Snapshot, """{ "cameras": ["0197a000-0000-7000-8000-000000000001"] }""", null)]
+    [InlineData(AlarmActionKind.Snapshot, "{}", "/cameras")]
+    [InlineData(AlarmActionKind.Snapshot, """{ "cameras": "all" }""", "/cameras")]
+    [InlineData(AlarmActionKind.Snapshot, """{ "cameras": [] }""", "/cameras")]
+    [InlineData(AlarmActionKind.Snapshot, """{ "cameras": ["x"] }""", "/cameras")]
+    [InlineData(AlarmActionKind.Bookmark, """{ "cameras": "linked", "text": "Forced" }""", null)]
+    [InlineData(AlarmActionKind.Bookmark, """{ "cameras": "linked", "text": " " }""", "/text")]
+    [InlineData(AlarmActionKind.Bookmark, """{ "cameras": "linked" }""", "/text")]
+    public void ALM_U_259_The_parameters_of_pictures_and_bookmarks_are_checked(AlarmActionKind kind, string parameters, string? wrong) =>
+        AlarmActionParameters.Check(Action(AlarmActionOn.Raised, kind, parameters)).ShouldBe(wrong);
+
+    [Fact]
+    public async Task ALM_U_260_Pictures_and_bookmarks_are_made_for_every_camera_with_the_rights_of_the_action_identity()
+    {
+        var video = new FakeVideo();
+        var alarm = Raise(Use(Action(AlarmActionOn.Raised, AlarmActionKind.Popup, "{}")), Ids.D1);
+        DeviceId[] linked = [DeviceId.New(), DeviceId.New()];
+        async Task<Result> RunAsync(AlarmActionKind kind, string parameters, IReadOnlyList<DeviceId> cameras) =>
+            await new VideoActionHandler(kind, new FixedIdentity(), () => video).ExecuteAsync(
+                new AlarmActionRequest(alarm with { LinkedCameras = cameras }, null!, Action(AlarmActionOn.Raised, kind, parameters), 0, _at), Ct);
+
+        (await RunAsync(AlarmActionKind.Snapshot, """{ "cameras": "linked" }""", linked)).IsSuccess.ShouldBeTrue();
+        video.Done.ShouldBe([$"picture {alarm.Id} {linked[0]} {_identity}", $"picture {alarm.Id} {linked[1]} {_identity}"], ignoreOrder: true);
+        video.Done.Clear();
+        (await RunAsync(AlarmActionKind.Bookmark, $$"""{ "cameras": ["{{linked[1].Value}}"], "text": " Forced " }""", [])).IsSuccess.ShouldBeTrue();
+        video.Done.ShouldBe([$"bookmark {alarm.Id} {linked[1]} {_at:O} Forced {_identity}"]);
+        video.Done.Clear();
+        (await RunAsync(AlarmActionKind.Snapshot, """{ "cameras": "linked" }""", [])).Error.Code.Value.ShouldBe(AlarmErrors.ActionNoCamera);
+
+        // One camera that fails does not keep the others from their picture.
+        video.Fails = linked[0];
+        (await RunAsync(AlarmActionKind.Snapshot, """{ "cameras": "linked" }""", linked)).Error.Code.Value.ShouldBe("video.camera.offline");
+        video.Done.Count.ShouldBe(2);
+        new VideoActionHandler(AlarmActionKind.Snapshot, new FixedIdentity(), () => null).Available.ShouldBeFalse("without video the kind is ignored with a warning");
+    }
+
     [Fact]
     public async Task ALM_U_121_Action_identity_created_at_first_start()
     {
@@ -338,6 +376,26 @@ public sealed class ActionTests : IDisposable
         [.. _partitions.Records.Where(r => r.Kind == "alarm.actionExecuted")
             .Select(r => r.Body.Deserialize<AlarmTransitionBody>(AlarmJson.Options)!.Detail!.Value)
             .OrderBy(d => d.GetProperty("action").GetInt32())];
+
+    private static readonly DateTimeOffset _at = new(2026, 12, 25, 10, 0, 0, TimeSpan.Zero);
+
+    private sealed class FakeVideo : IAlarmVideoActions
+    {
+        public List<string> Done { get; } = [];
+
+        public DeviceId? Fails { get; set; }
+
+        public Task<Result> TakePictureAsync(AlarmId alarm, DeviceId camera, UserId identity, CancellationToken ct) => Do($"picture {alarm} {camera} {identity}", camera);
+
+        public Task<Result> SetBookmarkAsync(AlarmId alarm, DeviceId camera, DateTimeOffset at, string text, UserId identity, CancellationToken ct) =>
+            Do($"bookmark {alarm} {camera} {at:O} {text} {identity}", camera);
+
+        private Task<Result> Do(string what, DeviceId camera)
+        {
+            Done.Add(what);
+            return Task.FromResult(camera == Fails ? Result.Failure(Error.Unavailable("video.camera.offline")) : Result.Success());
+        }
+    }
 
     private sealed class FixedIdentity : IAlarmActionIdentity
     {

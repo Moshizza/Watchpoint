@@ -254,14 +254,25 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
 
 ## 10. Snapshots, exports, bookmarks
 
-- Snapshot: provider snapshot (or a frame grabbed by go2rtc `/api/frame.jpeg?src=` when the
-  provider lacks it), stored in FIL `video.snapshot` with references to the alarm/event; ALM
-  action `Snapshot` (linked cameras) now implemented.
+**Pictures** (`IVideoPictureService`)
+- `POST …/snapshot` stores the picture of now and needs `video.live`; `POST …/playback/snapshot { at }` one of the recording and needs `video.playback` with the look back.
+- The picture comes from the provider. The node that runs the connection stores it (`IVideoPictures`, IRT §7.7): pictures do not travel between nodes. **Open**: a camera whose
+  provider gives none is `video.capability.unsupported`; a frame out of go2rtc needs FFmpeg.
+- FIL category `video.snapshot` (jpeg, png, 5 MiB, sensitive) with the camera, the time and whether it is from a recording. A picture that a person takes is kept for
+  `Video:SnapshotRetention` (90 days). At most 10 of a person from one camera in a minute (`video.snapshot.limit_reached`).
+- **Who opens it** needs the right **now**: `video.live` for one that was taken live, `video.playback` with the look back for one from a recording. That an alarm is visible does not
+  open its picture. Nobody uploads or deletes them.
+- Audit `video.snapshotTaken` (file, time); FIL audits the download.
+
+**Bookmarks**: `POST …/bookmarks { at, text, duration? }` needs `video.playback` with the look back; 1 to 500 characters, 2 h at most, not in the future. Audit `video.bookmarkCreated`.
+
+**Alarm actions** `Snapshot` and `Bookmark` (ALM §14): with the rights of the identity of the alarm actions, on every camera named or linked. The picture refers to the alarm and goes with it
+(ALM §7.5); it has no retention of its own and does not count for the limit.
+
 - Export: `video.export` permission; request (cameras, range ≤ `Video:MaxExportDuration` 2 h,
   format from capabilities, optional password) → job; status polled from the provider; when
   ready, the file is streamed into FIL `video.export` (retention 30 days) and the user notified;
   audited with range.
-- Bookmark: `CreateBookmarkAsync` from UI, ALM `Bookmark` action, automations.
 
 ## 11. API
 
@@ -274,9 +285,10 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
 | `POST /api/v1/video/cameras/{id}/ptz` | `video.ptz` | One operation (§7) |
 | `POST /api/v1/video/cameras/{id}/ptz/ticket` | `video.ptz` | → ticket for `GET /video/v1/ptz` |
 | `GET /api/v1/video/cameras/{id}/presets` | `video.ptz` | Saved positions `{ items: [{ id, name }] }` |
-| `POST /api/v1/video/cameras/{id}/snapshot` `{ at? }` | `video.live` (or playback for past) | → FileInfo |
+| `POST /api/v1/video/cameras/{id}/snapshot` | `video.live` | → file (§10); its content at `/api/v1/files/{id}` |
+| `POST /api/v1/video/cameras/{id}/playback/snapshot` `{ at }` | `video.playback` | → file |
 | `POST /api/v1/video/exports` | `video.export` | → job |
-| `POST /api/v1/video/cameras/{id}/bookmarks` | `video.playback` | |
+| `POST /api/v1/video/cameras/{id}/bookmarks` `{ at, text, duration? }` | `video.playback` | |
 | `GET /video/v1/ws` | ticket | Proxied media signalling |
 | `GET /video/v1/ptz` | ticket | Moving one camera (§7) |
 | `GET /api/v1/video/gateways` | `admin.health.view` | Gateway status |
@@ -289,10 +301,11 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
 | `Video:StreamIdleTimeout` | 60 s |
 | `Video:MaxStreamsPerUser` / `MaxPlaybackSessions` | 32 / 64 |
 | `Video:PtzHoldTime` | 30 s |
+| `Video:SnapshotRetention` | 90 days |
 | `Video:MaxExportDuration` | 2 h |
 
 Errors: `video.camera.no_provider`, `video.camera.offline`, `video.capability.unsupported`,
-`video.recording.none`, `video.preset.not_found`, `video.snapshot.too_large`, `video.playback.lookback_exceeded`, `video.playback.limit_reached`, `video.ticket.invalid`, `video.ticket.expired`,
+`video.recording.none`, `video.preset.not_found`, `video.snapshot.too_large`, `video.snapshot.limit_reached`, `video.playback.lookback_exceeded`, `video.playback.limit_reached`, `video.ticket.invalid`, `video.ticket.expired`,
 `video.ptz.locked`, `video.limit.reached`, `video.gateway.unavailable`, `video.source.failed`, `video.codec.unsupported`,
 `video.export.failed`.
 

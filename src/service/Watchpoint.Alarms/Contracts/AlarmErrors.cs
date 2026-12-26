@@ -159,6 +159,9 @@ public static class AlarmErrors
     /// <summary>An action targets the source of an alarm that has none (a system alarm).</summary>
     public const string ActionNoSource = "alarms.action.no_source";
 
+    /// <summary>An action on the linked cameras of an alarm whose source has none (argument <c>alarm</c>).</summary>
+    public const string ActionNoCamera = "alarms.action.no_camera";
+
     /// <summary>An action did not finish within its timeout (30 s).</summary>
     public const string ActionTimeout = "alarms.action.timeout";
 

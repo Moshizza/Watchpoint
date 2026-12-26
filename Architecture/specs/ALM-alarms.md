@@ -455,6 +455,8 @@ A comment may have files: photos and PDF documents (`alarm.attachment`, FIL §4)
   right to comment is asked first.
 - **Whoever sees the alarm opens its files** (§13): an open one by its audience and the right of now, a closed one as in the history, inside its window.
   For everybody else the file is not there (`files.file.not_found`).
+- **Pictures** that a `Snapshot` action took (`video.snapshot`, VID §10) refer to the alarm with the role `snapshot`. They stay as long as the history has the alarm, although no
+  comment names them, and only who has the right to their camera opens them.
 - **Nobody deletes a file by hand.** Once a day one node (lease `alarm-attachments`) takes the reference from the files older than 7 days that no comment
   names, or whose alarm is neither open nor in the history any more; the collector of FIL then deletes them. When the history does not answer, nothing is taken.
 
@@ -695,9 +697,9 @@ The database gets the places with their priorities as parts (`IAlarmAuthorizer.S
 | Command | `{ target: "source" \| { deviceId } \| { selector: { types?, categories?, locationsSubtree?, servers?, tagsAll?, tagsAny? } }, command, arguments? }` | CMD request with issuer `AlarmAction` (identity = §15); correlation alarm id; reason `alarm <rule key>`. Outcome = the request's (accepted / refused); the command itself is tracked by CMD |
 | Automation | `{ automationId, parameters }` | AUT (M8); before M8 ignored with warning |
 | Notify | `{ channels, recipients, template }` | Not run here: the transition's record asks for it and it is sent from the log (§14.1). `IAlarmNotifyActions` gives the actions of the rules to NOT, which keeps a roster that one of them names (NOT §10) |
-| Snapshot | `{ cameras: "linked" \| [ids] }` | VID (M6); before: ignored with warning |
+| Snapshot | `{ cameras: "linked" \| [ids] }` | A picture of each camera (VID §10) with the rights of the identity (§15): `video.live`. It refers to the alarm and goes with it (§7.5). 32 cameras at most; `linked`: those of the alarm, none → `alarms.action.no_camera`. Every camera is tried, the first failure is the outcome. Without the video module ignored with warning |
 | Popup | `{ userGroups?, workstations? }` | Live `Notice` `alarm.popup` to the sessions that see the alarm, members of `userGroups` when given. Every node shows it to its own sessions: the others when they read the `alarm.actionExecuted` record of the popup, with the audience of the rule as it is then (§9.1). `workstations` is not applied until sessions carry their workstation (WKS) |
-| Bookmark | `{ cameras, text }` | VID (M6); before: ignored with warning |
+| Bookmark | `{ cameras: "linked" \| [ids], text }` | A bookmark at the time of the transition in the recording of each camera, as above; `video.playback`. 1 to 500 characters |
 | Script | `{ scriptId, function }` | SCR (M8); before: ignored with warning |
 
 - Run by `AlarmActionRunner` on the transitions `raised`, `acknowledged`, `resolved`, `closed`,
@@ -707,8 +709,8 @@ The database gets the places with their priorities as parts (`IAlarmAuthorizer.S
   (timeline; record emitted on the alarm's partition, system alarms on the system stream).
   An action that times out is cancelled; an unexpected exception is `failed` with
   `alarms.action.failed`; a `source` command of a system alarm fails with `alarms.action.no_source`.
-- **Unavailable kinds** (no handler registered: Automation, Snapshot, Bookmark, Script before their
-  modules; Command without CMD or IDN) are ignored with warning 2631, counted
+- **Unavailable kinds** (no handler registered: Automation, Script before their
+  modules; Command without CMD or IDN; Snapshot and Bookmark without VID, `IAlarmVideoActions`) are ignored with warning 2631, counted
   (`outcome=unavailable`), and not recorded on the timeline. A module adds its kind by
   registering an `IAlarmActionHandler`.
 - Parameters are checked when the rule compiles (§4.2): `alarms.rule.action_invalid` at
@@ -767,7 +769,7 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 `alarms.override.invalid`, `alarms.override.scope_invalid`, `alarms.procedure.not_found`,
 `alarms.procedure.invalid` (with field errors: `steps_range`, `step_id_invalid`, `step_id_duplicate`,
 `branch_unknown`, `branch_cycle`, `parameters_invalid`), `alarms.procedure.in_use`,
-`alarms.rule.action_invalid`, `alarms.action.no_source`, `alarms.action.timeout`,
+`alarms.rule.action_invalid`, `alarms.action.no_source`, `alarms.action.no_camera`, `alarms.action.timeout`,
 `alarms.action.unavailable`, `alarms.action.failed` (the last four: `error` of `alarm.actionExecuted`).
 
 ## 17. Observability

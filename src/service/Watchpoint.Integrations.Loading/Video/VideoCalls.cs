@@ -115,6 +115,22 @@ public static class VideoCalls
             ? (move.Camera ?? throw Missing(nameof(move.Camera)), (move.Ptz ?? throw Missing(nameof(move.Ptz))).ToModel())
             : null;
 
+    /// <summary>A picture as a call.</summary>
+    /// <param name="camera">The camera.</param>
+    /// <param name="at">A time in the recording, or <see langword="null"/> for now.</param>
+    /// <returns>The call.</returns>
+    public static VideoMessage Picture(DeviceKey camera, DateTimeOffset? at) => Write(new VideoCall(VideoMethod.Snapshot, camera) { At = at });
+
+    /// <summary>Reads the picture of an answer.</summary>
+    /// <param name="answer">The answer to <see cref="Picture"/>.</param>
+    /// <returns>The picture, or the refusal of the provider.</returns>
+    /// <exception cref="JsonException">The answer cannot be read.</exception>
+    public static Result<VideoSnapshot> PictureOf(VideoMessage answer)
+    {
+        var read = Read<VideoAnswer>(answer.Json);
+        return read.Failure() is { } error ? error : new VideoSnapshot(answer.Data, read.ContentType ?? throw Missing(nameof(read.ContentType)), read.At ?? throw Missing(nameof(read.At)));
+    }
+
     /// <summary>The answer when a call did not reach the provider.</summary>
     /// <param name="error">Why.</param>
     /// <returns>The answer.</returns>
