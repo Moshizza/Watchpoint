@@ -1071,6 +1071,7 @@
       "circle": "Ces automatisations se démarreraient en boucle : {automations}.",
       "too_deep": "Au plus {max} automatisations peuvent se démarrer l'une après l'autre : {automations}.",
       "breaks_caller": "Ces automatisations démarrent celle-ci, et ce qu'elles lui donnent ne conviendrait plus : {automations}. Modifiez-les dans le même brouillon.",
+      "breaks_alarms": "{count, plural, one {# règle d'alarme ou procédure démarre} other {# règles d'alarme et procédures démarrent}} cette automatisation, et cela ne marcherait plus : elle est désactivée, se démarre autrement, ou attend d'autres valeurs que celles données.",
       "parameters": "Ce que l'étape donne ne convient plus à l'automatisation qu'elle démarre.",
       "failed": "L'automatisation démarrée n'a pas réussi."
     },

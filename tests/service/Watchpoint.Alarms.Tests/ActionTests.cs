@@ -9,6 +9,7 @@ using Watchpoint.Alarms.Internal.Actions;
 using Watchpoint.Alarms.Internal.Configuration;
 using Watchpoint.Alarms.Internal.Engine;
 using Watchpoint.Alarms.Internal.Lifecycle;
+using Watchpoint.Alarms.Internal.Procedures;
 using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Alarms.Internal.Storage;
@@ -388,6 +389,42 @@ public sealed class ActionTests : IDisposable
         automations.Refuses = Error.Conflict("aut.call.not_called");
         (await ProblemsAsync(new View(UserId.New(), entry))).ShouldBe(["Error aut.call.not_called"]);
         (await ProblemsAsync(new View(UserId.New(), entry) { IsRollback = true })).ShouldBe(["Warning aut.call.not_called"]);
+    }
+
+    [Fact]
+    public async Task ALM_U_258_The_rules_and_procedures_that_start_an_automation_are_known_as_a_draft_leaves_them()
+    {
+        var (automation, other) = (AutomationId.New(), AutomationId.New());
+        AlarmRule Rule(string key, AutomationId starts) => Harness.Rule(_forced, key: key) with
+        {
+            Enabled = false,
+            Name = LocalizedName.Of(key),
+            Actions = [Action(AlarmActionOn.Raised, AlarmActionKind.Popup, "{}"),
+                Action(AlarmActionOn.Raised, AlarmActionKind.Automation, $$"""{ "automationId": "{{starts.Value}}", "parameters": { "door": "north" } }""")],
+        };
+        Procedure Procedure(string name, AutomationId starts) => new(ProcedureId.New(), LocalizedName.Of(name),
+            [new ProcedureStep("start", ProcedureStepKind.Action, LocalizedName.Of("s"), false, JsonDocument.Parse($$"""{ "automation": "{{starts.Value}}" }""").RootElement.Clone(), null)], 1);
+        var (stays, changes, goes) = (Rule("stays", automation), Rule("changes", automation), Rule("goes", automation));
+        var store = new InMemoryAlarmRuleStore();
+        foreach (var rule in new[] { stays, changes, goes, Rule("unrelated", other) })
+        {
+            await store.SaveRuleAsync(rule, Ct);
+        }
+
+        var rules = new AlarmRuleService(store, _h.Compiler, _rules, _h.Overrides);
+        await rules.LoadAsync(Ct);
+        using var procedures = new ProcedureService(new InMemoryProcedureStore());
+        var uses = new AutomationUses(rules, procedures);
+        List<string> Of(params DraftEntry[] entries) => [.. uses.UsesOf(automation, new View(null, entries)).Select(u => $"{u.By.Kind} {u.By.Name} {u.ByHand} {u.Parameters}")];
+        static DraftEntry Entry(string type, Guid id, JsonElement? content) =>
+            new(Guid.NewGuid(), new ConfigObjectRef(type, id), content is null ? EntryOperation.Delete : EntryOperation.Update, null, content, _t0);
+
+        const string given = """False { "door": "north" }""";
+        Of().ShouldBe([$"alarms.rule changes {given}", $"alarms.rule goes {given}", $"alarms.rule stays {given}"]);
+        var (added, unreadable) = (Procedure("added", automation), JsonDocument.Parse("[]").RootElement.Clone());
+        Of(Entry(AlarmDocuments.RuleType, changes.Id.Value, AlarmDocuments.Of(Rule("changes", other)).Content), Entry(AlarmDocuments.RuleType, goes.Id.Value, null),
+            Entry(AlarmDocuments.RuleType, Guid.NewGuid(), unreadable), Entry(AlarmDocuments.ProcedureType, added.Id.Value, AlarmDocuments.Of(added).Content))
+            .ShouldBe([$"alarms.rule stays {given}", "alarms.procedure added True "]);
     }
 
     [Theory]

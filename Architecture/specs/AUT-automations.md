@@ -157,6 +157,7 @@ Checked with the documents of all automations as they will be after the draft (`
 | **No circle**, directly or through others, and at most 5 in a row, as at the start (§7.2) | `aut.call.circle`, `aut.call.too_deep`, with the names in their order |
 | The identity has `automations.run` for the whole place of the other one | `aut.identity.missing_rights` |
 | An automation that others start still takes what they give; they can change in the same draft | `aut.call.breaks_caller` |
+| Alarm rules and procedures that start this one still can: it is on, is started in that way, and takes what they give. Asked through the host (`IAutomationStarters`), as they will be after the draft, rules that are off included | `aut.call.breaks_alarms` (warning, with `references`: who may not see alarm rules is told how many) |
 
 - An automation that another one starts is not deleted (reference).
 - `automations.run` is a right of the identity as every other: whoever publishes must hold it too, for the same place (`aut.identity.not_delegable`, §5.1). Nobody
@@ -480,7 +481,7 @@ Health (HLT §5): `configuration.automations` is an error when an automation tha
 Live topic `automationRuns` (filter automation ids/status) and `automationTasks` (own).
 
 Problems of a document (§5): `aut.key.duplicate`, `aut.block.not_available`, `aut.trigger.event_unknown`,
-`aut.trigger.scope_empty`, `aut.trigger.no_property`, `aut.trigger.never`, `aut.call.not_called`, `aut.call.disabled`, `aut.call.circle`, `aut.call.too_deep`, `aut.call.breaks_caller`, `aut.call.parameters`, `aut.call.failed`, `aut.flow.empty`, `aut.flow.too_deep`, `aut.flow.start_unclear`, `aut.flow.cycle`, `aut.flow.step_unknown`, `aut.flow.branch_twice`,
+`aut.trigger.scope_empty`, `aut.trigger.no_property`, `aut.trigger.never`, `aut.call.not_called`, `aut.call.disabled`, `aut.call.circle`, `aut.call.too_deep`, `aut.call.breaks_caller`, `aut.call.breaks_alarms`, `aut.call.parameters`, `aut.call.failed`, `aut.flow.empty`, `aut.flow.too_deep`, `aut.flow.start_unclear`, `aut.flow.cycle`, `aut.flow.step_unknown`, `aut.flow.branch_twice`,
 `aut.flow.branch_unknown`, `aut.expression.invalid`, `aut.expression.type`, `aut.placeholder.unknown`, `aut.calendar.unknown`,
 `aut.variable.unknown`, `aut.command.unsupported`, `aut.command.approval_required`, `aut.target.empty`, `aut.target.not_published`,
 `aut.identity.unusable`, `aut.identity.missing_rights`, `aut.identity.rights_by_calendar`, `aut.identity.priorities`, `aut.identity.not_delegable`,
