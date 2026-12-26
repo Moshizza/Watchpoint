@@ -106,7 +106,8 @@ request context use `AuditActor.System("scheduler")`.
 | maintenance | `started`, `extended`, `ended`, `autoEnded` |
 | integrations | `packageInstalled`, `packageRemoved`, `connectionEnabled`, `connectionDisabled`, `diagnosticActionRun`, `connectionUpgradeStarted`, `connectionUpgradeCancelled`, `connectionUpgraded`, `connectionUpgradeRolledBack`, `connectionUpgradeRefused` (IRT §11), `hostPaired`, `hostPairingCodeCreated`, `hostDeleted`, `hostRestarted`, `hostCertificateRenewed` (M4, IHO §7–§8) |
 | privacy | `personalDataViewed` (aggregate), `personalDataPurged` (HIS §12), `subjectExported`, `subjectErased`, `eventsExported` |
-| video (M6), licence (M7), scripts (M8), cluster (M9) | added by those specs |
+| video | `liveViewed` (once per person and camera in 10 min, VID §6) |
+| licence (M7), scripts (M8), cluster (M9) | added by those specs |
 | audit | `chainVerificationFailed`, `checkpointCreated`, `retentionPurged`, `exported` |
 
 Each action has a translation key `audit.action.<module>.<verb>` (en/fr/ar).

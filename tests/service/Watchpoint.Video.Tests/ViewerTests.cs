@@ -139,6 +139,43 @@ public sealed class ViewerTests
     }
 
     [Fact]
+    public async Task VID_U_069_A_node_that_cannot_read_who_was_signed_out_shows_video_until_the_sign_in_is_over()
+    {
+        await using var node = await VideoHarness.StartAsync();
+        var viewer = await node.WatchAsync();
+        await viewer.ConnectAsync();
+        var end = viewer.ReadAsync();
+        node.Sessions.MayMissRevocations = true;
+
+        node.Time.Advance(TimeSpan.FromMinutes(9));
+        await node.TicketAsync();
+        end.IsCompleted.ShouldBeFalse("operators keep their picture while the database is down");
+        await node.AdvanceUntilAsync(() => end.IsCompleted);
+
+        node.Time.GetUtcNow().ShouldBeGreaterThanOrEqualTo(VideoHarness.Alice.SignedUntil!.Value);
+        viewer.Reason.ShouldBe(EndReasons.Unconfirmed);
+        await viewer.Served;
+        AssertEnded(viewer);
+    }
+
+    [Fact]
+    public async Task VID_U_069_Otherwise_a_stream_goes_on_when_the_sign_in_was_renewed()
+    {
+        await using var node = await VideoHarness.StartAsync();
+        var viewer = await node.WatchAsync();
+        var end = viewer.ReadAsync();
+        for (var minute = 0; minute < 20; minute++)
+        {
+            node.Time.Advance(TimeSpan.FromMinutes(1));
+            await Task.Yield();
+        }
+
+        end.IsCompleted.ShouldBeFalse();
+        await viewer.CloseAsync();
+        await viewer.Served;
+    }
+
+    [Fact]
     public async Task VID_U_011_Somebody_else_goes_on()
     {
         await using var node = await VideoHarness.StartAsync();

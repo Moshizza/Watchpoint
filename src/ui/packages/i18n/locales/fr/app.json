@@ -188,6 +188,9 @@
       "licence": {
         "activated": "Licence importée",
         "importRefused": "Importation de licence refusée"
+      },
+      "video": {
+        "liveViewed": "Vidéo en direct consultée"
       }
     }
   },

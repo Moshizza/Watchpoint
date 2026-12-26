@@ -12,6 +12,9 @@ internal static class EndReasons
     public const string Left = "left";
     public const string SessionRevoked = "sessionRevoked";
     public const string RightLost = "rightLost";
+
+    /// <summary>The node cannot read who was signed out, and the sign-in the stream was asked for with is over (spec IDN §6.2).</summary>
+    public const string Unconfirmed = "unconfirmed";
     public const string GatewayLost = "gatewayLost";
     public const string Protocol = "protocol";
     public const string Shutdown = "shutdown";
@@ -216,6 +219,11 @@ internal sealed class Viewer(string agent, TicketGrant grant, WebSocket client, 
                 if (sessions.IsRevoked(grant.Requester.Session))
                 {
                     return EndReasons.SessionRevoked;
+                }
+
+                if (sessions.MayMissRevocations && !(time.GetUtcNow() < grant.Requester.SignedUntil))
+                {
+                    return EndReasons.Unconfirmed;
                 }
 
                 if (!rights.Check(grant.Camera, grant.Requester, VideoRights.Live).IsSuccess)

@@ -57,21 +57,31 @@ Measurements and reasons: [ADR-004](../decisions/ADR-004-media-gateway-go2rtc.md
 - **go2rtc** (MIT) and an **LGPL** build of **FFmpeg** are programs beside the service: `<Paths:Binaries>/go2rtc(.exe)` and `ffmpeg(.exe)`, like `nats-server`.
   Version, SHA-256 and origin are in `deploy/versions.env`; `tools/ci/fetch-media.sh` gets them. One gateway per node in M6; edge gateways on remote hosts
   later (`GatewayRegistry` abstracts location).
-- `Go2rtcSupervisor` starts it through the supervisor of HST §7 with a configuration written at every start: only the modules `api, ws, http, rtsp, webrtc, mp4,
-  mjpeg, ffmpeg`; `api.listen: 127.0.0.1:<random port>` with a random password that is asked on loopback too; `api.allow_paths` with the four paths the node
-  uses; no RTSP listener; `webrtc.listen: :<Video:WebRtcPort>` (UDP+TCP, default 8555) with `candidates` = node addresses (`Video:WebRtcCandidates`, default
-  all non-loopback interface addresses) and **no STUN server**; no static streams; `log.level: warn`; `ffmpeg.bin` = the shipped FFmpeg, used for single
-  pictures only. Health: `GET /api` every 10 s.
+- The node starts it through the supervisor of HST §7 (`IGatewayProcess`, implemented by the host) with a configuration written at every start: only the modules
+  `api, ws, http, rtsp, webrtc, mp4, mjpeg, mpeg, ffmpeg`; its interface is a **Unix socket** in `<Paths:Data>/video` (folder of the service's user only, no TCP port)
+  with a password that is new at every start of the node; `api.allow_paths` with the four paths the node uses; no RTSP listener; `webrtc.listen:
+  :<Video:WebRtcPort>` (UDP+TCP, default 8555) with `candidates` = node addresses and `Video:WebRtcCandidates` and **no STUN server**; no static streams;
+  `log.level: warn`; `ffmpeg.bin` = the shipped FFmpeg, used for single pictures only. When the data folder is too long for the path of a socket, the socket is in
+  the folder for temporary files.
+- **Health**: `GET /api` every 10 s; three missed answers restart it. After a restart the node adds the streams again; viewers connect again with a new ticket.
+  Without the program (log 3302) the node has no video and is otherwise the same.
 - **No transcoding.** H.265 is passed on; a client that cannot show it is told so and may take another profile.
 - Streams are added with `PATCH /api/streams?name=<random>&src=<source>` (`PUT` would write the address into the configuration file); removed when unused for
-  `Video:StreamIdleTimeout` (60 s after the last viewer leaves). Only `rtsp`, `rtsps`, `http` and `https` addresses without spaces and braces are passed on:
-  other kinds can start programs or read files.
+  `Video:StreamIdleTimeout` (60 s after the last viewer leaves). Only `rtsp`, `rtsps`, `http` and `https` addresses without user, fragment,
+  spaces, braces and backslashes are passed on: go2rtc knows kinds and options that start programs or read files. The name is random and new for every stream.
+- **Redirects**: go2rtc follows up to ten of a camera, also to another host, and has no setting against it. It does not send the credentials to another host, and
+  the kinds of address after a redirect are those of the module that follows it (HTTP or RTSP).
 - Clients never talk to go2rtc directly. The node has **one endpoint**, `GET /video/v1/ws?ticket=`: it validates the ticket and connects to go2rtc
-  `/api/ws?src=<stream>` on loopback (WebRTC signalling, and MSE as fallback). It reads the messages: one `webrtc/offer`, `webrtc/candidate` and `mse` go
-  through, everything else ends the connection. There is no WHEP endpoint: without a connection the node could not end the stream.
+  `/api/ws?src=<stream>` over the socket (WebRTC signalling, and MSE as fallback). It reads the messages: one `webrtc/offer` of a client that only receives and one
+  `mse` go through; everything else ends the connection. The addresses of the client (`webrtc/candidate`, and those in the offer) are left out: go2rtc would send
+  to each of them, whoever it belongs to, and the client calls first anyway. An error of go2rtc reaches the client as `video.codec.unsupported` or
+  `video.source.failed`, never with its text. There is no WHEP endpoint: without a connection the node could not end the stream.
   Media itself flows by WebRTC (UDP 8555 / TCP 8555) directly between client and go2rtc.
+- **The media port** answers only to a client that knows the ICE credentials of a running stream, which only the answer to its own offer holds; anybody else gets
+  nothing, over UDP and TCP. After the end of the stream the same credentials get nothing either (VID-I-008).
 - **A stream ends with its connection** to the node, whoever closes it. go2rtc goes on with WebRTC when the socket closes, so the node first sends a second
-  offer of the same peer with ICE credentials that nobody has. If go2rtc still lists the viewer 45 s later, the gateway is started again.
+  offer of the same peer with ICE credentials that nobody has. If go2rtc still lists the viewer 45 s later (it takes about 30 s by
+  itself to forget one), the gateway is started again: log 3303, and `video.forcedRestarts` in health.
 
 ## 5. Video provider contract (T6.05)
 
@@ -128,6 +138,9 @@ Standard type `video.camera` (added to SCM library by T6.05): capabilities `heal
 geometry), `ptz` (optional; commands `ptz.gotoPreset {preset}` (normal), `ptz.home`), `tamper` (optional), so that
 CMD/automations can drive presets; continuous PTZ goes through §7, not CMD (latency).
 
+In a cluster the node the client is connected to serves the stream. Until the calls between nodes are there (T6.05, part 4b), it does so only for connections it
+runs itself; others are `video.camera.offline`.
+
 Stream addresses must be reachable **by the gateway of every node** (for remote hosts in M9, an edge gateway on the host).
 
 ## 6. Stream requests and tickets (T6.05)
@@ -145,16 +158,20 @@ public sealed record StreamTicket(string Ticket /* 256-bit random, base64url */,
 
 1. Rights (RGT): live → `video.live` on the camera; playback → `video.playback` with
    `MaxLookback` constraint (start ≥ now − lookback, else `video.playback.lookback_exceeded`);
-   client kind allowed (mobile: live only in v1).
+   client kind allowed (mobile: live only in v1). A camera the person does not see (`operate.devices.view`) is not found; one they see and may not watch is refused.
 2. Resolve the camera's connection → `IVideoProvider` (`video.camera.no_provider` otherwise),
    capability check.
-3. **Reuse**: live streams are shared per (camera, profile) — `streamKey = live-<camera>-<profile>`;
-   playback streams are per viewer (`pb-<uuid>`).
+3. **Reuse**: live streams are shared per (camera, profile); playback streams are per viewer. The connector is asked for the source at every request, so that a
+   camera that was disabled or has another password is noticed.
 4. Get source (with credentials from the provider; credentials embedded in the go2rtc source URL
-   only on loopback API, never logged — redaction of `rtsp://user:pass@`), register with go2rtc
+   only, never logged: every address in what go2rtc writes is cut to its kind), register with go2rtc
    if not registered; refresh sources that expire (`ExpiresAt` − 10 s) transparently.
 5. Issue a **one-time ticket** bound to (user session, stream key, client IP), valid 30 s for the
-   first connection; the proxy consumes it. Session revocation closes the proxied WebSocket.
+   first connection; the proxy consumes it, also when it was not good. Only the node that gave it knows it (as a hash).
+   **While a stream runs** the node asks every second for the session and the right, whatever node took them away: the stream then ends within 2 s of the
+   moment this node knows (IDN §6.2, RGT §11.1), with close code 4000 and a reason: `sessionRevoked`, `rightLost`, `gatewayLost`, `protocol`, `shutdown`,
+   `unconfirmed`. The last one is of a node that cannot read who was signed out: a stream there ends when the access token it was asked for with is over
+   (IDN §6.2), and live video belongs to the reads that go on until then.
 6. Audit `video.liveViewed` (aggregated per user × camera × 10 min) and `video.playbackViewed`
    (range) — AUD action catalogue additions.
 
@@ -241,15 +258,20 @@ node); 429-like `video.limit.reached`.
 
 Errors: `video.camera.no_provider`, `video.camera.offline`, `video.capability.unsupported`,
 `video.recording.none`, `video.preset.not_found`, `video.snapshot.too_large`, `video.playback.lookback_exceeded`, `video.ticket.invalid`, `video.ticket.expired`,
-`video.ptz.locked`, `video.limit.reached`, `video.gateway.unavailable`, `video.source.failed`,
+`video.ptz.locked`, `video.limit.reached`, `video.gateway.unavailable`, `video.source.failed`, `video.codec.unsupported`,
 `video.export.failed`.
 
 | EventId | Level | Message |
 |---|---|---|
-| 3300 | Information | Media gateway started on node (WebRTC {Port}, candidates {Candidates}) |
-| 3301 | Error | Media gateway exited ({ExitCode}); restarting |
-| 3310 | Debug | Stream {StreamKey} registered for camera {Camera} ({Profile}) |
+| 3300 | Information | Media gateway {Version} answers (WebRTC port {Port}) |
+| 3301 | Error | Media gateway does not answer: {Reason} |
+| 3302 | Information | No media gateway: {Path} is not there; this node shows no video |
+| 3303 | Error | Media gateway is started again: {Viewers} viewers did not end within {Seconds} s |
+| 3310 | Debug | Stream of camera {Camera} registered ({Profile}) |
 | 3311 | Warning | Stream source for {Camera} failed: {Error} |
+| 3312 | Information | Stream of camera {Camera} for {User} ended: {Reason} |
+| 3313 | Warning | Streams could not be tidied: {Error} |
+| 3314 | Warning | The media gateway did not confirm the end of a stream of camera {Camera}; it is watched |
 | 3320 | Information | PTZ lock on {Camera} taken by {User} (priority {Priority}) |
 | 3330 | Information | Export {ExportId} for {Cameras} cameras ready ({Bytes} bytes) |
 
@@ -258,10 +280,10 @@ Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.vie
 
 ## 13. Security
 
-- go2rtc API bound to loopback and behind a password, no RTSP listener; only the WebRTC port is exposed; the proxy validates
+- go2rtc's interface is a Unix socket only the service's user reaches, behind a password; no RTSP listener; only the WebRTC port is exposed; the proxy validates
   tickets (one-time, short-lived, bound to session and IP) and enforces session revocation.
-- Camera credentials only travel from the provider to go2rtc on loopback; URLs with credentials
-  are redacted in logs and diagnostics.
+- Camera credentials only travel from the provider to go2rtc over its socket; addresses of streams are in no log,
+  error, answer, audit record or file.
 - Bundled FFmpeg is an LGPL build (no GPL components) — licence check in CI (DEP).
 
 ## 14. Tests

@@ -11,20 +11,23 @@ namespace Watchpoint.Video;
 /// <summary>Registers video (spec VID).</summary>
 public static class VideoModule
 {
-    /// <summary>Adds the media gateway and the streams. Registry, rights, sessions, connections, audit and the supervisor come from their modules.</summary>
+    /// <summary>Adds the media gateway and the streams. Registry, rights, sessions, connections, audit and <see cref="IGatewayProcess"/> come from the host.</summary>
     /// <param name="services">The services.</param>
     /// <param name="settings">The settings.</param>
     /// <param name="node">The name of the node.</param>
+    /// <param name="dataFolder">The data folder of the node.</param>
+    /// <param name="binariesFolder">The folder of the programs beside it.</param>
     /// <returns>The services.</returns>
-    public static IServiceCollection AddWatchpointVideo(this IServiceCollection services, VideoSettings settings, string node)
+    public static IServiceCollection AddWatchpointVideo(this IServiceCollection services, VideoSettings settings, string node, string dataFolder, string binariesFolder)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(settings);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(settings);
         services.AddSingleton<VideoMetrics>();
+        services.AddSingleton(new VideoFolders(dataFolder, binariesFolder));
         services.AddSingleton<GatewayFiles>();
-        services.AddSingleton<IGatewayProcess, GatewayProcess>();
+        services.AddSingleton<IGatewayFiles>(sp => sp.GetRequiredService<GatewayFiles>());
         services.AddSingleton<IGatewayClient, GatewayClient>();
         services.AddSingleton<GatewayMonitor>();
         services.AddSingleton<VideoRights>();

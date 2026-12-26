@@ -66,7 +66,7 @@ public sealed record HealthSnapshot(DateTimeOffset At, HealthStatus Overall, IRe
 | Records aside (T9.02n) | `pipeline.<node>.aside`, only in a cluster: records of devices this node does not know yet (PIP §7.6) | the oldest waits > 60 s → Warning; values given up, until nothing waits any more → Error |
 | Cluster (T9.01b) | `cluster.witness`: how many servers form the majority of the event log; `cluster.removed.<node>`: a removed node that still knows the secrets of the site, until somebody acknowledges it (CLU §4.2). Site-wide, only in a cluster | two servers → Warning; each removed node → Warning |
 | Integrations | Per connection state, reasons, flooding, silent connector; per host state, restarts | state Faulted → Error; Degraded/Reconnecting > 5 min → Warning |
-| Video | Gateways up, streams, WebRTC failures rate | gateway down → Error |
+| Video | Gateways up, streams, WebRTC failures rate, forced restarts (VID §4) | gateway down → Error |
 | Scripts | Script host up, suspended scripts, limit breaches/h | suspended → Warning |
 | PDF | Per node with the browser of PDF reports (RPT §6.3): whether it starts | does not start, or not in its sandbox → Warning |
 | Files | Disk usage per category, quota usage, integrity issues, replication backlog | quota 80/95 %; integrity → Error |

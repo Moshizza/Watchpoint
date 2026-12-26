@@ -36,7 +36,7 @@ internal sealed class VideoHarness : IAsyncDisposable
         _loggers = LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Trace).AddProvider(Logs));
         Settings = settings ?? new VideoSettings();
         Rights = new VideoRights(Grants, Time);
-        Monitor = new GatewayMonitor(Go2rtc, Go2rtc, Settings, Time, _loggers.CreateLogger<GatewayMonitor>());
+        Monitor = new GatewayMonitor(Go2rtc, Go2rtc, Go2rtc, Settings, Time, _loggers.CreateLogger<GatewayMonitor>());
         Tickets = new Tickets(Time);
         Broker = new StreamBroker(Cameras, Go2rtc, Monitor, Tickets, Settings, Time, _loggers.CreateLogger<StreamBroker>());
         Viewers = new Viewers(Broker, Go2rtc, Monitor, Tickets, Rights, Sessions, Audit, Cameras, Metrics, Time, _loggers.CreateLogger<Viewers>());
@@ -47,7 +47,7 @@ internal sealed class VideoHarness : IAsyncDisposable
 
     public static DeviceId Camera { get; } = TestIds.Device(1);
 
-    public static VideoRequester Alice { get; } = new(TestIds.User(1), SessionId.From(TestIds.Uuid(11)), ClientKind.Desktop, "10.0.0.1", "desk-1");
+    public static VideoRequester Alice { get; } = new(TestIds.User(1), SessionId.From(TestIds.Uuid(11)), ClientKind.Desktop, "10.0.0.1", "desk-1", ScriptedVideoProvider.T0.AddMinutes(10));
 
     public FakeTimeProvider Time { get; } = new(ScriptedVideoProvider.T0);
 
@@ -206,6 +206,8 @@ internal sealed class FakeGrants : IRightsEvaluator
 
     public bool HasPermission(UserId user, PermissionCode permission, DateTimeOffset now) => throw new NotSupportedException();
 
+    public IReadOnlyList<PriorityScope> GetPriorityScopes(UserId user, PermissionCode permission, DateTimeOffset now) => throw new NotSupportedException();
+
     public IVisibleScope GetVisibleScope(UserId user, PermissionCode permission, DateTimeOffset now) => throw new NotSupportedException();
 
     public IReadOnlyList<GrantExplanation> Explain(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now) => throw new NotSupportedException();
@@ -214,6 +216,8 @@ internal sealed class FakeGrants : IRightsEvaluator
 internal sealed class FakeSessions : ISessionRegistry
 {
     public ConcurrentDictionary<SessionId, bool> Revoked { get; } = new();
+
+    public bool MayMissRevocations { get; set; }
 
     public bool IsRevoked(SessionId id) => Revoked.ContainsKey(id);
 

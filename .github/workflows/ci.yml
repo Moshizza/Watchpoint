@@ -125,6 +125,15 @@ jobs:
       - name: Pinned nats-server
         run: tools/ci/fetch-nats-server.sh linux-amd64.tar.gz ci-output/nats
 
+      - name: Cache go2rtc
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ci-output/media/archives
+          key: go2rtc-${{ runner.os }}-${{ hashFiles('deploy/versions.env') }}
+
+      - name: Pinned go2rtc
+        run: tools/ci/fetch-media.sh linux-amd64 ci-output/media gateway
+
       # The test projects hold many copies of the same assemblies: a long compression window stores each once.
       - name: Pack
         run: |

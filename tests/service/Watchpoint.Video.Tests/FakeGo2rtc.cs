@@ -9,7 +9,7 @@ using Watchpoint.Video.Internal.Proxy;
 namespace Watchpoint.Video.Tests;
 
 /// <summary>A stand-in for go2rtc and its process: what it was told, and answers like those of the real one (ADR-004).</summary>
-internal sealed class FakeGo2rtc : IGatewayClient, IGatewayProcess, IDisposable
+internal sealed class FakeGo2rtc : IGatewayClient, IGatewayProcess, IGatewayFiles, IDisposable
 {
     private readonly List<WebSocket> _sockets = [];
 
@@ -41,7 +41,9 @@ internal sealed class FakeGo2rtc : IGatewayClient, IGatewayProcess, IDisposable
 
     public event Action? Ended;
 
-    public Task StartAsync(CancellationToken ct)
+    public GatewayProgram Prepare() => new(Program, [], "/", line => line);
+
+    public Task StartAsync(GatewayProgram program, CancellationToken ct)
     {
         Starts++;
         return Task.CompletedTask;

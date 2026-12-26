@@ -4,17 +4,31 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using Watchpoint.Hosting;
-using Watchpoint.Hosting.Supervision;
 using Watchpoint.Video.Contracts;
 
 namespace Watchpoint.Video.Internal.Gateway;
+
+/// <summary>The folders of the node.</summary>
+/// <param name="Data">What it keeps.</param>
+/// <param name="Binaries">The programs beside it.</param>
+internal sealed record VideoFolders(string Data, string Binaries);
+
+/// <summary>The program of the gateway on this machine; a stand-in in tests.</summary>
+internal interface IGatewayFiles
+{
+    bool Installed { get; }
+
+    string Program { get; }
+
+    /// <summary>Writes the configuration and says how to start the program.</summary>
+    GatewayProgram Prepare();
+}
 
 /// <summary>
 /// The programs and the configuration of go2rtc (spec VID §4, ADR-004). Its interface is a Unix socket in a folder of the service's user and asks for a password
 /// that is new at every start of the node: no TCP port, and nobody else on the machine can put something in its place.
 /// </summary>
-internal sealed partial class GatewayFiles(NodePaths paths, VideoSettings settings)
+internal sealed partial class GatewayFiles(VideoFolders folders, VideoSettings settings) : IGatewayFiles
 {
     public const string User = "watchpoint";
 
@@ -24,11 +38,11 @@ internal sealed partial class GatewayFiles(NodePaths paths, VideoSettings settin
     /// <summary>The parts of go2rtc the node uses. Those that start programs (<c>exec</c>, <c>echo</c>, <c>expr</c>) are not among them.</summary>
     private static readonly string[] _modules = ["api", "ws", "http", "rtsp", "webrtc", "mp4", "mjpeg", "mpeg", "ffmpeg"];
 
-    private readonly string _folder = SocketFolder(Path.Combine(paths.Data, "video"));
+    private readonly string _folder = SocketFolder(Path.Combine(folders.Data, "video"));
 
     public string Password { get; } = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
 
-    public string Program { get; } = Path.GetFullPath(Path.Combine(paths.Binaries, OperatingSystem.IsWindows() ? "go2rtc.exe" : "go2rtc"));
+    public string Program { get; } = Path.GetFullPath(Path.Combine(folders.Binaries, OperatingSystem.IsWindows() ? "go2rtc.exe" : "go2rtc"));
 
     public string Socket => Path.Combine(_folder, "gateway.sock");
 
@@ -38,7 +52,7 @@ internal sealed partial class GatewayFiles(NodePaths paths, VideoSettings settin
 
     /// <summary>Writes the configuration and says how to start the program.</summary>
     /// <returns>The process.</returns>
-    public ProcessSpec Prepare()
+    public GatewayProgram Prepare()
     {
         if (OperatingSystem.IsWindows())
         {
@@ -55,15 +69,7 @@ internal sealed partial class GatewayFiles(NodePaths paths, VideoSettings settin
         File.Delete(Configuration);
         File.Delete(Socket);
         File.WriteAllText(Configuration, Render());
-        return new ProcessSpec
-        {
-            Name = "go2rtc",
-            Executable = Program,
-            Arguments = ["-config", Configuration],
-            WorkingDirectory = _folder,
-            LogCategory = "Watchpoint.Child.Go2rtc",
-            OutputFilter = HideAddresses,
-        };
+        return new GatewayProgram(Program, ["-config", Configuration], _folder, HideAddresses);
     }
 
     internal string Render()
@@ -92,7 +98,7 @@ internal sealed partial class GatewayFiles(NodePaths paths, VideoSettings settin
                 List("ice_servers", []);
                 List("candidates", settings.WebRtcCandidates.Select(c => new Uri("tcp://" + c).Port > 0 ? c : c + ":" + port));
             });
-            Section("ffmpeg", () => json.WriteString("bin", Path.GetFullPath(Path.Combine(paths.Binaries, OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg"))));
+            Section("ffmpeg", () => json.WriteString("bin", Path.GetFullPath(Path.Combine(folders.Binaries, OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg"))));
             Section("log", () =>
             {
                 json.WriteString("level", "warn");

@@ -67,7 +67,7 @@ public static class VideoEndpoints
     private static VideoRequester Requester(HttpContext http)
     {
         var user = http.CurrentUser();
-        return new(user.UserId, user.SessionId, user.ClientKind, Address(http), user.WorkstationName);
+        return new(user.UserId, user.SessionId, user.ClientKind, Address(http), user.WorkstationName, user.TokenExpiresAt);
     }
 
     /// <summary>The address of the client; the same one is written in two ways when the node listens on IPv6 too.</summary>

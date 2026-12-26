@@ -1,7 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Audit.Contracts;
-using Watchpoint.Hosting;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Video.Contracts;
@@ -18,9 +17,8 @@ public sealed class ModuleTests
     public async Task VID_U_002_The_module_starts_the_gateway_and_stops_with_the_node()
     {
         using var go2rtc = new FakeGo2rtc();
-        var services = new ServiceCollection().AddLogging().AddWatchpointVideo(new VideoSettings(), "node-1");
-        services.AddSingleton(new NodePaths("/nowhere", "/nowhere", "/nowhere", "/nowhere"));
-        services.AddSingleton<IGatewayProcess>(go2rtc).AddSingleton<IGatewayClient>(go2rtc);
+        var services = new ServiceCollection().AddLogging().AddWatchpointVideo(new VideoSettings(), "node-1", "/nowhere", "/nowhere");
+        services.AddSingleton<IGatewayProcess>(go2rtc).AddSingleton<IGatewayFiles>(go2rtc).AddSingleton<IGatewayClient>(go2rtc);
         services.AddSingleton<ICameras>(new FakeCameras()).AddSingleton<IRightsEvaluator>(new FakeGrants());
         services.AddSingleton<ISessionRegistry>(new FakeSessions()).AddSingleton<IAuditSink>(new FakeAudit());
         var node = services.BuildServiceProvider();

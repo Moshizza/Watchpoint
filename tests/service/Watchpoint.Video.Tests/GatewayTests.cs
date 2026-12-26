@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Shouldly;
-using Watchpoint.Hosting;
 using Watchpoint.Video.Contracts;
 using Watchpoint.Video.Internal.Gateway;
 using Xunit;
@@ -200,5 +199,5 @@ public sealed class GatewayTests : IDisposable
 
     private GatewayFiles Files(VideoSettings? settings = null) => new(Paths(Path.Combine(_folder, "data")), settings ?? new VideoSettings());
 
-    private NodePaths Paths(string data) => new(data, _folder, _folder, Path.Combine(_folder, "bin"));
+    private VideoFolders Paths(string data) => new(data, Path.Combine(_folder, "bin"));
 }

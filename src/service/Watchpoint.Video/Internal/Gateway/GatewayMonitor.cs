@@ -1,54 +1,13 @@
 using Microsoft.Extensions.Logging;
-using Watchpoint.Hosting.Supervision;
 using Watchpoint.Video.Contracts;
 
 namespace Watchpoint.Video.Internal.Gateway;
-
-/// <summary>Starts go2rtc; a stand-in in tests.</summary>
-internal interface IGatewayProcess
-{
-    bool Installed { get; }
-
-    string Program { get; }
-
-    /// <summary>Raised when the program ended or is being ended; the supervisor starts it again.</summary>
-    event Action? Ended;
-
-    Task StartAsync(CancellationToken ct);
-
-    Task RestartAsync(CancellationToken ct);
-}
-
-internal sealed class GatewayProcess(GatewayFiles files, ISupervisor supervisor) : IGatewayProcess
-{
-    private ISupervisedProcessHandle? _handle;
-
-    public bool Installed => files.Installed;
-
-    public string Program => files.Program;
-
-    public event Action? Ended;
-
-    public async Task StartAsync(CancellationToken ct)
-    {
-        _handle = await supervisor.StartAsync(files.Prepare(), ct).ConfigureAwait(false);
-        _handle.StateChanged += (_, state) =>
-        {
-            if (state != SupervisedProcessState.Running)
-            {
-                Ended?.Invoke();
-            }
-        };
-    }
-
-    public Task RestartAsync(CancellationToken ct) => _handle?.RestartAsync(ct) ?? Task.CompletedTask;
-}
 
 /// <summary>
 /// Watches the gateway (spec VID §4): whether it answers, and that it sends nothing to a viewer the node has ended. go2rtc has no call to end a viewer, so the
 /// last way to do it is to start it again; the other viewers connect again by themselves.
 /// </summary>
-internal sealed class GatewayMonitor(IGatewayProcess process, IGatewayClient client, VideoSettings settings, TimeProvider time, ILogger<GatewayMonitor> logger) : IAsyncDisposable
+internal sealed class GatewayMonitor(IGatewayProcess process, IGatewayFiles files, IGatewayClient client, VideoSettings settings, TimeProvider time, ILogger<GatewayMonitor> logger) : IAsyncDisposable
 {
     /// <summary>How long go2rtc may still list a viewer that ended: it notices after about 30 s that a WebRTC client is gone (ADR-004).</summary>
     public static readonly TimeSpan EndedGrace = TimeSpan.FromSeconds(45);
@@ -77,7 +36,7 @@ internal sealed class GatewayMonitor(IGatewayProcess process, IGatewayClient cli
     /// <summary>Gets the user agents of the viewers that may be there.</summary>
     public Func<IReadOnlySet<string>> Viewers { get; set; } = () => new HashSet<string>();
 
-    public bool Installed => process.Installed;
+    public bool Installed => files.Installed;
 
     public bool IsUp => _version is not null;
 
@@ -128,13 +87,13 @@ internal sealed class GatewayMonitor(IGatewayProcess process, IGatewayClient cli
     /// <summary>Starts the gateway and the watch, once the node has cleaned up what an earlier one left.</summary>
     public void Start()
     {
-        if (process.Installed)
+        if (files.Installed)
         {
             _loop = Task.Run(RunAsync);
         }
         else
         {
-            VideoLog.GatewayMissing(logger, process.Program);
+            VideoLog.GatewayMissing(logger, files.Program);
         }
     }
 
@@ -157,7 +116,7 @@ internal sealed class GatewayMonitor(IGatewayProcess process, IGatewayClient cli
         process.Ended += OnEnded;
         try
         {
-            await process.StartAsync(ct).ConfigureAwait(false);
+            await process.StartAsync(files.Prepare(), ct).ConfigureAwait(false);
             while (true)
             {
                 var wake = Volatile.Read(ref _wake).Task;
