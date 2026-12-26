@@ -261,6 +261,7 @@ export const siteObjectType: ConfigObjectType = {
     return { content: siteDocument(site), version: site.version };
   },
   schema: registrySchemas.site,
+  permanent: true,
   label: nameLabel,
 };
 

@@ -297,7 +297,7 @@ and saved on their own (`PATCH /connections/{id}`), at once; the form says so be
   time zone (IANA list), address, coordinates (both or empty; a line says which point counts: its own, that of the nearest location around it by name, the
   site's, or none; T1.26), custom fields (as the device's, T3.12e). Moves and deletes are entries of the active draft (locations have no quick edit).
 - **SiteEditor** (`/config/locations/site`, T1.26), linked from the top of the locations: name, time zone (never empty), address and coordinates of the site, in the
-  active draft. What another time zone moves is the draft's warning at the field and in the publish dialog (CFG §4).
+  active draft; it cannot be deleted. What another time zone moves is the draft's warning at the field and in the publish dialog (CFG §4).
 - **TagsEditor**: list with colour, key, family, usage count; merge two tags (bulk entries: every device carrying
   the merged tag gets the other one, then the merged tag's deletion). Tag documents carry no description (CFG §5).
   Counts (tag usage here, devices of a subtree in LocationsEditor) page through `GET /devices?tag=|location=`

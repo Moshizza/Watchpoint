@@ -768,7 +768,8 @@ describe('locations', () => {
     await waitFor(() => {
       expect(zone.value).toBe('Europe/Paris');
     });
-    // The site always has a time zone.
+    // There is always a site, and it always has a time zone.
+    expect(within(editor).queryByRole('button', { name: 'Delete' })).toBeNull();
     expect([...zone.options].some((o) => o.value === '')).toBe(false);
     await user.selectOptions(zone, 'Asia/Tokyo');
     await user.type(within(editor).getByLabelText('Address'), '1 Main Street');
