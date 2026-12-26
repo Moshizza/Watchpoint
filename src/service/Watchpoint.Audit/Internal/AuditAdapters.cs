@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Secrets.Contracts;
@@ -39,5 +40,20 @@ internal sealed class SecretsAuditAdapter(IAuditSink sink) : ISecretsAuditSink
             // The sink completes when the record is queued; the secrets vault cannot await here.
             _ = task.AsTask();
         }
+    }
+}
+
+/// <summary>Records the configuration changes the API refused to a client that is not a desktop (spec API §5.3).</summary>
+internal sealed class RefusedRequestAudit(IAuditSink sink, IUserNames? names = null) : IRefusedRequestAudit
+{
+    public ValueTask ConfigurationRefusedAsync(ICurrentUser user, string method, string route, string? remoteAddress, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(user);
+        var actor = AuditActor.User(user.UserId.Value, names?.NameOf(user.UserId) ?? user.UserId.ToString(), Enum.Parse<AuditClientKind>(user.ClientKind.ToString()),
+            user.WorkstationId ?? user.WorkstationName, remoteAddress);
+        return sink.WriteAsync(
+            new AuditRecord(
+                new AuditAction("config.changeRefused"), AuditOutcome.Denied, actor, [], null, JsonSerializer.SerializeToElement(new { method, route }), AuditSeverity.Sensitive),
+            ct);
     }
 }
