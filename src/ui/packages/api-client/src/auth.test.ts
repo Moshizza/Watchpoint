@@ -93,6 +93,23 @@ describe('auth provider', () => {
     expect(auth.session).toBeUndefined();
   });
 
+  it('UIC-U-071 the enrolment of a second factor signs in and gives the recovery codes', async () => {
+    const { auth, calls } = setup('desktop', {
+      '/api/v1/auth/sign-in': { next: 'mfaEnrolment', enrolmentToken: 'e-1' },
+      '/api/v1/auth/mfa/enrol/totp': { secret: 'ABCD', otpAuthUri: 'otpauth://totp/x' },
+      '/api/v1/auth/mfa/enrol/totp/confirm': { tokens: tokens(1), recoveryCodes: ['AAAAA-BBBBB'] },
+    });
+    expect(await auth.signIn('admin', 'secret')).toEqual({ status: 'mfaEnrolment', enrolmentToken: 'e-1' });
+    expect(await auth.beginMfaEnrolment('e-1')).toEqual({ secret: 'ABCD', otpAuthUri: 'otpauth://totp/x' });
+    expect(auth.session).toBeUndefined();
+
+    const { result, recoveryCodes } = await auth.completeMfaEnrolment('e-1', '123456');
+    expect(result.status).toBe('signed');
+    expect(recoveryCodes).toEqual(['AAAAA-BBBBB']);
+    expect(auth.session?.sessionId).toBe('session-1');
+    expect(calls[2]).toMatchObject({ body: { enrolmentToken: 'e-1', code: '123456', clientKind: 'desktop' } });
+  });
+
   it('UIC-U-026 sign-in handles the mfa and changePassword outcomes', async () => {
     const mfa = setup('web', {
       '/api/v1/auth/sign-in': { next: 'mfa', mfaToken: 'm-1', methods: ['totp'] },

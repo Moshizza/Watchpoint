@@ -244,4 +244,27 @@ describe('session events', () => {
     });
     expect(h.server.requests.filter((r) => r.url.pathname === '/api/v1/auth/sign-in')).toHaveLength(2);
   });
+
+  it('UIO-U-142 the idle lock asks for the second factor too', async () => {
+    const user = userEvent.setup();
+    let signIns = 0;
+    await renderOperation({
+      signedIn: true,
+      idleLockMs: 150,
+      initialEntries: ['/explore'],
+      routes: {
+        'GET /api/v1/locations': () => ({ items: [], nextCursor: null }),
+        'POST /api/v1/auth/sign-in': () =>
+          ++signIns === 1 ? tokens() : { next: 'mfa', mfaToken: 'm-1', methods: ['totp'] },
+        'POST /api/v1/auth/mfa/verify': () => tokens(),
+      },
+    });
+
+    await user.type(await screen.findByLabelText('Password', {}, { timeout: 2_000 }), 'secret{Enter}');
+    await user.type(await screen.findByLabelText('Code from your authenticator app'), '123456{Enter}');
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Session locked' })).toBeNull();
+    });
+  });
 });

@@ -33,6 +33,14 @@ export type SignInResult =
   | { readonly status: 'changePassword'; readonly changeToken: string }
   | { readonly status: 'mfaEnrolment'; readonly enrolmentToken: string };
 
+/** What an authenticator application needs, shown once at the enrolment (spec IDN §10). */
+export interface TotpEnrolment {
+  /** Base32, to type where no QR code can be read. */
+  readonly secret: string;
+  /** The `otpauth://` address in the QR code. */
+  readonly otpAuthUri: string;
+}
+
 export interface AuthProvider {
   /** The access token; refreshes first when it expires within 60 s. */
   getAccessToken(): Promise<string | undefined>;
@@ -40,6 +48,13 @@ export interface AuthProvider {
   signIn(login: string, password: string): Promise<SignInResult>;
   /** Completes a sign-in that answered `mfa`. */
   verifyMfa(mfaToken: string, method: string, code: string): Promise<SignInResult>;
+  /** Begins the enrolment of a sign-in that answered `mfaEnrolment`: a new secret each time. */
+  beginMfaEnrolment(enrolmentToken: string): Promise<TotpEnrolment>;
+  /** Confirms it with a code of the application: signed in, and the recovery codes, which are given only here. */
+  completeMfaEnrolment(
+    enrolmentToken: string,
+    code: string,
+  ): Promise<{ result: SignInResult; recoveryCodes: readonly string[] }>;
   /** Completes a sign-in that answered `changePassword`. */
   changePassword(changeToken: string, newPassword: string): Promise<SignInResult>;
   signOut(): Promise<void>;
@@ -230,6 +245,19 @@ export function createAuthProvider(
           anonymous: true,
         })) as OutcomeBody,
       );
+    },
+    async beginMfaEnrolment(enrolmentToken) {
+      return (await api.request('POST', '/api/v1/auth/mfa/enrol/totp', {
+        body: { enrolmentToken, code: null, clientKind: client.kind, clientInstanceId: client.clientInstanceId },
+        anonymous: true,
+      })) as TotpEnrolment;
+    },
+    async completeMfaEnrolment(enrolmentToken, code) {
+      const { tokens, recoveryCodes } = (await api.request('POST', '/api/v1/auth/mfa/enrol/totp/confirm', {
+        body: { enrolmentToken, code, clientKind: client.kind, clientInstanceId: client.clientInstanceId },
+        anonymous: true,
+      })) as { tokens: OutcomeBody; recoveryCodes: string[] };
+      return { result: await outcome(tokens), recoveryCodes };
     },
     async changePassword(changeToken, newPassword) {
       return outcome(

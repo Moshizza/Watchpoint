@@ -4,7 +4,7 @@ import { useDeviceState, useDeviceStates } from '@watchpoint/live';
 import { DataGrid, ErrorView, PropertyValue, StateBadge, type DataGridColumn, type SortingState } from '@watchpoint/ui';
 import { Star } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { inputClass } from '../auth/SignInPage.tsx';
+import { inputClass } from '../auth/styles.ts';
 import { useErrorText } from '../shared/errors.ts';
 import { deviceTitle, useTypeName, type DeviceRow } from '../shared/names.ts';
 import { useDeviceList, useLocations, useServers, type DeviceListQuery } from '../shared/queries.ts';

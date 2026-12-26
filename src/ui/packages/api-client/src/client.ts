@@ -273,6 +273,8 @@ export function createApiWithAuth(options: ApiWithAuthOptions): { api: ApiClient
     refresh: () => holder.auth?.refresh() ?? Promise.resolve(false),
     signIn: (login, password) => requireAuth(holder).signIn(login, password),
     verifyMfa: (token, method, code) => requireAuth(holder).verifyMfa(token, method, code),
+    beginMfaEnrolment: (token) => requireAuth(holder).beginMfaEnrolment(token),
+    completeMfaEnrolment: (token, code) => requireAuth(holder).completeMfaEnrolment(token, code),
     changePassword: (token, password) => requireAuth(holder).changePassword(token, password),
     signOut: () => requireAuth(holder).signOut(),
     get session() {

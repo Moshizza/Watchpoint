@@ -34,6 +34,26 @@ public sealed class ApiIntegrationTests(ApiNodeFixture node) : IClassFixture<Api
         JsonNode.Parse(await client.GetStringAsync("api/v1/devices?limit=1", Ct))!["items"]![0]!;
 
     [Fact]
+    public async Task API_I_028_The_refreshed_tokens_come_with_the_user()
+    {
+        using var client = node.Client();
+        const string instance = "api-i-028";
+        var signIn = await client.PostAsJsonAsync("api/v1/auth/sign-in", new { login = "admin", password = "Dev-Watchpoint-1!", clientKind = "desktop", clientInstanceId = instance }, Ct);
+        signIn.StatusCode.ShouldBe(HttpStatusCode.OK, await signIn.Content.ReadAsStringAsync(Ct));
+        var signed = JsonNode.Parse(await signIn.Content.ReadAsStringAsync(Ct))!;
+
+        // What a client has after a restart: its refresh token and nothing else.
+        var refresh = await client.PostAsJsonAsync("api/v1/auth/refresh",
+            new { refreshToken = signed["refreshToken"]!.GetValue<string>(), clientKind = "desktop", clientInstanceId = instance }, Ct);
+
+        refresh.StatusCode.ShouldBe(HttpStatusCode.OK, await refresh.Content.ReadAsStringAsync(Ct));
+        var user = JsonNode.Parse(await refresh.Content.ReadAsStringAsync(Ct))!["user"]!;
+        user["login"]!.GetValue<string>().ShouldBe("admin");
+        user["administrator"]!.GetValue<bool>().ShouldBeTrue();
+        user["id"]!.GetValue<string>().ShouldBe(signed["user"]!["id"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task API_I_001_Sign_in_then_GET_devices_with_the_token()
     {
         using var anonymous = node.Client();

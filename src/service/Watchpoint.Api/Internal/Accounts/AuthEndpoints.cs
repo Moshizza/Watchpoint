@@ -89,7 +89,7 @@ internal static class AuthEndpoints
         }
 
         var pair = await authentication.RefreshAsync(body.RefreshToken!, client!, http.RequestAborted).ConfigureAwait(false);
-        return HttpResults.From(pair, p => ApiResults.Ok(TokensDto.Of(p, null, http)));
+        return pair.TryGetValue(out var tokens, out var error) ? ApiResults.Ok(await TokensAsync(tokens, http).ConfigureAwait(false)) : HttpResults.Problem(error);
     }
 
     private static async Task<IResult> SignOutAsync(HttpContext http, [FromServices] IAuthenticationService authentication) =>
@@ -152,7 +152,7 @@ internal static class AuthEndpoints
         }
 
         var pair = await authentication.VerifyMfaAsync(new MfaVerification(body.MfaToken!, method, client!, body.Code, body.Assertion), http.RequestAborted).ConfigureAwait(false);
-        return HttpResults.From(pair, p => ApiResults.Ok(TokensDto.Of(p, null, http)));
+        return pair.TryGetValue(out var tokens, out var error) ? ApiResults.Ok(await TokensAsync(tokens, http).ConfigureAwait(false)) : HttpResults.Problem(error);
     }
 
     private static async Task<IResult> BeginEnrolmentAsync(EnrolmentBody body, HttpContext http, [FromServices] IAuthenticationService authentication)
@@ -181,7 +181,9 @@ internal static class AuthEndpoints
         }
 
         var completed = await authentication.CompleteMfaEnrolmentAsync(body.EnrolmentToken!, body.Code!, client!, http.RequestAborted).ConfigureAwait(false);
-        return HttpResults.From(completed, c => ApiResults.Ok(new { tokens = TokensDto.Of(c.Tokens, null, http), recoveryCodes = c.RecoveryCodes.Codes }));
+        return completed.TryGetValue(out var done, out var error)
+            ? ApiResults.Ok(new { tokens = await TokensAsync(done.Tokens, http).ConfigureAwait(false), recoveryCodes = done.RecoveryCodes.Codes })
+            : HttpResults.Problem(error);
     }
 
     private static async Task<IResult> StepUpAsync(StepUpBody body, HttpContext http, [FromServices] IAuthenticationService authentication)
@@ -235,6 +237,16 @@ internal static class AuthEndpoints
         SignInOutcome.MfaEnrolmentRequired enrol => ApiResults.Ok(new { next = "mfaEnrolment", enrolmentToken = enrol.EnrolmentToken }),
         _ => HttpResults.Problem(Error.Internal("unknown sign-in outcome")),
     };
+
+    /// <summary>The tokens with the user they are for: a client that starts again knows only its refresh token.</summary>
+    private static async Task<TokensDto> TokensAsync(TokenPair pair, HttpContext http)
+    {
+        var session = await http.RequestServices.GetRequiredService<ISessionRegistry>().GetAsync(pair.Session, http.RequestAborted).ConfigureAwait(false);
+        var user = session.TryGetValue(out var current, out _) && http.RequestServices.GetRequiredService<IUserDirectory>().Get(current.UserId).TryGetValue(out var found, out _)
+            ? UserDto.Of(found)
+            : null;
+        return TokensDto.Of(pair, user, http);
+    }
 
     private static void Required(string? value, string path, List<FieldError> fields)
     {

@@ -834,13 +834,48 @@
     "submit": "Se connecter",
     "language": "Langue",
     "sessionRevoked": "Votre session a été fermée. Veuillez vous reconnecter.",
-    "mfaUnavailable": "La vérification en deux étapes n'est pas disponible dans cette version de l'application.",
+    "mfaUnavailable": "Ce compte demande une clé d’accès, que cette application ne sait pas encore lire. Adressez-vous à un administrateur.",
     "maintenance": {
       "title": "Maintenance en cours",
       "initiator": "Démarrée par {startedBy}",
       "reason": "Motif : {reason}",
       "expectedEnd": "Fin prévue : {expectedEnd}",
       "otherAccount": "Se connecter avec un autre compte"
+    },
+    "secondFactor": {
+      "title": "Vérification en deux étapes",
+      "back": "Retour à la connexion",
+      "over": "La vérification a pris trop de temps ou trop de codes étaient faux. Veuillez vous reconnecter.",
+      "totp": {
+        "label": "Code de votre application d’authentification",
+        "hint": "Six chiffres qui changent toutes les 30 secondes. Vous n’avez plus l’appareil ? Utilisez un code de secours, ou demandez à un administrateur de réinitialiser votre vérification en deux étapes.",
+        "wrong": "Le code n’a pas été accepté. Attendez le suivant : chaque code ne sert qu’une fois.",
+        "use": "Utiliser l’application d’authentification"
+      },
+      "recovery": {
+        "label": "Code de secours",
+        "hint": "L’un des dix codes que vous avez conservés à la configuration. Chacun ne sert qu’une fois.",
+        "wrong": "Le code de secours n’a pas été accepté. Vérifiez-le ou utilisez-en un autre : chacun ne sert qu’une fois.",
+        "use": "Utiliser un code de secours"
+      }
+    },
+    "setup": {
+      "title": "Configurer la vérification en deux étapes",
+      "why": "Ce site demande une deuxième étape à la connexion. Il vous faut une application d’authentification, par exemple sur votre téléphone.",
+      "scan": "1. Scannez ce code avec l’application :",
+      "qr": "Code QR pour l’application d’authentification",
+      "key": "Ou saisissez cette clé dans l’application :",
+      "code": "2. Saisissez les six chiffres affichés par l’application",
+      "confirm": "Confirmer",
+      "retry": "Réessayer"
+    },
+    "recovery": {
+      "title": "Conservez vos codes de secours",
+      "why": "Si vous perdez l’appareil où se trouve l’application, l’un de ces codes vous permet de vous connecter. Chacun ne sert qu’une fois. Ils ne sont affichés que maintenant.",
+      "save": "Enregistrer dans un fichier texte",
+      "file": "Codes de secours pour Watchpoint {site} (chacun ne sert qu’une fois)",
+      "kept": "J’ai conservé ces codes en lieu sûr.",
+      "continue": "Continuer"
     }
   },
   "changePassword": {
