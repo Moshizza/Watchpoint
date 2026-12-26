@@ -363,6 +363,59 @@ public sealed class ExportTests : IAsyncDisposable
         _exports.Files.All.Count.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task VID_U_117_An_export_ends_and_its_password_goes_also_when_no_node_has_its_connection()
+    {
+        var (one, two) = (_exports.NewWorker(new FakeOwnership()), _exports.NewWorker(new FakeOwnership()));
+        async Task<ExportRecord> EndsAsync(ExportRecord export)
+        {
+            await _exports.UntilAsync(export, e => e.FinishedAt is not null, one);
+            await Task.WhenAll(one.RoundAsync(Ct), two.RoundAsync(Ct));
+            _exports.Vault.All.ShouldBeEmpty();
+            return await _exports.RowAsync(export);
+        }
+
+        async Task<ExportRecord> AskAsync() => (await _exports.AskAsync(ExportHarness.Request(ExportHarness.Password))).Value;
+
+        var old = await AskAsync();
+        await one.RoundAsync(Ct);
+        (await _exports.RowAsync(old)).State.ShouldBe(CameraExportState.Waiting);
+        _exports.Time.Advance(ExportWorker.Longest);
+        (await EndsAsync(old)).Error.ShouldBe(VideoErrors.ExportFailed);
+
+        var cancelled = await AskAsync();
+        (await _exports.Service.CancelAsync(cancelled.Id, VideoHarness.Alice, Ct)).IsSuccess.ShouldBeTrue();
+        (await EndsAsync(cancelled)).State.ShouldBe(CameraExportState.Cancelled);
+
+        var lost = await AskAsync();
+        _exports.Grants.Denied["video.export"] = "common.forbidden";
+        (await EndsAsync(lost)).Error.ShouldBe(VideoErrors.ExportRightLost);
+        _exports.Audit.Records.Count(r => r.Action.Value == "video.exportFailed").ShouldBe(2, "one node ends it, not both");
+    }
+
+    [Fact]
+    public async Task VID_U_118_A_node_that_does_not_know_a_new_right_yet_neither_ends_nor_begins_the_export()
+    {
+        var worker = _exports.NewWorker(new FakeOwnership { Owns = true });
+        var asked = (await _exports.AskAsync()).Value;
+        _exports.Grants.Denied["video.export"] = "common.forbidden";
+        for (var i = 0; i < 4; i++)
+        {
+            await worker.RoundAsync(Ct);
+            _exports.Time.Advance(ExportWorker.Every);
+        }
+
+        (await _exports.RowAsync(asked)).State.ShouldBe(CameraExportState.Waiting);
+        _exports.Grants.Denied.Clear();
+        await _exports.UntilAsync(asked, CameraExportState.Running, worker);
+
+        // A later refusal is counted from its own beginning.
+        _exports.Grants.Denied["video.export"] = "common.forbidden";
+        await worker.RoundAsync(Ct);
+        (await _exports.RowAsync(asked)).State.ShouldBe(CameraExportState.Running);
+        (await _exports.UntilAsync(asked, CameraExportState.Failed, worker)).Error.ShouldBe(VideoErrors.ExportRightLost);
+    }
+
     private async Task MoveAsync(ExportRecord export, Guid connection)
     {
         _exports.Cameras.Connections[DeviceId.From(export.Cameras[0])] = ConnectionId.From(connection);

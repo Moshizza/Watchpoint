@@ -276,6 +276,9 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
   over the cameras, and the proof is used up last. Refused at once: a range longer than `Video:MaxExportDuration`, a format or a password the system cannot do, cameras of several systems.
 - **Where**: a row of `wp_video.exports`. The node that runs the connection makes it (`ExportWorker`, a round every 2 s), one at a time for each connection; when the connection moves or the node
   stops, the next node goes on with what the system has begun. The system is asked **once**: a start that nobody confirmed within 1 min is `video.export.interrupted`.
+- **Without an owner**: a connection that is stopped, disabled or deleted belongs to no node. What needs no system is therefore done by every node, and the first one counts: an export ends when its right is
+  lost, it is too old or its start was lost, and the password of an ended one is deleted. In a cluster a lost right ends it after 10 s, because a node may not have read a new grant yet; until then it
+  does not begin, and a file is never handed out without the right.
 - **How many**: `Video:MaxExportsPerUser` (2) of a person run on the whole site, more of them wait; 20 that did not end is the most. One that does not end within 24 h fails.
 - **A right that goes ends it**: the rights are asked in every round, waiting or running, and once more when the file is there. The look back counts from the time of the request, so an export does not
   grow too old while it is made; a look back that is shortened counts.
