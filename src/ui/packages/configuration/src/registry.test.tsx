@@ -628,7 +628,7 @@ describe('locations', () => {
     await user.click(await screen.findByTestId('location-bldg'));
     await user.click(screen.getByRole('button', { name: 'Delete' }));
     const blocked = await screen.findByTestId('delete-blocked');
-    expect(plain(blocked.textContent)).toContain('Building A is not empty (1 sub-location, 1 device)');
+    expect(plain(blocked.textContent)).toContain('Building A is not empty (1 sub-location, 2 devices)');
     expect(h.stored).toEqual([]);
 
     await user.click(within(blocked).getByRole('button', { name: 'Move contents to parent' }));
@@ -650,6 +650,8 @@ describe('locations', () => {
     await user.click(await screen.findByTestId('location-campus'));
     await user.click(screen.getByRole('button', { name: 'Delete' }));
     const blocked = await screen.findByTestId('delete-blocked');
+    // All devices under it are counted, not only that there is one.
+    expect(plain(blocked.textContent)).toContain('Campus is not empty (2 sub-locations, 3 devices)');
     expect(within(blocked).queryByRole('button', { name: 'Move contents to parent' })).toBeNull();
     expect(h.stored).toEqual([]);
   });

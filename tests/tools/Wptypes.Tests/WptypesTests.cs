@@ -20,7 +20,7 @@ public sealed class WptypesTests : IDisposable
         var (exit, output, _) = Run("validate", RepoFolder("types"), "--strict-i18n");
 
         exit.ShouldBe(WptypesCli.Ok, output);
-        output.ShouldContain("15 capabilities, 8 types, 0 errors");
+        output.ShouldContain("17 capabilities, 9 types, 0 errors");
     }
 
     [Fact]

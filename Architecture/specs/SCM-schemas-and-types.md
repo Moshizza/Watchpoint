@@ -338,6 +338,8 @@ types/
 | `measurement` | `value` (decimal; unit, range and thresholds from device attributes `unit`, `min`, `max`, `warningAbove`, `alarmAbove`, `warningBelow`, `alarmBelow`) | — | `thresholdCrossed` {threshold: enum, value} |
 | `tamper` | `tampered` (boolean: true alarm) | — | `tamper` (alarm), `tamperRestored` (info) |
 | `battery` | `level` (decimal %, 0–100), `low` (boolean: true warning) | — | `low` (warning), `restored` (info) |
+| `video` (T6.05) | `streaming` (enum: available normal, failed fault, unknown unknown); `recording` (boolean) | — | — |
+| `ptz` (T6.05) | — | `gotoPreset` {preset: string}, `home` (normal) | — |
 
 Boolean severities: properties of type `boolean` may declare
 `"booleanSeverity": { "true": <severity>, "false": <severity> }` (default normal/normal).
@@ -355,6 +357,7 @@ Per-argument risk: commands may declare `riskByArgument` as shown.
 | `generic.binary-input` | device | generic | health, binaryValue | light | Attributes: `trueSeverity`, `falseSeverity`, `trueLabel`, `falseLabel` |
 | `generic.binary-output` | device | generic | health, binaryValue, switchable, pulse (optional) | light | |
 | `generic.analog-input` | device | generic | health, measurement | light | Attributes: `unit`, `min`, `max`, thresholds, `hysteresis` |
+| `video.camera` (T6.05) | device | video | health, video, ptz (optional), tamper (optional) | full | |
 
 More types are added by later milestones through the same process (SCM is a living
 library; each addition follows §8 and the governance rules in the design docs).

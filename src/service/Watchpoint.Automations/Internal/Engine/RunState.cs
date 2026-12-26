@@ -36,7 +36,20 @@ internal sealed record SentCommand(CommandId Id, bool Group, int Count);
 /// <param name="System">Where <c>WP_SYS</c> ended then, for a step that can send a group.</param>
 /// <param name="Until">When a step that waits stops waiting.</param>
 /// <param name="Record">The record that started it: tells the engine that wrote it from another one.</param>
-internal sealed record StepUnderWay(int Number, DateTimeOffset At, long Log, long System, DateTimeOffset? Until, Guid Record);
+internal sealed record StepUnderWay(int Number, DateTimeOffset At, long Log, long System, DateTimeOffset? Until, Guid Record)
+{
+    /// <summary>Gets what it asks people.</summary>
+    public Question? Question { get; init; }
+
+    /// <summary>Gets the first answer.</summary>
+    public GivenAnswer? Answer { get; init; }
+}
+
+/// <summary>What somebody answered.</summary>
+/// <param name="By">Who.</param>
+/// <param name="Name">Their name.</param>
+/// <param name="Text">The answer.</param>
+internal sealed record GivenAnswer(UserId By, string Name, string Text);
 
 /// <summary>Where a run is in one of its flows (spec AUT §7.1): a run has several while a step holds flows that are under way.</summary>
 /// <param name="Next">The next step, or the one under way; <see langword="null"/>: the flow came to its end.</param>
@@ -115,7 +128,7 @@ internal sealed record RunState(AutomationRunId Id, AutomationId Automation, lon
             case RunEvent.StepStarted s when s.Number == Steps + 1 && Strands.GetValueOrDefault(s.Strand) is { Current: null } strand && strand.Next == s.Step:
                 var opened = new Dictionary<string, Strand>(Strands, StringComparer.Ordinal)
                 {
-                    [s.Strand] = strand with { Current = new StepUnderWay(s.Number, at, s.Log, s.System, s.Until, record), Sent = null },
+                    [s.Strand] = strand with { Current = new StepUnderWay(s.Number, at, s.Log, s.System, s.Until, record) { Question = s.Question }, Sent = null },
                 };
                 foreach (var (key, first) in s.Opens)
                 {
@@ -125,9 +138,13 @@ internal sealed record RunState(AutomationRunId Id, AutomationId Automation, lon
                 return this with { Steps = s.Number, Strands = opened };
             case RunEvent.CommandSent s when Strands.FirstOrDefault(x => x.Value.Current?.Number == s.Number) is { Value: { Sent: null } strand } sent:
                 return With(sent.Key, strand with { Sent = s.Command });
+            case RunEvent.TaskAnswered s when Strands.FirstOrDefault(x => x.Value.Current?.Number == s.Number) is { Value.Current: { Question: not null, Answer: null } current } asks:
+                return With(asks.Key, asks.Value with { Current = current with { Answer = s.Answer } });
             case RunEvent.RoundStarted s when Strands.GetValueOrDefault(s.Strand) is { Next: null, Current: null, Parent: not null } strand && s.Round == strand.Round + 1:
                 return With(s.Strand, strand with { Next = s.First, Round = s.Round });
-            case RunEvent.StepCompleted s when Strands.GetValueOrDefault(s.Strand) is { } strand && strand.Next == s.Step && s.Number == (strand.Current?.Number ?? Steps + 1):
+            case RunEvent.StepCompleted s when Strands.GetValueOrDefault(s.Strand) is { } strand && strand.Next == s.Step && s.Number == (strand.Current?.Number ?? Steps + 1)
+                && (strand.Current?.Answer is null || s.Results.TryGetValue("answered", out var answered) && answered.AsBool()):
+                // An answer that came just before the time was over counts: the engine looks again.
                 var strands = strand.Current is null || !Strands.Values.Any(x => x.Parent == s.Strand) ? new Dictionary<string, Strand>(Strands, StringComparer.Ordinal) : Without(s.Strand);
                 strands[s.Strand] = strand with { Next = s.Next, Current = null, Sent = null };
                 return this with
@@ -145,7 +162,7 @@ internal sealed record RunState(AutomationRunId Id, AutomationId Automation, lon
                 // The time counts from the first hold to the end of the last one.
                 return left.Count > 0 ? this with { Holds = [.. left.Select(l => l with { Since = HeldSince!.Value < l.Since ? HeldSince.Value : l.Since })] }
                     : this with { Holds = null, HeldFor = HeldFor + (at - HeldSince!.Value) };
-            case RunEvent.Finished f:
+            case RunEvent.Finished f when f.Error != Contracts.AutomationErrors.StepNotAnswered || !Strands.Values.Any(s => s.Next == f.Step && s.Current?.Answer is not null):
                 return this with { Status = f.Status, Error = f.Error, Message = f.Message };
             default:
                 throw new InvalidOperationException($"{happened.GetType().Name} does not follow in run {Id.Value} at step {string.Join(", ", Places)}.");
@@ -202,7 +219,15 @@ internal abstract record RunEvent
     {
         /// <summary>Gets the first steps of the flows it holds, by the key of the flow.</summary>
         public IReadOnlyDictionary<string, string> Opens { get; init; } = new Dictionary<string, string>();
+
+        /// <summary>Gets what it asks people.</summary>
+        public Question? Question { get; init; }
     }
+
+    /// <summary>Somebody answered what a step asks.</summary>
+    /// <param name="Number">The number of the step.</param>
+    /// <param name="Answer">The answer.</param>
+    internal sealed record TaskAnswered(int Number, GivenAnswer Answer) : RunEvent;
 
     /// <summary>The command service took what a step under way sent.</summary>
     /// <param name="Number">The number of the step.</param>

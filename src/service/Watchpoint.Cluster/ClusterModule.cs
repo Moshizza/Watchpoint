@@ -126,7 +126,8 @@ public static class ClusterModule
             return new ClusterRuntime(
                 () => nats.Create("watchpoint-cluster"), settings, sp.GetRequiredService<ClusterBuckets>(),
                 sp.GetRequiredService<JetStreamLeaseManager>(), sp.GetRequiredService<LeaseRenewer>(), sp.GetRequiredService<MembershipService>(),
-                sp.GetRequiredService<OwnershipService>(), sp.GetRequiredService<PeerDirectory>(), Time(sp), sp.GetRequiredService<ILogger<ClusterRuntime>>());
+                sp.GetRequiredService<OwnershipService>(), sp.GetRequiredService<PeerDirectory>(), Time(sp), sp.GetRequiredService<ILogger<ClusterRuntime>>(),
+                sp.GetService<IEventLogServers>());
         });
         services.AddSingleton<IClusterLifecycle>(sp => sp.GetRequiredService<ClusterRuntime>());
         services.AddHealthChecks().AddCheck<ClusterHealthCheck>(HealthCheckName, HealthStatus.Degraded, ["ready"]);

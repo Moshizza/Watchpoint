@@ -14,8 +14,6 @@ internal sealed class ImpactCalculator(
     IRightsEvaluator rights,
     IRegistryReader registry)
 {
-    private const string OperateDuringMaintenance = "operate.duringMaintenance";
-
     private static readonly IReadOnlyList<string> StillRunningKeys =
         ["maintenance.stillRunning.connections", "maintenance.stillRunning.events", "maintenance.stillRunning.history", "maintenance.stillRunning.alarms"];
 
@@ -69,7 +67,7 @@ internal sealed class ImpactCalculator(
 
     /// <summary>Gets whether <paramref name="user"/> is exempt from the operation gate (spec MNT §5.1).</summary>
     public bool IsExempt(User user, DateTimeOffset now) =>
-        user.Administrator || rights.HasPermission(user.Id, PermissionCode.FromTrusted(OperateDuringMaintenance), now);
+        MaintenanceExemption.Holds(user, rights, now);
 
     private int CountDevices(MaintenanceScope scope)
     {

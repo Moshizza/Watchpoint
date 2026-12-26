@@ -155,8 +155,12 @@ internal sealed class DraftPublisher(
             return Error.Create(ErrorKind.NotFound, ConfigurationErrors.EntryInvalid, ("reason", "not_found"), ("type", entry.Ref.Type), ("id", entry.Ref.Id));
         }
 
-        // Base = the document the editor started from: the one published with the entry's base version.
-        var @base = entry.BaseVersion is { } baseVersion ? (await store.RevisionAsync(entry.Ref, baseVersion, ct).ConfigureAwait(false))?.After : null;
+        // Base = the document the editor started from: the one published with the entry's base version. An object that was not
+        // published until then (an imported device) is known from the first publish after it, as what that one replaced.
+        var @base = entry.BaseVersion is { } baseVersion
+            ? (await store.RevisionAsync(entry.Ref, baseVersion, ct).ConfigureAwait(false))?.After
+                ?? (await store.RevisionAsync(entry.Ref, baseVersion + 1, ct).ConfigureAwait(false))?.Before
+            : null;
         var merge = entry.Content is { } mine ? ThreeWayMerge.Merge(@base, mine, live.Content) : new MergeResult(live.Content, []);
         if (merge.Conflicts.Count > 0 && resolved is null)
         {

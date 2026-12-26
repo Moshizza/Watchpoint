@@ -30,7 +30,13 @@ internal sealed record AccountState(UserId Id, string Login, UserKind Kind, bool
 /// <summary>What the rules look at in a provider.</summary>
 internal sealed record ProviderState(Guid Id, IdentityProviderKind Kind, bool Enabled, bool HasSecret, long Version)
 {
-    public static ProviderState Of(IdentityProviderEntity e) => new(e.Id, Enum.Parse<IdentityProviderKind>(e.Kind), e.Enabled, e.SecretId is not null, e.RowVersion);
+    public static ProviderState Of(IdentityProviderEntity e) => new(e.Id, Enum.Parse<IdentityProviderKind>(e.Kind), e.Enabled, e.SecretId is not null, e.RowVersion)
+    {
+        Saved = IdentityProviderStore.ToModel(e),
+    };
+
+    /// <summary>Gets the provider as it is stored; <see langword="null"/> for one a change saves.</summary>
+    public IdentityProvider? Saved { get; init; }
 }
 
 /// <summary>
@@ -322,7 +328,7 @@ internal sealed partial class IdentityRules
             Field(save, "/kind", CommonErrorCodes.ValueNotAllowed);
         }
 
-        var hasSecret = save.NewSecret || UsesSecret(save.Provider) && live?.HasSecret == true;
+        var hasSecret = save.NewSecret || UsesSecret(save.Provider) && live is { HasSecret: true, Saved: { } saved } && IdentityProviderStore.SameTarget(saved, save.Provider);
         foreach (var field in IdentityProviderStore.Validate(save.Provider, hasSecret, id => _after.GetValueOrDefault(id) is { DeletedAt: null, Kind: UserKind.Template }))
         {
             Add(save, field.Path, new Error { Kind = ErrorKind.Validation, Code = field.Code, Args = field.Args });

@@ -344,7 +344,8 @@ function Filters(props: { initial: AuditFilter; onApply(filter: AuditFilter): vo
 function useActionText(): (entry: AuditEntry) => string {
   const t = useT('app');
   return (entry) => {
-    if (entry.actionLabel !== null && entry.actionLabel !== '') {
+    // A server that has no words for it answers with the code.
+    if (entry.actionLabel !== null && entry.actionLabel !== '' && entry.actionLabel !== entry.action) {
       return entry.actionLabel;
     }
     const text = t(`audit.action.${entry.action}`);

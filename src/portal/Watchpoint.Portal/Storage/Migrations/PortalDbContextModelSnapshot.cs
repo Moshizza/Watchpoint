@@ -330,6 +330,9 @@ namespace Watchpoint.Portal.Storage.Migrations
                     b.HasIndex("At")
                         .HasDatabaseName("ix_audit_at");
 
+                    b.HasIndex("SubjectId")
+                        .HasDatabaseName("ix_audit_subject_id");
+
                     b.ToTable("audit", "portal");
                 });
 
@@ -390,6 +393,11 @@ namespace Watchpoint.Portal.Storage.Migrations
                     b.Property<DateTimeOffset?>("CancelledAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("cancelled_at");
+
+                    b.PrimitiveCollection<List<string>>("Countries")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("countries");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -578,10 +586,26 @@ namespace Watchpoint.Portal.Storage.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("AssignedTo")
+                        .HasColumnType("uuid")
+                        .HasColumnName("assigned_to");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<Guid?>("DecidedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by");
+
                     b.Property<string>("Document")
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("document");
+
+                    b.Property<Guid?>("FirstApprovedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("first_approved_by");
 
                     b.Property<string>("InstallationId")
                         .IsRequired()
@@ -616,6 +640,11 @@ namespace Watchpoint.Portal.Storage.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("received_at");
 
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -635,7 +664,101 @@ namespace Watchpoint.Portal.Storage.Migrations
                     b.HasIndex("InstallationId", "ReceivedAt")
                         .HasDatabaseName("ix_requests_installation_id_received_at");
 
+                    b.HasIndex("Status", "ReceivedAt")
+                        .HasDatabaseName("ix_requests_status_received_at");
+
                     b.ToTable("requests", "portal");
+                });
+
+            modelBuilder.Entity("Watchpoint.Portal.Review.RequestComment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<Guid>("AuthorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("author_id");
+
+                    b.Property<bool>("Internal")
+                        .HasColumnType("boolean")
+                        .HasColumnName("internal");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("text");
+
+                    b.HasKey("Id")
+                        .HasName("pk_request_comments");
+
+                    b.HasIndex("AuthorId")
+                        .HasDatabaseName("ix_request_comments_author_id");
+
+                    b.HasIndex("RequestId")
+                        .HasDatabaseName("ix_request_comments_request_id");
+
+                    b.ToTable("request_comments", "portal");
+                });
+
+            modelBuilder.Entity("Watchpoint.Portal.Review.RequestHardware", b =>
+                {
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<string>("NodeId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("node_id");
+
+                    b.Property<string>("Component")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("component");
+
+                    b.Property<string>("Hash")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("hash");
+
+                    b.HasKey("RequestId", "NodeId", "Component")
+                        .HasName("pk_request_hardware");
+
+                    b.HasIndex("Hash", "Component")
+                        .HasDatabaseName("ix_request_hardware_hash_component");
+
+                    b.ToTable("request_hardware", "portal");
+                });
+
+            modelBuilder.Entity("Watchpoint.Portal.Review.RequestLine", b =>
+                {
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<Guid>("OrderItemId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_item_id");
+
+                    b.HasKey("RequestId", "OrderItemId")
+                        .HasName("pk_request_lines");
+
+                    b.HasIndex("OrderItemId")
+                        .HasDatabaseName("ix_request_lines_order_item_id");
+
+                    b.ToTable("request_lines", "portal");
                 });
 
             modelBuilder.Entity("Watchpoint.Portal.SignIn.PortalSession", b =>
@@ -810,6 +933,11 @@ namespace Watchpoint.Portal.Storage.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("raised_at");
 
+                    b.Property<string>("Remark")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("remark");
+
                     b.HasKey("Id")
                         .HasName("pk_site_flags");
 
@@ -929,6 +1057,50 @@ namespace Watchpoint.Portal.Storage.Migrations
                         .HasForeignKey("OrderSiteId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_requests_order_sites_order_site_id");
+                });
+
+            modelBuilder.Entity("Watchpoint.Portal.Review.RequestComment", b =>
+                {
+                    b.HasOne("Watchpoint.Portal.Accounts.PortalUser", null)
+                        .WithMany()
+                        .HasForeignKey("AuthorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_request_comments_users_author_id");
+
+                    b.HasOne("Watchpoint.Portal.Requests.LicenceRequest", null)
+                        .WithMany()
+                        .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_request_comments_requests_request_id");
+                });
+
+            modelBuilder.Entity("Watchpoint.Portal.Review.RequestHardware", b =>
+                {
+                    b.HasOne("Watchpoint.Portal.Requests.LicenceRequest", null)
+                        .WithMany()
+                        .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_request_hardware_requests_request_id");
+                });
+
+            modelBuilder.Entity("Watchpoint.Portal.Review.RequestLine", b =>
+                {
+                    b.HasOne("Watchpoint.Portal.Orders.OrderItem", null)
+                        .WithMany()
+                        .HasForeignKey("OrderItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_request_lines_order_items_order_item_id");
+
+                    b.HasOne("Watchpoint.Portal.Requests.LicenceRequest", null)
+                        .WithMany()
+                        .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_request_lines_requests_request_id");
                 });
 
             modelBuilder.Entity("Watchpoint.Portal.SignIn.PortalSession", b =>

@@ -146,6 +146,7 @@ public interface ILiveHubControl
     /// <param name="session">The session.</param>
     void SessionRevoked(SessionId session);
 
-    /// <summary>Maintenance started: operation-side connections receive <c>Closing("maintenance")</c> and close.</summary>
-    void MaintenanceStarted();
+    /// <summary>Maintenance started: the connections of the sessions that lose access receive <c>Closing("maintenance")</c> and close.</summary>
+    /// <param name="losesAccess">Whether a session is known to end: operation side, and the user is not exempt (MNT §5.1).</param>
+    void MaintenanceStarted(Func<SessionId, bool> losesAccess);
 }

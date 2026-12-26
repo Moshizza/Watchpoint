@@ -77,6 +77,27 @@ public sealed class AuditApiTests(ApiNodeFixture node) : IClassFixture<ApiNodeFi
         JsonNode.Parse(await admin.GetStringAsync("api/v1/audit/verification", Ct))!["items"]!.AsArray().ShouldNotBeEmpty();
     }
 
+    [Fact]
+    public async Task AUD_I_007_The_list_is_sorted_by_time_both_ways()
+    {
+        using var admin = node.Client(node.AdminToken);
+        await FindAsync(admin, "api/v1/audit?action=identity.signedIn&" + Range());
+        using (await admin.GetAsync("api/v1/audit/export?format=csv&" + Range(), Ct))
+        {
+        }
+
+        await FindAsync(admin, "api/v1/audit?action=audit.exported&" + Range());
+        async Task<List<long>> Ids(string order) =>
+            [.. JsonNode.Parse(await admin.GetStringAsync($"api/v1/audit?action=identity.signedIn&action=audit.exported{order}&" + Range(), Ct))!["items"]!.AsArray()
+                .Select(i => i!["id"]!.GetValue<long>())];
+        var newest = await Ids(string.Empty);
+        newest.Count.ShouldBeGreaterThan(1);
+        // The node is shared and stores in batches: a later answer may have more records, never fewer.
+        (await Ids("&sort=desc")).Where(newest.Contains).ShouldBe(newest);
+        (await Ids("&sort=asc")).Where(newest.Contains).ShouldBe(newest.AsEnumerable().Reverse());
+        (await admin.GetAsync("api/v1/audit?sort=actor&" + Range(), Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
     /// <summary>Polls a list endpoint until it returns an item (the writer stores records in batches).</summary>
     private static async Task<JsonNode> FindAsync(HttpClient client, string url)
     {

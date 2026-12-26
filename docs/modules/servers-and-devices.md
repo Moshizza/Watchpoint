@@ -445,7 +445,7 @@ Organisation
 - Every device and server has one location. Bulk assignment: drag a set of devices onto a
   location, or assign by rule ("all doors whose name starts with `B-`").
 - Locations aggregate states: a floor shows the worst state of its devices, with counters
-  (3 alarms, 1 fault).
+  (3 alarms, 1 fault). It does not look well while one of them is not seen: `unknown` counts more than the calm states.
 
 ### 8.2 Tags
 

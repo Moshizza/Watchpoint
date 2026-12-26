@@ -82,6 +82,13 @@ export interface UserSummary {
   administrator: boolean;
 }
 
+/** A grant as `PUT /users/{id}/grants` takes it (RGT §5). */
+export interface Grant {
+  permission: string;
+  scope: { everything: boolean; locations?: string[] };
+  constraints?: { requireReason?: boolean; requireStepUp?: boolean };
+}
+
 export interface LocationSummary {
   id: string;
   parentId: string | null;
@@ -111,7 +118,12 @@ export class ApiDriver {
     this.baseUrl = baseUrl;
   }
 
-  static async signIn(login: string, password: string, baseUrl = nodeUrl): Promise<ApiDriver> {
+  static async signIn(
+    login: string,
+    password: string,
+    baseUrl = nodeUrl,
+    kind: 'desktop' | 'web' = 'desktop',
+  ): Promise<ApiDriver> {
     let refreshToken: string | undefined;
     const { api, auth } = createApiWithAuth({
       baseUrl,
@@ -123,7 +135,7 @@ export class ApiDriver {
           return Promise.resolve();
         },
       },
-      client: { kind: 'desktop', clientInstanceId: crypto.randomUUID(), appVersion: 'e2e', workstationId: 'e2e' },
+      client: { kind, clientInstanceId: crypto.randomUUID(), appVersion: 'e2e', workstationId: 'e2e' },
     });
     // A sign-in can fail with an internal error while the user directory is read synchronously (#272): retry.
     let result: Awaited<ReturnType<typeof auth.signIn>>;
@@ -306,6 +318,14 @@ export class ApiDriver {
     return found;
   }
 
+  async locationNamed(name: string): Promise<LocationSummary> {
+    const found = (await this.locations()).find((l) => l.name.default === name);
+    if (!found) {
+      throw new Error(`location ${name} not found`);
+    }
+    return found;
+  }
+
   async connections(): Promise<ConnectionSummary[]> {
     return (await this.get<{ items: ConnectionSummary[] }>('/api/v1/connections')).items;
   }
@@ -411,11 +431,19 @@ export class ApiDriver {
 
   /** Replaces a user's grants (RGT §5) with the given permissions on the whole site. */
   async grant(login: string, permissions: readonly string[]): Promise<void> {
+    await this.setGrants(
+      login,
+      permissions.map((permission) => ({ permission, scope: { everything: true } })),
+    );
+  }
+
+  /** Replaces a user's grants (RGT §5). */
+  async setGrants(login: string, grants: readonly Grant[]): Promise<void> {
     const user = await this.user(login);
     const path = `/api/v1/users/${user.id}/grants`;
     const { version } = await this.get<{ version: number }>(path);
     await this.raw('PUT', path, {
-      body: { grants: permissions.map((permission) => ({ permission, scope: { everything: true } })) },
+      body: { grants },
       headers: { 'if-match': `"${version}"` },
     });
   }
