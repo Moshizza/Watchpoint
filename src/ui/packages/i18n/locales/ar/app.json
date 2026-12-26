@@ -90,6 +90,8 @@
         "mfaReset": "إعادة تعيين المصادقة متعددة العوامل",
         "breakGlassUsed": "استخدام حساب الطوارئ",
         "tokenTheftDetected": "اكتشاف سرقة الرمز",
+        "providerChanged": "تغيّر دليل أو مزوّد تسجيل الدخول",
+        "providerTested": "اختُبر دليل أو مزوّد تسجيل الدخول",
         "userCreated": "إنشاء مستخدم",
         "userUpdated": "تحديث مستخدم",
         "userDisabled": "تعطيل مستخدم",
@@ -189,6 +191,9 @@
       "licence": {
         "activated": "تم استيراد الترخيص",
         "importRefused": "رُفض استيراد الترخيص"
+      },
+      "video": {
+        "liveViewed": "تمت مشاهدة الفيديو المباشر"
       }
     }
   },
@@ -2246,7 +2251,8 @@
         "audit": "التدقيق",
         "reports": "التقارير",
         "licence": "الترخيص",
-        "automations": "الأتمتة"
+        "automations": "الأتمتة",
+        "video": "الفيديو"
       },
       "columns": {
         "occurredAt": "الوقت",
@@ -3827,7 +3833,8 @@
       "video": {
         "streams": "التدفقات",
         "webRtcFailuresPerHour": "إخفاقات WebRTC في الساعة",
-        "cpu": "معالج البوابة"
+        "cpu": "معالج البوابة",
+        "forcedRestarts": "عمليات إعادة التشغيل لإنهاء بث"
       },
       "scripts": {
         "suspended": "البرامج النصية المعلّقة",
@@ -4255,6 +4262,11 @@
     "card": "تفاصيل العنصر",
     "closeCard": "إغلاق",
     "notAllowed": "لا يمكنك تنفيذ هذا الأمر هنا.",
+    "menu": "إجراءات العنصر",
+    "acknowledge": "الإقرار بالإنذارات ({count})",
+    "newWindow": "فتح في نافذة جديدة",
+    "search": "البحث في هذا المخطط",
+    "noMatch": "لا توجد نتائج",
     "noPlanThere": "لا يوجد مخطط لهذا المكان.",
     "placeNotRead": "تعذرت قراءة مخطط هذا المكان.",
     "elements": "على هذا المخطط",

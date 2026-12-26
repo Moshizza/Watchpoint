@@ -43,6 +43,7 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<IAlarmNotifierHealthSource>(sp => new AlarmNotifierSource(() => sp.GetService<Watchpoint.Alarms.Contracts.IAlarmNotifierStatus>()));
         services.AddSingleton<IFilesHealthSource>(sp => new FilesSource(sp.GetRequiredService<IFileStatistics>()));
         services.AddSingleton<IPdfHealthSource>(sp => new PdfSource(sp));
+        services.AddSingleton<IVideoHealthSource>(sp => new VideoSource(node.Node.Id, sp.GetService<Watchpoint.Video.Contracts.IVideoGateways>()));
         services.AddSingleton<ILicenceHealthSource>(sp => new LicenceSource(sp.GetRequiredService<ILicenceGate>()));
         var snapshotInterval = Watchpoint.State.StateModule.SnapshotInterval(context.Configuration);
         var bundled = node.Nats.Mode == NatsMode.Bundled;
@@ -115,6 +116,13 @@ public sealed class HealthModule : IWatchpointModule
             var load = membership?.Members.FirstOrDefault(m => m.Id == membership.Self)?.Load ?? NodeLoad.Empty;
             return new NodeLoadSample(load.Devices, load.Connections, load.Partitions, 0);
         }
+    }
+
+    /// <summary>The media gateway of this node (spec VID §4); none when go2rtc is not installed.</summary>
+    private sealed class VideoSource(Guid node, Watchpoint.Video.Contracts.IVideoGateways? gateways) : IVideoHealthSource
+    {
+        public ValueTask<IReadOnlyList<GatewaySample>> GatewaysAsync(CancellationToken ct) => ValueTask.FromResult<IReadOnlyList<GatewaySample>>(
+            [.. (gateways?.List() ?? []).Where(g => !g.Starting).Select(g => new GatewaySample(node, g.Node, g.Up, g.Streams, g.FailuresLastHour, ForcedRestarts: g.ForcedRestarts))]);
     }
 
     /// <summary>The PDF documents of reports (spec RPT §6.3).</summary>

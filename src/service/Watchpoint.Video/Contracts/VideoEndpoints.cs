@@ -1,0 +1,106 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Watchpoint.Api.Contracts;
+using Watchpoint.Integration.Abstractions.Features.Video;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Video.Internal;
+using Watchpoint.Video.Internal.Proxy;
+
+namespace Watchpoint.Video.Contracts;
+
+/// <summary>The endpoints of video (spec VID §11).</summary>
+public static class VideoEndpoints
+{
+    /// <summary>Maps <c>/api/v1/video</c> and <c>/video/v1/ws</c>.</summary>
+    /// <param name="endpoints">The route builder.</param>
+    /// <returns>The route builder.</returns>
+    public static IEndpointRouteBuilder MapVideoEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+        var cameras = endpoints.MapGroup("/api/v1/video/cameras/{id:guid}").WithTags("Video").RequirePermission("video.live");
+        cameras.MapGet("/capabilities", CapabilitiesAsync).OperationRead().WithName("Video_GetCapabilities").WithSummary("What a camera can do");
+        cameras.MapPost("/live", LiveAsync).OperationRead().WithName("Video_RequestLive").WithSummary("A ticket for the live video of a camera: good once, for 30 s, on this node");
+
+        endpoints.MapGroup("/api/v1/video").WithTags("Video").RequirePermission("admin.health.view")
+            .MapGet("/gateways", Gateways).WithName("Video_ListGateways").WithSummary("The media gateways");
+
+        // The ticket is the right here: a browser cannot send a token with a WebSocket.
+        endpoints.Map(VideoService.SocketPath, endpoints.CreateApplicationBuilder().UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(15), KeepAliveTimeout = TimeSpan.FromSeconds(15) }).Use(_ => SocketAsync).Build())
+            .AllowAnonymous().ExcludeFromDescription();
+        return endpoints;
+    }
+
+    private static async Task<IResult> CapabilitiesAsync(Guid id, HttpContext http, [FromServices] IVideoService video) =>
+        HttpResults.From(await video.GetCapabilitiesAsync(DeviceId.From(id), Requester(http), http.RequestAborted).ConfigureAwait(false),
+            c => Results.Json(new VideoCapabilitiesDto(c.Live, c.SubStream, c.Playback, c.PlaybackSpeeds, [.. Enum.GetValues<PtzFeatures>().Where(f => f != PtzFeatures.None && c.Ptz.HasFlag(f))],
+                c.ExportFormats, c.ExportPassword, c.Bookmarks, c.Audio), ApiJson.Options));
+
+    private static async Task<IResult> LiveAsync(Guid id, LiveRequest request, HttpContext http, [FromServices] IVideoService video) =>
+        HttpResults.From(await video.RequestLiveAsync(DeviceId.From(id), request.Profile ?? StreamProfile.Auto, Requester(http), http.RequestAborted).ConfigureAwait(false),
+            t => Results.Json(new StreamTicketDto(t.Ticket, t.ExpiresAt, t.WsUrl, t.Info.Profile, t.Info.Codec, t.Info.Audio), ApiJson.Options));
+
+    private static IResult Gateways([FromServices] IVideoGateways gateways) => Results.Json(new GatewayListDto(gateways.List()), ApiJson.Options);
+
+    private static async Task SocketAsync(HttpContext http)
+    {
+        if (!http.WebSockets.IsWebSocketRequest)
+        {
+            await HttpResults.Problem(VideoErrors.TicketInvalidError()).ExecuteAsync(http).ConfigureAwait(false);
+            return;
+        }
+
+        var viewers = http.RequestServices.GetRequiredService<Viewers>();
+        if (!viewers.Admit(http.Request.Query["ticket"], Address(http)).TryGetValue(out var grant, out var error))
+        {
+            await HttpResults.Problem(error).ExecuteAsync(http).ConfigureAwait(false);
+            return;
+        }
+
+        using var socket = await http.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
+        await viewers.ServeAsync(grant, socket, http.RequestAborted).ConfigureAwait(false);
+    }
+
+    private static VideoRequester Requester(HttpContext http)
+    {
+        var user = http.CurrentUser();
+        return new(user.UserId, user.SessionId, user.ClientKind, Address(http), user.WorkstationName, user.TokenExpiresAt);
+    }
+
+    /// <summary>The address of the client; the same one is written in two ways when the node listens on IPv6 too.</summary>
+    private static string Address(HttpContext http) =>
+        http.Connection.RemoteIpAddress is { } ip ? (ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip).ToString() : string.Empty;
+}
+
+/// <summary>A request for live video.</summary>
+/// <param name="Profile">The profile; the connector chooses without one.</param>
+public sealed record LiveRequest(StreamProfile? Profile);
+
+/// <summary>A ticket for a stream.</summary>
+/// <param name="Ticket">The ticket.</param>
+/// <param name="ExpiresAt">Until when it can be used.</param>
+/// <param name="WsUrl">Where to connect, on the node that answered.</param>
+/// <param name="Profile">The profile.</param>
+/// <param name="Codec">The codec, if known.</param>
+/// <param name="Audio">Whether the stream has sound.</param>
+public sealed record StreamTicketDto(string Ticket, DateTimeOffset ExpiresAt, string WsUrl, StreamProfile Profile, string? Codec, bool Audio);
+
+/// <summary>What a camera can do.</summary>
+/// <param name="Live">Live video.</param>
+/// <param name="SubStream">A small stream besides the main one.</param>
+/// <param name="Playback">Recordings.</param>
+/// <param name="PlaybackSpeeds">The speeds besides 1.</param>
+/// <param name="Ptz">What it can move.</param>
+/// <param name="ExportFormats">The content types of exports.</param>
+/// <param name="ExportPassword">Whether an export can have a password.</param>
+/// <param name="Bookmarks">Whether bookmarks can be set.</param>
+/// <param name="Audio">Whether it has sound.</param>
+public sealed record VideoCapabilitiesDto(bool Live, bool SubStream, bool Playback, IReadOnlyList<double> PlaybackSpeeds, IReadOnlyList<PtzFeatures> Ptz,
+    IReadOnlyList<string> ExportFormats, bool ExportPassword, bool Bookmarks, bool Audio);
+
+/// <summary>The media gateways.</summary>
+/// <param name="Items">The gateways.</param>
+public sealed record GatewayListDto(IReadOnlyList<GatewayStatus> Items);

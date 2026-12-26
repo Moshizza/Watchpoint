@@ -96,6 +96,15 @@ public static class VideoCalls
         }
     }
 
+    /// <summary>The answer when a call did not reach the provider.</summary>
+    /// <param name="error">Why.</param>
+    /// <returns>The answer.</returns>
+    public static VideoMessage Refuse(Error error)
+    {
+        ArgumentNullException.ThrowIfNull(error);
+        return Write(VideoAnswer.Of(error));
+    }
+
     /// <summary>A provider that lives behind <paramref name="send"/>.</summary>
     /// <param name="send">Takes a call to the process that has the provider, and brings the answer.</param>
     /// <returns>The provider.</returns>

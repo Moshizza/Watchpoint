@@ -90,6 +90,8 @@
         "mfaReset": "Authentification multifacteur réinitialisée",
         "breakGlassUsed": "Compte de secours utilisé",
         "tokenTheftDetected": "Vol de jeton détecté",
+        "providerChanged": "Annuaire ou fournisseur de connexion modifié",
+        "providerTested": "Annuaire ou fournisseur de connexion testé",
         "userCreated": "Utilisateur créé",
         "userUpdated": "Utilisateur modifié",
         "userDisabled": "Utilisateur désactivé",
@@ -189,6 +191,9 @@
       "licence": {
         "activated": "Licence importée",
         "importRefused": "Importation de licence refusée"
+      },
+      "video": {
+        "liveViewed": "Vidéo en direct consultée"
       }
     }
   },
@@ -2246,7 +2251,8 @@
         "audit": "Audit",
         "reports": "Rapports",
         "licence": "Licence",
-        "automations": "Automatisations"
+        "automations": "Automatisations",
+        "video": "Vidéo"
       },
       "columns": {
         "occurredAt": "Date",
@@ -3827,7 +3833,8 @@
       "video": {
         "streams": "Flux",
         "webRtcFailuresPerHour": "Échecs WebRTC par heure",
-        "cpu": "Processeur de la passerelle"
+        "cpu": "Processeur de la passerelle",
+        "forcedRestarts": "Redémarrages pour terminer un flux"
       },
       "scripts": {
         "suspended": "Scripts suspendus",
@@ -4255,6 +4262,11 @@
     "card": "Détails de l’élément",
     "closeCard": "Fermer",
     "notAllowed": "Vous ne pouvez pas exécuter cette commande ici.",
+    "menu": "Actions de l’élément",
+    "acknowledge": "Acquitter les alarmes ({count})",
+    "newWindow": "Ouvrir dans une nouvelle fenêtre",
+    "search": "Rechercher sur ce plan",
+    "noMatch": "Aucun résultat",
     "noPlanThere": "Aucun plan pour ce lieu.",
     "placeNotRead": "Le plan de ce lieu n’a pas pu être lu.",
     "elements": "Sur ce plan",
