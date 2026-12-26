@@ -225,20 +225,25 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
     public async ValueTask<long?> FindSequenceAsync(string stream, IReadOnlyList<string> filters, DateTimeOffset from, long? toSequence, CancellationToken ct)
     {
         var start = new NatsJSOrderedConsumerOpts { DeliverPolicy = ConsumerConfigDeliverPolicy.ByStartTime, OptStartTime = from };
-        await foreach (var found in ReadAvailableAsync(stream, filters, start, 1, ct).ConfigureAwait(false))
+        var replicated = toSequence is not null && await IsReplicatedAsync(stream, ct).ConfigureAwait(false);
+        if (!replicated)
         {
-            if (!LogNaming.IsMark(found.Subject))
+            await foreach (var found in ReadAvailableAsync(stream, filters, start, 1, ct).ConfigureAwait(false))
             {
-                return found.Sequence <= (toSequence ?? long.MaxValue) ? found.Sequence : null;
+                if (!LogNaming.IsMark(found.Subject))
+                {
+                    return found.Sequence <= (toSequence ?? long.MaxValue) ? found.Sequence : null;
+                }
+            }
+
+            if (toSequence is not null || !await IsReplicatedAsync(stream, ct).ConfigureAwait(false))
+            {
+                return null;
             }
         }
 
-        if (!await IsReplicatedAsync(stream, ct).ConfigureAwait(false))
-        {
-            return null;
-        }
-
-        // The server that searched may be one that has just come back (#419): there is nothing only when it got as far as the last message.
+        // The server that searches may be one that has just come back (#419): there is nothing only when it got as far as the last message. With a known
+        // end this is the only reading: a person may wait for it (§8.3), and it takes the marks of a page together.
         var end = toSequence ?? (await GetConfirmedStateAsync(stream, false, ct).ConfigureAwait(false)).LastSequence;
         if (await FindLastAsync(stream, 1, end, ct).ConfigureAwait(false) is not { } last || last.Time < from)
         {

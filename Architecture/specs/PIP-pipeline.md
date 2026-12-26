@@ -377,7 +377,9 @@ Only what nobody can work without asks in this way: the recovery of partitions a
 (`GetKnownSequenceAsync`): a node that sends observations to the owner of their partition (§8.1) notes a sequence that is not after the present end.
 An older one is right too, it only makes a later search longer, and the first event of a quiet site must not wait. A recovery asks once and replays up to
 that end; the first available sequence is a lower bound and needs no proof. Measured with three servers: an end takes about 55 ms in a log in use;
-in a quiet one up to 1 s (1.8 s highest) without a mark and about 70 ms with one. With one server nothing of this is asked and no mark is written.
+in a quiet one up to 1 s (1.8 s highest) without a mark and about 70 ms with one. With one server nothing of this is asked and no mark is written. The first operation
+of a new owner in a partition takes about 0.3 s in a quiet cluster, 0.2 s of them for reading the log as before: a search up to a known end reads once,
+together with the last message, and not once for each mark.
 
 **A mark is no record, and nothing is missing where it stands.** It has a sequence and stays until the retention takes it; it is never deleted, so the
 numbers have no gap. Its kind begins with an underscore, which no record's can. Everything that reads the streams goes through the replay, the durable consumer or
