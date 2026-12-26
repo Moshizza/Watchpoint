@@ -777,6 +777,8 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2651 | Warning | Reading the alarm records for notifications ({Consumer}) stopped and will go on |
 | 2652 | Warning | The timeline of alarm {AlarmId} does not say what became of a notification ({Outcome}) |
 | 2653 | Warning | The notifications of alarm {AlarmId} could not be stored; they wait and are tried again |
+| 2654 | Warning | The files of alarms that are no longer in the history are looked for again tomorrow: the history does not answer ({Code}) |
+| 2655 | Warning | The files of alarms that are no longer in the history could not be let go; it is tried again tomorrow |
 
 Metrics: `watchpoint.alarms.active` (gauge by band, state), `watchpoint.alarms.raised` (counter by
 rule), `watchpoint.alarms.ack.latency` (histogram s, raised→ack), `watchpoint.alarms.eval.duration`
