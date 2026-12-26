@@ -289,6 +289,26 @@ describe('alarm rule editor', () => {
     expect(problems.children).toHaveLength(0);
   });
 
+  it('UIF-U-155 a mistyped name is said with what may be meant; the fix puts it into the expression', async () => {
+    const h = await renderAlarms({ initialEntries: ['/config/alarm-rules/r1'], draft: draftOf() });
+    const extra = await screen.findByTestId('extra-condition');
+    const code = await within(extra).findByRole('textbox', { name: 'Extra condition' });
+    await waitFor(() => {
+      expect(h.monaco.editors.some((editor) => editor.textarea === code)).toBe(true);
+    });
+    await formOpen(code);
+    fireEvent.input(code, { target: { value: 'device.lock.lockd == true && device.lock.locked' } });
+    const problems = within(extra).getByTestId('cel-problems');
+    await waitFor(() => {
+      expect(plain(problems.textContent)).toContain('There is no property lock.lockd here. Did you mean lock.locked?');
+    });
+    await userEvent.setup().click(within(problems).getByRole('button', { name: /Use .?lock\.locked/ }));
+    await waitFor(() => {
+      expect(code).toHaveProperty('value', 'device.lock.locked == true && device.lock.locked');
+    });
+    expect(problems.children).toHaveLength(0);
+  });
+
   it('UIF-U-079 test against device evaluates the expression on the server', async () => {
     const h = await renderAlarms({ initialEntries: ['/config/alarm-rules/r1'], draft: draftOf() });
     const trigger = await screen.findByTestId('trigger-editor');

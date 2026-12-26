@@ -22,8 +22,8 @@ public sealed class OperationTests : AlarmRig
 
     public OperationTests()
     {
-        _operations = new FakeOperations(new AlarmActionHandler(_runtime, _time), _partitions);
-        _alarms = new AlarmService(_runtime, _operations, new FallbackAlarmPermissions(), _time);
+        _operations = new FakeOperations(new AlarmActionHandler(_runtime, _rights, _time), _partitions);
+        _alarms = new AlarmService(_runtime, _operations, _rights, _time);
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

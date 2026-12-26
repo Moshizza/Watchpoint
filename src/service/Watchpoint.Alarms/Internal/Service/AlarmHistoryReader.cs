@@ -1,9 +1,7 @@
 using Watchpoint.Alarms.Contracts;
-using Watchpoint.Alarms.Internal.Audience;
 using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Api.Contracts;
 using Watchpoint.History.Contracts;
-using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
@@ -13,7 +11,7 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.Alarms.Internal.Service;
 
 /// <inheritdoc cref="IAlarmHistoryReader"/>
-internal sealed class AlarmHistoryReader(IHistoryQueries history, AlarmRuleService rules, AudienceResolver audience, PriorityBands bands, IHistoryWindow? window = null) : IAlarmHistoryReader
+internal sealed class AlarmHistoryReader(IHistoryQueries history, AlarmRuleService rules, IAlarmAuthorizer authorizer, AlarmActionRights rights, PriorityBands bands, IHistoryWindow? window = null) : IAlarmHistoryReader
 {
     public IReadOnlyList<(string Name, int From)> Bands => [.. bands.Bands.Select(b => (b.Name, b.Min))];
 
@@ -30,7 +28,7 @@ internal sealed class AlarmHistoryReader(IHistoryQueries history, AlarmRuleServi
             return refused;
         }
 
-        var result = await VisibleAsync(reader, query, ct).ConfigureAwait(false) is { } visible
+        var result = Visible(reader, query) is { } visible
             ? await history.QueryAlarmsAsync(visible, page, ct).ConfigureAwait(false)
             : new Page<AlarmHistoryRow>([], null);
         return refused is not null && result.TryGetValue(out var found, out _) && found.Items.Any(a => a.ClosedAt is not null)
@@ -46,43 +44,44 @@ internal sealed class AlarmHistoryReader(IHistoryQueries history, AlarmRuleServi
             return refused;
         }
 
-        return await VisibleAsync(reader, query.Alarms, ct).ConfigureAwait(false) is { } visible
+        return Visible(reader, query.Alarms) is { } visible
             ? await history.QueryAlarmStatsAsync(query with { Alarms = visible }, ct).ConfigureAwait(false)
             : Array.Empty<HistoryAlarmStatsRow>();
     }
 
     /// <summary>
-    /// Adds what the reader may see (ALM §13) to the query, so that the database applies it: the scope of <c>alarms.view</c>, its priority
-    /// range, and the audience. History does not keep the audience of an alarm: it is the one the rule has today, and the alarms of a
-    /// deleted rule are for users who see everything.
+    /// Adds what the reader may see (ALM §13) to the query, so that the database applies it: the places and priorities of <c>alarms.view</c>
+    /// and the audience. History does not keep the audience of an alarm: it is the one the rule has today, and the alarms of a deleted rule are
+    /// for users who see every device.
     /// </summary>
     /// <returns>The query, or <see langword="null"/> when nothing can be visible.</returns>
-    private async Task<AlarmHistoryQuery?> VisibleAsync(ICurrentUser reader, AlarmHistoryQuery query, CancellationToken ct)
+    private AlarmHistoryQuery? Visible(ICurrentUser reader, AlarmHistoryQuery query)
     {
         ArgumentNullException.ThrowIfNull(reader);
-        ArgumentNullException.ThrowIfNull(query);
-        var scope = await reader.GetVisibleScopeAsync(PermissionCode.FromTrusted(AlarmPermissions.View), ct).ConfigureAwait(false);
-        return Restrict(query with { Reader = reader.UserId }, scope, audience.For(reader.UserId), AlarmEndpoints.Workstation(reader), rules.List());
+        var workstation = AlarmEndpoints.Workstation(reader);
+        return Restrict(query with { Reader = reader.UserId }, authorizer.SightOf(reader.UserId), rules.List(), r => rights.Admits(reader.UserId, workstation, r.Audience));
     }
 
-    /// <summary>The query within what a viewer may see.</summary>
-    internal static AlarmHistoryQuery? Restrict(AlarmHistoryQuery query, IVisibleScope scope, AlarmViewer viewer, WorkstationId? workstation, IReadOnlyList<AlarmRule> rules)
+    /// <summary>The query within what somebody may see.</summary>
+    internal static AlarmHistoryQuery? Restrict(AlarmHistoryQuery query, IReadOnlyList<AlarmSight> sight, IReadOnlyList<AlarmRule> rules, Func<AlarmRule, bool> admits)
     {
-        var min = Math.Max(query.MinPriority ?? 1, viewer.MinPriority);
-        var max = Math.Min(query.MaxPriority ?? 1000, viewer.MaxPriority);
-        if (min > max)
+        // Only the parts with a priority that was asked for.
+        var parts = sight.Where(s => s.MinPriority <= (query.MaxPriority ?? 1000) && s.MaxPriority >= (query.MinPriority ?? 1)).Select(s => new HistoryPart(
+            s.Devices is null ? null : new HistoryScope(null, [.. s.Devices], s.WithoutDevice),
+            s.MinPriority > 1 ? s.MinPriority : null,
+            s.MaxPriority < 1000 ? s.MaxPriority : null)).ToList();
+        if (parts.Count == 0)
         {
             return null;
         }
 
-        var byAudience = rules.ToLookup(r => AudienceResolver.Admits(viewer, workstation, r.Audience), r => r.Id.Value);
+        var everyDevice = sight.Any(s => s.Devices is null);
+        var byAudience = rules.ToLookup(admits, r => r.Id.Value);
         return query with
         {
-            Scope = scope.IsEverything ? null : new HistoryScope(null, [.. scope.Devices ?? new HashSet<DeviceId>()], viewer.SystemAlarms),
-            MinPriority = min > 1 ? min : null,
-            MaxPriority = max < 1000 ? max : null,
-            VisibleRules = scope.IsEverything ? null : [.. byAudience[true]],
-            HiddenRules = scope.IsEverything ? [.. byAudience[false]] : null,
+            Parts = parts,
+            VisibleRules = everyDevice ? null : [.. byAudience[true]],
+            HiddenRules = everyDevice ? [.. byAudience[false]] : null,
         };
     }
 }

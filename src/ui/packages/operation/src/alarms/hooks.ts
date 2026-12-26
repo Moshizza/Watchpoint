@@ -105,12 +105,25 @@ export interface TimelineEntry {
   body: Record<string, unknown> | null;
 }
 
+/** What the reader may do to an alarm (`AlarmRights`, ALM §7.3): `transfer` is also taking it, `acknowledge` also answering its steps. */
+export interface AlarmRights {
+  acknowledge: boolean;
+  comment: boolean;
+  transfer: boolean;
+  shelve: boolean;
+  /** For how long at most, by the grant and the rule. */
+  maxShelveSeconds: number;
+  close: boolean;
+  closeWithoutReport: boolean;
+}
+
 /**
  * `GET /alarms/{id}`: the alarm and its timeline; `procedure` (definition snapshot, ALM §8/§12) and its answers once
  * the server sends them (T2.11).
  */
 export interface AlarmDetail {
   alarm: AlarmItem;
+  rights?: AlarmRights;
   timeline: TimelineEntry[];
   procedure?: Procedure | null;
   procedureAnswers?: ProcedureAnswers | null;

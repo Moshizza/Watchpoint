@@ -4,7 +4,7 @@ import type { DeviceStateView } from '@watchpoint/live';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { DrawItem } from './drawList.ts';
-import { bucketSeconds, returned, trendOf, type Sample, type Trend } from './series.ts';
+import { bucketSeconds, replaced, returned, trendOf, type Sample, type Trend } from './series.ts';
 
 /** The server's limit of one request (spec HIS §7.1). */
 const perRequest = 100;
@@ -159,6 +159,16 @@ export function useTrends(
     })),
     combine: (results) => results.map((r) => ({ data: r.data, at: r.dataUpdatedAt })),
   });
+
+  const gone = replaced(
+    batches.map((b, i) => ({
+      keys: b.lines.map((l) => keyOf(l.device, l.property, b.minutes)),
+      answered: answers[i]?.data !== undefined,
+    })),
+  );
+  if (gone.includes(true)) {
+    setBatches(batches.filter((_, i) => !gone[i]));
+  }
 
   const trends = useMemo(() => {
     const history = new Map<string, Sample[]>();
