@@ -397,13 +397,8 @@ internal sealed class PartitionFollower : IAsyncDisposable
         if (from <= end)
         {
             var pending = new Dictionary<int, List<LogRecord>>();
-            await foreach (var record in _services.Reader.ReadPartitionsAsync(partitions, from, _stop.Token).ConfigureAwait(false))
+            await foreach (var record in _services.Reader.ReadPartitionsAsync(partitions, from, end, _stop.Token).ConfigureAwait(false))
             {
-                if (record.Sequence > end)
-                {
-                    break;
-                }
-
                 var p = record.Envelope.P;
                 var batch = pending.TryGetValue(p, out var known) ? known : pending[p] = [];
                 batch.Add(record);

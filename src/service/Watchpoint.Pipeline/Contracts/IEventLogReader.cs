@@ -21,6 +21,15 @@ public interface IEventLogReader
     /// <returns>The records of these partitions in sequence order.</returns>
     IAsyncEnumerable<LogRecord> ReadPartitionsAsync(IReadOnlySet<int> partitions, long fromSequence, CancellationToken ct);
 
+    /// <summary>The same up to an end the caller already has from <see cref="GetLastSequenceAsync"/>, so that a cluster proves it once only.</summary>
+    /// <param name="partitions">The partitions.</param>
+    /// <param name="fromSequence">The first sequence wanted (values below 1 mean the beginning).</param>
+    /// <param name="toSequence">The last sequence wanted, not after the end of the log.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The records of these partitions in sequence order.</returns>
+    IAsyncEnumerable<LogRecord> ReadPartitionsAsync(IReadOnlySet<int> partitions, long fromSequence, long toSequence, CancellationToken ct) =>
+        ReadPartitionsAsync(partitions, fromSequence, ct).TakeWhile(r => r.Sequence <= toSequence);
+
     /// <summary>Replays a global stream from a sequence (inclusive) until the current end.</summary>
     /// <param name="stream"><see cref="LogStream.Cfg"/>, <see cref="LogStream.Sys"/> or <see cref="LogStream.Aut"/>.</param>
     /// <param name="fromSequence">The first sequence wanted (values below 1 mean the beginning).</param>

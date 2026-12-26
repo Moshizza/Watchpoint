@@ -543,10 +543,10 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
             }
 
             var pending = new List<LogRecord>?[_workers.Length];
-            await foreach (var record in _services.Reader.ReadPartitionsAsync(partitions, Math.Max(minStart, first), ct).ConfigureAwait(false))
+            await foreach (var record in _services.Reader.ReadPartitionsAsync(partitions, Math.Max(minStart, first), last, ct).ConfigureAwait(false))
             {
                 var p = record.Envelope.P;
-                if (p < 0 || p >= _workers.Length || record.Sequence < starts[p] || record.Sequence > last)
+                if (p < 0 || p >= _workers.Length || record.Sequence < starts[p])
                 {
                     continue;
                 }

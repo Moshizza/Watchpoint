@@ -163,6 +163,21 @@ public sealed class PartitionWorkerTests
     }
 
     [Fact]
+    public async Task PIP_U_134_Recovery_confirms_the_end_of_the_log_once()
+    {
+        var state = new RecordingSubscriber("state", 100);
+        await using var harness = new IngestHarness(null, state);
+        await harness.Log.Writer.AppendAsync([.. Enumerable.Range(1, 20).Select(i => harness.Log.Envelope(i, harness.Door))], Ct);
+        state.Checkpoints[Partitioning.Of(harness.Door)] = 5;
+        var before = harness.Log.Broker.Confirmations;
+
+        await harness.Router.RecoverAsync(Ct);
+
+        state.Records.Count.ShouldBe(15);
+        (harness.Log.Broker.Confirmations - before).ShouldBe(1, "in a cluster with a quiet log each takes up to a second, and nobody serves the partitions meanwhile");
+    }
+
+    [Fact]
     public async Task PIP_U_042_Recovery_replays_from_minimum_checkpoint()
     {
         var state = new RecordingSubscriber("state", 100);

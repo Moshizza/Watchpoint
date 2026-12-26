@@ -25,6 +25,15 @@ internal sealed class EventLogReader(
             : ReadAsync(LogStream.Log, _naming.PartitionFilters(partitions), fromSequence, ct);
     }
 
+    public IAsyncEnumerable<LogRecord> ReadPartitionsAsync(IReadOnlySet<int> partitions, long fromSequence, long toSequence, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(partitions);
+        return partitions.Count == 0
+            ? AsyncEnumerable.Empty<LogRecord>()
+            : LogReplay.ReadAsync(
+                broker, _naming.StreamName(LogStream.Log), _naming.PartitionFilters(partitions), fromSequence, toSequence, options, timeProvider, logger, ct);
+    }
+
     public IAsyncEnumerable<LogRecord> ReadGlobalAsync(LogStream stream, long fromSequence, CancellationToken ct) =>
         stream is LogStream.Cfg or LogStream.Sys or LogStream.Aut
             ? ReadAsync(stream, [_naming.StreamSubjects(stream)], fromSequence, ct)
@@ -35,7 +44,9 @@ internal sealed class EventLogReader(
 
     public async ValueTask<long> GetFirstAvailableSequenceAsync(CancellationToken ct)
     {
-        var state = await StateAsync(LogStream.Log, ct).ConfigureAwait(false);
+        // Only a lower bound: what was there before it is gone for good, whoever says so. Nothing to confirm.
+        var name = _naming.StreamName(LogStream.Log);
+        var state = await BrokerRetry.RunAsync(token => broker.GetStateAsync(name, token), options, timeProvider, logger, ct).ConfigureAwait(false);
         return state.Messages > 0 ? state.FirstSequence : state.LastSequence + 1;
     }
 

@@ -32,6 +32,9 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
     /// <summary>The simple question for the state is answered by a former leader that has the streams only up to here.</summary>
     public long? FormerLeaderEnd { get; set; }
 
+    /// <summary>How often a state was asked for that the majority confirms: each can take a second.</summary>
+    public int Confirmations { get; private set; }
+
     /// <summary>Questions for the state of a stream get no answer.</summary>
     public bool StateUnavailable { get; set; }
 
@@ -262,9 +265,15 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
     }
 
     public ValueTask<BrokerStreamState> GetStateAsync(string stream, CancellationToken ct) =>
-        FormerLeaderEnd is { } end ? OfFormerLeaderAsync(stream, end, ct) : GetConfirmedStateAsync(stream, ct);
+        FormerLeaderEnd is { } end ? OfFormerLeaderAsync(stream, end) : StateAsync(stream);
 
     public ValueTask<BrokerStreamState> GetConfirmedStateAsync(string stream, CancellationToken ct)
+    {
+        Confirmations++;
+        return StateAsync(stream);
+    }
+
+    private ValueTask<BrokerStreamState> StateAsync(string stream)
     {
         if (StateUnavailable)
         {
@@ -304,8 +313,8 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
         }
     }
 
-    private async ValueTask<BrokerStreamState> OfFormerLeaderAsync(string stream, long end, CancellationToken ct) =>
-        await GetConfirmedStateAsync(stream, ct) is var state && state.LastSequence > end ? state with { LastSequence = end } : state;
+    private async ValueTask<BrokerStreamState> OfFormerLeaderAsync(string stream, long end) =>
+        await StateAsync(stream) is var state && state.LastSequence > end ? state with { LastSequence = end } : state;
 
     public async IAsyncEnumerable<BrokerDelivery> ReadAsync(
         string stream, IReadOnlyList<string> filters, long fromSequence, long toSequence, [EnumeratorCancellation] CancellationToken ct)

@@ -252,6 +252,8 @@ public interface IEventLogReader
     IAsyncEnumerable<LogRecord> ReadPartitionAsync(int partition, long fromSequence, CancellationToken ct);
     // Ordered replay (global sequence order) of several partitions with ONE consumer: used by recovery (§7.4).
     IAsyncEnumerable<LogRecord> ReadPartitionsAsync(IReadOnlySet<int> partitions, long fromSequence, CancellationToken ct);
+    // The same up to an end the caller already has from GetLastSequenceAsync (§5.4: a cluster proves an end once only).
+    IAsyncEnumerable<LogRecord> ReadPartitionsAsync(IReadOnlySet<int> partitions, long fromSequence, long toSequence, CancellationToken ct);
     IAsyncEnumerable<LogRecord> ReadGlobalAsync(LogStream stream, long fromSequence, CancellationToken ct);
     ValueTask<long> GetLastSequenceAsync(CancellationToken ct);
     ValueTask<long> GetFirstAvailableSequenceAsync(CancellationToken ct);   // after retention
@@ -358,7 +360,9 @@ back and still be catching up, and a single question may be answered by a former
   (§5.6) that finds nothing is confirmed in the same way before it counts.
 - **A follower** looks at the end again and again; it asks once, and reads up to there with the same proof.
 
-With one replica nothing of this is asked. After a
+A log in use confirms at once (50 ms), a quiet one needs the second. So what a person waits for asks once: the recovery of partitions (§7.4)
+replays up to the end it has confirmed, the first available sequence is a lower bound and needs no proof, and the first operation of a
+new owner (§8.3) reads its two streams at the same time. With one replica nothing of this is asked. After a
 connection loss the replay resumes after the last record it yielded (no gap, no duplicate), and
 fails with `pipeline.log.unavailable` after `Log:AppendTimeout` without progress.
 Measured ([ADR-001](../decisions/ADR-001-nats-jetstream-event-log-and-leases.md)): whole-log
