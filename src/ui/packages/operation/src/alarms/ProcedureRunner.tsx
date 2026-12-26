@@ -1,7 +1,9 @@
+import { useApiMutation, useApiQuery } from '@watchpoint/api-client/react';
 import { useCulture } from '@watchpoint/i18n';
 import { localize, type LocalizedName } from '@watchpoint/model';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { commandRequest, useAvailableCommands, useSendCommand } from '../commands/hooks.ts';
+import { StepUpDialog } from '../commands/StepUpDialog.tsx';
 import {
   procedureProgress,
   reachableSteps,
@@ -9,6 +11,7 @@ import {
   type ProcedureAnswers,
   type ProcedureStep,
 } from './procedure.ts';
+import { keptQuery } from '../shared/keptQuery.ts';
 import { useAlarmText } from './text.ts';
 
 /** A procedure text: a localized name, or plain text. */
@@ -37,6 +40,7 @@ interface StepProps {
   step: ProcedureStep;
   answered: string | undefined;
   alarmDevice: string | null;
+  alarmId?: string | undefined;
   onAnswer(value: string): void;
   /** Preview of the procedure editor (UIF §9): action steps send nothing. */
   testMode?: boolean | undefined;
@@ -186,8 +190,81 @@ function Call({ step, answered, onAnswer }: StepProps) {
   );
 }
 
+interface AutomationInfo {
+  id: string;
+  name: LocalizedName;
+  mayStart: boolean;
+  needsStepUp: boolean;
+}
+
+/**
+ * Action step that starts an automation (ALM §12), with the rights of the operator and, when the server says so, a fresh proof. The alarm and the step name the
+ * start, so that pressing twice starts it once.
+ */
+function StartAutomation({ step, answered, alarmId, onAnswer }: StepProps) {
+  const { t, errorText } = useAlarmText();
+  const id = step.parameters?.automation;
+  const known = keptQuery(useApiQuery<AutomationInfo[]>('/api/v1/automations', undefined, { staleTime: 60_000 }));
+  const start = useApiMutation<{ run: string }>('POST', '/api/v1/automations/{id}/start');
+  const [proving, setProving] = useState(false);
+  const found = known.data?.find((a) => a.id === id);
+  const allowed = found?.mayStart === true;
+  const run = (stepUpToken?: string) => {
+    start.mutate(
+      {
+        params: { path: { id } },
+        body: {
+          parameters: step.parameters?.parameters ?? {},
+          ...(alarmId === undefined ? {} : { clientKey: `${alarmId.replaceAll('-', '')}${step.id}` }),
+          ...(stepUpToken === undefined ? {} : { stepUpToken }),
+        },
+      },
+      { onSuccess: (started) => onAnswer(started.run) },
+    );
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <button
+        type="button"
+        data-testid="step-run"
+        className="rounded border border-wp-border px-2"
+        disabled={!allowed || answered !== undefined || start.isPending}
+        title={allowed ? undefined : t('alarms.procedure.actionRefused')}
+        onClick={() => {
+          if (found?.needsStepUp === true) {
+            setProving(true);
+          } else {
+            run();
+          }
+        }}
+      >
+        {t('alarms.procedure.run')}
+      </button>
+      {(known.data !== undefined || known.error?.status === 403) && !allowed ? (
+        <span className="text-wp-text-muted" data-testid="step-run-refused">
+          {t('alarms.procedure.actionRefused')}
+        </span>
+      ) : null}
+      {start.error === null ? null : (
+        <span role="alert" className="text-wp-state-alarm" data-testid="step-run-error">
+          {errorText(start.error)}
+        </span>
+      )}
+      <StepUpDialog
+        open={proving}
+        onCancel={() => setProving(false)}
+        onVerified={(token) => {
+          setProving(false);
+          run(token);
+        }}
+      />
+    </div>
+  );
+}
+
 /** Action step: a device command, offered only when the server lists it for the caller (UIO-U-049). */
-function Action({ step, answered, alarmDevice, onAnswer, testMode }: StepProps) {
+function Action(props: StepProps) {
+  const { step, answered, alarmDevice, onAnswer, testMode } = props;
   const { t } = useAlarmText();
   const command = step.parameters?.command;
   const device = command?.device ?? alarmDevice ?? undefined;
@@ -206,6 +283,9 @@ function Action({ step, answered, alarmDevice, onAnswer, testMode }: StepProps) 
         {t('alarms.procedure.run')}
       </button>
     );
+  }
+  if (step.parameters?.automation !== undefined) {
+    return <StartAutomation {...props} />;
   }
   if (command === undefined || device === undefined) {
     return null;
@@ -370,6 +450,8 @@ export interface ProcedureRunnerProps {
   /** Saved answers merged with the ones just given (branching follows them at once). */
   answers: ProcedureAnswers;
   alarmDevice: string | null;
+  /** The alarm, for what must happen once for it. */
+  alarmId?: string;
   onAnswer(stepId: string, value: string): void;
   /** Read-only test mode (procedure editor preview, UIF §9): answers stay local and action steps send nothing. */
   testMode?: boolean;
@@ -379,7 +461,14 @@ export interface ProcedureRunnerProps {
  * Runs an alarm's procedure (UIO §8, ALM §12): the reachable steps in order, each answered and saved at once;
  * question answers follow the step's branches; a progress indicator.
  */
-export function ProcedureRunner({ procedure, answers, alarmDevice, onAnswer, testMode }: ProcedureRunnerProps) {
+export function ProcedureRunner({
+  procedure,
+  answers,
+  alarmDevice,
+  alarmId,
+  onAnswer,
+  testMode,
+}: ProcedureRunnerProps) {
   const { t } = useAlarmText();
   const text = useProcedureText();
   const steps = reachableSteps(procedure, answers);
@@ -410,6 +499,7 @@ export function ProcedureRunner({ procedure, answers, alarmDevice, onAnswer, tes
             number={index + 1}
             answered={answers[step.id]?.value}
             alarmDevice={alarmDevice}
+            alarmId={alarmId}
             testMode={testMode}
             onAnswer={(value) => onAnswer(step.id, value)}
           />

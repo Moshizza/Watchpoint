@@ -23,6 +23,8 @@ export interface ProcedureStepParameters {
   /** Action: a device command or an automation. */
   command?: { path: string; device?: string; arguments?: Record<string, unknown> };
   automation?: string;
+  /** What the automation is given. */
+  parameters?: Record<string, unknown>;
   /** Wait: ISO 8601 duration. */
   duration?: string;
 }

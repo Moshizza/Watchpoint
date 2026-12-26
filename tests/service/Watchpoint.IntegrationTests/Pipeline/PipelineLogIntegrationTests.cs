@@ -534,6 +534,7 @@ public sealed class PipelineLogIntegrationTests(NatsContainerFixture nats)
     /// <summary>A durable consumer whose connection to the server can stall, and a writer whose connection does not.</summary>
     private sealed class StalledConsumer : IAsyncDisposable
     {
+        private static readonly TimeSpan _request = TimeSpan.FromSeconds(4);
         private readonly PipelineNode _reader;
         private readonly NatsClient _client;
         private readonly ILogConsumer _consumer;
@@ -546,8 +547,9 @@ public sealed class PipelineLogIntegrationTests(NatsContainerFixture nats)
         {
             (Writer, _reader, Relay, _client) = (writer, reader, relay, client);
 
-            // An AckWait longer than the test: only the consumer itself can notice the loss in time.
-            _consumer = reader.Consumers.CreateDurable("stalled", LogStream.Log, [RecordKinds.Health], new LogConsumerOptions(100, AckWait: TimeSpan.FromMinutes(10)));
+            // An AckWait longer than the test: only the consumer itself can notice the loss in time. A request that waits some seconds: LoseAsync needs one that
+            // does not end before its record is there.
+            _consumer = reader.Consumers.CreateDurable("stalled", LogStream.Log, [RecordKinds.Health], new LogConsumerOptions(100, _request, AckWait: TimeSpan.FromMinutes(10)));
             _reading = Task.Run(ReadAsync, CancellationToken.None);
         }
 
@@ -593,7 +595,8 @@ public sealed class PipelineLogIntegrationTests(NatsContainerFixture nats)
         /// <summary>Appends a record that the server hands over but that does not arrive before the client gives its request up.</summary>
         public async Task LoseAsync(long number)
         {
-            await Eventually.UntilAsync(async () => (await InfoAsync()).NumWaiting > 0, TestTimeouts.Container, "the consumer waits for records", ct: Ct);
+            // A young request: once it has ended the client asks the server first, which does not answer any more, and never for the record.
+            await Eventually.UntilAsync(async () => (await InfoAsync()).NumWaiting > 0 && Relay.SinceAsked < _request / 4, TestTimeouts.Container, "the consumer waits for records", ct: Ct);
             var delivered = (await InfoAsync()).Delivered.StreamSeq;
             Relay.Stall();
             var ended = Relay.Unsubscribed;

@@ -28,6 +28,7 @@ using Watchpoint.Pipeline;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Rights.Contracts;
+using Watchpoint.Scheduling;
 using Watchpoint.Scheduling.Contracts;
 using Watchpoint.State.Contracts;
 using Watchpoint.Storage.Contracts;
@@ -67,9 +68,9 @@ internal sealed class Harness : IDisposable
         ZoneB = Registry.Add("intrusion.zone", BuildingB);
         Robot = Users.Add("Fire robot", UserKind.Script);
         var site = new SiteTypes(Registry, catalog);
-        Compiler = new FlowCompiler(_library.GetRequiredService<IExpressionCompiler>(), site, _library.GetRequiredService<IValueValidator>());
+        Compiler = new FlowCompiler(_library.GetRequiredService<IExpressionCompiler>(), site, _library.GetRequiredService<IValueValidator>(), new Times(null));
         Identities = new IdentityCheck(site, Users, Rights, Rights, Time);
-        Documents = new AutomationDocuments(Store, Compiler, Identities, Calendars);
+        Documents = new AutomationDocuments(Store, Compiler, Identities, Calendars, Starters);
         Uses = new AutomationCalendars(Store, Compiler);
         Records = _library.GetRequiredService<ILogRecordTypeRegistry>();
         AutomationRecords.Register(Records);
@@ -119,6 +120,8 @@ internal sealed class Harness : IDisposable
     public IdentityCheck Identities { get; }
 
     public AutomationDocuments Documents { get; }
+
+    public FakeStarters Starters { get; } = new();
 
     public AutomationCalendars Uses { get; }
 
@@ -229,11 +232,19 @@ internal static class ProblemText
     {
         foreach (var (name, value) in problem.Args)
         {
-            (value is null or string or int or long or double or decimal or bool or List<string>).ShouldBeTrue($"{problem.Code} {name}: {value?.GetType()}");
+            (value is null or string or int or long or double or decimal or bool or List<string> or List<object?>).ShouldBeTrue($"{problem.Code} {name}: {value?.GetType()}");
         }
 
         return problem;
     }
+}
+
+/// <summary>Rules and procedures that start automations.</summary>
+internal sealed class FakeStarters : IAutomationStarters
+{
+    public List<(AutomationId Automation, AutomationStarter Starter)> All { get; } = [];
+
+    public IReadOnlyList<AutomationStarter> StartersOf(AutomationId automation, IDraftView draft) => [.. All.Where(a => a.Automation == automation).Select(a => a.Starter)];
 }
 
 internal sealed class FakeStore : IAutomationStore
@@ -243,6 +254,9 @@ internal sealed class FakeStore : IAutomationStore
     public Task<IReadOnlyList<AutomationRecord>> ListAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<AutomationRecord>>([.. Rows.Values]);
 
     public Task<AutomationRecord?> FindAsync(Guid id, CancellationToken ct) => Task.FromResult(Rows.GetValueOrDefault(id));
+
+    public Task<IReadOnlyList<AutomationRecord>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<AutomationRecord>>([.. ids.Select(id => Rows.GetValueOrDefault(id)).OfType<AutomationRecord>()]);
 
     public Dictionary<(Guid, long), string> Versions { get; } = [];
 
@@ -390,7 +404,10 @@ internal sealed class FakeRegistry(ITypeCatalog catalog) : IRegistryReader
     /// <summary>Runs during the next query: something changes while somebody asks.</summary>
     public Action? During { get; set; }
 
-    public Site Site { get; } = new(SiteId.New(), LocalizedName.Of("Site"), "UTC", 1);
+    public Site Site { get; set; } = new(SiteId.New(), LocalizedName.Of("Site"), "UTC", 1);
+
+    /// <summary>The place a place is in.</summary>
+    public Dictionary<LocationId, LocationId> Parents { get; } = [];
 
     public DeviceId Add(string type, LocationId location)
     {
@@ -426,7 +443,8 @@ internal sealed class FakeRegistry(ITypeCatalog catalog) : IRegistryReader
 
     public IReadOnlyList<Location> GetLocationTree() => throw new NotSupportedException();
 
-    public IReadOnlyList<Location> GetAncestors(LocationId id) => [];
+    public IReadOnlyList<Location> GetAncestors(LocationId id) => Parents.TryGetValue(id, out var parent)
+        ? [new Location(parent, null, LocalizedName.Of("place"), LocationKind.Building, "place", 0, null, null, null, 0, 1), .. GetAncestors(parent)] : [];
 
     public Result<Server> GetServer(ServerId id) => throw new NotSupportedException();
 
@@ -507,4 +525,23 @@ internal sealed class FakeCommands : ICommandService
     public Result<CommandGroup> GetGroup(CommandId id) => throw new NotSupportedException();
 
     public Task<Result<CommandAccepted>> RetryFailedAsync(CommandId id, CommandIssuer issuer, string? reason, string? stepUpToken, CancellationToken ct) => throw new NotSupportedException();
+}
+
+/// <summary>The clock of the site over the real time triggers, as the host connects it; without them it only checks times.</summary>
+internal sealed class Times(ITimeTriggerService? triggers) : IAutomationTimes
+{
+    public bool CanRead(AutomationTimes times) => times is not AutomationTimes.Cron cron || TimeTriggerService.IsCron(cron.Expression);
+
+    public bool EverCome(AutomationTimes times) => TimeTriggerService.EverFires(SpecOf(times, null));
+
+    public IDisposable Register(string key, AutomationTimes times, string timeZone, Func<TimeCame, CancellationToken, ValueTask> came) =>
+        triggers!.Register("automations", key, SpecOf(times, timeZone), MissedPolicy.FireLast, (fired, ct) => came(new TimeCame(fired.ScheduledAt, fired.LeftOut, fired.LeftOutSince), ct));
+
+    private static TriggerSpec SpecOf(AutomationTimes times, string? timeZone) => times switch
+    {
+        AutomationTimes.Cron cron => new TriggerSpec.Cron(cron.Expression, timeZone),
+        AutomationTimes.Calendar calendar => new TriggerSpec.CalendarEdge(calendar.Key, Enum.Parse<EdgeKind>(calendar.Edge.ToString())),
+        AutomationTimes.Sun sun => new TriggerSpec.Sun(Enum.Parse<SunEvent>(sun.Event.ToString()), sun.Offset, null, new GeoPoint(sun.Latitude, sun.Longitude, null)),
+        _ => throw new NotSupportedException(),
+    };
 }

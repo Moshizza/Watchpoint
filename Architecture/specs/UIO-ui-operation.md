@@ -29,7 +29,7 @@ when they differ from the examples here.
 packages/operation/src/
 ├── app/OperationApp.tsx          route tree, providers slot (apps provide platform adapter)
 ├── shell/                        top bar, navigator, context panel, bottom panel, user menu, search
-├── auth/                         SignInPage, ChangePasswordStep, MfaStep (M3 UI), SessionGuard
+├── auth/                         SignInPage, SignInStep (ChangePasswordStep, SecondFactorStep, SecondFactorSetup), SessionGuard
 ├── explorer/                     LocationTreePanel, ServerTreePanel, FavoritesPanel, DeviceListView
 ├── device/                       DevicePage, OverviewTab, ChildrenTab, LinksTab, AttributesTab, DeviceSummaryCard
 ├── alarms/          (M2)         AlarmConsole, AlarmRow, AlarmFilters, AlarmDetails, ProcedureRunner, AlarmTimeline, SoundManager, PopupManager
@@ -75,7 +75,6 @@ export interface OperationPlatform {
 - Fault and enum labels come from the `types` bundle (`capabilities.health.properties.faults.values.<code>`,
   `capabilities.<id>.properties.<prop>.values.<code>`); missing texts fall back to the code.
 - i18n placeholders use single braces (`{name}`).
-- MFA steps are not implemented (M3); the sign-in page shows a "not available" message.
 
 ## 4. Sign-in and shell (part 1, T1.23)
 
@@ -87,9 +86,21 @@ export interface OperationPlatform {
 | Language selector | en / fr / ar, switches immediately (RTL for ar), remembered per workstation |
 | Login, password | Required; password field with show/hide; Enter submits |
 | Errors | `translateError` (e.g. "Login or password incorrect.", "Account locked until 10:42.") |
-| Steps | `next: changePassword` → change password form with policy hints from field errors; `next: mfa` (UI in M3) |
+| Steps | `next: changePassword` → change password form with policy hints from field errors; `next: mfa`, `next: mfaEnrolment` → §4.1.1. The idle lock has the same steps |
 | Maintenance | Error `maintenance.active` → full-page message with initiator, reason, expected end (time zone of the workstation); the same when a maintenance closes the session. It asks `GET /system/status` every 30 s and gives the form back, without the password, at the end; *Sign in with another account* gives it back at once, for who keeps access (MNT §5.4) |
 | After success | Navigate to the last route or `/explore` |
+
+#### 4.1.1 Second factor (IDN §10)
+
+| Step | Behaviour |
+|---|---|
+| Code (`mfa`) | One field for the six digits of the authenticator app (`one-time-code`, blanks ignored, Enter); *Use a recovery code* changes it. The server does not say whether a code is wrong or the step is over, so the page counts: a wrong code is asked again; after five, or 5 minutes, the form comes back without the password and says why |
+| Set-up (`mfaEnrolment`) | QR code (drawn on the machine, `qrcode.react`) and the key as text, then a code of the app. One secret for each sign-in: the page asks for it once |
+| Recovery codes | After the first right code, shown once, with *Save as a text file*; *Continue* only when "I have kept these codes" is ticked. The session exists already |
+| Lost device | The page names the two ways: a recovery code, or an administrator (*Reset MFA*, UIF §10); the set-up comes at the next sign-in. For the last administrator: break-glass (IDN §11) |
+
+No copy button for the key and the codes: the shell gives pages no clipboard (DSK §6); both can be selected. Passkeys at the
+desktop and new codes for one's own account: not yet.
 
 ### 4.2 Shell
 
@@ -199,7 +210,7 @@ Opened in the context panel or as a dialog/window (pop-up rules §9).
 | Summary | Priority band, title, source with live state, location breadcrumb, times (raised, acknowledged, resolved), owner, counter with first/last occurrence, rule name |
 | Procedure | `ProcedureRunner`: steps in order — instruction (text), checklist (checkboxes), question (choices; branching), input (text/number/choice/photo upload), call (contact with phone/intercom action), action button (command/automation with rights), wait (timer). Answers saved immediately (API) and shown in the timeline; mandatory steps block closing; progress indicator. Exported for the configuration side's procedure editor, with a read-only **test mode** (answers stay local, action steps send nothing; UIF §9) |
 | Timeline | Transitions, comments, procedure answers, escalations, actions results, notifications sent — chronological |
-| Comment box | Text (≤ 2,000 chars), attach photo (M5 files) |
+| Comment box | Text (≤ 2,000 chars), files (ALM §7.5) |
 | Linked devices | Linked cameras (M6 video tiles), linked devices states |
 | Actions | Acknowledge, take ownership, transfer (user or group picker), shelve, close (report text required if the rule says so), link to incident (later) |
 
@@ -245,7 +256,11 @@ package): the hosting app adds it to `OperationApp`'s extensions.
   group: `GET /users`, `GET /user-groups`), shelve (15 min…24 h + required reason → `durationSeconds`; the maximum
   is server-enforced, `alarms.shelve.too_long`), unshelve, close (report; `alarms.close.report_required` reopens the
   dialog with the report mandatory; unanswered mandatory reachable steps block the button). Comment ≤ 2,000
-  characters; the photo attachment is disabled until M5 files; plan/video actions are hidden until M6.
+  characters; plan/video actions are hidden until M6.
+- **Files of a comment** (ALM §7.5). *Attach files* takes up to 10 photos (PNG, JPEG) and PDF files of at most 20 MB; what the server would refuse is
+  said before anything is sent. The files go with the comment, which needs a text: first each file, for this alarm, then the comment that names
+  them. When one of these fails, the text and the files stay, and what was sent is not sent again. The timeline names the files of a comment; a picture is
+  shown in place and every file can be saved, both read only when asked for, because each reading is recorded (FIL §6.1).
 - **Procedure runner.** Driven by the optional `procedure` and `procedureAnswers` of `GET /alarms/{id}` (ALM §8). Each
   answer is posted at once (`POST /alarms/{id}/procedure/{stepId} { value, falseAlarm? }`) and shown optimistically
   (reverted on error). Answer values: instruction/call `done`/`called`, checklist the ticked indexes (`0,1`),
@@ -485,7 +500,7 @@ coverage in [tests/e2e-scenarios.md](../tests/e2e-scenarios.md).
 | UIO-U-103 | Alarm details are not re-read by a mere re-render |
 | UIO-U-104 | History behind a live change → details read again until the entry is there, then stop (T1.25h) |
 | UIO-U-105 | History still behind at the bound → said so, *Reload* reads again; nothing asked once closed (T1.25h) |
-| UIO-U-106 | Own comment missing from the history → read again until it is there (T1.25h) |
+| UIO-U-106 | Own comment missing from the history → read again until it is there, also when a colleague comments meanwhile (T1.25h) |
 | UIO-U-107 | "Mute 5 min" in the top bar; muted or blocked sounds → a strip outside the scrolling content (T2.13b) |
 | UIO-U-108 | Sound controls in a panel window; axe on the top bar and the strip (T2.13b) |
 | UIO-U-109 | The navigator's Journals section opens the journals, each entry with its permission (T1.25i) |

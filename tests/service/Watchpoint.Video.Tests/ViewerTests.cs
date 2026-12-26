@@ -127,7 +127,7 @@ public sealed class ViewerTests
                 break;
         }
 
-        await node.AdvanceUntilAsync(() => end.IsCompleted);
+        await node.AdvanceAsync(TimeSpan.FromSeconds(1), () => end.IsCompleted);
 
         (await end).ShouldBeNull();
         viewer.Status.ShouldBe((WebSocketCloseStatus)4000);
@@ -149,7 +149,7 @@ public sealed class ViewerTests
         end.IsCompleted.ShouldBeFalse();
 
         node.Cameras.InUse = false;
-        await node.AdvanceUntilAsync(() => end.IsCompleted);
+        await node.AdvanceAsync(TimeSpan.FromSeconds(1), () => end.IsCompleted);
 
         viewer.Reason.ShouldBe(EndReasons.CameraGone);
         await viewer.Served;
@@ -171,7 +171,7 @@ public sealed class ViewerTests
         await Task.Yield();
         end.IsCompleted.ShouldBeFalse();
 
-        await node.AdvanceUntilAsync(() => end.IsCompleted);
+        await node.AdvanceAsync(TimeSpan.FromSeconds(5), () => end.IsCompleted);
 
         node.Time.GetUtcNow().ShouldBeGreaterThanOrEqualTo(asked.AddHours(streamHours));
         viewer.Reason.ShouldBe(EndReasons.SessionEnded);
@@ -191,7 +191,7 @@ public sealed class ViewerTests
         node.Time.Advance(TimeSpan.FromMinutes(9));
         await node.TicketAsync();
         end.IsCompleted.ShouldBeFalse("operators keep their picture while the database is down");
-        await node.AdvanceUntilAsync(() => end.IsCompleted);
+        await node.AdvanceAsync(TimeSpan.FromMinutes(1), () => end.IsCompleted);
 
         node.Time.GetUtcNow().ShouldBeGreaterThanOrEqualTo(VideoHarness.Alice.SignedUntil!.Value);
         viewer.Reason.ShouldBe(EndReasons.Unconfirmed);
@@ -226,13 +226,31 @@ public sealed class ViewerTests
         var other = second.ReadAsync();
 
         node.Sessions.Revoked[VideoHarness.Alice.Session] = true;
-        await node.AdvanceUntilAsync(() => end.IsCompleted);
+        await node.AdvanceAsync(TimeSpan.FromSeconds(1), () => end.IsCompleted);
         await first.Served;
 
         other.IsCompleted.ShouldBeFalse();
         node.Viewers.Count.ShouldBe(1);
         await second.CloseAsync();
         await second.Served;
+    }
+
+    [Fact]
+    public async Task VID_U_011_The_media_end_when_the_client_leaves_while_its_offer_is_passed_on()
+    {
+        await using var node = await VideoHarness.StartAsync();
+        node.Go2rtc.SendsSlowly = true;
+        using var gone = new CancellationTokenSource();
+        var viewer = await node.WatchAsync(gone: gone);
+        await viewer.ConnectAsync();
+
+        await gone.CancelAsync();
+
+        await Eventually.UntilAsync(() => viewer.Gateway.Received.Count == 2, ct: Ct);
+        await node.AdvanceAsync(TimeSpan.FromSeconds(1), () => viewer.Served.IsCompleted);
+        await viewer.Served;
+        await viewer.Gateway.Done;
+        AssertEnded(viewer);
     }
 
     [Theory]

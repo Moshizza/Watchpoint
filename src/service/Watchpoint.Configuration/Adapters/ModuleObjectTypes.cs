@@ -106,6 +106,7 @@ public static class ModuleObjectTypes
         new("identity.user", "Identity", _users, S("""{"type":"object","required":["login","displayName"],"additionalProperties":false,"properties":{"login":{"type":"string","minLength":2,"maxLength":64},"displayName":{"type":"string","minLength":1,"maxLength":128},"email":{"type":"string","maxLength":256},"phone":{"type":"string","maxLength":64},"language":{"type":"string","minLength":2,"maxLength":35},"timeZone":{"type":"string","maxLength":64},"kind":{"type":"string","enum":["person","template","script","federation","breakGlass"]},"enabled":{"type":"boolean","default":true},"administrator":{"type":"boolean","default":false},"authSource":{"type":"string","enum":["local","directory","oidc","none"]},"externalId":{"type":"string","maxLength":1024},"externalProvider":@UUID,"validFrom":{"type":"string"},"validUntil":{"type":"string"},"allowedClients":{"type":"array","items":{"type":"string","enum":["desktop","web","mobile","api"]}},"allowedWorkstations":{"type":"array","items":{"type":"string","minLength":1,"maxLength":128}},"sessionPolicy":{"type":"object","required":["maxConcurrentSessions","idleLockMinutes","maxSessionLengthMinutes"],"additionalProperties":false,"properties":{"maxConcurrentSessions":{"type":"integer","minimum":0,"maximum":10000},"idleLockMinutes":{"type":"number","minimum":1,"maximum":5256000},"maxSessionLengthMinutes":{"type":"number","minimum":1,"maximum":5256000}}},"mfa":{"type":"string","enum":["inherit","required","notRequired"]},"notes":{"type":"string","maxLength":4000}}}"""), [])
         {
             Tabular = true,
+            IsPerson = true,
             MatchKey = "/login",
             Mapping = new([Column("/login", "Login", "Identifiant", "اسم الدخول"), Column("/displayName", "Display name", "Nom affiché", "الاسم المعروض"),
                 Column("/email", "Email", "E-mail", "البريد الإلكتروني"), Column("/phone", "Phone", "Téléphone", "الهاتف"), Column("/language", "Language", "Langue", "اللغة"),
@@ -130,7 +131,7 @@ public static class ModuleObjectTypes
                 new("/identity", "identity.user"), new("/location", "registry.location"), new("/trigger/rules", "alarms.rule"),
                 .. Selector("/trigger/scope"),
                 .. Steps().SelectMany(s => (ReferenceRule[])[new(s + "/target/deviceId", "registry.device"), .. Selector(s + "/target/selector"),
-                    new(s + "/deviceId", "registry.device"), new(s + "/recipients/users", "identity.user"), new(s + "/recipients/groups", "rights.userGroup"),
+                    new(s + "/deviceId", "registry.device"), new(s + "/automationId", "automations.automation"), new(s + "/recipients/users", "identity.user"), new(s + "/recipients/groups", "rights.userGroup"),
                     new(s + "/recipients/contacts", "notifications.contact"), new(s + "/recipients/rosters", "notifications.roster"),
                     new(s + "/audience/users", "identity.user"), new(s + "/audience/groups", "rights.userGroup")]),
             ])

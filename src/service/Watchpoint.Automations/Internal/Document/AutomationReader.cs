@@ -19,14 +19,19 @@ internal static partial class AutomationReader
     /// <summary>The oldest start that runs, unless the document says otherwise.</summary>
     public static readonly TimeSpan DefaultStartAge = TimeSpan.FromSeconds(60);
 
-    private static readonly TimeSpan _maxStartAge = TimeSpan.FromMinutes(15);
+    /// <summary>The oldest start a document can let run.</summary>
+    public static readonly TimeSpan LongestStartAge = TimeSpan.FromMinutes(15);
+
+    private static readonly TimeSpan _maxSunOffset = TimeSpan.FromHours(12);
+    private static readonly TimeSpan _callTimeout = TimeSpan.FromMinutes(5);
+    private static readonly JsonElement _nothing = JsonSerializer.SerializeToElement(new Dictionary<string, string>());
 
     /// <summary>The triggers of the specification this version does not run.</summary>
-    private static readonly HashSet<string> _laterTriggers = new(["schedule", "webhook", "called", "maintenance"], StringComparer.Ordinal);
+    private static readonly HashSet<string> _laterTriggers = new(["webhook"], StringComparer.Ordinal);
 
     /// <summary>The steps of the specification this version does not run.</summary>
     private static readonly HashSet<string> _laterSteps = new(
-        ["showOnScreens", "setVirtual", "startAutomation", "callScript", "http", "bookmark", "snapshot"],
+        ["showOnScreens", "setVirtual", "callScript", "http", "bookmark", "snapshot"],
         StringComparer.Ordinal);
 
     /// <summary>The longest text somebody can answer.</summary>
@@ -92,7 +97,7 @@ internal static partial class AutomationReader
         var limits = new Limits(
             f.Duration("maxDuration", _defaultLimits.MaxDuration, TimeSpan.FromSeconds(1), TimeSpan.FromDays(7)),
             f.Number("maxSteps", _defaultLimits.MaxSteps, 1, 10_000),
-            f.Duration("maxStartAge", _defaultLimits.MaxStartAge, TimeSpan.FromSeconds(1), _maxStartAge),
+            f.Duration("maxStartAge", _defaultLimits.MaxStartAge, TimeSpan.FromSeconds(1), LongestStartAge),
             f.Number("maxStartsPerMinute", _defaultLimits.MaxStartsPerMinute, 1, 600));
         f.Done();
         return limits;
@@ -208,13 +213,43 @@ internal static partial class AutomationReader
             case "manual":
                 trigger = new Trigger.Manual(Parameters(f));
                 break;
+            case "called":
+                trigger = new Trigger.Called(Parameters(f));
+                break;
+            case "schedule":
+                trigger = Times(f) is { } times ? new Trigger.Schedule(times) : null;
+                break;
+            case "maintenance":
+                trigger = f.Words<MaintenanceEdge>("changes") is { } changes ? new Trigger.Maintenance(changes) : null;
+                break;
             default:
-                Unknown(f, "kind", kind, _laterTriggers, ["event", "property", "alarm", "commandResult", "manual"]);
+                Unknown(f, "kind", kind, _laterTriggers, ["event", "property", "alarm", "commandResult", "schedule", "maintenance", "manual", "called"]);
                 return null;
         }
 
         f.Done();
         return trigger;
+    }
+
+    private static AutomationTimes? Times(Fields f)
+    {
+        switch (f.Word<ScheduleKind>("when"))
+        {
+            case ScheduleKind.Cron:
+                return f.Text("cron", required: true) is { } expression ? new AutomationTimes.Cron(expression) : null;
+            case ScheduleKind.Calendar:
+                var calendar = f.Text("calendar", required: true);
+                var edge = f.Word<PeriodSide>("edge");
+                return calendar is null || edge is null ? null : new AutomationTimes.Calendar(calendar, edge.Value);
+            case ScheduleKind.Sun:
+                var sun = f.Word<SunSide>("event");
+                var offset = f.Duration("offset", TimeSpan.Zero, -_maxSunOffset, _maxSunOffset);
+                var latitude = f.Real("latitude", -90, 90);
+                var longitude = f.Real("longitude", -180, 180);
+                return sun is null || latitude is null || longitude is null ? null : new AutomationTimes.Sun(sun.Value, offset, latitude.Value, longitude.Value);
+            default:
+                return null;
+        }
     }
 
     private static List<Parameter> Parameters(Fields parent)
@@ -299,6 +334,9 @@ internal static partial class AutomationReader
                 case "askOperator":
                     step = AskOperator(f, at);
                     break;
+                case "startAutomation":
+                    step = StartAutomation(f, at);
+                    break;
                 case "wait":
                     f.Get("duration", required: true);
                     step = new Step.Wait(at, f.Path, f.Duration("duration", TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), TimeSpan.FromDays(7)));
@@ -326,7 +364,7 @@ internal static partial class AutomationReader
                     step = new Step.End(at, f.Path, f.Word("status", (EndStatus?)EndStatus.Succeeded) == EndStatus.Failed, f.Template("message"));
                     break;
                 default:
-                    Unknown(f, "type", type, _laterSteps, ["command", "if", "switch", "setVariable", "raiseAlarm", "updateAlarm", "comment", "closeAlarm", "notify", "askOperator", "wait", "waitUntil", "repeat", "parallel", "try", "end"]);
+                    Unknown(f, "type", type, _laterSteps, ["command", "if", "switch", "setVariable", "raiseAlarm", "updateAlarm", "comment", "closeAlarm", "notify", "askOperator", "startAutomation", "wait", "waitUntil", "repeat", "parallel", "try", "end"]);
                     continue;
             }
 
@@ -452,6 +490,24 @@ internal static partial class AutomationReader
 
     private static bool? GoesOn(Fields f) => f.Get("onFailure") is null ? null : f.Word<OnFailure>("onFailure") == OnFailure.Continue;
 
+    private static Step.StartAutomation? StartAutomation(Fields f, string id)
+    {
+        var automation = Id(f, "automationId", required: true);
+        var parameters = f.Get("parameters");
+        if (parameters is { ValueKind: not JsonValueKind.Object })
+        {
+            f.Format<string>("parameters", "object");
+        }
+
+        var waits = f.Word("await", (CallAwait?)CallAwait.Started) == CallAwait.Finished;
+
+        // Only a step that waits has a time: one that does not would keep it for nothing.
+        var timeout = waits ? f.Duration("timeout", _callTimeout, TimeSpan.FromSeconds(1), TimeSpan.FromDays(7)) : TimeSpan.Zero;
+        var goesOn = GoesOn(f);
+        return automation is not { } called ? null
+            : new Step.StartAutomation(id, f.Path, AutomationId.From(called), parameters is { ValueKind: JsonValueKind.Object } given ? given : _nothing, waits, timeout, goesOn);
+    }
+
     private static Step.RaiseAlarm? RaiseAlarm(Fields f, string id)
     {
         var text = f.Template("text", required: true, maxLength: 200);
@@ -480,9 +536,9 @@ internal static partial class AutomationReader
 
         var goesOn = GoesOn(f);
         return alarm is null || (type == "comment" && comment is null) ? null : new Step.ChangeAlarm(id, f.Path, alarm, priority, comment, type == "closeAlarm", report, goesOn)
-            {
-                CommentField = type == "comment" ? "text" : "comment",
-            };
+        {
+            CommentField = type == "comment" ? "text" : "comment",
+        };
     }
 
     private static Step.Notify? Notify(Fields f, string id)

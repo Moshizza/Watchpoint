@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
-using System.Xml;
 using System.Text.Json.Nodes;
+using System.Xml;
 using Watchpoint.Automations.Contracts;
 using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Configuration.Contracts;
@@ -25,13 +25,18 @@ internal sealed record CompiledAutomation(Automation Automation, FlowGraph Graph
 /// <param name="Automation">The automation as read, also when its flow has problems; <see langword="null"/> when the document could not be read.</param>
 /// <param name="Problems">The problems, warnings included.</param>
 /// <param name="Calendars">The calendars its expressions name.</param>
-internal sealed record Compilation(CompiledAutomation? Compiled, Automation? Automation, IReadOnlyList<Problem> Problems, IReadOnlyList<string> Calendars);
+internal sealed record Compilation(CompiledAutomation? Compiled, Automation? Automation, IReadOnlyList<Problem> Problems, IReadOnlyList<string> Calendars)
+{
+    /// <summary>Gets what it gives the automations it starts, by the path of the step.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, ExprType?>> Gives { get; init; } = new Dictionary<string, IReadOnlyDictionary<string, ExprType?>>();
+}
 
 /// <summary>Turns the document of an automation into something the engine can run, and says in the document's own terms why it cannot (spec AUT §5).</summary>
 /// <param name="expressions">The expression compiler.</param>
 /// <param name="site">The devices and their types.</param>
 /// <param name="values">Checks the arguments of commands.</param>
-internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes site, IValueValidator values)
+/// <param name="times">Checks the times of schedules.</param>
+internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes site, IValueValidator values, IAutomationTimes times)
 {
     private const string ConcurrencyKey = "/concurrency/key";
 
@@ -53,7 +58,10 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
         var pass = new Pass(this, automation, graph, problems, calendarExists);
         pass.Run();
         return new Compilation(graph is not null && problems.All(p => p.Severity != ProblemSeverity.Error) ? new CompiledAutomation(automation, graph, pass.Expressions) : null,
-            automation, problems, [.. pass.Calendars.Order(StringComparer.Ordinal)]);
+            automation, problems, [.. pass.Calendars.Order(StringComparer.Ordinal)])
+        {
+            Gives = pass.Gives,
+        };
     }
 
     /// <summary>The devices a trigger can come from now.</summary>
@@ -72,6 +80,7 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
     private sealed class Pass
     {
         private static readonly ExprType _counts = ExprType.ObjectOf(Step.Command.Counts.ToDictionary(c => c, _ => ExprType.Int, StringComparer.Ordinal));
+        private static readonly ExprType _started = ExprType.ObjectOf(new Dictionary<string, ExprType>(StringComparer.Ordinal) { ["run"] = ExprType.String });
         private static readonly ExprType _alarm = ExprType.ObjectOf(new Dictionary<string, ExprType>(StringComparer.Ordinal) { ["alarm"] = ExprType.String });
         private static readonly ExprType _answer = ExprType.ObjectOf(new Dictionary<string, ExprType>(StringComparer.Ordinal)
         {
@@ -104,6 +113,8 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
         public Dictionary<string, CompiledExpression> Expressions { get; } = new(StringComparer.Ordinal);
 
         public HashSet<string> Calendars { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, IReadOnlyDictionary<string, ExprType?>> Gives { get; } = new(StringComparer.Ordinal);
 
         public void Run()
         {
@@ -184,6 +195,22 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
                 }
             }
 
+            else if (_automation.Trigger is Trigger.Schedule { When: var times })
+            {
+                if (times is AutomationTimes.Calendar { Key: var calendar })
+                {
+                    Calendar(calendar, "/trigger/calendar");
+                }
+                else if (!_owner._times.CanRead(times))
+                {
+                    Problem(CommonErrorCodes.ValueInvalidFormat.Value, "/trigger/cron", ("expected", "minute hour day month weekday"));
+                }
+                else if (!_owner._times.EverCome(times))
+                {
+                    Problem(AutomationErrors.TriggerNever, times is AutomationTimes.Cron ? "/trigger/cron" : "/trigger/latitude");
+                }
+            }
+
             var condition = _automation.Trigger switch
             {
                 Trigger.Event t => t.Condition,
@@ -241,10 +268,46 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
                 }
             }
 
+            if (step is Step.StartAutomation call)
+            {
+                CheckCall(call, names);
+            }
+
             if (step is Step.RaiseAlarm { Device: { IsPlain: true } device } && _owner._site.Find(DeviceId.From(Guid.Parse(device.Source))) is null)
             {
                 Problem(AutomationErrors.TargetNotPublished, step.Path + "/deviceId", ("id", device.Source));
             }
+        }
+
+        /// <summary>Whether the values make sense by themselves; whether they fit the other automation is checked with its document (<see cref="AutomationCalls"/>).</summary>
+        private void CheckCall(Step.StartAutomation step, Dictionary<string, ExprType> names)
+        {
+            if (step.Waits && step.Timeout >= _automation.Limits.MaxDuration)
+            {
+                Problem(CommonErrorCodes.ValueOutOfRange.Value, step.Path + "/timeout", ("min", "PT1S"), ("max", XmlConvert.ToString(_automation.Limits.MaxDuration)));
+            }
+
+            Dictionary<string, ExprType?> given = new(StringComparer.Ordinal);
+            var dynamic = new Dictionary<string, ExprType?>(StringComparer.Ordinal);
+            foreach (var parameter in step.Parameters.EnumerateObject().Where(p => p.Value.ValueKind != JsonValueKind.Null))
+            {
+                var pointer = JsonPointer.Append(string.Empty, parameter.Name);
+                if (parameter.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
+                {
+                    Problem(CommonErrorCodes.ValueInvalidFormat.Value, step.Path + "/parameters" + pointer, ("expected", "value"));
+                    continue;
+                }
+
+                Arguments(parameter.Value, pointer, step.Path + "/parameters", names, dynamic);
+                given[parameter.Name] = dynamic.TryGetValue(pointer, out var type) ? type : parameter.Value.ValueKind switch
+                {
+                    JsonValueKind.True or JsonValueKind.False => ExprType.Bool,
+                    JsonValueKind.Number => parameter.Value.TryGetInt64(out _) ? ExprType.Int : ExprType.Decimal,
+                    _ => ExprType.String,
+                };
+            }
+
+            Gives[step.Path] = given;
         }
 
         private void CheckCommand(Step.Command step, Dictionary<string, ExprType> names)
@@ -409,6 +472,11 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
                 results[raises.Id] = _alarm;
             }
 
+            foreach (var starts in before.OfType<Step.StartAutomation>())
+            {
+                results[starts.Id] = _started;
+            }
+
             foreach (var asks in before.OfType<Step.AskOperator>())
             {
                 results[asks.Id] = _answer;
@@ -445,15 +513,20 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
 
             foreach (var calendar in expression.ReferencedCalendars.Distinct(StringComparer.Ordinal))
             {
-                Calendars.Add(calendar);
-                if (!_calendarExists(calendar))
-                {
-                    Problem(AutomationErrors.CalendarUnknown, path, ("calendar", calendar));
-                }
+                Calendar(calendar, path);
             }
 
             Expressions[path] = expression;
             return expression.ResultType;
+        }
+
+        private void Calendar(string calendar, string path)
+        {
+            Calendars.Add(calendar);
+            if (!_calendarExists(calendar))
+            {
+                Problem(AutomationErrors.CalendarUnknown, path, ("calendar", calendar));
+            }
         }
 
         /// <summary>
@@ -464,7 +537,7 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
         {
             HashSet<string> used = new(StringComparer.Ordinal);
             Identifiers(JsonNode.Parse(expression.ToAstJson()), used);
-            return used.Where(n => n is "event" or "refs" || (n == "device" && _automation.Trigger is Trigger.Manual));
+            return used.Where(n => n is "event" or "refs" || (n == "device" && !_automation.Trigger.HasDevice));
         }
 
         private static void Identifiers(JsonNode? node, HashSet<string> names)
@@ -506,7 +579,8 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
 
         private void Problem(string code, string path, params (string Name, object? Value)[] args) => _problems.Add(Fields.Error(code, path, args));
 
-        private static bool Fits(ExprType expected, ExprType actual) =>
+        /// <summary>Whether a value of a type can be given where another one is expected.</summary>
+        internal static bool Fits(ExprType expected, ExprType actual) =>
             actual.Kind == expected.Kind || actual.Kind is ExprTypeKind.Unknown || expected.Kind is ExprTypeKind.Unknown
             || (expected.Kind == ExprTypeKind.Decimal && actual.Kind == ExprTypeKind.Int);
 
@@ -523,7 +597,14 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
         private static string Index(int i) => i.ToString(CultureInfo.InvariantCulture);
     }
 
+    /// <summary>Whether a value of a type can be given where another one is expected.</summary>
+    /// <param name="expected">The type expected.</param>
+    /// <param name="actual">The type of the value.</param>
+    /// <returns>Whether it can.</returns>
+    public static bool Fits(ExprType expected, ExprType actual) => Pass.Fits(expected, actual);
+
     private readonly IExpressionCompiler _expressions = expressions;
     private readonly SiteTypes _site = site;
     private readonly IValueValidator _values = values;
+    private readonly IAutomationTimes _times = times;
 }

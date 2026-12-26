@@ -101,7 +101,20 @@ internal static class AlarmDocuments
     /// <summary>The references of a rule document (CFG §4): its procedure and the registry objects of its scope.</summary>
     /// <param name="content">The document.</param>
     /// <returns>The references.</returns>
-    public static IReadOnlyList<ConfigObjectRef> RuleReferences(JsonElement content) => [.. Ids(content, "procedure", ProcedureType), .. ScopeReferences(content, "scope")];
+    public static IReadOnlyList<ConfigObjectRef> RuleReferences(JsonElement content) => [.. Ids(content, "procedure", ProcedureType), .. ScopeReferences(content, "scope"),
+        .. Automations(content, "actions", "automationId")];
+
+    /// <summary>The references of a procedure document: the automations its steps start.</summary>
+    /// <param name="content">The document.</param>
+    /// <returns>The references.</returns>
+    public static IReadOnlyList<ConfigObjectRef> ProcedureReferences(JsonElement content) => [.. Automations(content, "steps", "automation")];
+
+    /// <summary>The automations named in the parameters of actions or steps: none of them is deleted while a rule or a procedure starts it.</summary>
+    private static IEnumerable<ConfigObjectRef> Automations(JsonElement content, string list, string field) =>
+        content.ValueKind == JsonValueKind.Object && content.TryGetProperty(list, out var items) && items.ValueKind == JsonValueKind.Array
+            ? items.EnumerateArray().Where(i => i.ValueKind == JsonValueKind.Object && i.TryGetProperty("parameters", out _))
+                .SelectMany(i => Ids(i.GetProperty("parameters"), field, "automations.automation"))
+            : [];
 
     /// <summary>The references of an override document: its rule, its procedure and the registry objects it applies to.</summary>
     /// <param name="content">The document.</param>

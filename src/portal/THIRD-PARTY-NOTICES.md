@@ -31,6 +31,13 @@ part of the product's.
 | [MimeKit.Core](https://www.mimekit.net/) | 5.1.1 | MIT | .NET Foundation and Contributors |
 | [Npgsql](https://github.com/npgsql/npgsql) | 10.0.3 | PostgreSQL | 2025 The Npgsql Development Team |
 | [Npgsql.EntityFrameworkCore.PostgreSQL](https://github.com/npgsql/efcore.pg) | 10.0.3 | PostgreSQL | 2025 The Npgsql Development Team |
+| [OpenTelemetry](https://github.com/open-telemetry/opentelemetry-dotnet) | 1.20.1 | Apache-2.0 | The OpenTelemetry Authors |
+| [OpenTelemetry.Api](https://github.com/open-telemetry/opentelemetry-dotnet) | 1.20.1 | Apache-2.0 | The OpenTelemetry Authors |
+| [OpenTelemetry.Api.ProviderBuilderExtensions](https://github.com/open-telemetry/opentelemetry-dotnet) | 1.20.1 | Apache-2.0 | The OpenTelemetry Authors |
+| [OpenTelemetry.Exporter.OpenTelemetryProtocol](https://github.com/open-telemetry/opentelemetry-dotnet) | 1.20.1 | Apache-2.0 | The OpenTelemetry Authors |
+| [OpenTelemetry.Extensions.Hosting](https://github.com/open-telemetry/opentelemetry-dotnet) | 1.20.1 | Apache-2.0 | The OpenTelemetry Authors |
+| [OpenTelemetry.Instrumentation.AspNetCore](https://github.com/open-telemetry/opentelemetry-dotnet-contrib) | 1.20.2 | Apache-2.0 | The OpenTelemetry Authors |
+| [OpenTelemetry.Instrumentation.Runtime](https://github.com/open-telemetry/opentelemetry-dotnet-contrib) | 1.20.1 | Apache-2.0 | The OpenTelemetry Authors |
 | [Pkcs11Interop](https://www.pkcs11interop.net/) | 5.3.0 | Apache-2.0 | 2012-2025 The Pkcs11Interop Project |
 | [Serilog](https://serilog.net/) | 4.4.0 | Apache-2.0 | Serilog Contributors |
 | [Serilog.AspNetCore](https://github.com/serilog/serilog-aspnetcore) | 10.0.0 | Apache-2.0 | Serilog Contributors |
@@ -42,6 +49,26 @@ part of the product's.
 | [Serilog.Sinks.Debug](https://github.com/serilog/serilog-sinks-debug) | 3.0.0 | Apache-2.0 | Serilog Contributors |
 | [Serilog.Sinks.File](https://github.com/serilog/serilog-sinks-file) | 7.0.0 | Apache-2.0 | Serilog Contributors |
 | [System.IdentityModel.Tokens.Jwt](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet) | 8.23.0 | MIT | Microsoft Corporation |
+
+In the pages (npm); LPT-U-116 compares this list with what the build puts into them:
+
+| Package | Version | Licence | Copyright |
+|---|---|---|---|
+| [@formatjs/fast-memoize](https://github.com/formatjs/formatjs) | 3.1.7 | MIT | 2023 FormatJS |
+| [@formatjs/icu-messageformat-parser](https://github.com/formatjs/formatjs) | 3.5.23 | MIT | 2023 FormatJS |
+| [@formatjs/icu-skeleton-parser](https://github.com/formatjs/formatjs) | 2.1.13 | MIT | 2023 FormatJS |
+| [@tanstack/query-core](https://github.com/TanStack/query) | 5.107.1 | MIT | 2021-present Tanner Linsley |
+| [@tanstack/react-query](https://github.com/TanStack/query) | 5.107.1 | MIT | 2021-present Tanner Linsley |
+| [clsx](https://github.com/lukeed/clsx) | 2.1.1 | MIT | Luke Edwards |
+| [i18next](https://github.com/i18next/i18next) | 27.0.1 | MIT | 2011-present i18next |
+| [i18next-icu](https://github.com/i18next/i18next-icu) | 2.7.0 | MIT | 2018-present i18next |
+| [intl-messageformat](https://github.com/formatjs/formatjs) | 12.1.5 | BSD-3-Clause | 2023, Oath Inc. |
+| [openapi-fetch](https://github.com/openapi-ts/openapi-typescript) | 0.17.0 | MIT | 2023 Drew Powers |
+| [react](https://github.com/react/react) | 19.3.1 | MIT | Meta Platforms, Inc. and affiliates. |
+| [react-dom](https://github.com/react/react) | 19.3.1 | MIT | Meta Platforms, Inc. and affiliates. |
+| [react-i18next](https://github.com/i18next/react-i18next) | 18.0.1 | MIT | 2015-present i18next |
+| [react-router](https://github.com/remix-run/react-router) | 8.5.3 | MIT | React Training LLC 2015-2019 |
+| [scheduler](https://github.com/react/react) | 0.28.0 | MIT | Meta Platforms, Inc. and affiliates. |
 
 The texts of the licences: [BSD-3-Clause](https://spdx.org/licenses/BSD-3-Clause.html), [MIT](https://spdx.org/licenses/MIT.html),
 [Apache-2.0](https://spdx.org/licenses/Apache-2.0.html), [PostgreSQL](https://spdx.org/licenses/PostgreSQL.html).

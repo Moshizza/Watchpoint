@@ -7,6 +7,7 @@ using Watchpoint.Audit.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Integration.Abstractions.Features.Video;
 using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Testing;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -19,6 +20,7 @@ using Watchpoint.Video.Contracts;
 using Watchpoint.Video.Internal;
 using Watchpoint.Video.Internal.Gateway;
 using Watchpoint.Video.Internal.Proxy;
+using Watchpoint.Video.Internal.Ptz;
 using Watchpoint.Video.Internal.Streams;
 using Xunit;
 
@@ -39,8 +41,10 @@ internal sealed class VideoHarness : IAsyncDisposable
         Monitor = new GatewayMonitor(Go2rtc, Go2rtc, Go2rtc, Settings, Time, _loggers.CreateLogger<GatewayMonitor>());
         Tickets = new Tickets(Time);
         Broker = new StreamBroker(Cameras, Go2rtc, Monitor, Tickets, Settings, Time, _loggers.CreateLogger<StreamBroker>());
-        Viewers = new Viewers(Broker, Go2rtc, Monitor, Tickets, Rights, Sessions, Audit, Cameras, Names, Metrics, Time, _loggers.CreateLogger<Viewers>());
-        Service = new VideoService(Rights, Cameras, Broker, Tickets, Viewers, Monitor, Sessions, new RefreshTokenOptions(TimeSpan.FromHours(12), default, default, default), Settings, Metrics, Time, "node-1");
+        var watch = new AccessWatch(Rights, Sessions, Cameras, Time);
+        Viewers = new Viewers(Broker, Go2rtc, Monitor, Tickets, watch, Audit, Cameras, Names, Metrics, Time, _loggers.CreateLogger<Viewers>());
+        Ptz = new PtzSessions(Rights, Cameras, Lock, Tickets, watch, Names, Metrics, Time);
+        Service = new VideoService(Rights, Cameras, Broker, Tickets, Viewers, Ptz, Monitor, Sessions, new RefreshTokenOptions(TimeSpan.FromHours(12), default, default, default), Settings, Metrics, Time, "node-1");
     }
 
     public static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -79,6 +83,10 @@ internal sealed class VideoHarness : IAsyncDisposable
 
     public Viewers Viewers { get; }
 
+    public FakePtz Lock { get; } = new();
+
+    public PtzSessions Ptz { get; }
+
     public VideoService Service { get; }
 
     /// <summary>A node whose gateway answers.</summary>
@@ -93,10 +101,12 @@ internal sealed class VideoHarness : IAsyncDisposable
         (await Service.RequestLiveAsync(Camera, profile, who ?? Alice, Ct)).Value;
 
     /// <summary>Opens a stream with a new ticket.</summary>
-    public async Task<TestViewer> WatchAsync(VideoRequester? who = null, CancellationTokenSource? gone = null)
+    public async Task<TestViewer> WatchAsync(VideoRequester? who = null, CancellationTokenSource? gone = null) => await OpenAsync(await TicketAsync(who), who, gone);
+
+    /// <summary>Opens the stream of a ticket.</summary>
+    public async Task<TestViewer> OpenAsync(StreamTicket ticket, VideoRequester? who = null, CancellationTokenSource? gone = null)
     {
-        who ??= Alice;
-        var grant = Viewers.Admit((await TicketAsync(who)).Ticket, who.Address).Value;
+        var grant = Viewers.Admit(ticket.Ticket, (who ?? Alice).Address).Value;
         var (near, far) = await SocketPair.CreateAsync();
         var before = Go2rtc.Signallings.Count;
         var served = Viewers.ServeAsync(grant, far, gone?.Token ?? CancellationToken.None);
@@ -106,6 +116,33 @@ internal sealed class VideoHarness : IAsyncDisposable
         }
 
         return new TestViewer(near, served, Go2rtc.Signallings.LastOrDefault());
+    }
+
+    /// <summary>
+    /// Lets time pass and waits for what follows from it. For the end of a connection: time that goes on while both sides say goodbye also uses up the second
+    /// they have for it, so another second passes only when nothing happened for half a real one (the watch may not have begun when the first passed).
+    /// </summary>
+    public async Task AdvanceAsync(TimeSpan by, Func<bool> condition)
+    {
+        Time.Advance(by);
+        var waited = TimeProvider.System.GetTimestamp();
+        await Eventually.UntilAsync(
+            () =>
+            {
+                if (condition())
+                {
+                    return true;
+                }
+
+                if (TimeProvider.System.GetElapsedTime(waited) > TimeSpan.FromMilliseconds(500))
+                {
+                    waited = TimeProvider.System.GetTimestamp();
+                    Time.Advance(TimeSpan.FromSeconds(1));
+                }
+
+                return false;
+            },
+            ct: Ct);
     }
 
     /// <summary>Lets time pass in steps of a second until something is so.</summary>
@@ -162,6 +199,65 @@ internal sealed class TestViewer(WebSocket socket, Task served, FakeSignalling? 
     }
 }
 
+/// <summary>The lock of the cameras, as another node could answer.</summary>
+internal sealed class FakePtz : IPtzChannel
+{
+    private readonly List<(PtzOperation Operation, PtzCaller Caller)> _moves = [];
+
+    public static ConnectionId Connection { get; } = ConnectionId.From(TestIds.Uuid(77));
+
+    public Error? Refusal { get; set; }
+
+    public PtzState State { get; set; } = PtzState.Free;
+
+    public ConcurrentQueue<Guid> Ended { get; } = new();
+
+    public ConcurrentQueue<Guid> LetGo { get; } = new();
+
+    public IReadOnlyList<(PtzOperation Operation, PtzCaller Caller)> Moves
+    {
+        get
+        {
+            lock (_moves)
+            {
+                return [.. _moves];
+            }
+        }
+    }
+
+    public Task<Result> MoveAsync(ConnectionId connection, DeviceKey camera, PtzOperation operation, PtzCaller caller, CancellationToken ct)
+    {
+        connection.ShouldBe(Connection);
+        lock (_moves)
+        {
+            _moves.Add((operation, caller));
+        }
+
+        if (Refusal is { } no)
+        {
+            return Task.FromResult<Result>(no);
+        }
+
+        State = new PtzState(caller.Id, caller.Name, ScriptedVideoProvider.T0.AddSeconds(30));
+        return Task.FromResult(Result.Success());
+    }
+
+    public Task<Result> EndAsync(ConnectionId connection, DeviceKey camera, Guid source, CancellationToken ct)
+    {
+        Ended.Enqueue(source);
+        return Task.FromResult(Result.Success());
+    }
+
+    public Task<Result> LetGoAsync(ConnectionId connection, DeviceKey camera, PtzCaller caller, CancellationToken ct)
+    {
+        LetGo.Enqueue(caller.Id);
+        State = PtzState.Free;
+        return Task.FromResult(Result.Success());
+    }
+
+    public Task<Result<PtzState>> GetStateAsync(ConnectionId connection, DeviceKey camera, CancellationToken ct) => Task.FromResult<Result<PtzState>>(State);
+}
+
 internal sealed class FakeNames : IUserNames
 {
     public string? Name { get; set; } = "Alice Martin";
@@ -181,7 +277,7 @@ internal sealed class FakeCameras : ICameras
     public Error? Missing { get; set; }
 
     public Result<CameraProvider> Find(DeviceId camera) =>
-        Missing is { } missing ? missing : new CameraProvider(new DeviceHandle(new("root", camera.ToString()), "video.camera", "1.0", new Dictionary<string, WpValue>(), []), Provider);
+        Missing is { } missing ? missing : new CameraProvider(FakePtz.Connection, new DeviceHandle(new("root", camera.ToString()), "video.camera", "1.0", new Dictionary<string, WpValue>(), []), Provider);
 
     public string? NameOf(DeviceId camera) => "Gate";
 
@@ -192,6 +288,16 @@ internal sealed class FakeCameras : ICameras
 internal sealed class ScriptedLive : ScriptedVideoProvider, IVideoProvider
 {
     public StreamSource Source { get; set; } = new(new Uri("rtsp://10.0.0.5/live"), new StreamCredentials("viewer", Password), null, "h264", false);
+
+    public DateTimeOffset? PlaybackEnds { get; set; }
+
+    public RecordingTimeline? Timeline { get; set; }
+
+    async ValueTask<Result<StreamSource>> IVideoProvider.GetPlaybackSourceAsync(DeviceHandle camera, DateTimeOffset start, double speed, CancellationToken ct) =>
+        (await GetPlaybackSourceAsync(camera, start, speed, ct)).TryGetValue(out var source, out var error) ? source with { ExpiresAt = PlaybackEnds, Url = new Uri(source.Url, $"/play/{Calls.Count}") } : error;
+
+    async ValueTask<Result<RecordingTimeline>> IVideoProvider.GetTimelineAsync(DeviceHandle camera, DateTimeOffset from, DateTimeOffset until, CancellationToken ct) =>
+        Timeline is { } timeline ? timeline : await GetTimelineAsync(camera, from, until, ct);
 
     ValueTask<Result<StreamSource>> IVideoProvider.GetLiveSourceAsync(DeviceHandle camera, StreamProfile profile, CancellationToken ct)
     {
@@ -205,6 +311,8 @@ internal sealed class FakeGrants : IRightsEvaluator
 {
     public ConcurrentDictionary<string, string> Denied { get; } = new();
 
+    public GrantConstraints Limits { get; set; } = GrantConstraints.None;
+
     public List<(UserId User, string Permission, AuthorizationTarget Target, ClientKind? Client)> Asked { get; } = [];
 
     public AuthorizationDecision Authorize(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now, ClientKind? client = null)
@@ -214,7 +322,7 @@ internal sealed class FakeGrants : IRightsEvaluator
             Asked.Add((user, permission.Value, target, client));
         }
 
-        return Denied.TryGetValue(permission.Value, out var code) ? new(false, GrantConstraints.None, code) : new(true, GrantConstraints.None, null);
+        return Denied.TryGetValue(permission.Value, out var code) ? new(false, GrantConstraints.None, code) : new(true, Limits, null);
     }
 
     public bool HasPermission(UserId user, PermissionCode permission, DateTimeOffset now) => throw new NotSupportedException();
@@ -255,8 +363,16 @@ internal sealed class FakeAudit : IAuditSink
 {
     public ConcurrentQueue<AuditRecord> Records { get; } = new();
 
+    /// <summary>Gets or sets a value indicating whether nothing can be written.</summary>
+    public bool Fails { get; set; }
+
     public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
     {
+        if (Fails)
+        {
+            throw new IOException("no space left");
+        }
+
         Records.Enqueue(record);
         return ValueTask.CompletedTask;
     }

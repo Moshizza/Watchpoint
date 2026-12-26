@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { useApiClient } from '@watchpoint/api-client/react';
+import { useApiClient, useApiQuery } from '@watchpoint/api-client/react';
 import { useCulture, useT } from '@watchpoint/i18n';
 import {
   DeviceStateProvider,
@@ -12,7 +12,7 @@ import {
 } from '@watchpoint/live';
 import { ErrorView, StateBadge } from '@watchpoint/ui';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useParams } from 'react-router';
+import { useParams, useSearchParams } from 'react-router';
 import { useTabs } from '../shell/tabs.tsx';
 import { useErrorText } from '../shared/errors.ts';
 import { NotFoundPage } from '../shared/NotFoundPage.tsx';
@@ -32,6 +32,11 @@ import { inReadingOrder, moveByKey } from './keyboard.ts';
 import { PlanMenu, type MenuAt } from './PlanMenu.tsx';
 import { PlanSearch } from './PlanSearch.tsx';
 import { PlanPopover } from './PlanPopover.tsx';
+import { useOperation } from '../app/context.tsx';
+import { Breadcrumbs } from './Breadcrumbs.tsx';
+import { FollowAlarms } from './FollowAlarms.tsx';
+import { mayOpen } from './widgets.ts';
+import { Widgets } from './Widgets.tsx';
 import { useTrends } from './trends.ts';
 import { place, trendsIn, wantedIn, type Wanted } from './visible.ts';
 
@@ -240,13 +245,51 @@ function PlanView({ plan }: { plan: Plan }) {
   );
   const onView = useRef<() => void>(() => undefined);
   const activate = useRef<(item: DrawItem, double: boolean) => void>(() => undefined);
-  const [shownCard, setShownCard] = useState<Extract<Action, { kind: 'device' | 'command' }>>();
-  const [placeAnswer, setPlaceAnswer] = useState<'synoptics.noPlanThere' | 'synoptics.placeNotRead'>();
+  const [shownCard, setShownCard] = useState<Extract<Action, { kind: 'device' | 'command' | 'group' }>>();
+  const [placeAnswer, setPlaceAnswer] = useState<
+    'synoptics.noPlanThere' | 'synoptics.placeNotRead' | 'synoptics.webNotAllowed'
+  >();
   /** Counts the clicks: an answer that comes after another one is not acted on. */
   const clicks = useRef(0);
   const { navigate } = useTabs();
+  // Read before a click: a window opens only in the click itself.
+  const listedLinks = useApiQuery<{ links: string[] }>('/api/v1/synoptics/web-addresses', undefined, {
+    enabled: items.some((i) => i.action?.kind === 'web'),
+  });
+  const addresses = useRef<readonly string[]>([]);
+  useEffect(() => {
+    addresses.current = listedLinks.data?.links ?? [];
+  }, [listedLinks.data]);
   const [menu, setMenu] = useState<MenuAt>();
   const [searching, setSearching] = useState(false);
+  const { extensions } = useOperation();
+  // A deep link (spec SYN §8): `?focus=<device>&zoom=`.
+  const [params] = useSearchParams();
+  const focus = params.get('focus');
+  const zoom = Number(params.get('zoom') ?? 0);
+  const focused = useRef<string>(undefined);
+  const [notHere, setNotHere] = useState(false);
+  /** Centres the element of a device and lets it pulse; says so when the plan has none. */
+  const showDevice = useCallback(
+    (device: string, scale?: number) => {
+      const item = items.find((i) => i.device === device) ?? items.find((i) => i.members.includes(device));
+      setNotHere(item === undefined);
+      if (item !== undefined) {
+        stage?.reveal(item.id, scale);
+      }
+    },
+    [items, stage],
+  );
+  const follow = useCallback(
+    (device: string) => {
+      if (items.some((i) => i.device === device || i.members.includes(device))) {
+        showDevice(device);
+      } else {
+        navigate(`/synoptics/show/${device}`);
+      }
+    },
+    [items, showDevice, navigate],
+  );
   const frame = useRef<HTMLDivElement>(null);
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -269,6 +312,36 @@ function PlanView({ plan }: { plan: Plan }) {
     const origin = frame.current?.getBoundingClientRect();
     setMenu({ device, x: at.left - (origin?.left ?? 0), y: at.bottom - (origin?.top ?? 0) });
   }, []);
+  /** The plan of a place, or of the nearest one above; an answer overtaken by another click does nothing. */
+  const goTo = useCallback(
+    (location: string) => {
+      clicks.current += 1;
+      const click = clicks.current;
+      setPlaceAnswer(undefined);
+      void (
+        api.request('GET', `/api/v1/synoptics/for-location/${location}`) as Promise<{
+          items: readonly { id: string }[];
+        }>
+      )
+        .then(({ items: plans }) => {
+          const [first] = plans;
+          if (click !== clicks.current) {
+            return;
+          }
+          if (first === undefined) {
+            setPlaceAnswer('synoptics.noPlanThere');
+          } else {
+            navigate(`/synoptics/${first.id}`);
+          }
+        })
+        .catch(() => {
+          if (click === clicks.current) {
+            setPlaceAnswer('synoptics.placeNotRead');
+          }
+        });
+    },
+    [api, navigate],
+  );
   /** A click on an element of the drawing, or its button in the list (spec SYN §7.3). */
   const act = useCallback(
     (item: DrawItem, double: boolean) => {
@@ -277,39 +350,25 @@ function PlanView({ plan }: { plan: Plan }) {
         return;
       }
       clicks.current += 1;
-      const click = clicks.current;
       setPlaceAnswer(undefined);
       if (action.kind === 'device' && (double || action.open === 'page')) {
         navigate(`/devices/${action.device}`);
-      } else if (action.kind === 'device' || action.kind === 'command') {
+      } else if (action.kind === 'web') {
+        // Opened outside, without a way back to us; the shell asks before it hands an address to the browser.
+        if (mayOpen(action.url, addresses.current)) {
+          window.open(action.url, '_blank', 'noopener,noreferrer');
+        } else {
+          setPlaceAnswer('synoptics.webNotAllowed');
+        }
+      } else if (action.kind === 'device' || action.kind === 'command' || action.kind === 'group') {
         setShownCard(action);
       } else if (action.kind === 'plan') {
         navigate(`/synoptics/${action.plan}`);
       } else {
-        void (
-          api.request('GET', `/api/v1/synoptics/for-location/${action.location}`) as Promise<{
-            items: readonly { id: string }[];
-          }>
-        )
-          .then(({ items: plans }) => {
-            const [first] = plans;
-            if (click !== clicks.current) {
-              return;
-            }
-            if (first === undefined) {
-              setPlaceAnswer('synoptics.noPlanThere');
-            } else {
-              navigate(`/synoptics/${first.id}`);
-            }
-          })
-          .catch(() => {
-            if (click === clicks.current) {
-              setPlaceAnswer('synoptics.placeNotRead');
-            }
-          });
+        goTo(action.location);
       }
     },
-    [api, navigate],
+    [goTo, navigate],
   );
   useEffect(() => {
     activate.current = act;
@@ -317,9 +376,19 @@ function PlanView({ plan }: { plan: Plan }) {
   const stale = useLiveStale();
   const devices = useDeviceStates(wanted.devices);
   const followed = useMemo(() => new Set(wanted.devices), [wanted.devices]);
-  const scopes = useMemo(() => wanted.locations.map((id) => ({ kind: 'location', id })), [wanted.locations]);
+  // The places of the counters are followed with those of the zones.
+  const scopes = useMemo(
+    () =>
+      [
+        ...new Set([
+          ...wanted.locations,
+          ...items.flatMap((i) => (i.widget?.kind === 'counters' ? [i.widget.location] : [])),
+        ]),
+      ].map((id) => ({ kind: 'location', id })),
+    [wanted.locations, items],
+  );
   const aggregates = useAggregates(scopes);
-  const { trends, show: showTrends } = useTrends(items, devices, !stale);
+  const { trends, ranges, show: showTrends } = useTrends(items, devices, !stale);
   const evaluatorFor = useExpressions(items, devices);
   const looks = useMemo(
     () =>
@@ -416,10 +485,15 @@ function PlanView({ plan }: { plan: Plan }) {
       };
       const next = wantedIn(placed, box, seen.scale, plan.symbolsFrom);
       showTrends(trendsIn(placed, box, scale), new Set(next.devices));
+      // Once the plan has its place; once per link.
+      if (focus !== null && stage.view() !== undefined && focused.current !== focus && items.length > 0) {
+        focused.current = focus;
+        showDevice(focus, zoom > 0 ? zoom : undefined);
+      }
       setWanted((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
     };
     onView.current();
-  }, [stage, placed, plan.symbolsFrom, showTrends]);
+  }, [stage, placed, plan.symbolsFrom, showTrends, focus, zoom, items, showDevice]);
 
   useEffect(() => {
     // The drawing takes the keys that zoom and move it.
@@ -451,6 +525,16 @@ function PlanView({ plan }: { plan: Plan }) {
         <h1 id="plan-title" className="text-lg font-semibold">
           {name}
         </h1>
+        {plan.location === undefined ? null : (
+          <Breadcrumbs
+            location={plan.location}
+            onPlace={(location) => {
+              goTo(location);
+            }}
+          />
+        )}
+        {notHere ? <span role="status">{t('synoptics.notOnPlan')}</span> : null}
+        {extensions.some((e) => e.id === 'alarms') ? <FollowAlarms onFollow={follow} /> : null}
         {plan.backgroundMissing ? <span role="status">{t('synoptics.backgroundMissing')}</span> : null}
         {wanted.tooMany ? <span role="status">{t('synoptics.zoomForDevices')}</span> : null}
         {placeAnswer === undefined ? null : <span role="status">{t(placeAnswer)}</span>}
@@ -498,6 +582,7 @@ function PlanView({ plan }: { plan: Plan }) {
       <div ref={frame} className="relative flex min-h-0 flex-1 gap-2">
         {menu === undefined ? null : (
           <PlanMenu
+            plan={plan.id}
             at={menu}
             onClose={() => {
               setMenu(undefined);
@@ -513,13 +598,22 @@ function PlanView({ plan }: { plan: Plan }) {
           />
         )}
         {/* The drawing is a picture to a screen reader; the list beside it says the same, from the same draw list. */}
-        <div
-          ref={host}
-          role="application"
-          aria-label={t('synoptics.drawing', { name })}
-          className="min-h-0 min-w-0 flex-1 overflow-hidden"
-          dir="ltr"
-        />
+        <div className="relative flex min-h-0 min-w-0 flex-1">
+          <div
+            ref={host}
+            role="application"
+            aria-label={t('synoptics.drawing', { name })}
+            className="min-h-0 min-w-0 flex-1 overflow-hidden"
+            dir="ltr"
+          />
+          <Widgets
+            items={items}
+            trends={stale ? new Map() : trends}
+            ranges={ranges}
+            stage={stage}
+            counts={stale ? new Map() : new Map([...aggregates.values()].map((c) => [c.scopeId, c]))}
+          />
+        </div>
         <ElementList
           items={items}
           looks={looks}

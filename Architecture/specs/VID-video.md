@@ -84,8 +84,8 @@ Measurements and reasons: [ADR-004](../decisions/ADR-004-media-gateway-go2rtc.md
   offer of the same peer with ICE credentials that nobody has. If go2rtc still lists the viewer 45 s later (it takes about 30 s by
   itself to forget one), the gateway is started again: log 3303, and `video.forcedRestarts` in health.
 
-- **Open** (T6.05): go2rtc on Windows and macOS (its interface is a Unix socket there too) and a real camera are not tried; cameras whose connection runs on
-  another node show as offline until part 4b.
+- **Open** (T6.05): go2rtc on Windows and macOS (its interface is a Unix socket there too) and a real camera are not tried; nor are two
+  whole nodes with a go2rtc each and a camera on one of them (for the scenarios).
 
 ## 5. Video provider contract (T6.05)
 
@@ -142,8 +142,8 @@ Standard type `video.camera` (added to SCM library by T6.05): capabilities `heal
 geometry), `ptz` (optional; commands `ptz.gotoPreset {preset}` (normal), `ptz.home`), `tamper` (optional), so that
 CMD/automations can drive presets; continuous PTZ goes through §7, not CMD (latency).
 
-In a cluster the node the client is connected to serves the stream. Until the calls between nodes are there (T6.05, part 4b), it does so only for connections it
-runs itself; others are `video.camera.offline`.
+In a cluster the node the client is connected to serves the stream: its go2rtc connects to the camera. It asks the node that runs the connection for the source
+(IRT §7.7). While no node runs the connection the camera is `video.camera.offline`.
 
 Stream addresses must be reachable **by the gateway of every node** (for remote hosts in M9, an edge gateway on the host).
 
@@ -161,13 +161,17 @@ public sealed record StreamTicket(string Ticket /* 256-bit random, base64url */,
 ```
 
 1. Rights (RGT): live → `video.live` on the camera; playback → `video.playback` with
-   `MaxLookback` constraint (start ≥ now − lookback, else `video.playback.lookback_exceeded`);
+   `MaxLookback` constraint (start ≥ now − lookback, else `video.playback.lookback_exceeded` with the earliest time allowed; the longest of several grants counts).
+   It holds while the recording plays, with 1 min for the connection: one that plays slowly falls behind and ends (`rightLost`);
    client kind allowed (mobile: live only in v1). A camera the person does not see (`operate.devices.view`) is not found; one they see and may not watch is refused.
 2. Resolve the camera's connection → `IVideoProvider` (`video.camera.no_provider` otherwise),
    capability check.
 3. **Reuse**: live streams are shared per (camera, profile); playback streams are per viewer. The connector is asked for the source at every request, so that a
    camera that was disabled or has another password is noticed. When the address is another one and nobody watches, the stream starts afresh in go2rtc, which may
    still be trying the old address for somebody who has left; who watches keeps the stream, and go2rtc goes on with the new address when the old one ends.
+   A recording has a start and a speed (1, or one of the speeds of the camera, else `video.capability.unsupported`); another time or speed is another request. When its
+   source ends before it does, the connector is asked for a new one from the time the recording will have got to. It is dropped 5 s after its viewer; one that nobody came for
+   stays as long as its ticket is good. A client that comes when its stream is gone hears `gatewayLost`, and no record says that something was shown.
 4. Get source (with credentials from the provider; credentials embedded in the go2rtc source URL
    only, never logged: every address in what go2rtc writes is cut to its kind), register with go2rtc
    if not registered; refresh sources that expire (`ExpiresAt` − 10 s) transparently.
@@ -180,25 +184,46 @@ public sealed record StreamTicket(string Ticket /* 256-bit random, base64url */,
    longest time of the session, or `Identity:RefreshIdleLifetime` after the ticket, whichever comes first (IDN §6.3). A client that is still signed in
    then asks for a new ticket. The last one is of a node that cannot read who was signed out: a stream there ends when the access token it was asked for with is over
    (IDN §6.2), and live video belongs to the reads that go on until then.
-6. Audit `video.liveViewed` (aggregated per user × camera × 10 min) and `video.playbackViewed`
-   (range) — AUD action catalogue additions.
+6. Audit `video.liveViewed` (aggregated per user × camera × 10 min). A recording has two records: `video.playbackStarted` (`from`, `speed`) before the first picture, so that it is known
+   also when the node dies, and `video.playbackViewed` (`from`, `to`, `speed`) when it ends, with the range that was seen. Without the first one there is no stream, as for live; when the
+   second cannot be written, that is an error in the log (3316).
+7. **Timeline**: at most 31 days for each request. What is older than the person may look back is left out, and the connector is not asked for it; when nothing is left it is
+   `video.playback.lookback_exceeded`. Whatever the connector answers is cut to the range.
 
 Limits: `Video:MaxStreamsPerUser` (default 32), `Video:MaxPlaybackSessions` (default 64 per
-node); 429-like `video.limit.reached`.
+node); 429-like `video.limit.reached`, and `video.playback.limit_reached` for the node.
 
 ## 7. PTZ arbiter (T6.05)
 
-- PTZ requests (`POST /api/v1/video/cameras/{id}/ptz`, or WebSocket channel
-  `/video/v1/ptz?ticket=` for continuous moves at up to 10 messages/s) need `video.ptz`.
-- **Arbitration** per camera: a user takes the PTZ lock on first move; the lock lasts while
-  moves continue + `Video:PtzHoldTime` (default 30 s idle). Another user's request: allowed if
-  their **PTZ priority** is higher (priority = user setting 1–10, default 5; per-camera override;
-  automations/alarm actions priority 8), otherwise refused with `video.ptz.locked { by, until }`
-  shown in the UI. Equal priority → first holder keeps it.
-- Continuous moves are auto-stopped if no update arrives within 1 s (dead-man), protecting
-  against lost connections.
-- Presets/home also available as CMD commands (alarm actions, automations) and respect the lock
-  (automation priority).
+**One lock for each camera of the site**, in memory on the node that runs the connection of the camera (`IPtzChannel`, IRT §7.8). A node that is asked for a camera of
+another node checks the right (`video.ptz`, §6) and passes the operation on with who asks and their priority. Moves by hand and the commands `ptz.gotoPreset` and
+`ptz.home` (CMD: people, automations, scripts, alarm actions) pass the same lock; there is no other way to move a camera.
+
+- **Who has it.** Whoever moves the camera first has it until they have not moved it for `Video:PtzHoldTime` (default 30 s), or let go. Somebody with a **higher**
+  priority takes it. An equal one does not: `video.ptz.locked { by, until }`. The same person does from another session.
+- **Priority** 1–10. A person: `ptzPriority` of their grants of `video.ptz` for this camera, the highest of several, 5 without one (RGT §3). Who may only send commands
+  to the camera counts as 1: they move it when nobody has it. Automations, scripts and alarm actions 8; an automation for the safety of life (`lifeSafety`) 10. A person
+  gets 9 or 10 only on purpose, and only from somebody who has it (RGT §10).
+- **A continuous move ends 1 s after the last word**, whoever fell silent: the client, its connection or its node. The clock runs on the node that has the lock; the stop
+  is an operation of its own (log 1909 when the camera does not take it). The same limit goes to the connector (§5, `ContinuousMove.Limit`, INT-C-042), so the
+  camera also stops when that node or its connection fails.
+- **The connection moves to another node**: its locks and clocks are gone, the camera stops by the limit in the connector, and the next node starts without a holder and
+  sends nothing until somebody asks. A question carries the lease of the connection (CLU §5); a node with another lease refuses.
+- An operation that was overtaken on its way (each has a number for its source) is left out: a move that arrives after the stop does not start the camera again.
+- **One operation**: `POST …/ptz` `{ action, … }`, `action` one of `move` (`pan`, `tilt`, `zoom`), `stop`, `preset` (`preset`), `home`, `centre` (`x`, `y`, `factor`), `area`
+  (`x`, `y`, `width`, `height`), `focus`, `iris` (`speed`), `release` (let go). A `move` ends after 1 s.
+- **To go on moving**: `POST …/ptz/ticket` gives a ticket (§6: once, 30 s, this session, this address, this node) for `GET /video/v1/ptz?ticket=`, a WebSocket for one
+  camera. It is not good for watching, nor the other way round. The client sends the same objects; at most 10 moves a second reach the camera, of what comes faster the newest
+  counts, and a stop takes the place of a move that waits. A message that is wrong ends the connection.
+  - The node sends `{ type: "state", by, until, mine }` at the start and whenever that changes. It looks every second and at every operation, so whoever loses the camera
+    knows within a second, also when they do nothing, and at once when they move it. What was refused is `{ type: "error", error }`.
+  - The right is asked at every operation, the session, the right and the camera every second as for a stream (§6). **However the connection ends, what the client moves stops
+    at once**; who lost the right also lets go.
+  - A person has at most `Video:MaxStreamsPerUser` such connections, counted apart from the streams.
+- While the node cannot read who was signed out, no camera is moved by a request (IDN §6.2); an open connection goes on until its access token is over.
+- **Audit**, on the node with the lock: `video.ptzTaken` for each new holder (with who lost it) and `video.ptzRefused` once for each person who was refused while the
+  same holder had the camera; not one for each move. When the audit cannot take the record (its queue is full and its file cannot be written), that is an error in the
+  log (1910) and what was done stays done: the caller hears what became of the move.
 
 ## 8. Video UI (T6.06)
 
@@ -245,13 +270,16 @@ node); 429-like `video.limit.reached`.
 |---|---|---|
 | `POST /api/v1/video/cameras/{id}/live` `{ profile }` | `video.live` | → ticket |
 | `POST /api/v1/video/cameras/{id}/playback` `{ start, speed }` | `video.playback` | → ticket |
-| `GET /api/v1/video/cameras/{id}/timeline?from=&to=` | `video.playback` | Timeline |
+| `GET /api/v1/video/cameras/{id}/timeline?from=&to=` | `video.playback` | `{ recordings, motion, bookmarks }` |
 | `GET /api/v1/video/cameras/{id}/capabilities` | `video.live` | |
-| `POST /api/v1/video/cameras/{id}/ptz` / `GET …/presets` | `video.ptz` | |
+| `POST /api/v1/video/cameras/{id}/ptz` | `video.ptz` | One operation (§7) |
+| `POST /api/v1/video/cameras/{id}/ptz/ticket` | `video.ptz` | → ticket for `GET /video/v1/ptz` |
+| `GET /api/v1/video/cameras/{id}/presets` | `video.ptz` | Saved positions `{ items: [{ id, name }] }` |
 | `POST /api/v1/video/cameras/{id}/snapshot` `{ at? }` | `video.live` (or playback for past) | → FileInfo |
 | `POST /api/v1/video/exports` | `video.export` | → job |
 | `POST /api/v1/video/cameras/{id}/bookmarks` | `video.playback` | |
-| `GET /video/v1/ws`, `GET /video/v1/ptz` | ticket | Proxied media signalling |
+| `GET /video/v1/ws` | ticket | Proxied media signalling |
+| `GET /video/v1/ptz` | ticket | Moving one camera (§7) |
 | `GET /api/v1/video/gateways` | `admin.health.view` | Gateway status |
 
 ## 12. Settings, errors, observability
@@ -265,7 +293,7 @@ node); 429-like `video.limit.reached`.
 | `Video:MaxExportDuration` | 2 h |
 
 Errors: `video.camera.no_provider`, `video.camera.offline`, `video.capability.unsupported`,
-`video.recording.none`, `video.preset.not_found`, `video.snapshot.too_large`, `video.playback.lookback_exceeded`, `video.ticket.invalid`, `video.ticket.expired`,
+`video.recording.none`, `video.preset.not_found`, `video.snapshot.too_large`, `video.playback.lookback_exceeded`, `video.playback.limit_reached`, `video.ticket.invalid`, `video.ticket.expired`,
 `video.ptz.locked`, `video.limit.reached`, `video.gateway.unavailable`, `video.source.failed`, `video.codec.unsupported`,
 `video.export.failed`.
 
@@ -281,7 +309,7 @@ Errors: `video.camera.no_provider`, `video.camera.offline`, `video.capability.un
 | 3313 | Warning | Streams could not be tidied: {Error} |
 | 3314 | Warning | The media gateway did not confirm the end of a stream of camera {Camera}; it is watched |
 | 3315 | Error | The watch over the media gateway failed and goes on: {Error} |
-| 3320 | Information | PTZ lock on {Camera} taken by {User} (priority {Priority}) |
+| 3316 | Error | What {User} saw of the recording of camera {Camera}, {From} to {To}, is not in the audit trail: {Error} |
 | 3330 | Information | Export {ExportId} for {Cameras} cameras ready ({Bytes} bytes) |
 
 Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.viewers` (gauge),
@@ -291,7 +319,7 @@ Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.vie
 
 - go2rtc's interface is a Unix socket only the service's user reaches, behind a password; no RTSP listener; only the WebRTC port is exposed; the proxy validates
   tickets (one-time, short-lived, bound to session and IP) and enforces session revocation.
-- Camera credentials only travel from the provider to go2rtc over its socket; addresses of streams are in no log,
+- Camera credentials only travel from the provider to go2rtc over its socket, and between the nodes of a cluster sealed with a key only the nodes have (SEC §6.5); addresses of streams are in no log,
   error, answer, audit record or file. A ticket is in no log either, also at `Debug`: the path is logged, never the query (API §10).
 - Bundled FFmpeg is an LGPL build (no GPL components) — licence check in CI (DEP).
 
@@ -313,7 +341,7 @@ Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.vie
 | VID-U-012 | Credential redaction in logs |
 | VID-U-013 | Limits per user and per node |
 | VID-U-014 | Audit aggregation for live views; playback ranges audited |
-| VID-U-015 | Timeline retrieval and caching |
+| VID-U-015 | Timeline retrieval, cut to the range |
 | VID-U-016…020 | PTZ arbiter: first holder, priority override, equal priority, hold time, dead-man stop |
 | VID-U-021 | PTZ WebSocket throttling 10/s |
 | VID-U-022 | Preset/home via CMD respect the lock with automation priority |

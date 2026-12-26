@@ -377,7 +377,9 @@ internal sealed class DocumentValidator(
             context.Problems.Add(Error(SynopticErrors.UrlNotAllowed, path + "/target/url"));
         }
 
-        if (Bindings.Text(element, "url") is { } url && !UrlAllowList.Allows(settings.AllowedUrls, url))
+        // A page shown inside ours is https only.
+        if (Bindings.Text(element, "url") is { } url && (!UrlAllowList.Allows(settings.AllowedUrls, url)
+            || (Bindings.Text(element, "widget") == "webPage" && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))))
         {
             context.Problems.Add(Error(SynopticErrors.UrlNotAllowed, path + "/url"));
         }

@@ -110,8 +110,14 @@ internal sealed class EventsSubscription : IDisposable
 }
 
 /// <summary>The live topic <c>events</c>: matches published events against subscriptions and builds the snapshot.</summary>
-internal sealed class EventsTopic(IEventJournal journal, TimeProvider time, EventsMetrics? metrics = null, IHistoryWindow? window = null)
+internal sealed class EventsTopic(IEventJournal journal, TimeProvider time, EventsMetrics? metrics = null, IHistoryWindow? window = null, UnstoredEvents? unstored = null)
 {
+    /// <summary>How long a snapshot waits for the events of before this node followed the log.</summary>
+    internal static readonly TimeSpan EarlierWithin = TimeSpan.FromSeconds(5);
+
+    private readonly RecentEvents _recent = new(time);
+    private Task _reading = Task.CompletedTask;
+    private bool _earlierRead;
     private readonly List<EventsSubscription> _subscriptions = [];
     private readonly object _gate = new();
 
@@ -142,6 +148,8 @@ internal sealed class EventsTopic(IEventJournal journal, TimeProvider time, Even
         EventsSubscription[] targets;
         lock (_gate)
         {
+            // Together: one who subscribes now either gets it as a delta or finds it among the recent ones.
+            _recent.Add(e);
             targets = [.. _subscriptions];
         }
 
@@ -157,7 +165,10 @@ internal sealed class EventsTopic(IEventJournal journal, TimeProvider time, Even
         return delivered;
     }
 
-    /// <summary>Returns the snapshot: the last 200 matching events from history, most recent first.</summary>
+    /// <summary>
+    /// Returns the snapshot: the last 200 matching events, most recent first, from the history and from what the history has not written yet. Without the history it is
+    /// what this node remembers. Some of these events may come as deltas too: they were published after the client had subscribed.
+    /// </summary>
     /// <param name="subscription">The subscription.</param>
     /// <param name="query">A query carrying the caller's scope and permissions; its range is replaced.</param>
     /// <param name="ct">The cancellation token.</param>
@@ -183,13 +194,84 @@ internal sealed class EventsTopic(IEventJournal journal, TimeProvider time, Even
             IncludeCommandActivity = f.IncludeCommandActivity,
             Descending = true,
         };
+        await ReadEarlierAsync(ct).ConfigureAwait(false);
+
+        // First the history, then the recent ones: one that is written in between is in both, never in neither.
         var page = await journal.QueryAsync(q, new PageRequest(EventJournalLimits.LiveSnapshotSize), ct).ConfigureAwait(false);
+        var recent = _recent.All().Where(e => e.ReceivedTime >= q.From && f.Matches(e) && subscription.Visible(e)).ToList();
         if (!page.TryGetValue(out var events, out var error))
         {
-            return error;
+            if (recent.Count == 0)
+            {
+                return error;
+            }
+
+            return Result.Success<IReadOnlyList<JournalEvent>>(Newest(recent));
         }
 
-        return Result.Success<IReadOnlyList<JournalEvent>>([.. events.Items.Where(f.Matches).Take(EventJournalLimits.LiveSnapshotSize)]);
+        // Where both have one, the history's: something in it may have been erased since.
+        return Result.Success<IReadOnlyList<JournalEvent>>(Newest(events.Items.Where(f.Matches).Concat(recent).DistinctBy(e => e.Id)));
+    }
+
+    private static List<JournalEvent> Newest(IEnumerable<JournalEvent> events) =>
+        [.. events.OrderByDescending(e => e.ReceivedTime).ThenByDescending(e => e.Id).Take(EventJournalLimits.LiveSnapshotSize)];
+
+    /// <summary>What was recorded before this node followed the log is read once, for all the clients that ask meanwhile; again at the next snapshot when the log did not answer.</summary>
+    private async Task ReadEarlierAsync(CancellationToken ct)
+    {
+        if (unstored is null)
+        {
+            return;
+        }
+
+        Task reading;
+        lock (_gate)
+        {
+            if (_earlierRead)
+            {
+                return;
+            }
+
+            if (_reading.IsCompleted)
+            {
+                _reading = Task.Run(() => FillAsync(unstored), CancellationToken.None);
+            }
+
+            reading = _reading;
+        }
+
+        try
+        {
+            await reading.WaitAsync(EarlierWithin, time, ct).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            // The client gets what there is; a later one the rest.
+        }
+    }
+
+    private async Task FillAsync(UnstoredEvents unstored)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30), time);
+        try
+        {
+            if (await unstored.ReadAsync(limit.Token).ConfigureAwait(false) is { } events)
+            {
+                lock (_gate)
+                {
+                    foreach (var e in events)
+                    {
+                        _recent.Add(e);
+                    }
+
+                    _earlierRead = true;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Too slow: the next snapshot tries again.
+        }
     }
 
     /// <summary>

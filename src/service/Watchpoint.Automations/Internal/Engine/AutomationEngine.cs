@@ -57,6 +57,9 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
     /// <summary>How long an engine asks for something that is no command until it answers.</summary>
     private static readonly TimeSpan _effectWithin = TimeSpan.FromSeconds(30);
 
+    /// <summary>After this time an engine does not start another automation for a step any more: its run may be forgotten (<see cref="RunStore.Memory"/>).</summary>
+    private static readonly TimeSpan _asksWithin = RunStore.Memory - TimeSpan.FromMinutes(5);
+
     /// <summary>How long an alarm that is not found is looked for: another node may have raised it just now.</summary>
     private static readonly TimeSpan _shownWithin = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan _tick = TimeSpan.FromSeconds(1);
@@ -679,7 +682,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                 var step = new StepAt(id, acts.Strand, run.Strands[acts.Strand].Current!);
                 if (!sending.Exists(x => x.Step.Current.Record == step.Current.Record))
                 {
-                    sending.Add(new Sending(step, acts.Step, engine._time.GetTimestamp(), EffectAsync(step, acts)));
+                    sending.Add(new Sending(step, acts.Step, engine._time.GetTimestamp(), EffectAsync(compiled, step, acts)));
                 }
             }
 
@@ -803,12 +806,17 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
 
         /// <summary>Does what a step under way asks for, one after the other.</summary>
         /// <returns>The result; <see langword="null"/>: the run ended or went on without it.</returns>
-        private async Task<StepResult?> EffectAsync(StepAt step, RunMove.Acts acts)
+        private async Task<StepResult?> EffectAsync(CompiledAutomation compiled, StepAt step, RunMove.Acts acts)
         {
             await Task.Yield();
             if (acts.Error is { } impossible)
             {
                 return new StepResult(0, 0, impossible);
+            }
+
+            if (acts.Effects is [EffectRequest.Start starts])
+            {
+                return await CallAsync(compiled.Automation, step, starts).ConfigureAwait(false);
             }
 
             var last = new StepResult(0, 0, null);
@@ -835,6 +843,109 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             }
 
             return last;
+        }
+
+        /// <summary>
+        /// Starts another automation as a trigger does, with this run as the cause, and waits until it runs or for its end. The id of its run comes from the step, so
+        /// the next engine finds it instead of starting it again.
+        /// </summary>
+        /// <returns>The result; <see langword="null"/>: the run ended or went on without it. The other run goes on then.</returns>
+        private async Task<StepResult?> CallAsync(Automation own, StepAt step, EffectRequest.Start call)
+        {
+            var began = step.Current.At;
+            var run = AutomationRecords.RunOf(call.Automation, "call|" + RunLogic.KeyOf(step.Run, step.Current.Number), began);
+            if (!Store.Knows(run))
+            {
+                // Its end may be forgotten already: it is not started once more.
+                if (Now - began >= _asksWithin)
+                {
+                    return new StepResult(0, 0, AutomationErrors.StepOutcomeUnknown, Run: run);
+                }
+
+                if (Request(own, call, step.Run, began, out var refusal) is not { } request)
+                {
+                    return new StepResult(0, 0, refusal);
+                }
+
+                await engine._journal.AskAsync(run, request, ct).ConfigureAwait(false);
+            }
+
+            var until = began + (call.Waits ? call.Timeout : _effectWithin);
+            try
+            {
+                while (true)
+                {
+                    var change = results.NextChange(run);
+                    if (At(step) is null)
+                    {
+                        return null;
+                    }
+
+                    if (Store.EndOf(run) is { } end)
+                    {
+                        // Why it did not run is said by its own code; why it failed is in its own run.
+                        return new StepResult(0, 0, !end.Ran ? end.Error : call.Waits && end.Error is not null ? AutomationErrors.CallFailed : null, Run: run);
+                    }
+
+                    if (!Store.Knows(run))
+                    {
+                        return new StepResult(0, 0, AutomationErrors.StepOutcomeUnknown, Run: run);
+                    }
+
+                    // In the queue it is taken, although it has not begun.
+                    if (!call.Waits && !Store.Asked().Any(a => a.Run == run))
+                    {
+                        return new StepResult(0, 0, null, Run: run);
+                    }
+
+                    if (until - Now is var left && left <= TimeSpan.Zero)
+                    {
+                        return new StepResult(0, 0, AutomationErrors.StepTimedOut, Run: run);
+                    }
+
+                    await WaitAsync(Task.WhenAny(change, results.NextChange(step.Run)), left).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                // Nobody asks for its changes any more.
+                results.Pulse(run);
+            }
+        }
+
+        /// <summary>The request for another automation; <see langword="null"/> when it cannot be started now, whatever was published.</summary>
+        private StartRequestedBody? Request(Automation own, EffectRequest.Start call, AutomationRunId from, DateTimeOffset at, out string? refusal)
+        {
+            refusal = null;
+            if (!engine._catalog.All.TryGetValue(call.Automation, out var live))
+            {
+                refusal = AutomationErrors.AutomationDeleted;
+            }
+            else if (live.Automation is not { Trigger: Trigger.Called called } automation)
+            {
+                refusal = live.Automation is null ? AutomationErrors.StartCannotRun : AutomationErrors.CallNotCalled;
+            }
+            else if (!engine._identities.MayStart(own.Identity, automation))
+            {
+                refusal = AutomationErrors.IdentityMissingRights;
+            }
+            else
+            {
+                List<FieldError> errors = [];
+                var values = GivenValues.Read(called.Parameters, call.Parameters, errors);
+                if (errors.Count > 0)
+                {
+                    refusal = AutomationErrors.CallParameters;
+                    return null;
+                }
+
+                values["time"] = WpValue.Timestamp(at.ToUniversalTime());
+                values["caller"] = WpValue.String(own.Key);
+                values["callerRun"] = WpValue.String(from.Value.ToString("D"));
+                return new StartRequestedBody(call.Automation, live.Version, at, values, from);
+            }
+
+            return null;
         }
 
         /// <summary>

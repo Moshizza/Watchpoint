@@ -99,7 +99,7 @@ public interface IClusterMembership
   and KV buckets replicated R3 (two nodes + witness, or ≥ 3 nodes).
 - **Join** (§4.1): an admin creates a join token on an existing node; the new node's setup (`wpctl cluster join <address>`) obtains
   its certificates, the secrets of the cluster, NATS routes, and DB connection settings; then appears `Joining` → `Active` after its first successful heartbeat and
-  licence check (LIC `NodeNotLicensed` → `Standby` for 14 days).
+  licence check (LIC `NodeNotLicensed` → `Standby`, §4.6).
 - **Heartbeat**: each node writes `wp_members.<nodeId>` every 2 s (roles, state, version, load:
   CPU, memory, partitions owned, connections owned, devices, event rate). Members not seen for
   10 s are shown `Unreachable` (their leases expire on their own).
@@ -137,7 +137,8 @@ A node that joins gets every secret of the site, so this exchange trusts neither
   secret itself is never sent**, so no proxy or log can have it.
 - **Answer**: `JoinBundle` (site id, database settings without passwords, routes, CA, the two certificates, the known nodes (§4.2), the secrets) under AES-256-GCM; the key comes by
   HKDF-SHA256 from an ephemeral ECDH agreement and an HMAC of the request with the token. Who reads the connection cannot open it; who answers in place
-  of the cluster without the token cannot make one. The new node also accepts only a server whose chain ends in the CA of the token.
+  of the cluster without the token cannot make one. The new node checks the
+  certificate the server showed with the answer (§4.5): only then it knows the CA whose hash is in the token.
 - **Once**: the token is used up (compare-and-set) just before the answer is made; the same request again gets nothing. Unknown, used, expired and wrong are
   one answer after the same work. The audit record `cluster.nodeJoined` is written before the answer.
 - **A refusal costs nothing** once the token is proved: another version, an id or name that is a member, fields or CSRs that cannot be used, two nodes without a
@@ -217,9 +218,55 @@ once when a single node becomes the first one of a cluster. No command: `Cluster
 stream or bucket has as many as there are servers for: 1 with one or two servers, 3 with three, 5 with five, up to the setting; without `Log:Replicas` up to 3.
 
 - One node (lease `event-log-copies`) looks every 30 s and raises what has fewer, the small ones first, until every one has them; a refusal is said once (1171).
+  A question to the event log is asked again when nobody answers it or it is unavailable for now: a cluster without a leader for a moment drops it (CLU-I-032).
 - The positions of the durable consumers get their copies after the stream has its own; until then a copy is not complete and does not count.
 - A server that leaves never lowers them. A smaller setting does, at the next start.
 - With one copy, health says so (`cluster.copies`): if this server fails, the event log stops.
+
+### 4.5 The new node (T9.01b)
+
+`wpctl cluster join <https://address[:port]>` (`src/service/Watchpoint.Ctl`, DEP §10) on a node that was installed and configured for its machine, and never
+started. It does not talk to the service, which must not run.
+
+1. **A site of its own** (`Site:Id`, `secrets`, `certs` or an event log in its folders) is refused before the token is read: it would be lost.
+2. **A master key provider** that can hold no key here (`environment` without its variable) is told next. **The token** comes from `--token-file`, a prompt that shows nothing, or the input; a word too many on the command line is refused and not repeated.
+3. **The request** of §4.1. The id of the node is the same at the next try. The CA is known only from the answer (a server does not send it, the token has only
+   its hash), so the certificate the server showed is checked with the answer: of the site CA, or one this machine trusts for the address. Until then nothing
+   secret was sent, and only a holder of the token can make the answer. `http` only to this machine.
+4. **`<Data>/join.pending`** (this account only; on Windows SYSTEM, the administrators and the service, set before the first secret is written) holds everything in the layout of a data folder: the secrets sealed under the master key (SEC §6.4), the
+   certificates, and last `plan.json`, which has no secret. No key is a plain file, except the master key of the provider `file`, as on every node.
+5. **Tried with it**: the database of the site with its password, and the event log servers: TLS with the new certificate, a known key on the other side,
+   and its greeting, which a server gives only to a node it knows. One must answer; the first is reached by the address that was typed.
+6. **Put in its place**: `secrets`, `certs`, `peers.json`, `watchpoint.json` (site, node id, database, routes, `Cluster:Enabled`; everything else of the node
+   stays, but not `Nats:ServerName`), then the folder is renamed to `join.done`, which ends the join in one step, and deleted. As root, what is new gets the owner of the
+   data folder; the settings file keeps its own.
+
+- **Cut off or not reached** (exit code 75): `--continue`, without a token. While `join.pending` exists the host does not start (log 1108, exit code 78): half
+  of a join would begin a site of its own with the secrets of the cluster. Before the folder is complete there is nothing to continue: a new token.
+- **Two servers without a witness**: `--without-witness`; without it the cluster says so and the token stays good.
+- **Not ready** (`cluster.join.log_alone`): no token and no join while the event log of the asked node is not the one of a cluster (§4.3), or its routes are
+  written by hand (no `peers.json`).
+- The first heartbeat makes the node a member. Work moves to it by the placement (§9).
+
+### 4.6 A node without a licence (T9.01b)
+
+LIC §10 says when the licence does not cover a node (`INodeStanding`, asked at each heartbeat). It is a member like the others, a full server of the event log
+and of the majority, and serves clients (last in the list of nodes), but on **`Standby`**:
+
+- **It works only when no other node can**: no partition, connection or singleton is proposed to it while an `Active` or `Joining` node has the role. When none
+  is left it takes everything, in the first 14 days and after them: **a site does not lose its alarms because of a licence** (architect 2026-12-26).
+- **It gives the work back**: at once when a node with a licence is there and has settled (`SettleDelay`), singletons too. Each piece of work is finished before it is
+  released, by the handover of §10.
+- **After the 14 days** it takes over all the same, but its own licence state is `Restricted` (LIC §10: monitoring, alarms and commands go on, the configuration
+  is locked), health shows an error instead of a warning, and no other node joins (`cluster.join.not_licensed`).
+- The takeover is logged (3559) and audited (`cluster.standbyTookOver`). When a licence names the node it is `Active` again by itself.
+- The heartbeat carries `standbyUntil`, so every node can show it.
+
+### 4.7 Clocks (T9.01b)
+
+A lease is safe only while the clocks agree within `Cluster:MaxClockSkew`. Each node compares the time in a heartbeat with the time it arrives; the youngest of
+the last 15 counts, because a heartbeat only gets older on its way, and at least 5 are needed. Health shows the largest offset (HLT §5: over 1 s a warning,
+over 2 s an error). No clock is right by itself: with two nodes both show the offset, with opposite signs.
 
 ## 5. Leases and fencing (T9.01)
 
@@ -512,7 +559,7 @@ module the two join endpoints answer `cluster.disabled`. Node changes, drain, mo
 | `Nats:ServerName` / `ClusterPort` / `Routes` (HST §4) | `Node:Id` / 6222 / written at join |
 
 Errors: `cluster.disabled`, `cluster.no_quorum`, `cluster.join.token_invalid`, `cluster.join.rate_limited`, `cluster.join.no_witness`,
-`cluster.join.node_exists`, `cluster.join.database_local`, `cluster.node.not_found`,
+`cluster.join.node_exists`, `cluster.join.database_local`, `cluster.join.log_alone`, `cluster.join.not_licensed`, `cluster.node.not_found`,
 `cluster.node.not_drained`, `cluster.node.no_majority_without`, `cluster.lease.held`, `cluster.lease.lost`, `cluster.fence.stale_token`, `cluster.site.mismatch`,
 `cluster.version.incompatible`, `cluster.move.constraint_violation`.
 
@@ -545,6 +592,10 @@ Errors: `cluster.disabled`, `cluster.no_quorum`, `cluster.join.token_invalid`, `
 | 3554 | Critical | This node {Node} was removed from the cluster: the others do not let it in any more |
 | 3555 | Warning | Node {Node} ({Name}) removed from the cluster, out of the majority of the event log: {Counted}. It still knows the secrets of the site |
 | 3556 | Information | The event log server took the list of the known nodes: {Count} |
+| 3557 | Warning | The licence does not cover this node: it is on standby and works only when no other node can; it has until {Until} to get a licence |
+| 3558 | Information | The licence covers this node: it is not on standby any more |
+| 3559 | Warning | No other node can work: this one takes over although it is on standby |
+| 3560 | Information | This node is on standby and has given its work back |
 
 Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quorum` (gauge),
 `watchpoint.cluster.leases.owned` (gauge per node), `watchpoint.cluster.failover.duration`
@@ -577,7 +628,7 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 | CLU-U-088 | The takeover grace of a node that has just joined starts after its settle delay (T9.02e) |
 | CLU-I-001 | 3-node cluster (2 nodes + witness containers) forms; streams R3 |
 | CLU-I-002 | Leases distributed; partitions split across nodes |
-| CLU-I-003 | Join a node with a token; certificate and secrets work |
+| CLU-I-003 | Join a node with a token; certificate and secrets work: two whole hosts, `wpctl cluster join` with and without `--without-witness`, a half join does not start (T9.01b) |
 | CLU-I-004 | Witness down: cluster continues with 2 of 3 |
 | CLU-I-005 | Clock skew > 2 s detected by HLT warning |
 | CLU-I-006 | Lease store throughput: 5,000 leases renewed every 2 s |

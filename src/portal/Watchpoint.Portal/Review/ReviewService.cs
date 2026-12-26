@@ -44,7 +44,7 @@ internal sealed record LineView(Guid Id, string OrderNumber, int Site, OrderItem
 
 /// <summary>The review of requests by the licensing team (spec LPT §6.3).</summary>
 internal sealed partial class ReviewService(
-    PortalDbContext db, SiteRegister sites, OrderService orders, RequestChecks checks, IOptions<PortalOptions> options, TimeProvider time, ILogger<ReviewService> logger)
+    PortalDbContext db, SiteRegister sites, OrderService orders, RequestChecks checks, IOptions<PortalOptions> options, PortalMeter meter, TimeProvider time, ILogger<ReviewService> logger)
 {
     private const int PageSize = 100;
     private const int LongestText = 2000;
@@ -228,6 +228,11 @@ internal sealed partial class ReviewService(
         db.Record(time.GetUtcNow(), actor.UserId, action, id, installation.CustomerId, new { status = request.Status.ToString() });
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        if (request.Status is RequestStatus.Approved or RequestStatus.Rejected or RequestStatus.NeedsCorrection)
+        {
+            meter.Decided(request.Status, time.GetUtcNow() - request.ReceivedAt);
+        }
+
         if (request.Status is RequestStatus.Approved)
         {
             LogApproved(id, actor.UserId);

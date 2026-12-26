@@ -29,12 +29,13 @@ internal sealed class PortalHarness : IAsyncDisposable
     private readonly DirectoryInfo _keys = Directory.CreateTempSubdirectory("wp-portal-");
     private readonly WebApplication _app;
     private readonly string _portal;
+    private Func<HttpMessageHandler>? _outside;
 
-    private PortalHarness(string owner, string portal, Dictionary<string, string?> settings, Action<IServiceCollection>? services)
+    private PortalHarness(string owner, string portal, Dictionary<string, string?> settings, Action<IServiceCollection>? services, string? pages = null)
     {
         Owner = owner;
         _portal = portal;
-        _app = PortalApp.Build([], builder =>
+        _app = PortalApp.Build(pages is null ? [] : ["--webroot", pages], builder =>
         {
             builder.WebHost.UseTestServer();
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -65,16 +66,22 @@ internal sealed class PortalHarness : IAsyncDisposable
 
     public static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public static async Task<PortalHarness> StartAsync(PortalDatabase database, Dictionary<string, string?>? settings = null, Action<IServiceCollection>? services = null)
+    public static async Task<PortalHarness> StartAsync(PortalDatabase database, Dictionary<string, string?>? settings = null, Action<IServiceCollection>? services = null, string? pages = null)
     {
         var (owner, portal) = await database.CreateAsync(Ct);
-        var harness = new PortalHarness(owner, portal, settings ?? [], services);
+        var harness = new PortalHarness(owner, portal, settings ?? [], services, pages);
         await DatabaseSetup.VerifyAsync(harness.Services, Ct);
         await harness._app.StartAsync(Ct);
         return harness;
     }
 
-    public HttpMessageHandler Server => _app.GetTestServer().CreateHandler();
+    /// <summary>
+    /// For a portal that runs somewhere else: requests go there, and what a test prepares goes into its database. The one in memory does
+    /// not start.
+    /// </summary>
+    public static PortalHarness Outside(string owner, string portal, Func<HttpMessageHandler> server) => new(owner, portal, [], null) { _outside = server };
+
+    public HttpMessageHandler Server => _outside?.Invoke() ?? _app.GetTestServer().CreateHandler();
 
     public Browser Browser() => new(Server);
 

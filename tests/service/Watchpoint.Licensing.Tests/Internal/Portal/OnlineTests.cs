@@ -3,11 +3,13 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Format;
+using Watchpoint.Licensing.Internal.Notices;
 using Watchpoint.Licensing.Internal.Portal;
 using Watchpoint.Licensing.Internal.Requests;
 using Watchpoint.Licensing.Internal.UsageCalculation;
@@ -140,6 +142,70 @@ public sealed class OnlineTests : IDisposable
         _portal.Calls.Clear();
         await _online.PollDueAsync(Ct);
         _portal.Calls.Select(c => c.Path).ShouldBe(ids.Skip(3).Select(id => $"/api/v1/requests/{id:D}"));
+    }
+
+    [Theory]
+    [InlineData("issued", LicenceNoticeKind.Issued)]
+    [InlineData("rejected", LicenceNoticeKind.Rejected)]
+    [InlineData("needsCorrection", LicenceNoticeKind.NeedsCorrection)]
+    [InlineData("broken", LicenceNoticeKind.ImportRefused)]
+    public async Task LIC_U_149_An_answer_is_told_once_and_tried_again_for_a_day(string answer, LicenceNoticeKind kind)
+    {
+        var notices = new FakeNotices();
+        using var gate = new LicenceGate(_node.Validator, _node.Time);
+        using var notifier = new LicenceNotifier(_node.Database, gate, _node.Time, NullLogger<LicenceNotifier>.Instance, notices);
+        await SubmittedAsync();
+        await notifier.RunOnceAsync(Ct);
+        notices.Asked.ShouldBeEmpty();
+
+        Answers(answer == "broken" ? new { status = "issued", licence = "{}" } : new { status = answer, licence = Licence() });
+        _node.Time.Advance(TimeSpan.FromMinutes(20));
+        await _online.PollDueAsync(Ct);
+        await notifier.RunOnceAsync(Ct);
+        notices.Failure = new TaskCanceledException("the database took too long");
+        await notifier.RunOnceAsync(Ct);
+        notices.Failure = null;
+        notices.Taken = true;
+        await notifier.RunOnceAsync(Ct);
+        await notifier.RunOnceAsync(Ct);
+
+        // Two refusals and the one that was taken: always the same id, so that another node adds none.
+        notices.Asked.Count.ShouldBe(3);
+        notices.Asked.Distinct().ShouldHaveSingleItem().Kind.ShouldBe(kind);
+    }
+
+    [Fact]
+    public async Task LIC_U_150_An_answer_that_nobody_could_be_told_for_a_day_is_left()
+    {
+        var notices = new FakeNotices();
+        using var gate = new LicenceGate(_node.Validator, _node.Time);
+        using var notifier = new LicenceNotifier(_node.Database, gate, _node.Time, NullLogger<LicenceNotifier>.Instance, notices);
+        await SubmittedAsync();
+        Answers(new { status = "rejected" });
+        _node.Time.Advance(TimeSpan.FromMinutes(20));
+        await _online.PollDueAsync(Ct);
+        await notifier.RunOnceAsync(Ct);
+        _node.Time.Advance(TimeSpan.FromHours(25));
+        notices.Taken = true;
+
+        await notifier.RunOnceAsync(Ct);
+
+        notices.Asked.ShouldHaveSingleItem();
+    }
+
+    private sealed class FakeNotices : ILicenceNotices
+    {
+        public List<LicenceNotice> Asked { get; } = [];
+
+        public bool Taken { get; set; }
+
+        public Exception? Failure { get; set; }
+
+        public Task<bool> SendAsync(LicenceNotice notice, CancellationToken ct)
+        {
+            Asked.Add(notice);
+            return Failure is null ? Task.FromResult(Taken) : Task.FromException<bool>(Failure);
+        }
     }
 
     [Fact]

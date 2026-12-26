@@ -29,6 +29,9 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
     /// <summary>The permission to send commands before all others.</summary>
     public static readonly PermissionCode Critical = PermissionCode.FromTrusted("commands.priority.critical");
 
+    /// <summary>The permission to start automations.</summary>
+    public static readonly PermissionCode Run = PermissionCode.FromTrusted(AutomationPermissions.Run);
+
     private static readonly PermissionCode _view = PermissionCode.FromTrusted("operate.devices.view");
     private static readonly PermissionCode _viewAlarms = PermissionCode.FromTrusted("alarms.view");
     private static readonly PermissionCode _acknowledge = PermissionCode.FromTrusted("alarms.acknowledge");
@@ -107,6 +110,36 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
                 : null;
     }
 
+    /// <summary>Whether an identity may start another automation (spec AUT §5.2): for its whole place, as whoever starts it by hand.</summary>
+    /// <param name="identity">The identity.</param>
+    /// <param name="called">The other automation.</param>
+    /// <returns>Whether it may.</returns>
+    public bool MayStart(UserId identity, Automation called)
+    {
+        ArgumentNullException.ThrowIfNull(called);
+        return rights.Authorize(identity, Run, called.Location is { } place ? new AuthorizationTarget.WholeLocation(place) : new AuthorizationTarget.System(), time.GetUtcNow()).Allowed;
+    }
+
+    /// <summary>The problems of an identity that may not start what its automation starts.</summary>
+    /// <param name="automation">The automation.</param>
+    /// <param name="find">Finds the others.</param>
+    /// <returns>The problems.</returns>
+    public IEnumerable<Problem> CheckCalls(Automation automation, Func<AutomationId, Automation?> find)
+    {
+        ArgumentNullException.ThrowIfNull(automation);
+        ArgumentNullException.ThrowIfNull(find);
+        if (!users.Get(automation.Identity).TryGetValue(out var identity, out _))
+        {
+            return [];
+        }
+
+        // As the other rights: one that is off does nothing.
+        return automation.Steps.OfType<Step.StartAutomation>().Where(s => find(s.Automation) is { } called && !MayStart(automation.Identity, called))
+            .Select(s => Fields.Error(AutomationErrors.IdentityMissingRights, s.Path, ("identity", identity.DisplayName), ("permission", Run.Value), ("count", 0), ("devices", Array.Empty<string>()))
+                with
+            { Severity = automation.Enabled ? ProblemSeverity.Error : ProblemSeverity.Warning });
+    }
+
     /// <summary>Whether the commands of an automation go before all others: it protects life, and its identity still has the right (spec AUT §5.1).</summary>
     /// <param name="automation">The automation.</param>
     /// <returns>Whether they do.</returns>
@@ -152,7 +185,7 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
     /// <returns>The permissions, on the device of the trigger.</returns>
     public static IReadOnlyList<PermissionCode> ViewPermissions(Trigger trigger) => trigger switch
     {
-        Trigger.Manual => [],
+        { HasDevice: false } => [],
         Trigger.Alarm => [_view, _viewAlarms],
         _ => [_view],
     };

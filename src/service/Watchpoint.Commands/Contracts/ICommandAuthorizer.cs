@@ -38,6 +38,13 @@ public interface ICommandAuthorizer
     /// </summary>
     bool MayMissChanges => false;
 
+    /// <summary>Who gets a camera when several want to move it, 1 to 10 (spec VID §7): for a person or a user of another site; the service itself has fixed ones.</summary>
+    /// <param name="user">Who asks.</param>
+    /// <param name="camera">The camera.</param>
+    /// <param name="now">The time.</param>
+    /// <returns>The priority.</returns>
+    int PtzPriorityOf(UserId user, DeviceId camera, DateTimeOffset now) => 5;
+
     /// <summary>
     /// The devices <paramref name="issuer"/> may see: a group selector is resolved within them (spec CMD §10).
     /// <see langword="null"/> = every device (the M2 fallback; RGT narrows it in M3).
