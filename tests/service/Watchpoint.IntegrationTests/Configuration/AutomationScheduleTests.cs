@@ -62,7 +62,7 @@ public sealed partial class ModuleConfigIntegrationTests
         runs.Select(r => r.GetProperty("requestedAt").GetDateTimeOffset()).ShouldAllBe(t => t.Second == 0 && t.Millisecond == 0);
         runs.Count.ShouldBeLessThanOrEqualTo(2);
         (await RunsAsync(period)).Count.ShouldBe(2);
-        node.Problems().ShouldNotContain("Automations");
+        node.Problems().Split(Environment.NewLine).Where(l => l.Contains("Automations", StringComparison.OrdinalIgnoreCase)).ShouldBeEmpty();
 
         // The other two forms of a schedule reach the time triggers as they were meant.
         var (times, triggers) = (node.Services.GetRequiredService<IAutomationTimes>(), node.Services.GetRequiredService<ITimeTriggerService>());
