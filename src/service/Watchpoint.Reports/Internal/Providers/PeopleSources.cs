@@ -9,6 +9,7 @@ using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Maintenance.Contracts;
 using Watchpoint.Reports.Contracts;
+using Watchpoint.Reports.Internal.Rendering;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Storage.Contracts;
 
@@ -135,7 +136,7 @@ internal sealed class CommandStatsSource(ICommandHistoryReader commands, IUserNa
 }
 
 /// <summary><c>audit.list</c>: the audit trail, newest first. Every run is audited.</summary>
-internal sealed class AuditSource(IAuditQuery audit) : IReportDataSource
+internal sealed class AuditSource(IAuditQuery audit, ReportTexts texts) : IReportDataSource
 {
     public DataSourceDescriptor Descriptor { get; } = new("audit.list", [AuditEndpoints.ViewPermission], [SourceArguments.Range, new("action", ParameterKind.Text)],
         [
@@ -146,7 +147,11 @@ internal sealed class AuditSource(IAuditQuery audit) : IReportDataSource
     public async Task<Result<DataSet>> ReadAsync(IReadOnlyDictionary<string, JsonElement> arguments, ReportContext context, CancellationToken ct)
     {
         var (from, to) = SourceArguments.TimesOf(arguments, context);
-        var query = new AuditQuery(from, to, ActionPrefixes: SourceArguments.TextOf(arguments, "action") is { Length: > 0 } action ? [action] : null);
+        var query = new AuditQuery(from, to, ActionPrefixes: SourceArguments.TextOf(arguments, "action") is { Length: > 0 } action ? [action] : null)
+        {
+            Reader = new AuditReader(context.Reader.UserId.Value, context.Culture),
+        };
+        var words = texts.For(ReportTexts.LanguageOf(context.Culture));
         List<AuditEntry> entries = [];
         string? cursor = null;
         do
@@ -165,7 +170,7 @@ internal sealed class AuditSource(IAuditQuery audit) : IReportDataSource
         return new DataSet(Descriptor.Columns,
             [.. entries.Take(context.RowLimit).Select(e => new object?[]
             {
-                e.OccurredAt, e.Actor.DisplayName, "audit.action." + e.Action.Value, string.Join(", ", e.Objects.Select(o => o.Label ?? o.Type)), "config.audit.outcome." + Terms.Camel(e.Outcome.ToString()), e.Reason, 1L,
+                e.OccurredAt, e.Actor.DisplayName, "audit.action." + e.Action.Value, string.Join(", ", e.Objects.Select(o => o.Deleted ? words.Of("config.audit.deletedObject", ("name", o.Label!)) : o.Label ?? o.Type)), "config.audit.outcome." + Terms.Camel(e.Outcome.ToString()), e.Reason, 1L,
             })], entries.Count > context.RowLimit);
     }
 }

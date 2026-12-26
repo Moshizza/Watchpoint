@@ -2309,6 +2309,7 @@
         "sensitive": "Sensitive",
         "critical": "Critical"
       },
+      "deletedObject": "{name} (deleted)",
       "detail": {
         "title": "Audit entry",
         "actor": "Actor",
