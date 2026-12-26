@@ -69,7 +69,7 @@ export interface PlanStage {
   zoomBy(factor: number, at?: { x: number; y: number }): void;
   panBy(dx: number, dy: number): void;
   /** Centres an item, close enough to read its label, and lets it pulse. */
-  reveal(id: string): void;
+  reveal(id: string, zoom?: number): void;
   destroy(): void;
 }
 
@@ -234,12 +234,13 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
   };
 
   let pulse: { ring: Konva.Circle; stop: () => void } | undefined;
-  const reveal = (id: string) => {
+  const reveal = (id: string, zoom?: number) => {
     const found = drawn.find((d) => d.item.id === id);
     if (found === undefined || scene === undefined) {
       return;
     }
-    const scale = Math.min(maxScale, Math.max(konva.scaleX(), scene.labelsFrom, found.item.minZoom));
+    const least = Math.max(scene.labelsFrom, found.item.minZoom);
+    const scale = Math.min(maxScale, Math.max(zoom ?? konva.scaleX(), least));
     const box = found.node.getClientRect({ relativeTo: elements });
     const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     konva.scale({ x: scale, y: scale });
