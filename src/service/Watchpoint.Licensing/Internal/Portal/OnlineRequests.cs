@@ -5,6 +5,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Internal.Activation;
+using Watchpoint.Licensing.Internal.Notices;
 using Watchpoint.Licensing.Internal.Requests;
 using Watchpoint.Licensing.Internal.Storage;
 
@@ -153,6 +154,7 @@ internal sealed class OnlineRequests(IDbContextFactory<LicensingDbContext> dbFac
                 row.Status = status!;
                 row.Message = message;
                 row.NextPollAt = null;
+                row.TellUntil = time.GetUtcNow() + LicenceNotifier.AnswerTime;
             }
             else
             {

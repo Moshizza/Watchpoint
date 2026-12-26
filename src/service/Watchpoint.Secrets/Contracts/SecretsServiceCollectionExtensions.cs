@@ -49,6 +49,7 @@ public static class SecretsServiceCollectionExtensions
         services.AddSingleton<SecretVault>();
         services.AddSingleton<ISecretVault>(sp => sp.GetRequiredService<SecretVault>());
         services.AddSingleton<IClusterJoinSecrets, ClusterJoinSecrets>();
+        services.AddSingleton<INodeSeal, NodeSeal>();
         services.AddSingleton<SiteCertificateService>();
         services.AddSingleton<ISiteCertificateService>(sp => sp.GetRequiredService<SiteCertificateService>());
         services.AddSingleton<ISecretsStartup, SecretsStartup>();

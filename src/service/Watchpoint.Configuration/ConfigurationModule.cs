@@ -54,6 +54,8 @@ public static class ConfigurationModule
             sp.GetRequiredService<DraftService>(), sp.GetRequiredService<IConfigObjectTypeRegistry>(), sp.GetRequiredService<IConfigurationAuthorizer>(),
             sp.GetRequiredService<TimeProvider>(), sp.GetService<ILogger<ImportExportService>>(), sp.GetService<IConfigAudit>()));
         services.AddSingleton<IDraftService>(sp => sp.GetRequiredService<DraftService>());
+        services.TryAddSingleton<IConfigObjectNames>(sp => new ConfigObjectNames(
+            sp.GetRequiredService<IConfigObjectTypeRegistry>(), sp.GetRequiredService<IConfigurationAuthorizer>(), sp.GetService<IPublishStore>()));
         services.AddSingleton<IQuickEdit>(sp => new QuickEdit(
             sp.GetRequiredService<DraftService>(),
             sp.GetRequiredService<IConfigObjectTypeRegistry>(),

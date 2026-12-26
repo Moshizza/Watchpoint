@@ -36,14 +36,14 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
             var js = connections.ReaderContext();
             var account = await js.GetAccountInfoAsync(ct).ConfigureAwait(false);
             var info = (await js.GetStreamAsync(logStream, cancellationToken: ct).ConfigureAwait(false)).Info;
-            var consumers = new List<(string Name, long Lag)>();
+            var consumers = new List<(string Name, long Lag, long Position)>();
             foreach (var stream in streams)
             {
                 await foreach (var consumer in js.ListConsumersAsync(stream, ct).ConfigureAwait(false))
                 {
                     if (consumer.Info.Config.DurableName is { Length: > 0 } name)
                     {
-                        consumers.Add((name, checked((long)consumer.Info.NumPending) + consumer.Info.NumAckPending));
+                        consumers.Add((name, checked((long)consumer.Info.NumPending) + consumer.Info.NumAckPending, checked((long)consumer.Info.AckFloor.StreamSeq)));
                     }
                 }
             }

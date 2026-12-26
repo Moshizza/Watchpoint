@@ -86,6 +86,34 @@ public sealed class TemplateTests : IDisposable
     }
 
     [Fact]
+    public void NOT_U_124_Every_message_about_the_licence_says_one_thing_in_every_language()
+    {
+        string[] answers = ["issued", "rejected", "needsCorrection", "importRefused"];
+        string[] problems = ["termExpired", "temporaryOveruse", "onlineValidationOverdue", "footprintMismatch", "nodeNotLicensed", "missing", "tampered", "clockRollback", "unverifiable"];
+        static string Licence(string flag, string? problem = null) =>
+            JsonSerializer.Serialize(new { licence = new Dictionary<string, object> { [flag] = true, ["until"] = "2027-01-20T10:00:00Z", ["problem"] = new Dictionary<string, bool> { [problem ?? "none"] = true } } });
+        (string Kind, string[] Models)[] all =
+        [
+            ("licence.answered", [.. answers.Select(a => Licence(a))]),
+            ("licence.due", [Licence("ending"), Licence("trialEnding"), .. problems.SelectMany(p => new[] { Licence("grace", p), Licence("restricted", p) })]),
+        ];
+        foreach (var culture in new[] { "en", "fr", "ar" })
+        {
+            foreach (var (kind, models) in all)
+            {
+                var mails = models.Select(m => Render(_h.Defaults.Find("default." + kind, ChannelKind.Email, culture)!, m, culture)).ToList();
+                mails.ShouldAllBe(m => m.Subject!.Length > 0 && !m.Body.Contains("{{", StringComparison.Ordinal));
+                mails.Select(m => m.Body).ShouldBeUnique();
+                models.ShouldAllBe(m => Render(_h.Defaults.Find("default." + kind, ChannelKind.Sms, culture)!, m, culture).Body.Length > 0);
+            }
+        }
+
+        var mail = Render(_h.Defaults.Find("default.licence.due", ChannelKind.Email, "en")!, Licence("grace", "nodeNotLicensed"), "en-GB");
+        mail.Subject.ShouldBe("Problem with the licence");
+        mail.Body.ShouldContain("<p>A server is not in the licence. If nothing changes, the site is restricted on 20/01/2027.</p>");
+    }
+
+    [Fact]
     public void NOT_U_013_Sms_segments_gsm7_and_ucs2()
     {
         SmsSegments.Of("Door forced").ShouldBe(new SmsSegments("gsm7", 11, 1));

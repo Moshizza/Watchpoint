@@ -105,6 +105,9 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
     /// <summary>The time between two tries of a <see cref="MissedPolicy.FireOnce"/> callback that failed.</summary>
     public static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(1);
 
+    // So many missed occurrences are counted; of a longer time only the last day is gone through.
+    private const int CountedInFull = 10_000;
+
     // Timers take at most about 49 days: a longer wait goes in steps.
     private static readonly TimeSpan _longestWait = TimeSpan.FromDays(1);
 
@@ -294,7 +297,7 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
     /// </summary>
     public DateTimeOffset? ProcessDue(DateTimeOffset now)
     {
-        List<(TriggerEntry Entry, DateTimeOffset FireTime)> due = [];
+        List<(TriggerEntry Entry, Occurrence Occurrence)> due = [];
 
         lock (_gate)
         {
@@ -334,8 +337,11 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
 
                 if (fireTime > nextEntry.FiredUpTo)
                 {
-                    nextEntry.FiredUpTo = fireTime;
-                    due.Add((nextEntry, fireTime));
+                    // The machine may have stood still over several of them.
+                    var occurrence = nextEntry is { Missed: MissedPolicy.FireLast, Spec: not TriggerSpec.At }
+                        ? LastUpTo(nextEntry.Spec, new Occurrence(fireTime), now) : new Occurrence(fireTime);
+                    nextEntry.FiredUpTo = occurrence.At;
+                    due.Add((nextEntry, occurrence));
                 }
 
                 if (!nextEntry.IsDone && !nextEntry.IsCancelled)
@@ -347,9 +353,9 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
             RescheduleTimerLocked();
         }
 
-        foreach (var (entry, fireTime) in due)
+        foreach (var (entry, occurrence) in due)
         {
-            ExecuteCallback(entry, fireTime, now, catchUp: false);
+            ExecuteCallback(entry, occurrence, now, catchUp: false);
         }
 
         lock (_gate)
@@ -374,7 +380,7 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
 
             var stored = await _stateStore.GetLastFiredAsync(entry.Owner, entry.Key).ConfigureAwait(false);
             DateTimeOffset now;
-            DateTimeOffset? missed;
+            Occurrence? missed;
             lock (_gate)
             {
                 now = _clock.GetUtcNow();
@@ -396,7 +402,7 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
 
             if (missed is { } occurrence)
             {
-                SchedulingLog.CatchUpFired(_logger, entry.Owner, entry.Key, occurrence);
+                SchedulingLog.CatchUpFired(_logger, entry.Owner, entry.Key, occurrence.At);
                 ExecuteCallback(entry, occurrence, now, catchUp: true);
             }
             else if (stored is null && entry.Spec is not TriggerSpec.At)
@@ -413,7 +419,7 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
         }
     }
 
-    private DateTimeOffset? MissedLocked(TriggerEntry entry, DateTimeOffset? handled, DateTimeOffset now)
+    private Occurrence? MissedLocked(TriggerEntry entry, DateTimeOffset? handled, DateTimeOffset now)
     {
         var from = handled is { } h && h > entry.FiredUpTo ? h : entry.FiredUpTo;
         if (entry.Spec is TriggerSpec.At at)
@@ -425,7 +431,7 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
 
             entry.IsDone = true;
             entry.NextFireTime = null;
-            return from < at.Utc && (entry.Missed == MissedPolicy.FireOnce || now - at.Utc <= SkipGrace) ? at.Utc : null;
+            return from < at.Utc && (entry.Missed != MissedPolicy.Skip || now - at.Utc <= SkipGrace) ? new Occurrence(at.Utc) : null;
         }
 
         if (handled is null)
@@ -438,7 +444,25 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
             from = now - SkipGrace;
         }
 
-        return GetNextOccurrence(entry.Spec, from) is { } occurrence && occurrence <= now ? occurrence : null;
+        if (GetNextOccurrence(entry.Spec, from) is not { } occurrence || occurrence > now)
+        {
+            return null;
+        }
+
+        return entry.Missed == MissedPolicy.FireLast ? LastUpTo(entry.Spec, new Occurrence(occurrence), now) : new Occurrence(occurrence);
+    }
+
+    /// <summary>The last occurrence up to a time, and how many there are before it.</summary>
+    private Occurrence LastUpTo(TriggerSpec spec, Occurrence first, DateTimeOffset now)
+    {
+        var last = first;
+        for (var after = first.At; GetNextOccurrence(spec, after) is { } next && next <= now && next > after;)
+        {
+            last = new Occurrence(next, last.LeftOut + 1, first.At);
+            after = last.LeftOut == CountedInFull && next < now - _longestWait ? now - _longestWait : next;
+        }
+
+        return last;
     }
 
     private void OnCalendarChanged(object? sender, CalendarChangedEventArgs e)
@@ -470,10 +494,10 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
         ProcessDue(_clock.GetUtcNow());
     }
 
-    private void ExecuteCallback(TriggerEntry entry, DateTimeOffset scheduledAt, DateTimeOffset firedAt, bool catchUp)
+    private void ExecuteCallback(TriggerEntry entry, Occurrence occurrence, DateTimeOffset firedAt, bool catchUp)
     {
-        var payload = new TriggerFired(entry.Owner, entry.Key, scheduledAt, firedAt, catchUp);
-        var lateness = Math.Max(0, (firedAt - scheduledAt).TotalMilliseconds);
+        var payload = new TriggerFired(entry.Owner, entry.Key, occurrence.At, firedAt, catchUp, occurrence.LeftOut, occurrence.Since);
+        var lateness = Math.Max(0, (firedAt - occurrence.At).TotalMilliseconds);
         SchedulingMetrics.TriggerLateness.Record(lateness);
         CancellationToken lost;
         lock (_gate)
@@ -639,14 +663,15 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
 
     private DateTimeOffset? GetNextSunEvent(TriggerSpec.Sun sun, DateTimeOffset after)
     {
-        var geo = _geoProvider.GetGeoPoint(sun.Location);
+        var geo = sun.Point ?? _geoProvider.GetGeoPoint(sun.Location);
         if (!geo.HasValue)
         {
             return null;
         }
 
-        var startDate = DateOnly.FromDateTime(after.UtcDateTime);
-        for (int i = 0; i <= 365; i++)
+        // From the day before: with an offset, or far from Greenwich, its event can be still to come.
+        var startDate = DateOnly.FromDateTime(after.UtcDateTime).AddDays(-1);
+        for (int i = 0; i <= 366; i++)
         {
             var date = startDate.AddDays(i);
             var (sunrise, sunset) = SolarCalculator.Calculate(geo.Value.Latitude, geo.Value.Longitude, date);
@@ -675,6 +700,26 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
 
         return null;
     }
+
+    /// <summary>Whether a cron expression has five fields that can be read.</summary>
+    /// <param name="expression">The expression.</param>
+    /// <returns>Whether it has.</returns>
+    public static bool IsCron(string expression)
+    {
+        ArgumentNullException.ThrowIfNull(expression);
+        return expression.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length == 5 && CronExpression.TryParse(expression, CronFormat.Standard, out _);
+    }
+
+    /// <summary>Whether a trigger has an occurrence at all: not every cron expression that can be read has one, and not every place a sunrise.</summary>
+    /// <param name="spec">The trigger; a calendar and a place without a point count as having one, for only the site knows them.</param>
+    /// <returns>Whether it has.</returns>
+    public static bool EverFires(TriggerSpec spec) => spec switch
+    {
+        TriggerSpec.Cron cron => CronExpression.Parse(cron.Expression, CronFormat.Standard).GetNextOccurrence(DateTimeOffset.UnixEpoch, TimeZoneInfo.Utc) is not null,
+        TriggerSpec.Sun { Point: { } point } sun => Enumerable.Range(0, 366).Select(d => SolarCalculator.Calculate(point.Latitude, point.Longitude, new DateOnly(2024, 1, 1).AddDays(d)))
+            .Any(d => (sun.Event == SunEvent.Sunrise ? d.Sunrise : d.Sunset) is not null),
+        _ => true,
+    };
 
     private static void ValidateCron(TriggerSpec.Cron cron)
     {
@@ -786,6 +831,8 @@ public sealed class TimeTriggerService : ITimeTriggerService, IDisposable
             _registrations.Clear();
         }
     }
+
+    private readonly record struct Occurrence(DateTimeOffset At, int LeftOut = 0, DateTimeOffset? Since = null);
 
     private sealed class TriggerEntry(
         string owner,
