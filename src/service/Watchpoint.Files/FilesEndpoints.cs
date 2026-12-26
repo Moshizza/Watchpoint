@@ -85,9 +85,9 @@ public static class FilesEndpoints
         var user = http.CurrentUser();
 
         // Every check that needs no byte of the body comes first.
-        if (!await access.CanUploadAsync(found.Code, target, user, ct).ConfigureAwait(false))
+        if (await access.RefuseUploadAsync(found.Code, target, user, ct).ConfigureAwait(false) is { } refused)
         {
-            return Forbidden();
+            return HttpResults.Problem(refused);
         }
 
         var max = Math.Min(found.MaxFileBytes, MaxSimpleBytes);
@@ -134,9 +134,9 @@ public static class FilesEndpoints
 
         var target = Target(body.OwnerModule, body.EntityType, body.EntityId, body.Role);
         var user = http.CurrentUser();
-        if (!await access.CanUploadAsync(category, target, user, ct).ConfigureAwait(false))
+        if (await access.RefuseUploadAsync(category, target, user, ct).ConfigureAwait(false) is { } refused)
         {
-            return Forbidden();
+            return HttpResults.Problem(refused);
         }
 
         var created = await uploads.CreateAsync(new NewUpload(name, category, body.Size, body.Sha256, body.ContentType, target), user.UserId, ct)
@@ -176,9 +176,9 @@ public static class FilesEndpoints
         }
 
         // Rights may have gone since the upload began.
-        if (!await access.CanUploadAsync(session.Category, session.Target, user, ct).ConfigureAwait(false))
+        if (await access.RefuseUploadAsync(session.Category, session.Target, user, ct).ConfigureAwait(false) is { } refused)
         {
-            return Forbidden();
+            return HttpResults.Problem(refused);
         }
 
         var userId = user.UserId;

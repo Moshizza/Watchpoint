@@ -745,6 +745,9 @@
       "unavailable": "Ce type d'action d'alarme n'est pas disponible sur ce serveur."
     },
     "already_acknowledged": "Cette alarme est déjà acquittée.",
+    "attachment": {
+      "too_many_waiting": "Vous avez envoyé pour cette alarme {max} fichiers qui ne sont encore dans aucun commentaire. Joignez-les à un commentaire avant d'en envoyer d'autres."
+    },
     "batch": {
       "too_large": "Trop d'alarmes dans une seule requête."
     },
@@ -753,6 +756,8 @@
       "report_required": "Un rapport est requis pour clôturer cette alarme."
     },
     "comment": {
+      "attachment_invalid": "Ce fichier ne peut pas être joint. Envoyez-le de nouveau pour cette alarme.",
+      "attachments_too_many": "Un commentaire peut avoir au plus {max} fichiers joints.",
       "length": "Le commentaire est trop long."
     },
     "forbidden": "Vous n'êtes pas autorisé à effectuer cette action sur cette alarme.",

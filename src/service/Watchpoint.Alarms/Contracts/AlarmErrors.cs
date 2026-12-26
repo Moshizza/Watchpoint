@@ -87,6 +87,15 @@ public static class AlarmErrors
     /// <summary>The comment is empty or longer than 2,000 characters.</summary>
     public const string CommentLength = "alarms.comment.length";
 
+    /// <summary>A comment names more than 10 files (argument <c>max</c>).</summary>
+    public const string AttachmentsTooMany = "alarms.comment.attachments_too_many";
+
+    /// <summary>A file of a comment was not sent by the same person for the same alarm, or is not there.</summary>
+    public const string AttachmentInvalid = "alarms.comment.attachment_invalid";
+
+    /// <summary>The person has sent as many files for the alarm as may wait for a comment (argument <c>max</c>).</summary>
+    public const string AttachmentsWaiting = "alarms.attachment.too_many_waiting";
+
     /// <summary>A transfer needs exactly one of a user and a group.</summary>
     public const string TransferTarget = "alarms.transfer.target_invalid";
 
@@ -165,7 +174,7 @@ public static class AlarmErrors
         RuleScopeEmpty, RuleKeyInvalid, RuleKeyDuplicate, RulePriorityRange, RuleDelayRange, RuleEventKindUnknown, RuleCalendarUnknown,
         RuleProcedureUnknown, RuleCountRange, RuleStepsRange, RuleAbsentPosition, RuleEscalationOrder, RuleEscalationInvalid, RuleExpressionInvalid, RuleConditionNotBool,
         RuleTriggerEmpty, RuleNotFound, RuleInvalid, OverrideNotFound, NotFound, AlreadyAcknowledged, InvalidState, CloseReportRequired, CloseWhileActive, ShelveTooLong, ShelveDuration,
-        CommentLength, TransferTarget, TransferTargetCannotSee, BatchTooLarge, Forbidden, ProcedureIncomplete, ProcedureStepUnknown, ProcedureAnswerInvalid, ProcedureNotFound,
+        CommentLength, AttachmentsTooMany, AttachmentInvalid, AttachmentsWaiting, TransferTarget, TransferTargetCannotSee, BatchTooLarge, Forbidden, ProcedureIncomplete, ProcedureStepUnknown, ProcedureAnswerInvalid, ProcedureNotFound,
         ProcedureInvalid, ProcedureStepsRange, ProcedureStepIdInvalid, ProcedureStepIdDuplicate, ProcedureBranchUnknown, ProcedureBranchCycle,
         ProcedureParametersInvalid, ProcedureInUse, OverrideInvalid, OverrideScopeInvalid, RuleTitleInvalid, RuleActionInvalid, ActionNoSource,
         ActionTimeout, ActionUnavailable, ActionFailed,

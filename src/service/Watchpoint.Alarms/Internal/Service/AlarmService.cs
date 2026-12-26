@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Lifecycle;
+using Watchpoint.Files.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Pipeline.Contracts;
@@ -16,13 +17,18 @@ namespace Watchpoint.Alarms.Internal.Service;
 /// <param name="operations">Runs operations on partitions.</param>
 /// <param name="rights">The rights of the actor.</param>
 /// <param name="time">The clock.</param>
-internal sealed class AlarmService(AlarmRuntime runtime, IPartitionOperations operations, AlarmActionRights rights, TimeProvider time) : IAlarmService
+/// <param name="files">The files of comments; <see langword="null"/> without the files module.</param>
+/// <param name="references">The entities that use them.</param>
+internal sealed class AlarmService(AlarmRuntime runtime, IPartitionOperations operations, AlarmActionRights rights, TimeProvider time,
+    IFileStore? files = null, IFileReferences? references = null) : IAlarmService
 {
     /// <summary>The largest batch.</summary>
     public const int MaxBatch = 500;
 
     /// <summary>How long an answer waits until this node has read what another node wrote.</summary>
     internal static readonly TimeSpan ShownWithin = TimeSpan.FromSeconds(2);
+
+    private readonly AlarmAttachmentCheck _attachments = new(files, references);
 
     /// <inheritdoc />
     public Task<Result> AcknowledgeAsync(AlarmId id, AlarmActor actor, CancellationToken ct) =>
@@ -66,8 +72,27 @@ internal sealed class AlarmService(AlarmRuntime runtime, IPartitionOperations op
     }
 
     /// <inheritdoc />
-    public Task<Result> CommentAsync(AlarmId id, AlarmActor actor, string text, IReadOnlyList<FileId>? attachments, CancellationToken ct) =>
-        ActAsync(new AlarmAction(AlarmActionVerb.Comment, [id], actor) { Text = text, Attachments = attachments }, ct);
+    public async Task<Result> CommentAsync(AlarmId id, AlarmActor actor, string text, IReadOnlyList<FileId>? attachments, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        var action = new AlarmAction(AlarmActionVerb.Comment, [id], actor) { Text = text, Attachments = attachments };
+
+        // The rights come first: who may not comment learns nothing about files.
+        if (attachments is { Count: > 0 })
+        {
+            if (!Check(action).TryGetValue(out _, out var error))
+            {
+                return error;
+            }
+
+            if (await _attachments.RefuseAsync(id, actor.User, attachments, ct).ConfigureAwait(false) is { } refused)
+            {
+                return refused;
+            }
+        }
+
+        return await ActAsync(action, ct).ConfigureAwait(false);
+    }
 
     /// <inheritdoc />
     public Task<Result> TransferAsync(AlarmId id, AlarmActor actor, AlarmOwner newOwner, string? message, CancellationToken ct) =>
