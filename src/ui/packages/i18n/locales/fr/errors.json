@@ -243,7 +243,7 @@
       "not_found": "La version de configuration {version} est introuvable."
     },
     "licence": {
-      "quota_exceeded": "Votre licence autorise {allowed} {unit} ; ces modifications en utiliseraient {projected}.",
+      "quota_exceeded": "Votre licence autorise {allowed, number} {unit, select, deviceUnits {unités d’équipement} other {{unit}}} ; ces modifications en utiliseraient {projected, number}.",
       "restricted": "La licence ne permet pas ce changement. Tant qu'une licence valide n'est pas importée, seuls les suppressions, les désactivations et les réglages de sécurité peuvent être publiés."
     },
     "secret": {
@@ -887,7 +887,7 @@
     },
     "roster": {
       "not_found": "Le planning d’astreinte {id} est introuvable.",
-      "invalid": "Le planning d’astreinte est invalide ({reason}).",
+      "invalid": "{reason, select, missing {Ceci est obligatoire.} too_many {Il y en a trop.} time_zone {Ce fuseau horaire n’existe pas.} recipient {Quelqu’un ici n’existe plus ou ne peut pas être indiqué ici.} before_from {Le dernier jour est avant le premier.} calendar {Ce calendrier n’existe pas.} no_usable_address {Aucun message ne peut atteindre quelqu’un ici : au moins un doit avoir une adresse vérifiée et un canal pour elle.} other {Le planning d’astreinte est invalide. Vérifiez les champs marqués.}}",
       "in_use": "Des règles d’alarme utilisent ce planning d’astreinte : {reason}. Modifiez-les d’abord."
     },
     "subscription": {

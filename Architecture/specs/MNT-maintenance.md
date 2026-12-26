@@ -77,7 +77,7 @@ public interface IMaintenanceStatus      // hot path, in-memory, read again on e
 }
 
 public sealed record MaintenanceImpact(int OperationSessionsToClose, IReadOnlyList<ImpactedUser> UsersLockedOut,
-    IReadOnlyList<ImpactedUser> UsersKeepingAccess /* configurators, duringMaintenance holders */,
+    IReadOnlyList<ImpactedUser> UsersKeepingAccess /* the exempt ones, §5.1 */,
     int DevicesAffected, int OpenAlarmsAffected, IReadOnlyList<string> StillRunning /* localisation keys */, string ConfirmationToken /* valid 10 min */);
 ```
 
@@ -102,14 +102,15 @@ public sealed record MaintenanceImpact(int OperationSessionsToClose, IReadOnlyLi
    `Maintenance`, STO §7.4; log 3754), extensions and ends too; what was read never replaces a newer version. A new period
    comes into force before an ended one goes, so a node may have both for a moment. Each node then:
    - **Site-wide**: `RevokeWhereAsync(s => s.Side == Operation && !Exempt(s.User))` with reason
-     `maintenance`; API sends `Closing("maintenance")` to those live connections. A node that learns of the period does the same, for its own live
+     `maintenance`; API sends `Closing("maintenance")` to the live connections of the sessions that end by this. A session opened on another node a moment ago may not be known yet (IDN §6.2): it stays until its revocation is read. A node that learns of the period does the same, for its own live
      connections and for the sessions it let in before it knew; what fails is tried again.
    - **Location**: no session closed; RGT visible scopes of non-exempt users exclude the
      suspended subtrees (`MaintenanceScopeFilter` registered as an RGT scope post-filter), which
      triggers `rights.changed` → live resync; commands on suspended devices are rejected by CMD
      (`maintenance.active`).
 
-`Exempt(user)` = administrator, or holds `operate.duringMaintenance`. Configuration-side
+`Exempt(user)` = administrator, or holds `operate.duringMaintenance` or `config.maintenance`: who may end a maintenance is not
+locked out by it, and the desktop is one session for both sides, opened as operation. Configuration-side
 sessions are never closed.
 
 ### 5.2 Admission
