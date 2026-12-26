@@ -164,9 +164,9 @@ Building C; default alarm rule templates; users `admin` (administrator), `config
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | `config1` opens Rights copy, source `tpl-operator-a`, target group `Night shift`, Replace, no translation | Preview: 3 targets, each +N grants, warning-free; `config1` itself not in targets |
+| 1 | `config1` opens Rights copy, source `tpl-operator-a`, target group `Night shift`, Replace, no translation | Preview: 3 targets, each +4 grants, warning-free; `config1` itself not in targets; nothing written yet |
 | 2 | Apply with reason | Operation in history; users grid shows drift badge "in sync" for op1…op3 |
-| 3 | `op1` signs in on desktop operation side | Navigator shows only Building A; device search for a Building B door returns nothing |
+| 3 | `op1` signs in on desktop operation side | Navigator shows Building A and no other building; device search for a Building B door returns nothing |
 | 4 | `op1` opens a Building A door with reason | Command succeeds (reason dialog required) |
 | 5 | `op1` calls `POST /commands` on a Building B door through the API | `403 common.forbidden` (device outside scope) |
 | 6 | Building B door forced (timeline) | No alarm shown to `op1`; `op4` sees it |
@@ -185,11 +185,11 @@ Building C; default alarm rule templates; users `admin` (administrator), `config
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | `config1` creates draft "Night rules", edits forced-door rule priority to Critical and adds condition `prop("door.statee") == "open"` | Problem shown in plain language at the field ("Property 'door.statee' does not exist. Did you mean 'door.state'?") with Fix button |
-| 2 | Click Fix | Expression corrected; problems 0 |
-| 3 | Delete location Building C in the draft | Error "Building C still contains 24 devices" with fix "move contents to parent" |
-| 4 | Revert that entry, Publish with comment | Version v(n+1); rule effective: next forced door alarm is Critical |
-| 5 | Versions page → roll back v(n+1) → publish | Rule priority back to High; both versions in audit viewer with diffs |
+| 1 | `config1` creates draft "Night rules", edits forced-door rule priority to Critical and adds condition `device.doorPosition.positin == "forced"` | Problem shown in plain language at the field ("There is no property doorPosition.positin here. Did you mean doorPosition.position?") with a button "Use doorPosition.position" |
+| 2 | Click it | Expression corrected; problems 0; saved in the draft |
+| 3 | Delete location Building C | Refused before it enters the draft: "Building C is not empty (0 sub-locations, 24 devices)" with fix "move contents to parent" |
+| 4 | Publish with comment | Version v(n+1); rule effective: next forced door alarm is Critical |
+| 5 | Versions page → v(n+1) with its diff → roll back → publish | Rule priority back to High for the next alarm; both versions in the audit viewer with comment and version |
 
 ### E-023 — Soft lock, concurrent drafts and merge
 
@@ -197,10 +197,10 @@ Building C; default alarm rule templates; users `admin` (administrator), `config
 |---|---|---|
 | 1 | `config1` opens device door-0005 in draft D1 | Soft lock acquired |
 | 2 | `config2` opens door-0005 in draft D2 | Editor read-only: "being edited by config1 since …"; no take-over button (no `config.locks.break`) |
-| 3 | `config1` changes tags, saves into D1, closes the editor | Lock released; `config2`'s editor becomes editable after refresh prompt |
+| 3 | `config1` changes tags, saves into D1, closes the editor | Lock released; `config2`'s editor becomes editable by itself, with the changed document |
 | 4 | `config2` changes the name, saves into D2 | Entry with base version = live version |
-| 5 | `config1` publishes D1, then `config2` publishes D2 | D2 auto-merged (different fields); both changes live |
-| 6 | Both change the location in new drafts (sequentially, lock released between); `config1` publishes first, then `config2` | `config2` gets a conflict; ConflictResolver shows base/live/mine; picks mine; publish succeeds |
+| 5 | `config1` publishes D1, then `config2` publishes D2 | `config2` is told that others published first; "Take over the other changes" merges without a question (different fields); both changes live |
+| 6 | Both change the location in new drafts (sequentially, lock released between); `config1` publishes first, then `config2` | `config2` takes over the other changes; ConflictResolver shows base/live/mine; picks mine; publish succeeds |
 
 ### E-024 — Connection wizard with discovery and import
 
@@ -322,14 +322,16 @@ Seed `m2-site.json`; `op1` (English) and `op2` (Arabic) with confirmed addresses
 | 3 | Open the alarm's details | Timeline shows "Message sent" for op1 and for op2, also when it goes out after the details were opened |
 | 4 | Stop Mailpit, another door is forced; the last try of one message is brought forward in the database (the tries are up to 30 min apart); Mailpit starts again, that message is sent again by hand (*no page yet*) | Both messages tried again; one is given up (dead letter) and goes out when it is retried; the other goes out by itself |
 
-### E-041 — SMS via provider with flood summary and quota
+### E-041 — SMS through a provider with roster, flood summary and quota
+
+Seed `m2-site.json`; the provider (generic HTTP) is a server of the scenario; `op1` and `op2` with confirmed phones. API only (*no page yet* for channels and rosters).
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | Configure fake SMS provider; roster "Night duty" with op1 22:00–06:00, fallback op2; escalation step at 2 min → roster | — |
-| 2 | Fake clock 23:00; raise an alarm, do not acknowledge | After 2 min SMS to op1 (provider received request, callback → delivered in timeline) |
-| 3 | Raise 15 alarms in 1 min | op1 gets 5 individual SMS then one summary SMS ("10 new alarms…") |
-| 4 | SMS quota set to 8/h | Further SMS suppressed; system event "quota reached" once |
+| 1 | Admin makes the SMS channel, the roster "Night duty" (`op1` at all times, fallback `op2`), an escalation of forced doors after 5 s that calls the roster, and a message to `op1` when a door is held open | `op1` is on duty |
+| 2 | A door is forced and nobody acknowledges; the provider reports the SMS as delivered | One SMS, to `op1`; the timeline shows sent, then delivered; a report about an unknown message is refused |
+| 3 | 15 doors are held open at once (window of a flood: 1 min) | `op1` gets 5 SMS, then one that sums up the other 10; `op2` none |
+| 4 | Quota of one SMS an hour for each recipient; 4 more doors | The messages wait (`held`, `quota`); system event `notifications.quotaReached` once |
 
 ### E-042 — Scheduled shift report
 

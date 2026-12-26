@@ -2,6 +2,7 @@ import type { AggregateCounts, DeviceStateView } from '@watchpoint/live';
 import { formatWpValue, worstState, type OverallState, type WpValue } from '@watchpoint/model';
 import { lookOf, type Evaluate, type Known, type Scalar } from './appearance.ts';
 import type { DrawItem } from './drawList.ts';
+import type { Trend } from './series.ts';
 
 /** How one item is drawn now. */
 export interface LiveLook {
@@ -18,6 +19,8 @@ export interface LiveLook {
   readonly text: string | undefined;
   /** Of a value: there is no current reading (unknown, bad or stale). */
   readonly noReading: boolean;
+  /** Of a sparkline: its line, when the server gives its history. */
+  readonly trend?: Trend | undefined;
 }
 
 export interface LiveData {
@@ -26,6 +29,8 @@ export interface LiveData {
   readonly counts: ReadonlyMap<string, AggregateCounts>;
   /** False while the live connection is down: nothing that was received is current. */
   readonly connected: boolean;
+  /** By item id. */
+  readonly trends?: ReadonlyMap<string, Trend>;
   readonly culture: string;
   /** A count with its word: "3 alarms". */
   readonly counted: (state: 'alarm' | 'fault', count: number) => string;
@@ -123,6 +128,7 @@ export function looksOf(
       symbol: item.symbol ?? own?.typeId,
       text,
       noReading,
+      trend: data.connected ? data.trends?.get(item.id) : undefined,
     });
   }
   return looks;

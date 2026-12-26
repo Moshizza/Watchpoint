@@ -10,6 +10,7 @@ using Watchpoint.Configuration.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Testing.Identity;
 using Xunit;
 
 namespace Watchpoint.Configuration.Tests;
@@ -66,6 +67,7 @@ internal sealed class ApiHarness : IAsyncDisposable
         services.AddSingleton<IVersionService>(publish.Versions);
         services.AddSingleton<IConfigObjectNames>(new Internal.Versions.ConfigObjectNames(config.Types, config.Authorizer, publish.Store));
         services.AddSingleton<ILockService>(config.Locks);
+        services.AddSingleton<IUserNames>(new FakeUserNames((ConfigHarness.Alice, "Alice Martin")));
         services.AddSingleton<IImportExportService>(config.ImportExport);
         services.AddWatchpointApi(builder.Configuration, new SystemInfo(Guid.CreateVersion7(), "node-1", "development", "1.0.0", [], []), isProduction: false);
         var app = builder.Build();

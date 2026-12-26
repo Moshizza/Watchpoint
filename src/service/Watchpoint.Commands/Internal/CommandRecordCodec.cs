@@ -68,6 +68,11 @@ internal sealed class CommandRecordCodec
             command.Correlation with { Command = command.Id },
             _registry.SerializeBody(kind, body));
 
+    /// <summary>The record that follows <c>command.requested</c>: queued, or waiting for the approval it needs (CMD §6).</summary>
+    public LogEnvelope FirstState(Command command, DateTimeOffset now) => command.Approval is { } approval
+        ? Envelope(CommandRecordKinds.AwaitingApproval, command, new CommandAwaitingApprovalBody(command.Id, approval.RequestExpiresAt), now)
+        : Envelope(CommandRecordKinds.Queued, command, new CommandQueuedBody(command.Id, command.Priority), now);
+
     /// <summary>The rejection of a request that has no <c>command.requested</c> record.</summary>
     public LogEnvelope Rejection(CommandRejectedBody body, Watchpoint.Kernel.Ids.DeviceId target, RecordCorrelation? correlation, DateTimeOffset now) =>
         new(

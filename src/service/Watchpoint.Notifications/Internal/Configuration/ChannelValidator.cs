@@ -193,6 +193,12 @@ internal sealed partial class ChannelValidator(ISecretVault? vault)
 
     private static void Sms(SmsSettings s, List<DocumentProblem> problems, List<(string, SecretId)> secrets)
     {
+        if (s.Provider == SmsProviders.Modem)
+        {
+            Modem(s, problems, secrets);
+            return;
+        }
+
         var generic = s.Provider == SmsProviders.Generic;
         if (SmsProviders.Find(s.Provider) is null)
         {
@@ -243,6 +249,66 @@ internal sealed partial class ChannelValidator(ISecretVault? vault)
         }
 
         Tls(s.Tls, "/sms/tls", problems);
+    }
+
+    /// <summary>A modem is at a serial port of a node that is named, or behind a gateway; never both.</summary>
+    private static void Modem(SmsSettings s, List<DocumentProblem> problems, List<(string, SecretId)> secrets)
+    {
+        if (s.Modem is not { } m)
+        {
+            Add(problems, "/sms/modem", "missing");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(m.Host))
+        {
+            if (string.IsNullOrWhiteSpace(m.Node))
+            {
+                Add(problems, "/sms/modem/node", "missing");
+            }
+
+            if (!SerialPortRegex().IsMatch(m.Port ?? string.Empty))
+            {
+                Add(problems, "/sms/modem/port", "serial_port");
+            }
+
+            if (m.Baud is < 300 or > 4_000_000)
+            {
+                Add(problems, "/sms/modem/baud", "out_of_range");
+            }
+
+            if (m.Parity is not ("none" or "even" or "odd"))
+            {
+                Add(problems, "/sms/modem/parity", "unsupported");
+            }
+
+            if (m.FlowControl is not ("none" or "hardware" or "software"))
+            {
+                Add(problems, "/sms/modem/flowControl", "unsupported");
+            }
+        }
+        else
+        {
+            if (Uri.CheckHostName(m.Host) == UriHostNameType.Unknown)
+            {
+                Add(problems, "/sms/modem/host", "host");
+            }
+
+            if (m.TcpPort is < 1 or > 65535)
+            {
+                Add(problems, "/sms/modem/tcpPort", "out_of_range");
+            }
+
+            if (m.Port is not null || m.Node is not null)
+            {
+                Add(problems, "/sms/modem/port", "with_host");
+            }
+        }
+
+        if (s.Secret is { } pin)
+        {
+            secrets.Add(("/sms/secret", pin));
+        }
     }
 
     /// <summary>What only a generic gateway has.</summary>
@@ -350,6 +416,9 @@ internal sealed partial class ChannelValidator(ISecretVault? vault)
     /// <summary>An address whose host is fixed.</summary>
     [GeneratedRegex("^https?://[^/{?#]+([/?].*)?$", RegexOptions.IgnoreCase)]
     private static partial Regex HostRegex();
+
+    [GeneratedRegex(@"^(COM[1-9][0-9]{0,2}|/dev/(?!.*\.\.)[A-Za-z0-9._:/-]{1,200})\z")]
+    private static partial Regex SerialPortRegex();
 
     [GeneratedRegex(@"^[A-Za-z0-9-]{1,64}\z")]
     private static partial Regex HeaderRegex();

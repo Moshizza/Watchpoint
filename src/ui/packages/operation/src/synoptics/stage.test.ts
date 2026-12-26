@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import 'vitest-canvas-mock';
 import type { ApiClient } from '@watchpoint/api-client';
+import type Konva from 'konva';
 import { describe, expect, it, vi } from 'vitest';
 import { readPlan } from './document.ts';
 import { drawList, type DrawItem } from './drawList.ts';
@@ -214,6 +215,38 @@ describe('plan stage', () => {
     pictures.close();
     await vi.waitFor(() => expect(closed.sort()).toEqual(['a', 'b', 'c', 'd', 'drawn']));
     vi.unstubAllGlobals();
+  });
+
+  it('SYN-U-175 draws a sparkline as lines inside its box, a value on its own as a dot', () => {
+    const { stage } = setup();
+    stage.show(scene(items([{ type: 'sparkline', device: 'd', property: 'measurement.value', w: 108, h: 42 }])));
+    const look: LiveLook = {
+      state: 'normal',
+      fill: undefined,
+      stroke: undefined,
+      badge: undefined,
+      blink: false,
+      visible: true,
+      symbol: undefined,
+      text: '7',
+      noReading: false,
+      trend: [
+        [
+          [0, 0],
+          [0.5, 1],
+        ],
+        [[1, 0]],
+      ],
+    };
+    stage.apply(new Map([['e0', look]]));
+    const node = stage.konva.findOne<Konva.Group>('#e0');
+    expect(node?.findOne<Konva.Line>('Line')?.points()).toEqual([4, 39, 54, 19]);
+    expect(node?.findOne<Konva.Circle>('Circle')?.position()).toEqual({ x: 104, y: 39 });
+
+    // Without a trend nothing of the earlier line stays.
+    stage.apply(new Map([['e0', { ...look, trend: undefined }]]));
+    expect(node?.findOne('Line')).toBeUndefined();
+    stage.destroy();
   });
 
   it('SYN-U-032 draws again only the items whose look changed', () => {

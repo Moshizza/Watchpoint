@@ -29,6 +29,16 @@ public interface IRightsEvaluator
     /// <returns>The scope.</returns>
     IVisibleScope GetVisibleScope(UserId user, PermissionCode permission, DateTimeOffset now);
 
+    /// <summary>
+    /// What a user may see under a permission whose grants can be limited to a range of priorities: an object is visible with a priority when one of
+    /// the parts covers both. The same answer as <see cref="Authorize"/> gives for each object, for a query over many of them.
+    /// </summary>
+    /// <param name="user">The user.</param>
+    /// <param name="permission">The permission.</param>
+    /// <param name="now">The time.</param>
+    /// <returns>The parts; empty when nothing is visible.</returns>
+    IReadOnlyList<PriorityScope> GetPriorityScopes(UserId user, PermissionCode permission, DateTimeOffset now);
+
     /// <summary>Why a decision is what it is: each grant for the permission and whether it matched.</summary>
     /// <param name="user">The user.</param>
     /// <param name="permission">The permission.</param>
@@ -68,7 +78,19 @@ public abstract record AuthorizationTarget
 /// <param name="Allowed">Whether allowed.</param>
 /// <param name="EffectiveConstraints">Least restrictive combination over matching grants.</param>
 /// <param name="DenialCode"><c>common.forbidden</c>, <c>rights.outside_schedule</c> or <c>rights.client_kind</c> when denied.</param>
-public sealed record AuthorizationDecision(bool Allowed, GrantConstraints EffectiveConstraints, string? DenialCode);
+public sealed record AuthorizationDecision(bool Allowed, GrantConstraints EffectiveConstraints, string? DenialCode)
+{
+    /// <summary>Whether it allows something of a priority: the range that counts is that of the grants for this target.</summary>
+    /// <param name="priority">The priority.</param>
+    /// <returns><see langword="true"/> when allowed.</returns>
+    public bool Allows(int priority) => Allowed && (EffectiveConstraints.Priorities is not { } range || (priority >= range.Min && priority <= range.Max));
+}
+
+/// <summary>Objects that are visible with the same priorities (spec RGT §6).</summary>
+/// <param name="Devices">The devices; <see langword="null"/> for every one.</param>
+/// <param name="WithoutDevice">Whether what belongs to no device is visible too.</param>
+/// <param name="Priorities">The priorities; <see langword="null"/> for all.</param>
+public sealed record PriorityScope(IReadOnlySet<DeviceId>? Devices, bool WithoutDevice, PriorityRange? Priorities);
 
 /// <summary>Why one grant did or did not match.</summary>
 /// <param name="Grant">The grant.</param>

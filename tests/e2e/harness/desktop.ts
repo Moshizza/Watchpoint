@@ -72,7 +72,16 @@ export async function launchDesktop(options: { language?: string } = {}): Promis
       }
     },
     async close() {
-      await app.close().catch(() => undefined);
+      // A page with unsaved changes does not let itself be closed, as after a scenario that failed in an editor.
+      const { pid } = app.process();
+      const closed = app.close().catch(() => undefined);
+      const timer = setTimeout(() => {
+        if (pid !== undefined) {
+          process.kill(pid, 'SIGKILL');
+        }
+      }, 10_000);
+      await closed;
+      clearTimeout(timer);
       await rm(userData, { recursive: true, force: true });
     },
   };

@@ -28,6 +28,7 @@ namespace Watchpoint.Alarms.Contracts;
 /// <param name="AcknowledgedByName">The display name of who acknowledged; <see langword="null"/> when unknown or deleted.</param>
 /// <param name="OwnerUserName">The display name of the owning user; <see langword="null"/> when unknown or deleted.</param>
 /// <param name="OwnerGroupName">The name of the owning group in the reader's language; <see langword="null"/> when unknown or deleted.</param>
+/// <param name="MayAcknowledge">Whether the reader holds the right to acknowledge it (ALM §7.3).</param>
 [MessagePackObject]
 public sealed record AlarmDto(
     [property: Key(0)] Guid Id,
@@ -54,4 +55,5 @@ public sealed record AlarmDto(
     [property: Key(21)] bool LouderSound = false,
     [property: Key(22)] string? AcknowledgedByName = null,
     [property: Key(23)] string? OwnerUserName = null,
-    [property: Key(24)] string? OwnerGroupName = null);
+    [property: Key(24)] string? OwnerGroupName = null,
+    [property: Key(25)] bool MayAcknowledge = false);

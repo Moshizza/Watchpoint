@@ -92,6 +92,9 @@ export interface DrawItem {
   readonly symbol: string | undefined;
   /** Of a value element: what it reads. */
   readonly value: ValueBinding | undefined;
+  /** Of a sparkline: the window of its line, in minutes, and its limits. */
+  readonly trend:
+    { readonly minutes: number; readonly min: number | undefined; readonly max: number | undefined } | undefined;
   /** The element's appearance rules (§4.2), as written. */
   readonly appearance: unknown;
   readonly visibleWhen: unknown;
@@ -220,10 +223,14 @@ function shapesOf(e: Fields, options: DrawOptions): Shape[] {
         pick(textOf(e.text), options.culture) || pick(textOf(e.label), options.culture) || (str(e.command) ?? '');
       return box(w, h, text);
     }
+    case 'sparkline': {
+      // The reading above, the line below it.
+      const { w, h } = size(e, 120, 40);
+      return box(w, h, '—').map((shape) => (shape.draw === 'text' ? { ...shape, y: 3 } : shape));
+    }
     case 'value':
     case 'gauge':
-    case 'bar':
-    case 'sparkline': {
+    case 'bar': {
       // Without a reading there is no number to show: a dash, never a zero.
       const { w, h } = size(e, 120, 40);
       return box(w, h, '—');
@@ -278,6 +285,15 @@ function valueOf(e: Fields): ValueBinding | undefined {
       };
 }
 
+const optional = (value: unknown) => (typeof value === 'number' ? value : undefined);
+
+/** A day when the element names no window, and never more (spec SYN §4). */
+const trendBinding = (e: Fields) => ({
+  minutes: Math.min(1_440, Math.max(1, num(e.window, 1_440))),
+  min: optional(e.min),
+  max: optional(e.max),
+});
+
 /** What stands for an element that cannot be read, on the drawing and in the list beside it. */
 function placeholder(id: string, placement: Placement, options: DrawOptions): DrawItem {
   return {
@@ -300,6 +316,7 @@ const plain = {
   members: [],
   symbol: undefined,
   value: undefined,
+  trend: undefined,
   appearance: undefined,
   visibleWhen: undefined,
 } as const;
@@ -408,7 +425,8 @@ export function drawList(
             ? e.devices.filter((d): d is string => typeof d === 'string')
             : [],
         symbol: type === 'device' ? str(e.symbol) : undefined,
-        value: type === 'value' ? valueOf(e) : undefined,
+        value: type === 'value' || type === 'sparkline' ? valueOf(e) : undefined,
+        trend: type === 'sparkline' ? trendBinding(e) : undefined,
         appearance: e.appearance,
         visibleWhen: e.visibleWhen,
       },

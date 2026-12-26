@@ -44,6 +44,9 @@ internal static class SmsProviders
     public const string Twilio = "twilio";
     public const string Vonage = "vonage";
 
+    /// <summary>Not an HTTP service: <see cref="Modem.GsmModemChannel"/>.</summary>
+    public const string Modem = "modem";
+
     private static readonly GenericSmsProvider _generic = new();
     private static readonly TwilioSmsProvider _twilio = new();
     private static readonly VonageSmsProvider _vonage = new();

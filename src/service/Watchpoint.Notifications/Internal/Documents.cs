@@ -93,12 +93,12 @@ internal sealed record WebhookSettings(
     int TimeoutSeconds = 10,
     TlsSettings? Tls = null);
 
-/// <summary>Settings of an SMS channel over HTTP (spec NOT §9.1).</summary>
-/// <param name="Provider"><c>generic</c>, <c>twilio</c> or <c>vonage</c>.</param>
+/// <summary>Settings of an SMS channel: over HTTP (spec NOT §9.1) or through a modem (§9.2).</summary>
+/// <param name="Provider"><c>generic</c>, <c>twilio</c>, <c>vonage</c> or <c>modem</c>.</param>
 /// <param name="From">The sender: a number, a name, or a Twilio messaging service.</param>
 /// <param name="Account">Twilio: the account SID. Vonage: the API key.</param>
 /// <param name="Username">The name for basic authentication; Twilio: the SID of an API key, when the secret is not the auth token.</param>
-/// <param name="Secret">The password, token or API secret (SEC).</param>
+/// <param name="Secret">The password, token or API secret (SEC); of a modem: the PIN of its SIM.</param>
 /// <param name="SigningSecret">What delivery reports are signed with (SEC); Twilio: the auth token, when <paramref name="Secret"/> is not.</param>
 /// <param name="CallbackUrl">The public address of this site for delivery reports; none = no reports.</param>
 /// <param name="Short">Only the priority and "open Watchpoint": no title, device or place leaves the site.</param>
@@ -116,6 +116,7 @@ internal sealed record WebhookSettings(
 /// <param name="IdPath">Where the answer has the provider's id.</param>
 /// <param name="TimeoutSeconds">How long to wait for the answer.</param>
 /// <param name="Tls">TLS options.</param>
+/// <param name="Modem">The modem.</param>
 internal sealed record SmsSettings(
     string Provider,
     string? From = null,
@@ -138,4 +139,15 @@ internal sealed record SmsSettings(
     IReadOnlyList<string>? SuccessValues = null,
     string? IdPath = null,
     int TimeoutSeconds = 10,
-    TlsSettings? Tls = null);
+    TlsSettings? Tls = null,
+    ModemSettings? Modem = null);
+
+/// <summary>Where a GSM modem is (spec NOT §9.2): at a serial port of one node, or behind a serial gateway that every node reaches.</summary>
+/// <param name="Node">The name or the id of the node with the serial port.</param>
+/// <param name="Port">The serial port, e.g. <c>/dev/ttyUSB0</c> or <c>COM3</c>.</param>
+/// <param name="Baud">Its speed.</param>
+/// <param name="Parity"><c>none</c>, <c>even</c> or <c>odd</c>.</param>
+/// <param name="FlowControl"><c>none</c>, <c>hardware</c> or <c>software</c>.</param>
+/// <param name="Host">The gateway, instead of node and port.</param>
+/// <param name="TcpPort">Its TCP port.</param>
+internal sealed record ModemSettings(string? Node = null, string? Port = null, int Baud = 115200, string Parity = "none", string FlowControl = "none", string? Host = null, int TcpPort = 0);

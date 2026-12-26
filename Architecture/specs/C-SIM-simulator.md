@@ -217,7 +217,11 @@ No answer within 10 s is a connect failure (`connection.timeout`), so a server t
 is not `Connected`. Events carry `seq` and `at`: `at` is the event's source time; the connector stores
 the highest applied `seq` as its `cursor` (connection store, after a sink flush), sends it as
 `catchUp.afterSeq`, and drops an event whose `seq` is at or below it (catch-up overlapping live
-delivery), so each event reaches the log exactly once.
+delivery), so each event reaches the log once. From the `catchUp` it sends to the `catchUpDone` the client keeps the events that
+come, and then reports them in the order of `seq`: a live event that comes before the answer must not move the cursor past the
+earlier ones. No `catchUpDone` within 60 s ends the session (`connection.timeout`), and the next one asks again. The cursor is
+stored once for all events that came while it was stored before, so a slow store does not hold up the events. A stop waits for it (5 s at most). When the node dies
+between the flush and the store, the next instance reports those events a second time.
 
 Control REST (for tests and demos, `wpsim` only, bound to localhost): `POST /control/drop`
 (close all sockets), `POST /control/pause` / `resume` (stop answering), `POST /control/latency`

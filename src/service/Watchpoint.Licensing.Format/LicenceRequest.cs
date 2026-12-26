@@ -117,6 +117,34 @@ public static class LicenceRequestFile
         return CanonicalJson.Canonicalize(JsonSerializer.SerializeToElement(body));
     }
 
+    /// <summary>Reads the body of a check-in (<see cref="SignCheckIn"/>) and verifies its signature with the key it carries.</summary>
+    /// <param name="body">The body.</param>
+    /// <returns>The canonical JSON of the signed fields and the key, or a refusal.</returns>
+    public static Result<SignedLicenceRequest> VerifyCheckIn(string body)
+    {
+        if (body is null || body.Length > MaxLength)
+        {
+            return Error.Create(ErrorKind.Validation, LicenceFormatErrors.TooLarge);
+        }
+
+        try
+        {
+            using var parsed = JsonDocument.Parse(body, new JsonDocumentOptions { AllowDuplicateProperties = false, MaxDepth = 16 });
+            var publicKey = Convert.FromBase64String(parsed.RootElement.GetProperty("nodePublicKey").GetString()!);
+            var signature = Convert.FromBase64String(parsed.RootElement.GetProperty("signature").GetString()!);
+            var fields = System.Text.Json.Nodes.JsonObject.Create(parsed.RootElement)!;
+            fields.Remove("signature");
+            var document = CanonicalJson.Canonicalize(JsonSerializer.SerializeToElement(fields));
+            return Signatures.Verify(Encoding.UTF8.GetBytes(document), signature, publicKey)
+                ? new SignedLicenceRequest(document, publicKey)
+                : Error.Create(ErrorKind.Validation, LicenceFormatErrors.InvalidSignature);
+        }
+        catch (Exception ex) when (ex is JsonException or FormatException or KeyNotFoundException or InvalidOperationException or ArgumentException)
+        {
+            return Error.Create(ErrorKind.Validation, LicenceFormatErrors.InvalidSignature);
+        }
+    }
+
     /// <summary>Reads a request file and verifies its signature with the key it carries.</summary>
     /// <param name="file">The file.</param>
     /// <returns>The request, or a refusal.</returns>

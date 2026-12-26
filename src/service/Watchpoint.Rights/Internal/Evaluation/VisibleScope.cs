@@ -35,6 +35,9 @@ internal sealed class VisibleScope : IVisibleScope
 
     internal Bits? Bits => _bits;
 
+    /// <summary>The index of <see cref="Bits"/>; <see langword="null"/> when everything is visible.</summary>
+    internal ScopeIndex? Index => _index;
+
     public static VisibleScope All(DateTimeOffset validUntil) => new(validUntil);
 
     public static VisibleScope Nothing(ScopeIndex index, DateTimeOffset validUntil) => new(index, new Bits(index.Count), [], validUntil);

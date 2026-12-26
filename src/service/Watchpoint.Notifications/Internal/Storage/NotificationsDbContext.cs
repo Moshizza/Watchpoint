@@ -29,6 +29,8 @@ internal class NotificationsDbContext(DbContextOptions options, StorageContextIn
 
     public DbSet<QuotaCounterRecord> QuotaCounters => Set<QuotaCounterRecord>();
 
+    public DbSet<ModemRecord> Modems => Set<ModemRecord>();
+
     public DbSet<SubscriptionRecord> Subscriptions => Set<SubscriptionRecord>();
 
     public DbSet<VerificationRecord> Verifications => Set<VerificationRecord>();
@@ -175,6 +177,18 @@ internal class NotificationsDbContext(DbContextOptions options, StorageContextIn
             b.Property(e => e.Scope).HasColumnName("scope");
             b.Property(e => e.WindowStart).HasColumnName("window_start");
             b.Property(e => e.Count).HasColumnName("count");
+        });
+
+        modelBuilder.Entity<ModemRecord>(b =>
+        {
+            b.ToTable("modems");
+            b.HasKey(e => e.Instance);
+            b.Property(e => e.Instance).HasColumnName("instance");
+            b.Property(e => e.Holder).HasColumnName("holder");
+            b.Property(e => e.HeldUntil).HasColumnName("held_until");
+            b.Property(e => e.Status).HasColumnName("status");
+            b.Property(e => e.Signal).HasColumnName("signal");
+            b.Property(e => e.TriedPin).HasColumnName("tried_pin");
         });
 
         modelBuilder.Entity<SubscriptionRecord>(b =>
@@ -408,6 +422,24 @@ internal sealed class QuotaCounterRecord
     public DateTimeOffset WindowStart { get; set; }
 
     public int Count { get; set; }
+}
+
+/// <summary>A GSM modem: which node uses it, and how it is.</summary>
+internal sealed class ModemRecord
+{
+    public string Instance { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the process that uses it.</summary>
+    public Guid? Holder { get; set; }
+
+    public DateTimeOffset HeldUntil { get; set; }
+
+    public string? Status { get; set; }
+
+    public int? Signal { get; set; }
+
+    /// <summary>Gets or sets the PIN (its secret) that was tried and not accepted yet.</summary>
+    public Guid? TriedPin { get; set; }
 }
 
 internal sealed class SubscriptionRecord

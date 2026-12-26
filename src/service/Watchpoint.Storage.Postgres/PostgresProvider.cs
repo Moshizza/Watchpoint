@@ -97,8 +97,13 @@ internal sealed class PostgresProvider(PostgresDataSources sources, TimeProvider
 
         if (stores.Contains(StoreKind.State))
         {
-            await using var command = new NpgsqlCommand(EmbeddedSql("state-tables.sql"), connection);
-            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            // One statement, one transaction: the other nodes of a cluster write these tables meanwhile. A start that held the lock of
+            // one table while it waits for the next one would block them, and they it.
+            foreach (var statement in Statements(EmbeddedSql("state-tables.sql")))
+            {
+                await using var command = new NpgsqlCommand(statement, connection);
+                await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
         }
     }
 
@@ -110,6 +115,11 @@ internal sealed class PostgresProvider(PostgresDataSources sources, TimeProvider
     public IAuditStore CreateAuditStore(DatabaseDefinition db) => new Audit.PostgresAuditStore(sources.Get(db));
 
     public IRevisionStore CreateRevisionStore(DatabaseDefinition db) => new PostgresRevisionStore(sources.Get(db));
+
+    /// <summary>The statements of a script without comments after a statement, functions or literals that hold a semicolon.</summary>
+    internal static IEnumerable<string> Statements(string script) =>
+        string.Join('\n', script.ReplaceLineEndings("\n").Split('\n').Where(line => !line.TrimStart().StartsWith("--", StringComparison.Ordinal)))
+            .Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
     internal static string EmbeddedSql(string name)
     {

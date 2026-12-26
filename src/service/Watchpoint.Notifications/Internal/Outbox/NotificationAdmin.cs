@@ -5,6 +5,7 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Channels;
 using Watchpoint.Notifications.Internal.Channels;
+using Watchpoint.Notifications.Internal.Channels.Sms.Modem;
 using Watchpoint.Notifications.Internal.Storage;
 
 namespace Watchpoint.Notifications.Internal.Outbox;
@@ -18,7 +19,8 @@ internal sealed class NotificationAdmin(
     NotificationConfigStore config,
     OutboxSignal signal,
     IAuditSink audit,
-    TimeProvider time)
+    TimeProvider time,
+    ModemDesk modems)
 {
     public async Task<Result> RetryAsync(Guid id, UserId actor, CancellationToken ct)
     {
@@ -64,6 +66,11 @@ internal sealed class NotificationAdmin(
         if (!snapshot.Channels.ContainsKey(instance ?? string.Empty))
         {
             return Error.NotFound(NotificationErrors.ChannelNotFound, ("instance", instance));
+        }
+
+        if (await modems.TurnAsync(instance!, ct).ConfigureAwait(false) != Turn.Mine)
+        {
+            return Error.Unavailable(NotificationErrors.ModemNotReady, ("instance", instance));
         }
 
         using var lease = await channels.LeaseAsync(instance!, ct).ConfigureAwait(false);

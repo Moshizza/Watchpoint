@@ -9,6 +9,7 @@ using Watchpoint.Configuration.Adapters;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Configuration.Internal.Api;
 using Watchpoint.Configuration.Internal.Versions;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
@@ -252,7 +253,7 @@ public static class ConfigurationEndpoints
     private static void MapVersions(RouteGroupBuilder versions)
     {
         versions.MapGet("/", async (string? type, Guid? objectId, DateTimeOffset? from, DateTimeOffset? to, HttpContext http, [FromServices] IVersionService s,
-            [FromServices] IConfigObjectTypeRegistry types, [FromServices] IConfigurationAuthorizer authorizer) =>
+            [FromServices] IConfigObjectTypeRegistry types, [FromServices] IConfigurationAuthorizer authorizer, [FromServices] IUserNames names) =>
         {
             var actor = http.CurrentUser().UserId;
             if (!await ViewsAnyAsync(actor, types, authorizer, http.RequestAborted).ConfigureAwait(false))
@@ -266,11 +267,11 @@ public static class ConfigurationEndpoints
             }
 
             var page = await s.ListAsync(new VersionQuery(type, objectId, from, to), paging.Page, http.RequestAborted).ConfigureAwait(false);
-            return ApiResults.Page([.. page.Items.Select(VersionDto.Of)], page.NextCursor);
+            return ApiResults.Page([.. page.Items.Select(v => VersionDto.Of(v, names))], page.NextCursor);
         }).Config("Versions_List", "Configuration versions, newest first").WithPaging();
 
         versions.MapGet("/{version:long}", async (long version, HttpContext http, [FromServices] IVersionService s, [FromServices] IConfigObjectTypeRegistry types,
-            [FromServices] IConfigurationAuthorizer authorizer, [FromServices] IConfigObjectNames objectNames) =>
+            [FromServices] IConfigurationAuthorizer authorizer, [FromServices] IConfigObjectNames objectNames, [FromServices] IUserNames names) =>
         {
             var actor = http.CurrentUser().UserId;
             var result = await s.GetAsync(version, http.RequestAborted).ConfigureAwait(false);
@@ -296,7 +297,7 @@ public static class ConfigurationEndpoints
             }
 
             var documents = detail.Entries.Where(e => visible.Contains(e.Ref)).SelectMany(e => new[] { (e.Ref, e.After), (e.Ref, e.Before) });
-            return ApiResults.Ok(new VersionDetailDto(VersionDto.Of(detail.Version), [.. detail.Entries.Where(e => visible.Contains(e.Ref)).Select(AppliedEntryDto.Of)],
+            return ApiResults.Ok(new VersionDetailDto(VersionDto.Of(detail.Version, names), [.. detail.Entries.Where(e => visible.Contains(e.Ref)).Select(AppliedEntryDto.Of)],
                 [.. detail.Diff.Where(e => visible.Contains(e.Ref)).Select(DiffEntryDto.Of)],
                 await ShownNames.OfAsync(http, types, objectNames, documents).ConfigureAwait(false)));
         }).Config("Versions_Get", "A version with its entries and diff (entries of the objects the caller may view)");
@@ -336,24 +337,24 @@ public static class ConfigurationEndpoints
 
     private static void MapLocks(RouteGroupBuilder locks)
     {
-        locks.MapGet("/{type}/{objectId:guid}", async (string type, Guid objectId, [FromServices] ILockService s, HttpContext http) =>
+        locks.MapGet("/{type}/{objectId:guid}", async (string type, Guid objectId, [FromServices] ILockService s, [FromServices] IUserNames names, HttpContext http) =>
             await s.GetAsync(new ConfigObjectRef(type, objectId), http.RequestAborted).ConfigureAwait(false) is { } held
-                ? ApiResults.Ok(LockDto.Of(held))
+                ? ApiResults.Ok(LockDto.Of(held, names))
                 : Results.NoContent())
             .Config("Locks_Get", "The soft lock of an object (204 when none)");
 
-        locks.MapPost("/{type}/{objectId:guid}", async (string type, Guid objectId, [FromServices] ILockService s, HttpContext http) =>
-            HttpResults.From(await s.AcquireAsync(new ConfigObjectRef(type, objectId), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), l => ApiResults.Ok(LockDto.Of(l))))
+        locks.MapPost("/{type}/{objectId:guid}", async (string type, Guid objectId, [FromServices] ILockService s, [FromServices] IUserNames names, HttpContext http) =>
+            HttpResults.From(await s.AcquireAsync(new ConfigObjectRef(type, objectId), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), l => ApiResults.Ok(LockDto.Of(l, names))))
             .Config("Locks_Acquire", "Acquire (or renew, for the holder) the soft lock of an object");
 
-        locks.MapPost("/{lockId:guid}/renew", async (Guid lockId, [FromServices] ILockService s, HttpContext http) =>
+        locks.MapPost("/{lockId:guid}/renew", async (Guid lockId, [FromServices] ILockService s, [FromServices] IUserNames names, HttpContext http) =>
         {
             if (!await HoldsAsync(s, lockId, http).ConfigureAwait(false))
             {
                 return HttpResults.Problem(Error.Create(ErrorKind.NotFound, ConfigurationErrors.LockNotFound, ("lockId", lockId)));
             }
 
-            return HttpResults.From(await s.RenewAsync(lockId, http.RequestAborted).ConfigureAwait(false), l => ApiResults.Ok(LockDto.Of(l)));
+            return HttpResults.From(await s.RenewAsync(lockId, http.RequestAborted).ConfigureAwait(false), l => ApiResults.Ok(LockDto.Of(l, names)));
         }).Config("Locks_Renew", "Renew a soft lock (holder)");
 
         locks.MapDelete("/{lockId:guid}", async (Guid lockId, [FromServices] ILockService s, HttpContext http) =>

@@ -333,6 +333,53 @@ namespace Watchpoint.Portal.Storage.Migrations
                     b.ToTable("audit", "portal");
                 });
 
+            modelBuilder.Entity("Watchpoint.Portal.CheckIn.CheckInEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Address")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("address");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("at");
+
+                    b.Property<string>("InstallationId")
+                        .IsRequired()
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("installation_id");
+
+                    b.Property<string>("LicenceId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("licence_id");
+
+                    b.Property<string>("Usage")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("usage");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_check_ins");
+
+                    b.HasIndex("InstallationId", "At")
+                        .HasDatabaseName("ix_check_ins_installation_id_at");
+
+                    b.ToTable("check_ins", "portal");
+                });
+
             modelBuilder.Entity("Watchpoint.Portal.Orders.Order", b =>
                 {
                     b.Property<Guid>("Id")
@@ -524,6 +571,73 @@ namespace Watchpoint.Portal.Storage.Migrations
                     b.ToTable("products", "portal");
                 });
 
+            modelBuilder.Entity("Watchpoint.Portal.Requests.LicenceRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Document")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("document");
+
+                    b.Property<string>("InstallationId")
+                        .IsRequired()
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("installation_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Message")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("message");
+
+                    b.Property<Guid?>("OrderSiteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("order_site_id");
+
+                    b.Property<bool>("OtherKey")
+                        .HasColumnType("boolean")
+                        .HasColumnName("other_key");
+
+                    b.Property<byte[]>("PublicKey")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("public_key");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid?>("UploadedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("uploaded_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_requests");
+
+                    b.HasIndex("OrderSiteId")
+                        .HasDatabaseName("ix_requests_order_site_id");
+
+                    b.HasIndex("InstallationId", "ReceivedAt")
+                        .HasDatabaseName("ix_requests_installation_id_received_at");
+
+                    b.ToTable("requests", "portal");
+                });
+
             modelBuilder.Entity("Watchpoint.Portal.SignIn.PortalSession", b =>
                 {
                     b.Property<byte[]>("Id")
@@ -562,6 +676,149 @@ namespace Watchpoint.Portal.Storage.Migrations
                         .HasDatabaseName("ix_sessions_user_id");
 
                     b.ToTable("sessions", "portal");
+                });
+
+            modelBuilder.Entity("Watchpoint.Portal.Sites.Installation", b =>
+                {
+                    b.Property<string>("Id")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Country")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("country");
+
+                    b.Property<Guid>("CustomerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("customer_id");
+
+                    b.Property<DateTimeOffset?>("DuplicateSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("duplicate_since");
+
+                    b.Property<DateTimeOffset>("FirstSeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_seen_at");
+
+                    b.Property<DateTimeOffset?>("LastCheckInAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_check_in_at");
+
+                    b.Property<DateTimeOffset?>("LastSentAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_sent_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<byte[]>("PublicKey")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("public_key");
+
+                    b.HasKey("Id")
+                        .HasName("pk_installations");
+
+                    b.HasIndex("CustomerId")
+                        .HasDatabaseName("ix_installations_customer_id");
+
+                    b.ToTable("installations", "portal");
+                });
+
+            modelBuilder.Entity("Watchpoint.Portal.Sites.IssuedLicence", b =>
+                {
+                    b.Property<string>("LicenceId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("licence_id");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<string>("Document")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("document");
+
+                    b.Property<string>("InstallationId")
+                        .IsRequired()
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("installation_id");
+
+                    b.Property<DateTimeOffset>("IssuedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("issued_at");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.HasKey("LicenceId", "Version")
+                        .HasName("pk_licences");
+
+                    b.HasIndex("InstallationId")
+                        .HasDatabaseName("ix_licences_installation_id");
+
+                    b.HasIndex("RequestId")
+                        .HasDatabaseName("ix_licences_request_id");
+
+                    b.ToTable("licences", "portal");
+                });
+
+            modelBuilder.Entity("Watchpoint.Portal.Sites.SiteFlag", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<Guid?>("ClosedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("closed_by");
+
+                    b.Property<string>("Details")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("details");
+
+                    b.Property<string>("InstallationId")
+                        .IsRequired()
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("installation_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("kind");
+
+                    b.Property<DateTimeOffset>("RaisedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("raised_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_site_flags");
+
+                    b.HasIndex("InstallationId", "Kind")
+                        .IsUnique()
+                        .HasDatabaseName("ix_site_flags_installation_id_kind")
+                        .HasFilter("closed_at IS NULL");
+
+                    b.ToTable("site_flags", "portal");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityUserLogin<System.Guid>", b =>
@@ -612,6 +869,16 @@ namespace Watchpoint.Portal.Storage.Migrations
                         .HasConstraintName("fk_user_roles_users_user_id");
                 });
 
+            modelBuilder.Entity("Watchpoint.Portal.CheckIn.CheckInEntry", b =>
+                {
+                    b.HasOne("Watchpoint.Portal.Sites.Installation", null)
+                        .WithMany()
+                        .HasForeignKey("InstallationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_check_ins_installations_installation_id");
+                });
+
             modelBuilder.Entity("Watchpoint.Portal.Orders.Order", b =>
                 {
                     b.HasOne("Watchpoint.Portal.Accounts.Organisation", null)
@@ -648,6 +915,22 @@ namespace Watchpoint.Portal.Storage.Migrations
                         .HasConstraintName("fk_order_sites_orders_order_id");
                 });
 
+            modelBuilder.Entity("Watchpoint.Portal.Requests.LicenceRequest", b =>
+                {
+                    b.HasOne("Watchpoint.Portal.Sites.Installation", null)
+                        .WithMany()
+                        .HasForeignKey("InstallationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_requests_installations_installation_id");
+
+                    b.HasOne("Watchpoint.Portal.Orders.OrderSite", null)
+                        .WithMany()
+                        .HasForeignKey("OrderSiteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_requests_order_sites_order_site_id");
+                });
+
             modelBuilder.Entity("Watchpoint.Portal.SignIn.PortalSession", b =>
                 {
                     b.HasOne("Watchpoint.Portal.Accounts.PortalUser", null)
@@ -656,6 +939,43 @@ namespace Watchpoint.Portal.Storage.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_sessions_users_user_id");
+                });
+
+            modelBuilder.Entity("Watchpoint.Portal.Sites.Installation", b =>
+                {
+                    b.HasOne("Watchpoint.Portal.Accounts.Organisation", null)
+                        .WithMany()
+                        .HasForeignKey("CustomerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_installations_organisations_customer_id");
+                });
+
+            modelBuilder.Entity("Watchpoint.Portal.Sites.IssuedLicence", b =>
+                {
+                    b.HasOne("Watchpoint.Portal.Sites.Installation", null)
+                        .WithMany()
+                        .HasForeignKey("InstallationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_licences_installations_installation_id");
+
+                    b.HasOne("Watchpoint.Portal.Requests.LicenceRequest", null)
+                        .WithMany()
+                        .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_licences_requests_request_id");
+                });
+
+            modelBuilder.Entity("Watchpoint.Portal.Sites.SiteFlag", b =>
+                {
+                    b.HasOne("Watchpoint.Portal.Sites.Installation", null)
+                        .WithMany()
+                        .HasForeignKey("InstallationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_site_flags_installations_installation_id");
                 });
 
             modelBuilder.Entity("Watchpoint.Portal.Accounts.PortalUser", b =>

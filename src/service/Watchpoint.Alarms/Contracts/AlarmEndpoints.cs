@@ -22,8 +22,23 @@ public static class AlarmPermissions
     /// <summary>See active alarms.</summary>
     public const string View = "alarms.view";
 
-    /// <summary>Acknowledge alarms.</summary>
+    /// <summary>Acknowledge alarms and answer the steps of their procedure.</summary>
     public const string Acknowledge = "alarms.acknowledge";
+
+    /// <summary>Comment on alarms.</summary>
+    public const string Comment = "alarms.comment";
+
+    /// <summary>Transfer alarms, and take them.</summary>
+    public const string Transfer = "alarms.transfer";
+
+    /// <summary>Shelve alarms, for as long as the grant allows, and end the shelving.</summary>
+    public const string Shelve = "alarms.shelve";
+
+    /// <summary>Close alarms.</summary>
+    public const string Close = "alarms.close";
+
+    /// <summary>Close alarms without the report their rule asks for.</summary>
+    public const string CloseWithoutReport = "alarms.closeWithoutReport";
 
     /// <summary>See rules.</summary>
     public const string ConfigView = "config.alarms.view";
@@ -50,22 +65,22 @@ public static class AlarmEndpoints
             .RequirePermission(AlarmPermissions.Acknowledge).Repeatable().WithName("Alarms_Acknowledge").WithSummary("Acknowledge an alarm");
         g.MapPost("/{id:guid}/comment", (Guid id, CommentBody? b, HttpContext h, [FromServices] IAlarmService s) =>
             Run(h, s, id, (a, ct) => s.CommentAsync(AlarmId.From(id), a, b?.Text ?? string.Empty, b?.Attachments?.Select(FileId.From).ToList(), ct)))
-            .RequirePermission(AlarmPermissions.View).Repeatable().WithName("Alarms_Comment").WithSummary("Comment on an alarm");
+            .RequirePermission(AlarmPermissions.Comment).Repeatable().WithName("Alarms_Comment").WithSummary("Comment on an alarm");
         g.MapPost("/{id:guid}/transfer", (Guid id, TransferBody? b, HttpContext h, [FromServices] IAlarmService s) =>
             Run(h, s, id, (a, ct) => s.TransferAsync(AlarmId.From(id), a, new AlarmOwner(b?.User is { } u ? UserId.From(u) : null, b?.Group is { } gr ? UserGroupId.From(gr) : null), b?.Message, ct)))
-            .RequirePermission(AlarmPermissions.View).Repeatable().WithName("Alarms_Transfer").WithSummary("Transfer an alarm to a user or group");
+            .RequirePermission(AlarmPermissions.Transfer).Repeatable().WithName("Alarms_Transfer").WithSummary("Transfer an alarm to a user or group");
         g.MapPost("/{id:guid}/take", (Guid id, HttpContext h, [FromServices] IAlarmService s) => Run(h, s, id, (a, ct) => s.TakeOwnershipAsync(AlarmId.From(id), a, ct)))
-            .RequirePermission(AlarmPermissions.View).Repeatable().WithName("Alarms_Take").WithSummary("Take ownership of an alarm");
+            .RequirePermission(AlarmPermissions.Transfer).Repeatable().WithName("Alarms_Take").WithSummary("Take ownership of an alarm");
         g.MapPost("/{id:guid}/shelve", (Guid id, ShelveBody? b, HttpContext h, [FromServices] IAlarmService s) =>
             Run(h, s, id, (a, ct) => s.ShelveAsync(AlarmId.From(id), a, TimeSpan.FromSeconds(b?.DurationSeconds ?? 0), b?.Reason ?? string.Empty, ct)))
-            .RequirePermission(AlarmPermissions.View).Repeatable().WithName("Alarms_Shelve").WithSummary("Shelve an alarm");
+            .RequirePermission(AlarmPermissions.Shelve).Repeatable().WithName("Alarms_Shelve").WithSummary("Shelve an alarm");
         g.MapPost("/{id:guid}/unshelve", (Guid id, HttpContext h, [FromServices] IAlarmService s) => Run(h, s, id, (a, ct) => s.UnshelveAsync(AlarmId.From(id), a, ct)))
-            .RequirePermission(AlarmPermissions.View).Repeatable().WithName("Alarms_Unshelve").WithSummary("End the shelving of an alarm");
+            .RequirePermission(AlarmPermissions.Shelve).Repeatable().WithName("Alarms_Unshelve").WithSummary("End the shelving of an alarm");
         g.MapPost("/{id:guid}/close", (Guid id, CloseBody? b, HttpContext h, [FromServices] IAlarmService s) => Run(h, s, id, (a, ct) => s.CloseAsync(AlarmId.From(id), a, b?.Report, ct)))
-            .RequirePermission(AlarmPermissions.View).Repeatable().WithName("Alarms_Close").WithSummary("Close an alarm");
+            .RequirePermission(AlarmPermissions.Close).Repeatable().WithName("Alarms_Close").WithSummary("Close an alarm");
         g.MapPost("/{id:guid}/procedure/{stepId}", (Guid id, string stepId, AnswerBody? b, HttpContext h, [FromServices] IAlarmService s) =>
             Run(h, s, id, (a, ct) => s.AnswerProcedureStepAsync(AlarmId.From(id), a, stepId, new ProcedureAnswer(b?.Value ?? string.Empty, b?.FalseAlarm ?? false), ct)))
-            .RequirePermission(AlarmPermissions.View).Repeatable().WithName("Alarms_AnswerStep").WithSummary("Answer a procedure step");
+            .RequirePermission(AlarmPermissions.Acknowledge).Repeatable().WithName("Alarms_AnswerStep").WithSummary("Answer a procedure step");
         AlarmHistoryEndpoints.Map(endpoints);
 
         var rules = endpoints.MapGroup("/api/v1/alarm-rules").WithTags("Alarm rules");
@@ -192,7 +207,7 @@ public static class AlarmEndpoints
             e.Body.ValueKind is JsonValueKind.Object && e.Body.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.String ? value.GetString() : null;
     }
 
-    internal sealed record DetailDto(AlarmDto Alarm, IReadOnlyList<TimelineDto> Timeline, Internal.Procedures.ProcedureDto? Procedure = null,
+    internal sealed record DetailDto(AlarmDto Alarm, AlarmRights Rights, IReadOnlyList<TimelineDto> Timeline, Internal.Procedures.ProcedureDto? Procedure = null,
         IReadOnlyDictionary<string, ProcedureAnswer>? ProcedureAnswers = null);
 
     private static IReadOnlyList<TemplateDto> Templates(IEnumerable<IAlarmRuleTemplateSource> sources, AlarmRuleService rules, IReadOnlyDictionary<string, TemplateState> states)
@@ -211,7 +226,7 @@ public static class AlarmEndpoints
         _ = service;
         _ = id;
         var user = http.CurrentUser();
-        var actor = new AlarmActor(user.UserId, user.SessionId, user.ClientKind, user.WorkstationId, user.WorkstationName) { Request = http.OperationId() };
+        var actor = Actor(user) with { Request = http.OperationId() };
         return HttpResults.From(await action(actor, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent());
     }
 
@@ -223,7 +238,7 @@ public static class AlarmEndpoints
         }
 
         var user = http.CurrentUser();
-        var actor = new AlarmActor(user.UserId, user.SessionId, user.ClientKind, user.WorkstationId, user.WorkstationName) { Request = http.OperationId() };
+        var actor = Actor(user) with { Request = http.OperationId() };
         var result = await service.AcknowledgeManyAsync([.. ids.Select(AlarmId.From)], actor, http.RequestAborted).ConfigureAwait(false);
         return HttpResults.From(result, r => Results.Json(
             new { results = r.Items.Select(i => new { id = i.Id.Value, ok = i.Error is null, error = i.Error is null ? null : new { code = i.Error.Code.Value, args = i.Error.Args } }) }, ApiJson.Options));
@@ -239,7 +254,7 @@ public static class AlarmEndpoints
         }
 
         var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(AlarmPermissions.View), http.RequestAborted).ConfigureAwait(false);
-        return Results.Json(query.GetActive(f, scope).Select(a => dto.Dto(a, user.Language)).ToList(), ApiJson.Options);
+        return Results.Json(query.GetActive(f, scope).Select(a => dto.Dto(a, user)).ToList(), ApiJson.Options);
     }
 
     private static async Task<IResult> CountersAsync(HttpContext http, [FromServices] IAlarmQuery query)
@@ -257,7 +272,7 @@ public static class AlarmEndpoints
 
     private static async Task<IResult> GetAsync(Guid id, HttpContext http, [FromServices] IAlarmQuery query, [FromServices] AlarmsTopic dto, [FromServices] IHistoryQueries history,
         [FromServices] Internal.Procedures.IProcedureCatalog procedures, [FromServices] Internal.Procedures.IAlarmContactDirectory contacts, [FromServices] AlarmQuery visibility,
-        [FromServices] IUserNames names, [FromServices] IWorkstationService workstations)
+        [FromServices] IUserNames names, [FromServices] IWorkstationService workstations, [FromServices] AlarmActionRights rights)
     {
         var user = http.CurrentUser();
         if (!query.Get(AlarmId.From(id)).TryGetValue(out var alarm, out var error))
@@ -276,16 +291,20 @@ public static class AlarmEndpoints
         var stations = await workstations.NamesAsync([.. entries.Select(TimelineDto.WorkstationOf).OfType<Guid>().Distinct()], http.RequestAborted).ConfigureAwait(false);
         var procedure = alarm.Procedure is { } pid ? (alarm.ProcedureVersion is { } v ? procedures.Version(pid, v) : null) ?? procedures.Current(pid) : null;
         return Results.Json(
-            new DetailDto(dto.Dto(alarm, user.Language), [.. entries.Select(e => TimelineDto.Of(e, names, stations))],
+            new DetailDto(dto.Dto(alarm, user), rights.Of(Actor(user), alarm), [.. entries.Select(e => TimelineDto.Of(e, names, stations))],
                 procedure is null ? null : Internal.Procedures.ProcedureDto.For(procedure, alarm, contacts), procedure is null ? null : alarm.ProcedureAnswers),
             ApiJson.Options);
     }
 
+    /// <summary>A signed-in person as the actor of an action.</summary>
+    /// <param name="user">The person.</param>
+    /// <returns>The actor.</returns>
+    internal static AlarmActor Actor(ICurrentUser user) => new(user.UserId, user.SessionId, user.ClientKind, user.WorkstationId, user.WorkstationName);
+
     /// <summary>The session's workstation, for the audience check (ALM §13).</summary>
     /// <param name="user">The reader.</param>
     /// <returns>The workstation, or <see langword="null"/>.</returns>
-    internal static WorkstationId? Workstation(ICurrentUser user) =>
-        Guid.TryParse(user.WorkstationId, out var w) && w != Guid.Empty ? WorkstationId.From(w) : null;
+    internal static WorkstationId? Workstation(ICurrentUser user) => AlarmActionRights.WorkstationOf(user.WorkstationId);
 
     internal static Result<AlarmFilter> Bind(HttpContext http, ICurrentUser user)
     {

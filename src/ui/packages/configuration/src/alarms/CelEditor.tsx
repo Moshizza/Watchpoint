@@ -9,6 +9,7 @@ import type { ConditionTest } from './alarmApi.ts';
 import {
   attachCelModel,
   celDiagnostics,
+  celFixes,
   celLanguageId,
   celMarkers,
   registerCelLanguage,
@@ -260,6 +261,17 @@ export function CelEditor(props: {
         {diagnostics.map((diagnostic, index) => (
           <li key={index} className={diagnostic.severity === 'error' ? 'text-wp-state-alarm' : 'text-wp-state-warning'}>
             {codeText(diagnostic.code, diagnostic.args)}
+            {props.readOnly === true
+              ? null
+              : celFixes(props.value, diagnostic).map((fix) => (
+                  <span key={fix.suggestion}>
+                    {' '}
+                    {t('config.alarms.cel.didYouMean', { suggestion: fix.suggestion })}{' '}
+                    <button type="button" className={buttonClass} onClick={() => props.onChange(fix.source)}>
+                      {t('config.alarms.cel.use', { suggestion: fix.suggestion })}
+                    </button>
+                  </span>
+                ))}
           </li>
         ))}
       </ul>

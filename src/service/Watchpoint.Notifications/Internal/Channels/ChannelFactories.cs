@@ -2,6 +2,7 @@ using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Channels;
 using Watchpoint.Notifications.Internal.Channels.Email;
 using Watchpoint.Notifications.Internal.Channels.Sms;
+using Watchpoint.Notifications.Internal.Channels.Sms.Modem;
 using Watchpoint.Notifications.Internal.Channels.Webhook;
 using Watchpoint.Notifications.Internal.Storage;
 using Watchpoint.Secrets.Contracts;
@@ -38,15 +39,19 @@ internal sealed class WebhookChannelFactory(TimeProvider time, ISecretVault? vau
 
 }
 
-/// <summary>Creates SMS channels, each with its own handler.</summary>
-internal sealed class SmsChannelFactory(ISecretVault? vault = null, Func<StoredChannel, HttpClient>? http = null) : IChannelFactory
+/// <summary>Creates SMS channels: over HTTP, each with its own handler, or through a modem.</summary>
+/// <param name="pins">The memory of the PINs that were tried; asked for late, because it needs the channels.</param>
+/// <param name="time">The clock.</param>
+/// <param name="vault">The vault.</param>
+/// <param name="http">The client of a channel, for tests.</param>
+internal sealed class SmsChannelFactory(Func<IPinMemory> pins, TimeProvider time, ISecretVault? vault = null, Func<StoredChannel, HttpClient>? http = null) : IChannelFactory
 {
     public ChannelKind Kind => ChannelKind.Sms;
 
     public INotificationChannel Create(StoredChannel channel)
     {
         ArgumentNullException.ThrowIfNull(channel);
-        return new SmsChannel(channel, http?.Invoke(channel) ?? ChannelHttp.Client(channel.Document.Sms?.Tls), vault);
+        return ModemDesk.IsModem(channel.Document) ? new GsmModemChannel(channel, pins(), time, vault) : new SmsChannel(channel, http?.Invoke(channel) ?? ChannelHttp.Client(channel.Document.Sms?.Tls), vault);
     }
 }
 

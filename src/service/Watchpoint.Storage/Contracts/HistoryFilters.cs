@@ -67,6 +67,7 @@ public sealed record HistoryEventFilter(
 /// <param name="MaxPriority">The highest number of the final priority (the least urgent).</param>
 /// <param name="VisibleRules">Only alarms of these rules, whatever <paramref name="RuleIds"/> asks for.</param>
 /// <param name="HiddenRules">No alarm of these rules.</param>
+/// <param name="Parts">Only alarms one of these covers; <see langword="null"/> for no restriction.</param>
 public sealed record HistoryAlarmFilter(
     DateTimeOffset From,
     DateTimeOffset To,
@@ -83,7 +84,14 @@ public sealed record HistoryAlarmFilter(
     Guid? Id = null,
     int? MaxPriority = null,
     IReadOnlyList<Guid>? VisibleRules = null,
-    IReadOnlyList<Guid>? HiddenRules = null);
+    IReadOnlyList<Guid>? HiddenRules = null,
+    IReadOnlyList<HistoryPartClause>? Parts = null);
+
+/// <summary>Rows in a scope with a final priority of a range.</summary>
+/// <param name="Scope">The scope restriction.</param>
+/// <param name="MinPriority">The most urgent priority, or <see langword="null"/>.</param>
+/// <param name="MaxPriority">The least urgent priority, or <see langword="null"/>.</param>
+public sealed record HistoryPartClause(HistoryScopeClause Scope, int? MinPriority, int? MaxPriority);
 
 /// <summary>What alarm statistics are grouped by.</summary>
 public enum HistoryAlarmGroup

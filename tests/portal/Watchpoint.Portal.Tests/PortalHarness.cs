@@ -41,6 +41,7 @@ internal sealed class PortalHarness : IAsyncDisposable
                 ["Portal:KeysFolder"] = _keys.FullName,
                 ["Portal:SignInsPerMinute"] = "10000",
                 ["Portal:RequestsPerMinute"] = "100000",
+                ["Portal:SiteRequestsPerHour"] = "10000",
                 ["Portal:Mail:Host"] = "mail.example.com",
             });
             builder.Configuration.AddInMemoryCollection(settings);

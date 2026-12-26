@@ -126,14 +126,8 @@ internal sealed class CommandOperationHandler(CommandProcessor processor, Comman
 
         // command.requested and the first state record in one batch (CMD §6).
         Emit(emitter, operation, CommandRecordKinds.Requested, command, command, command.RequestedAt, 0);
-        if (command.Approval is { } approval)
-        {
-            Emit(emitter, operation, CommandRecordKinds.AwaitingApproval, command, new CommandAwaitingApprovalBody(command.Id, approval.RequestExpiresAt), command.RequestedAt, 1);
-            return new CommandOperationResult(State: CommandState.AwaitingApproval, Recorded: true);
-        }
-
-        Emit(emitter, operation, CommandRecordKinds.Queued, command, new CommandQueuedBody(command.Id, command.Priority), command.RequestedAt, 1);
-        return new CommandOperationResult(State: CommandState.Queued, Recorded: true);
+        emitter.Emit(codec.FirstState(command, command.RequestedAt) with { Id = PartitionOperation.RecordId(operation.Id, command.Id.Value, 1) });
+        return new CommandOperationResult(State: command.Approval is null ? CommandState.Queued : CommandState.AwaitingApproval, Recorded: true);
     }
 
     private CommandOperationResult Refuse(ICommandEmitter emitter, PartitionOperation operation, CommandOperationItem item)

@@ -312,14 +312,14 @@
     },
     "function": {
       "arguments": "The function is called with wrong arguments.",
-      "unknown": "This function does not exist."
+      "unknown": "There is no function {name}."
     },
     "list": {
       "too_large": "The list is too large (at most 1,000 items)."
     },
     "member": {
       "not_common": "This property does not exist on every device type of the rule; guard it with has(...).",
-      "unknown": "This property does not exist."
+      "unknown": "There is no property {name} here."
     },
     "null": {
       "comparison": "This value may be empty; the comparison is then false."
@@ -805,6 +805,7 @@
       "too_long": "The shelving duration exceeds what you are allowed."
     },
     "transfer": {
+      "target_cannot_see": "The person or group you chose is not allowed to see this alarm.",
       "target_invalid": "This transfer target is not valid."
     }
   },

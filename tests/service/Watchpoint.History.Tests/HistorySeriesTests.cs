@@ -65,13 +65,19 @@ public sealed class HistorySeriesTests
     public async Task HIS_U_077_cost()
     {
         using var world = new World();
+        var count = new Lock();
         var running = 0;
         var most = 0;
         var four = new TaskCompletionSource();
         world.History.Before = async ct =>
         {
-            var now = Interlocked.Increment(ref running);
-            most = Math.Max(most, now);
+            int now;
+            lock (count)
+            {
+                now = ++running;
+                most = Math.Max(most, now);
+            }
+
             if (now == 4)
             {
                 four.TrySetResult();
@@ -83,7 +89,10 @@ public sealed class HistorySeriesTests
             }
             finally
             {
-                Interlocked.Decrement(ref running);
+                lock (count)
+                {
+                    running--;
+                }
             }
         };
         var wanted = Enumerable.Repeat((HistoryHarness.Door.Value, Kept), 60).ToArray();

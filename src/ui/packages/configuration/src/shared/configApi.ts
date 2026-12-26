@@ -124,6 +124,8 @@ export interface VersionInfo {
   version: number;
   publishedAt: string;
   author: string;
+  /** The author's name, null when their account is gone. */
+  authorName?: string | null;
   comment?: string | null;
   draft: string;
   /** Entry counts by object type. */
@@ -156,6 +158,8 @@ export interface SoftLock {
   id: string;
   ref: ObjectRef;
   user: string;
+  /** The holder's name, null when their account is gone. */
+  userName?: string | null;
   acquiredAt: string;
   expiresAt: string;
 }

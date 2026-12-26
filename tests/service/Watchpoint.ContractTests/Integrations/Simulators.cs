@@ -87,6 +87,10 @@ internal static class Simulators
 
         public Task InjectEventAsync(string device, string path) => PostAsync("/control/inject", $$"""{ "device": "{{device}}", "event": "{{path}}" }""");
 
+        /// <summary>How many messages of a type, e.g. <c>command</c>, the simulator got.</summary>
+        public async Task<int> ReceivedAsync(string type) =>
+            JsonDocument.Parse(await _http.GetStringAsync(new Uri("/control/stats", UriKind.Relative), Ct)).RootElement.TryGetProperty(type, out var count) ? count.GetInt32() : 0;
+
         public Task FailuresAsync(string command, string mode) =>
             PostAsync("/control/failures", $$"""[ { "command": "{{command}}", "mode": "{{mode}}", "probability": 1.0 } ]""");
 

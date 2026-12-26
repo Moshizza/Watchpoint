@@ -326,11 +326,12 @@ As built (T9.02):
   `GET /api/v1/cluster/nodes/public`; drain exclusion: T9.03); access/refresh tokens are valid on every node (shared signing
   keys, sessions in the shared database). Live streams resume only within the serving process's feed epoch (API §8.4): a
   client reconnecting to another node gets a snapshot (CLU-U-058…060).
-- **Forwarding** of command dispatch and partition invocations to the owner on another node is **T9.02b**, after the observations
-  (with CLU-I-007, 010, 011, 013, 015; CLU-I-012 belongs to the automations, T8.01); the Object Store replicator and CLU-I-014 are T9.03.
+- **Forwarding** of command dispatch and partition invocations to the owner on another node: T9.02b (CLU-I-012 belongs to the
+  automations, T8.01); the Object Store replicator and CLU-I-014 are T9.03.
 
 Targets (verified by CLU-I tests): failover < 30 s p95 for 2,000 devices and 20 connections; zero
-lost events from catch-up-capable connectors; zero duplicate command dispatch.
+lost events from catch-up-capable connectors; zero duplicate command dispatch. An event can be in the log twice when the node
+dies between writing it and storing the cursor of the connection (the log and the database are two stores): only events of that moment.
 
 ## 8. Split brain protection (T9.02)
 
@@ -516,15 +517,15 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 | CLU-I-004 | Witness down: cluster continues with 2 of 3 |
 | CLU-I-005 | Clock skew > 2 s detected by HLT warning |
 | CLU-I-006 | Lease store throughput: 5,000 leases renewed every 2 s |
-| CLU-I-007 | Kill node A under load (simulator 2,000 devices, 200 events/s) → failover < 30 s, no lost events (counts), no duplicate commands |
+| CLU-I-007 | Kill node A under load (simulator 2,000 devices, 200 events/s, 5 commands/s asked on node B) → failover < 30 s, every event in the log, again only one that came within 2 s before the end of A, every command sent once |
 | CLU-I-008 | Network partition A ↔ {B, W} (cut route links; Toxiproxy not needed): A isolates, B takes over; heal: A rejoins without conflicts |
 | CLU-I-009 | Partition between A and B only, witness reachable by both: single owner per lease |
-| CLU-I-010 | Remote host follows its connection to the new owner |
-| CLU-I-011 | Alarm timers and escalations continue after failover (FakeTime in test host) |
+| CLU-I-010 | Remote host follows its connection to the new owner: A dies with the connection → the host goes on on B, events and commands as in CLU-I-007 |
+| CLU-I-011 | Alarm timers and escalations continue after failover: a start delay and an escalation of 35 s begin on A, A dies → each happens once on B, at its time |
 | CLU-I-012 | Automation run waiting continues on the new owner |
-| CLU-I-013 | Clients (desktop/web) reconnect and resume streams |
+| CLU-I-013 | Clients (desktop/web) reconnect and resume streams: a client of A goes to B with its sign-in → a snapshot, and with it every event of the log; a client of B sees every event too, without a new connection |
 | CLU-I-014 | File stored on A readable on B after A dies |
-| CLU-I-015 | 5 consecutive failovers back and forth: no leaks, no duplicates |
+| CLU-I-015 | 5 consecutive failovers back and forth with load: each < 30 s, events and commands as in CLU-I-007; the same leases, members and stream consumers as before. Runs every night ([TST §8.1](TST-test-infrastructure.md#81-test-shards-in-ci)) |
 | CLU-I-016…020 | PostgreSQL HA with the chosen tool: primary kill → writes resume < 30 s; replication lag health; witness/monitor loss; backup/restore; Windows and Linux packaging smoke |
 | CLU-I-021 | Two nodes open the same buckets at once: every request is answered; another configuration is updated (T9.02e) |
 

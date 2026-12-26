@@ -77,7 +77,10 @@ class Plan(unittest.TestCase):
                 self.assertEqual(committed, shards.known_times(), "no file")
                 good = {kind: {"A": 2.0} for kind in committed}
                 shards.MEASURED.write_text(json.dumps(good), encoding="utf-8")
-                self.assertEqual(good, shards.known_times())
+                self.assertEqual({kind: times | {"A": 2.0} for kind, times in committed.items()}, shards.known_times(), "committed only for what main did not measure")
+                name, seconds = next(iter(committed["contract"].items()))
+                shards.MEASURED.write_text(json.dumps(good | {"contract": {name: seconds + 1}}), encoding="utf-8")
+                self.assertEqual(seconds + 1, shards.known_times()["contract"][name], "those of main win")
                 for bad in ("", "[]", "{}", json.dumps(good | {"e2e": {"A": "x"}}), json.dumps(good | {"e2e": 3})):
                     shards.MEASURED.write_text(bad, encoding="utf-8")
                     self.assertEqual(committed, shards.known_times(), bad)

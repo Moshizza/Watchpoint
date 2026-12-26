@@ -248,7 +248,13 @@ the sender or an editor of the whole site.
   to see devices". Zones → `aggregates` topic (≤ 500 scopes). The subscription changes on pan/zoom, debounced 200 ms,
   diffed (subscribe new, unsubscribe gone).
 - Each count of a zone is written with its word (alarms, faults).
-- Sparklines/charts fetch HIS series when visible, refreshed every 60 s.
+- A sparkline asks for its history (`POST /history/series`, its window, about 100 buckets, up to 100 lines a request) when it
+  is first on the screen; current values of the live states are appended afterwards. It is asked again after a lost
+  connection. Points not more than 1 h and one bucket apart are joined as steps (history records a value at
+  the latest about an hour after the last while readings come in, HIS §6); a longer pause is a gap, never a zero, and the
+  line ends where a live reading stops being current. A line whose device was not followed for longer than a bucket is asked
+  for again; a line the server does not give has no trend. Charts (widget,
+  later) follow the same rule.
 
 ### 7.3 Interaction
 

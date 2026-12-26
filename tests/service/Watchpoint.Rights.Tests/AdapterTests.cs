@@ -171,6 +171,40 @@ public sealed class AdapterTests
     }
 
     [Fact]
+    public async Task RGT_U_136_Who_joins_or_leaves_a_group_is_told()
+    {
+        using var h = new Harness();
+        var sink = new RecordingSink();
+        var admin = h.NewUser(admin: true);
+        var (first, second, third) = (h.NewUser(), h.NewUser(), h.NewUser());
+        var groups = new UserGroupService(h.Persistence, h.Evaluator, new RecordingBulk(), h.Time, sink);
+        await groups.LoadAsync(CancellationToken.None);
+
+        var group = (await groups.CreateAsync(LocalizedName.Of("Guards"), null, [first, second], [], admin, CancellationToken.None)).Value;
+        Told().ShouldBe([first, second], ignoreOrder: true);
+        group = (await groups.UpdateAsync(group.Id, new UserGroupUpdate(Members: [second, third]), group.Version, admin, CancellationToken.None)).Value;
+        Told().ShouldBe([first, third], ignoreOrder: true);
+        (await groups.UpdateAsync(group.Id, new UserGroupUpdate(Description: "At night"), group.Version, admin, CancellationToken.None)).IsSuccess.ShouldBeTrue();
+        Told().ShouldBeEmpty();
+        (await groups.DeleteAsync(group.Id, admin, CancellationToken.None)).IsSuccess.ShouldBeTrue();
+        Told().ShouldBe([second, third], ignoreOrder: true);
+
+        // A group of the store: the first read tells nobody, a later one tells who another node moved.
+        await h.Persistence.SaveGroupAsync(group with { Id = UserGroupId.New(), Version = 1 }, CancellationToken.None);
+        await new UserGroupService(h.Persistence, h.Evaluator, new RecordingBulk(), h.Time, sink).LoadAsync(CancellationToken.None);
+        Told().ShouldBeEmpty();
+        await groups.LoadAsync(CancellationToken.None);
+        Told().ShouldBe([second, third], ignoreOrder: true);
+
+        UserId[] Told()
+        {
+            UserId[] told = [.. sink.Calls.SelectMany(c => c)];
+            sink.Calls.Clear();
+            return told;
+        }
+    }
+
+    [Fact]
     public async Task RGT_U_031_Group_bulk_actions_call_identity_for_every_member()
     {
         using var h = new Harness();

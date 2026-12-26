@@ -1,4 +1,3 @@
-using System.Text;
 using Watchpoint.Portal.Accounts;
 using Watchpoint.Portal.Orders;
 
@@ -6,6 +5,8 @@ namespace Watchpoint.Portal.Web;
 
 internal static class OrderEndpoints
 {
+    private const int LongestFile = 256 * 1024;
+
     public static void MapOrders(this IEndpointRouteBuilder routes)
     {
         var api = routes.MapGroup("/api/v1");
@@ -20,13 +21,7 @@ internal static class OrderEndpoints
             (await orders.AddAsync(actor, [request], ct)).ToResult(o => Results.Created($"/api/v1/orders/{o[0].Id}", o[0]))).Needs(Permission.ImportOrders);
         api.MapPost("orders/import", async (HttpRequest request, Actor actor, OrderService orders, CancellationToken ct) =>
         {
-            using var reader = new StreamReader(request.Body, new UTF8Encoding(false, throwOnInvalidBytes: true));
-            string text;
-            try
-            {
-                text = await reader.ReadToEndAsync(ct);
-            }
-            catch (DecoderFallbackException)
+            if (await request.ReadTextAsync(LongestFile, ct) is not { } text)
             {
                 return Problems.CsvInvalid.ToResult();
             }

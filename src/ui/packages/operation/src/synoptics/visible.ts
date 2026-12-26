@@ -114,6 +114,22 @@ export function seenIn(placed: readonly Placed[], view: Box, scale: number, symb
   return { devices: [...devices], locations: [...locations] };
 }
 
+/** The ids of the sparklines on the screen at this zoom. */
+export function trendsIn(placed: readonly Placed[], view: Box, scale: number): string[] {
+  return placed
+    .filter(
+      ({ item, box }) =>
+        item.trend !== undefined &&
+        box.right >= view.left &&
+        box.left <= view.right &&
+        box.bottom >= view.top &&
+        box.top <= view.bottom &&
+        scale >= item.minZoom &&
+        scale <= item.maxZoom,
+    )
+    .map(({ item }) => item.id);
+}
+
 /**
  * What is followed (spec SYN §7.2): every device and zone of the plan when they fit the limits, so that the list beside
  * the drawing is right about all of it and nothing is asked again while moving; else what is in view.

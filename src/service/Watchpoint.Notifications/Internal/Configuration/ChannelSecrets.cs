@@ -116,7 +116,7 @@ internal sealed class ChannelSecrets(ISecretVault? vault)
 
         if (d?.Sms is { } s)
         {
-            var target = $"{s.Provider} {Origin(s.Url is null ? null : SmsText.Fill(s.Url, SmsText.Samples, json: false))} {s.AllowHttp}";
+            var target = $"{s.Provider} {Origin(s.Url is null ? null : SmsText.Fill(s.Url, SmsText.Samples, json: false))} {s.AllowHttp} {s.Modem?.Node} {s.Modem?.Port} {s.Modem?.Host}:{s.Modem?.TcpPort}";
             yield return ("/sms/secret", s.Secret, target);
             yield return ("/sms/signingSecret", s.SigningSecret, target);
         }
