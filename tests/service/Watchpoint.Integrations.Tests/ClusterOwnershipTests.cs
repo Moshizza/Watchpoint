@@ -138,4 +138,54 @@ public sealed class ClusterOwnershipTests
 
         await handover.WaitAsync(TimeSpan.FromSeconds(10), Ct);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task IRT_U_151_A_command_that_waits_at_the_gate_when_the_connector_stops_was_not_given_to_it(bool moves)
+    {
+        var ownership = new TestWorkOwnership();
+        await using var h = new ConnectionHarness { Ownership = ownership };
+        var id = await h.CreateAsync();
+        h.Registry.AddDevice(h.Registry.AddServer(id, "root"), "d1");
+        await h.Manager.ActivateAsync(Ct);
+        ownership.Gain(id, 7);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var connector = h.Host.Created[^1];
+        var places = connector.Context.Gate.MaxConcurrency;
+        var given = 0;
+        var full = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        connector.OnExecute = async (_, ct) =>
+        {
+            if (Interlocked.Increment(ref given) == places)
+            {
+                full.TrySetResult();
+            }
+
+            await Task.Delay(Timeout.InfiniteTimeSpan, h.Clock, ct);
+            return ConnectorCommandResult.Succeeded();
+        };
+        Task<ConnectorCommandResult> Send() => h.Manager.ExecuteAsync(id, ConnectionRuntimeTests.Command("d1", h.Clock.GetUtcNow().AddSeconds(30)), 7, Ct).AsTask();
+        var inside = Enumerable.Range(0, places).Select(_ => Send()).ToList();
+        await full.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        var waiting = Send();
+
+        var stop = moves ? ownership.HandOverAsync(id, Ct) : h.Manager.StopAsync(id, Ct);
+        await Eventually.UntilAsync(
+            () =>
+            {
+                h.Clock.Advance(TimeSpan.FromSeconds(1));
+                return waiting.IsCompleted && inside.TrueForAll(c => c.IsCompleted);
+            },
+            ct: Ct);
+
+        (await waiting).Message!.Key.ShouldBe(moves ? CommandNotDone.NotGiven : "connectionDown", "the next node sends it, if there is one");
+        foreach (var command in inside)
+        {
+            (await command).Message!.Key.ShouldBe(CommandNotDone.Interrupted);
+        }
+
+        given.ShouldBe(places);
+        await stop.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+    }
 }

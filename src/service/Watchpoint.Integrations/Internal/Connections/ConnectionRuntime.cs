@@ -1767,7 +1767,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     {
         if (Running is not { Hosted: { } hosted, Services: { } services } instance)
         {
-            return ConnectorCommandResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of("connectionDown"));
+            return NotGiven();
         }
 
         if (!ConnectorFeatures.Has<ICommandExecutor>(hosted.Connector, out var executor))
@@ -1785,6 +1785,10 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             .ConfigureAwait(false);
         return outcome.Results?[0] ?? outcome.Failure!;
     }
+
+    /// <summary>The answer for a command the connector never had: when the connection moves to another node, that node sends it; otherwise the connection is down.</summary>
+    private ConnectorCommandResult NotGiven() =>
+        ConnectorCommandResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of(Volatile.Read(ref _owned) ? "connectionDown" : CommandNotDone.NotGiven));
 
     private static bool TryResolveAll(Instance instance, IReadOnlyList<ConnectorCommand> commands, out List<ConnectorCommand> resolved)
     {
@@ -1824,12 +1828,16 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         }
 
         var token = linked.Token;
-        var began = false;
+        var taken = 0; // 0 = waits at the gate, 1 = given to the connector, 2 = given up: whoever comes first decides, so a command is never both given and sent back
         var task = Task.Run(() => instance.Services!.Gate.RunAsync(
             CommandPriority.Normal,
             async t =>
             {
-                Volatile.Write(ref began, true);
+                if (Interlocked.CompareExchange(ref taken, 1, 0) != 0)
+                {
+                    throw new OperationCanceledException(t);
+                }
+
                 return await call(t).ConfigureAwait(false);
             },
             token).AsTask(), CancellationToken.None);
@@ -1856,8 +1864,10 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         }
         catch (OperationCanceledException)
         {
-            // The connector stops. One that was given to it may have reached the system.
-            return (null, ConnectorCommandResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of(Volatile.Read(ref began) ? CommandNotDone.Interrupted : "connectionDown")));
+            // The connector stops. One that was given to it may have reached the system; one that still waited at the gate has not.
+            return (null, Interlocked.CompareExchange(ref taken, 2, 0) == 0
+                ? NotGiven()
+                : ConnectorCommandResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of(CommandNotDone.Interrupted)));
         }
         catch (Exception ex)
         {
