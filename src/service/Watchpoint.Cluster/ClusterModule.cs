@@ -148,7 +148,8 @@ public static class ClusterModule
                 sp.GetRequiredService<JetStreamLeaseManager>(), sp.GetRequiredService<LeaseRenewer>(), sp.GetRequiredService<MembershipService>(),
                 sp.GetRequiredService<OwnershipService>(), sp.GetRequiredService<PeerDirectory>(), sp.GetRequiredService<PlacementMoves>(),
                 sp.GetRequiredService<PlacementOrders>(),
-                ct => sp.GetRequiredService<Rebalancer>().RunAsync(sp.GetRequiredService<ILeaseGate>(), ct), Time(sp), sp.GetRequiredService<ILogger<ClusterRuntime>>());
+                ct => sp.GetRequiredService<Rebalancer>().RunAsync(sp.GetRequiredService<ILeaseGate>(), ct), Time(sp), sp.GetRequiredService<ILogger<ClusterRuntime>>(),
+                sp.GetService<IEventLogServers>());
         });
         services.AddSingleton<IClusterLifecycle>(sp => sp.GetRequiredService<ClusterRuntime>());
         services.AddHealthChecks().AddCheck<ClusterHealthCheck>(HealthCheckName, HealthStatus.Degraded, ["ready"]);

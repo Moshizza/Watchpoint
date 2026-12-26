@@ -7,6 +7,7 @@ using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Expressions.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Registry.Contracts;
 
@@ -75,7 +76,11 @@ internal abstract record EffectRequest
 /// <param name="Failed">The devices that did not.</param>
 /// <param name="Error">Why the step failed as a whole or in part; <see langword="null"/>: it did not.</param>
 /// <param name="Alarm">The alarm it raised.</param>
-internal sealed record StepResult(int Succeeded, int Failed, string? Error, AlarmId? Alarm = null);
+internal sealed record StepResult(int Succeeded, int Failed, string? Error, AlarmId? Alarm = null)
+{
+    /// <summary>Gets the answer to what it asked.</summary>
+    public IReadOnlyDictionary<string, WpValue>? Answer { get; init; }
+}
 
 /// <summary>
 /// The rules of a run (spec AUT §7), without a clock, a log or a device: from a state follows one move. The same state gives the same move, with the same
@@ -136,6 +141,10 @@ internal static class RunLogic
                 return new RunMove.Sends(key, s, Request(compiled, run, key, s, context));
             case Step.Effect s:
                 return Acts(compiled, run, key, s, context);
+            case Step.AskOperator s:
+                return current.Answer is { } given ? new RunMove.Happens(Done(compiled, run, key, s, Answered(given.Text, given.Name)))
+                    : context.Now < current.Until ? new RunMove.Waits(current.Until!.Value, false)
+                    : new RunMove.Happens(Done(compiled, run, key, s, s.Default is { } fallback ? Answered(fallback, null) : new StepResult(0, 0, AutomationErrors.StepNotAnswered)));
             case Step.Wait:
                 return context.Now >= current.Until ? Completes(compiled, run, key, step, null) : new RunMove.Waits(current.Until!.Value, false);
             case Step.WaitUntil s:
@@ -179,13 +188,21 @@ internal static class RunLogic
                 return Sets(compiled, run, key, s, compiled.Expressions[s.Path + "/value"].Evaluate(context));
             case Step.End s:
                 return new RunMove.Happens(new RunEvent.Finished(s.Failed ? RunStatus.Failed : RunStatus.Succeeded, s.Failed ? AutomationErrors.FlowFailed : null,
-                    s.Message is { } message ? FlowContext.TextOf(context.Fill(message)) : null, s.Id, CanBePersonal(run, s.Message)), Begins: true);
+                    s.Message is { } message ? FlowContext.TextOf(context.Fill(message)) : null, s.Id, CanBePersonal(compiled, run, s.Message)), Begins: true);
             case Step.Command s:
                 return Request(compiled, run, key, s, context) is { } request ? new RunMove.Sends(key, s, request)
                     : new RunMove.Happens(Done(compiled, run, key, s, new StepResult(0, 0, AutomationErrors.StepTargetInvalid)), Begins: true);
             case Step.Effect s:
                 var acts = Acts(compiled, run, key, s, context);
                 return acts.Error is { } impossible ? new RunMove.Happens(Done(compiled, run, key, s, new StepResult(0, 0, impossible)), Begins: true) : acts;
+            case Step.AskOperator s:
+                return FlowContext.TextOf(context.Fill(s.Text)).Trim() is not { Length: > 0 } asks
+                    ? new RunMove.Happens(Done(compiled, run, key, s, new StepResult(0, 0, AutomationErrors.StepTextEmpty)), Begins: true)
+                    : new RunMove.Happens(new RunEvent.StepStarted(key, run.Steps + 1, s.Id, Until: context.Now + s.Timeout)
+                    {
+                        Question = new Question(s.Audience, s.Kind,
+                            new LocalizedName(asks, s.Translations.ToDictionary(t => t.Key, t => FlowContext.TextOf(context.Fill(t.Value)).Trim(), StringComparer.Ordinal)), s.Options),
+                    }, Begins: true);
             case Step.Wait s:
                 return Starts(run, key, s, context.Now + s.Duration);
             case Step.WaitUntil s:
@@ -209,6 +226,17 @@ internal static class RunLogic
             new CommandIssuer.Automation(run.Automation, run.Id, compiled.Automation.Identity, compiled.Automation.Safety), step.Reason ?? compiled.Automation.Name.Default,
             null, KeyOf(run, key), step.Priority, null, null, new Pipeline.Contracts.RecordCorrelation(AutomationRun: run.Id))
         : null;
+
+    /// <summary>The values of an answer; without a name nobody gave it.</summary>
+    private static StepResult Answered(string answer, string? by) => new(0, 0, null)
+    {
+        Answer = new Dictionary<string, WpValue>(StringComparer.Ordinal)
+        {
+            ["answer"] = WpValue.String(answer),
+            ["answered"] = WpValue.Bool(by is not null),
+            ["answeredBy"] = WpValue.String(by ?? string.Empty),
+        },
+    };
 
     /// <summary>What a step does outside of the run. Its requests have ids made from the key of the step.</summary>
     private static RunMove.Acts Acts(CompiledAutomation compiled, RunState run, string key, Step.Effect step, FlowContext context)
@@ -297,12 +325,12 @@ internal static class RunLogic
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(step);
         ArgumentNullException.ThrowIfNull(result);
-        if (step is not (Step.Command or Step.Effect))
+        if (step is not (Step.Command or Step.Effect or Step.AskOperator))
         {
             throw new ArgumentException($"{step.GetType().Name} has no result.", nameof(step));
         }
 
-        var counts = step is Step.Effect ? result.Alarm is { } alarm ? new(StringComparer.Ordinal) { ["alarm"] = WpValue.String(alarm.Value.ToString("D")) } : [] : new Dictionary<string, WpValue>(StringComparer.Ordinal)
+        var counts = step is Step.AskOperator ? result.Answer ?? new Dictionary<string, WpValue>() : step is Step.Effect ? result.Alarm is { } alarm ? new(StringComparer.Ordinal) { ["alarm"] = WpValue.String(alarm.Value.ToString("D")) } : [] : new Dictionary<string, WpValue>(StringComparer.Ordinal)
         {
             ["succeeded"] = WpValue.Int(result.Succeeded),
             ["failed"] = WpValue.Int(result.Failed),
@@ -371,11 +399,22 @@ internal static class RunLogic
         return new(StringComparer.Ordinal) { ["trigger"] = new ValueBag(run.Trigger), ["vars"] = new ValueBag(run.Vars), ["steps"] = new ValueBag(run.Results) };
     }
 
-    /// <summary>Whether a text of the flow can hold personal data: it passes on, directly or through a variable, what an event or a person gave.</summary>
-    private static bool CanBePersonal(RunState run, TextTemplate? text) =>
-        text is not null && run.Trigger.Keys.Any(k => k.StartsWith("payload.", StringComparison.Ordinal) || k.StartsWith("parameters.", StringComparison.Ordinal))
-        && text.Placeholders.Any(p => p.StartsWith("trigger.payload.", StringComparison.Ordinal) || p.StartsWith("trigger.parameters.", StringComparison.Ordinal)
-            || p.StartsWith("vars.", StringComparison.Ordinal));
+    /// <summary>
+    /// Whether a text of the flow can hold personal data: it passes on, directly or through a variable, what an event or a person gave, or who answered a question.
+    /// </summary>
+    private static bool CanBePersonal(CompiledAutomation compiled, RunState run, TextTemplate? text)
+    {
+        if (text is null)
+        {
+            return false;
+        }
+
+        var given = run.Trigger.Keys.Any(k => k.StartsWith("payload.", StringComparison.Ordinal) || k.StartsWith("parameters.", StringComparison.Ordinal));
+        var asked = compiled.Automation.Steps.OfType<Step.AskOperator>().Where(s => run.Results.ContainsKey(s.Id + ".answer")).ToList();
+        return text.Placeholders.Any(p => (given && (p.StartsWith("trigger.payload.", StringComparison.Ordinal) || p.StartsWith("trigger.parameters.", StringComparison.Ordinal)))
+            || ((given || asked.Count > 0) && p.StartsWith("vars.", StringComparison.Ordinal))
+            || asked.Exists(s => p == $"steps.{s.Id}.answeredBy" || (s.Kind == QuestionKind.Text && p == $"steps.{s.Id}.answer")));
+    }
 
     private static RunMove.Happens Ends(RunStatus status, string? error, string? step) => new(new RunEvent.Finished(status, error, null, step));
 

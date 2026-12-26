@@ -58,6 +58,18 @@ public sealed class SupervisionPartsTests
     }
 
     [Fact]
+    public async Task HST_U_062_What_a_child_must_not_say_is_taken_out_of_its_lines()
+    {
+        await using var h = new SupervisorHarness();
+        h.Launcher.Configure = (_, child) => child.StandardError = new MemoryStream(Encoding.UTF8.GetBytes("open secret://1\n"));
+        var (handle, _, _) = await h.StartRunningAsync(SupervisorHarness.Spec("nats") with { OutputFilter = line => line.Replace("secret", "…", StringComparison.Ordinal) });
+
+        await handle.StopAsync(Ct).WaitAsync(TestTimeouts.Default, Ct);
+
+        h.Logs.WithEventId(1156).ShouldHaveSingleItem().Properties["Line"].ShouldBe("open …://1");
+    }
+
+    [Fact]
     public async Task HST_U_038_Chatty_child_is_drained_with_bounded_memory()
     {
         // A logger that blocks: the child writes far more than the queue holds while nothing is logged.

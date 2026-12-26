@@ -1,5 +1,6 @@
 using Shouldly;
 using Watchpoint.Commands.Contracts;
+using Watchpoint.Commands.Internal;
 using Watchpoint.Commands.Internal.Dispatch;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Kernel.Ids;
@@ -126,6 +127,28 @@ public sealed class ClusterFailoverTests : IAsyncDisposable
         _h.Channel.Calls[1].CommandId.ShouldBe(waiting.Value);
     }
 
+    /// <summary>The dispatch is made when it is first needed. A node that never ran a partition can get a connection: it follows records, or only the time.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CMD_U_126_A_node_that_only_follows_partitions_sends_the_commands_of_its_connection(bool records)
+    {
+        await using var follows = new CommandsHarness();
+        var asked = new List<Type>();
+        var subscriber = new CommandSubscriber(follows.Processor, new Asked(asked));
+        var context = new PartitionContext(1, null) { IsRecovering = true, Now = follows.Time.GetUtcNow() };
+        if (records)
+        {
+            subscriber.OnFollowed(context, []);
+        }
+        else
+        {
+            subscriber.OnFollowedTick(context);
+        }
+
+        asked.ShouldBe([typeof(CommandDispatch)], "it takes part in the changes of ownership from then on");
+    }
+
     [Fact]
     public async Task CLU_U_052_A_dispatch_racing_with_the_loss_of_its_partition_is_handed_over_without_reaching_the_connector()
     {
@@ -196,5 +219,14 @@ public sealed class ClusterFailoverTests : IAsyncDisposable
         await Eventually.UntilAsync(() => _h.Command(id).State == state, because: $"{id} should reach {state}, is {_h.Command(id).State}",
             ct: TestContext.Current.CancellationToken);
         return _h.Command(id);
+    }
+
+    private sealed class Asked(List<Type> types) : IServiceProvider
+    {
+        public object? GetService(Type serviceType)
+        {
+            types.Add(serviceType);
+            return null;
+        }
     }
 }

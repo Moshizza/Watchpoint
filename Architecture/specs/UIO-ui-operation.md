@@ -88,7 +88,7 @@ export interface OperationPlatform {
 | Login, password | Required; password field with show/hide; Enter submits |
 | Errors | `translateError` (e.g. "Login or password incorrect.", "Account locked until 10:42.") |
 | Steps | `next: changePassword` → change password form with policy hints from field errors; `next: mfa` (UI in M3) |
-| Maintenance | Error `maintenance.active` → full-page message with initiator, reason, expected end (MNT, M3) |
+| Maintenance | Error `maintenance.active` → full-page message with initiator, reason, expected end (time zone of the workstation); the same when a maintenance closes the session. It asks `GET /system/status` every 30 s and gives the form back, without the password, at the end; *Sign in with another account* gives it back at once, for who keeps access (MNT §5.4) |
 | After success | Navigate to the last route or `/explore` |
 
 ### 4.2 Shell
@@ -130,7 +130,7 @@ Layout per [desktop client §3.1](../../docs/clients/desktop-client.md#31-main-w
 | Location | location path (last 2 levels, full on hover) |
 | Server | server display name |
 | Primary value | `display.primaryProperty` formatted |
-| Last change | time of the latest property change (relative, absolute on hover) |
+| Last change | time of the latest property change (relative, absolute on hover, in the site time zone) |
 
 Filters: text, category, type, state (multi), tags, maintenance/disabled toggles; server-side
 paging (`GET /devices` with cursor); sort by name/type/location. Double-click → device page.
@@ -143,7 +143,7 @@ breadcrumb (clickable), server, flags (maintenance, disabled, orphaned, server u
 
 | Tab | Content |
 |---|---|
-| Overview | Properties grouped by capability (capability name as section), each `PropertyValue` with quality and times; Health section (connectivity, faults with translated labels, last contact); Last events (from state `lastEvents`) |
+| Overview | Properties grouped by capability (capability name as section), each `PropertyValue` with quality and times (site time zone, as every time of this side); Health section (connectivity, faults with translated labels, last contact); Last events (from state `lastEvents`) |
 | Children | Child devices list (same list component) |
 | Links | Linked devices by link kind |
 | Attributes | Read-only attributes and custom fields (formatted; custom fields by their name, `GET /custom-fields`) |

@@ -39,12 +39,14 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<INodeLoadSource>(sp => new ClusterLoadSource(sp.GetService<IClusterMembership>()));
         services.AddSingleton<IIntegrationHealthSource>(sp => new IntegrationSource(sp.GetService<IConnectionManager>(), sp.GetService<IHostRegistry>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IClusterHealthSource>(sp => new ClusterSource(
-            sp.GetService<IClusterNodesStatus>(), sp.GetService<IPlacementStatus>(), sp.GetService<IClusterMembership>(), sp.GetService<IConnectionManager>()));
+            sp.GetService<IClusterNodesStatus>(), sp.GetService<EventLogCopiesService>(), sp.GetService<IFirstNodeStatus>(),
+            sp.GetService<IPlacementStatus>(), sp.GetService<IClusterMembership>(), sp.GetService<IConnectionManager>()));
         services.AddSingleton<ICalendarHealthSource>(sp => new CalendarSource(sp.GetService<ICalendarFaults>()));
         services.AddSingleton<INotificationHealthSource>(sp => new NotificationSource(sp.GetService<INotificationStatistics>(), sp.GetService<Watchpoint.Notifications.Contracts.Rosters.IRosterStatus>(), sp.GetService<INotificationQuotaStatus>(), sp.GetService<IModemStatus>()));
         services.AddSingleton<IAlarmNotifierHealthSource>(sp => new AlarmNotifierSource(() => sp.GetService<Watchpoint.Alarms.Contracts.IAlarmNotifierStatus>()));
         services.AddSingleton<IFilesHealthSource>(sp => new FilesSource(sp.GetRequiredService<IFileStatistics>()));
         services.AddSingleton<IPdfHealthSource>(sp => new PdfSource(sp));
+        services.AddSingleton<IVideoHealthSource>(sp => new VideoSource(node.Node.Id, sp.GetService<Watchpoint.Video.Contracts.IVideoGateways>()));
         services.AddSingleton<ILicenceHealthSource>(sp => new LicenceSource(sp.GetRequiredService<ILicenceGate>()));
         var snapshotInterval = Watchpoint.State.StateModule.SnapshotInterval(context.Configuration);
         var bundled = node.Nats.Mode == NatsMode.Bundled;
@@ -117,6 +119,13 @@ public sealed class HealthModule : IWatchpointModule
             var load = membership?.Members.FirstOrDefault(m => m.Id == membership.Self)?.Load ?? NodeLoad.Empty;
             return new NodeLoadSample(load.Devices, load.Connections, load.Partitions, 0);
         }
+    }
+
+    /// <summary>The media gateway of this node (spec VID §4); none when go2rtc is not installed.</summary>
+    private sealed class VideoSource(Guid node, Watchpoint.Video.Contracts.IVideoGateways? gateways) : IVideoHealthSource
+    {
+        public ValueTask<IReadOnlyList<GatewaySample>> GatewaysAsync(CancellationToken ct) => ValueTask.FromResult<IReadOnlyList<GatewaySample>>(
+            [.. (gateways?.List() ?? []).Where(g => !g.Starting).Select(g => new GatewaySample(node, g.Node, g.Up, g.Streams, g.FailuresLastHour, ForcedRestarts: g.ForcedRestarts))]);
     }
 
     /// <summary>The PDF documents of reports (spec RPT §6.3).</summary>
@@ -221,12 +230,18 @@ public sealed class HealthModule : IWatchpointModule
     }
 
     /// <summary>The servers, the removed nodes and the pins of the cluster.</summary>
-    internal sealed class ClusterSource(IClusterNodesStatus? cluster, IPlacementStatus? placement = null, IClusterMembership? membership = null, IConnectionManager? connections = null)
-        : IClusterHealthSource
+    internal sealed class ClusterSource(
+        IClusterNodesStatus? cluster, EventLogCopiesService? copies = null, IFirstNodeStatus? firstNode = null, IPlacementStatus? placement = null,
+        IClusterMembership? membership = null, IConnectionManager? connections = null) : IClusterHealthSource
     {
+        public FirstNodeSample? FirstNode => firstNode is { Problem: null, OldLogBytes: null } or null
+            ? null
+            : new FirstNodeSample(firstNode.Problem is not null, firstNode.Problem?.NeededBytes, firstNode.Problem?.FreeBytes, firstNode.OldLogBytes);
+
         public async ValueTask<ClusterSample?> SampleAsync(CancellationToken ct) => cluster is null
             ? null
-            : new ClusterSample(await cluster.CountServersAsync(ct).ConfigureAwait(false), [.. cluster.Unacknowledged.Select(n => new RemovedNodeSample(n.Id, n.Name, n.RemovedAt))])
+            : new ClusterSample(await cluster.CountServersAsync(ct).ConfigureAwait(false), [.. cluster.Unacknowledged.Select(n => new RemovedNodeSample(n.Id, n.Name, n.RemovedAt))],
+                copies is null ? null : await copies.FewestCopiesAsync(ct).ConfigureAwait(false))
             {
                 UnmetPins = [.. UnmetPins()],
             };

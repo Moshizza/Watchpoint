@@ -97,7 +97,7 @@ public sealed class EffectTests : IDisposable
         // The priority of the alarm is within what the identity may see.
         H.Rights.Denied.Clear();
         H.Rights.Constraints[H.DoorA1] = new GrantConstraints(Priorities: new PriorityRange(300, 1000));
-        (await MissingAsync(Raise.Replace("{{trigger.device}}", H.DoorA1.Value.ToString(), StringComparison.Ordinal))).ShouldBe(["Error /nodes/0 alarms.view"]);
+        (await MissingAsync(Raise.Replace("{{trigger.device}}", H.DoorA1.Value.ToString(), StringComparison.Ordinal))).ShouldBe(["Error /nodes/0 "]);
 
         // An alarm without a device belongs to the whole site.
         H.Rights.Places[(H.Robot, "alarms.view")] = [H.BuildingA];

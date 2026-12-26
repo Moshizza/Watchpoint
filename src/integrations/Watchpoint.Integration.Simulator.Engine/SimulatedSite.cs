@@ -152,7 +152,8 @@ public sealed class SimulatedSite
                 return;
             }
 
-            bool busyHour = IsBusyHour(now);
+            // Stress is there to load a system: the same at any time, or a measurement would depend on the day it is made.
+            bool busyHour = _settings.Activity == SiteActivity.Stress || IsBusyHour(now);
             var rates = ActivityRates.ForActivity(_settings.Activity);
             double rateMultiplier = busyHour ? 1.0 : 0.1;
 
