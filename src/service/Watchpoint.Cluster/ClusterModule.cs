@@ -88,6 +88,7 @@ public static class ClusterModule
                 Time(sp), Logger<MembershipService>(sp), blocked, load.Read, source is null ? null : () => source.LinkedHosts);
         });
         services.AddSingleton<IClusterMembership>(sp => sp.GetRequiredService<MembershipService>());
+        services.AddSingleton<IClusterClocks>(sp => sp.GetRequiredService<MembershipService>().Clocks);
         services.AddSingleton(sp => new FailoverMonitor(
             sp.GetRequiredService<ILeaseManager>(), sp.GetRequiredService<MembershipService>(), settings, Time(sp), Logger<FailoverMonitor>(sp)));
         services.AddSingleton(sp => new OwnershipService(

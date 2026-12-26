@@ -69,6 +69,7 @@ internal sealed class MembershipService : IClusterMembership
         _joinBlocked = joinBlocked ?? (() => null);
         _load = load ?? (() => NodeLoad.Empty);
         _hosts = hosts ?? (() => []);
+        Clocks = new PeerClocks(settings, time);
         quorum.Changed += OnQuorumChanged;
     }
 
@@ -79,6 +80,9 @@ internal sealed class MembershipService : IClusterMembership
     public NodeId Self => _self.Id;
 
     public bool HasQuorum => _quorum.HasQuorum;
+
+    /// <summary>Gets the clocks of the other nodes.</summary>
+    public PeerClocks Clocks { get; }
 
     /// <summary>Gets this node's state.</summary>
     public NodeState State
@@ -265,7 +269,9 @@ internal sealed class MembershipService : IClusterMembership
             return;
         }
 
-        Observe(info, _time.GetUtcNow());
+        var now = _time.GetUtcNow();
+        Clocks.Seen(info, now);
+        Observe(info, now);
     }
 
     /// <summary>Marks the members not seen for <see cref="ClusterSettings.UnreachableAfter"/> as unreachable.</summary>

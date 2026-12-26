@@ -37,6 +37,7 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<IHealthEnvironment>(sp => new HostHealthEnvironment(self, node.Site.Id, version, sp.GetService<IClusterMembership>()));
         services.AddSingleton<INodeLoadSource>(sp => new ClusterLoadSource(sp.GetService<IClusterMembership>()));
         services.AddSingleton<IIntegrationHealthSource>(sp => new IntegrationSource(sp.GetService<IConnectionManager>(), sp.GetService<IHostRegistry>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<IClockOffsetSource>(sp => new ClockSource(sp.GetService<IClusterClocks>()));
         services.AddSingleton<IClusterHealthSource>(sp => new ClusterSource(sp.GetService<IClusterNodesStatus>(), sp.GetService<EventLogCopiesService>(), sp.GetService<IFirstNodeStatus>()));
         services.AddSingleton<ICalendarHealthSource>(sp => new CalendarSource(sp.GetService<ICalendarFaults>()));
         services.AddSingleton<INotificationHealthSource>(sp => new NotificationSource(sp.GetService<INotificationStatistics>(), sp.GetService<Watchpoint.Notifications.Contracts.Rosters.IRosterStatus>(), sp.GetService<INotificationQuotaStatus>(), sp.GetService<IModemStatus>()));
@@ -216,6 +217,13 @@ public sealed class HealthModule : IWatchpointModule
                 [.. s.Consumers.Select(c => new ConsumerLagSample(c.Consumer, c.Lag))],
                 s.ReservedBytes, s.IngestBytesPerSecond, s.Retention, snapshotInterval, s.AtFloor, lost?.Pending ?? false);
         }
+    }
+
+    /// <summary>The clocks of the other nodes of the cluster.</summary>
+    internal sealed class ClockSource(IClusterClocks? clocks) : IClockOffsetSource
+    {
+        public ValueTask<IReadOnlyList<ClockOffsetSample>> OffsetsAsync(CancellationToken ct) =>
+            ValueTask.FromResult<IReadOnlyList<ClockOffsetSample>>(clocks is null ? [] : [.. clocks.Offsets.Select(o => new ClockOffsetSample(o.Node, Math.Round(o.Offset.TotalSeconds, 3)))]);
     }
 
     /// <summary>The servers and the removed nodes of the cluster.</summary>
