@@ -90,7 +90,7 @@ public sealed class VideoChannelTests
         {
             return await VideoCalls.Remote(async (call, ct) =>
             {
-                var answer = await ((IConnectionVideoChannel)h.Manager).CallAsync(id, call, ct);
+                var answer = await h.Manager.CallAsync(id, call, ct);
                 refused = answer.IsSuccess ? null : answer.Error;
                 return answer.IsSuccess ? answer.Value : throw new OperationCanceledException();
             }).GetCapabilitiesAsync(camera, cancelled);

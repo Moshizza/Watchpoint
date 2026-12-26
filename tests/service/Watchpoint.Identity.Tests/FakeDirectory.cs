@@ -49,6 +49,12 @@ internal sealed class FakeDirectory
         return this;
     }
 
+    public FakeDirectory Unset(string dn, string attribute)
+    {
+        _entries[LdapEscaping.NormalizeDn(dn)].Attributes.Remove(attribute);
+        return this;
+    }
+
     public void Remove(string dn) => _entries.TryRemove(LdapEscaping.NormalizeDn(dn), out _);
 
     public FakeDirectory AddUser(string uid, string password, string displayName, string? mail = null, Guid? guid = null, string ou = "ou=people,dc=corp,dc=local")
@@ -104,7 +110,7 @@ internal sealed class FakeDirectory
             .Where(e => Matches(parsed, e.Key, e.Value.Attributes))
             .OrderBy(e => e.Key, StringComparer.Ordinal)
             .Select(e => new LdapEntry(e.Value.Dn, e.Value.Attributes
-                .Where(a => attributes.Contains(a.Key, StringComparer.OrdinalIgnoreCase))
+                .Where(a => attributes.Contains(a.Key.Split(';')[0], StringComparer.OrdinalIgnoreCase))
                 .ToDictionary(a => a.Key, a => (IReadOnlyList<byte[]>)a.Value, StringComparer.OrdinalIgnoreCase)))
             .ToList();
         return found.Count > sizeLimit ? new LdapSearchResult(4, found.Take(sizeLimit).ToList()) : new LdapSearchResult(0, found);

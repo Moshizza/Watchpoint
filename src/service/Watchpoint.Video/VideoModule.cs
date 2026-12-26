@@ -1,9 +1,12 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Watchpoint.Files.Contracts;
+using Watchpoint.Integrations.Contracts;
 using Watchpoint.Video.Contracts;
 using Watchpoint.Video.Internal;
 using Watchpoint.Video.Internal.Gateway;
 using Watchpoint.Video.Internal.Proxy;
+using Watchpoint.Video.Internal.Pictures;
 using Watchpoint.Video.Internal.Ptz;
 using Watchpoint.Video.Internal.Streams;
 
@@ -37,11 +40,23 @@ public static class VideoModule
         services.AddSingleton<AccessWatch>();
         services.AddSingleton<PtzSessions>();
         services.AddSingleton<StreamBroker>();
+        services.AddSingleton<PictureService>();
+        services.AddSingleton<IVideoPictureService>(sp => sp.GetRequiredService<PictureService>());
+        services.AddSingleton<IVideoPictures, PictureFiles>();
+        services.AddSingleton<IFileAccessPolicy, PicturePolicy>();
         services.AddSingleton<Viewers>();
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<VideoService>(sp, node));
         services.AddSingleton<IVideoService>(sp => sp.GetRequiredService<VideoService>());
         services.AddSingleton<IVideoGateways>(sp => sp.GetRequiredService<VideoService>());
         return services;
+    }
+
+    /// <summary>Makes the files of video known (spec FIL §4).</summary>
+    /// <param name="services">The service provider.</param>
+    public static void RegisterFileCategories(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        PictureFiles.Register(services.GetRequiredService<IFileCategories>());
     }
 
     /// <summary>Starts the media gateway, once the node has cleaned up the programs an earlier one left. Does not wait for it.</summary>

@@ -1367,6 +1367,7 @@
         "dependencies": {
           "Watchpoint.Api": "[1.0.0, )",
           "Watchpoint.Audit.Contracts": "[1.0.0, )",
+          "Watchpoint.Files": "[1.0.0, )",
           "Watchpoint.Identity": "[1.0.0, )",
           "Watchpoint.Integrations": "[1.0.0, )",
           "Watchpoint.Integrations.Loading": "[1.0.0, )",

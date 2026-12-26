@@ -21,6 +21,9 @@ public sealed record VideoSettings
     /// <summary>Gets the most recordings this node plays at a time.</summary>
     public int MaxPlaybackSessions { get; init; } = 64;
 
+    /// <summary>Gets how long the pictures that people take are kept. Those of alarms go with their alarm.</summary>
+    public TimeSpan SnapshotRetention { get; init; } = TimeSpan.FromDays(90);
+
     /// <summary>Gets how long somebody keeps a camera they do not move any more (spec VID §7).</summary>
     public TimeSpan PtzHoldTime { get; init; } = TimeSpan.FromSeconds(30);
 
@@ -31,6 +34,7 @@ public sealed record VideoSettings
         : StreamIdleTimeout < TimeSpan.FromSeconds(1) || StreamIdleTimeout > TimeSpan.FromHours(1) ? "StreamIdleTimeout must be between 1 second and 1 hour."
         : MaxStreamsPerUser is < 1 or > 1000 ? "MaxStreamsPerUser must be between 1 and 1000."
         : MaxPlaybackSessions is < 1 or > 1000 ? "MaxPlaybackSessions must be between 1 and 1000."
+        : SnapshotRetention < TimeSpan.FromDays(1) || SnapshotRetention > TimeSpan.FromDays(3650) ? "SnapshotRetention must be between 1 day and 10 years."
         : PtzHoldTime < TimeSpan.FromSeconds(1) || PtzHoldTime > TimeSpan.FromMinutes(10) ? "PtzHoldTime must be between 1 second and 10 minutes."
         : WebRtcCandidates.FirstOrDefault(c => !IsAddress(c)) is { } bad ? $"WebRtcCandidates: '{bad}' is not host or host:port."
         : null;

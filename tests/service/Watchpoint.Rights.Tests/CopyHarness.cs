@@ -130,6 +130,12 @@ internal sealed class FakeCopyDirectory(FakeUsers users) : ICopyDirectory
         users.Set(user.Id, new RightsUser(user.Kind, user.Enabled, user.Administrator, null, null));
     }
 
+    public void Delete(UserId id)
+    {
+        _users.Remove(id);
+        users.Delete(id);
+    }
+
     public CopyUser? Find(UserId id) => _users.GetValueOrDefault(id);
 
     public Task<Result> UpdateAsync(UserId id, UserUpdate update, long expectedVersion, UserId actor, CancellationToken ct)

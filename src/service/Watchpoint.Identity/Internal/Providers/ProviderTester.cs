@@ -168,7 +168,7 @@ internal sealed class ProviderTester(IdentityProviderStore store, ILdapConnector
                 }
 
                 var entry = search.Entries[0];
-                var (code, groups) = await LdapAuthenticator.GroupsAsync(connection, settings, entry, limit).ConfigureAwait(false);
+                var (code, groups, _) = await LdapAuthenticator.GroupsAsync(connection, settings, entry, limit).ConfigureAwait(false);
                 if (code is not (LdapResultCodes.Success or LdapResultCodes.SizeLimitExceeded))
                 {
                     return (steps.Failed(code == LdapResultCodes.NoSuchObject ? "baseUnknown" : "refused"), null);

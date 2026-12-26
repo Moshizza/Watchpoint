@@ -558,7 +558,8 @@ is logged (1907) and tried again; a subscription that was given up answers nobod
 - **Sealed** both ways (SEC §6.5): an answer can hold the password of a camera. A question carries its time and a one-time value; the node that is asked refuses one that is
   more than 19 s old or that it has answered before, and the answer opens only for that question. Refusals are logged (1906), without an answer.
 - **No node runs it** (or it is moving): `irt.connection.not_running`, at once. No answer within 17 s: `video.source.failed`; the 15 s of a call count on the node that runs it.
-- **Pictures and parts of exports** do not travel this way: the node that runs the connection stores them (VID §5).
+- **Pictures and parts of exports** do not travel this way: the node that runs the connection stores them (VID §5). `StoreAsync` asks it to run a call and to give the picture to its
+  `IVideoPictures`, with a note of the asking node; the answer is the id of the file.
 
 ### 7.8 Moving cameras (T6.05)
 
