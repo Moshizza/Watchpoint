@@ -510,9 +510,9 @@ internal static partial class AutomationReader
 
         var goesOn = GoesOn(f);
         return alarm is null || (type == "comment" && comment is null) ? null : new Step.ChangeAlarm(id, f.Path, alarm, priority, comment, type == "closeAlarm", report, goesOn)
-            {
-                CommentField = type == "comment" ? "text" : "comment",
-            };
+        {
+            CommentField = type == "comment" ? "text" : "comment",
+        };
     }
 
     private static Step.Notify? Notify(Fields f, string id)
