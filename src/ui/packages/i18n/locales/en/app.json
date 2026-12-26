@@ -640,7 +640,8 @@
       "progress": "{done} of {total} done",
       "retryFailed": "Retry failed",
       "device": "Device",
-      "result": "Result"
+      "result": "Result",
+      "unconfirmed": "Not confirmed yet"
     },
     "journal": {
       "unknownUser": "Unknown user",
