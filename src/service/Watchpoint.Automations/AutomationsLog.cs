@@ -62,6 +62,9 @@ internal static partial class AutomationsLog
     [LoggerMessage(2917, LogLevel.Warning, "Automation {Key} raises more than {Limit} alarms within a minute: the others are counted in the last one")]
     public static partial void TooManyAlarms(ILogger logger, string key, int limit);
 
+    [LoggerMessage(2918, LogLevel.Warning, "Automation {Key} was not started {Count} times from {Since:O} on, because no node was there at those times; the next one after them was {At:O}")]
+    public static partial void StartsLeftOut(ILogger logger, string key, int count, DateTimeOffset since, DateTimeOffset at);
+
     [LoggerMessage(2931, LogLevel.Error, "The trigger of automation {Key} could not be evaluated for record {RecordId}")]
     public static partial void TriggerFailed(ILogger logger, string key, Guid recordId, Exception exception);
 }

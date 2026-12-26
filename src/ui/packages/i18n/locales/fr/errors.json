@@ -882,8 +882,8 @@
     },
     "contact": {
       "not_found": "Le contact {id} est introuvable.",
-      "invalid": "Le contact est invalide ({reason}).",
-      "in_use": "Le contact {id} figure dans un planning d’astreinte. Retirez-le d’abord du planning."
+      "invalid": "{reason, select, missing {Ceci est obligatoire.} time_zone {Ce fuseau horaire n’existe pas.} no_address {Un contact a besoin d’une adresse e-mail ou d’un numéro de téléphone.} other {Le contact est invalide. Vérifiez les champs marqués.}}",
+      "in_use": "Ce contact figure dans des plannings d’astreinte : {reason}. Retirez-le d’abord de ces plannings."
     },
     "roster": {
       "not_found": "Le planning d’astreinte {id} est introuvable.",
@@ -1067,7 +1067,8 @@
     "trigger": {
       "event_unknown": "Aucun équipement du périmètre choisi ne signale l'événement {kind}.",
       "scope_empty": "Choisissez quels équipements peuvent démarrer l'automatisation.",
-      "no_property": "Citez au moins une propriété de l'équipement : seul un changement de propriété peut démarrer l'automatisation."
+      "no_property": "Citez au moins une propriété de l'équipement : seul un changement de propriété peut démarrer l'automatisation.",
+      "never": "Ce moment n'arrive jamais. Vérifiez le jour et le mois, ou le lieu du lever ou du coucher du soleil."
     },
     "flow": {
       "too_deep": "Des étapes peuvent en contenir d'autres sur {max} niveaux au plus.",

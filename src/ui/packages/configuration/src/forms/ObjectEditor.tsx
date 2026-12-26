@@ -94,6 +94,8 @@ export function ObjectEditor(props: {
   readOnly?: boolean;
   /** Extra toolbar actions (e.g. the orphaned device's keep/delete, UIF-U-056). */
   actions?: ReactNode;
+  /** Stands above the form, also when the object is deleted in the draft and has none. */
+  notice?: ReactNode;
   /** A custom part holds input it cannot turn into the document yet (e.g. a typed value that does not parse). */
   invalid?: boolean;
   /** The form goes back to the saved document: custom parts drop the input they hold. */
@@ -106,7 +108,7 @@ export function ObjectEditor(props: {
   const timeZone = useUserTimeZone();
   const { objectType, id } = props;
   const ref = useMemo(() => ({ type: objectType.type, id }), [objectType.type, id]);
-  const { draft, draftId, focus } = useDrafts();
+  const { api, draft, draftId, focus, update } = useDrafts();
   const loaded = useDraftObject(objectType.type, id, { enabled: props.isNew !== true });
   const save = useObjectSave(objectType.type, id);
   const saveInNewDraft = useSaveInNewDraft(objectType.type, id);
@@ -251,6 +253,28 @@ export function ObjectEditor(props: {
     }
   };
 
+  // Deleted in the active draft: there is no document to show, only what stands in the way and the way back.
+  const deletion = draft?.entries.find(
+    (entry) => entry.ref.type === ref.type && entry.ref.id === ref.id && entry.operation === 'delete',
+  );
+  const keep = async (entryId: string) => {
+    if (draft === undefined) {
+      return;
+    }
+    setSaving(true);
+    try {
+      setError(undefined);
+      update(await api.removeEntry(draft, entryId));
+      setServerProblems(undefined);
+      setStatus(undefined);
+      await loaded.refetch();
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   // Reload after a conflict: take live, then put the fields this user changed back on top (merge).
   const reload = async (merge: boolean) => {
     const changed = Object.keys(value).filter((key) => !same(value[key], baseline[key]));
@@ -301,35 +325,48 @@ export function ObjectEditor(props: {
         <h1 className="text-lg font-semibold">{props.title}</h1>
         {dirty ? <span className="text-xs text-wp-text-muted">{t('config.editor.unsavedMark')}</span> : null}
         <div role="toolbar" aria-label={t('config.editor.toolbar')} className="flex flex-1 justify-end gap-2">
-          <button
-            type="button"
-            className={primaryButtonClass}
-            disabled={!dirty || readOnly || !canSave || saving || status === 'conflict' || props.invalid === true}
-            onClick={() => void store(operation)}
-          >
-            {t('form.save')}
-          </button>
-          <button
-            type="button"
-            className={buttonClass}
-            disabled={!dirty && props.invalid !== true}
-            onClick={() => {
-              if (status === 'conflict') {
-                void reload(false);
-                return;
-              }
-              setValue(baseline);
-              props.onRevert?.();
-            }}
-          >
-            {t('config.editor.revert')}
-          </button>
-          {props.actions}
-          {draft !== undefined && operation === 'update' ? (
-            <button type="button" className={buttonClass} disabled={readOnly} onClick={() => void store('delete')}>
-              {t('config.editor.delete')}
+          {deletion === undefined ? (
+            <>
+              <button
+                type="button"
+                className={primaryButtonClass}
+                disabled={!dirty || readOnly || !canSave || saving || status === 'conflict' || props.invalid === true}
+                onClick={() => void store(operation)}
+              >
+                {t('form.save')}
+              </button>
+              <button
+                type="button"
+                className={buttonClass}
+                disabled={!dirty && props.invalid !== true}
+                onClick={() => {
+                  if (status === 'conflict') {
+                    void reload(false);
+                    return;
+                  }
+                  setValue(baseline);
+                  props.onRevert?.();
+                }}
+              >
+                {t('config.editor.revert')}
+              </button>
+              {props.actions}
+              {draft !== undefined && operation === 'update' ? (
+                <button type="button" className={buttonClass} disabled={readOnly} onClick={() => void store('delete')}>
+                  {t('config.editor.delete')}
+                </button>
+              ) : null}
+            </>
+          ) : (
+            <button
+              type="button"
+              className={buttonClass}
+              disabled={props.readOnly === true || saving}
+              onClick={() => void keep(deletion.entryId)}
+            >
+              {t('config.editor.keep')}
             </button>
-          ) : null}
+          )}
           <TabLink
             to={`/config/versions?type=${encodeURIComponent(ref.type)}&objectId=${encodeURIComponent(ref.id)}`}
             className={buttonClass}
@@ -379,7 +416,11 @@ export function ObjectEditor(props: {
           </button>
         </div>
       ) : null}
-      {status === 'saved' ? (
+      {deletion !== undefined ? (
+        <p role="status" className="text-sm">
+          {t('config.editor.deletedInDraft')}
+        </p>
+      ) : status === 'saved' ? (
         <p role="status" className="text-sm">
           {t('config.editor.saved')}
         </p>
@@ -392,26 +433,29 @@ export function ObjectEditor(props: {
       {error === undefined ? null : <PageError error={error} />}
       {loaded.error === null ? null : <PageError error={loaded.error} />}
       <FieldProblems messages={unplaced.map((problem) => codeText(problem.code, problem.args))} />
-      <fieldset disabled={readOnly} className="flex flex-col gap-3">
-        {sections.map((group) => (
-          <section
-            key={group.id}
-            data-testid={`editor-group-${group.id === '' ? 'main' : group.id}`}
-            aria-label={group.title === '' ? props.title : group.title}
-          >
-            {group.title === '' ? null : <h2 className="mb-1 font-medium">{group.title}</h2>}
-            <SchemaForm
-              schema={subSchema(group.id)}
-              values={value}
-              onChange={(next) => {
-                setValue({ ...value, ...next });
-              }}
-              fieldErrors={fieldErrors}
-            />
-          </section>
-        ))}
-        {props.children?.(parts)}
-      </fieldset>
+      {props.notice == null ? null : <fieldset disabled={readOnly}>{props.notice}</fieldset>}
+      {deletion !== undefined ? null : (
+        <fieldset disabled={readOnly} className="flex flex-col gap-3">
+          {sections.map((group) => (
+            <section
+              key={group.id}
+              data-testid={`editor-group-${group.id === '' ? 'main' : group.id}`}
+              aria-label={group.title === '' ? props.title : group.title}
+            >
+              {group.title === '' ? null : <h2 className="mb-1 font-medium">{group.title}</h2>}
+              <SchemaForm
+                schema={subSchema(group.id)}
+                values={value}
+                onChange={(next) => {
+                  setValue({ ...value, ...next });
+                }}
+                fieldErrors={fieldErrors}
+              />
+            </section>
+          ))}
+          {props.children?.(parts)}
+        </fieldset>
+      )}
       {leaveQuestion}
       <ConfirmDialog
         open={takingOver}
