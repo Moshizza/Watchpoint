@@ -37,7 +37,7 @@ public sealed partial class ModuleConfigIntegrationTests
              "nodes":[{"id":"pause","type":"wait","duration":"PT1M"},{"id":"alarm","type":"raiseAlarm","text":"Door {{trigger.parameters.door}}","priority":200},{"id":"end","type":"end","message":"{{steps.alarm.alarm}}"}],
              "edges":[{"from":"pause","to":"alarm"},{"from":"alarm","to":"end"}]}
             """).RootElement);
-        using var http = new HttpClient { BaseAddress = node.BaseAddress }.WithToken(((SignInOutcome.Signed)(await SignInAsync(node, "engineer")).Value).Tokens.AccessToken);
+        using var http = new HttpClient { BaseAddress = node.BaseAddress }.WithToken(((SignInOutcome.Signed)(await SignInAsync(node, "engineer", ClientKind.Desktop)).Value).Tokens.AccessToken);
         async Task<(HttpStatusCode Status, JsonElement Body)> TestAsync(object body)
         {
             var response = await http.PostAsJsonAsync($"/api/v1/automations/{automation}/test", body, ApiJson.Options, Ct);

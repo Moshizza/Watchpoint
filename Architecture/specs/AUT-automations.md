@@ -222,7 +222,7 @@ Checked with the documents of all automations as they will be after the draft (`
     is: sent again, also with a new time or another body, it is the same start, for as long as the run is in the history.
     The id names the event, never a person: it can be in the message of a run (`trigger.request`), which is kept.
   - **Secret**: `POST …/{id}/hook-secret` makes it (32 random bytes) and shows it once; it is kept in SEC. Another one takes the place of the old one at once. Who makes it can
-    start the automation from outside, so it needs `automations.run` for the place of the automation too, and always a fresh proof; audit `automations.hookSecretMade`. It
+    start the automation from outside, so it needs `automations.run` for the place of the automation too, and always a fresh proof; only on the desktop, as everything that changes the configuration (API §5.3); audit `automations.hookSecretMade`. It
     is not in the document, and is deleted with the automation.
   - **Parameters**: the members of the body that are declared are checked as for a start by hand; others are left out, because other systems send more than is wanted. A
     wrong one is refused with its place in the body.
@@ -315,7 +315,7 @@ by one, the others as one record with their number, so that a storm does not fil
 
 | Rule | Reason |
 |---|---|
-| The automation is there and on, and its version can run | `aut.run.automation_deleted`, `aut.start.disabled`, `aut.run.version_gone` |
+| The automation is there and on, and its version can run. When the start names a version this node has not read yet, because it was published a moment ago, it is read first. Known limit: when the database does not answer at that very moment, the start is skipped all the same (log 2913) | `aut.run.automation_deleted`, `aut.start.disabled`, `aut.run.version_gone` |
 | The identity can be used and may see what starts the automation (§5.1) | `aut.identity.unusable`, `aut.identity.missing_rights` |
 | The reason is not older than `maxStartAge` | `aut.start.too_old` |
 | **No loop**: a run whose command led to the start hands on its chain of automations. One that is in the chain already does not start again, and no chain is longer than 5 | `aut.start.loop` |
@@ -445,7 +445,7 @@ it would do.
 - **The answer** has the problems of the document (§5) and, when none of them is an error, the run: its end, the first 1,000 steps with times, branch, error, values and what each
   would have done (command with arguments and devices, those that refuse it marked, and one that the identity may not see or that does not exist by its id only; alarm; message; question; start), and **`assumed`**: every outside answer that the request did not
   give, values the flow asked for and that were empty, the condition of the trigger, calendars that do not exist, and that the devices stay as they are. A dry run is no proof.
-- **Who**: `config.automations.edit` for the place, and the document is checked as at its publish, as if it were on: only who may let the identity act (§5.1) sees what it sees. A
+- **Who**: `config.automations.edit` for the place, on the desktop as the editor (API §5.3), and the document is checked as at its publish, as if it were on: only who may let the identity act (§5.1) sees what it sees. A
   device it may not see is refused like one that does not exist.
 - **With real devices**: a draft whose target is a test device, published and started by hand. Then the log, the recovery and all rules of a run are there, which a test beside them would
   not have.

@@ -368,9 +368,16 @@ public sealed class NotifierTests : IAsyncDisposable
 
         public void Append(IEnumerable<LogEnvelope> records)
         {
+            // The notifier writes its notes to the same list from its own thread.
+            LogEnvelope[] written;
+            lock (records)
+            {
+                written = [.. records];
+            }
+
             lock (_gate)
             {
-                foreach (var record in records.Where(r => _records.All(k => k.Envelope.Id != r.Id) && r.Kind != "alarm.actionExecuted").ToList())
+                foreach (var record in written.Where(r => _records.All(k => k.Envelope.Id != r.Id) && r.Kind != "alarm.actionExecuted").ToList())
                 {
                     _records.Add(new LogRecord(_records.Count + 1, record));
                 }

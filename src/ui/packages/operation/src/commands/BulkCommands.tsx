@@ -208,7 +208,14 @@ function BulkProgress(props: {
             <tr key={child.deviceId} data-testid="bulk-row" data-device={child.deviceId}>
               <td>{names.get(child.deviceId) ?? child.deviceId}</td>
               <td>
-                <CommandStatus item={undefined} state={child.state} />
+                {child.commandId === null ? (
+                  // Nobody has asked for it yet, or the node that should have is gone (CMD §10, missing children).
+                  <span data-testid="bulk-unconfirmed" className="text-wp-text-muted">
+                    {t('commands.bulk.unconfirmed')}
+                  </span>
+                ) : (
+                  <CommandStatus item={undefined} state={child.state} />
+                )}
               </td>
             </tr>
           ))}

@@ -61,6 +61,24 @@ public interface IVideoService
     /// <returns>The ticket.</returns>
     Task<Result<StreamTicket>> RequestLiveAsync(DeviceId camera, StreamProfile profile, VideoRequester requester, CancellationToken ct);
 
+    /// <summary>Gives a ticket for a recording. Another time or speed is another ticket.</summary>
+    /// <param name="camera">The camera.</param>
+    /// <param name="start">Where to start; not further back than the person may look.</param>
+    /// <param name="speed">1, or one of <see cref="VideoCapabilities.PlaybackSpeeds"/>.</param>
+    /// <param name="requester">Who asks.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The ticket.</returns>
+    Task<Result<StreamTicket>> RequestPlaybackAsync(DeviceId camera, DateTimeOffset start, double speed, VideoRequester requester, CancellationToken ct);
+
+    /// <summary>Says when a camera was recorded, 31 days at most. What is older than the person may look back is left out.</summary>
+    /// <param name="camera">The camera.</param>
+    /// <param name="from">From.</param>
+    /// <param name="until">Until.</param>
+    /// <param name="requester">Who asks.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The recordings, what moved, and the bookmarks.</returns>
+    Task<Result<RecordingTimeline>> GetTimelineAsync(DeviceId camera, DateTimeOffset from, DateTimeOffset until, VideoRequester requester, CancellationToken ct);
+
     /// <summary>Lists the saved positions of a camera, for somebody who may move it.</summary>
     /// <param name="camera">The camera.</param>
     /// <param name="requester">Who asks.</param>

@@ -136,7 +136,6 @@ internal sealed class CommandValidator(
         }
 
         var approval = constraints.ApprovalRequired;
-        var start = request.NotBefore is { } nb && nb > now ? nb : now;
         var command = new Command
         {
             Id = id,
@@ -152,7 +151,7 @@ internal sealed class CommandValidator(
             Priority = Priority(request, risk, constraints),
             Timeout = request.Timeout ?? definition.Timeout,
             NotBefore = request.NotBefore,
-            ExpiresAt = start + options.DefaultExpiry + (approval ? options.ApprovalWindow : TimeSpan.Zero),
+            ExpiresAt = ExpiresAt(request, now, approval),
             Verification = definition.ExpectedEffect,
             Approval = approval ? new CommandApproval(null, null, now + options.ApprovalWindow) : null,
             Correlation = (request.Correlation ?? RecordCorrelation.None) with { Command = id },
@@ -161,6 +160,10 @@ internal sealed class CommandValidator(
         };
         return new CommandValidation(command, approval, null);
     }
+
+    /// <summary>When the time of a request is over: a command that was not sent by then is not sent any more.</summary>
+    public DateTimeOffset ExpiresAt(CommandRequest request, DateTimeOffset now, bool approval) =>
+        (request.NotBefore is { } start && start > now ? start : now) + options.DefaultExpiry + (approval ? options.ApprovalWindow : TimeSpan.Zero);
 
     public bool RequiresStepUp(Risk risk, CommandConstraints constraints) =>
         (risk == Risk.Critical && options.StepUpForCritical) || constraints.StepUpRequired;

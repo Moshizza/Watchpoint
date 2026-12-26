@@ -742,6 +742,12 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
                 Failure = DispatchServices.Failure(FailureCategory.NotSupported, CommandErrors.NotSupported(command.Path.Value)),
             },
             _ when result.Failure == FailureCategory.Timeout => Step(command, CommandRecordKinds.TimedOut),
+            // It was written down as sent and was not: the connection moved in between. The node that runs it now sends it.
+            _ when result is { Failure: FailureCategory.ConnectionDown, Message.Key: CommandNotDone.NotGiven } => Step(command, CommandRecordKinds.Queued),
+            _ when result is { Failure: FailureCategory.ConnectionDown, Message.Key: CommandNotDone.Interrupted } => Step(command, CommandRecordKinds.Failed) with
+            {
+                Failure = DispatchServices.Failure(FailureCategory.Conflict, CommandErrors.OutcomeUnknown()),
+            },
             _ => Step(command, CommandRecordKinds.Failed) with { Failure = ConnectorFailure(result) },
         };
 

@@ -354,7 +354,7 @@
     },
     "retention": {
       "invalid": "Le paramètre de rétention pour {category} n'est pas valide ({reason}).",
-      "shortened": "{category} : l'historique est conservé {newDays} jours au lieu de {currentDays}. Tout ce qui a plus de {newDays} jours est supprimé après la publication, et un retour en arrière ne le restaure pas. Les journaux et les rapports sur cette période deviennent vides."
+      "shortened": "{category} : l'historique est conservé {newDays} jours au lieu de {currentDays}. Tout ce qui a plus de {newDays} jours est supprimé dès la publication, et un retour en arrière ne le restaure pas. Les journaux et les rapports sur cette période deviennent vides."
     }
   },
   "host": {
@@ -691,7 +691,15 @@
     "node": {
       "not_found": "Le nœud {node} est introuvable dans le cluster.",
       "not_drained": "Le nœud {node} fonctionne encore. Arrêtez-le d'abord, puis retirez-le.",
+      "not_active": "Le nœud {node} n'est pas actif (état : {state}) ; cette opération est impossible avec lui pour l'instant.",
+      "no_other_active": "Le nœud {node} ne peut pas être vidé : aucun autre nœud actif n'a le rôle {role}, son travail s'arrêterait.",
       "no_majority_without": "{name} ne peut pas être retiré maintenant : sans lui, seuls {answering} serveurs de journal d'événements répondent, et il en faut {needed} pour une majorité. Rétablissez d'abord les autres."
+    },
+    "connection": {
+      "not_found": "La connexion {connection} est introuvable."
+    },
+    "move": {
+      "constraint_violation": "La connexion {connection} ne peut pas fonctionner sur le nœud {node} ({reason}). Vérifiez le rôle et les plateformes du nœud, où la connexion peut fonctionner, et si elle est épinglée à un autre nœud."
     },
     "lease": {
       "held": "{key} est détenu par le nœud {owner}.",
@@ -743,6 +751,7 @@
   "alarms": {
     "action": {
       "failed": "L'action d'alarme a échoué.",
+      "no_camera": "Aucune caméra n'est liée à la source de l'alarme.",
       "no_source": "Cette alarme n'a pas d'équipement source sur lequel agir.",
       "automation_forbidden": "Vous n'avez pas le droit de démarrer l'automatisation de cette action.",
       "timeout": "L'action d'alarme ne s'est pas terminée à temps.",
@@ -1228,6 +1237,10 @@
     "ptz": {
       "locked": "{by} pilote cette caméra. Elle sera libre après un moment sans mouvement."
     },
+    "playback": {
+      "lookback_exceeded": "Vous pouvez consulter les enregistrements à partir du {earliest}.",
+      "limit_reached": "Ce serveur lit déjà {max, number} enregistrements, c'est sa limite. Réessayez plus tard."
+    },
     "recording": {
       "none": "Il n'y a pas d'enregistrement à ce moment."
     },
@@ -1235,7 +1248,8 @@
       "not_found": "Cette position prédéfinie n'existe plus."
     },
     "snapshot": {
-      "too_large": "L'image est trop grande."
+      "too_large": "L'image est trop grande.",
+      "limit_reached": "Vous avez pris {max, number} photos de cette caméra en une minute, c'est la limite. Attendez un instant."
     },
     "ticket": {
       "invalid": "Ce lien vers la vidéo a déjà été utilisé ou n'est pas valide. Rouvrez la caméra.",

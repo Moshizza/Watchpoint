@@ -101,10 +101,12 @@ internal sealed class VideoHarness : IAsyncDisposable
         (await Service.RequestLiveAsync(Camera, profile, who ?? Alice, Ct)).Value;
 
     /// <summary>Opens a stream with a new ticket.</summary>
-    public async Task<TestViewer> WatchAsync(VideoRequester? who = null, CancellationTokenSource? gone = null)
+    public async Task<TestViewer> WatchAsync(VideoRequester? who = null, CancellationTokenSource? gone = null) => await OpenAsync(await TicketAsync(who), who, gone);
+
+    /// <summary>Opens the stream of a ticket.</summary>
+    public async Task<TestViewer> OpenAsync(StreamTicket ticket, VideoRequester? who = null, CancellationTokenSource? gone = null)
     {
-        who ??= Alice;
-        var grant = Viewers.Admit((await TicketAsync(who)).Ticket, who.Address).Value;
+        var grant = Viewers.Admit(ticket.Ticket, (who ?? Alice).Address).Value;
         var (near, far) = await SocketPair.CreateAsync();
         var before = Go2rtc.Signallings.Count;
         var served = Viewers.ServeAsync(grant, far, gone?.Token ?? CancellationToken.None);
@@ -277,7 +279,9 @@ internal sealed class FakeCameras : ICameras
     public Result<CameraProvider> Find(DeviceId camera) =>
         Missing is { } missing ? missing : new CameraProvider(FakePtz.Connection, new DeviceHandle(new("root", camera.ToString()), "video.camera", "1.0", new Dictionary<string, WpValue>(), []), Provider);
 
-    public string? NameOf(DeviceId camera) => "Gate";
+    public string Name { get; set; } = "Gate";
+
+    public string? NameOf(DeviceId camera) => Name;
 
     public Error Shown(DeviceId camera, Error error) => error;
 }
@@ -286,6 +290,16 @@ internal sealed class FakeCameras : ICameras
 internal sealed class ScriptedLive : ScriptedVideoProvider, IVideoProvider
 {
     public StreamSource Source { get; set; } = new(new Uri("rtsp://10.0.0.5/live"), new StreamCredentials("viewer", Password), null, "h264", false);
+
+    public DateTimeOffset? PlaybackEnds { get; set; }
+
+    public RecordingTimeline? Timeline { get; set; }
+
+    async ValueTask<Result<StreamSource>> IVideoProvider.GetPlaybackSourceAsync(DeviceHandle camera, DateTimeOffset start, double speed, CancellationToken ct) =>
+        (await GetPlaybackSourceAsync(camera, start, speed, ct)).TryGetValue(out var source, out var error) ? source with { ExpiresAt = PlaybackEnds, Url = new Uri(source.Url, $"/play/{Calls.Count}") } : error;
+
+    async ValueTask<Result<RecordingTimeline>> IVideoProvider.GetTimelineAsync(DeviceHandle camera, DateTimeOffset from, DateTimeOffset until, CancellationToken ct) =>
+        Timeline is { } timeline ? timeline : await GetTimelineAsync(camera, from, until, ct);
 
     ValueTask<Result<StreamSource>> IVideoProvider.GetLiveSourceAsync(DeviceHandle camera, StreamProfile profile, CancellationToken ct)
     {

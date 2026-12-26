@@ -57,6 +57,7 @@ public static class HealthModule
         services.AddSingleton<IHealthCollector>(sp => new EventLogCollector(sp.GetService<IEventLogHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new ClusterNodesCollector(sp.GetService<IClusterHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new FirstNodeCollector(Self(sp), sp.GetService<IClusterHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new DrainedNodeCollector(Self(sp), sp.GetService<IClusterHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new PipelineCollector(Self(sp), sp.GetService<IPipelineHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new IntegrationsCollector(sp.GetService<IIntegrationHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new VideoCollector(sp.GetService<IVideoHealthSource>()));

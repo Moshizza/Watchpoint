@@ -704,13 +704,13 @@ internal sealed class EngineSite : IDisposable
     }
 
     /// <summary>Something asks for a run now.</summary>
-    public AutomationRunId Request(AutomationId automation, AutomationRunId? cause = null, DateTimeOffset? at = null, DeviceId? device = null)
+    public AutomationRunId Request(AutomationId automation, AutomationRunId? cause = null, DateTimeOffset? at = null, DeviceId? device = null, long? version = null)
     {
         var door = device ?? Harness.DoorA1;
         var now = at ?? Harness.Time.GetUtcNow();
         var run = AutomationRunId.From(Guid.CreateVersion7(now));
         Log.Append(LogStream.Log, new LogEnvelope(run.Value, AutomationRecords.StartRequested, now, null, Partitioning.Of(door), door, null, RecordOrigin.System, new RecordCorrelation(AutomationRun: run),
-            Harness.Records.SerializeBody(AutomationRecords.StartRequested, new StartRequestedBody(automation, Harness.Store.Rows[automation.Value].Version, now,
+            Harness.Records.SerializeBody(AutomationRecords.StartRequested, new StartRequestedBody(automation, version ?? Harness.Store.Rows[automation.Value].Version, now,
                 new Dictionary<string, WpValue> { ["device"] = WpValue.String(door.Value.ToString()) }, cause))));
         return run;
     }

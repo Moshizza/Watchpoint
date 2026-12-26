@@ -951,7 +951,8 @@ again.
 
 `INodeCalls` asks the node that listens for a key, e.g. the one that runs a connection: a NATS request on `<prefix>.calls.<topic>.<key>` (core NATS, the connection of
 §8.1), at most 1 MB each way. It is asked once and nothing keeps it: for reads and for what is worth nothing later; what must be done exactly once is an operation
-(§8.3). `pipeline.operation.not_taken`: no node listens. `pipeline.operation.not_confirmed`: no answer came. Used by the video calls (IRT §7.7). A single node opens
+(§8.3). `pipeline.operation.not_taken`: no node listens. `pipeline.operation.not_confirmed`: no answer came. A question on its way while the listener closes is one of these: it
+is not refused, because the next node may listen already and carry it out, and the first answer counts. Used by the video calls (IRT §7.7). A single node opens
 no connection for it.
 
 ## 9. Side-effect queue

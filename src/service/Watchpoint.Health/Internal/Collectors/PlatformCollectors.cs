@@ -164,7 +164,7 @@ internal sealed class PipelineCollector(HealthNode node, IPipelineHealthSource? 
     }
 }
 
-/// <summary>The cluster (HLT §5): two servers without a third to decide, and removed nodes that still know the secrets of the site.</summary>
+/// <summary>The cluster (HLT §5): two servers without a third to decide, removed nodes that still know the secrets of the site, and pins that do not count.</summary>
 internal sealed class ClusterNodesCollector(IClusterHealthSource? source) : IHealthCollector
 {
     public string Name => "ClusterNodes";
@@ -191,6 +191,8 @@ internal sealed class ClusterNodesCollector(IClusterHealthSource? source) : IHea
                 "health.cluster.standby")),
             .. s.Removed.Select(r => new HealthReading($"cluster.removed.{r.Id:N}", Category, Texts.Item("clusterRemoved", ("node", r.Name)), [],
                 HealthStatus.Warning, Texts.Says("clusterRemoved", ("node", r.Name), ("at", r.At)), "health.cluster.removed")),
+            .. s.UnmetPins.Select(p => new HealthReading($"cluster.pin.{p.Connection:N}", Category, Texts.Item("clusterPin", ("connection", p.Name)), [],
+                HealthStatus.Warning, Texts.Says("clusterPin", ("connection", p.Name), ("node", p.Node)), "health.cluster.pin")),
         ];
     }
 }
@@ -218,4 +220,17 @@ internal sealed class FirstNodeCollector(HealthNode self, IClusterHealthSource? 
                 : s.OldLogBytes is { } old ? Texts.Says("clusterOldLog", ("size", Megabytes(old))) : null, "health.cluster.firstNode", HealthScope.Node),
         ]);
     }
+}
+
+/// <summary>A node that somebody drained (HLT §5): it says so, and it is an error when no other node does the work.</summary>
+internal sealed class DrainedNodeCollector(HealthNode self, IClusterHealthSource? source) : IHealthCollector
+{
+    public string Name => "DrainedNode";
+
+    public string Category => HealthCategories.Pipeline;
+
+    public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct) => ValueTask.FromResult<IReadOnlyList<HealthReading>>(
+        source is not { IsDrained: true } ? []
+        : [new($"cluster.drained.{self.Id:N}", Category, Texts.Item("clusterDrained", ("node", self.Name)), [], source.IsDrainedAlone ? HealthStatus.Error : HealthStatus.Ok,
+            Texts.Says(source.IsDrainedAlone ? "clusterDrainedAlone" : "clusterDrained", ("node", self.Name)), "health.cluster.drained", HealthScope.Node)]);
 }
