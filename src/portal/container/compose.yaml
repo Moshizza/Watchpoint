@@ -1,0 +1,109 @@
+# The licensing portal on one machine of the company: docs/operations/licensing-portal.md.
+# Settings that are no secrets are in portal.env and signer.env, secrets are files in the folder "secrets" (prepare.sh).
+name: licensing-portal
+
+x-hardened: &hardened
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  logging: { driver: local }
+
+x-portal: &portal
+  <<: *hardened
+  image: watchpoint-portal:${TAG:-latest}
+
+services:
+  postgres:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: portal_owner
+      POSTGRES_DB: portal
+      POSTGRES_PASSWORD_FILE: /run/secrets/owner-password
+    secrets: [owner-password]
+    volumes: ['database:/var/lib/postgresql/data']
+    networks: [database]
+    healthcheck:
+      # Over the network: while the image prepares a new database it listens on its socket only.
+      test: [CMD, pg_isready, --host=127.0.0.1, --username=portal_owner, --dbname=portal]
+      interval: 10s
+      start_period: 60s
+      start_interval: 1s
+    logging: { driver: local }
+
+  # Creates or updates the database as its owner, and ends.
+  migrate:
+    <<: *portal
+    command: [migrate]
+    restart: 'no'
+    secrets:
+      - { source: owner-connection, target: ConnectionStrings__PortalOwner }
+      - { source: portal-connection, target: ConnectionStrings__Portal }
+    networks: [database]
+    healthcheck: { disable: true }
+    depends_on: { postgres: { condition: service_healthy } }
+
+  portal:
+    <<: *portal
+    restart: unless-stopped
+    env_file: [portal.env, secrets/portal-fingerprint.env]
+    environment:
+      Portal__Signer__Address: https://signer:8443
+      Portal__Signer__Certificate: /run/certificates/portal.crt
+      Portal__Signer__CertificateKey: /run/certificates/portal.key
+      # The proxy on this machine comes through the gateway of the network "front".
+      Portal__KnownProxies__0: 172.30.77.1
+    secrets:
+      - { source: portal-connection, target: ConnectionStrings__Portal }
+      - { source: sign-in-secret, target: Portal__StaffSignIn__ClientSecret }
+      - { source: mail-password, target: Portal__Mail__Password }
+      - { source: portal-certificate, target: /run/certificates/portal.crt }
+      - { source: portal-key, target: /run/certificates/portal.key }
+    volumes: ['portal:/data']
+    # Only for the proxy on this machine, which ends TLS (nginx.example.conf).
+    ports: ['127.0.0.1:8080:8080']
+    networks: [front, database, signing]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+
+  signer:
+    <<: *hardened
+    image: watchpoint-portal-signer:${TAG:-latest}
+    restart: unless-stopped
+    env_file: [signer.env, secrets/signer-fingerprint.env]
+    environment:
+      Signer__Certificate: /run/certificates/signer.crt
+      Signer__CertificateKey: /run/certificates/signer.key
+    secrets:
+      - { source: token-pin, target: Signer__Pkcs11__Pin }
+      - { source: signer-certificate, target: /run/certificates/signer.crt }
+      - { source: signer-key, target: /run/certificates/signer.key }
+    volumes:
+      - signer:/data
+      # The PKCS#11 library of the token's maker, with its settings.
+      - ${TOKEN_LIBRARY_FOLDER:?the folder with the library of the token}:/opt/pkcs11:ro
+    networks: [signing]
+
+networks:
+  front:
+    ipam: { config: [{ subnet: 172.30.77.0/24, gateway: 172.30.77.1 }] }
+  # No way out of these two.
+  database: { internal: true }
+  signing: { internal: true }
+
+volumes:
+  database:
+  portal:
+  signer:
+
+secrets:
+  owner-password: { file: secrets/owner-password }
+  owner-connection: { file: secrets/owner-connection }
+  portal-connection: { file: secrets/portal-connection }
+  sign-in-secret: { file: secrets/sign-in-secret }
+  mail-password: { file: secrets/mail-password }
+  portal-certificate: { file: secrets/portal.crt }
+  portal-key: { file: secrets/portal.key }
+  token-pin: { file: secrets/token-pin }
+  signer-certificate: { file: secrets/signer.crt }
+  signer-key: { file: secrets/signer.key }
