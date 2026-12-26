@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -6,10 +7,12 @@ using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging.Abstractions;
 using Npgsql;
 using Shouldly;
+using Watchpoint.Cluster.Contracts;
 using Watchpoint.Ctl;
 using Watchpoint.IntegrationTests.Host;
 using Watchpoint.Secrets.Contracts;
@@ -134,6 +137,68 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
             Directory.Delete(a, recursive: true);
             Directory.Delete(b, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task CLU_I_029_What_the_new_node_cannot_reach_is_said_and_nothing_is_put_in_its_place()
+    {
+        await using var db = await postgres.CreateDatabaseAsync(nameof(JoinHostTests), Ct);
+        var connection = new NpgsqlConnectionStringBuilder(db.ConnectionString);
+        var data = HostProcess.NewDataDirectory("i029");
+        try
+        {
+            var config = Path.Combine(data, "watchpoint.json");
+            await File.WriteAllTextAsync(config, new JsonObject { ["Paths"] = new JsonObject { ["Data"] = data }, ["Node"] = new JsonObject { ["Name"] = "node-b" } }.ToJsonString(), Ct);
+            var pending = new PendingJoin(data, Path.Combine(data, "nats"), config);
+            pending.Create();
+            WriteSecrets(pending.Folder, connection.Password!);
+            JoinPlan Plan(int port, string route) => new(
+                Guid.CreateVersion7(), Guid.CreateVersion7(), new Dictionary<string, string>
+                {
+                    ["Database:AllowInsecureRemote"] = "true", ["Database:Databases:default:Host"] = connection.Host!, ["Database:Databases:default:Port"] = port.ToString(CultureInfo.InvariantCulture),
+                    ["Database:Databases:default:Name"] = connection.Database!, ["Database:Databases:default:Username"] = connection.Username!, ["Database:Databases:default:Tls"] = "Disable",
+                },
+                [route], [new ClusterPeer(Guid.CreateVersion7(), "a", new string('a', 64), "a")]);
+            async Task ContinueAsync(JoinPlan plan, string what)
+            {
+                pending.Write(plan);
+                using var text = new StringWriter();
+                var code = await CtlApp.RunAsync(["cluster", "join", "--continue", "--config", config], new CtlConsole(text, text, _ => null), Ct);
+                (code, text.ToString().Contains(what, StringComparison.Ordinal), text.ToString().Contains("--continue", StringComparison.Ordinal)).ShouldBe((75, true, true), text.ToString());
+                text.ToString().ShouldNotContain(connection.Password!);
+                Directory.GetDirectories(data).Select(Path.GetFileName).ShouldBe(["join.pending"]);
+            }
+
+            await ContinueAsync(Plan(TestPorts.Free(), "nats-route://127.0.0.1:1"), "does not reach the database");
+            await ContinueAsync(Plan(connection.Port, $"nats-route://127.0.0.1:{TestPorts.Free()}"), "does not reach an event log server");
+
+            // Something answers, but it is none of the known nodes.
+            using var stranger = new TcpListener(IPAddress.Loopback, 0);
+            stranger.Start();
+            await ContinueAsync(Plan(connection.Port, $"nats-route://127.0.0.1:{((IPEndPoint)stranger.LocalEndpoint).Port}"), "does not reach an event log server");
+        }
+        finally
+        {
+            Directory.Delete(data, recursive: true);
+        }
+    }
+
+    /// <summary>What a cluster would have given to this node.</summary>
+    private static void WriteSecrets(string folder, string password)
+    {
+        using var caKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var nodeKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var authority = new CertificateRequest("CN=Test CA", caKey, HashAlgorithmName.SHA256);
+        authority.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, true, 0, true));
+        using var ca = authority.CreateSelfSigned(DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddYears(100));
+        using var node = new CertificateRequest("CN=b", nodeKey, HashAlgorithmName.SHA256).Create(ca, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddYears(90), [1, 2, 3]);
+        var exported = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            masterKey = RandomNumberGenerator.GetBytes(32),
+            bootstrap = new Dictionary<string, byte[]> { ["database.default"] = Encoding.UTF8.GetBytes(password), [SiteCertificateService.CaKeyName] = caKey.ExportPkcs8PrivateKey() },
+        });
+        JoinedNodeSecrets.Write(new SecretsOptions { DataDirectory = folder, MasterKeyProvider = FileMasterKeyProvider.ProviderName }, exported,
+            new JoinedNodeCertificates(ca.ExportCertificatePem(), node.ExportCertificatePem(), nodeKey, node.ExportCertificatePem(), nodeKey), NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
     }
 
     private static async Task<(int Code, string Text)> JoinAsync(string data, string token, string url, params string[] more)
