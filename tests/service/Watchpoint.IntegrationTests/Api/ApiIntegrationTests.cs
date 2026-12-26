@@ -38,9 +38,10 @@ public sealed class ApiIntegrationTests(ApiNodeFixture node) : IClassFixture<Api
     {
         // A user of its own: the sign-ins of one login are limited (IDN §7.1), and the other tests need those of the administrator.
         const string login = "api-i-028";
-        const string password = "Refreshed-And-Known-1!";
+        const string password = "Kept-After-Restart-1!";
         using var admin = node.Client(node.AdminToken);
-        (await admin.PostAsJsonAsync("api/v1/users", new { login, displayName = "Refreshed", password, mustChangePassword = false }, Ct)).StatusCode.ShouldBe(HttpStatusCode.Created);
+        var created = await admin.PostAsJsonAsync("api/v1/users", new { login, displayName = "Token owner", password, mustChangePassword = false }, Ct);
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync(Ct));
 
         using var client = node.Client();
         var signIn = await client.PostAsJsonAsync("api/v1/auth/sign-in", new { login, password, clientKind = "desktop", clientInstanceId = login }, Ct);
@@ -54,7 +55,7 @@ public sealed class ApiIntegrationTests(ApiNodeFixture node) : IClassFixture<Api
         refresh.StatusCode.ShouldBe(HttpStatusCode.OK, await refresh.Content.ReadAsStringAsync(Ct));
         var user = JsonNode.Parse(await refresh.Content.ReadAsStringAsync(Ct))!["user"]!;
         user["login"]!.GetValue<string>().ShouldBe(login);
-        user["displayName"]!.GetValue<string>().ShouldBe("Refreshed");
+        user["displayName"]!.GetValue<string>().ShouldBe("Token owner");
         user["id"]!.GetValue<string>().ShouldBe(signed["user"]!["id"]!.GetValue<string>());
     }
 
