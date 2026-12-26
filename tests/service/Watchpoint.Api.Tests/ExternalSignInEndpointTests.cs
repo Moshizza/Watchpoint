@@ -22,11 +22,12 @@ public sealed class ExternalSignInEndpointTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static Task<ApiHost> HostAsync(FakeOidc oidc, FakeProviderStore? store = null) =>
+    private static Task<ApiHost> HostAsync(FakeOidc oidc, FakeProviderStore? store = null, FakeTester? tester = null) =>
         ApiHost.StartAsync(_ => { }, services: s =>
         {
             s.AddSingleton<IOidcSignIn>(oidc);
             s.AddSingleton<IIdentityProviderStore>(store ?? new FakeProviderStore());
+            s.AddSingleton<IIdentityProviderTester>(tester ?? new FakeTester());
         });
 
     [Fact]
@@ -129,6 +130,51 @@ public sealed class ExternalSignInEndpointTests
         store.Versions.Last().ShouldBe(1);
 
         (await admin.DeleteAsync($"/api/v1/identity-providers/{id}", Ct)).IsSuccessStatusCode.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task IDN_U_190_The_test_endpoint_takes_the_settings_of_a_form_and_answers_with_steps()
+    {
+        var tester = new FakeTester();
+        await using var host = await HostAsync(new FakeOidc(), tester: tester);
+        var id = Guid.NewGuid();
+        object Body(string login) => new
+        {
+            id,
+            login,
+            provider = new
+            {
+                name = "Corp AD",
+                kind = "ldap",
+                ldap = new { servers = _dc1, tls = "startTls", bindDn = "CN=svc,DC=corp", userSearchBase = "DC=corp", userFilter = "(uid={login})" },
+                secret = "bind-Password-1",
+            },
+        };
+        await ProblemOf(await host.Client.PostAsJsonAsync("/api/v1/identity-providers/test", Body("jdoe"), Ct), HttpStatusCode.Unauthorized, "common.unauthenticated");
+        using var admin = host.ClientFor(admin: true);
+
+        using var response = await admin.PostAsJsonAsync("/api/v1/identity-providers/test", Body("jdoe"), Ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var text = await response.Content.ReadAsStringAsync(Ct);
+        text.ShouldNotContain("bind-Password-1");
+        var step = JsonDocument.Parse(text).RootElement.GetProperty("servers")[0].GetProperty("steps")[0];
+        (step.GetProperty("step").GetString(), step.GetProperty("outcome").GetString(), step.GetProperty("reason").GetString()).ShouldBe(("connect", "failed", "unreachable"));
+        tester.Asked.ShouldHaveSingleItem().ShouldBe((id, LdapTlsMode.StartTls, "bind-Password-1", "jdoe"));
+
+        await ProblemOf(await admin.PostAsJsonAsync("/api/v1/identity-providers/test", new { id }, Ct), HttpStatusCode.BadRequest, "common.validation.failed");
+    }
+
+    internal sealed class FakeTester : IIdentityProviderTester
+    {
+        public List<(Guid? Id, LdapTlsMode Tls, string? Secret, string? Login)> Asked { get; } = [];
+
+        public Task<Result<ProviderTestResult>> TestAsync(Guid? id, IdentityProviderDraft draft, string? secret, string? login, ChangeContext ctx, CancellationToken ct)
+        {
+            ctx.Actor.ShouldNotBeNull();
+            Asked.Add((id, draft.Ldap!.Tls, secret, login));
+            return Task.FromResult<Result<ProviderTestResult>>(new ProviderTestResult(false,
+                [new ProviderTestServer(draft.Ldap.Servers[0], [new ProviderTestStep("connect", ProviderTestOutcome.Failed, "unreachable")])], null));
+        }
     }
 
     internal sealed class FakeOidc : IOidcSignIn
