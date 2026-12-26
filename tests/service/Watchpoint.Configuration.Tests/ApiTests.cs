@@ -341,6 +341,32 @@ public sealed class ApiTests
     }
 
     [Fact]
+    public async Task CFG_U_136_Locks_and_versions_carry_the_name_of_the_person()
+    {
+        const string synoptic = "synoptics.synoptic";
+        var type = new DocumentObjectType(new ObjectTypeDefinition(synoptic, "Synoptics", ConfigHarness.Permissions("config.synoptics"), "{}", []) { SupportsSoftLock = true }, new FakeSource());
+        await using var h = await StartAsync(null, type);
+        var alice = h.Client();
+        var bob = h.Client(Bob); // unknown to the users: deleted meanwhile
+
+        var acquired = await ReadAsync(await alice.PostAsync($"/api/v1/config/locks/{synoptic}/{L(7)}", null, TestContext.Current.CancellationToken));
+        var seen = await ReadAsync(await bob.GetAsync($"/api/v1/config/locks/{synoptic}/{L(7)}", TestContext.Current.CancellationToken));
+        var renewed = await ReadAsync(await alice.PostAsync($"/api/v1/config/locks/{acquired.GetProperty("id").GetGuid()}/renew", null, TestContext.Current.CancellationToken));
+        var nameless = await ReadAsync(await bob.PostAsync($"/api/v1/config/locks/{synoptic}/{L(8)}", null, TestContext.Current.CancellationToken));
+
+        new[] { acquired, seen, renewed }.Select(l => l.GetProperty("userName").GetString()).ShouldBe(["Alice Martin", "Alice Martin", "Alice Martin"]);
+        (nameless.TryGetProperty("userName", out var none) ? none.GetString() : null).ShouldBeNull();
+
+        var (draft, version) = await CreateDraftAsync(alice, "names");
+        version = await SetLocationAsync(alice, draft, version, 1, "create", null, "Hall");
+        (await SendAsync(alice, HttpMethod.Post, $"/api/v1/drafts/{draft}/publish", version, new { comment = "names" })).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var list = await ReadAsync(await bob.GetAsync("/api/v1/config/versions", TestContext.Current.CancellationToken));
+        list.GetProperty("items")[0].GetProperty("authorName").GetString().ShouldBe("Alice Martin");
+        var detail = await ReadAsync(await bob.GetAsync("/api/v1/config/versions/1", TestContext.Current.CancellationToken));
+        detail.GetProperty("version").GetProperty("authorName").GetString().ShouldBe("Alice Martin");
+    }
+
+    [Fact]
     public async Task CFG_U_076_Soft_locks_over_HTTP()
     {
         const string synoptic = "synoptics.synoptic";

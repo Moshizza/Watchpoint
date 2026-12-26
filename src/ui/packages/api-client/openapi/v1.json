@@ -3825,7 +3825,7 @@
             }
           }
         },
-        "x-wp-permission": "alarms.view",
+        "x-wp-permission": "alarms.comment",
         "x-wp-idempotent": true
       }
     },
@@ -3898,7 +3898,7 @@
             }
           }
         },
-        "x-wp-permission": "alarms.view",
+        "x-wp-permission": "alarms.transfer",
         "x-wp-idempotent": true
       }
     },
@@ -3955,7 +3955,7 @@
             }
           }
         },
-        "x-wp-permission": "alarms.view",
+        "x-wp-permission": "alarms.transfer",
         "x-wp-idempotent": true
       }
     },
@@ -4028,7 +4028,7 @@
             }
           }
         },
-        "x-wp-permission": "alarms.view",
+        "x-wp-permission": "alarms.shelve",
         "x-wp-idempotent": true
       }
     },
@@ -4085,7 +4085,7 @@
             }
           }
         },
-        "x-wp-permission": "alarms.view",
+        "x-wp-permission": "alarms.shelve",
         "x-wp-idempotent": true
       }
     },
@@ -4158,7 +4158,7 @@
             }
           }
         },
-        "x-wp-permission": "alarms.view",
+        "x-wp-permission": "alarms.close",
         "x-wp-idempotent": true
       }
     },
@@ -4239,7 +4239,7 @@
             }
           }
         },
-        "x-wp-permission": "alarms.view",
+        "x-wp-permission": "alarms.acknowledge",
         "x-wp-idempotent": true
       }
     },
