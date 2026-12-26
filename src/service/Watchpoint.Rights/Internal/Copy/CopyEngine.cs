@@ -210,7 +210,7 @@ internal static class CopyEngine
         foreach (var kind in Enum.GetValues<ConstraintKind>())
         {
             var b = Only(before, kind);
-            if (b != GrantConstraints.None && !EscalationGuard.NotWeaker(Only(after, kind), b))
+            if (!EscalationGuard.NotWeaker(Only(after, kind), b))
             {
                 yield return kind.ToString();
             }
