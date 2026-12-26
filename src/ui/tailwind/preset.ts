@@ -13,6 +13,8 @@ export const colorTokens = {
   text: 'var(--wp-text)',
   'text-muted': 'var(--wp-text-muted)',
   'text-inverse': 'var(--wp-text-inverse)',
+  accent: 'var(--wp-accent)',
+  'accent-fg': 'var(--wp-accent-fg)',
 } as const;
 
 /** Overall device states (spec SCM §3.1); each has a base, a background and a foreground variable. */

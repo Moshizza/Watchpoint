@@ -66,4 +66,14 @@ describe('UI tokens test', () => {
       }
     }
   });
+
+  it('UIC-U-072 the accent colour reads as text and shows as a focus ring on every surface', () => {
+    for (const theme of [darkTheme, lightTheme, highContrastTheme]) {
+      expect(getContrast(theme['--wp-accent-fg'], theme['--wp-accent'])).toBeGreaterThanOrEqual(4.5);
+      // Links are text in the accent colour; rings and borders need 3:1 only, so text decides.
+      for (const surface of [theme['--wp-bg'], theme['--wp-surface'], theme['--wp-surface-raised']]) {
+        expect(getContrast(theme['--wp-accent'], surface)).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
 });
