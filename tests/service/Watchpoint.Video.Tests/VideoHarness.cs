@@ -1,0 +1,242 @@
+using System.Collections.Concurrent;
+using System.Net.WebSockets;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
+using Shouldly;
+using Watchpoint.Audit.Contracts;
+using Watchpoint.Identity.Contracts;
+using Watchpoint.Integration.Abstractions.Features.Video;
+using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Integrations.Testing;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Values;
+using Watchpoint.Rights.Contracts;
+using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Ids;
+using Watchpoint.Testing.Logging;
+using Watchpoint.Video.Contracts;
+using Watchpoint.Video.Internal;
+using Watchpoint.Video.Internal.Gateway;
+using Watchpoint.Video.Internal.Proxy;
+using Watchpoint.Video.Internal.Streams;
+using Xunit;
+
+namespace Watchpoint.Video.Tests;
+
+/// <summary>The video of a node on stand-ins: go2rtc, the connector, rights, sessions and the audit log.</summary>
+internal sealed class VideoHarness : IAsyncDisposable
+{
+    public const string Offer = "v=0\r\na=fingerprint:sha-256 AA:BB\r\na=ice-ufrag:abcd\r\na=ice-pwd:0123456789012345678901\r\na=recvonly\r\na=candidate:1 1 udp 1 192.0.2.7 5000 typ host\r\na=end-of-candidates\r\n";
+
+    private readonly ILoggerFactory _loggers;
+
+    public VideoHarness(VideoSettings? settings = null)
+    {
+        _loggers = LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Trace).AddProvider(Logs));
+        Settings = settings ?? new VideoSettings();
+        Rights = new VideoRights(Grants, Time);
+        Monitor = new GatewayMonitor(Go2rtc, Go2rtc, Settings, Time, _loggers.CreateLogger<GatewayMonitor>());
+        Tickets = new Tickets(Time);
+        Broker = new StreamBroker(Cameras, Go2rtc, Monitor, Tickets, Settings, Time, _loggers.CreateLogger<StreamBroker>());
+        Viewers = new Viewers(Broker, Go2rtc, Monitor, Tickets, Rights, Sessions, Audit, Cameras, Metrics, Time, _loggers.CreateLogger<Viewers>());
+        Service = new VideoService(Rights, Cameras, Broker, Tickets, Viewers, Monitor, Settings, Metrics, "node-1");
+    }
+
+    public static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public static DeviceId Camera { get; } = TestIds.Device(1);
+
+    public static VideoRequester Alice { get; } = new(TestIds.User(1), SessionId.From(TestIds.Uuid(11)), ClientKind.Desktop, "10.0.0.1", "desk-1");
+
+    public FakeTimeProvider Time { get; } = new(ScriptedVideoProvider.T0);
+
+    public LogCollector Logs { get; } = new();
+
+    public VideoSettings Settings { get; }
+
+    public FakeGo2rtc Go2rtc { get; } = new();
+
+    public FakeGrants Grants { get; } = new();
+
+    public FakeSessions Sessions { get; } = new();
+
+    public FakeAudit Audit { get; } = new();
+
+    public FakeCameras Cameras { get; } = new();
+
+    public VideoMetrics Metrics { get; } = new();
+
+    public VideoRights Rights { get; }
+
+    public GatewayMonitor Monitor { get; }
+
+    public Tickets Tickets { get; }
+
+    public StreamBroker Broker { get; }
+
+    public Viewers Viewers { get; }
+
+    public VideoService Service { get; }
+
+    /// <summary>A node whose gateway answers.</summary>
+    public static async Task<VideoHarness> StartAsync(VideoSettings? settings = null)
+    {
+        var harness = new VideoHarness(settings);
+        await harness.Monitor.CheckAsync(Ct);
+        return harness;
+    }
+
+    public async Task<StreamTicket> TicketAsync(VideoRequester? who = null, StreamProfile profile = StreamProfile.Main) =>
+        (await Service.RequestLiveAsync(Camera, profile, who ?? Alice, Ct)).Value;
+
+    /// <summary>Opens a stream with a new ticket.</summary>
+    public async Task<TestViewer> WatchAsync(VideoRequester? who = null, CancellationTokenSource? gone = null)
+    {
+        who ??= Alice;
+        var grant = Viewers.Admit((await TicketAsync(who)).Ticket, who.Address).Value;
+        var (near, far) = await SocketPair.CreateAsync();
+        var before = Go2rtc.Signallings.Count;
+        var served = Viewers.ServeAsync(grant, far, gone?.Token ?? CancellationToken.None);
+        if (!Go2rtc.RefusesSignalling)
+        {
+            await Eventually.UntilAsync(() => Go2rtc.Signallings.Count > before, ct: Ct);
+        }
+
+        return new TestViewer(near, served, Go2rtc.Signallings.LastOrDefault());
+    }
+
+    /// <summary>Lets time pass in steps of a second until something is so.</summary>
+    public Task AdvanceUntilAsync(Func<bool> condition) => Eventually.UntilAsync(
+        () =>
+        {
+            if (condition())
+            {
+                return true;
+            }
+
+            Time.Advance(TimeSpan.FromSeconds(1));
+            return false;
+        },
+        ct: Ct);
+
+    public async ValueTask DisposeAsync()
+    {
+        await Broker.DisposeAsync();
+        await Monitor.DisposeAsync();
+        Go2rtc.Dispose();
+        Metrics.Dispose();
+        _loggers.Dispose();
+    }
+}
+
+/// <summary>A client with an open stream.</summary>
+internal sealed class TestViewer(WebSocket socket, Task served, FakeSignalling? signalling)
+{
+    public Task Served => served;
+
+    public FakeSignalling Gateway => signalling!;
+
+    /// <summary>Gets what the client was told at the end.</summary>
+    public string? Reason => socket.CloseStatusDescription;
+
+    public WebSocketCloseStatus? Status => socket.CloseStatus;
+
+    public Task SendAsync(string type, string value) => SendAsync(new SignalMessage(type, value).ToBytes());
+
+    public Task SendAsync(byte[] message) => socket.SendAsync(message, WebSocketMessageType.Text, true, CancellationToken.None);
+
+    public Task<byte[]?> ReadAsync() => SocketPair.ReadAsync(socket);
+
+    public async Task<SignalMessage?> ReadMessageAsync() => await ReadAsync() is { } text ? SignalMessage.Read(text) : null;
+
+    public Task CloseAsync() => socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None);
+
+    /// <summary>Sends an offer and gets the answer.</summary>
+    public async Task ConnectAsync()
+    {
+        await SendAsync(SignalMessage.Offer, VideoHarness.Offer);
+        (await ReadMessageAsync()).ShouldBe(new SignalMessage(SignalMessage.Answer, "answer"));
+    }
+}
+
+internal sealed class FakeCameras : ICameras
+{
+    public ScriptedLive Provider { get; } = new();
+
+    /// <summary>Gets or sets why there is no camera.</summary>
+    public Error? Missing { get; set; }
+
+    public Result<CameraProvider> Find(DeviceId camera) =>
+        Missing is { } missing ? missing : new CameraProvider(new DeviceHandle(new("root", camera.ToString()), "video.camera", "1.0", new Dictionary<string, WpValue>(), []), Provider);
+
+    public string? NameOf(DeviceId camera) => "Gate";
+
+    public Error Shown(DeviceId camera, Error error) => error;
+}
+
+/// <summary>A provider whose live source can change.</summary>
+internal sealed class ScriptedLive : ScriptedVideoProvider, IVideoProvider
+{
+    public StreamSource Source { get; set; } = new(new Uri("rtsp://10.0.0.5/live"), new StreamCredentials("viewer", Password), null, "h264", false);
+
+    ValueTask<Result<StreamSource>> IVideoProvider.GetLiveSourceAsync(DeviceHandle camera, StreamProfile profile, CancellationToken ct)
+    {
+        Calls.Add($"live {profile}");
+        return ValueTask.FromResult<Result<StreamSource>>(Refusal is { } refusal ? refusal : Source);
+    }
+}
+
+/// <summary>Everybody may do everything, except what is in <see cref="Denied"/>.</summary>
+internal sealed class FakeGrants : IRightsEvaluator
+{
+    public ConcurrentDictionary<string, string> Denied { get; } = new();
+
+    public List<(UserId User, string Permission, AuthorizationTarget Target, ClientKind? Client)> Asked { get; } = [];
+
+    public AuthorizationDecision Authorize(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now, ClientKind? client = null)
+    {
+        lock (Asked)
+        {
+            Asked.Add((user, permission.Value, target, client));
+        }
+
+        return Denied.TryGetValue(permission.Value, out var code) ? new(false, GrantConstraints.None, code) : new(true, GrantConstraints.None, null);
+    }
+
+    public bool HasPermission(UserId user, PermissionCode permission, DateTimeOffset now) => throw new NotSupportedException();
+
+    public IVisibleScope GetVisibleScope(UserId user, PermissionCode permission, DateTimeOffset now) => throw new NotSupportedException();
+
+    public IReadOnlyList<GrantExplanation> Explain(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now) => throw new NotSupportedException();
+}
+
+internal sealed class FakeSessions : ISessionRegistry
+{
+    public ConcurrentDictionary<SessionId, bool> Revoked { get; } = new();
+
+    public bool IsRevoked(SessionId id) => Revoked.ContainsKey(id);
+
+    public IReadOnlyList<Session> ListActive(SessionQuery query) => throw new NotSupportedException();
+
+    public Task<Result<Session>> GetAsync(SessionId id, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result> RevokeAsync(SessionId id, string reason, UserId? actor, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<int> RevokeAllAsync(UserId user, string reason, UserId? actor, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<int> RevokeWhereAsync(Func<Session, bool> predicate, string reason, CancellationToken ct) => throw new NotSupportedException();
+
+    public void Touch(SessionId id) => throw new NotSupportedException();
+}
+
+internal sealed class FakeAudit : IAuditSink
+{
+    public ConcurrentQueue<AuditRecord> Records { get; } = new();
+
+    public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
+    {
+        Records.Enqueue(record);
+        return ValueTask.CompletedTask;
+    }
+}

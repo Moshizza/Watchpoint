@@ -125,6 +125,7 @@
     <Project Path="../../tools/wphostid/Watchpoint.Wphostid.csproj" />
   </Folder>
   <Project Path="../../tests/service/Watchpoint.Synoptics.Tests/Watchpoint.Synoptics.Tests.csproj" />
+  <Project Path="../../tests/service/Watchpoint.Video.Tests/Watchpoint.Video.Tests.csproj" />
   <Project Path="Watchpoint.Synoptics/Watchpoint.Synoptics.csproj" />
   <Project Path="Watchpoint.Video/Watchpoint.Video.csproj" />
 </Solution>
