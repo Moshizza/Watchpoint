@@ -17,7 +17,7 @@ internal sealed record RequestReceipt(Guid RequestId, RequestStatus Status);
 internal sealed record RequestAnswer(RequestStatus Status, string? Licence = null, string? Message = null);
 
 /// <summary>Takes the requests of sites, sent by themselves or uploaded by a person (spec LPT §6.1).</summary>
-internal sealed partial class RequestIntake(PortalDbContext db, OrderService orders, SiteRegister sites, TimeProvider time, ILogger<RequestIntake> logger)
+internal sealed partial class RequestIntake(PortalDbContext db, OrderService orders, SiteRegister sites, PortalMeter meter, TimeProvider time, ILogger<RequestIntake> logger)
 {
     private const int MostOpen = 5;
     private const int MostInADay = 10;
@@ -108,6 +108,7 @@ internal sealed partial class RequestIntake(PortalDbContext db, OrderService ord
         }
 
         await transaction.CommitAsync(ct);
+        meter.Reached(RequestStatus.Submitted);
         LogReceived(request.RequestId, request.Kind, uploader is null ? "site" : "upload");
         return new RequestReceipt(request.RequestId, RequestStatus.Submitted);
     }

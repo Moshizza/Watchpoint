@@ -34,6 +34,8 @@ internal sealed class PortalOptions
     public StaffSignInOptions StaffSignIn { get; set; } = new();
 
     public MailOptions Mail { get; set; } = new();
+
+    public TelemetryOptions Telemetry { get; set; } = new();
 }
 
 /// <summary>The signer (§7). Without an address approved requests wait.</summary>
@@ -68,6 +70,13 @@ internal sealed class StaffSignInOptions
 
     /// <summary>The provider's id (<c>sub</c>) of the person who becomes <c>staff.admin</c> while there is none.</summary>
     public string? FirstAdministrator { get; set; }
+}
+
+/// <summary>Where metrics and traces go (§11). Without an endpoint they go nowhere.</summary>
+internal sealed class TelemetryOptions
+{
+    /// <summary>The OTLP address (gRPC) of the company's collector, e.g. <c>http://collector.example.com:4317</c>.</summary>
+    public string? Endpoint { get; set; }
 }
 
 /// <summary>The company's mail server. Without a host no e-mail is sent.</summary>

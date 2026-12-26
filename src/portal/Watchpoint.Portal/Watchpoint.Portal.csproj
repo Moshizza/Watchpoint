@@ -13,6 +13,10 @@
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
     <PackageReference Include="Serilog.AspNetCore" />
   </ItemGroup>
 
@@ -23,6 +27,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Watchpoint.Portal.Tests" />
+    <InternalsVisibleTo Include="Watchpoint.Portal.TestHost" />
   </ItemGroup>
 
 </Project>

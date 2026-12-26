@@ -31,6 +31,13 @@ part of the product's.
 | [MimeKit.Core](https://www.mimekit.net/) | 5.1.1 | MIT | .NET Foundation and Contributors |
 | [Npgsql](https://github.com/npgsql/npgsql) | 10.0.3 | PostgreSQL | 2025 The Npgsql Development Team |
 | [Npgsql.EntityFrameworkCore.PostgreSQL](https://github.com/npgsql/efcore.pg) | 10.0.3 | PostgreSQL | 2025 The Npgsql Development Team |
+| [OpenTelemetry](https://github.com/open-telemetry/opentelemetry-dotnet) | 1.20.1 | Apache-2.0 | The OpenTelemetry Authors |
+| [OpenTelemetry.Api](https://github.com/open-telemetry/opentelemetry-dotnet) | 1.20.1 | Apache-2.0 | The OpenTelemetry Authors |
+| [OpenTelemetry.Api.ProviderBuilderExtensions](https://github.com/open-telemetry/opentelemetry-dotnet) | 1.20.1 | Apache-2.0 | The OpenTelemetry Authors |
+| [OpenTelemetry.Exporter.OpenTelemetryProtocol](https://github.com/open-telemetry/opentelemetry-dotnet) | 1.20.1 | Apache-2.0 | The OpenTelemetry Authors |
+| [OpenTelemetry.Extensions.Hosting](https://github.com/open-telemetry/opentelemetry-dotnet) | 1.20.1 | Apache-2.0 | The OpenTelemetry Authors |
+| [OpenTelemetry.Instrumentation.AspNetCore](https://github.com/open-telemetry/opentelemetry-dotnet-contrib) | 1.20.2 | Apache-2.0 | The OpenTelemetry Authors |
+| [OpenTelemetry.Instrumentation.Runtime](https://github.com/open-telemetry/opentelemetry-dotnet-contrib) | 1.20.1 | Apache-2.0 | The OpenTelemetry Authors |
 | [Pkcs11Interop](https://www.pkcs11interop.net/) | 5.3.0 | Apache-2.0 | 2012-2025 The Pkcs11Interop Project |
 | [Serilog](https://serilog.net/) | 4.4.0 | Apache-2.0 | Serilog Contributors |
 | [Serilog.AspNetCore](https://github.com/serilog/serilog-aspnetcore) | 10.0.0 | Apache-2.0 | Serilog Contributors |
