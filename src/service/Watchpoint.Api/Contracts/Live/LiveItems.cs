@@ -2,14 +2,15 @@ using MessagePack;
 
 namespace Watchpoint.Api.Contracts.Live;
 
-/// <summary>Item of the <c>system</c> topic (spec API §8.5): node info, maintenance status, licence banner state.</summary>
+/// <summary>Item of the <c>system</c> topic (spec API §8.5): node info, maintenance status, licence banner state, and what is wrong with the place of this node in its cluster.</summary>
 [MessagePackObject]
 public sealed record SystemStateDto(
     [property: Key(0)] Guid NodeId,
     [property: Key(1)] string NodeName,
     [property: Key(2)] string Version,
     [property: Key(3)] bool Maintenance,
-    [property: Key(4)] string? LicenceBanner);
+    [property: Key(4)] string? LicenceBanner,
+    [property: Key(5)] string? ClusterAlert = null);
 
 /// <summary>Item of the <c>jobs</c> topic (spec API §8.5): the status of one job.</summary>
 /// <param name="Id">The job id.</param>

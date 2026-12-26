@@ -351,7 +351,7 @@ export function ObjectEditor(props: {
                 {t('config.editor.revert')}
               </button>
               {props.actions}
-              {draft !== undefined && operation === 'update' ? (
+              {draft !== undefined && operation === 'update' && objectType.permanent !== true ? (
                 <button type="button" className={buttonClass} disabled={readOnly} onClick={() => void store('delete')}>
                   {t('config.editor.delete')}
                 </button>
@@ -405,7 +405,7 @@ export function ObjectEditor(props: {
           <button type="button" className={buttonClass} onClick={() => void reload(false)}>
             {t('config.editor.reload')}
           </button>
-          {theirs.length === 0 ? null : <FieldDiff changes={theirs} />}
+          {theirs.length === 0 ? null : <FieldDiff changes={theirs} type={objectType.type} />}
         </div>
       ) : null}
       {status === 'confirm' && draft === undefined && dirty ? (

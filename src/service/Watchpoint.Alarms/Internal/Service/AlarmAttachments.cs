@@ -89,13 +89,13 @@ internal static class AlarmAttachments
         return page.TryGetValue(out var found, out var error) ? found.Items.Count == 0 ? (DateTimeOffset?)null : found.Items[0].RaisedAt : error;
     }
 
-    /// <summary>The files the comments of an alarm name.</summary>
+    /// <summary>The files the comments of an alarm, and the answers to its photo steps, name.</summary>
     /// <param name="timeline">Its timeline.</param>
     /// <returns>The files.</returns>
     public static IReadOnlySet<FileId> Named(IEnumerable<AlarmTimelineEntry> timeline)
     {
         var named = new HashSet<FileId>();
-        foreach (var entry in timeline.Where(e => e.Kind == "alarm.commented"))
+        foreach (var entry in timeline.Where(e => e.Kind is "alarm.commented" or "alarm.procedureAnswered"))
         {
             if (entry.Body is { ValueKind: JsonValueKind.Object } body && body.TryGetProperty("detail", out var detail) && detail.ValueKind == JsonValueKind.Object
                 && detail.TryGetProperty("attachments", out var files) && files.ValueKind == JsonValueKind.Array)
@@ -109,7 +109,7 @@ internal static class AlarmAttachments
 }
 
 /// <summary>
-/// Who may send, open and delete the files of alarms (spec ALM §7.5, FIL §6.1): whoever may comment on the alarm sends, whoever sees the alarm
+/// Who may send, open and delete the files of alarms (spec ALM §7.5, FIL §6.1): whoever may comment on the alarm, or answer the steps of its procedure, sends, whoever sees the alarm
 /// opens, and nobody deletes.
 /// </summary>
 /// <param name="runtime">The alarms.</param>
@@ -126,7 +126,9 @@ internal sealed class AlarmAttachmentPolicy(AlarmRuntime runtime, AlarmActionRig
     public ValueTask<bool> CanUploadAsync(UploadTarget? target, ICurrentUser user, CancellationToken ct) => ValueTask.FromResult(
         target is { OwnerModule: AlarmAttachments.OwnerModule, EntityType: AlarmAttachments.EntityType }
         && runtime.Find(AlarmId.From(target.EntityId)) is { State: not AlarmState.Closed } alarm
-        && rights.Check(new AlarmAction(AlarmActionVerb.Comment, [alarm.Id], AlarmEndpoints.Actor(user)), alarm).IsSuccess);
+        && (May(AlarmActionVerb.Comment, alarm, user) || May(AlarmActionVerb.AnswerStep, alarm, user)));
+
+    private bool May(AlarmActionVerb verb, Alarm alarm, ICurrentUser user) => rights.Check(new AlarmAction(verb, [alarm.Id], AlarmEndpoints.Actor(user)), alarm).IsSuccess;
 
     /// <inheritdoc />
     public async ValueTask<Error?> RefuseUploadAsync(UploadTarget? target, ICurrentUser user, CancellationToken ct)
@@ -207,8 +209,13 @@ internal sealed class AlarmAttachmentCheck(IFileStore? files, IFileReferences? r
         return refused.Count == 0 ? null : Error.Validation(AlarmErrors.AttachmentInvalid, refused);
     }
 
-    /// <summary>One answer for every reason: whether a file exists is not said to whoever may not know it.</summary>
-    private async Task<bool> AcceptsAsync(AlarmId alarm, UserId? user, FileId id, CancellationToken ct) =>
+    /// <summary>Whether a comment or an answer of this person on this alarm may name a file; for every reason the same: whether a file exists is not said.</summary>
+    /// <param name="alarm">The alarm.</param>
+    /// <param name="user">Who comments or answers.</param>
+    /// <param name="id">The file.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns><see langword="true"/> when accepted.</returns>
+    public async Task<bool> AcceptsAsync(AlarmId alarm, UserId? user, FileId id, CancellationToken ct) =>
         files is not null && references is not null && user is not null
         && (await files.GetInfoAsync(id, ct).ConfigureAwait(false)).TryGetValue(out var file, out _)
         && file.State == FileState.Available

@@ -1229,6 +1229,9 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                     NameDefault = site.Name.Default,
                     NameTranslations = JsonSerializer.Serialize(site.Name.Translations),
                     DefaultTimezone = site.DefaultTimezone,
+                    Address = site.Address,
+                    GeoLat = site.Coordinates?.Latitude,
+                    GeoLon = site.Coordinates?.Longitude,
                     RowVersion = site.Version,
                     CreatedAt = now,
                     UpdatedAt = now
@@ -1239,6 +1242,9 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 existingSite.NameDefault = site.Name.Default;
                 existingSite.NameTranslations = JsonSerializer.Serialize(site.Name.Translations);
                 existingSite.DefaultTimezone = site.DefaultTimezone;
+                existingSite.Address = site.Address;
+                existingSite.GeoLat = site.Coordinates?.Latitude;
+                existingSite.GeoLon = site.Coordinates?.Longitude;
                 existingSite.RowVersion = site.Version;
                 existingSite.UpdatedAt = now;
                 db.Sites.Update(existingSite);
@@ -1265,6 +1271,8 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                     Depth = loc.Depth,
                     Tz = loc.Tz,
                     Address = loc.Address,
+                    GeoLat = loc.Coordinates?.Latitude,
+                    GeoLon = loc.Coordinates?.Longitude,
                     Notes = loc.Notes,
                     CustomFields = JsonSerializer.Serialize(loc.CustomFields),
                     SortOrder = loc.SortOrder,
@@ -1283,6 +1291,8 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 el.Depth = loc.Depth;
                 el.Tz = loc.Tz;
                 el.Address = loc.Address;
+                el.GeoLat = loc.Coordinates?.Latitude;
+                el.GeoLon = loc.Coordinates?.Longitude;
                 el.Notes = loc.Notes;
                 el.CustomFields = JsonSerializer.Serialize(loc.CustomFields);
                 el.SortOrder = loc.SortOrder;

@@ -141,7 +141,13 @@ public sealed class TestWorkOwnership : IWorkOwnership
     /// <returns>A task that completes when the connection is released.</returns>
     public async Task HandOverAsync(ConnectionId connection, CancellationToken ct)
     {
-        Lose(connection);
+        ulong? held;
+        lock (_gate)
+        {
+            held = _connections.Remove(connection, out var token) ? token : null;
+        }
+
+        Changed?.Invoke(new WorkOwnershipChange(OwnedWork.OfConnection(connection), false, held));
         await Task.WhenAll(_finish.Select(f => f(OwnedWork.OfConnection(connection), ct))).ConfigureAwait(false);
     }
 

@@ -6,31 +6,45 @@ import { useState } from 'react';
 /** The codes the `system` topic shows (LIC §11); a licensed or not yet known site shows none. */
 const codes = ['trial', 'trialEnding', 'grace', 'restricted', 'unlicensed'];
 
-// SystemStateDto as sent: node id, name, version, maintenance, licence banner.
-const codeOf = (item: unknown): string | undefined => {
-  const code: unknown = Array.isArray(item) ? (item as unknown[])[4] : undefined;
-  return typeof code === 'string' && codes.includes(code) ? code : undefined;
+/** The codes a node shows about its place in the cluster (CLU §10). */
+const clusterCodes = ['drainedAlone'];
+
+/** What the `system` topic says to everybody on this node. */
+export interface SystemCodes {
+  readonly licence?: string;
+  readonly cluster?: string;
+}
+
+// SystemStateDto as sent: node id, name, version, maintenance, licence banner, cluster alert.
+const codesOf = (item: unknown): SystemCodes => {
+  const at = (index: number, known: string[]): string | undefined => {
+    const code: unknown = Array.isArray(item) ? (item as unknown[])[index] : undefined;
+    return typeof code === 'string' && known.includes(code) ? code : undefined;
+  };
+  const licence = at(4, codes);
+  const cluster = at(5, clusterCodes);
+  return { ...(licence === undefined ? {} : { licence }), ...(cluster === undefined ? {} : { cluster }) };
 };
 
-/** The licence code of the `system` topic: one subscription for both places it is shown. */
-export function useLicenceCode(): string | undefined {
-  const [code, setCode] = useState<string | undefined>(undefined);
+/** The codes of the `system` topic: one subscription for all the places they are shown. */
+export function useSystemCodes(): SystemCodes {
+  const [shown, setShown] = useState<SystemCodes>({});
   useLiveSubscription<unknown, unknown>(
     'system',
     {},
     {
       onSnapshot: (items) => {
-        setCode(codeOf(items[0]));
+        setShown(codesOf(items[0]));
       },
       onDelta: (item) => {
-        setCode(codeOf(item));
+        setShown(codesOf(item));
       },
       onResync: () => {
-        setCode(undefined);
+        setShown({});
       },
     },
   );
-  return code;
+  return shown;
 }
 
 /**
@@ -70,6 +84,21 @@ export function LicenceBanner({ code, placement }: { code: string | undefined; p
         <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
         <span className="min-w-0 truncate group-focus:whitespace-normal">{text}</span>
       </button>
+    </div>
+  );
+}
+
+/** Nobody supervises the site, and this node could: a line on every screen of it that stays until somebody does something. */
+export function ClusterBanner({ code }: { code: string | undefined }) {
+  const t = useT('app');
+  return code === undefined ? null : (
+    <div
+      role="alert"
+      data-testid="cluster-banner"
+      className="flex shrink-0 items-center gap-2 border-b-2 border-wp-state-alarm-fg bg-wp-state-alarm-bg px-2 py-0.5 text-sm font-semibold text-wp-state-alarm-fg"
+    >
+      <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>{t(`shell.cluster.${code}`)}</span>
     </div>
   );
 }

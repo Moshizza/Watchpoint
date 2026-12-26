@@ -142,6 +142,14 @@ internal abstract record Trigger
         public override IReadOnlyList<Parameter> Given => Parameters;
     }
 
+    /// <summary>Another system starts it with a signed request.</summary>
+    /// <param name="Parameters">What it sends.</param>
+    internal sealed record Webhook(IReadOnlyList<Parameter> Parameters) : Trigger
+    {
+        /// <inheritdoc />
+        public override IReadOnlyList<Parameter> Given => Parameters;
+    }
+
     /// <summary>A time comes.</summary>
     /// <param name="When">The times.</param>
     internal sealed record Schedule(AutomationTimes When) : Trigger;
@@ -151,13 +159,13 @@ internal abstract record Trigger
     internal sealed record Maintenance(IReadOnlyList<MaintenanceEdge> Changes) : Trigger;
 
     /// <summary>Gets a value indicating whether a device is behind the start.</summary>
-    public bool HasDevice => this is not (Manual or Called or Schedule or Maintenance);
+    public bool HasDevice => this is not (Manual or Called or Webhook or Schedule or Maintenance);
 
     /// <summary>Gets what whoever starts it gives.</summary>
     public virtual IReadOnlyList<Parameter> Given => [];
 }
 
-/// <summary>A value given when an automation is started by hand or by another one.</summary>
+/// <summary>A value given when an automation is started by hand, by another one or by another system.</summary>
 /// <param name="Name">The name.</param>
 /// <param name="Type">The type.</param>
 /// <param name="Required">Whether it must be given.</param>

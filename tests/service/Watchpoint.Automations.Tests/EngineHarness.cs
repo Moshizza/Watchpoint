@@ -20,7 +20,9 @@ using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Registry.Contracts;
 using Watchpoint.Rights.Contracts;
+using Watchpoint.Secrets.Contracts;
 using Watchpoint.Testing.Logging;
 
 namespace Watchpoint.Automations.Tests;
@@ -352,6 +354,37 @@ internal sealed class FakeHistory : IRunHistoryStore
     }
 }
 
+/// <summary>Secrets by their owner.</summary>
+internal sealed class FakeVault : ISecretVault
+{
+    public Dictionary<SecretId, (SecretOwner Owner, byte[] Value, int Version)> Secrets { get; } = [];
+
+    public Task<Result<SecretId>> CreateAsync(string name, SecretKind kind, SecretOwner owner, ReadOnlyMemory<byte> value, DateTimeOffset? expiresAt, CancellationToken ct)
+    {
+        var id = SecretId.New();
+        Secrets[id] = (owner, value.ToArray(), 1);
+        return Task.FromResult<Result<SecretId>>(id);
+    }
+
+    public Task<Result> ReplaceAsync(SecretId id, SecretOwner caller, ReadOnlyMemory<byte> value, DateTimeOffset? expiresAt, CancellationToken ct)
+    {
+        Secrets[id] = (caller, value.ToArray(), Secrets[id].Version + 1);
+        return Task.FromResult(Result.Success());
+    }
+
+    public Task<Result<SecretValue>> ReadAsync(SecretId id, SecretOwner caller, string purpose, CancellationToken ct) =>
+        Task.FromResult(Secrets.TryGetValue(id, out var s) && s.Owner == caller ? (Result<SecretValue>)SecretValue.Copy(s.Value) : Error.NotFound("secrets.not_found"));
+
+    public Task<Result> DeleteAsync(SecretId id, SecretOwner caller, CancellationToken ct) => Task.FromResult(Secrets.Remove(id) ? Result.Success() : Result.Failure(Error.NotFound("secrets.not_found")));
+
+    public Task<Result<SecretMetadata>> GetMetadataAsync(SecretId id, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<SecretMetadata>> ListAsync(SecretOwner? owner, CancellationToken ct) => Task.FromResult<IReadOnlyList<SecretMetadata>>([.. Secrets.Where(s => s.Value.Owner == owner)
+        .Select(s => new SecretMetadata(s.Key, "hook", SecretKind.Token, s.Value.Owner, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, null, null, s.Value.Version))]);
+
+    public Task<Result<int>> RewrapAllAsync(CancellationToken ct) => throw new NotSupportedException();
+}
+
 /// <summary>Proofs that work once.</summary>
 internal sealed class FakeProofs : IStepUpProofs
 {
@@ -429,6 +462,10 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
     /// <summary>The times of the automations, for the time triggers of this node.</summary>
     public ScheduleTriggers Schedules(IAutomationTimes times, IActiveCalendars calendars, FakeRegistry registry) =>
         new(times, _catalog, Store, Journal, calendars, new SiteZone(registry), _loggers.CreateLogger<ScheduleTriggers>());
+
+    /// <summary>The webhooks of this node.</summary>
+    public AutomationHooks Hooks(EngineSite site) => new(_catalog, Store, Journal, site.History, Control, site.Vault, site.Proofs, new FakeNames(site.Harness.Users), _time,
+        _loggers.CreateLogger<AutomationHooks>(), site.Audit);
 
     /// <summary>The starts for other modules, on this node.</summary>
     public AutomationStarts Starts(EngineSite site) => new(_catalog, Store, Journal, site.Harness.Identities);
@@ -553,6 +590,8 @@ internal sealed class EngineSite : IDisposable
     public FakeHistory History { get; } = new();
 
     public FakeProofs Proofs { get; } = new();
+
+    public FakeVault Vault { get; } = new();
 
     public FakeAudit Audit { get; } = new();
 

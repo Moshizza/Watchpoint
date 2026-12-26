@@ -142,6 +142,7 @@ internal sealed class RunFold(IEnumerable<RunRow> runs, IEnumerable<RunStepRow> 
 
     private static string KindOf(IReadOnlyDictionary<string, WpValue> trigger) => trigger.ContainsKey("user") ? "manual"
         : trigger.ContainsKey("caller") ? "called"
+        : trigger.ContainsKey("request") ? "webhook"
         : trigger.ContainsKey("alarm") ? "alarm"
         : trigger.ContainsKey("commandId") ? "commandResult"
         : trigger.ContainsKey("event") ? "event"

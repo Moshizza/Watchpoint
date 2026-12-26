@@ -31,6 +31,12 @@ public static class AutomationPermissions
 
     /// <summary>Answer the questions of automations.</summary>
     public const string Answer = "automations.answer";
+
+    /// <summary>See the configuration of automations.</summary>
+    public const string ConfigView = "config.automations.view";
+
+    /// <summary>Change the configuration of automations.</summary>
+    public const string ConfigEdit = "config.automations.edit";
 }
 
 /// <summary>The HTTP endpoints of the automations (spec AUT §11). The documents are edited through the drafts of the configuration.</summary>
@@ -48,6 +54,10 @@ public static class AutomationEndpoints
         var automations = endpoints.MapGroup("/api/v1/automations").WithTags("Automations");
         automations.MapGet("/", List).RequirePermission(AutomationPermissions.View).OperationRead().WithName("Automations_List").WithSummary("The published automations the caller may see");
         automations.MapPost("/{id:guid}/start", StartAsync).RequirePermission(AutomationPermissions.Run).WithName("Automations_Start").WithSummary("Start an automation by hand");
+        automations.MapPost("/{id:guid}/hook-secret", MakeHookSecretAsync).RequirePermission(AutomationPermissions.ConfigEdit).ConfigurationEndpoint().WithName("Automations_MakeHookSecret")
+            .WithSummary("Make the secret of a webhook, shown once; an older one counts no more");
+        automations.MapPost("/hooks/{id:guid}", TakeHookAsync).AllowAnonymous().WithMetadata(new RequestSizeLimitAttribute(AutomationHooks.MaxBody)).WithName("Automations_Hook")
+            .WithSummary("Start an automation from another system (signature validated)");
         var runs = endpoints.MapGroup("/api/v1/automation-runs").WithTags("Automations");
         runs.MapGet("/", ListRunsAsync).RequirePermission(AutomationPermissions.View).WithPaging().OperationRead().WithName("AutomationRuns_List").WithSummary("Runs and starts that did not run, the newest first");
         runs.MapGet("/{id:guid}", GetRunAsync).RequirePermission(AutomationPermissions.View).OperationRead().WithName("AutomationRuns_Get").WithSummary("A run with its steps");
@@ -64,6 +74,14 @@ public static class AutomationEndpoints
             .RequirePermission(AutomationPermissions.Answer).WithName("AutomationTasks_Answer").WithSummary("Answer a question of an automation: the first answer counts");
         return endpoints;
     }
+
+    /// <summary>The body of <c>hook-secret</c>.</summary>
+    internal sealed record HookSecretBody(string? StepUpToken);
+
+    /// <summary>The secret of a webhook.</summary>
+    /// <param name="Path">Where to send to.</param>
+    /// <param name="Secret">The secret: it cannot be read again.</param>
+    internal sealed record HookSecretDto(string Path, string Secret);
 
     /// <summary>The body of <c>answer</c>.</summary>
     internal sealed record AnswerBody(string? Answer);
@@ -199,6 +217,18 @@ public static class AutomationEndpoints
     {
         var started = await control.StartAsync(AutomationId.From(id), new StartByHand(body?.Parameters, body?.StepUpToken, body?.ClientKey), CallerOf(http), ct).ConfigureAwait(false);
         return HttpResults.From(started, run => Results.Json(new StartedDto(run.Value), ApiJson.Options, statusCode: StatusCodes.Status202Accepted));
+    }
+
+    private static async Task<IResult> MakeHookSecretAsync(Guid id, HookSecretBody? body, HttpContext http, [FromServices] AutomationHooks hooks, CancellationToken ct) =>
+        HttpResults.From(await hooks.MakeSecretAsync(AutomationId.From(id), body?.StepUpToken, CallerOf(http), ct).ConfigureAwait(false),
+            secret => ApiResults.Ok(new HookSecretDto(AutomationHooks.PathOf(AutomationId.From(id)), secret)));
+
+    private static async Task<IResult> TakeHookAsync(Guid id, HttpContext http, [FromServices] AutomationHooks hooks, CancellationToken ct)
+    {
+        using var body = new MemoryStream();
+        await http.Request.Body.CopyToAsync(body, ct).ConfigureAwait(false);
+        return HttpResults.From(await hooks.TakeAsync(AutomationId.From(id), http.Request.Headers[HookSignature.Header].FirstOrDefault(), body.ToArray(), ct).ConfigureAwait(false),
+            () => Results.StatusCode(StatusCodes.Status202Accepted));
     }
 
     private static async Task<IResult> DoneAsync(Task<Result> change) => HttpResults.From(await change.ConfigureAwait(false), () => Results.NoContent());
