@@ -9,6 +9,7 @@ using Watchpoint.Automations.Internal.Storage;
 using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Storage.Contracts;
@@ -36,11 +37,12 @@ namespace Watchpoint.Automations.Internal.Engine;
 /// <param name="maintenance">Whether maintenance pauses automations.</param>
 /// <param name="metrics">The metrics.</param>
 /// <param name="reports">Tells the operators.</param>
+/// <param name="effects">What steps do outside, commands aside; asked for at the first use, like the commands.</param>
 /// <param name="time">The clock.</param>
 /// <param name="logger">The logger.</param>
 internal sealed class AutomationEngine(RunStore store, RunJournal journal, AutomationCatalog catalog, IAutomationStore automations, IdentityCheck identities, Func<ICommandService> commands,
     ILogConsumerFactory consumers, IEventLogReader reader, ILogRecordTypeRegistry registry, IEventLogIdentity log, IActiveCalendars calendars, SiteZone zone, TriggerDevice devices, AutomationsOptions options,
-    IAutomationMaintenance maintenance, AutomationMetrics metrics, IAutomationReports reports, TimeProvider time, ILogger<AutomationEngine> logger)
+    IAutomationMaintenance maintenance, AutomationMetrics metrics, IAutomationReports reports, Func<IAutomationEffects> effects, TimeProvider time, ILogger<AutomationEngine> logger)
 {
     /// <summary>How many starts of an automation that do not run for the same reason are recorded one by one within a minute; the others are counted.</summary>
     public const int SkipsInFull = 10;
@@ -52,6 +54,11 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
     private static readonly TimeSpan _look = TimeSpan.FromSeconds(1);
 
     private static readonly TimeSpan _poll = TimeSpan.FromMilliseconds(100);
+    /// <summary>How long an engine asks for something that is no command until it answers.</summary>
+    private static readonly TimeSpan _effectWithin = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long an alarm that is not found is looked for: another node may have raised it just now.</summary>
+    private static readonly TimeSpan _shownWithin = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan _tick = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan _retry = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan _lastWords = TimeSpan.FromSeconds(2);
@@ -77,6 +84,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
     private readonly IAutomationMaintenance _maintenance = maintenance;
     private readonly AutomationMetrics _metrics = metrics;
     private readonly IAutomationReports _reports = reports;
+    private readonly Func<IAutomationEffects> _effects = effects;
     private readonly TimeProvider _time = time;
     private readonly ILogger<AutomationEngine> _logger = logger;
 
@@ -139,6 +147,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
         private readonly ConcurrentDictionary<AutomationRunId, Task> _driven = new();
         private readonly ConcurrentDictionary<AutomationId, bool> _warned = new();
         private readonly Dictionary<(AutomationId, string), Skips> _skips = [];
+        private readonly Dictionary<AutomationId, Raises> _raises = [];
         private readonly List<LogRecord> _early = [];
         private Task _feeds = Task.CompletedTask;
         private bool _started;
@@ -349,15 +358,17 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
         }
 
         /// <summary>The version of a start. The other starts do not wait for a database that is away.</summary>
-        private async Task<CompiledAutomation?> FindAsync(RunStart start)
+        private Task<CompiledAutomation?> FindAsync(RunStart start) => FindAsync(start.Automation, start.Version);
+
+        private async Task<CompiledAutomation?> FindAsync(AutomationId automation, long version)
         {
             try
             {
-                return await engine._catalog.FindAsync(start.Automation, start.Version, ct).ConfigureAwait(false);
+                return await engine._catalog.FindAsync(automation, version, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is StorageException or DbException)
             {
-                AutomationsLog.WaitingForDatabase(engine._logger, engine.KeyOf(start.Automation), ex);
+                AutomationsLog.WaitingForDatabase(engine._logger, engine.KeyOf(automation), ex);
                 return null;
             }
         }
@@ -533,7 +544,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                     catch (Exception ex) when (ex is not (OperationCanceledException or JournalReplacedException))
                     {
                         AutomationsLog.RunFailed(engine._logger, engine.KeyOf(run.Automation), id.Value, ex);
-                        await FinishAsync(run, new RunEvent.Finished(RunStatus.Failed, AutomationErrors.RunFailed, null, PlaceOf(run))).ConfigureAwait(false);
+                        await EndAsync(await FindAsync(run.Automation, run.Version).ConfigureAwait(false), run, new RunEvent.Finished(RunStatus.Failed, AutomationErrors.RunFailed, null, PlaceOf(run))).ConfigureAwait(false);
                     }
                 }
             }
@@ -615,7 +626,17 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             {
                 if (!happens.Begins || !await RefusedAsync(compiled, run, live).ConfigureAwait(false))
                 {
-                    await WriteAsync(run, happens.Event).ConfigureAwait(false);
+                    await WriteAsync(compiled, run, happens.Event).ConfigureAwait(false);
+                }
+
+                return;
+            }
+
+            if (moves.OfType<RunMove.Acts>().FirstOrDefault(m => run.Strands[m.Strand].Current is null) is { } effect)
+            {
+                if (!await RefusedAsync(compiled, run, live).ConfigureAwait(false))
+                {
+                    await WriteAsync(compiled, run, new RunEvent.StepStarted(effect.Strand, run.Steps + 1, effect.Step.Id, Volatile.Read(ref _observed))).ConfigureAwait(false);
                 }
 
                 return;
@@ -626,7 +647,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                 if (!await RefusedAsync(compiled, run, live).ConfigureAwait(false))
                 {
                     var system = begins.Request!.Target is CommandTargetSpec.Device ? 0 : (await engine._reader.GetEndAsync(LogStream.Sys, ct).ConfigureAwait(false))?.LastSequence ?? 0;
-                    await WriteAsync(run, new RunEvent.StepStarted(begins.Strand, run.Steps + 1, begins.Step.Id, Volatile.Read(ref _observed), system)).ConfigureAwait(false);
+                    await WriteAsync(compiled, run, new RunEvent.StepStarted(begins.Strand, run.Steps + 1, begins.Step.Id, Volatile.Read(ref _observed), system)).ConfigureAwait(false);
                 }
 
                 return;
@@ -641,7 +662,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             }
 
             // The refusal of a single command does not say which step asked for it.
-            var unsure = run.Strands.Values.Count(x => x.Current is { } c && x.Sent is null && inherited.Contains(c.Record));
+            var unsure = moves.OfType<RunMove.Sends>().Select(m => run.Strands[m.Strand]).Count(x => x.Sent is null && inherited.Contains(x.Current!.Record));
             foreach (var sends in moves.OfType<RunMove.Sends>())
             {
                 var step = new StepAt(id, sends.Strand, run.Strands[sends.Strand].Current!);
@@ -649,6 +670,15 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                 {
                     sending.Add(new Sending(step, sends.Step, engine._time.GetTimestamp(),
                         ResultAsync(compiled, run, step, sends, unsure: inherited.Contains(step.Current.Record), alone: unsure == 1)));
+                }
+            }
+
+            foreach (var acts in moves.OfType<RunMove.Acts>())
+            {
+                var step = new StepAt(id, acts.Strand, run.Strands[acts.Strand].Current!);
+                if (!sending.Exists(x => x.Step.Current.Record == step.Current.Record))
+                {
+                    sending.Add(new Sending(step, acts.Step, engine._time.GetTimestamp(), EffectAsync(step, acts)));
                 }
             }
 
@@ -674,7 +704,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                 : null;
             if (refusal is not null)
             {
-                await FinishAsync(run, refusal).ConfigureAwait(false);
+                await EndAsync(compiled, run, refusal).ConfigureAwait(false);
             }
 
             return refusal is not null;
@@ -731,16 +761,16 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             engine._metrics.StepTook(engine._time.GetElapsedTime(answered.Began));
             if (result.Error is { } error)
             {
-                AutomationsLog.StepFailed(engine._logger, compiled.Automation.Key, answered.Command.Id, error);
+                AutomationsLog.StepFailed(engine._logger, compiled.Automation.Key, answered.Of.Id, error);
             }
 
-            await WriteAsync(run, RunLogic.Done(compiled, run, answered.Step.Strand, answered.Command, result)).ConfigureAwait(false);
+            await WriteAsync(compiled, run, RunLogic.Done(compiled, run, answered.Step.Strand, answered.Of, result)).ConfigureAwait(false);
         }
 
         /// <summary>Writes what happens in a run.</summary>
-        private Task WriteAsync(RunState run, RunEvent happens) => happens switch
+        private Task WriteAsync(CompiledAutomation compiled, RunState run, RunEvent happens) => happens switch
         {
-            RunEvent.Finished e => FinishAsync(run, e),
+            RunEvent.Finished e => EndAsync(compiled, run, e),
             RunEvent.StepStarted e => AppendAsync(AutomationRecords.StepStarted,
                 new StepStartedBody(run.Id, e.Number, e.Step, e.Log, e.System, StrandOf(e.Strand), e.Until, e.Opens.Count == 0 ? null : e.Opens), run.Automation, run.Id),
             RunEvent.RoundStarted e => AppendAsync(AutomationRecords.RoundStarted, new RoundStartedBody(run.Id, e.Strand, e.Round, e.First), run.Automation, run.Id),
@@ -748,6 +778,169 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                 new StepCompletedBody(run.Id, e.Number, e.Step, e.Next, e.Branch, e.Error, e.Vars, e.Results, StrandOf(e.Strand), e.Stopped.Count == 0 ? null : e.Stopped, e.Cause), run.Automation, run.Id),
             _ => throw new InvalidOperationException($"{happens.GetType().Name} has no record."),
         };
+
+        /// <summary>
+        /// Ends a run; when it failed and its automation says so, an alarm is raised first: a node that stops in between raises it again, which is the same alarm.
+        /// Without an answer the run ends all the same.
+        /// </summary>
+        private async Task EndAsync(CompiledAutomation? compiled, RunState run, RunEvent.Finished e)
+        {
+            if (compiled is { Automation: { FailurePolicy: FailurePolicy.StopAndAlarm } automation } && e.Status is RunStatus.Failed or RunStatus.TimedOut)
+            {
+                var result = await AskAsync(new EffectRequest.Raise(RunLogic.FailureOf(automation, run.Id, e.Error)), () => Store.Find(run.Id) is not null).ConfigureAwait(false);
+                if (result?.Error is { } error)
+                {
+                    AutomationsLog.AlarmNotRaised(engine._logger, automation.Key, run.Id.Value, error);
+                }
+            }
+
+            if (Store.Find(run.Id) is not null)
+            {
+                await FinishAsync(run, e).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>Does what a step under way asks for, one after the other.</summary>
+        /// <returns>The result; <see langword="null"/>: the run ended or went on without it.</returns>
+        private async Task<StepResult?> EffectAsync(StepAt step, RunMove.Acts acts)
+        {
+            await Task.Yield();
+            if (acts.Error is { } impossible)
+            {
+                return new StepResult(0, 0, impossible);
+            }
+
+            var last = new StepResult(0, 0, null);
+            foreach (var effect in acts.Effects)
+            {
+                // Decided once: what is asked again stays the same.
+                var asked = effect is EffectRequest.Raise { Alarm: var raised } ? new EffectRequest.Raise(Limited(raised)) : effect;
+                if (await AskAsync(asked, () => At(step) is not null).ConfigureAwait(false) is not { } result)
+                {
+                    return null;
+                }
+
+                if (result.Error is not null)
+                {
+                    return result;
+                }
+
+                if (asked is EffectRequest.Raise { Alarm: var done } && result.Alarm == done.Id)
+                {
+                    Raised(done);
+                }
+
+                last = result;
+            }
+
+            return last;
+        }
+
+        /// <summary>
+        /// An automation that raises too many alarms within a minute would bury every other alarm: from then on they are counted in its last one that is at least
+        /// as urgent, so that none is hidden behind a lesser one. Without such an alarm it is raised.
+        /// </summary>
+        private AlarmToRaise Limited(AlarmToRaise alarm)
+        {
+            lock (_raises)
+            {
+                if (!_raises.TryGetValue(alarm.Automation, out var raises))
+                {
+                    return alarm;
+                }
+
+                raises.Alarms.RemoveAll(a => a.At <= Now - TimeSpan.FromMinutes(1));
+                if (raises.Alarms.Count < engine._options.MaxAlarmsPerMinute || raises.Alarms.FindLast(a => a.Alarm.Priority <= alarm.Priority) is not { Alarm: { } last })
+                {
+                    return alarm;
+                }
+
+                if (Now - raises.Warned >= TimeSpan.FromMinutes(1))
+                {
+                    raises.Warned = Now;
+                    AutomationsLog.TooManyAlarms(engine._logger, engine.KeyOf(alarm.Automation), engine._options.MaxAlarmsPerMinute);
+                }
+
+                return alarm with { CountedIn = last.Id, CountedInDevice = last.Device };
+            }
+        }
+
+        private void Raised(AlarmToRaise alarm)
+        {
+            lock (_raises)
+            {
+                if (!_raises.TryGetValue(alarm.Automation, out var raises))
+                {
+                    _raises[alarm.Automation] = raises = new Raises();
+                }
+
+                raises.Alarms.Add((Now, alarm));
+            }
+        }
+
+        /// <summary>Asks for something until there is an answer. The id is always the same, so what was done is not done again.</summary>
+        /// <param name="effect">What to do.</param>
+        /// <param name="wanted">Whether it is still wanted.</param>
+        /// <returns>The result; <see langword="null"/>: it is no longer wanted.</returns>
+        private async Task<StepResult?> AskAsync(EffectRequest effect, Func<bool> wanted)
+        {
+            var began = Now;
+            var maybe = false;
+            while (true)
+            {
+                string code;
+                try
+                {
+                    var effects = engine._effects();
+                    AlarmId? alarm = null;
+                    Error? error;
+                    switch (effect)
+                    {
+                        case EffectRequest.Raise { Alarm: var raised }:
+                            error = (await effects.RaiseAsync(raised, ct).ConfigureAwait(false)).TryGetValue(out var id, out var refused) ? null : refused;
+                            alarm = error is null ? id : null;
+                            break;
+                        case EffectRequest.Change { What: var change }:
+                            error = await effects.ChangeAsync(change, ct).ConfigureAwait(false) is { IsSuccess: false } failed ? failed.Error : null;
+                            break;
+                        case EffectRequest.Send { Message: var message }:
+                            error = await effects.SendAsync(message, ct).ConfigureAwait(false) is { IsSuccess: false } unsent ? unsent.Error : null;
+                            break;
+                        default:
+                            throw new InvalidOperationException($"{effect.GetType().Name} cannot be done.");
+                    }
+
+                    if (error is null)
+                    {
+                        return new StepResult(0, 0, null, alarm);
+                    }
+
+                    code = error.Code.Value;
+                    if (error.Kind != ErrorKind.Unavailable && !(error.Kind == ErrorKind.NotFound && Now - began < _shownWithin))
+                    {
+                        return new StepResult(0, 0, code);
+                    }
+
+                    maybe |= code == PipelineErrors.OperationNotConfirmedCode;
+                }
+                catch (Exception ex) when (ex is PipelineException or StorageException or DbException)
+                {
+                    (code, maybe) = ((ex as PipelineException)?.Error.Code.Value ?? AutomationErrors.StepEffectUnknown, true);
+                }
+
+                if (!wanted())
+                {
+                    return null;
+                }
+
+                if (Now - began + _retry >= _effectWithin)
+                {
+                    return new StepResult(0, 0, maybe ? AutomationErrors.StepEffectUnknown : code);
+                }
+
+                await Task.Delay(_retry, engine._time, ct).ConfigureAwait(false);
+            }
+        }
 
         private static string? StrandOf(string strand) => strand.Length == 0 ? null : strand;
 
@@ -959,8 +1152,16 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
         /// <summary>A step of a run that is under way.</summary>
         private sealed record StepAt(AutomationRunId Run, string Strand, StepUnderWay Current);
 
-        /// <summary>A step that waits for its command.</summary>
-        private sealed record Sending(StepAt Step, Step.Command Command, long Began, Task<StepResult?> Result);
+        /// <summary>A step that waits for its command, or for what else it does outside.</summary>
+        private sealed record Sending(StepAt Step, Step Of, long Began, Task<StepResult?> Result);
+
+        /// <summary>The alarms an automation raised within the last minute.</summary>
+        private sealed class Raises
+        {
+            public List<(DateTimeOffset At, AlarmToRaise Alarm)> Alarms { get; } = [];
+
+            public DateTimeOffset Warned { get; set; } = DateTimeOffset.MinValue;
+        }
 
         private sealed class Skips(DateTimeOffset since)
         {

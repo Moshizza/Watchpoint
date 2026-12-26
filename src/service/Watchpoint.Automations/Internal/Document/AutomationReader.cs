@@ -26,7 +26,7 @@ internal static partial class AutomationReader
 
     /// <summary>The steps of the specification this version does not run.</summary>
     private static readonly HashSet<string> _laterSteps = new(
-        ["raiseAlarm", "updateAlarm", "closeAlarm", "comment", "notify", "showOnScreens", "setVirtual", "startAutomation", "callScript", "http", "bookmark", "snapshot",
+        ["showOnScreens", "setVirtual", "startAutomation", "callScript", "http", "bookmark", "snapshot",
             "askOperator"], StringComparer.Ordinal);
 
     /// <summary>How deep steps can hold others.</summary>
@@ -281,6 +281,15 @@ internal static partial class AutomationReader
                     var source = Expression(f, "value", required: true);
                     step = variable is null || source is null ? null : new Step.SetVariable(at, f.Path, variable, source);
                     break;
+                case "raiseAlarm":
+                    step = RaiseAlarm(f, at);
+                    break;
+                case "updateAlarm" or "comment" or "closeAlarm":
+                    step = ChangeAlarm(f, at, type);
+                    break;
+                case "notify":
+                    step = Notify(f, at);
+                    break;
                 case "wait":
                     f.Get("duration", required: true);
                     step = new Step.Wait(at, f.Path, f.Duration("duration", TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), TimeSpan.FromDays(7)));
@@ -308,7 +317,7 @@ internal static partial class AutomationReader
                     step = new Step.End(at, f.Path, f.Word("status", (EndStatus?)EndStatus.Succeeded) == EndStatus.Failed, f.Template("message"));
                     break;
                 default:
-                    Unknown(f, "type", type, _laterSteps, ["command", "if", "switch", "setVariable", "wait", "waitUntil", "repeat", "parallel", "try", "end"]);
+                    Unknown(f, "type", type, _laterSteps, ["command", "if", "switch", "setVariable", "raiseAlarm", "updateAlarm", "comment", "closeAlarm", "notify", "wait", "waitUntil", "repeat", "parallel", "try", "end"]);
                     continue;
             }
 
@@ -413,7 +422,7 @@ internal static partial class AutomationReader
         var timeout = f.Duration("timeout", TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1), TimeSpan.FromHours(1));
         CommandPriority? priority = f.Get("priority") is null ? null : f.Word<CommandPriority>("priority");
         var reason = f.Text("reason", maxLength: 500);
-        bool? goesOn = f.Get("onFailure") is null ? null : f.Word<OnFailure>("onFailure") == OnFailure.Continue;
+        var goesOn = GoesOn(f);
         Dictionary<string, string> outputs = new(StringComparer.Ordinal);
         if (f.Object("outputs") is { } o)
         {
@@ -430,6 +439,62 @@ internal static partial class AutomationReader
 
         return target is null || !known || await is null ? null
             : new Step.Command(id, f.Path, target, path, arguments?.Clone() ?? _noArguments, await.Value, timeout, priority, reason, goesOn, outputs);
+    }
+
+    private static bool? GoesOn(Fields f) => f.Get("onFailure") is null ? null : f.Word<OnFailure>("onFailure") == OnFailure.Continue;
+
+    private static Step.RaiseAlarm? RaiseAlarm(Fields f, string id)
+    {
+        var text = f.Template("text", required: true, maxLength: 200);
+        f.Get("priority", required: true);
+        var priority = f.Number("priority", 500, 1, 1000);
+        var device = f.Get("deviceId") is null ? null : IdOrPlaceholder(f, "deviceId");
+        var goesOn = GoesOn(f);
+        return text is null ? null : new Step.RaiseAlarm(id, f.Path, text, priority, device, goesOn);
+    }
+
+    private static Step.ChangeAlarm? ChangeAlarm(Fields f, string id, string type)
+    {
+        var alarm = IdOrPlaceholder(f, "alarm");
+        int? priority = type == "updateAlarm" && f.Get("priority") is not null ? f.Number("priority", 500, 1, 1000) : null;
+        var comment = type switch
+        {
+            "updateAlarm" => f.Template("comment", maxLength: 1000),
+            "comment" => f.Template("text", required: true, maxLength: 1000),
+            _ => null,
+        };
+        var report = type == "closeAlarm" ? f.Template("report", maxLength: 1000) : null;
+        if (type == "updateAlarm" && priority is null && f.Get("comment") is null)
+        {
+            f.Refuse(CommonErrorCodes.ValueRequired.Value, "priority");
+        }
+
+        var goesOn = GoesOn(f);
+        return alarm is null || (type == "comment" && comment is null) ? null : new Step.ChangeAlarm(id, f.Path, alarm, priority, comment, type == "closeAlarm", report, goesOn)
+            {
+                CommentField = type == "comment" ? "text" : "comment",
+            };
+    }
+
+    private static Step.Notify? Notify(Fields f, string id)
+    {
+        MessageRecipients? to = null;
+        if (f.Object("recipients", required: true) is { } r)
+        {
+            to = new MessageRecipients(Ids(r, "users"), Ids(r, "groups"), Ids(r, "contacts"), Ids(r, "rosters"));
+            r.Done();
+            if (to.IsEmpty)
+            {
+                f.Refuse(CommonErrorCodes.ValueRequired.Value, "recipients");
+            }
+        }
+
+        var channels = f.Get("channels") is null ? null : f.Words<MessageChannel>("channels");
+        var subject = f.Template("subject", required: true, maxLength: 200);
+        var text = f.Template("text", required: true, maxLength: 2000);
+        var priority = f.Word("priority", (MessagePriority?)MessagePriority.Normal);
+        var goesOn = GoesOn(f);
+        return to is null || subject is null || text is null || priority is null ? null : new Step.Notify(id, f.Path, to, channels, subject, text, priority.Value, goesOn);
     }
 
     private static List<SwitchCase> Cases(Fields parent, List<Problem> problems)

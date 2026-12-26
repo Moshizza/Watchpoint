@@ -34,7 +34,7 @@ internal sealed class AlarmRecordCodec(ILogRecordTypeRegistry registry)
         var origin = t.Actor.User is { } user ? new RecordOrigin(RecordOriginType.User, user.Value) : RecordOrigin.System;
         return new LogEnvelope(
             operation is { } o ? PartitionOperation.RecordId(o, a.Id.Value, sequenceKey) : DeterministicId(a.Id, t.Kind, t.At, sequenceKey), t.Kind, t.At, null, device is { } d ? Partitioning.Of(d) : 0, device, null, origin,
-            new RecordCorrelation(Alarm: a.Id), registry.SerializeBody(t.Kind, body));
+            new RecordCorrelation(Alarm: a.Id, AutomationRun: t.Actor.Run), registry.SerializeBody(t.Kind, body));
     }
 
     /// <summary>The body of a transition record.</summary>
@@ -51,10 +51,15 @@ internal sealed class AlarmRecordCodec(ILogRecordTypeRegistry registry)
         {
             // A string, or what a restored snapshot made of it.
             var text = value as string ?? (value is JsonElement { ValueKind: JsonValueKind.String } element ? element.GetString() : null);
-            if (name != "name" && text is not null)
+            if ((name != "name" || a.Source.Automation is not null) && text is not null)
             {
                 d.TryAdd(RaiseSpec.TitleArgPrefix + name, text);
             }
+        }
+
+        if (a.Source.Automation is { } automation)
+        {
+            d["automation"] = automation.Value.ToString("D");
         }
 
         if (d.Count > 0)
