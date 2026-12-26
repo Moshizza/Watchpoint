@@ -357,19 +357,11 @@ internal sealed class TypeCatalog : ITypeCatalog, IDisposable
 
             var newLatest = ComputeLatest(newTypeMap.Values);
 
-            var pkgBundles = new Dictionary<string, IReadOnlyList<JsonDocument>>(StringComparer.Ordinal);
-            foreach (var (culture, doc) in documents.Translations)
-            {
-                pkgBundles[culture] = [doc];
-            }
-
             var mergedSymbols = new Dictionary<string, ReadOnlyMemory<byte>>(currentSnapshot.Symbols, StringComparer.Ordinal);
             foreach (var (symKey, bytes) in documents.Symbols)
             {
                 mergedSymbols[symKey] = bytes;
             }
-
-            var newResources = TypeResources.Build(currentSnapshot.StandardBundles, pkgBundles, mergedSymbols);
 
             var newRegisteredPackages = new Dictionary<PackageId, RegisteredPackage>(currentSnapshot.RegisteredPackages)
             {
@@ -379,6 +371,8 @@ internal sealed class TypeCatalog : ITypeCatalog, IDisposable
                     newHashes.ToDictionary(k => k.Key, k => k.Value.Sha, StringComparer.Ordinal),
                     documents),
             };
+
+            var newResources = TypeResources.Build(currentSnapshot.StandardBundles, PackageTexts(newRegisteredPackages), mergedSymbols);
 
             var newRevision = currentSnapshot.Revision + 1;
             var newSnapshot = new CatalogSnapshot
@@ -476,7 +470,7 @@ internal sealed class TypeCatalog : ITypeCatalog, IDisposable
             var newPackages = new Dictionary<PackageId, RegisteredPackage>(currentSnapshot.RegisteredPackages);
             newPackages.Remove(package);
 
-            var newResources = TypeResources.Build(currentSnapshot.StandardBundles, new Dictionary<string, IReadOnlyList<JsonDocument>>(), currentSnapshot.Symbols);
+            var newResources = TypeResources.Build(currentSnapshot.StandardBundles, PackageTexts(newPackages), currentSnapshot.Symbols);
 
             var newRevision = currentSnapshot.Revision + 1;
             var newSnapshot = new CatalogSnapshot
@@ -595,6 +589,14 @@ internal sealed class TypeCatalog : ITypeCatalog, IDisposable
             Resources = resources,
         };
     }
+
+    /// <summary>The translations of every registered package, by culture, in package order so that the ETag is stable.</summary>
+    private static Dictionary<string, IReadOnlyList<JsonDocument>> PackageTexts(IReadOnlyDictionary<PackageId, RegisteredPackage> packages) =>
+        packages.Values
+            .OrderBy(p => p.Id.Value, StringComparer.Ordinal)
+            .SelectMany(p => p.Documents.Translations)
+            .GroupBy(t => t.Key, t => t.Value, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<JsonDocument>)[.. g], StringComparer.Ordinal);
 
     private static Dictionary<(TypeId, int), DeviceTypeDefinition> ComputeLatest(IEnumerable<DeviceTypeDefinition> types)
     {
