@@ -118,7 +118,7 @@ The engine uses the injected `TimeProvider` (connector context `Time`), so tests
 through the connector scheduler with `RunWhenDisconnected=true` (the site lives on while the
 connection is down; remote mode: `wpsim` has its own loop).
 
-### 6.2 Rates by activity (per device, per hour, during "busy hours" of the profile; ÷10 outside)
+### 6.2 Rates by activity (per device, per hour, during "busy hours" of the profile; ÷10 outside, except `stress`)
 
 | Activity | Door passages | Denied access | Held open | Forced | Zone activations (disarmed) | Analog step | Device offline |
 |---|---|---|---|---|---|---|---|
@@ -126,6 +126,8 @@ connection is down; remote mode: `wpsim` has its own loop).
 | normal | 10 | 0.5 | 0.1 | 0.01 | 5 | every 10 s | 0.005 |
 | busy | 60 | 3 | 0.5 | 0.05 | 30 | every 2 s | 0.02 |
 | stress | 3,600 | 100 | 10 | 1 | 600 | every 0.25 s | 0.1 |
+
+`stress` has no hours: it is the same load at any time, so that a measurement does not depend on the day it is made.
 
 Random draws use `System.Random(seed ^ deviceIndex)` per device so runs are reproducible.
 
