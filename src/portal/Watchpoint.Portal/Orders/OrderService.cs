@@ -73,9 +73,15 @@ internal sealed partial class OrderService(PortalDbContext db, TimeProvider time
         return await SaveAsync(ct) ? request : Problems.Conflict;
     }
 
-    /// <summary>The orders a person sees: the staff all, a partner those it placed.</summary>
-    public async Task<IReadOnlyList<OrderView>> OrdersAsync(Actor actor, Guid? after, CancellationToken ct) =>
-        await ViewAsync(await Visible(actor).Where(o => after == null || o.Id > after).OrderBy(o => o.Id).Take(PageSize).ToListAsync(ct), ct);
+    /// <summary>
+    /// The orders a person sees, the newest first: the staff all, a partner those it placed. <paramref name="search"/> is a part of the
+    /// number or of the customer's name.
+    /// </summary>
+    public async Task<IReadOnlyList<OrderView>> OrdersAsync(Actor actor, string? search, Guid? after, CancellationToken ct) =>
+        await ViewAsync(await Visible(actor).Where(o => (after == null || o.Id < after)
+                && (search == null || EF.Functions.ILike(o.Number, SearchText.Pattern(search), SearchText.Escape)
+                    || db.Organisations.Any(c => c.Id == o.CustomerId && EF.Functions.ILike(c.Name, SearchText.Pattern(search), SearchText.Escape))))
+            .OrderByDescending(o => o.Id).Take(PageSize).ToListAsync(ct), ct);
 
     public async Task<Outcome<OrderView>> OrderAsync(Actor actor, Guid id, CancellationToken ct) =>
         await Visible(actor).SingleOrDefaultAsync(o => o.Id == id, ct) is { } order ? (await ViewAsync([order], ct))[0] : Problems.NotFound;

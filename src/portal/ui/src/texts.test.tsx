@@ -42,11 +42,11 @@ describe('texts', () => {
     const named = sources.flatMap((file) =>
       [
         ...readFileSync(file, 'utf8').matchAll(
-          /['"`]((?:frame|menu|start|sites|licence|requests|comments|upload|orders|queue|review|checks|licences|revoke|flags|siteWork|signIn|secondFactor|password|account|people|staff|notFound|role)\.[\w.]+)['"`]/g,
+          /['"`]((?:frame|menu|start|sites|licence|requests|comments|upload|orders|queue|review|checks|licences|revoke|flags|siteWork|signIn|secondFactor|password|account|people|staff|notFound|role|codes|orderNew|orderImport|orderCancel|codeReplace|wrongLine|products|organisations|programs|audit)\.[\w.]+)['"`]/g,
         ),
       ].map((match) => match[1] ?? ''),
     );
-    expect(named.length).toBeGreaterThan(150);
+    expect(named.length).toBeGreaterThan(250);
     // `staff.sales` and the like are roles, which have their texts below `role`.
     expect(named.filter((key) => !(key in texts) && !(`role.${key}` in texts))).toEqual([]);
 
@@ -69,6 +69,7 @@ describe('texts', () => {
         LicenceType: ['review.types'],
         CheckKind: ['checks'],
         FlagKind: ['flags.kinds'],
+        OrganisationKind: ['organisations.kinds'],
       }).flatMap(([name, places]) =>
         places.flatMap((place) =>
           (schemas[name]?.enum ?? []).filter((word) => word !== null).map((word) => `${place}.${word}`),
@@ -77,6 +78,26 @@ describe('texts', () => {
     ];
     expect(words.length).toBeGreaterThan(25);
     expect(words.filter((key) => !(key in texts))).toEqual([]);
+
+    // What the portal writes into its record, and the fields that it finds wrong in an order.
+    const portal = globSync(`${root}../Watchpoint.Portal/*/**/*.cs`)
+      .filter((file) => !/[\\/](?:bin|obj)[\\/]/.test(file))
+      .map((file) => readFileSync(file, 'utf8'))
+      .join('');
+    const actions = [
+      ...portal.matchAll(
+        /"((?:account|flag|installation|licence|order|organisation|partner|product|request|serviceAccount)\.[a-zA-Z]+)"/g,
+      ),
+    ]
+      .filter((match) => !/^partner\.(?:admin|user)$/.test(match[1] ?? '')) // roles
+      .map((match) => `audit.actions.${match[1]}`);
+    expect(actions.length).toBeGreaterThan(25);
+    expect(actions.filter((key) => !(key in texts))).toEqual([]);
+    const wrong = [...portal.matchAll(/(?:new\((?:line|line\.Line|header\.Line|0)|Check\(.*), "(\w+)"\)/g)].map(
+      (match) => `wrongLine.${match[1]}`,
+    );
+    expect(wrong.length).toBeGreaterThan(15);
+    expect(wrong.filter((key) => !(key in texts))).toEqual([]);
 
     const outcomes = `${root}../Watchpoint.Portal/Web/Outcome.cs`;
     expect(existsSync(outcomes)).toBe(true);

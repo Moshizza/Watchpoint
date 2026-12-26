@@ -68,6 +68,35 @@ export function Checkbox({
   );
 }
 
+/** Looks for what was typed when the person asks for it, so not every letter is a question to the portal. */
+export function Search({ label, search }: { label: string; search: (text: string) => void }) {
+  const t = useT();
+  const [text, setText] = useState('');
+  return (
+    <form
+      role="search"
+      className="flex max-w-xl flex-wrap items-end gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        search(text.trim());
+      }}
+    >
+      <div className="grow">
+        <Field
+          label={label}
+          type="search"
+          maxLength={100}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+        />
+      </div>
+      <Button type="submit" look="quiet">
+        {t('frame.search')}
+      </Button>
+    </form>
+  );
+}
+
 export function Choice({
   label,
   children,
@@ -113,14 +142,67 @@ export function errorText(error: unknown): string {
 }
 
 export function Problem({ error }: { error: unknown }) {
-  useT(); // shows the text again when the language changes
+  const t = useT(); // shows the text again when the language changes
+  const lines = error instanceof PortalError ? error.lines : [];
   return (
-    <p
+    <div
       role="alert"
       className="rounded-md border border-wp-state-alarm bg-wp-state-alarm-bg px-3 py-2 text-wp-state-alarm-fg"
     >
-      {errorText(error)}
-    </p>
+      <p>{errorText(error)}</p>
+      {lines.length > 0 && (
+        <ul className="list-disc ps-6">
+          {lines.map(({ line, what }, index) => (
+            <li key={index}>
+              {line > 0 && `${t('wrongLine.line', { line })} `}
+              {t(`wrongLine.${what}`)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** A change that nobody makes by one click: the button first says what it does and asks again. */
+export function Confirm({
+  action,
+  text,
+  yes,
+  disabled,
+  onYes,
+}: {
+  action: string;
+  text: string;
+  yes: string;
+  disabled: boolean;
+  onYes: () => void;
+}) {
+  const t = useT();
+  const [asked, setAsked] = useState(false);
+  return asked ? (
+    <div role="group" aria-label={action} className="flex flex-col items-start gap-3">
+      <p>{text}</p>
+      <div className="flex flex-wrap gap-3">
+        <Button
+          look="danger"
+          disabled={disabled}
+          onClick={() => {
+            setAsked(false);
+            onYes();
+          }}
+        >
+          {yes}
+        </Button>
+        <Button look="quiet" onClick={() => setAsked(false)}>
+          {t('frame.leave')}
+        </Button>
+      </div>
+    </div>
+  ) : (
+    <Button look="danger" disabled={disabled} onClick={() => setAsked(true)}>
+      {action}
+    </Button>
   );
 }
 

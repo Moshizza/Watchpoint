@@ -3,54 +3,67 @@ import { useT } from '@watchpoint/i18n';
 import { type FormEvent, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { type Schema, result } from '../api.ts';
-import { Button, Checkbox, Choice, Done, Field, Problem, useAction } from './forms.tsx';
+import { Button, Checkbox, Choice, Confirm, Done, Field, Problem, useAction } from './forms.tsx';
 import { Loading, Title } from './Frame.tsx';
 import { languages } from './language.ts';
-import { useApi, useMe } from './session.tsx';
+import { may, useApi, useMe } from './session.tsx';
 import { More, Table, usePages } from './Table.tsx';
 
 type User = Schema['UserView'];
 
 const staffRoles = ['staff.sales', 'staff.licensing', 'staff.admin', 'staff.viewer'];
 
-/** Whose accounts: the own organisation's, or the staff's. */
-function useScope() {
+type Organisation = Schema['OrganisationView'];
+
+/** Whose accounts: those of `of` for the staff, otherwise the own organisation's, or the staff's. */
+function useScope(of: Organisation | undefined) {
   const me = useMe();
-  const staff = me.organisationId === null;
-  const kind = me.roles.some((role) => role.startsWith('partner.')) ? 'partner' : 'customer';
+  const organisationId = of?.id ?? me.organisationId;
+  const staff = organisationId === null;
+  const kind = of?.kind ?? (me.roles.some((role) => role.startsWith('partner.')) ? 'partner' : 'customer');
   return {
     staff,
-    organisationId: me.organisationId,
+    organisationId,
     roles: staff ? staffRoles : [`${kind}.admin`, `${kind}.user`],
-    key: ['people'],
+    key: ['people', organisationId],
+    /** Where the pages of these accounts are. */
+    at: of === undefined ? '/people' : `/customers/${of.id}/people`,
+    writes: may(me, staff ? 'writeStaff' : 'writeUsers'),
   };
-}
-
-function usePeople() {
-  const api = useApi();
-  const { staff, key } = useScope();
-  return usePages(
-    key,
-    (after: string | undefined) =>
-      result(
-        api.client.GET('/api/v1/users', { params: { query: { staff, ...(after === undefined ? {} : { after }) } } }),
-      ),
-    (last) => last.id,
-  );
 }
 
 export function People() {
   const t = useT();
-  const { staff } = useScope();
-  const people = usePeople();
-  const users = people.data?.pages.flat() ?? [];
+  const { staff } = useScope(undefined);
   return (
     <>
       <Title>{t(staff ? 'people.staffTitle' : 'people.title')}</Title>
-      {staff ? (
-        <p>{t('people.staffText')}</p>
-      ) : (
-        <Link to="/people/new" className="self-start underline">
+      <PeopleOf />
+    </>
+  );
+}
+
+/** The accounts themselves, for a page that has its own title. */
+export function PeopleOf({ of }: { of?: Organisation }) {
+  const t = useT();
+  const api = useApi();
+  const { staff, key, at, writes } = useScope(of);
+  const people = usePages(
+    key,
+    (after: string | undefined) =>
+      result(
+        api.client.GET('/api/v1/users', {
+          params: { query: { staff, ...(of && { organisation: of.id }), ...(after && { after }) } },
+        }),
+      ),
+    (last) => last.id,
+  );
+  const users = people.data?.pages.flat() ?? [];
+  return (
+    <>
+      {staff && <p>{t('people.staffText')}</p>}
+      {!staff && writes && (
+        <Link to={`${at}/new`} className="self-start underline">
           {t('people.add')}
         </Link>
       )}
@@ -65,9 +78,13 @@ export function People() {
           {users.map((user) => (
             <tr key={user.id} className="border-b border-wp-border">
               <td className="p-2">
-                <Link to={`/people/${user.id}`} className="underline">
+                {writes ? (
+                  <Link to={`${at}/${user.id}`} className="underline">
+                    <bdi>{user.displayName}</bdi>
+                  </Link>
+                ) : (
                   <bdi>{user.displayName}</bdi>
-                </Link>
+                )}
               </td>
               <td className="p-2">
                 <bdi>{user.email}</bdi>
@@ -126,12 +143,12 @@ function MailLanguage({ value, onChange }: { value: string; onChange: (value: st
   );
 }
 
-export function NewPerson() {
+export function NewPerson({ of }: { of?: Organisation }) {
   const t = useT();
   const api = useApi();
   const queries = useQueryClient();
   const navigate = useNavigate();
-  const { organisationId, roles, key } = useScope();
+  const { organisationId, roles, key, at } = useScope(of);
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [language, setLanguage] = useState<string>('en');
@@ -149,7 +166,7 @@ export function NewPerson() {
         }),
       );
       await queries.invalidateQueries({ queryKey: key });
-      await navigate(`/people/${user.id}`, { state: { invited: true } });
+      await navigate(`${at}/${user.id}`, { state: { invited: true } });
     });
   };
   return (
@@ -183,17 +200,17 @@ export function NewPerson() {
 }
 
 /** One account: its data, a new link by e-mail, and the reset of the second factor. */
-export function Person() {
+export function Person({ of }: { of?: Organisation }) {
   const t = useT();
   const api = useApi();
   const { id = '' } = useParams();
-  const { key } = useScope();
+  const { key } = useScope(of);
   const user = useQuery({
     queryKey: [...key, id],
     queryFn: () => result(api.client.GET('/api/v1/users/{id}', { params: { path: { id } } })),
   });
   if (user.data !== undefined) {
-    return <PersonForm key={id} user={user.data} />;
+    return <PersonForm key={id} user={user.data} of={of} />;
   }
   return (
     <>
@@ -203,12 +220,12 @@ export function Person() {
   );
 }
 
-function PersonForm({ user }: { user: User }) {
+function PersonForm({ user, of }: { user: User; of: Organisation | undefined }) {
   const t = useT();
   const api = useApi();
   const me = useMe();
   const queries = useQueryClient();
-  const { staff, roles, key } = useScope();
+  const { staff, roles, key } = useScope(of);
   const invited = (useLocation().state as { invited?: boolean } | null)?.invited === true;
   const own = user.id === me.id;
   const [displayName, setDisplayName] = useState(user.displayName);
@@ -216,12 +233,10 @@ function PersonForm({ user }: { user: User }) {
   const [chosen, setChosen] = useState<string[]>([...user.roles]);
   const [disabled, setDisabled] = useState(user.disabled);
   const [done, setDone] = useState(invited ? 'people.invited' : undefined);
-  const [asked, setAsked] = useState(false);
   const { busy, error, run } = useAction();
   const path = { params: { path: { id: user.id } } };
   const change = (work: () => Promise<unknown>, text: string) => {
     setDone(undefined);
-    setAsked(false);
     void run(async () => {
       await work();
       await queries.invalidateQueries({ queryKey: key });
@@ -279,27 +294,16 @@ function PersonForm({ user }: { user: User }) {
           >
             {t('people.sendLink')}
           </Button>
-          {user.secondFactor && !asked && (
-            <Button look="danger" disabled={busy} onClick={() => setAsked(true)}>
-              {t('people.reset')}
-            </Button>
-          )}
-          {asked && (
-            <div role="group" aria-label={t('people.reset')} className="flex flex-col gap-3">
-              <p>{t('people.resetText')}</p>
-              <Button
-                look="danger"
-                disabled={busy}
-                onClick={() =>
-                  change(() => result(api.client.DELETE('/api/v1/users/{id}/second-factor', path)), 'people.resetDone')
-                }
-              >
-                {t('people.resetYes')}
-              </Button>
-              <Button look="quiet" onClick={() => setAsked(false)}>
-                {t('people.resetNo')}
-              </Button>
-            </div>
+          {user.secondFactor && (
+            <Confirm
+              action={t('people.reset')}
+              text={t('people.resetText')}
+              yes={t('people.resetYes')}
+              disabled={busy}
+              onYes={() =>
+                change(() => result(api.client.DELETE('/api/v1/users/{id}/second-factor', path)), 'people.resetDone')
+              }
+            />
           )}
         </section>
       )}

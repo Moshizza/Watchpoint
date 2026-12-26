@@ -1,14 +1,19 @@
 import { useT } from '@watchpoint/i18n';
-import { Route, Routes, useLocation } from 'react-router';
+import { Link, Route, Routes, useLocation } from 'react-router';
 import type { Session } from '../api.ts';
 import { Card, Frame, Title } from '../shared/Frame.tsx';
 import { Gate } from '../shared/Gate.tsx';
 import { NotFound } from '../shared/NotFound.tsx';
-import { People, Person } from '../shared/People.tsx';
+import { OrderPage, Orders } from '../shared/Orders.tsx';
+import { NewPerson, People, Person } from '../shared/People.tsx';
 import { may, useMe } from '../shared/session.tsx';
 import { SitePage, Sites } from '../shared/Sites.tsx';
+import { Audit, Programs } from './Administration.tsx';
 import { Flags } from './Flags.tsx';
 import { Licences, Revoke } from './Licences.tsx';
+import { CancelOrder, ImportOrders, NewOrder, ReplaceCode } from './OrderWork.tsx';
+import { NewOrganisation, OfOrganisation, OrganisationPage, Organisations } from './Organisations.tsx';
+import { EditProduct, Products } from './Products.tsx';
 import { Queue } from './Queue.tsx';
 import { ReviewPage } from './Review.tsx';
 import { SiteWork } from './SiteWork.tsx';
@@ -58,6 +63,7 @@ function SignedIn() {
   const people = may(me, 'writeStaff');
   const queue = may(me, 'readRequests');
   const reviews = may(me, 'reviewRequests');
+  const sells = may(me, 'writeOrders');
   return (
     <Frame
       entries={[
@@ -65,7 +71,12 @@ function SignedIn() {
         ...(may(me, 'readSites') ? [{ to: '/sites', label: t('sites.title') }] : []),
         ...(may(me, 'readLicences') ? [{ to: '/licences', label: t('licences.title') }] : []),
         ...(reviews ? [{ to: '/flags', label: t('flags.title') }] : []),
+        ...(may(me, 'readOrders') ? [{ to: '/orders', label: t('orders.title') }] : []),
+        ...(may(me, 'readOrganisations') ? [{ to: '/customers', label: t('organisations.title') }] : []),
+        ...(sells ? [{ to: '/products', label: t('products.title') }] : []),
         ...(people ? [{ to: '/people', label: t('people.staffTitle') }] : []),
+        ...(may(me, 'writeSettings') ? [{ to: '/programs', label: t('programs.title') }] : []),
+        ...(may(me, 'readAudit') ? [{ to: '/audit', label: t('audit.title') }] : []),
       ]}
     >
       <Routes>
@@ -86,9 +97,78 @@ function SignedIn() {
             <Route path="/people/:id" element={<Person />} />
           </>
         )}
+        {may(me, 'readOrders') && (
+          <>
+            <Route path="/orders" element={<Orders>{may(me, 'importOrders') && <EnterOrders />}</Orders>} />
+            <Route
+              path="/orders/:id"
+              element={
+                sells ? (
+                  <OrderPage
+                    more={(order) => <CancelOrder order={order} />}
+                    moreOfSite={(order, site) => <ReplaceCode order={order} site={site} />}
+                  />
+                ) : (
+                  <OrderPage />
+                )
+              }
+            />
+          </>
+        )}
+        {may(me, 'importOrders') && (
+          <>
+            <Route path="/orders/new" element={<NewOrder />} />
+            <Route path="/orders/import" element={<ImportOrders />} />
+          </>
+        )}
+        {may(me, 'readOrganisations') && (
+          <>
+            <Route path="/customers" element={<Organisations />} />
+            <Route
+              path="/customers/:organisation"
+              element={<OfOrganisation>{(one) => <OrganisationPage organisation={one} />}</OfOrganisation>}
+            />
+          </>
+        )}
+        {may(me, 'writeOrganisations') && <Route path="/customers/new" element={<NewOrganisation />} />}
+        {may(me, 'writeUsers') && (
+          <>
+            <Route
+              path="/customers/:organisation/people/new"
+              element={<OfOrganisation>{(one) => <NewPerson of={one} />}</OfOrganisation>}
+            />
+            <Route
+              path="/customers/:organisation/people/:id"
+              element={<OfOrganisation>{(one) => <Person of={one} />}</OfOrganisation>}
+            />
+          </>
+        )}
+        {sells && (
+          <>
+            <Route path="/products" element={<Products />} />
+            <Route path="/products/new" element={<EditProduct />} />
+            <Route path="/products/change/:code" element={<EditProduct />} />
+          </>
+        )}
+        {may(me, 'writeSettings') && <Route path="/programs" element={<Programs />} />}
+        {may(me, 'readAudit') && <Route path="/audit" element={<Audit />} />}
         <Route path="*" element={<NotFound />} />
       </Routes>
     </Frame>
+  );
+}
+
+function EnterOrders() {
+  const t = useT();
+  return (
+    <p className="flex flex-wrap gap-4">
+      <Link to="/orders/new" className="underline">
+        {t('orderNew.title')}
+      </Link>
+      <Link to="/orders/import" className="underline">
+        {t('orderImport.title')}
+      </Link>
+    </p>
   );
 }
 

@@ -244,6 +244,33 @@ public sealed class OrdersTests(PortalDatabase database)
         (await customer.StatusAsync(HttpMethod.Get, "orders")).ShouldBe(HttpStatusCode.Forbidden);
     }
 
+    [Fact]
+    public async Task LPT_U_123_Orders_come_newest_first_and_are_found_by_number_or_customer()
+    {
+        await using var portal = await StartAsync();
+        using var sales = await portal.SignedInAsync(null, Roles.StaffSales);
+        await portal.WithDbAsync(db => db.Organisations.Where(o => o.Reference == "C-1").ExecuteUpdateAsync(o => o.SetProperty(x => x.Name, "Bank 100%"), PortalHarness.Ct));
+        for (var i = 1; i <= 101; i++)
+        {
+            await sales.JsonAsync(HttpMethod.Post, "orders", new { number = $"SO-{i}", customer = "C-1", model = "trial", until = Until(portal), lines = new[] { Line("WP-PRO") } });
+            portal.Time.Advance(TimeSpan.FromMilliseconds(5));
+        }
+
+        var first = (await sales.JsonAsync(HttpMethod.Get, "orders")).EnumerateArray().ToList();
+        (first.Count, first[0].GetProperty("number").GetString(), first[^1].GetProperty("number").GetString()).ShouldBe((100, "SO-101", "SO-2"));
+        (await NumbersAsync($"after={first[^1].GetProperty("id")}")).ShouldBe(["SO-1"]);
+        (await NumbersAsync("search=so-10")).ShouldBe(["SO-101", "SO-100", "SO-10"]);
+        (await NumbersAsync("search=bank%20100%25")).Length.ShouldBe(100);
+        (await NumbersAsync("search=SO_1")).ShouldBeEmpty("the signs of a pattern are only signs");
+        (await NumbersAsync("search=%5C")).ShouldBeEmpty();
+
+        // Who does not see an order does not find it either.
+        using var partner = await portal.SignedInAsync(await portal.WithDbAsync(db => db.Organisations.SingleAsync(o => o.Reference == "P-1", PortalHarness.Ct)), Roles.PartnerUser);
+        (await partner.JsonAsync(HttpMethod.Get, "orders?search=SO-1")).GetArrayLength().ShouldBe(0);
+
+        async Task<string?[]> NumbersAsync(string query) => [.. (await sales.JsonAsync(HttpMethod.Get, $"orders?{query}")).EnumerateArray().Select(o => o.GetProperty("number").GetString())];
+    }
+
     [Theory]
     [InlineData("WP 1", "edition", "professional", 1, true)]
     [InlineData("WP-1", "edition", "platinum", 1, false)]
