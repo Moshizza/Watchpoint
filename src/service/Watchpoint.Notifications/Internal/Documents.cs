@@ -46,7 +46,15 @@ internal enum SmtpAuthentication
 }
 
 /// <summary>A channel instance (CFG <c>notifications.channel</c>).</summary>
-internal sealed record ChannelDocument(string InstanceId, ChannelKind Kind, bool Enabled = true, bool IsDefault = false, EmailSettings? Email = null, WebhookSettings? Webhook = null);
+internal sealed record ChannelDocument(string InstanceId, ChannelKind Kind, bool Enabled = true, bool IsDefault = false, EmailSettings? Email = null, WebhookSettings? Webhook = null,
+    QuotaSettings? Quota = null, SmsSettings? Sms = null);
+
+/// <summary>The quotas of a channel instance (spec NOT §11); what is not set has the default of the kind.</summary>
+/// <param name="PerHour">Messages in an hour.</param>
+/// <param name="PerDay">Messages in a day (UTC); 20 % of them, at least 20, are kept for Critical.</param>
+/// <param name="PerRecipientPerHour">Messages to one address in an hour.</param>
+/// <param name="CriticalBeyondQuota">"Send and warn": Critical messages are sent also when the quota of the day is used up.</param>
+internal sealed record QuotaSettings(int? PerHour = null, int? PerDay = null, int? PerRecipientPerHour = null, bool CriticalBeyondQuota = false);
 
 /// <summary>TLS validation of a server certificate: <c>system</c>, <c>customCa</c> (PEM) or <c>pin</c> (SHA-256 of the public key, hex).</summary>
 internal sealed record TlsSettings(string Mode = "system", string? CaPem = null, string? PinSha256 = null);
@@ -84,3 +92,62 @@ internal sealed record WebhookSettings(
     SecretId? SigningSecret = null,
     int TimeoutSeconds = 10,
     TlsSettings? Tls = null);
+
+/// <summary>Settings of an SMS channel: over HTTP (spec NOT §9.1) or through a modem (§9.2).</summary>
+/// <param name="Provider"><c>generic</c>, <c>twilio</c>, <c>vonage</c> or <c>modem</c>.</param>
+/// <param name="From">The sender: a number, a name, or a Twilio messaging service.</param>
+/// <param name="Account">Twilio: the account SID. Vonage: the API key.</param>
+/// <param name="Username">The name for basic authentication; Twilio: the SID of an API key, when the secret is not the auth token.</param>
+/// <param name="Secret">The password, token or API secret (SEC); of a modem: the PIN of its SIM.</param>
+/// <param name="SigningSecret">What delivery reports are signed with (SEC); Twilio: the auth token, when <paramref name="Secret"/> is not.</param>
+/// <param name="CallbackUrl">The public address of this site for delivery reports; none = no reports.</param>
+/// <param name="Short">Only the priority and "open Watchpoint": no title, device or place leaves the site.</param>
+/// <param name="Url">The address of the service; Twilio and Vonage have one.</param>
+/// <param name="AllowHttp">Allows an address without TLS.</param>
+/// <param name="Method"><c>POST</c>, <c>PUT</c> or <c>GET</c> (generic).</param>
+/// <param name="Format"><c>json</c> or <c>form</c> (generic).</param>
+/// <param name="BodyTemplate">The body with <c>{{to}}</c>, <c>{{text}}</c>… (generic).</param>
+/// <param name="Authentication"><c>none</c>, <c>basic</c> or <c>header</c> (generic).</param>
+/// <param name="AuthHeader">The header of the secret.</param>
+/// <param name="AuthScheme">A word before the secret, e.g. <c>Bearer</c>.</param>
+/// <param name="Headers">Other headers.</param>
+/// <param name="SuccessPath">Where the answer says that the message was taken, e.g. <c>messages.0.status</c>; none = the HTTP status decides.</param>
+/// <param name="SuccessValues">The good values there; none = any but empty and <c>false</c>.</param>
+/// <param name="IdPath">Where the answer has the provider's id.</param>
+/// <param name="TimeoutSeconds">How long to wait for the answer.</param>
+/// <param name="Tls">TLS options.</param>
+/// <param name="Modem">The modem.</param>
+internal sealed record SmsSettings(
+    string Provider,
+    string? From = null,
+    string? Account = null,
+    string? Username = null,
+    SecretId? Secret = null,
+    SecretId? SigningSecret = null,
+    string? CallbackUrl = null,
+    bool Short = false,
+    string? Url = null,
+    bool AllowHttp = false,
+    string Method = "POST",
+    string Format = "json",
+    string? BodyTemplate = null,
+    string Authentication = "none",
+    string AuthHeader = "Authorization",
+    string? AuthScheme = null,
+    IReadOnlyDictionary<string, string>? Headers = null,
+    string? SuccessPath = null,
+    IReadOnlyList<string>? SuccessValues = null,
+    string? IdPath = null,
+    int TimeoutSeconds = 10,
+    TlsSettings? Tls = null,
+    ModemSettings? Modem = null);
+
+/// <summary>Where a GSM modem is (spec NOT §9.2): at a serial port of one node, or behind a serial gateway that every node reaches.</summary>
+/// <param name="Node">The name or the id of the node with the serial port.</param>
+/// <param name="Port">The serial port, e.g. <c>/dev/ttyUSB0</c> or <c>COM3</c>.</param>
+/// <param name="Baud">Its speed.</param>
+/// <param name="Parity"><c>none</c>, <c>even</c> or <c>odd</c>.</param>
+/// <param name="FlowControl"><c>none</c>, <c>hardware</c> or <c>software</c>.</param>
+/// <param name="Host">The gateway, instead of node and port.</param>
+/// <param name="TcpPort">Its TCP port.</param>
+internal sealed record ModemSettings(string? Node = null, string? Port = null, int Baud = 115200, string Parity = "none", string FlowControl = "none", string? Host = null, int TcpPort = 0);

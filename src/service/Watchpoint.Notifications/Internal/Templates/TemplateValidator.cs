@@ -1,3 +1,4 @@
+using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Templates;
 
 namespace Watchpoint.Notifications.Internal.Templates;
@@ -9,6 +10,9 @@ namespace Watchpoint.Notifications.Internal.Templates;
 /// <param name="schemas">The documented models.</param>
 internal sealed class TemplateValidator(ModelSchemas schemas)
 {
+    /// <summary>The reason of a placeholder that an SMS may not have.</summary>
+    public const string PersonalReason = "personal";
+
     public IReadOnlyList<TemplateProblem> Validate(NotificationTemplate template)
     {
         ArgumentNullException.ThrowIfNull(template);
@@ -20,7 +24,64 @@ internal sealed class TemplateValidator(ModelSchemas schemas)
         }
 
         Check(TemplateParser.Parse(template.Body), paths, problems);
+        if (template.Channel == ChannelKind.Sms)
+        {
+            // An SMS goes over the systems of others and stands on locked screens: no names, no free text about people.
+            foreach (var text in new[] { template.Subject, template.Body })
+            {
+                Personal(TemplateParser.Parse(text).Nodes, paths, [], problems);
+            }
+        }
+
         return problems;
+    }
+
+    private void Personal(IReadOnlyList<TemplateNode> nodes, ModelPaths? paths, List<string> scopes, List<TemplateProblem> problems)
+    {
+        var personal = paths?.Personal ?? schemas.AllPersonal;
+        foreach (var node in nodes)
+        {
+            var path = node switch { VariableNode v => v.Path, SectionNode s => s.Path, _ => null };
+            if (path is null)
+            {
+                continue;
+            }
+
+            var full = Resolve(path, paths, scopes, personal);
+
+            // The field itself, something in it, or a variable that prints the whole object around it.
+            if (personal.Any(p => full == p || full.StartsWith(p + ".", StringComparison.Ordinal) || (node is VariableNode && p.StartsWith(full + ".", StringComparison.Ordinal))))
+            {
+                problems.Add(new TemplateProblem(path, node.Line, PersonalReason));
+            }
+
+            if (node is SectionNode section)
+            {
+                scopes.Add(full);
+                Personal(section.Children, paths, scopes, problems);
+                scopes.RemoveAt(scopes.Count - 1);
+            }
+        }
+    }
+
+    /// <summary>The path from the root: looked for from the innermost section outwards, as the renderer does.</summary>
+    private static string Resolve(string path, ModelPaths? paths, List<string> scopes, IReadOnlySet<string> personal)
+    {
+        if (path == ".")
+        {
+            return scopes.Count > 0 ? scopes[^1] : path;
+        }
+
+        for (var i = scopes.Count - 1; i >= 0; i--)
+        {
+            var full = scopes[i] + "." + path;
+            if (paths?.Full.Contains(full) ?? personal.Contains(full))
+            {
+                return full;
+            }
+        }
+
+        return path;
     }
 
     private static void Check(ParsedTemplate parsed, ModelPaths? paths, List<TemplateProblem> problems)

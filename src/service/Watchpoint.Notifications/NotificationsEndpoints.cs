@@ -11,9 +11,13 @@ using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Subscriptions;
 using Watchpoint.Notifications.Contracts.Templates;
 using Watchpoint.Notifications.Internal;
+using Watchpoint.Notifications.Internal.Channels.Webhook;
+using Watchpoint.Notifications.Internal.Channels.Sms;
+using Watchpoint.Notifications.Internal.Channels.Sms.Modem;
 using Watchpoint.Notifications.Internal.Configuration;
 using Watchpoint.Notifications.Internal.Contacts;
 using Watchpoint.Notifications.Internal.Outbox;
+using Watchpoint.Notifications.Internal.Rosters;
 using Watchpoint.Notifications.Internal.Storage;
 using Watchpoint.Notifications.Internal.Templates;
 
@@ -55,17 +59,19 @@ public static class NotificationsEndpoints
                 .ConfigureAwait(false), ApiResults.Ok))
             .RequirePermission(Edit).WithName("Notifications_Test").WithSummary("Sends a test message through a channel instance");
 
-        api.MapPost("/notifications/callbacks/{provider}", async (string provider, string? instance, HttpContext http, [FromServices] NotificationAdmin admin) =>
+        api.MapPost("/notifications/callbacks/{provider}", async (string provider, string? instance, Guid? message, HttpContext http, [FromServices] DeliveryReports reports) =>
         {
             using var reader = new StreamReader(http.Request.Body);
             var body = await reader.ReadToEndAsync(http.RequestAborted).ConfigureAwait(false);
-            var signature = http.Request.Headers["X-Watchpoint-Signature"].FirstOrDefault();
-            return HttpResults.From(await admin.CallbackAsync(provider, instance, body, signature, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent());
-        }).AllowAnonymous().WithName("Notifications_Callback").WithSummary("Delivery status callback of a provider (signature validated)");
+            var signature = http.Request.Headers[provider == SmsProviders.Twilio ? TwilioSmsProvider.SignatureHeader : WebhookSignature.Header].FirstOrDefault();
+            return HttpResults.From(await reports.TakeAsync(provider, instance, message ?? Guid.Empty, body, signature, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent());
+        }).AllowAnonymous().WithMetadata(new RequestSizeLimitAttribute(64 * 1024)).WithName("Notifications_Callback").WithSummary("Delivery status callback of a provider (signature validated)");
 
         MapChannels(api);
         MapTemplates(api);
         MapContacts(api);
+        MapRosters(api);
+        MapSubscriptionsOfOthers(api);
         MapMe(api);
         return endpoints;
     }
@@ -76,47 +82,94 @@ public static class NotificationsEndpoints
             ApiResults.Ok(new { items = (await store.GetAsync(http.RequestAborted).ConfigureAwait(false)).Channels.Values.Select(ChannelDto.Of) }))
             .RequirePermission(View).ConfigurationEndpoint().WithName("NotificationChannels_List").WithSummary("Channel instances");
 
-        api.MapPost("/notification-channels", async (ChannelBody body, HttpContext http, [FromServices] NotificationConfigStore store, [FromServices] ChannelValidator validator) =>
-            await SaveChannelAsync(Guid.CreateVersion7(), body, null, http, store, validator).ConfigureAwait(false))
+        api.MapPost("/notification-channels", async (ChannelBody body, HttpContext http, [FromServices] NotificationConfigStore store, [FromServices] ChannelValidator validator, [FromServices] ChannelSecrets secrets) =>
+            await SaveChannelAsync(Guid.CreateVersion7(), body, null, http, store, validator, secrets).ConfigureAwait(false))
             .RequirePermission(Edit).ConfigurationEndpoint().WithName("NotificationChannels_Create").WithSummary("Creates a channel instance");
 
-        api.MapPut("/notification-channels/{id:guid}", async (Guid id, ChannelBody body, HttpContext http, [FromServices] NotificationConfigStore store, [FromServices] ChannelValidator validator) =>
-            await SaveChannelAsync(id, body, http.ExpectedVersion(), http, store, validator).ConfigureAwait(false))
+        api.MapPut("/notification-channels/{id:guid}", async (Guid id, ChannelBody body, HttpContext http, [FromServices] NotificationConfigStore store, [FromServices] ChannelValidator validator, [FromServices] ChannelSecrets secrets) =>
+            await SaveChannelAsync(id, body, http.ExpectedVersion(), http, store, validator, secrets).ConfigureAwait(false))
             .RequirePermission(Edit).ConfigurationEndpoint().Versioned().WithName("NotificationChannels_Update").WithSummary("Replaces a channel instance");
 
-        api.MapDelete("/notification-channels/{id:guid}", async (Guid id, HttpContext http, [FromServices] NotificationConfigStore store) =>
-            HttpResults.From(await store.DeleteChannelAsync(id, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent()))
-            .RequirePermission(Edit).ConfigurationEndpoint().WithName("NotificationChannels_Delete").WithSummary("Deletes a channel instance");
+        api.MapDelete("/notification-channels/{id:guid}", async (Guid id, HttpContext http, [FromServices] NotificationConfigStore store, [FromServices] ChannelSecrets secrets) =>
+        {
+            var snapshot = await store.GetAsync(http.RequestAborted).ConfigureAwait(false);
+            if (snapshot.Channels.Values.FirstOrDefault(c => c.Id == id) is not { } channel)
+            {
+                return HttpResults.Problem(Error.NotFound(NotificationErrors.ChannelNotFound, ("id", id)));
+            }
+
+            var deleted = await store.DeleteChannelAsync(id, http.RequestAborted).ConfigureAwait(false);
+            if (!deleted.IsSuccess)
+            {
+                return HttpResults.Problem(deleted.Error);
+            }
+
+            await secrets.DeleteAsync(id, ChannelSecrets.Of(channel.Document), CancellationToken.None).ConfigureAwait(false);
+            return Results.NoContent();
+        }).RequirePermission(Edit).ConfigurationEndpoint().WithName("NotificationChannels_Delete").WithSummary("Deletes a channel instance");
     }
 
-    private static async Task<IResult> SaveChannelAsync(Guid id, ChannelBody body, long? expectedVersion, HttpContext http, NotificationConfigStore store, ChannelValidator validator)
+    private static async Task<IResult> SaveChannelAsync(Guid id, ChannelBody body, long? expectedVersion, HttpContext http, NotificationConfigStore store, ChannelValidator validator, ChannelSecrets secrets)
+    {
+        List<SecretId> created = [];
+        try
+        {
+            return await SaveChannelAsync(id, body, expectedVersion, http, store, validator, secrets, created).ConfigureAwait(false);
+        }
+        finally
+        {
+            await secrets.DeleteAsync(id, created, CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    // "created": new secrets that are to be deleted; none any more once the channel may have been stored with them.
+    private static async Task<IResult> SaveChannelAsync(Guid id, ChannelBody body, long? expectedVersion, HttpContext http, NotificationConfigStore store, ChannelValidator validator,
+        ChannelSecrets secrets, List<SecretId> created)
     {
         var document = body.Document;
+        if (document is not null && body.Secrets is { Count: > 0 } values)
+        {
+            if (!(await secrets.StoreAsync(id, document, values, created, http.RequestAborted).ConfigureAwait(false)).TryGetValue(out document, out var error))
+            {
+                return HttpResults.Problem(error);
+            }
+        }
+
         var invalid = await validator.ValidateAsync(document, http.RequestAborted).ConfigureAwait(false);
         if (document is null || invalid.Count > 0)
         {
             return HttpResults.Problem(Invalid(invalid));
         }
 
-        var created = false;
+        StoredChannel? existing = null;
+        IReadOnlyList<SecretId> fresh = [.. created];
+        created.Clear();
         var saved = await store.SaveChannelAsync(id, document, stored =>
         {
-            var existing = stored.Channels.Values.FirstOrDefault(c => c.Id == id);
-            created = existing is null;
+            existing = stored.Channels.Values.FirstOrDefault(c => c.Id == id);
             if (stored.Channels.TryGetValue(document.InstanceId, out var other) && other.Id != id)
             {
                 return Invalid([new DocumentProblem("/instanceId", NotificationErrors.ChannelInvalid, "duplicate")]);
             }
 
-            return expectedVersion is { } expected && existing is not null && existing.Version != expected ? NotificationConfigStore.Stale(expected, existing.Version) : null;
+            if (expectedVersion is { } expected && existing is not null && existing.Version != expected)
+            {
+                return NotificationConfigStore.Stale(expected, existing.Version);
+            }
+
+            IReadOnlyList<DocumentProblem> wrong = [.. ChannelSecrets.AskAgain(existing?.Document, document, fresh),
+                .. ModemDesk.AlreadyUsed(document, stored.Channels.Values.Where(c => c.Id != id).Select(c => c.Document))];
+            return wrong.Count > 0 ? Invalid(wrong) : null;
         }, http.RequestAborted).ConfigureAwait(false);
         if (!saved.IsSuccess)
         {
+            created.AddRange(fresh); // Refused: nothing was stored with them.
             return HttpResults.Problem(saved.Error);
         }
 
         var channel = (await store.GetAsync(http.RequestAborted).ConfigureAwait(false)).Channels[document.InstanceId];
-        return created
+        await secrets.DeleteAsync(id, ChannelSecrets.Of(existing?.Document).Except(ChannelSecrets.Of(document)), CancellationToken.None).ConfigureAwait(false);
+        return existing is null
             ? HttpResults.CreatedVersioned("/api/v1/notification-channels/" + id, ChannelDto.Of(channel), channel.Version)
             : HttpResults.Versioned(ChannelDto.Of(channel), channel.Version);
 
@@ -176,6 +229,61 @@ public static class NotificationsEndpoints
             .RequirePermission(Edit).ConfigurationEndpoint().WithName("NotificationContacts_Delete").WithSummary("Deletes an external contact");
     }
 
+    private static void MapRosters(RouteGroupBuilder api)
+    {
+        api.MapGet("/rosters", async (HttpContext http, [FromServices] RosterService rosters) =>
+            ApiResults.Ok(new { items = (await rosters.ListAsync(http.RequestAborted).ConfigureAwait(false)).Select(RosterDto.Of) }))
+            .RequirePermission(View).ConfigurationEndpoint().WithName("Rosters_List").WithSummary("On-call rosters");
+
+        api.MapGet("/rosters/{id:guid}", async (Guid id, HttpContext http, [FromServices] RosterService rosters) =>
+            HttpResults.From(await rosters.GetAsync(new RosterId(id), http.RequestAborted).ConfigureAwait(false), r => HttpResults.Versioned(RosterDto.Of(r), r.Version)))
+            .RequirePermission(View).ConfigurationEndpoint().WithName("Rosters_Get").WithSummary("An on-call roster");
+
+        api.MapPost("/rosters", async (RosterDocument body, HttpContext http, [FromServices] RosterService rosters) =>
+        {
+            var id = RosterId.New();
+            return HttpResults.From(await rosters.SaveAsync(id, body, 0, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false),
+                r => HttpResults.CreatedVersioned("/api/v1/rosters/" + id.Value, RosterDto.Of(r), r.Version));
+        }).RequirePermission(Edit).ConfigurationEndpoint().WithName("Rosters_Create").WithSummary("Creates an on-call roster");
+
+        api.MapPut("/rosters/{id:guid}", async (Guid id, RosterDocument body, HttpContext http, [FromServices] RosterService rosters) =>
+            HttpResults.From(await rosters.SaveAsync(new RosterId(id), body, http.ExpectedVersion() ?? -1, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false),
+                r => HttpResults.Versioned(RosterDto.Of(r), r.Version)))
+            .RequirePermission(Edit).ConfigurationEndpoint().Versioned().WithName("Rosters_Update").WithSummary("Replaces an on-call roster");
+
+        api.MapDelete("/rosters/{id:guid}", async (Guid id, HttpContext http, [FromServices] RosterService rosters) =>
+            HttpResults.From(await rosters.DeleteAsync(new RosterId(id), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent()))
+            .RequirePermission(Edit).ConfigurationEndpoint().WithName("Rosters_Delete").WithSummary("Deletes an on-call roster");
+
+        api.MapGet("/rosters/{id:guid}/on-duty", async (Guid id, DateTimeOffset? at, HttpContext http, [FromServices] RosterService rosters) =>
+            HttpResults.From(await rosters.OnDutyAsync(new RosterId(id), at, http.RequestAborted).ConfigureAwait(false), ApiResults.Ok))
+            .RequirePermission(View).WithName("Rosters_OnDuty").WithSummary("Who is on duty in a roster, now or at an instant");
+    }
+
+    private static void MapSubscriptionsOfOthers(RouteGroupBuilder api)
+    {
+        api.MapGet("/users/{user:guid}/subscriptions", async (Guid user, HttpContext http, [FromServices] SubscriptionService subscriptions, [FromServices] QuietCalendars calendars) =>
+            HttpResults.From(await subscriptions.ListAsync(http.CurrentUser().UserId, UserId.From(user), http.RequestAborted).ConfigureAwait(false),
+                s => ApiResults.Ok(new { items = s.Select(x => SubscriptionDto.Of(x, calendars)) })))
+            .RequirePermission(Edit).WithName("Subscriptions_List").WithSummary("Subscriptions of a user");
+
+        api.MapPost("/users/{user:guid}/subscriptions", async (Guid user, SubscriptionBody body, HttpContext http, [FromServices] SubscriptionService subscriptions, [FromServices] QuietCalendars calendars) =>
+            HttpResults.From(await subscriptions.SaveAsync(http.CurrentUser().UserId, body.ToSubscription(SubscriptionId.New(), UserId.From(user)), http.RequestAborted).ConfigureAwait(false),
+                s => Results.Json(SubscriptionDto.Of(s, calendars), ApiJson.Options, statusCode: StatusCodes.Status201Created)))
+            .RequirePermission(Edit).WithName("Subscriptions_Create").WithSummary("Creates a subscription for a user");
+
+        api.MapPut("/users/{user:guid}/subscriptions/{id:guid}", async (Guid user, Guid id, SubscriptionBody body, HttpContext http, [FromServices] SubscriptionService subscriptions,
+            [FromServices] QuietCalendars calendars) =>
+            HttpResults.From(await subscriptions.SaveAsync(http.CurrentUser().UserId, body.ToSubscription(new SubscriptionId(id), UserId.From(user)), http.RequestAborted).ConfigureAwait(false),
+                s => ApiResults.Ok(SubscriptionDto.Of(s, calendars))))
+            .RequirePermission(Edit).WithName("Subscriptions_Update").WithSummary("Replaces a subscription of a user");
+
+        api.MapDelete("/users/{user:guid}/subscriptions/{id:guid}", async (Guid user, Guid id, HttpContext http, [FromServices] SubscriptionService subscriptions) =>
+            HttpResults.From(await subscriptions.DeleteAsync(http.CurrentUser().UserId, UserId.From(user), new SubscriptionId(id), http.RequestAborted).ConfigureAwait(false),
+                () => Results.NoContent()))
+            .RequirePermission(Edit).WithName("Subscriptions_Delete").WithSummary("Deletes a subscription of a user");
+    }
+
     private static void MapMe(RouteGroupBuilder api)
     {
         api.MapGet("/me/subscriptions", async (HttpContext http, [FromServices] SubscriptionService subscriptions, [FromServices] QuietCalendars calendars) =>
@@ -227,9 +335,17 @@ public static class NotificationsEndpoints
             .RequireAuthentication().WithName("ContactVerification_Confirm").WithSummary("Confirms the own e-mail address or phone with the code");
     }
 
+    internal sealed record RosterDto(Guid Id, string Name, string? TimeZone, IReadOnlyList<RosterEntryDocument> Entries, IReadOnlyList<RecipientDocument> Fallback, long Version)
+    {
+        public static RosterDto Of(StoredRoster r) => new(r.Id.Value, r.Document.Name, r.Document.TimeZone, r.Document.Entries ?? [], r.Document.Fallback ?? [], r.Version);
+    }
+
     internal sealed record TestBody(string? ChannelInstance, string? Address);
 
-    internal sealed record ChannelBody(ChannelDocument? Document);
+    /// <summary>A channel to save.</summary>
+    /// <param name="Document">The document.</param>
+    /// <param name="Secrets">New values of secrets by field, e.g. <c>/sms/secret</c>; the others stay.</param>
+    internal sealed record ChannelBody(ChannelDocument? Document, IReadOnlyDictionary<string, string>? Secrets = null);
 
     internal sealed record ChannelDto(Guid Id, ChannelDocument Document, long Version)
     {

@@ -50,7 +50,7 @@ Watchpoint.Notifications/
 │   ├── Flood/FloodSummariser.cs, Quotas/QuotaLimiter.cs
 │   ├── Channels/Email/SmtpChannel.cs (MailKit), OAuthTokenProvider.cs
 │   ├── Channels/Webhook/WebhookChannel.cs
-│   ├── Channels/Sms/SmsChannel.cs, Providers/HttpSmsProvider.cs (generic), TwilioProvider.cs, VonageProvider.cs, Modem/GsmModemProvider.cs, Modem/AtCommandSession.cs, Modem/PduEncoder.cs
+│   ├── Channels/Sms/SmsChannel.cs, SmsText.cs, SmsProviders.cs, GenericSmsProvider.cs, TwilioSmsProvider.cs, VonageSmsProvider.cs, Modem/GsmModemChannel.cs, Modem/ModemDesk.cs (whose turn it is), Modem/ModemLine.cs, Modem/AtCommandSession.cs, Modem/PduEncoder.cs
 │   ├── Adapters/AlarmNotificationHook.cs, MaintenanceNotifier.cs, SystemEventNotifier.cs
 │   └── Storage/NotificationsDbContext.cs
 ├── NotificationsModule.cs
@@ -78,7 +78,7 @@ public abstract record RecipientRef
     public sealed record User(UserId Id) : RecipientRef;
     public sealed record Group(UserGroupId Id) : RecipientRef;
     public sealed record Contact(ContactId Id) : RecipientRef;
-    public sealed record Roster(RosterId Id) : RecipientRef;
+    public sealed record Roster(RosterId Id, TimeSpan? Step = null) : RecipientRef;   // Step: one after the other (§10)
     public sealed record Address(ChannelKind Channel, string Value) : RecipientRef;   // ad-hoc (webhook URL id, e-mail) — permission-limited
 }
 public enum ChannelKind { Email, Sms, Webhook, Push /* M10 */ }
@@ -96,7 +96,7 @@ Router algorithm:
 2. **Maintenance policy** (MNT; the mode recorded with the alarm when the request has one): `Suppress` → only kinds `maintenance.*`, `system.*` and
    `contact.verification` pass;
    `CriticalOnly` → alarm kinds pass only if priority Critical.
-3. Expand recipients: groups → members; rosters → on-duty entries at `now` (§10); users →
+3. Expand recipients: groups → members; rosters → who is on duty now, or the fallback (§10); users →
    only enabled, non-template users; add **subscriptions** matching the request (§4.1), except for
    `report.*` and `contact.verification`, which are for their recipients alone.
 4. **Visibility check** for alarm kinds: a user receives an alarm notification only if RGT
@@ -115,7 +115,7 @@ instance id of a configured endpoint (§12 security). Malformed requests →
 `notifications.request.invalid`. Request kinds outside the built-in list use the `custom` templates.
 
 ALM `Notify` action parameters (ALM §14): `{ "channels": ["email"], "template": "key",
-"recipients": [{ "user": id } | { "group": id } | { "contact": id } | { "roster": id } |
+"recipients": [{ "user": id } | { "group": id } | { "contact": id } | { "roster": id, "step": "00:05:00" } |
 { "address": { "channel": "email", "value": "…" } }] }`. Escalation steps notify their groups
 (kind `alarm.escalated`, model `escalation.level`).
 An action is a request of the kind of the transition that ran it (`alarm.raised`, `acknowledged`, `resolved`, `closed`, `escalated`; model
@@ -190,6 +190,12 @@ JSON bodies JSON-escape. Unknown placeholders → validation error at template s
 at render → empty string + warning counter. SMS bodies: GSM-7 vs UCS-2 length computed in the
 editor (preview shows segment count).
 
+**Personal fields** (T5.05). The schemas mark what names a person or is free text about one (`"personal": true`): `alarm.owner`, `alarm.report`,
+`maintenance.startedBy`, `maintenance.reason`, `recipient.name`, `event.text`. An SMS leaves the site for a provider abroad, so a template for SMS that uses one, or a
+whole object that has one, is refused (`notifications.template.invalid`, reason `personal`), also in a draft and in the preview. A template stored before this rule
+is checked again when it is used: the shipped text is sent instead (3124). The title of an alarm is written by the site and may hold a name: for that there is
+the short text (§9.1).
+
 **Names, not ids** (T5.04e). A request carries the ids of users, groups and locations; `RecipientNames` puts names in their place when the message
 is written, for each recipient, and removes the ids, so neither a default nor a custom template nor a webhook can show one:
 `maintenance.startedBy` and `alarm.owner` (a user or a group) are names; `maintenance.scope` is the name of the site, or the locations that the
@@ -217,10 +223,13 @@ rendered subject/body per culture with real data.
   (Critical: also after 3 failures fall back to the next channel of the recipient if any —
   e-mail → SMS); permanent failures (invalid address, 4xx from provider except 429) → failed
   immediately.
-- Status tracking: provider delivery callbacks (Twilio/Vonage status webhooks via `IInboundEndpoints`-like
-  node endpoint `/api/v1/notifications/callbacks/{provider}` with signature validation) update
-  `delivered`.
-- **Alarm timeline**: for alarm contexts, status transitions `sent`, `delivered`, `failed` are
+- **Delivery reports** come to `/api/v1/notifications/callbacks/{provider}?instance=<channel>` (anonymous, 64 KB at most; the signature decides, a wrong one is
+  `notifications.callback.invalid_signature` and 3117 without saying what was wrong). They count until the message is finished:
+  - `delivered` → status `delivered` and a line on the timeline. The same report again changes nothing, and nothing undoes a delivery.
+  - not delivered (SMS, T5.05) → `failed`, also after `sent`, and everything that follows a failure follows: the timeline, another channel of the person for
+    Critical unless that was done already, the next call of a roster (§10), "nobody reached". A report that is faster than the answer of the provider counts too.
+  - Provider `webhook`: body `{ "messageId", "status": "delivered" }` signed like our webhooks with the endpoint's secret (5 min tolerance). SMS: §9.1.
+- **Alarm timeline**: for alarm contexts, status transitions `sent`, `delivered`, `failed`, `held` (no room in a quota, §11) are
   (and `nobodyReached`, below) posted as records `alarm.notificationStatus { alarmId, recipientLabel, channel, status, error? }`
   (`HistoryRecordKinds.AlarmNotificationStatus`, body `AlarmNotificationStatusBody`) appended with
   `IEventLogWriter` to the partition of the alarm's device (system alarms: `WP_SYS`). ALM skips them
@@ -247,9 +256,6 @@ rendered subject/body per culture with real data.
   the new channel, and the old one is closed when its last use ends: a send in progress is never cut off (T5.04b).
 - Critical fallback candidates are the recipient's other channels with a usable address (preferred
   channels first, then e-mail, SMS) not already used by the request.
-- Delivery callbacks in T5.04: provider `webhook` (`?instance=<endpoint>`), body
-  `{ "messageId", "status": "delivered" }` signed like our webhooks with the endpoint's secret
-  (5 min tolerance); SMS providers add theirs in T5.05.
 - Dead letters visible in *System → Notifications* with retry/discard (`config.notifications.edit`).
 
 ### 7.1 Channels interface
@@ -265,8 +271,13 @@ public interface INotificationChannel
 public sealed record DeliveryResult(DeliveryOutcome Outcome /* Sent | Transient | Permanent */, string? ProviderMessageId, string? Error);
 ```
 
-Channel instances are configured as CFG object type `notifications.channel` (settings +
-secrets, like connections).
+Channel instances are configured as CFG object type `notifications.channel`. The document has the ids of secrets, never a value.
+`POST/PUT /api/v1/notification-channels` takes new values next to the document (T5.05), by the path of their field:
+`{ "document": {…}, "secrets": { "/sms/secret": "…" } }`, for `/email/password`, `/email/oAuth/clientSecret`, `/email/oAuth/refreshToken`,
+`/webhook/signingSecret`, `/sms/secret` and `/sms/signingSecret`. They go to the vault (owner = the channel) and are in no answer, document or draft. A new value is
+a new secret: the old one is used until the channel is saved, then deleted. A channel that is refused or deleted leaves none.
+A stored secret goes only to the address it was entered for: a change of host, port, scheme, provider, address of the token, port of a modem or "without encryption allowed"
+(`allowHttp`, `allowInsecure`) of any kind of channel needs the secret again, else it is refused (`enter_again`); a test sends through the stored channel only.
 
 ## 8. E-mail and webhook channels (T5.04)
 
@@ -293,63 +304,141 @@ transient; other 4xx = permanent. Presets: Microsoft Teams (Adaptive Card JSON),
 
 ### 9.1 HTTP providers
 
-`ISmsProvider` implementations: **generic HTTP** (configurable URL, method, form/JSON body
-template with `{{to}}`, `{{text}}`, auth header/basic, success JSON path), **Twilio**
-(Messages API), **Vonage** (SMS API). Each declares status callback parsing. Phone numbers E.164
-validated (libphonenumber-csharp, Apache-2.0).
+Settings (`sms`): `provider` (`generic`, `twilio`, `vonage`), `from`, `account`, `username`, `secret`, `signingSecret`, `callbackUrl`, `short`, `timeoutSeconds`, `tls`;
+for `generic` also `url`, `allowHttp`, `method`, `format`, `bodyTemplate`, `authentication`, `authHeader`, `authScheme`, `headers`, `successPath`, `successValues`,
+`idPath`. Numbers are E.164 (`+`, 7 to 15 digits, no leading 0); whether one exists only the provider knows, so no library for phone numbers.
+
+| | Request | Accepted when | Reports |
+|---|---|---|---|
+| **generic** | Address and body with `{{to}}`, `{{toDigits}}`, `{{from}}`, `{{text}}`, `{{id}}`, `{{callback}}`, `{{username}}`, `{{secret}}`, escaped for JSON, a form or an address; `basic`, or the secret in a header | 2xx, and `successPath` (`messages.0.status`) has one of `successValues` when set | `{ "messageId", "status": "delivered" or "failed", "error" }`, signed like our webhooks with `signingSecret` |
+| **twilio** | Messages API, basic authentication: `account` with the auth token, or `username`, the SID of an API key; `from` is a number, a name or a messaging service (`MG…`) | 2xx | `X-Twilio-Signature` with the auth token (`signingSecret`, else `secret`) over our own `callbackUrl`, which names the message |
+| **vonage** | SMS API, `type=unicode` when the text needs it, `client-ref` = our id | Every part has status 0 | Signed with HMAC-SHA256 or -SHA512 and `signingSecret` (not MD5); the message is the signed `client-ref` |
+
+- Reports come only when `callbackUrl` (https) is set, the public address of the site. Without them an SMS stays `sent`: taken by the provider.
+- **What it cannot read counts as a passing failure**: tried again, rather an SMS twice than none. Failed for good: 4xx except 429, codes of Vonage other than 1 and 5.
+- **The provider's own words are never kept**: they repeat the number and the text. The timeline and the log have the code (`twilio 21211`), or `http 500`.
+- `{{secret}}` is refused in the address and `Authorization` in `headers`: addresses and settings are read by others. A placeholder cannot choose the host. A gateway
+  that wants its password in the address is therefore not supported. No redirects, answers of 64 KB at most.
+- A text has 6 parts at most (GSM-7 or UCS-2), the rest is cut with `...`. The quota (§11) counts messages, not parts.
+- **The provider gets** the number, the priority, the title of the alarm, the device and the time (default text, §6.1), no person (§6.2). With `short` every message
+  of the channel except a verification code only says "Critical alarm. Open Watchpoint: <link>" (a summary: how many), whatever the templates say.
 
 ### 9.2 GSM modem
 
-- Transports: serial (`System.IO.Ports`: port, baud, parity, flow control) or TCP (serial-over-IP
-  gateways: host, port).
-- `AtCommandSession`: init `AT`, `ATE0`, `AT+CMEE=2`, SIM PIN (`AT+CPIN`, PIN in SEC), network
-  registration `AT+CREG?`, signal `AT+CSQ`, PDU mode `AT+CMGF=0`; send `AT+CMGS=<len>` with PDU
-  (`PduEncoder`: GSM-7 packing, UCS-2 for non-GSM text such as Arabic, concatenated SMS with UDH
-  for long messages, ≤ 6 segments); response timeouts 30 s; serialised one command at a time.
-- Health: signal, registration, SIM status every 60 s → HLT health of the channel; failures →
-  system event `notifications.modemFault`.
-- Optional **inbound SMS acknowledgement** (disabled by default): messages `ACK <code>` from a
+> **Not tried with a real modem** (none was at hand). Written from 3GPP TS 23.038, 23.040, 27.005 and 27.007, tested against a stand-in over TCP and over a
+> pseudo-terminal of Linux. Try it with the modem of the site before you rely on it.
+
+Settings (`sms`): `provider: "modem"`, `secret` = the PIN of the SIM, `short` as in §9.1, and `modem`: either `node` (name or id), `port` (`/dev/…`, `COM3`), `baud`
+(115200), `parity`, `flowControl` for a serial port, or `host` and `tcpPort` for a serial gateway (raw TCP). A connection to a gateway is not encrypted: keep
+it in the network of the site.
+
+- **One node uses a modem at a time**, in the whole site: a row (`modems`) says who, for 2 min, renewed every 30 s. A serial port belongs to the node that is named. A
+  gateway goes to any node, to the next one at once when that node stops, after 2 min when it dies. The named node has its port at once when it starts again.
+- **A modem belongs to one channel** (`modem_in_use`), in a direct change and in a draft, also when the other channel is switched off: two would open the same port and
+  try the PIN twice. The same port at a node written once by its name and once by its id counts as the same.
+- **Linux**: the account of the service must be allowed to use the port, usually by the group `dialout` (`usermod -aG dialout <account>`, then start the service
+  again); without it health says `unreachable`. The package of the service does not exist yet; it can do it later.
+- **The node is away** (2 min without a sign of life): Critical goes to another channel of the person at once, somebody on duty to the next call; the others are tried
+  again as after any failure (`notifications.modem.not_ready`). No quota is used up. Every node watches and says it, so nothing depends on the one that is gone.
+  A test from another node than the one with the modem answers `notifications.modem.not_ready`.
+- **Start** of a line: `AT` (after an ESC that ends a message left half written), `ATE0`, `AT+CMEE=1`. **Before each message and every 30 s**: `AT+CPIN?`, `AT+CREG?`
+  (else `AT+CEREG?`, `AT+CGREG?`), `AT+CSQ`, `AT+CMGF=0`. The line stays open.
+- **The PIN is tried once.** Three wrong ones block the SIM, so it is noted in the database before it is sent and forgotten when the SIM opens: a refused PIN is not tried
+  again by any node or after a restart, until somebody enters one anew. A modem that loses power in that very moment needs it entered again, too. What is not 4 to 8
+  digits is never sent.
+- **Messages**: PDU mode, GSM-7 or UCS-2 (Arabic, emoji), up to 6 parts with a header (UDH), never divided within a character; validity one day. One command at a time;
+  30 s for an answer, 60 s for the network.
+- **Failed for good**: only what the network says of the number (`+CMS ERROR` 1, 28) or of a wrong message (304, 305). Everything else is tried again, also an answer
+  that did not come: rather twice than never, and then all parts again. Any error of a line closes it. The timeline has the code (`modem 38`, `modem noNetwork`).
+- "Sent" means taken by the network; delivery reports are not asked for.
+- **Health** (HLT §5): `ready`, `unreachable`, `silent`, `noSim`, `pinMissing`, `pinRefused`, `blocked` (PUK), `noNetwork`, `nodeAway`, and the signal. A fault that is
+  still there at the second look: `notifications.modemFault { channel, status }`, once an hour for a channel.
+- Not now: **inbound SMS acknowledgement**: messages `ACK <code>` from a
   phone number belonging to a user with `alarms.acknowledge` on that alarm acknowledge it (code =
   6-character per-message token included in the SMS); audited; replies "Acknowledged" /
-  "Not allowed".
+  "Not allowed". NOT-U-051 and NOT-U-052 belong to it.
 
 ## 10. On-call rosters (T5.05)
 
-```csharp
-public sealed record OnCallRoster(RosterId Id, LocalizedName Name, string TimeZone,
-    IReadOnlyList<RosterEntry> Entries, IReadOnlyList<RecipientRef> Fallback, long Version);
-public sealed record RosterEntry(string? Calendar /* SCH key */, IReadOnlyList<WeeklyRange>? Ranges, DateOnly? From, DateOnly? To,
-    IReadOnlyList<RecipientRef> Recipients /* users or contacts, ordered: escalation order */, int Order);
-```
+A roster says who is told of an alarm at a given time, and who when nobody of them can be reached. Document `notifications.roster` (CFG, and quick edits):
 
-- On duty at instant t = entries whose calendar/ranges/dates include t (union); if none →
-  `Fallback`. Overrides (one-off swaps) are entries with dates and lower `Order` value.
-- **Escalation within a roster** (optional per request, used by ALM escalation steps): notify the
-  first recipient; if the alarm is not acknowledged after `step` (default 5 min), the next, then
-  fallback — implemented as scheduled follow-up requests cancelled on acknowledgement (NOT
-  listens to `alarm.acknowledged` records on WP_LOG via a lightweight subscriber, Order 500).
-- API `GET /api/v1/rosters/{id}/on-duty?at=` for UI.
+| Field | Meaning |
+|---|---|
+| `name`, `timeZone` | The zone of ranges and dates; none = the site's |
+| `entries[]` | `order`, `recipients` (users and contacts, in the order of calling) and when: `calendar` (SCH key), `ranges` (`days`, `start`, `end`), `from`, `to`. What is given must hold together |
+| `fallback` | Recipients as in a `Notify` action, no roster. **Required, and at least one must have an address that can be used** (verified, with a channel for it) when the roster is saved |
 
-## 11. Flood summariser and quotas (T5.05)
+- **On duty** are the people of all entries in force, in their order. A range whose end is not after its start ends on the next day and belongs to the day on which
+  it **begins**: a night from Friday to Saturday is one of Friday, for `days` and for `from`/`to`. Times are local, also when the clock changes.
+- **Swap**: an entry with a date in force replaces the entries of a higher `order`. An entry without dates only adds people.
+- **Told**: everybody on duty at once. When none of them can be reached (nobody on duty, no usable address, no channel, no right to see the alarm, disabled), the
+  fallback, at once. When that reaches nobody either, it is said (§7, nobody reached). For `alarm.raised` and
+  `alarm.escalated` the fallback is told as well when every message to the people on duty **fails for good**, whoever else got one: within 10 s, or about a
+  minute when the node that saw the failure died. Quiet hours do not hold for somebody who is told through a roster.
+- **One after the other**: with `"step": "00:05:00"` at the roster in the action (`true` = 5 min; 1 min to 4 h), for `alarm.raised` and `alarm.escalated`: the first
+  person now, the next one after each step as long as nobody acknowledged the alarm, the fallback last. Who cannot be reached costs no step, and when every
+  message of a call fails for good, the next call does not wait for its time. An SMS may be reported as not delivered long after it was sent, so a call without a step stays 4 h after its last SMS. An alarm
+  that is acknowledged, shelved or closed when the next call is due ends the calls.
+- **The next call is a row** (`roster_calls`), stored in the transaction of the messages of the call before; without a step it has no time and goes when somebody was reached. Every node looks for calls that are due (every 10 s) and
+  asks ALM for the alarm; the id of the row is the id of the request, so a call is made once, also when a node dies between two steps. A node that does not know
+  the alarm waits 5 min, then the call is made: once too often rather than never. A call that fails is tried for an hour, then it counts as nobody reached.
+- The people of the later calls are those on duty when the alarm was raised. Subscribers (§4.1) are told with the first call only. What maintenance does was decided
+  then as well.
+- **A contact of a roster cannot be deleted** (`notifications.contact.in_use`, 409), but erased for privacy (§5). Health names the rosters whose fallback reaches nobody
+  any more (HLT §5 `notifications.rosters`): a user disabled, an address changed, a contact erased.
+- **A roster that an alarm rule names cannot be deleted** (`notifications.roster.in_use`, 409, or a problem of the draft; `reason` has the names of the rules, also of
+  those switched off). NOT asks ALM for the `Notify` actions, in force or as the draft leaves them (`IAlarmNotifyActions`).
+- The calendars of a roster are reported to SCH (§7.1): a calendar in use is not deleted.
+- `GET /api/v1/rosters/{id}/on-duty?at=`: `onDuty` and `fallback` with `kind`, `id`, `name`, `reachable`, and `usesFallback`.
+- The audit has the ids of users, groups and contacts, never an ad-hoc address.
 
-- **Flood**: per (recipient, channel), if more than `Notifications:Flood:Threshold` (default 5)
-  alarm notifications within `Window` (2 min), subsequent ones are buffered for the rest of the
-  window and sent as one **summary** message ("12 new alarms in Building A: 3 High, 9 Medium …"
-  with up to 5 titles) using template kind `alarm.summary`. Critical alarms are always sent
-  individually (but count toward the threshold).
-- **Quotas** per channel instance: per hour and per day (default SMS 100/h, 500/day; e-mail
-  2,000/h); per recipient per hour (default SMS 20). Over quota → message `suppressed` with
-  reason, system event `notifications.quotaReached` (once per hour), Critical messages may exceed
-  per-recipient quota but not the channel daily quota.
+## 11. Flood summaries and quotas (T5.05)
+
+Both are decided right before a message is sent, with counters in the database (`quota_counters`), in one transaction with the message: they hold for all nodes
+together, and a message is counted once, also when it is tried again or its node dies. The counters are named by a hash of the address, never the address.
+
+**Flood.** The first `Notifications:Flood:Threshold` (5) alarm messages to one address over one channel instance in a window of `Notifications:Flood:Window`
+(2 min) go as they are; the others wait (`held`) until the window ends and become **one summary** (kind `alarm.summary`).
+
+- Windows begin at fixed times, the same for every node. A threshold or a window of 0 switches summaries off.
+- Critical messages never wait, but count.
+- A summary says how many alarms, how many of each priority, the place they have in common, how many of them are over, and names the five most urgent. An alarm that
+  sent several messages counts once, with the last. Its link opens `/alarms`. One message that waited alone goes as it is.
+- The summary, its place in the quota and the messages it stands for are stored in one transaction. These are `summarised`, then share its fate: the timeline
+  of each alarm says that it was sent or that it failed, and what follows a failure follows (nobody reached §7, the next call of a roster §10).
+- Not for a generic webhook or one with a body of its own: a program reads it. Teams and Slack get summaries.
+
+**Quotas** of a channel instance (`quota` in its document; what is not set has the default):
+
+| Field | SMS | E-mail | Others |
+|---|---|---|---|
+| `perHour` | 100 | 2,000 | none |
+| `perDay` (UTC) | 500 | none | none |
+| `perRecipientPerHour` | 20 | none | none |
+| `criticalBeyondQuota` | `false` | `false` | `false` |
+
+- **20 % of the day, at least 20 messages, are kept for Critical**; a quota of 20 a day or less is for Critical alone. The limits by the hour do not hold for Critical,
+  but Critical messages count there.
+- **No room:** any other message waits for the next full hour (`error` = `quota`). Alarm messages then go as a summary, so a full quota does not grow a queue. Other
+  kinds go one by one and fail after 24 h (`notifications.quota.exceeded`). A verification code is refused at once: it would be outdated.
+- **Somebody on duty does not wait** (`messages.on_duty`): a message of a roster (§10) about a new or escalated alarm that finds no room goes at once over the
+  other channels of that person; when none is left it has failed, and the next call is made right away. So does one that waited in a flood when the window ends without
+  room. The two minutes of a flood hold for them too, but the step time of the roster goes on meanwhile.
+- **A Critical message without room** (the day is used up, the reserve too) fails at once: the recipient's other channels are tried (§7), then it stops. With
+  `criticalBeyondQuota` ("send and warn") it is sent, and health warns.
+- **It is said:** the system event `notifications.quotaReached { channel, limit: day | hour | recipient, critical }`, once an hour for a channel in the whole site and
+  once more when it stops Critical; the timeline (`held` with `quota`, or `failed`); health (`notifications.quotas`, HLT §5). Nothing of this sends by itself, so
+  it cannot start a flood.
 
 ## 12. Data, API
 
 Tables (`wp_notifications`): `messages` (also `channel_instance`, `culture`, `time_zone`,
-`text_body`, `claimed_until`, `device_id`, `alarm_partition`, `fallback_channels`, `attachments`),
+`text_body`, `claimed_until`, `device_id`, `alarm_partition`, `fallback_channels`, `attachments`, `admitted_at`, `summary_id`, `on_duty`),
 `requests` (id, kind, template_key, model, priority, context, dedup_key, created_at, unreached), `channels`,
 `templates`, `contacts`, `subscriptions`, `verifications` (user, channel, address, code hash,
-expiry, attempts, verified_at), `user_settings` (T5.04); `rosters`, `flood_windows` (transient),
-`quota_counters` (channel, window start, count), `inbound_sms` (T5.05).
+expiry, attempts, verified_at), `user_settings` (T5.04); `rosters`,
+`roster_calls` (id, request_id, after_id, alarm_id, due_at, settled, step_seconds, channels, people, turns),
+`quota_counters` (scope, window_start, count; kept for two days), `modems` (instance, holder, held_until, status, signal, tried_pin) (T5.05).
 
 | Method and path | Permission | Description |
 |---|---|---|
@@ -358,6 +447,8 @@ expiry, attempts, verified_at), `user_settings` (T5.04); `rosters`, `flood_windo
 | `POST /api/v1/notifications/test` `{ channelInstance, address }` | `config.notifications.edit` | Test message |
 | `GET/POST/PATCH/DELETE /api/v1/notification-channels…`, `…/templates…`, `…/contacts…`, `/api/v1/rosters…` | `config.notifications.view/edit` | CFG-backed CRUD (quick edit or drafts) |
 | `POST /api/v1/notification-templates/preview` | `config.notifications.edit` | §6.3 |
+| `GET /api/v1/rosters/{id}/on-duty?at=` | `config.notifications.view` | Who is on duty (§10) |
+| `GET/POST/PUT/DELETE /api/v1/users/{id}/subscriptions…` | `config.notifications.edit` | Subscriptions of a user |
 | `GET/POST/PATCH/DELETE /api/v1/me/subscriptions…` | `operate.notifications.subscribe` | Own subscriptions |
 | `POST /api/v1/me/contact-verification` `{ channel }` / `…/confirm { code }` | authenticated | Verify own e-mail/phone |
 | `POST /api/v1/notifications/callbacks/{provider}` | provider signature | Delivery status callbacks |
@@ -366,13 +457,13 @@ expiry, attempts, verified_at), `user_settings` (T5.04); `rosters`, `flood_windo
 T5.04 implements the channel, template and contact CRUD as quick edits (`/notification-channels`,
 `PUT/DELETE /notification-templates/{id}`, `/notification-contacts`) next to the CFG object types
 `notifications.channel`, `notifications.template`, `notifications.contact` (applier in the publish
-transaction); `/rosters` and subscriptions of other users come with T5.05.
+transaction). T5.05 adds `/rosters` (`GET/POST/PUT/DELETE`, `If-Match`), `notifications.roster` and the subscriptions of other users.
 
 ## 13. Settings, errors, security
 
 | Key | Default |
 |---|---|
-| `Notifications:Flood:Threshold` / `Window` | 5 / 2 min |
+| `Notifications:Flood:Threshold` / `Window` | 5 / 2 min (0 = no summaries, §11) |
 | `Notifications:Retry:Delays` | 10 s, 30 s, 2 min, 10 min, 30 min |
 | `Notifications:Retention` | 90 days (messages), then purged. The rows of requests stay at least 31 days, longer than the log keeps the records they came from, but without what the message said |
 | `Notifications:Dedup:Window` | 10 min |
@@ -389,12 +480,13 @@ Errors: `notifications.channel.not_found`, `notifications.channel.unavailable`,
 `notifications.modem.not_ready`, `notifications.request.invalid`, `notifications.address.forbidden`,
 `notifications.channel.invalid` (args reason), `notifications.template.not_found`,
 `notifications.message.not_found`, `notifications.message.not_dead_letter`,
-`notifications.contact.not_found`, `notifications.contact.invalid`,
+`notifications.contact.not_found`, `notifications.contact.invalid`, `notifications.contact.in_use`,
+`notifications.roster.not_found`, `notifications.roster.invalid`, `notifications.roster.in_use` (args reason),
 `notifications.subscription.not_found`, `notifications.subscription.invalid`, `notifications.calendar.unknown` (arg `calendar`),
 `notifications.verification.expired`, `notifications.verification.invalid_code`,
 `notifications.verification.too_many_attempts`, `notifications.preview.no_sample`.
 
-Security: message bodies never contain secrets or signed file URLs; personal data (addresses,
+Security: message bodies never contain secrets or signed file URLs; no field that names a person leaves by SMS (§6.2); personal data (addresses,
 bodies) purged after retention and included in privacy erasure (HIS §12 hooks); webhook targets
 restricted to configured endpoints (no ad-hoc URLs from scripts in M8 unless allow-listed);
 inbound SMS ack off by default and limited to verified phones.
@@ -416,8 +508,11 @@ inbound SMS ack off by default and limited to verified phones.
 | 3117 | Warning | Delivery callback of {Provider} refused: invalid signature |
 | 3118 | Warning | Notification hook of {Source} failed |
 | 3119 | Warning | A message about alarm {AlarmId} reached nobody ({Reason}) |
-| 3120 | Warning | Quota reached for {Channel}: {Quota} |
-| 3121 | Information | Flood summary sent to {Recipient}: {Count} alarms |
+| 3120 | Warning | Quota of {Channel} reached ({Limit}; critical: {Critical}) |
+| 3121 | Error | A summary of {Channel} could not be made; it is tried again |
+| 3122 | Warning | On-call roster {RosterId} of a message does not exist |
+| 3123 | Warning | The next call of a roster for alarm {AlarmId} failed; it is tried again |
+| 3124 | Warning | SMS template {Key} uses personal data; the shipped text is sent instead |
 | 3130 | Warning | GSM modem {Instance}: {Status} (signal {Signal}) |
 
 Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),
@@ -469,7 +564,7 @@ Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),
 | NOT-U-038 | Deep links use configured public web URL |
 | NOT-U-039 | Translations coverage of templates and errors |
 | NOT-U-040 | Test endpoint per channel |
-| NOT-U-041 | Generic HTTP SMS provider: templates, auth, success path |
+| NOT-U-041 | Generic HTTP SMS provider: templates, auth, success path; the secret and the texts are never read as placeholders |
 | NOT-U-042 | Twilio request format and status callback parsing |
 | NOT-U-043 | Vonage request format and status callback parsing |
 | NOT-U-044 | E.164 validation |

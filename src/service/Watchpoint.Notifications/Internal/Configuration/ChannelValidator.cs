@@ -1,6 +1,8 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Notifications.Contracts;
+using Watchpoint.Notifications.Internal.Channels.Sms;
 using Watchpoint.Notifications.Internal.Templates;
 using Watchpoint.Secrets.Contracts;
 
@@ -11,7 +13,7 @@ internal sealed record DocumentProblem(string Path, string Code, string Reason);
 
 /// <summary>
 /// Validates channel instances (CFG <c>notifications.channel</c>, spec NOT §7.1, §8): instance id, e-mail and webhook settings, TLS options,
-/// and that the secrets they name exist in SEC. SMS (T5.05) and push (M10) instances are not available yet.
+/// SMS settings, and that the secrets they name exist in SEC. Push (M10) instances are not available yet.
 /// </summary>
 internal sealed partial class ChannelValidator(ISecretVault? vault)
 {
@@ -38,15 +40,29 @@ internal sealed partial class ChannelValidator(ISecretVault? vault)
             case ChannelKind.Webhook when document.Webhook is { } webhook:
                 Webhook(webhook, problems, secrets);
                 break;
+            case ChannelKind.Sms when document.Sms is { } sms:
+                Sms(sms, problems, secrets);
+                break;
             case ChannelKind.Email:
                 Add(problems, "/email", "missing");
                 break;
             case ChannelKind.Webhook:
                 Add(problems, "/webhook", "missing");
                 break;
+            case ChannelKind.Sms:
+                Add(problems, "/sms", "missing");
+                break;
             default:
                 Add(problems, "/kind", "unsupported");
                 break;
+        }
+
+        foreach (var (field, value) in new[] { ("perHour", document.Quota?.PerHour), ("perDay", document.Quota?.PerDay), ("perRecipientPerHour", document.Quota?.PerRecipientPerHour) })
+        {
+            if (value < 1)
+            {
+                Add(problems, "/quota/" + field, "out_of_range");
+            }
         }
 
         foreach (var (path, id) in secrets)
@@ -175,6 +191,200 @@ internal sealed partial class ChannelValidator(ISecretVault? vault)
         Tls(w.Tls, "/webhook/tls", problems);
     }
 
+    private static void Sms(SmsSettings s, List<DocumentProblem> problems, List<(string, SecretId)> secrets)
+    {
+        if (s.Provider == SmsProviders.Modem)
+        {
+            Modem(s, problems, secrets);
+            return;
+        }
+
+        var generic = s.Provider == SmsProviders.Generic;
+        if (SmsProviders.Find(s.Provider) is null)
+        {
+            Add(problems, "/sms/provider", "unsupported");
+            return;
+        }
+
+        if (generic)
+        {
+            Gateway(s, problems);
+        }
+        else
+        {
+            foreach (var (field, missing) in new[] { ("from", string.IsNullOrWhiteSpace(s.From)), ("account", string.IsNullOrWhiteSpace(s.Account)), ("secret", s.Secret is null) })
+            {
+                if (missing)
+                {
+                    Add(problems, "/sms/" + field, "missing");
+                }
+            }
+        }
+
+        if (s.Url is { } url || generic)
+        {
+            Address(s.Url is null ? null : SmsText.Fill(s.Url, SmsText.Samples, json: false), s.AllowHttp, "/sms/url", problems);
+        }
+
+        if (s.CallbackUrl is { } callback)
+        {
+            Address(callback, s.AllowHttp, "/sms/callbackUrl", problems);
+            if (s.SigningSecret is null && s.Provider != SmsProviders.Twilio)
+            {
+                Add(problems, "/sms/signingSecret", "missing");
+            }
+        }
+
+        if (s.TimeoutSeconds is < 1 or > 60)
+        {
+            Add(problems, "/sms/timeoutSeconds", "out_of_range");
+        }
+
+        foreach (var (field, id) in new[] { ("secret", s.Secret), ("signingSecret", s.SigningSecret) })
+        {
+            if (id is { } secret)
+            {
+                secrets.Add(("/sms/" + field, secret));
+            }
+        }
+
+        Tls(s.Tls, "/sms/tls", problems);
+    }
+
+    /// <summary>A modem is at a serial port of a node that is named, or behind a gateway; never both.</summary>
+    private static void Modem(SmsSettings s, List<DocumentProblem> problems, List<(string, SecretId)> secrets)
+    {
+        if (s.Modem is not { } m)
+        {
+            Add(problems, "/sms/modem", "missing");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(m.Host))
+        {
+            if (string.IsNullOrWhiteSpace(m.Node))
+            {
+                Add(problems, "/sms/modem/node", "missing");
+            }
+
+            if (!SerialPortRegex().IsMatch(m.Port ?? string.Empty))
+            {
+                Add(problems, "/sms/modem/port", "serial_port");
+            }
+
+            if (m.Baud is < 300 or > 4_000_000)
+            {
+                Add(problems, "/sms/modem/baud", "out_of_range");
+            }
+
+            if (m.Parity is not ("none" or "even" or "odd"))
+            {
+                Add(problems, "/sms/modem/parity", "unsupported");
+            }
+
+            if (m.FlowControl is not ("none" or "hardware" or "software"))
+            {
+                Add(problems, "/sms/modem/flowControl", "unsupported");
+            }
+        }
+        else
+        {
+            if (Uri.CheckHostName(m.Host) == UriHostNameType.Unknown)
+            {
+                Add(problems, "/sms/modem/host", "host");
+            }
+
+            if (m.TcpPort is < 1 or > 65535)
+            {
+                Add(problems, "/sms/modem/tcpPort", "out_of_range");
+            }
+
+            if (m.Port is not null || m.Node is not null)
+            {
+                Add(problems, "/sms/modem/port", "with_host");
+            }
+        }
+
+        if (s.Secret is { } pin)
+        {
+            secrets.Add(("/sms/secret", pin));
+        }
+    }
+
+    /// <summary>What only a generic gateway has.</summary>
+    private static void Gateway(SmsSettings s, List<DocumentProblem> problems)
+    {
+        var url = s.Url ?? string.Empty;
+        if (SmsText.Placeholders(url).Any(p => p == "secret" || !SmsText.Samples.ContainsKey(p)) || !HostRegex().IsMatch(url))
+        {
+            // The secret would end up in logs, and a number must not choose the host.
+            Add(problems, "/sms/url", "template");
+        }
+
+        if (s.Method is not ("POST" or "PUT" or "GET"))
+        {
+            Add(problems, "/sms/method", "unsupported");
+        }
+
+        if (s.Format is not ("json" or "form"))
+        {
+            Add(problems, "/sms/format", "unsupported");
+        }
+
+        var body = s.Method == "GET" ? string.Empty : s.BodyTemplate ?? string.Empty;
+        var used = SmsText.Placeholders(body).ToList();
+        var carries = used.Concat(SmsText.Placeholders(url)).ToList();
+        if (used.Exists(p => !SmsText.Samples.ContainsKey(p)) || !carries.Contains("text") || !(carries.Contains("to") || carries.Contains("toDigits")) || (body.Length > 0 && s.Format == "json" && !IsJson(SmsText.Fill(body, SmsText.Samples, json: true))))
+        {
+            Add(problems, "/sms/bodyTemplate", "template");
+        }
+
+        if (s.Authentication is not ("none" or "basic" or "header"))
+        {
+            Add(problems, "/sms/authentication", "unsupported");
+        }
+        else if (s.Secret is null && (s.Authentication != "none" || used.Contains("secret")))
+        {
+            Add(problems, "/sms/secret", "missing");
+        }
+
+        if (s.Authentication == "header" && !HeaderRegex().IsMatch(s.AuthHeader ?? string.Empty))
+        {
+            Add(problems, "/sms/authHeader", "header");
+        }
+
+        if (s.Headers?.Keys.Any(h => !HeaderRegex().IsMatch(h) || h.Equals("Authorization", StringComparison.OrdinalIgnoreCase)) == true)
+        {
+            // A password belongs into the vault, not into a header that everybody who sees the settings can read.
+            Add(problems, "/sms/headers", "header");
+        }
+    }
+
+    private static void Address(string? value, bool allowHttp, string path, List<DocumentProblem> problems)
+    {
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var url) || (url.Scheme != Uri.UriSchemeHttps && url.Scheme != Uri.UriSchemeHttp) || url.UserInfo.Length > 0)
+        {
+            Add(problems, path, "url");
+        }
+        else if (url.Scheme == Uri.UriSchemeHttp && !allowHttp)
+        {
+            Add(problems, path, "insecure_not_allowed");
+        }
+    }
+
+    private static bool IsJson(string text)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     private static void Tls(TlsSettings? tls, string path, List<DocumentProblem> problems)
     {
         switch (tls?.Mode)
@@ -203,9 +413,19 @@ internal sealed partial class ChannelValidator(ISecretVault? vault)
     [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
     internal static partial Regex EmailRegex();
 
+    /// <summary>An address whose host is fixed.</summary>
+    [GeneratedRegex("^https?://[^/{?#]+([/?].*)?$", RegexOptions.IgnoreCase)]
+    private static partial Regex HostRegex();
+
+    [GeneratedRegex(@"^(COM[1-9][0-9]{0,2}|/dev/(?!.*\.\.)[A-Za-z0-9._:/-]{1,200})\z")]
+    private static partial Regex SerialPortRegex();
+
+    [GeneratedRegex(@"^[A-Za-z0-9-]{1,64}\z")]
+    private static partial Regex HeaderRegex();
+
     [GeneratedRegex("^[0-9a-fA-F]{64}$")]
     private static partial Regex PinRegex();
 
-    [GeneratedRegex(@"^\+[1-9][0-9]{6,14}$")]
+    [GeneratedRegex(@"^\+[1-9][0-9]{6,14}\z")]
     internal static partial Regex PhoneRegex();
 }

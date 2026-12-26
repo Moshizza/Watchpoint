@@ -43,16 +43,15 @@ function recipientOf(key: string): Recipient {
   return kind === 'address' ? { address: { channel: 'email', value: id } } : ({ [kind]: id } as Recipient);
 }
 
-/** What the caller may not read is not offered. */
-function useContacts(): { id: string; name: string }[] {
+/** Contacts or on-call rosters. What the caller may not read is not offered. */
+function useNamed(what: 'notification-contacts' | 'rosters'): { id: string; name: string }[] {
   const { api } = useOperation();
   return (
     useQuery({
-      queryKey: ['notifications', 'contacts'],
+      queryKey: ['notifications', what],
       queryFn: async () => {
         try {
-          return (await api.send<{ items: { id: string; name: string }[] }>('GET', '/api/v1/notification-contacts'))
-            .body.items;
+          return (await api.send<{ items: { id: string; name: string }[] }>('GET', `/api/v1/${what}`)).body.items;
         } catch {
           return [];
         }
@@ -106,7 +105,8 @@ export function NotifyForm(props: {
   const recipients: unknown[] = Array.isArray(parameters['recipients']) ? (parameters['recipients'] as unknown[]) : [];
   const parts = recipients.map(partsOf);
   const wanted = text.trim();
-  const contacts = useContacts();
+  const contacts = useNamed('notification-contacts');
+  const rosters = useNamed('rosters');
   const users = useUserNames(
     wanted,
     parts.filter((p) => p.kind === 'user').map((p) => p.id),
@@ -117,7 +117,7 @@ export function NotifyForm(props: {
       user: users.nameOf(id),
       group: props.groups.find((g) => g.id === id)?.name,
       contact: contacts.find((c) => c.id === id)?.name,
-      roster: undefined,
+      roster: rosters.find((r) => r.id === id)?.name,
     };
     return kind in known ? (known[kind] ?? t('reportPages.unknown')) : id;
   };
@@ -126,6 +126,7 @@ export function NotifyForm(props: {
     ...props.groups.filter((g) => matches(g.name)).map((g) => ({ kind: 'group', id: g.id, name: g.name })),
     ...users.found.map((u) => ({ kind: 'user', id: u.id, name: u.displayName })),
     ...contacts.filter((c) => matches(c.name)).map((c) => ({ kind: 'contact', id: c.id, name: c.name })),
+    ...rosters.filter((r) => matches(r.name)).map((r) => ({ kind: 'roster', id: r.id, name: r.name })),
     ...(email.test(wanted) ? [{ kind: 'address', id: wanted, name: wanted }] : []),
   ];
   // What is empty is left out: then the recipients' own channels and the usual text count.

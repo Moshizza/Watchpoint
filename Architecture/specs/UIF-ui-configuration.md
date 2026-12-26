@@ -346,7 +346,7 @@ server's problems on the fields, even when there are errors) or as quick edits.
   - Lifecycle: start/end delays (≤ 24 h), maximum shelve time (optional), auto-close,
     acknowledgement and report required, close while active, repeat policy (counter / new alarm).
   - Escalation steps (ordered list, delays must increase: out-of-order steps flagged with a
-    "sort by delay" fix), actions (one form per ALM §14 kind; pop-up picks user groups, notification picks users, groups, contacts or addresses by name),
+    "sort by delay" fix), actions (one form per ALM §14 kind; pop-up picks user groups, notification picks users, groups, contacts, on-call rosters or addresses by name),
     audience (everyone or user groups).
   - Procedure picker.
   - **OverridesEditor**: overrides per device/tag/location (enabled, priority, delays,

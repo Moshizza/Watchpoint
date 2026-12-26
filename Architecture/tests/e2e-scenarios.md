@@ -324,30 +324,37 @@ Seed `m2-site.json`; `op1` (English) and `op2` (Arabic) with confirmed addresses
 | 3 | Open the alarm's details | Timeline shows "Message sent" for op1 and for op2, also when it goes out after the details were opened |
 | 4 | Stop Mailpit, another door is forced; the last try of one message is brought forward in the database (the tries are up to 30 min apart); Mailpit starts again, that message is sent again by hand (*no page yet*) | Both messages tried again; one is given up (dead letter) and goes out when it is retried; the other goes out by itself |
 
-### E-041 — SMS via provider with flood summary and quota
+### E-041 — SMS through a provider with roster, flood summary and quota
+
+Seed `m2-site.json`; the provider (generic HTTP) is a server of the scenario; `op1` and `op2` with confirmed phones. API only (*no page yet* for channels and rosters).
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | Configure fake SMS provider; roster "Night duty" with op1 22:00–06:00, fallback op2; escalation step at 2 min → roster | — |
-| 2 | Fake clock 23:00; raise an alarm, do not acknowledge | After 2 min SMS to op1 (provider received request, callback → delivered in timeline) |
-| 3 | Raise 15 alarms in 1 min | op1 gets 5 individual SMS then one summary SMS ("10 new alarms…") |
-| 4 | SMS quota set to 8/h | Further SMS suppressed; system event "quota reached" once |
+| 1 | Admin makes the SMS channel, the roster "Night duty" (`op1` at all times, fallback `op2`), an escalation of forced doors after 5 s that calls the roster, and a message to `op1` when a door is held open | `op1` is on duty |
+| 2 | A door is forced and nobody acknowledges; the provider reports the SMS as delivered | One SMS, to `op1`; the timeline shows sent, then delivered; a report about an unknown message is refused |
+| 3 | 15 doors are held open at once (window of a flood: 1 min) | `op1` gets 5 SMS, then one that sums up the other 10; `op2` none |
+| 4 | Quota of one SMS an hour for each recipient; 4 more doors | The messages wait (`held`, `quota`); system event `notifications.quotaReached` once |
 
-### E-042 — Scheduled PDF shift report
+### E-042 — Scheduled shift report
 
-| Step | Action | Expected |
-|---|---|---|
-| 1 | `mgr` schedules `std.shiftReport` at the end of calendar "Day shift", range previousCalendarPeriod, PDF + XLSX, to `mgr` and external contact | Schedule saved; warning that the external contact will not receive personal data templates (shift report includes holder names → refused for the contact, kept for `mgr`) |
-| 2 | Fake clock to the end of the shift | Report run; e-mail to `mgr` with PDF attachment; PDF text contains the shift's alarms and events; XLSX opens with typed cells |
-| 3 | `mgr` loses `operate.events.view` | Next run fails with owner-rights error; `mgr` and configurators notified |
-
-### E-043 — Retention purge and aggregates
+Seed `m2-site.json`; `mgr` with the rights for reports and schedules and a confirmed address, external contact "Security company". The calendar
+"Day shift" is made so that a period ends one to two minutes later, and the next one two minutes after it. PDF is left to the PDF tests (RPT §6.3): it needs a browser on the node.
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | Set events retention to 7 days (minimum allowed for the test profile) | Setting accepted with warning |
-| 2 | Run the retention job (fake clock + job trigger) | Events older than 7 days gone from the journal; `alarms_daily` and `events_hourly` aggregates still give 30-day statistics in `std.alarmStatistics` |
-| 3 | Audit trail unaffected (separate retention) | Audit entries of day 1 still present |
+| 1 | `mgr` schedules `std.shiftReport` at the end of "Day shift", for the last period of that calendar, HTML + XLSX with the files by e-mail; and a report about the work of persons for the contact | The first is saved; the second is refused (`reports.delivery.personal_data_external`) |
+| 2 | The shift ends | E-mail to `mgr` with both files and a link to the run; the report holds the alarm of the shift |
+| 3 | `mgr` loses `operate.events.view`; the next period ends | No report; the schedule stops (`reports.schedule.owner_rights`) and `mgr` is told by e-mail |
+
+### E-043 — Retention purge and what the reports still know
+
+Seed `m2-site.json`; events and alarms of 3, 10 and 20 days ago are put into the database. API only (*no page yet*).
+
+| Step | Action | Expected |
+|---|---|---|
+| 1 | Publish an events retention of 7 days, the least that is allowed | The draft warns that older history is deleted for good (`history.retention.shortened`) |
+| 2 | The database's retention job runs by itself | Events older than 7 days are gone from the journal and from the numbers of the reports (HIS §7); younger ones stay, and all alarms: they have their own retention |
+| 3 | Read the audit trail | Earlier entries are still there, and the publish is in it |
 
 ### E-044 — Privacy: subject search, export, pseudonymisation
 

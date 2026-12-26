@@ -7,8 +7,11 @@ using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Maintenance.Contracts;
 using Watchpoint.Notifications.Contracts;
+using Watchpoint.Notifications.Contracts.Rosters;
+using Watchpoint.Notifications.Internal.Configuration;
 using Watchpoint.Notifications.Internal.Contacts;
 using Watchpoint.Notifications.Internal.Outbox;
+using Watchpoint.Notifications.Internal.Rosters;
 using Watchpoint.Notifications.Internal.Storage;
 using Watchpoint.Rights.Contracts;
 
@@ -34,12 +37,20 @@ internal sealed partial class NotificationRouter(
     TimeProvider time,
     ILogger<NotificationRouter> logger,
     UnreachedReport unreached,
-    IMaintenanceStatus? maintenance = null) : INotificationService
+    IMaintenanceStatus? maintenance = null,
+    IOnCallResolver? rosters = null) : INotificationService
 {
     public const string EditPermission = "config.notifications.edit";
 
     /// <inheritdoc />
-    public async Task<Result<NotificationTicket>> SendAsync(NotificationRequest request, CancellationToken ct)
+    public Task<Result<NotificationTicket>> SendAsync(NotificationRequest request, CancellationToken ct) => SendAsync(request, null, ct);
+
+    /// <summary>Routes a request, or the next call of a roster.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="call">The call, with who is still to be called; subscribers were told with the first one.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The ticket.</returns>
+    internal async Task<Result<NotificationTicket>> SendAsync(NotificationRequest request, RosterPlan? call, CancellationToken ct)
     {
         if (Validate(request) is { } invalid)
         {
@@ -86,8 +97,9 @@ internal sealed partial class NotificationRouter(
         }
 
         var snapshot = await config.GetAsync(ct).ConfigureAwait(false);
-        var matched = subscriptions.Match(snapshot.Subscriptions, request).ToList();
-        var users = recipients.Users(request.Recipients, now).Concat(matched.Select(s => s.User.Value)).ToList();
+        var matched = call is null ? subscriptions.Match(snapshot.Subscriptions, request).ToList() : [];
+        var plans = call is null ? await PlansAsync(request, now, ct).ConfigureAwait(false) : [call];
+        var users = recipients.Users(request.Recipients.Concat(plans.SelectMany(p => p.Turns).SelectMany(t => t))).Concat(matched.Select(s => s.User.Value)).ToList();
         var verifiedSet = await verified.GetAsync(users, request.Kind == NotificationKind.ContactVerification, ct).ConfigureAwait(false);
 
         // 3. Expand recipients, then add the subscribers (their own channels and quiet calendar).
@@ -115,28 +127,29 @@ internal sealed partial class NotificationRouter(
         }
 
         // 4. Visibility of alarms: notifications never leak alarms a user could not see.
-        if (request.Kind.IsAlarm)
+        bool Sees(ResolvedRecipient r)
         {
-            resolved.RemoveAll(r =>
+            var sees = !request.Kind.IsAlarm || r.User is not { } user || visibility.CanSee(user, request.Context, now);
+            if (!sees)
             {
-                var hidden = r.User is { } user && !visibility.CanSee(user, request.Context, now);
-                if (hidden)
-                {
-                    Skip(r.Key, "not_visible");
-                }
+                Skip(r.Key, "not_visible");
+            }
 
-                return hidden;
-            });
+            return sees;
         }
+
+        resolved.RemoveAll(r => !Sees(r));
 
         // 5. Per recipient × channel: address, quiet hours, render.
         var rows = new List<MessageRecord>();
-        foreach (var recipient in resolved)
+        var others = new Dictionary<string, List<ChannelKind>>(StringComparer.Ordinal);
+        void AddMessages(ResolvedRecipient recipient)
         {
             var channels = request.Channels ?? recipient.Channels;
             // Critical fallback candidates (spec NOT §7): the recipient's other channels with an address, e-mail → SMS by default.
             var usable = recipient.Channels.Concat([ChannelKind.Email, ChannelKind.Sms]).Distinct()
                 .Where(c => !channels.Contains(c) && request.Kind != NotificationKind.ContactVerification && recipient.AddressFor(c) is not null).ToList();
+            others[recipient.Key] = usable;
             foreach (var channel in channels)
             {
                 if (recipient.AddressFor(channel, request.Kind == NotificationKind.ContactVerification) is not { } address)
@@ -202,14 +215,60 @@ internal sealed partial class NotificationRouter(
             }
         }
 
-        // 6. Enqueue (one transaction), wake the workers. Quiet hours are the recipient's own choice: they do not count as reaching nobody.
+        resolved.ForEach(AddMessages);
+
+        // Rosters: turn by turn until somebody can be reached; the fallback is the last turn (§10). Who is on duty has no quiet hours.
+        var queuedFor = new HashSet<string>(rows.Where(r => r.Status == (short)MessageStatus.Queued).Select(RecipientKey), StringComparer.Ordinal);
+        var next = new List<RosterCallRecord>();
+        foreach (var plan in plans)
+        {
+            for (var turn = 0; turn < plan.Turns.Count; turn++)
+            {
+                var called = recipients.Resolve(plan.Turns[turn], request.Kind, snapshot, verifiedSet, now, Skip).Where(Sees).ToList();
+                foreach (var person in called.Where(p => !queuedFor.Contains(p.Key)))
+                {
+                    var from = rows.Count;
+                    AddMessages(person with { QuietCalendar = null });
+                    resolved.Add(person);
+                    if (rows.Skip(from).Any(r => r.Status == (short)MessageStatus.Queued))
+                    {
+                        queuedFor.Add(person.Key);
+                    }
+                }
+
+                if (called.Exists(p => queuedFor.Contains(p.Key)))
+                {
+                    if (WaitsForSomebody(request.Kind))
+                    {
+                        // Also the messages these people get for another reason: the next call counts on them.
+                        var keys = called.Select(p => p.Key).ToHashSet(StringComparer.Ordinal);
+                        foreach (var row in rows.Where(r => keys.Contains(RecipientKey(r))))
+                        {
+                            row.OnDuty = true;
+                            row.FallbackChannels = others.GetValueOrDefault(RecipientKey(row)) is { Count: > 0 } more ? NotificationsJson.Serialize(more) : null;
+                        }
+                    }
+
+                    if (turn + 1 < plan.Turns.Count && request.Context.AlarmId is { } alarmCalled && WaitsForSomebody(request.Kind))
+                    {
+                        next.Add(RosterCalls.Next(plan.Origin ?? requestId, requestId, alarmCalled, now, plan.Step, request.Channels,
+                            [.. called.Select(p => p.Key).Where(queuedFor.Contains)], [.. plan.Turns.Skip(turn + 1)]));
+                    }
+
+                    break;
+                }
+            }
+        }
+
+        // 6. Enqueue (one transaction), wake the workers. Quiet hours are the recipient's own choice: they do not count as
+        // reaching nobody, unless a roster was asked, which has none.
         if (request.Kind.IsAlarm && !rows.Exists(r => r.Status == (short)MessageStatus.Queued)
-            && (rows.Count == 0 || rows.Exists(r => r.Status == (short)MessageStatus.Failed)))
+            && (rows.Count == 0 || rows.Exists(r => r.Status == (short)MessageStatus.Failed) || call is not null || request.Recipients.Any(r => r is RecipientRef.Roster)))
         {
             record.Unreached = resolved.Count == 0 ? UnreachedReport.NoRecipient : rows.Count == 0 ? UnreachedReport.NoAddress : UnreachedReport.NoChannel;
         }
 
-        if (!await outbox.EnqueueAsync(record, rows, ct).ConfigureAwait(false))
+        if (!await outbox.EnqueueAsync(record, rows, ct, next).ConfigureAwait(false))
         {
             return new NotificationTicket(requestId, 0, Duplicate: true);
         }
@@ -227,6 +286,34 @@ internal sealed partial class NotificationRouter(
         var queued = rows.Count(r => r.Status == (short)MessageStatus.Queued);
         NotificationsLog.Routed(logger, requestId, request.Kind.Value, queued);
         return new NotificationTicket(requestId, queued, Suppressed: rows.Count(r => r.Status == (short)MessageStatus.Suppressed));
+    }
+
+    private static string RecipientKey(MessageRecord m) => RecipientKey(m.RecipientKind, m.RecipientId, m.Channel, m.Address);
+
+    /// <summary>The key of the recipient of a message (<see cref="ResolvedRecipient.Key"/>).</summary>
+    internal static string RecipientKey(string kind, Guid? id, short channel, string address) =>
+        id is { } known ? kind + ":" + known : ((ChannelKind)channel).ToString().ToLowerInvariant() + ":" + address;
+
+    private static bool WaitsForSomebody(NotificationKind kind) => kind == NotificationKind.AlarmRaised || kind == NotificationKind.AlarmEscalated;
+
+    /// <summary>Who the rosters of a request call. In turns only for an alarm that waits for somebody: a message that it is over goes to all of them at once.</summary>
+    private async Task<IReadOnlyList<RosterPlan>> PlansAsync(NotificationRequest request, DateTimeOffset now, CancellationToken ct)
+    {
+        var plans = new List<RosterPlan>();
+        foreach (var roster in request.Recipients.OfType<RecipientRef.Roster>())
+        {
+            if (rosters is null || await rosters.AtAsync(roster.Id, now, ct).ConfigureAwait(false) is not { } duty)
+            {
+                NotificationsLog.RosterUnknown(logger, roster.Id.Value);
+                continue;
+            }
+
+            var step = WaitsForSomebody(request.Kind) ? roster.Step : null;
+            IEnumerable<IReadOnlyList<RecipientRef>> turns = step is null ? [duty.OnDuty] : duty.OnDuty.Select(p => (IReadOnlyList<RecipientRef>)[p]);
+            plans.Add(new RosterPlan([.. turns, duty.Fallback], step));
+        }
+
+        return plans;
     }
 
     /// <inheritdoc />
@@ -263,7 +350,7 @@ internal sealed partial class NotificationRouter(
             var valid = address.Channel switch
             {
                 ChannelKind.Email => EmailRegex().IsMatch(address.Value),
-                ChannelKind.Sms => PhoneRegex().IsMatch(address.Value),
+                ChannelKind.Sms => ChannelValidator.PhoneRegex().IsMatch(address.Value),
                 ChannelKind.Webhook => address.Value.Length is > 0 and <= 64,
                 _ => false,
             };
@@ -301,7 +388,4 @@ internal sealed partial class NotificationRouter(
 
     [GeneratedRegex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
     private static partial Regex EmailRegex();
-
-    [GeneratedRegex(@"^\+[1-9][0-9]{6,14}$")]
-    private static partial Regex PhoneRegex();
 }

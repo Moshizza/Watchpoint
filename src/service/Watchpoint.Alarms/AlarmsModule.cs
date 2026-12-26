@@ -101,7 +101,8 @@ public static class AlarmsModule
     /// <summary>
     /// Adds the rule evaluation of the alarms module (T2.09): the scope and override resolvers, the registry and state sources, and the
     /// partition subscriber (order 300). The host registers an <see cref="ICalendarProbe"/> over the scheduling module; the lifecycle
-    /// (<c>IAlarmRequestSink</c>) comes with T2.10 — until then requests are dropped.
+    /// (<c>IAlarmRequestSink</c>) comes with T2.10 — until then requests are dropped. The host also registers an <see cref="IAlarmAuthorizer"/>:
+    /// there is no stand-in for it.
     /// </summary>
     /// <param name="services">The services.</param>
     /// <param name="tickBudget">The most (rule, device) pairs a tick evaluates (<c>Alarms:TickBudget</c>).</param>
@@ -128,6 +129,7 @@ public static class AlarmsModule
         services.TryAddSingleton<TemplateInstaller>();
         services.AddSingleton<IHostedService, TemplateInstallTrigger>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Watchpoint.Scheduling.Contracts.ICalendarReferenceProvider, Internal.Rules.RuleCalendars>());
+        services.TryAddSingleton<IAlarmNotifyActions, Internal.Rules.RuleNotifyActions>();
         services.AddSingleton<IHostedService, RuleCalendarTrigger>();
         services.AddSingleton<IHostedService, RulePlacesTrigger>();
         services.TryAddSingleton<AlarmRuleLoader>();
@@ -137,14 +139,11 @@ public static class AlarmsModule
         services.TryAddSingleton(sp => new AlarmWrites(sp.GetRequiredService<IAlarmConfigWriter>()));
         services.TryAddSingleton<AlarmSettings>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigApplier, AlarmConfigApplier>());
-        services.TryAddSingleton<IAlarmPermissions, FallbackAlarmPermissions>();
+        services.TryAddSingleton<AlarmActionRights>();
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton(sp => SiteTimeZone.FromIana(sp.GetRequiredService<IRegistryReader>().Site.DefaultTimezone) is { IsSuccess: true } zone
             ? zone.Value
             : SiteTimeZone.FromIana("UTC").Value);
-        services.TryAddSingleton<IAlarmViewerDirectory, Internal.Audience.UnrestrictedViewerDirectory>();
-        services.TryAddSingleton<Internal.Audience.AudienceResolver>();
-        services.TryAddSingleton<IAlarmAudienceCache>(sp => sp.GetRequiredService<Internal.Audience.AudienceResolver>());
         services.TryAddSingleton<AlarmQuery>();
         services.TryAddSingleton<IAlarmQuery>(sp => sp.GetRequiredService<AlarmQuery>());
         services.TryAddSingleton<IAlarmService, AlarmService>();
@@ -160,8 +159,8 @@ public static class AlarmsModule
         services.TryAddSingleton<IAlarmHistoryReader, AlarmHistoryReader>();
         services.TryAddSingleton<AlarmsTopic>(sp => new AlarmsTopic(sp.GetRequiredService<AlarmRuntime>(), sp.GetRequiredService<AlarmQuery>(),
             sp.GetRequiredService<PriorityBands>(), sp.GetRequiredService<IAlarmNoticeSender>(), sp.GetRequiredService<Internal.Actions.AlarmPopupChannel>(),
-            sp.GetService<IAlarmViewerDirectory>(), sp.GetService<Microsoft.Extensions.Logging.ILogger<AlarmsTopic>>(),
-            sp.GetRequiredService<IUserNames>()));
+            sp.GetRequiredService<IAlarmAuthorizer>(), sp.GetService<Microsoft.Extensions.Logging.ILogger<AlarmsTopic>>(),
+            sp.GetRequiredService<IUserNames>(), sp.GetRequiredService<AlarmActionRights>()));
         services.TryAddSingleton<Internal.Actions.AlarmPopupChannel>();
         services.TryAddSingleton<Internal.Actions.AlarmMetrics>();
         // Built with the runtime, i.e. by the pipeline (the runtime is its subscriber): the handlers (CMD) and the partitions (the

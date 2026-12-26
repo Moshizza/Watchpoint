@@ -3,6 +3,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Channels;
 using Watchpoint.Notifications.Internal.Channels;
+using Watchpoint.Notifications.Internal.Channels.Sms.Modem;
 using Watchpoint.Notifications.Internal.Storage;
 
 namespace Watchpoint.Notifications.Internal.Outbox;
@@ -17,57 +18,98 @@ internal sealed class DeliveryWorker(
     ChannelRegistry channels,
     RetryPolicy policy,
     FallbackRouter fallback,
+    QuotaGate gate,
+    FloodSummaries summaries,
     AlarmTimeline timeline,
-    UnreachedReport unreached,
+    FinalFailures failures,
     NotificationsMetrics metrics,
     Microsoft.Extensions.Options.IOptions<NotificationsOptions> options,
     TimeProvider time,
-    ILogger<DeliveryWorker> logger)
+    ILogger<DeliveryWorker> logger,
+    ModemDesk modems)
 {
     /// <summary>Claims and delivers one batch of an instance.</summary>
     /// <returns>The number of messages processed.</returns>
     public async Task<int> RunOnceAsync(string instance, CancellationToken ct)
     {
+        var turn = await modems.TurnAsync(instance, ct).ConfigureAwait(false);
+        if (turn == Turn.Other)
+        {
+            return 0;
+        }
+
+        // First the messages that waited: they are older, and what room there is belongs to them.
+        var queued = await summaries.RunOnceAsync(instance, ct).ConfigureAwait(false);
         var batch = await outbox.ClaimAsync(instance, time.GetUtcNow(), options.Value.BatchSize, options.Value.ClaimLease, ct).ConfigureAwait(false);
         foreach (var message in batch)
         {
             if (await outbox.RenewAsync(message.Id, message.ClaimedUntil, time.GetUtcNow(), options.Value.ClaimLease, ct).ConfigureAwait(false) is { } claim)
             {
                 message.ClaimedUntil = claim;
-                await DeliverAsync(instance, message, ct).ConfigureAwait(false);
+                if (turn == Turn.Nobody)
+                {
+                    await FinishAsync(instance, message, Away(message), ct).ConfigureAwait(false);
+                    continue;
+                }
+
+                switch (await gate.AdmitAsync(message, ct).ConfigureAwait(false))
+                {
+                    case Admission.Send:
+                        await FinishAsync(instance, message, await SendAsync(instance, message, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+                        break;
+                    case Admission.Refused:
+                        await FinishAsync(instance, message, DeliveryResult.Permanent(NotificationErrors.QuotaExceeded), ct).ConfigureAwait(false);
+                        break;
+                    case Admission.Waits when message.Error != QuotaGate.Quota && await outbox.GetAsync(message.Id, ct).ConfigureAwait(false) is { Error: QuotaGate.Quota }:
+                        // It may take hours: the alarm says so, once.
+                        await timeline.PostManyAsync([message], MessageStatus.Held, QuotaGate.Quota, ct).ConfigureAwait(false);
+                        break;
+                }
             }
         }
 
-        return batch.Count;
+        return queued + batch.Count;
     }
 
-    private async Task DeliverAsync(string instance, MessageRecord message, CancellationToken ct)
+    /// <summary>
+    /// The node with the modem is away. A critical message, or one to somebody on duty, does not wait for it: another channel of the person, else the next call.
+    /// The others are tried again as after any failure.
+    /// </summary>
+    private static DeliveryResult Away(MessageRecord message) =>
+        message.OnDuty || (message.Priority == (short)NotificationPriority.Critical && message.FallbackChannels is not null)
+            ? DeliveryResult.Permanent(NotificationErrors.ModemNotReady)
+            : DeliveryResult.Transient(NotificationErrors.ModemNotReady);
+
+    private async Task<DeliveryResult> SendAsync(string instance, MessageRecord message, CancellationToken ct)
     {
         using var lease = await channels.LeaseAsync(instance, ct).ConfigureAwait(false);
-        var attempts = message.Attempts + 1;
-        DeliveryResult result;
         if (lease is null)
         {
-            result = DeliveryResult.Permanent(NotificationErrors.ChannelUnavailable);
-        }
-        else
-        {
-            try
-            {
-                result = await lease.Channel.SendAsync(ToChannelMessage(message), ct).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
-            {
-                result = DeliveryResult.Transient(ex.GetType().Name + ": " + ex.Message);
-            }
+            return DeliveryResult.Permanent(NotificationErrors.ChannelUnavailable);
         }
 
+        try
+        {
+            return await lease.Channel.SendAsync(ToChannelMessage(message), ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return DeliveryResult.Transient(ex.GetType().Name + ": " + ex.Message);
+        }
+    }
+
+    private async Task FinishAsync(string instance, MessageRecord message, DeliveryResult result, CancellationToken ct)
+    {
+        var attempts = message.Attempts + 1;
+        var isSummary = message.Kind == NotificationKind.AlarmSummary.Value;
         var now = time.GetUtcNow();
-        var priority = (NotificationPriority)message.Priority;
+
+        // Somebody on duty whose message finds no room in a quota, or no modem, is told over another channel at once, as for Critical.
+        var priority = message.OnDuty && result.Error is NotificationErrors.QuotaExceeded or NotificationErrors.ModemNotReady ? NotificationPriority.Critical : (NotificationPriority)message.Priority;
         var fallbackChannels = message.FallbackChannels is { } f ? NotificationsJson.Deserialize<List<ChannelKind>>(f) ?? [] : [];
         var decision = policy.Decide(result.Outcome, attempts, priority, fallbackChannels.Count > 0, now);
         var recorded = await outbox.CompleteAsync(message.Id, message.ClaimedUntil, decision.Status, attempts, decision.NextAttemptAt,
-            result.ProviderMessageId ?? message.ProviderMessageId, result.Error, now, ct).ConfigureAwait(false);
+            result.ProviderMessageId ?? message.ProviderMessageId, result.Error, now, ct, isSummary).ConfigureAwait(false);
         var label = ((ChannelKind)message.Channel).ToString().ToLowerInvariant();
         metrics.Outcome(label, result.Outcome.ToString().ToLowerInvariant());
         if (!recorded)
@@ -102,10 +144,9 @@ internal sealed class DeliveryWorker(
             await fallback.FallBackAsync(message, fallbackChannels, ct).ConfigureAwait(false);
         }
 
-        if (decision.Status is MessageStatus.Failed or MessageStatus.DeadLetter && message.AlarmId is { } alarm && new NotificationKind(message.Kind).IsAlarm
-            && await outbox.MarkUnreachedAsync(message.RequestId, UnreachedReport.NotDelivered, ct).ConfigureAwait(false))
+        if (decision.Status != MessageStatus.Queued)
         {
-            await unreached.PostAsync(AlarmId.From(alarm), message.DeviceId is { } d ? DeviceId.From(d) : null, UnreachedReport.NotDelivered, ct).ConfigureAwait(false);
+            await failures.FollowAsync(message, decision.Status, result.Error, now, ct).ConfigureAwait(false);
         }
     }
 

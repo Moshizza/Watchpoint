@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest';
 import { device, liveState, loc } from '../test-support/fixtures.ts';
 import { problem, renderOperation, type Handler } from '../test-support/harness.tsx';
+import { shelveChoices } from './dialogs.tsx';
 import { alarmsExtension } from './extension.tsx';
 import { messagesInterval } from './history.ts';
 import type { TimelineEntry } from './hooks.ts';
@@ -363,6 +364,30 @@ describe('alarm details', () => {
     ]);
   });
 
+  it('UIO-U-126 the timeline says when a quota makes a message wait or stops it', async () => {
+    const status = (n: number, body: object) => ({
+      time: `2026-12-09T10:00:0${n}Z`,
+      recordId: `q${n}`,
+      kind: 'alarm.notificationStatus',
+      actorUser: null,
+      body: { alarmId: 'al-1', recipientLabel: 'Sara', channel: 'sms', ...body },
+    });
+    await openDetails({
+      timeline: [
+        status(1, { status: 'held', error: 'quota' }),
+        status(2, { status: 'failed', error: 'notifications.quota.exceeded' }),
+      ],
+    });
+    await waitFor(() => expect(screen.getAllByTestId('timeline-entry')).toHaveLength(2));
+    const said = screen
+      .getAllByTestId('timeline-entry')
+      .map((e) => [...e.children].slice(1).map((c) => plain(c.textContent)));
+    expect(said).toEqual([
+      ['Message waits', 'Sara · SMS · The quota of the channel is used up'],
+      ['Message not delivered', 'Sara · SMS · The quota of the channel is used up'],
+    ]);
+  });
+
   it('UIO-U-117 the timeline names the actor and the workstation, an unknown user neutrally, never by id', async () => {
     const entry = { time: '2026-12-09T10:02:00Z', kind: 'alarm.commented', actorUser: 'u-2' };
     const { h } = await openDetails({
@@ -713,5 +738,105 @@ describe('alarm details', () => {
     await waitFor(() => expect(history.reads).toBeGreaterThan(before));
     history.entries.push(entry(1, 'alarm.commented', 'active', { text: 'Guard sent' }));
     await waitFor(() => expect(screen.getAllByTestId('timeline-entry')).toHaveLength(2), { timeout: 3000 });
+  });
+
+  const rights = {
+    acknowledge: true,
+    comment: true,
+    transfer: true,
+    shelve: true,
+    maxShelveSeconds: 86_400,
+    close: true,
+    closeWithoutReport: true,
+  };
+  const withRights = (given: Partial<typeof rights>, item = alarm({ id: 'al-1' }), more: object = {}) => ({
+    item,
+    routes: {
+      'GET /api/v1/alarms/{id}': () => ({ alarm: item, rights: { ...rights, ...given }, timeline: [], ...more }),
+    } satisfies Record<string, Handler>,
+  });
+
+  it('UIO-U-129 what the person may not do to the alarm is disabled and says why', async () => {
+    const procedure: Procedure = {
+      id: 'p-1',
+      name: { default: 'Forced door', translations: {} },
+      version: 1,
+      steps: [
+        {
+          id: 'look',
+          kind: 'instruction',
+          label: { default: 'Look', translations: {} },
+          mandatory: true,
+          parameters: null,
+          branches: null,
+        },
+      ],
+    };
+    const { h, details } = await openDetails(
+      withRights({ acknowledge: false, comment: false, transfer: false, close: false }, undefined, {
+        procedure,
+        procedureAnswers: {},
+      }),
+    );
+    const disabled = (id: string) => within(details).getByTestId(id).matches(':disabled');
+
+    const refused = await within(details).findByTestId('details-refused');
+    expect(plain(refused.textContent)).toBe(
+      'You do not have the right to do this on this alarm: Acknowledge, Take ownership, Transfer, and Close.',
+    );
+    expect(['acknowledge', 'take', 'transfer', 'shelve', 'close'].map((key) => disabled(`details-${key}`))).toEqual([
+      true,
+      true,
+      true,
+      false,
+      true,
+    ]);
+    expect(within(details).getByTestId('details-close').getAttribute('aria-describedby')).toBe(refused.id);
+    expect(disabled('comment-text')).toBe(true);
+    expect(within(details).getByTestId('comment-refused').textContent).toContain('comment on this alarm');
+    expect(within(details).getByTestId('steps-refused')).toBeTruthy();
+    const steps = within(details).getByTestId('steps-refused').parentElement?.querySelectorAll('fieldset button');
+    expect(steps?.length).toBeGreaterThan(0);
+    expect([...(steps ?? [])].every((b) => b.closest('fieldset')?.disabled)).toBe(true);
+    expect(h.server.requests.filter((r) => r.method === 'POST' && r.url.pathname.includes('/alarms/'))).toEqual([]);
+    expect((await axe.run(details)).violations).toEqual([]);
+  });
+
+  it('UIO-U-130 with every right nothing is disabled, and the shelving is offered as long as it is allowed', async () => {
+    const { details } = await openDetails(withRights({ maxShelveSeconds: 5_400 }));
+    await waitFor(() => expect(within(details).queryByTestId('details-refused')).toBeNull());
+    expect(within(details).queryByTestId('comment-refused')).toBeNull();
+
+    fireEvent.click(within(details).getByTestId('details-shelve'));
+    const durations = async () =>
+      within(await screen.findByTestId('shelve-duration'))
+        .getAllByRole('option')
+        .map((o) => Number((o as HTMLOptionElement).value));
+    await waitFor(async () => expect(await durations()).toEqual([15, 60, 90]));
+    expect(shelveChoices(undefined)).toEqual([15, 60, 240, 480, 1440]);
+    expect(shelveChoices(86_400)).toEqual([15, 60, 240, 480, 1440]);
+    expect(shelveChoices(604_800)).toEqual([15, 60, 240, 480, 1440]);
+    expect(shelveChoices(600)).toEqual([10]);
+    expect(shelveChoices(0)).toEqual([]);
+  });
+
+  it('UIO-U-133 while the rights are being read nothing is disabled and nothing is said about them', async () => {
+    let answer: () => void = () => undefined;
+    const read = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const given = withRights({ comment: false, transfer: false });
+    const { details } = await openDetails({
+      ...given,
+      routes: { 'GET /api/v1/alarms/{id}': () => read.then(given.routes['GET /api/v1/alarms/{id}']) },
+    });
+    const transfer = within(details).getByTestId<HTMLButtonElement>('details-transfer');
+    expect(transfer.disabled).toBe(false);
+    expect(within(details).getByTestId<HTMLTextAreaElement>('comment-text').disabled).toBe(false);
+    expect(details.textContent).not.toContain('You do not have the right');
+
+    act(() => answer());
+    await within(details).findByTestId('details-refused');
+    expect(transfer.disabled).toBe(true);
   });
 });

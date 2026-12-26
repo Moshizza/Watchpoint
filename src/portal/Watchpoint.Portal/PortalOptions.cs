@@ -1,0 +1,59 @@
+namespace Watchpoint.Portal;
+
+/// <summary>The settings of the portal, section <c>Portal</c> (spec LPT §14).</summary>
+internal sealed class PortalOptions
+{
+    public const string Section = "Portal";
+
+    /// <summary>The address people open, e.g. <c>https://licensing.example.com</c>; links in e-mails start with it.</summary>
+    public string PublicUrl { get; set; } = "";
+
+    /// <summary>The folder of the keys that protect cookies and second factors. Required outside development.</summary>
+    public string? KeysFolder { get; set; }
+
+    /// <summary>The addresses of the reverse proxies whose <c>X-Forwarded-For</c> is believed. None: the header is ignored.</summary>
+    public string[] KnownProxies { get; set; } = [];
+
+    /// <summary>Sign-in requests per minute and address.</summary>
+    public int SignInsPerMinute { get; set; } = 10;
+
+    /// <summary>All requests per minute and address.</summary>
+    public int RequestsPerMinute { get; set; } = 300;
+
+    /// <summary>Licence requests that sites send, per hour and address.</summary>
+    public int SiteRequestsPerHour { get; set; } = 30;
+
+    public StaffSignInOptions StaffSignIn { get; set; } = new();
+
+    public MailOptions Mail { get; set; } = new();
+}
+
+/// <summary>The company's sign-in provider (OpenID Connect). Without an authority nobody of the staff can sign in.</summary>
+internal sealed class StaffSignInOptions
+{
+    public string? Authority { get; set; }
+
+    public string? ClientId { get; set; }
+
+    public string? ClientSecret { get; set; }
+
+    /// <summary>The values of the claim <c>amr</c> that prove a second factor; <c>mfa</c> when empty.</summary>
+    public string[] SecondFactorMethods { get; set; } = [];
+
+    /// <summary>The provider's id (<c>sub</c>) of the person who becomes <c>staff.admin</c> while there is none.</summary>
+    public string? FirstAdministrator { get; set; }
+}
+
+/// <summary>The company's mail server. Without a host no e-mail is sent.</summary>
+internal sealed class MailOptions
+{
+    public string? Host { get; set; }
+
+    public int Port { get; set; } = 587;
+
+    public string? User { get; set; }
+
+    public string? Password { get; set; }
+
+    public string From { get; set; } = "";
+}

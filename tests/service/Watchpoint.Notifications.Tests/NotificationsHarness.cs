@@ -16,11 +16,12 @@ using Watchpoint.Kernel.Values;
 using Watchpoint.Maintenance.Contracts;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Channels;
-using Watchpoint.Notifications.Contracts.Rosters;
 using Watchpoint.Notifications.Internal;
 using Watchpoint.Notifications.Internal.Channels;
+using Watchpoint.Notifications.Internal.Channels.Sms.Modem;
 using Watchpoint.Notifications.Internal.Contacts;
 using Watchpoint.Notifications.Internal.Outbox;
+using Watchpoint.Notifications.Internal.Rosters;
 using Watchpoint.Notifications.Internal.Routing;
 using Watchpoint.Notifications.Internal.Storage;
 using Watchpoint.Notifications.Internal.Templates;
@@ -43,7 +44,7 @@ internal sealed class NotificationsHarness : IDisposable
     {
         _connection.Open();
         Clock = new TestClock(new DateTimeOffset(2026, 12, 17, 9, 0, 0, TimeSpan.Zero));
-        Factory = new SqliteFactory(_connection, Clock, Interceptor);
+        Factory = new SqliteFactory(_connection, Clock, Interceptor, OtherNode);
         using (var db = Factory.CreateDbContext())
         {
             db.Database.EnsureCreated();
@@ -63,23 +64,40 @@ internal sealed class NotificationsHarness : IDisposable
             id => Groups.Get(id).TryGetValue(out var group, out _) ? group.Name : null,
             id => Locations.GetValueOrDefault(id) ?? [], Rights, Defaults, Clock));
         Verified = new VerifiedAddresses(Factory);
-        Resolver = new RecipientResolver(Users, Groups, Rosters, "Europe/Paris");
+        Resolver = new RecipientResolver(Users, Groups, "Europe/Paris");
+        Duty = new RosterDuty(Config, Calendar, () => "Europe/Paris");
         Timeline = new AlarmTimeline(Log, LogRegistry, Clock, NullLogger<AlarmTimeline>.Instance);
         Unreached = new UnreachedReport(Timeline, Events, Clock, NullLogger<UnreachedReport>.Instance);
-        Router = new NotificationRouter(Outbox, Config, Resolver, new SubscriptionMatcher(Ancestors), new AlarmVisibility(Rights, Viewers), new QuietHours(Calendar),
-            Messages, Verified, Signal, Rights, Options, Clock, NullLogger<NotificationRouter>.Instance, Unreached, Maintenance);
+        Router = new NotificationRouter(Outbox, Config, Resolver, new SubscriptionMatcher(Ancestors), new AlarmVisibility(Rights), new QuietHours(Calendar),
+            Messages, Verified, Signal, Rights, Options, Clock, NullLogger<NotificationRouter>.Instance, Unreached, Maintenance, Duty);
+        Calls = new RosterCalls(Outbox, Router, Unreached, Clock, NullLogger<RosterCalls>.Instance, Alarms);
+        Rosters = new RosterService(Config, Duty, Resolver, Verified, Users, Audit, Clock, Calendars, NotifyActions);
         Channels = new ChannelRegistry([new FakeChannelFactory(this, ChannelKind.Email), new FakeChannelFactory(this, ChannelKind.Webhook), new FakeChannelFactory(this, ChannelKind.Sms)], Config);
         Fallback = new FallbackRouter(Outbox, Config, Resolver, Verified, Messages, Signal, Clock, NullLogger<FallbackRouter>.Instance);
-        Worker = new DeliveryWorker(Outbox, Channels, new RetryPolicy([.. o.RetryDelays], o.CriticalFallbackAfter), Fallback, Timeline, Unreached, Metrics, Options, Clock,
-            NullLogger<DeliveryWorker>.Instance);
-        Admin = new NotificationAdmin(Outbox, Channels, Config, Signal, Timeline, Audit, Clock, NullLogger<NotificationAdmin>.Instance, Vault);
+        Gate = new QuotaGate(Factory, Config, Options, Clock, NullLogger<QuotaGate>.Instance, Events);
+        Summaries = new FloodSummaries(Factory, Config, Messages, Gate, Timeline, Clock, NullLogger<FloodSummaries>.Instance);
+        var failures = new FinalFailures(Outbox, Timeline, Unreached);
+        Reports = new DeliveryReports(Outbox, Config, Timeline, Fallback, failures, Options, Clock, NullLogger<DeliveryReports>.Instance, Vault);
+        Modems = Desk("server-1");
+        Worker = new DeliveryWorker(Outbox, Channels, new RetryPolicy([.. o.RetryDelays], o.CriticalFallbackAfter), Fallback, Gate, Summaries, Timeline, failures, Metrics, Options, Clock,
+            NullLogger<DeliveryWorker>.Instance, Modems);
+        Admin = new NotificationAdmin(Outbox, Channels, Config, Signal, Audit, Clock, Modems);
         Verification = new ContactVerification(Factory, Users, Router, Options, Clock);
         Contacts = new ContactService(Config, Outbox, Audit, Clock);
     }
 
+    /// <summary>Gets who looks after the modems on this node, <c>server-1</c>.</summary>
+    public ModemDesk Modems { get; }
+
+    /// <summary>Another node, or this one after a restart.</summary>
+    public ModemDesk Desk(string node, ChannelRegistry? channels = null) =>
+        new(Factory, Config, channels ?? Channels, Gate, Clock, NullLogger<ModemDesk>.Instance, new ModemNode(node, null), Events);
+
     public TestClock Clock { get; }
 
     public FailingInterceptor Interceptor { get; } = new();
+
+    public CountingNode OtherNode { get; } = new();
 
     public IDbContextFactory<NotificationsDbContext> Factory { get; }
 
@@ -94,11 +112,20 @@ internal sealed class NotificationsHarness : IDisposable
 
     public FakeGroups Groups { get; } = new();
 
-    public FakeRosters Rosters { get; } = new();
+    public FakeNotifyActions NotifyActions { get; } = new();
+
+    public RosterDuty Duty { get; }
+
+    public RosterService Rosters { get; }
+
+    public RosterCalls Calls { get; }
+
+    public FakeAlarmQuery Alarms { get; } = new();
+
+    /// <summary>Gets the calendars that exist.</summary>
+    public Watchpoint.Testing.Scheduling.FakeCalendarUsage Calendars { get; } = new("night", "holidays");
 
     public FakeRights Rights { get; } = new();
-
-    public FakeViewers Viewers { get; } = new();
 
     public FakeMaintenance Maintenance { get; } = new();
 
@@ -144,7 +171,13 @@ internal sealed class NotificationsHarness : IDisposable
 
     public FallbackRouter Fallback { get; }
 
+    public QuotaGate Gate { get; }
+
+    public FloodSummaries Summaries { get; }
+
     public DeliveryWorker Worker { get; }
+
+    public DeliveryReports Reports { get; }
 
     public NotificationAdmin Admin { get; }
 
@@ -208,6 +241,12 @@ internal sealed class NotificationsHarness : IDisposable
         return await db.Requests.AsNoTracking().ToListAsync(Ct);
     }
 
+    public async Task<List<RosterCallRecord>> CallsAsync()
+    {
+        await using var db = await Factory.CreateDbContextAsync(Ct);
+        return await db.RosterCalls.AsNoTracking().ToListAsync(Ct);
+    }
+
     public static JsonElement JsonOf(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
     public static NotificationRequest Request(NotificationKind kind, IReadOnlyList<RecipientRef> recipients, NotificationPriority priority = NotificationPriority.Normal,
@@ -225,10 +264,10 @@ internal sealed class NotificationsHarness : IDisposable
         _connection.Dispose();
     }
 
-    private sealed class SqliteFactory(SqliteConnection connection, TimeProvider clock, FailingInterceptor interceptor) : IDbContextFactory<NotificationsDbContext>
+    private sealed class SqliteFactory(SqliteConnection connection, TimeProvider clock, params Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor[] interceptors) : IDbContextFactory<NotificationsDbContext>
     {
         public NotificationsDbContext CreateDbContext() =>
-            new(new DbContextOptionsBuilder().UseSqlite(connection).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).AddInterceptors(interceptor).Options,
+            new(new DbContextOptionsBuilder().UseSqlite(connection).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).AddInterceptors(interceptors).Options,
                 new StorageContextInfo(NotificationsDbContext.ModuleName, StorageNaming.TablePrefixes, clock));
     }
 
@@ -236,7 +275,8 @@ internal sealed class NotificationsHarness : IDisposable
     {
         public ChannelKind Kind => kind;
 
-        public INotificationChannel Create(StoredChannel channel) => new FakeChannel(harness, kind, channel.Document.InstanceId);
+        public INotificationChannel Create(StoredChannel channel) =>
+            ModemDesk.IsModem(channel.Document) ? new GsmModemChannel(channel, harness.Modems, harness.Clock, harness.Vault) : new FakeChannel(harness, kind, channel.Document.InstanceId);
     }
 
     private sealed class FakeChannel(NotificationsHarness harness, ChannelKind kind, string instance) : INotificationChannel
@@ -284,6 +324,38 @@ internal sealed class FailingInterceptor : Microsoft.EntityFrameworkCore.Diagnos
         }
 
         return base.SavingChangesAsync(eventData, result, cancellationToken);
+    }
+}
+
+/// <summary>Another node that begins each counter right after this one found that there is none yet.</summary>
+internal sealed class CountingNode : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+{
+    private readonly HashSet<string> _begun = [];
+
+    public bool Armed { get; set; }
+
+    /// <summary>Gets the counters it began.</summary>
+    public IReadOnlyCollection<string> Begun => _begun;
+
+    public override async ValueTask<int> NonQueryExecutedAsync(System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandExecutedEventData eventData, int result,
+        CancellationToken cancellationToken = default)
+    {
+        if (Armed && result == 0 && command.CommandText.StartsWith("UPDATE", StringComparison.Ordinal) && command.CommandText.Contains("quota_counters", StringComparison.Ordinal) && _begun.Add((string)command.Parameters["@scope"].Value!))
+        {
+            await using var insert = command.Connection!.CreateCommand();
+            insert.Transaction = command.Transaction;
+            insert.CommandText = $"INSERT INTO \"{command.CommandText.Split('"')[1]}\" (scope, window_start, count) VALUES (@scope, @start, 1)";
+            foreach (var name in new[] { "@scope", "@start" })
+            {
+                var parameter = insert.CreateParameter();
+                (parameter.ParameterName, parameter.Value) = (name, command.Parameters[name].Value);
+                insert.Parameters.Add(parameter);
+            }
+
+            await insert.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        return result;
     }
 }
 
@@ -348,19 +420,15 @@ internal sealed class FakeGroups : IUserGroupService
         throw new NotSupportedException();
 }
 
-internal sealed class FakeRosters : IOnCallResolver
-{
-    public Dictionary<RosterId, List<RecipientRef>> OnDutyNow { get; } = [];
-
-    public IReadOnlyList<RecipientRef> OnDuty(RosterId roster, DateTimeOffset now) => OnDutyNow.GetValueOrDefault(roster) ?? [];
-}
-
 internal sealed class FakeRights : IRightsEvaluator
 {
     private readonly HashSet<(UserId, string)> _grants = [];
 
     /// <summary>Gets the alarm scope per user: devices, or <see langword="null"/> for everything (default).</summary>
     public Dictionary<UserId, HashSet<DeviceId>?> Scopes { get; } = [];
+
+    /// <summary>Gets the range of priorities per user; everybody else has all.</summary>
+    public Dictionary<UserId, PriorityRange> Priorities { get; } = [];
 
     /// <summary>Gets the visible locations per user; everybody else sees every one.</summary>
     public Dictionary<UserId, HashSet<LocationId>> VisibleLocations { get; } = [];
@@ -369,11 +437,22 @@ internal sealed class FakeRights : IRightsEvaluator
 
     public bool HasPermission(UserId user, PermissionCode permission, DateTimeOffset now) => _grants.Contains((user, permission.Value));
 
-    public AuthorizationDecision Authorize(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now, ClientKind? client = null) =>
-        throw new NotSupportedException();
+    public AuthorizationDecision Authorize(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now, ClientKind? client = null)
+    {
+        var scope = GetVisibleScope(user, permission, now);
+        var allowed = target switch
+        {
+            AuthorizationTarget.Device d => scope.ContainsDevice(d.Id),
+            AuthorizationTarget.Location l => scope.ContainsLocation(l.Id),
+            _ => scope.Everything,
+        };
+        return new AuthorizationDecision(allowed, new GrantConstraints(Priorities: Priorities.GetValueOrDefault(user)), null);
+    }
 
     public IVisibleScope GetVisibleScope(UserId user, PermissionCode permission, DateTimeOffset now) =>
         new Scope(Scopes.TryGetValue(user, out var devices) ? devices : null, VisibleLocations.GetValueOrDefault(user));
+
+    public IReadOnlyList<PriorityScope> GetPriorityScopes(UserId user, PermissionCode permission, DateTimeOffset now) => throw new NotSupportedException();
 
     public IReadOnlyList<GrantExplanation> Explain(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now) => throw new NotSupportedException();
 
@@ -391,13 +470,6 @@ internal sealed class FakeRights : IRightsEvaluator
 
         public bool ContainsLocation(LocationId id) => locations?.Contains(id) ?? devices is null;
     }
-}
-
-internal sealed class FakeViewers : IAlarmViewerDirectory
-{
-    public Dictionary<UserId, AlarmViewer> Viewers { get; } = [];
-
-    public AlarmViewer Viewer(UserId user) => Viewers.GetValueOrDefault(user) ?? AlarmViewer.Unrestricted;
 }
 
 internal sealed class FakeMaintenance : IMaintenanceStatus
@@ -453,7 +525,7 @@ internal sealed class FakeVault : ISecretVault
     }
 
     public Task<Result<SecretId>> CreateAsync(string name, SecretKind kind, SecretOwner owner, ReadOnlyMemory<byte> value, DateTimeOffset? expiresAt, CancellationToken ct) =>
-        throw new NotSupportedException();
+        Task.FromResult<Result<SecretId>>(Add(System.Text.Encoding.UTF8.GetString(value.Span)));
 
     public Task<Result> ReplaceAsync(SecretId id, SecretOwner caller, ReadOnlyMemory<byte> value, DateTimeOffset? expiresAt, CancellationToken ct)
     {
@@ -464,7 +536,11 @@ internal sealed class FakeVault : ISecretVault
     public Task<Result<SecretValue>> ReadAsync(SecretId id, SecretOwner caller, string purpose, CancellationToken ct) =>
         Task.FromResult(Secrets.TryGetValue(id, out var v) ? (Result<SecretValue>)SecretValue.Copy(v) : Error.NotFound("secrets.secret.not_found", ("id", id)));
 
-    public Task<Result> DeleteAsync(SecretId id, SecretOwner caller, CancellationToken ct) => throw new NotSupportedException();
+    public Task<Result> DeleteAsync(SecretId id, SecretOwner caller, CancellationToken ct)
+    {
+        Secrets.Remove(id);
+        return Task.FromResult(Result.Success());
+    }
 
     public Task<Result<SecretMetadata>> GetMetadataAsync(SecretId id, CancellationToken ct) =>
         Task.FromResult(Secrets.ContainsKey(id)
@@ -560,4 +636,14 @@ internal sealed class RecordingPublisher : ISystemEventPublisher
         Payloads.Add(payload);
         return ValueTask.CompletedTask;
     }
+}
+
+internal sealed class FakeNotifyActions : IAlarmNotifyActions
+{
+    public IReadOnlyList<AlarmNotifyAction> Live { get; set; } = [];
+
+    /// <summary>What a draft leaves of them; <see langword="null"/>: the same.</summary>
+    public IReadOnlyList<AlarmNotifyAction>? WithDraft { get; set; }
+
+    public IReadOnlyList<AlarmNotifyAction> List(IReadOnlyCollection<Watchpoint.Configuration.Contracts.DraftEntry> draft) => draft.Count == 0 ? Live : WithDraft ?? Live;
 }

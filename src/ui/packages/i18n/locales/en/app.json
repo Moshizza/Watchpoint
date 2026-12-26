@@ -124,6 +124,8 @@
         "cancelled": "Command cancelled"
       },
       "automations": {
+        "held": "Automation run paused by hand",
+        "resumed": "Automation run resumed by hand",
         "started": "Automation started by hand",
         "cancelled": "Automation run ended by hand"
       },
@@ -542,6 +544,24 @@
           "label": "Test automations on real devices",
           "description": "Let a test of an automation send commands to chosen test devices."
         }
+      },
+      "video": {
+        "live": {
+          "label": "View live video",
+          "description": "See the live picture of cameras and take pictures."
+        },
+        "playback": {
+          "label": "View recordings",
+          "description": "Play recorded video and set bookmarks (optionally only for a limited time back)."
+        },
+        "ptz": {
+          "label": "Move cameras",
+          "description": "Turn and zoom cameras, and go to presets."
+        },
+        "export": {
+          "label": "Export video",
+          "description": "Take recorded video out of the system."
+        }
       }
     },
     "family": {
@@ -550,7 +570,8 @@
         "commands": "Commands",
         "devices": "Devices",
         "workspace": "Workspace",
-        "automations": "Automations"
+        "automations": "Automations",
+        "video": "Video"
       },
       "configuration": "Configuration",
       "administration": "Administration",
@@ -750,6 +771,9 @@
       }
     },
     "automations": {
+      "runNotResumed": {
+        "title": "An automation run was ended instead of resumed"
+      },
       "runsInterrupted": {
         "title": "Automation runs were interrupted"
       }
@@ -792,6 +816,12 @@
     "notifications": {
       "nobodyReached": {
         "title": "A message about an alarm reached nobody"
+      },
+      "quotaReached": {
+        "title": "A sending quota is reached"
+      },
+      "modemFault": {
+        "title": "A GSM modem cannot send"
       }
     }
   },
@@ -1152,6 +1182,13 @@
       "save": "Save filter",
       "delete": "Delete saved filter"
     },
+    "refused": {
+      "actions": "You do not have the right to do this on this alarm: {actions}.",
+      "acknowledge": "You do not have the right to acknowledge this alarm.",
+      "acknowledgeAny": "You do not have the right to acknowledge any of these alarms.",
+      "comment": "You do not have the right to comment on this alarm.",
+      "steps": "You do not have the right to answer the steps of this alarm."
+    },
     "actions": {
       "acknowledge": "Acknowledge",
       "acknowledgeSelected": "Acknowledge selected ({count})",
@@ -1244,11 +1281,13 @@
         "delivered": "Message received",
         "failed": "Message not delivered",
         "nobodyReached": "The message reached nobody",
+        "held": "Message waits",
         "reasons": {
           "noRecipient": "Nobody is named to receive it",
           "noAddress": "Nobody named has an address for it",
           "noChannel": "No sending channel is set up for it",
-          "notDelivered": "Every attempt to send it failed"
+          "notDelivered": "Every attempt to send it failed",
+          "quota": "The quota of the channel is used up"
         },
         "channels": {
           "email": "E-mail",
@@ -3379,7 +3418,10 @@
       "eventLogReplaced": "Event log {stream} was replaced",
       "historyArchiveNode": "Archive of old history on {node}",
       "notificationsUnreached": "Alarm messages that reached nobody",
-      "notificationsAlarms": "Alarm records read for messages"
+      "notificationsAlarms": "Alarm records read for messages",
+      "notificationsRosters": "Fallback of the on-call rosters",
+      "notificationsQuotas": "Sending quotas",
+      "notificationsModem": "SMS modem"
     },
     "messages": {
       "auditChainBroken": "The audit chain is broken: records may have been altered.",
@@ -3427,7 +3469,13 @@
       "licenceTrialEnding": "The trial ends on {until}. Import a licence before then: the site is restricted from that day.",
       "licenceUnverifiable": "This version cannot verify the stored licence (unknown key or format). Update the product or import a current licence before {until}.",
       "notificationsUnreached": "{count, plural, one {# message about an alarm} other {# messages about alarms}} reached nobody in the last 24 hours, the latest at {latest}. The timeline of the alarm says why.",
-      "notificationsLate": "Messages about alarms are late: alarms since {since} wait to be sent."
+      "notificationsLate": "Messages about alarms are late: alarms since {since} wait to be sent.",
+      "rosterWithoutFallback": "No alarm message can be delivered when nobody is on duty: the fallback of {rosters} has no usable address.",
+      "notificationsQuotaRefused": "{count, plural, one {# critical message was} other {# critical messages were}} not sent in the last 24 hours: the quota of the day was used up. Raise the quota, or let critical messages go beyond it.",
+      "notificationsQuotaExceeded": "More messages than the quota of the day were sent over {channels}, because critical messages may go beyond it.",
+      "notificationsQuotaWaiting": "{count, plural, one {# message waits} other {# messages wait}} for room in a sending quota.",
+      "notificationsModem": "The SMS modem {channel} cannot send: {status, select, unreachable {its port or address cannot be opened} silent {it does not answer} noSim {it has no SIM card} pinMissing {the SIM card asks for its PIN} pinRefused {the PIN was not accepted; it is not tried again until a new one is entered} blocked {the SIM card is blocked} noNetwork {it finds no mobile network} nodeAway {the server it is connected to is away} other {{status}}}. Critical messages use another channel of the person.",
+      "notificationsModemWeak": "The SMS modem {channel} has a weak signal ({signal} %)."
     },
     "recommendations": {
       "pipeline": {

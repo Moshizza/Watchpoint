@@ -238,6 +238,8 @@ services.AddModuleStorage<RegistryDbContext>("Registry", providers => providers
    (PostgreSQL: `pg_try_advisory_lock(hashtext('watchpoint.migrations'))` polled every 250 ms on
    a dedicated connection; timeout 10 minutes → `storage.migration.lock_timeout`, exit 70).
 2. Create schemas if missing; run provider bootstrap SQL (state tables §7.3) idempotently.
+   Each statement in a transaction of its own: other nodes write these tables meanwhile, so a start never holds the lock of one
+   table while it waits for another.
 3. For each module registration in `Order`: `context.Database.MigrateAsync()`. Then, in the configuration database, the
    revisions and their triggers (§7.4).
 4. Release the lock. Log each applied migration (`STO1210`).
@@ -409,7 +411,7 @@ There is one mechanism for all of them, in the configuration database.
 |---|---|---|
 | `Alarms` | `wp_alarms`: `rules`, `rule_overrides`, `procedures`, `settings` | |
 | `Scheduling` | `wp_scheduling`: `calendars`, `holiday_sets` | |
-| `Notifications` | `wp_notifications`: `channels`, `templates`, `contacts`, `subscriptions` | |
+| `Notifications` | `wp_notifications`: `channels`, `templates`, `contacts`, `rosters`, `subscriptions` | |
 | `NotificationSettings` | `wp_notifications`: `user_settings`; apart, so that no publish makes a user wait who changes their own settings | |
 | `History` | `wp_historyconfig`: `policy_overrides`, `settings` | |
 | `Health` | `wp_health`: `settings` | |
@@ -432,7 +434,7 @@ There is one mechanism for all of them, in the configuration database.
 | `wp_secrets`, `wp_files`, `wp_audit`, `wp_api`, `wp_commands`, `wp_maintenance.impact_tokens` | Read from the database when they are needed |
 | `wp_reports`: `schedules` | Read from the database when they are needed; SCH asks for their triggers every minute (RPT §8.2) |
 | `wp_config` | Drafts, versions and locks are read from the database when they are needed |
-| `wp_notifications`: `requests`, `messages`, `verifications`; `wp_scheduling`: `trigger_state`; `wp_reports`: `runs` | Work in progress, read from the database |
+| `wp_notifications`: `requests`, `messages`, `roster_calls`, `quota_counters`, `modems`, `verifications`; `wp_scheduling`: `trigger_state`; `wp_reports`: `runs` | Work in progress, read from the database |
 | `wp_automations`: `versions`, `engine` | A version never changes and is read when a run needs it; the snapshot of the engine is read once at the start, afterwards every node follows the log (AUT §7.1) |
 | `wp_history`, `wp_state`, `wp_health.metrics_5m`; `wp_automations`: `runs`, `run_steps`, `history` | Data, not configuration |
 
