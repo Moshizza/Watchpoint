@@ -57,6 +57,9 @@ internal sealed class Order
 
     public DateTimeOffset? CancelledAt { get; set; }
 
+    /// <summary>The countries that the licence may be used in; empty when it does not matter.</summary>
+    public List<string> Countries { get; init; } = [];
+
     public List<OrderSite> Sites { get; init; } = [];
 }
 

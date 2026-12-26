@@ -32,6 +32,7 @@ export { locationAggregate, openDevice, openLocation, scrollTo, showDevice } fro
 export { untranslatedKeys } from './i18n.ts';
 export { lastPropertyValues, readEventLog, type LogRecord } from './log.ts';
 export { clearMail, mailServer, mailTo, testMailChannel, type Mail } from './mail.ts';
+export { mediaPrograms, videoSettings } from './media.ts';
 export { commonAllowedErrors, nodeUrl, startNode, type RunningNode, type StartNodeOptions } from './node.ts';
 export { SmsProvider, type Sms } from './sms.ts';
 export { Wpsim, wpsimUrl } from './wpsim.ts';

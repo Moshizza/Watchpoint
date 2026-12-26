@@ -66,6 +66,12 @@
       "maximum": 20000,
       "default": 2
     },
+    "cameras": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 200,
+      "default": 0
+    },
     "seed": {
       "type": "integer",
       "default": 1

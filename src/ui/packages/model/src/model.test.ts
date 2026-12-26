@@ -89,7 +89,8 @@ describe('states', () => {
     expect(worstState(['warning', 'fault', 'offline'])).toBe('fault');
     expect(worstState(['fault', 'alarm', 'normal'])).toBe('alarm');
     expect(worstState(['disabled', 'normal'])).toBe('normal');
-    expect(worstState(['unknown', 'normal'])).toBe('normal');
+    expect(worstState(['unknown', 'normal', 'normalActive'])).toBe('unknown');
+    expect(worstState(['unknown', 'warning'])).toBe('warning');
     expect(worstState([])).toBe('unknown');
     expect(worstState(new Set(['maintenance', 'normal']))).toBe('maintenance');
   });

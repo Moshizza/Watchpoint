@@ -7,6 +7,9 @@ export interface ThemeVariables {
   '--wp-text-muted': string;
   '--wp-text-inverse': string;
 
+  '--wp-accent': string;
+  '--wp-accent-fg': string;
+
   '--wp-state-alarm': string;
   '--wp-state-alarm-bg': string;
   '--wp-state-alarm-fg': string;
@@ -58,6 +61,9 @@ export const darkTheme: ThemeVariables = {
   '--wp-text': '#f8fafc',
   '--wp-text-muted': '#94a3b8',
   '--wp-text-inverse': '#0f172a',
+
+  '--wp-accent': '#93c5fd',
+  '--wp-accent-fg': '#0f172a',
 
   '--wp-state-alarm': '#ef4444',
   '--wp-state-alarm-bg': '#450a0a',
@@ -111,6 +117,9 @@ export const lightTheme: ThemeVariables = {
   '--wp-text-muted': '#64748b',
   '--wp-text-inverse': '#ffffff',
 
+  '--wp-accent': '#1d4ed8',
+  '--wp-accent-fg': '#ffffff',
+
   '--wp-state-alarm': '#dc2626',
   '--wp-state-alarm-bg': '#fee2e2',
   '--wp-state-alarm-fg': '#7f1d1d',
@@ -162,6 +171,9 @@ export const highContrastTheme: ThemeVariables = {
   '--wp-text': '#ffffff',
   '--wp-text-muted': '#e0e0e0',
   '--wp-text-inverse': '#000000',
+
+  '--wp-accent': '#66b3ff',
+  '--wp-accent-fg': '#000000',
 
   '--wp-state-alarm': '#ff0000',
   '--wp-state-alarm-bg': '#000000',

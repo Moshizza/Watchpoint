@@ -619,6 +619,9 @@ internal sealed class FakeIngest : IObservationIngest
     /// <summary>Holds call number n (1-based) until the returned task completes.</summary>
     public Func<int, Task>? Hold { get; set; }
 
+    /// <summary>Holds a batch until the returned task completes.</summary>
+    public Func<IReadOnlyList<Observation>, Task?>? HoldBatch { get; set; }
+
     public Func<IReadOnlyList<Observation>, IngestResult>? Result { get; set; }
 
     public int Calls;
@@ -652,6 +655,11 @@ internal sealed class FakeIngest : IObservationIngest
         if (Hold?.Invoke(call) is { } hold)
         {
             await hold.WaitAsync(ct);
+        }
+
+        if (HoldBatch?.Invoke(batch) is { } held)
+        {
+            await held.WaitAsync(ct);
         }
 
         return Result?.Invoke(batch) ?? new IngestResult(batch.Count, 0, 0, []);
@@ -695,9 +703,9 @@ internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IInventor
         return server;
     }
 
-    public Device AddDevice(Server server, string nativeId, bool enabled = true, bool orphaned = false)
+    public Device AddDevice(Server server, string nativeId, bool enabled = true, bool orphaned = false, DeviceId? id = null)
     {
-        var device = new Device(DeviceId.New(), new TypeRef(TypeId.FromTrusted("ac.door"), new SemVersion(1, 0, 0)), server.Id, null, nativeId, null, nativeId,
+        var device = new Device(id ?? DeviceId.New(), new TypeRef(TypeId.FromTrusted("ac.door"), new SemVersion(1, 0, 0)), server.Id, null, nativeId, null, nativeId,
             Root, [], new Dictionary<string, WpValue>(), new Dictionary<CustomFieldId, WpValue>(), new HashSet<CapabilityId>(), null, enabled, false, orphaned,
             DateTimeOffset.UnixEpoch, 1);
         lock (_lock)

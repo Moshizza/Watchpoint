@@ -256,11 +256,22 @@ describe('session events', () => {
         'GET /api/v1/locations': () => ({ items: [], nextCursor: null }),
         'POST /api/v1/auth/sign-in': () =>
           ++signIns === 1 ? tokens() : { next: 'mfa', mfaToken: 'm-1', methods: ['totp'] },
-        'POST /api/v1/auth/mfa/verify': () => tokens(),
+        'POST /api/v1/auth/mfa/verify': ({ body }) =>
+          (body as { code: string }).code === '123456' ? tokens() : problem(401, 'identity.signin.mfa_invalid'),
       },
     });
 
     await user.type(await screen.findByLabelText('Password', {}, { timeout: 2_000 }), 'secret{Enter}');
+    // Five wrong codes: the password again, and why.
+    const code = await screen.findByLabelText('Code from your authenticator app');
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      await user.type(code, '000000{Enter}');
+    }
+    const password = await screen.findByLabelText<HTMLInputElement>('Password');
+    expect(password.value).toBe('');
+    expect(screen.getByRole('status').textContent).toContain('too many codes were wrong');
+
+    await user.type(password, 'secret{Enter}');
     await user.type(await screen.findByLabelText('Code from your authenticator app'), '123456{Enter}');
 
     await waitFor(() => {

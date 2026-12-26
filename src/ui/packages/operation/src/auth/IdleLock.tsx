@@ -19,6 +19,7 @@ export function IdleLock() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string>();
   const [step, setStep] = useState<PendingSignIn>();
+  const [over, setOver] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const arm = useCallback(() => {
@@ -50,14 +51,19 @@ export function IdleLock() {
     };
   }, [arm, locked]);
 
+  const restart = useCallback(() => {
+    setStep(undefined);
+    setPassword('');
+  }, []);
+  const stepOver = useCallback(() => {
+    restart();
+    setOver(true);
+  }, [restart]);
+
   if (!locked) {
     return null;
   }
   const login = (session?.user?.['login'] as string | undefined) ?? '';
-  const restart = () => {
-    setStep(undefined);
-    setPassword('');
-  };
   const done = (result: SignInResult) => {
     setPassword('');
     setError(undefined);
@@ -70,6 +76,7 @@ export function IdleLock() {
   };
   const unlock = async (event: FormEvent) => {
     event.preventDefault();
+    setOver(false);
     try {
       done(await auth.signIn(login, password));
     } catch (cause) {
@@ -86,8 +93,13 @@ export function IdleLock() {
     >
       <div className="w-full max-w-sm space-y-3 rounded-lg border border-wp-border bg-wp-surface p-6">
         <h2 className="text-lg font-semibold">{t('lock.title')}</h2>
+        {over && (
+          <p role="status" className="rounded-md bg-wp-state-warning-bg p-2 text-sm text-wp-state-warning-fg">
+            {t('signIn.secondFactor.over')}
+          </p>
+        )}
         {step ? (
-          <SignInStep step={step} onDone={done} onOver={restart} onCancel={restart} />
+          <SignInStep step={step} onDone={done} onOver={stepOver} onCancel={restart} />
         ) : (
           <form
             className="space-y-3"
