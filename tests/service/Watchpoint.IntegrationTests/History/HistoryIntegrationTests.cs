@@ -862,10 +862,10 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
     }
 
     [Fact]
-    public async Task HIS_I_051_A_shorter_retention_takes_effect_without_a_background_worker()
+    public async Task HIS_I_052_A_shorter_retention_takes_effect_without_a_background_worker()
     {
         await postgres.StartAsync(Ct);
-        var db = await postgres.CreateDatabaseAsync("his_i_051", Ct);
+        var db = await postgres.CreateDatabaseAsync("his_i_052", Ct);
         _owned.Add(db);
         var storage = new StorageNode(db.ConnectionString);
         _owned.Add(storage);
