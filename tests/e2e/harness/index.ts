@@ -28,10 +28,11 @@ export {
 } from './m2.ts';
 export { m3Password, newDraft, openConfiguration, openSection, prepareM3, publishDraft } from './m3.ts';
 export { launchDesktop, type Desktop } from './desktop.ts';
-export { locationAggregate, openDevice, openLocation, showDevice } from './explorer.ts';
+export { locationAggregate, openDevice, openLocation, scrollTo, showDevice } from './explorer.ts';
 export { untranslatedKeys } from './i18n.ts';
 export { lastPropertyValues, readEventLog, type LogRecord } from './log.ts';
 export { clearMail, mailServer, mailTo, testMailChannel, type Mail } from './mail.ts';
+export { mediaPrograms, videoSettings } from './media.ts';
 export { commonAllowedErrors, nodeUrl, startNode, type RunningNode, type StartNodeOptions } from './node.ts';
 export { SmsProvider, type Sms } from './sms.ts';
 export { Wpsim, wpsimUrl } from './wpsim.ts';

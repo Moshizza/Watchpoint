@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Watchpoint.Automations.Contracts;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Expressions.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -205,6 +206,9 @@ internal abstract record Step(string Id, string Path)
     /// <summary>Gets a value indicating whether the run ends here.</summary>
     public virtual bool Ends => false;
 
+    /// <summary>Gets whether the flow goes on when it fails; <see langword="null"/>: as the automation says.</summary>
+    public virtual bool? GoesOn => null;
+
     /// <summary>Sends a command to devices.</summary>
     /// <param name="Id">The step.</param>
     /// <param name="Path">Its place.</param>
@@ -222,6 +226,88 @@ internal abstract record Step(string Id, string Path)
     {
         /// <summary>What a command step counts.</summary>
         public static readonly IReadOnlyList<string> Counts = ["succeeded", "failed", "total"];
+
+        /// <inheritdoc />
+        public override bool? GoesOn => ContinueOnFailure;
+    }
+
+    /// <summary>Does something outside of the run that is no command.</summary>
+    /// <param name="Id">The step.</param>
+    /// <param name="Path">Its place.</param>
+    /// <param name="ContinueOnFailure">Whether the flow goes on when it fails; <see langword="null"/>: as the automation says.</param>
+    internal abstract record Effect(string Id, string Path, bool? ContinueOnFailure) : Step(Id, Path)
+    {
+        /// <inheritdoc />
+        public override bool? GoesOn => ContinueOnFailure;
+
+        /// <summary>Gets the texts with placeholders, by the field.</summary>
+        public abstract IReadOnlyList<(string Field, TextTemplate? Text, bool IsId)> Texts { get; }
+    }
+
+    /// <summary>Raises an alarm.</summary>
+    /// <param name="Id">The step.</param>
+    /// <param name="Path">Its place.</param>
+    /// <param name="Text">What it says.</param>
+    /// <param name="Priority">The priority.</param>
+    /// <param name="Device">The device it is about, or a placeholder; <see langword="null"/>: a system alarm.</param>
+    /// <param name="ContinueOnFailure">Whether the flow goes on when it fails.</param>
+    internal sealed record RaiseAlarm(string Id, string Path, TextTemplate Text, int Priority, TextTemplate? Device, bool? ContinueOnFailure) : Effect(Id, Path, ContinueOnFailure)
+    {
+        /// <inheritdoc />
+        public override IReadOnlyList<(string Field, TextTemplate? Text, bool IsId)> Texts => [("text", Text, false), ("deviceId", Device, true)];
+    }
+
+    /// <summary>Changes an alarm: its priority, a comment, or its end.</summary>
+    /// <param name="Id">The step.</param>
+    /// <param name="Path">Its place.</param>
+    /// <param name="Alarm">The alarm, or a placeholder.</param>
+    /// <param name="Priority">The new priority.</param>
+    /// <param name="Comment">The comment.</param>
+    /// <param name="Closes">Whether it is closed.</param>
+    /// <param name="Report">The report it is closed with.</param>
+    /// <param name="ContinueOnFailure">Whether the flow goes on when it fails.</param>
+    internal sealed record ChangeAlarm(string Id, string Path, TextTemplate Alarm, int? Priority, TextTemplate? Comment, bool Closes, TextTemplate? Report, bool? ContinueOnFailure)
+        : Effect(Id, Path, ContinueOnFailure)
+    {
+        /// <summary>Gets the field the comment stands in.</summary>
+        public string CommentField { get; init; } = "comment";
+
+        /// <inheritdoc />
+        public override IReadOnlyList<(string Field, TextTemplate? Text, bool IsId)> Texts => [("alarm", Alarm, true), (CommentField, Comment, false), ("report", Report, false)];
+    }
+
+    /// <summary>Sends a message.</summary>
+    /// <param name="Id">The step.</param>
+    /// <param name="Path">Its place.</param>
+    /// <param name="To">Who gets it.</param>
+    /// <param name="Channels">How it goes out; <see langword="null"/>: as each recipient prefers.</param>
+    /// <param name="Subject">The subject.</param>
+    /// <param name="Text">The text.</param>
+    /// <param name="Priority">How urgent it is.</param>
+    /// <param name="ContinueOnFailure">Whether the flow goes on when it fails.</param>
+    internal sealed record Notify(string Id, string Path, MessageRecipients To, IReadOnlyList<MessageChannel>? Channels, TextTemplate Subject, TextTemplate Text, MessagePriority Priority,
+        bool? ContinueOnFailure) : Effect(Id, Path, ContinueOnFailure)
+    {
+        /// <inheritdoc />
+        public override IReadOnlyList<(string Field, TextTemplate? Text, bool IsId)> Texts => [("subject", Subject, false), ("text", Text, false)];
+    }
+
+    /// <summary>Asks people something and waits for the first answer (spec AUT §7.4).</summary>
+    /// <param name="Id">The step.</param>
+    /// <param name="Path">Its place.</param>
+    /// <param name="Audience">Who may answer.</param>
+    /// <param name="Kind">What kind of answer it wants.</param>
+    /// <param name="Text">The question.</param>
+    /// <param name="Translations">The question in other languages.</param>
+    /// <param name="Options">What to choose from.</param>
+    /// <param name="Timeout">The longest wait.</param>
+    /// <param name="Default">The answer when nobody gives one; <see langword="null"/>: the step fails then.</param>
+    /// <param name="ContinueOnFailure">Whether the flow goes on when it fails.</param>
+    internal sealed record AskOperator(string Id, string Path, QuestionAudience Audience, QuestionKind Kind, TextTemplate Text, IReadOnlyDictionary<string, TextTemplate> Translations,
+        IReadOnlyList<QuestionOption> Options, TimeSpan Timeout, string? Default, bool? ContinueOnFailure) : Step(Id, Path)
+    {
+        /// <inheritdoc />
+        public override bool? GoesOn => ContinueOnFailure;
     }
 
     /// <summary>Goes on with <c>then</c> or <c>else</c>.</summary>
@@ -315,6 +401,30 @@ internal abstract record Step(string Id, string Path)
         public override bool Ends => true;
     }
 }
+
+/// <summary>What kind of answer a question wants.</summary>
+internal enum QuestionKind
+{
+    /// <summary><c>yes</c> or <c>no</c>.</summary>
+    Confirm,
+
+    /// <summary>One of its options.</summary>
+    Choose,
+
+    /// <summary>A text.</summary>
+    Text,
+}
+
+/// <summary>Who may answer a question: whoever is in one of the lists.</summary>
+/// <param name="Users">Users.</param>
+/// <param name="Groups">Members of user groups.</param>
+/// <param name="Workstations">Whoever sits at one of these workstations.</param>
+internal sealed record QuestionAudience(IReadOnlyList<Guid> Users, IReadOnlyList<Guid> Groups, IReadOnlyList<Guid> Workstations);
+
+/// <summary>An answer to choose.</summary>
+/// <param name="Key">What the flow gets.</param>
+/// <param name="Label">What people see.</param>
+internal sealed record QuestionOption(string Key, LocalizedName Label);
 
 /// <summary>A branch of a switch.</summary>
 /// <param name="Branch">Its name.</param>

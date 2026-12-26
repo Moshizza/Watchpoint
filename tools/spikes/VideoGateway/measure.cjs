@@ -138,7 +138,7 @@ async function mse(browser, stream, codecs) {
     streams: { h264: picture('-c:v libopenh264 -b:v 800k -g 30'), h265: picture('-c:v libkvazaar -kvazaar-params period=32,gop=0,preset=ultrafast') },
   });
   start('gateway', {
-    app: { modules: ['api', 'ws', 'http', 'rtsp', 'webrtc', 'mp4', 'mjpeg', 'ffmpeg'] },
+    app: { modules: ['api', 'ws', 'http', 'rtsp', 'webrtc', 'mp4', 'mjpeg', 'mpeg', 'ffmpeg'] },
     api: { listen: '127.0.0.1:31984', allow_paths: ['/api', '/api/streams', '/api/ws', '/api/frame.jpeg'] },
     rtsp: { listen: '' }, webrtc: { listen: ':38555', ice_servers: [] }, ffmpeg: { bin: program('ffmpeg') },
   });

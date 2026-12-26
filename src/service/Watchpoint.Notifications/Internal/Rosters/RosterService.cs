@@ -32,6 +32,9 @@ namespace Watchpoint.Notifications.Internal.Rosters;
 internal sealed class RosterService(NotificationConfigStore store, RosterDuty duty, RecipientResolver recipients, VerifiedAddresses verified, IUserDirectory users, IAuditSink audit,
     TimeProvider time, ICalendarUsage? calendars = null, IAlarmNotifyActions? alarms = null) : ICalendarReferenceProvider, IRosterStatus
 {
+    /// <summary>The most days of a plan: two months, as a calendar has them.</summary>
+    public const int MaxPlanDays = 62;
+
     private const int MaxEntries = 500;
     private const int MaxRecipients = 50;
 
@@ -110,6 +113,41 @@ internal sealed class RosterService(NotificationConfigStore store, RosterDuty du
         var onDuty = await PersonsAsync(now.OnDuty, snapshot, ct).ConfigureAwait(false);
         var fallback = await PersonsAsync(now.Fallback, snapshot, ct).ConfigureAwait(false);
         return new OnDutyDto(instant, onDuty, fallback, !onDuty.Any(p => p.Reachable));
+    }
+
+    /// <summary>Who is told on some days, in the time zone of the roster, with the gaps in which only the fallback is left.</summary>
+    /// <param name="id">The roster.</param>
+    /// <param name="from">The first day.</param>
+    /// <param name="to">The last day, at most <see cref="MaxPlanDays"/> days in all.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The plan.</returns>
+    public async Task<Result<DutyPlanDto>> PlanAsync(RosterId id, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        // A day more on each side must exist, too: a night goes on into the next day.
+        if (to < from || to.DayNumber - from.DayNumber >= MaxPlanDays || from.Year < 1970 || to.Year > 9000)
+        {
+            return Error.Validation(NotificationErrors.RosterInvalid, [FieldError.Create("/to", ErrorCode.FromTrusted(NotificationErrors.RosterInvalid), ("reason", to < from ? "before_from" : "too_many"))]);
+        }
+
+        var snapshot = await store.GetAsync(ct).ConfigureAwait(false);
+        if (!snapshot.Rosters.TryGetValue(id, out var roster))
+        {
+            return NotFound(id);
+        }
+
+        var (zone, days) = duty.Plan(roster.Document, from, to);
+        Dictionary<RecipientRef, IReadOnlyList<OnDutyPersonDto>> persons = [];
+        foreach (var who in days.SelectMany(d => d.Spans).SelectMany(s => s.OnDuty).Distinct())
+        {
+            persons[who] = await PersonsAsync([who], snapshot, ct).ConfigureAwait(false);
+        }
+
+        var fallback = await PersonsAsync([.. (roster.Document.Fallback ?? []).Select(f => f.ToRef()).OfType<RecipientRef>()], snapshot, ct).ConfigureAwait(false);
+        return new DutyPlanDto(zone, fallback, [.. days.Select(d => new DutyDayDto(d.Date, [.. d.Spans.Select(s =>
+        {
+            List<OnDutyPersonDto> onDuty = [.. s.OnDuty.SelectMany(r => persons[r])];
+            return new DutySpanDto(s.From, s.To, onDuty, !onDuty.Any(p => p.Reachable));
+        })]))]);
     }
 
     /// <summary>The rosters whose fallback has no address that can be used any more (a user disabled, an address changed, a contact erased).</summary>
@@ -203,7 +241,7 @@ internal sealed class RosterService(NotificationConfigStore store, RosterDuty du
         }
         else if (problems.Count == 0 && !await ReachesAsync([.. fallback.Select(f => f.ToRef()!)], snapshot, ct).ConfigureAwait(false))
         {
-            problems.Add(new DocumentProblem("/fallback", NotificationErrors.RecipientNoAddress, "no_usable_address"));
+            problems.Add(new DocumentProblem("/fallback", NotificationErrors.RosterInvalid, "no_usable_address"));
         }
 
         return problems;
@@ -352,6 +390,24 @@ internal sealed class RosterService(NotificationConfigStore store, RosterDuty du
 /// <param name="Fallback">Who is told when none of them can be reached.</param>
 /// <param name="UsesFallback">Whether the fallback is told at that instant.</param>
 internal sealed record OnDutyDto(DateTimeOffset At, IReadOnlyList<OnDutyPersonDto> OnDuty, IReadOnlyList<OnDutyPersonDto> Fallback, bool UsesFallback);
+
+/// <summary>Who a roster reaches on some days.</summary>
+/// <param name="TimeZone">The IANA time zone of the days.</param>
+/// <param name="Fallback">Who is told when nobody on duty can be reached.</param>
+/// <param name="Days">The days.</param>
+internal sealed record DutyPlanDto(string TimeZone, IReadOnlyList<OnDutyPersonDto> Fallback, IReadOnlyList<DutyDayDto> Days);
+
+/// <summary>A day of a plan.</summary>
+/// <param name="Date">The day.</param>
+/// <param name="Spans">Its spans, without a hole.</param>
+internal sealed record DutyDayDto(DateOnly Date, IReadOnlyList<DutySpanDto> Spans);
+
+/// <summary>A time in which the same people are on duty.</summary>
+/// <param name="From">The start.</param>
+/// <param name="To">The end, exclusive.</param>
+/// <param name="OnDuty">Who is on duty, in the order of calling.</param>
+/// <param name="UsesFallback">Whether only the fallback can be reached.</param>
+internal sealed record DutySpanDto(DateTimeOffset From, DateTimeOffset To, IReadOnlyList<OnDutyPersonDto> OnDuty, bool UsesFallback);
 
 /// <summary>A person or address of a roster.</summary>
 /// <param name="Kind"><c>user</c>, <c>contact</c>, <c>address</c> or <c>group</c> (one that does not exist any more).</param>

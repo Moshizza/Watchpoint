@@ -1,12 +1,13 @@
 import { ApiError, type SignInResult } from '@watchpoint/api-client';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { Eye, EyeOff } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useCallback, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useOperation } from '../app/context.tsx';
 import { useErrorText } from '../shared/errors.ts';
 import { useSiteInfo } from '../shared/queries.ts';
 import { ChangePasswordStep } from './ChangePasswordStep.tsx';
+import { type ActiveMaintenance, MaintenanceMessage } from './MaintenanceMessage.tsx';
 
 const cultures = ['en', 'fr', 'ar'] as const;
 export const inputClass =
@@ -58,20 +59,23 @@ export function SignInPage() {
     }
   };
 
+  // Nobody may be at the workstation when the maintenance ends: the form comes back without the password.
+  const { from } = state;
+  const toForm = useCallback(() => {
+    setError(undefined);
+    setPassword('');
+    void navigate('/sign-in', { replace: true, state: { from } });
+  }, [navigate, from]);
+
   const changeLanguage = (next: string) => {
     platform.storage.set('wp.language', next);
     void setCulture(next);
   };
 
-  if (error instanceof ApiError && error.code === 'maintenance.active') {
-    const args = error.args as Record<string, string>;
+  const refused = error instanceof ApiError && error.code === 'maintenance.active' ? error : undefined;
+  if (refused !== undefined || state.reason === 'maintenance') {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center gap-2 bg-wp-bg p-8 text-wp-text">
-        <h1 className="text-2xl font-semibold">{t('signIn.maintenance.title')}</h1>
-        <p>{t('signIn.maintenance.initiator', { startedBy: args['startedBy'] ?? '' })}</p>
-        <p>{t('signIn.maintenance.reason', { reason: args['reason'] ?? '' })}</p>
-        <p>{t('signIn.maintenance.expectedEnd', { expectedEnd: args['expectedEnd'] ?? '' })}</p>
-      </main>
+      <MaintenanceMessage known={refused?.args as ActiveMaintenance | undefined} onOver={toForm} onSignIn={toForm} />
     );
   }
 
