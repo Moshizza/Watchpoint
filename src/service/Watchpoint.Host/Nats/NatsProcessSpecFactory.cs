@@ -37,6 +37,8 @@ public sealed partial class NatsProcessSpecFactory
     private readonly ISiteCertificateService? _certificates;
     private readonly bool _cluster;
     private readonly Lock _peersGate = new();
+    private readonly Lock _tokenGate = new();
+    private string? _token;
 
     /// <summary>Initializes a new instance of the <see cref="NatsProcessSpecFactory"/> class.</summary>
     /// <param name="settings">The node settings.</param>
@@ -180,6 +182,18 @@ public sealed partial class NatsProcessSpecFactory
     /// <returns>The token: 32 random bytes, base64url.</returns>
     public string EnsureToken() => EnsureToken(TokenPath);
 
+    /// <summary>
+    /// The token of this run. The secrets module takes the file over soon after the server has started (SEC §9), and a new one would shut the services out
+    /// at the next change of the configuration.
+    /// </summary>
+    private string Token()
+    {
+        lock (_tokenGate)
+        {
+            return _token ??= EnsureToken();
+        }
+    }
+
     private string EnsureToken(string path)
     {
         EnsureStoreDirectory();
@@ -220,7 +234,7 @@ public sealed partial class NatsProcessSpecFactory
             EnsureStoreDirectory();
             WriteOwnerOnly(PeersPath, JsonSerializer.Serialize(peers, JsonSerializerOptions.Web));
             var certificate = File.Exists(RouteCertificatePath) ? File.ReadAllText(RouteCertificatePath) : null;
-            var config = BuildConfig(EnsureToken());
+            var config = BuildConfig(Token());
             var renewed = File.Exists(RouteCertificatePath) && File.ReadAllText(RouteCertificatePath) != certificate;
             if (File.Exists(ConfigPath) && File.ReadAllText(ConfigPath) == config)
             {
@@ -352,7 +366,7 @@ public sealed partial class NatsProcessSpecFactory
     /// <returns>The process.</returns>
     internal ProcessSpec CreateTemporary(string process, NatsServerPlan plan)
     {
-        var token = EnsureToken();
+        var token = Token();
         var path = Path.Combine(StorePath, process + ".conf");
         lock (_peersGate)
         {
@@ -377,13 +391,13 @@ public sealed partial class NatsProcessSpecFactory
     /// <summary>Where the services (or the system user) reach a temporary server.</summary>
     internal NatsEndpoint TemporaryEndpoint(int port, bool system = false) => system
         ? new NatsEndpoint(Url(port), EnsureToken(SystemTokenPath), SystemUser)
-        : new NatsEndpoint(Url(port), EnsureToken(), User);
+        : new NatsEndpoint(Url(port), Token(), User);
 
     /// <summary>Writes <c>nats.conf</c> (owner-only: it holds the token) and returns the process to supervise.</summary>
     /// <returns>The process specification of the bundled server.</returns>
     public ProcessSpec Create()
     {
-        var token = EnsureToken();
+        var token = Token();
         WriteOwnerOnly(ConfigPath, BuildConfig(token));
         return new ProcessSpec
         {
@@ -402,7 +416,7 @@ public sealed partial class NatsProcessSpecFactory
     /// <summary>Returns where clients connect: the bundled server, or the External server from the settings.</summary>
     /// <returns>The endpoint.</returns>
     public NatsEndpoint Endpoint() => _settings.Nats.Mode == NatsMode.Bundled
-        ? new NatsEndpoint(Url(_settings.Nats.Port), EnsureToken(), User)
+        ? new NatsEndpoint(Url(_settings.Nats.Port), Token(), User)
         : new NatsEndpoint(_settings.Nats.Url, string.IsNullOrEmpty(_settings.Nats.Token) ? null : _settings.Nats.Token);
 
     /// <summary>

@@ -9,8 +9,8 @@ namespace Watchpoint.Host.Modules;
 
 /// <summary>
 /// Cluster module (spec CLU §3, HST §5.2): with <c>Cluster:Enabled</c>, membership, leases and the ownership of partitions,
-/// connections and singletons. Started in <c>Infrastructure</c> (order 30, after the event log streams), stopped there at
-/// shutdown, after the workers drained, so that the leases are handed over at once. Without it the node owns everything.
+/// connections and singletons. Started in <c>Infrastructure</c> (order 30, after the event log streams), stopped at
+/// shutdown before the event log server, after the workers drained, so that the leases are handed over at once. Without it the node owns everything.
 /// </summary>
 public sealed class ClusterModule : IWatchpointModule
 {
@@ -112,12 +112,12 @@ public sealed class ClusterStartupTask(IClusterLifecycle cluster) : IStartupTask
     public Task ExecuteAsync(CancellationToken ct) => cluster.StartAsync(ct);
 }
 
-/// <summary>Phase <c>Infrastructure</c> at shutdown: releases the leases and leaves the cluster (CLU §10).</summary>
+/// <summary>At shutdown, before <c>Infrastructure</c>, where the bundled event log server stops: releases the leases and leaves the cluster (CLU §10), which needs it.</summary>
 /// <param name="cluster">The cluster lifecycle.</param>
 public sealed class ClusterShutdownTask(IClusterLifecycle cluster) : IShutdownTask
 {
     /// <inheritdoc />
-    public StartupPhase Phase => StartupPhase.Infrastructure;
+    public StartupPhase Phase => StartupPhase.Schema;
 
     /// <inheritdoc />
     public string Name => "ClusterLeave";
