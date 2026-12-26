@@ -101,6 +101,7 @@ rule templates installed, admin and an operator user, desktop client.
 |---|---|---|
 | 1 | Timeline forces door-0001 at +20 s, closes it at +60 s | At +20 s: alarm `std.ac.door.forced` (High) appears in the console within 2 s, High sound plays, details pop up (desktop) |
 | 2 | Operator acknowledges | State Acknowledged, acknowledged by the operator (acknowledging does not take ownership, ALM §7), sound stops |
+| 2b | Operator comments with a photo | The timeline names the comment and the file; the picture is shown in place, also once the alarm is closed |
 | 3 | +60 s door closes | Alarm Resolved then auto-closed (report not required) |
 | 4 | Open alarm history (device page → Alarms) | Timeline: raised, acknowledged (by, computer of the desktop as "not verified"), commented (by; the workstation of an enrolled desktop: ALM-I-025), resolved, closed; times consistent |
 
