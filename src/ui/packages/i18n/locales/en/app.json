@@ -124,6 +124,7 @@
         "cancelled": "Command cancelled"
       },
       "automations": {
+        "answered": "Question of an automation answered",
         "held": "Automation run paused by hand",
         "resumed": "Automation run resumed by hand",
         "started": "Automation started by hand",
@@ -4256,6 +4257,11 @@
     "loading": "Loading the plan…",
     "closed": "This plan is not available",
     "unreadable": "This plan cannot be read by this version",
+    "card": "Element details",
+    "closeCard": "Close",
+    "notAllowed": "You may not run this command here.",
+    "noPlanThere": "There is no plan for this place.",
+    "placeNotRead": "The plan of this place could not be read.",
     "elements": "On this plan",
     "drawing": "Drawing of {name}; its elements are listed beside it",
     "device": "Device",
