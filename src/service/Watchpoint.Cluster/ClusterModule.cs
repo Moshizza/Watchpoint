@@ -85,15 +85,23 @@ public static class ClusterModule
             var blocked = joinBlocked is null ? null : (Func<string?>)(() => joinBlocked(sp));
             return new MembershipService(
                 sp.GetRequiredService<ClusterBuckets>().Members, sp.GetRequiredService<ClusterNodeIdentity>(), settings, sp.GetRequiredService<QuorumMonitor>(),
-                Time(sp), Logger<MembershipService>(sp), blocked, load.Read, source is null ? null : () => source.LinkedHosts);
+                Time(sp), Logger<MembershipService>(sp), blocked, load.Read, source is null ? null : () => source.LinkedHosts,
+                // Asked at each heartbeat: the licence knows the members itself.
+                () => sp.GetService<INodeStanding>()?.StandbyUntil);
         });
         services.AddSingleton<IClusterMembership>(sp => sp.GetRequiredService<MembershipService>());
+        services.AddSingleton<IClusterClocks>(sp => sp.GetRequiredService<MembershipService>().Clocks);
         services.AddSingleton(sp => new FailoverMonitor(
             sp.GetRequiredService<ILeaseManager>(), sp.GetRequiredService<MembershipService>(), settings, Time(sp), Logger<FailoverMonitor>(sp)));
-        services.AddSingleton(sp => new OwnershipService(
+        services.AddSingleton(sp =>
+        {
+            var ownership = new OwnershipService(
             sp.GetRequiredService<LeaseRenewer>(), sp.GetRequiredService<ILeaseManager>(), sp.GetRequiredService<MembershipService>(),
             sp.GetRequiredService<QuorumMonitor>(), settings, Time(sp), Logger<OwnershipService>(sp), new LeasePlacement(PlacementEngine.Instance, sp.GetService<IPlacementSource>()),
-            sp.GetRequiredService<FailoverMonitor>()));
+            sp.GetRequiredService<FailoverMonitor>());
+            ownership.StandbyTookOver += until => _ = AuditTakeoverAsync(sp, node, until);
+            return ownership;
+        });
         services.AddSingleton<IOwnership>(sp => sp.GetRequiredService<OwnershipService>());
         services.Replace(ServiceDescriptor.Singleton<IWorkOwnership>(sp => sp.GetRequiredService<OwnershipService>()));
         services.Replace(ServiceDescriptor.Singleton<ILeaseGate>(sp => new ClusterLeaseGate(
@@ -126,7 +134,8 @@ public static class ClusterModule
             return new ClusterRuntime(
                 () => nats.Create("watchpoint-cluster"), settings, sp.GetRequiredService<ClusterBuckets>(),
                 sp.GetRequiredService<JetStreamLeaseManager>(), sp.GetRequiredService<LeaseRenewer>(), sp.GetRequiredService<MembershipService>(),
-                sp.GetRequiredService<OwnershipService>(), sp.GetRequiredService<PeerDirectory>(), Time(sp), sp.GetRequiredService<ILogger<ClusterRuntime>>());
+                sp.GetRequiredService<OwnershipService>(), sp.GetRequiredService<PeerDirectory>(), Time(sp), sp.GetRequiredService<ILogger<ClusterRuntime>>(),
+                sp.GetService<IEventLogServers>());
         });
         services.AddSingleton<IClusterLifecycle>(sp => sp.GetRequiredService<ClusterRuntime>());
         services.AddHealthChecks().AddCheck<ClusterHealthCheck>(HealthCheckName, HealthStatus.Degraded, ["ready"]);
@@ -134,6 +143,26 @@ public static class ClusterModule
         services.AddSingleton<IApiWriteGate>(sp => new ClusterWriteGate(sp.GetRequiredService<MembershipService>()));
         services.AddSingleton<IClientNodeList>(sp => new ClusterClientNodeList(sp.GetRequiredService<MembershipService>()));
         return services;
+    }
+
+    /// <summary>A node the licence does not cover works for the site (spec CLU §4.6): somebody must be able to see that later. A failure is said and stops nothing.</summary>
+    private static async Task AuditTakeoverAsync(IServiceProvider services, ClusterNodeOptions node, DateTimeOffset? until)
+    {
+        try
+        {
+            if (services.GetService<IAuditSink>() is { } audit)
+            {
+                await audit.WriteAsync(new AuditRecord(new AuditAction("cluster.standbyTookOver"), AuditOutcome.Success, AuditActor.System("cluster"),
+                    [new AuditObjectRef("cluster.node", node.Id.Value)], null,
+                    System.Text.Json.JsonSerializer.SerializeToElement(new { name = node.Name, until }), AuditSeverity.Sensitive)).ConfigureAwait(false);
+            }
+        }
+#pragma warning disable CA1031 // The takeover counts more than its record.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            ClusterLog.LoopFailed(Logger<OwnershipService>(services), "audit", ex);
+        }
     }
 
     private static TimeProvider Time(IServiceProvider sp) => sp.GetRequiredService<TimeProvider>();

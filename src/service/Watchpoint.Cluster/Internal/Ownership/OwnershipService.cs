@@ -67,6 +67,8 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         };
     }
 
+    private bool _covering;
+
     public event Action<OwnershipChange>? Changed;
 
     event Action<WorkOwnershipChange>? IWorkOwnership.Changed
@@ -123,7 +125,8 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
     /// <returns>A task that completes when the round is done.</returns>
     public async Task ReconcileAsync(CancellationToken ct)
     {
-        if (!_membership.HasQuorum || _membership.State != NodeState.Active
+        var standby = _membership.State == NodeState.Standby;
+        if (!_membership.HasQuorum || (_membership.State != NodeState.Active && !standby)
             || _membership.MembersReadAt is not { } readAt || _time.GetUtcNow() - readAt < _settings.SettleDelay)
         {
             return;
@@ -137,17 +140,22 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         }
 
         var members = _membership.Members;
+        if (standby)
+        {
+            await HandBackAsync(members, ct).ConfigureAwait(false);
+        }
+
         var proposed = _placement.Propose(members, declared, Holder);
         var pipeline = Eligible(members, NodeRole.Pipeline);
         for (var p = 0; p < Partitioning.PartitionCount; p++)
         {
-            await ConsiderAsync(LeaseKey.Partition(p), pipeline, proposed, ct).ConfigureAwait(false);
+            await ConsiderAsync(LeaseKey.Partition(p), pipeline, standby, proposed, ct).ConfigureAwait(false);
         }
 
         var integration = Eligible(members, NodeRole.Integration);
         foreach (var connection in declared)
         {
-            await ConsiderAsync(LeaseKey.Connection(connection), integration, proposed, ct).ConfigureAwait(false);
+            await ConsiderAsync(LeaseKey.Connection(connection), integration, standby, proposed, ct).ConfigureAwait(false);
         }
 
         foreach (var handle in _renewer.Held.ToList())
@@ -159,7 +167,49 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
             }
         }
 
+        // A node on standby that works, or does not any more: said once each time.
+        var covering = standby && _renewer.Held.Any(h => h.IsHeld);
+        if (covering != _covering)
+        {
+            _covering = covering;
+            ClusterLog.StandbyCovers(_logger, covering);
+            if (covering)
+            {
+                StandbyTookOver?.Invoke(_membership.StandbyUntil);
+            }
+        }
+
         _failover?.Observe();
+    }
+
+    /// <summary>Raised when this node, on standby, began to work because no other one can (audited by the module).</summary>
+    public event Action<DateTimeOffset?>? StandbyTookOver;
+
+    /// <summary>
+    /// On standby (spec CLU §4.6): what a node with a licence can do goes to it, once it has settled. Work nobody else can do stays: a site must not lose its
+    /// alarms because of a licence.
+    /// </summary>
+    private async Task HandBackAsync(IReadOnlyList<NodeInfo> members, CancellationToken ct)
+    {
+        var now = _time.GetUtcNow();
+        List<NodeInfo> others = [.. members.Where(m => m.State == NodeState.Active && m.Id != _membership.Self
+            && !(_membership.AppearedAt(m.Id) is { } appeared && now - appeared < _settings.SettleDelay))];
+        if (others.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var handle in _renewer.Held.ToList())
+        {
+            var role = handle.Key.TryGetPartition(out _) ? NodeRole.Pipeline : handle.Key.TryGetConnection(out _) ? NodeRole.Integration : (NodeRole?)null;
+            if (role is { } needed && !others.Exists(m => m.Roles.Contains(needed)))
+            {
+                continue;
+            }
+
+            await _renewer.ReleaseAsync(handle, ct).ConfigureAwait(false);
+            Raise(handle.Key, gained: false, token: null);
+        }
     }
 
     /// <summary>Reconciles every <see cref="ClusterSettings.RenewInterval"/> until cancelled.</summary>
@@ -202,9 +252,11 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         : _leases.Find(key) is { } current && current.Owner != _membership.Self && current.ExpiresAt >= _time.GetUtcNow() - _settings.MaxClockSkew ? current.Owner
         : null;
 
-    private async Task ConsiderAsync(LeaseKey key, List<NodeInfo> candidates, IReadOnlyDictionary<LeaseKey, NodeId> proposals, CancellationToken ct)
+    private async Task ConsiderAsync(LeaseKey key, List<NodeInfo> candidates, bool standby, IReadOnlyDictionary<LeaseKey, NodeId> proposals, CancellationToken ct)
     {
-        if (_renewer.Find(key) is not null || !candidates.Exists(c => c.Id == _membership.Self))
+        // On standby only what is proposed to this node, which is nothing while another one can do it.
+        if (_renewer.Find(key) is not null
+            || (standby ? !(proposals.TryGetValue(key, out var mine) && mine == _membership.Self) : !candidates.Exists(c => c.Id == _membership.Self)))
         {
             return;
         }

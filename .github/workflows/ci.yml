@@ -418,6 +418,10 @@ jobs:
       - name: Host unit tests
         run: dotnet test --project tests/service/Watchpoint.Hosting.Tests --configuration Release
 
+      # The rights of the secrets a joining node gets (CLU §4.5).
+      - name: wpctl tests
+        run: dotnet test --project tests/service/Watchpoint.Ctl.Tests --configuration Release
+
       - name: Cache the browser of the PDF tests
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

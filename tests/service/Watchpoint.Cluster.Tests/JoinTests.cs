@@ -341,6 +341,42 @@ public sealed class JoinTests : IDisposable
         _tokens, new ClusterNodeIdentity(NodeId.From(Guid.CreateVersion7()), "node-1", new HashSet<NodeRole> { NodeRole.Front }, Version, [], "linux", _siteId), _site,
         () => _members, _ => ValueTask.FromResult(_servers), Peers, _certificates, _secrets, _audit, _clock, Logger);
 
+    [Fact]
+    public async Task CLU_U_106_No_token_while_the_event_log_of_this_node_is_not_the_one_of_a_cluster()
+    {
+        _peers = new PeerDirectory(_nodes, new AloneLink(), new ClusterNodeIdentity(NodeId.From(Guid.CreateVersion7()), "node-1", new HashSet<NodeRole>(), Version, [], "linux", _siteId),
+            new ClusterSettings(), _clock, Logger);
+        (await Join().CreateTokenAsync(Guid.CreateVersion7(), withoutWitness: true, Ct)).ShouldFailWith(ClusterErrors.LogAloneCode);
+        _audit.Records.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task CLU_U_113_No_other_node_joins_while_one_is_without_a_licence_for_longer_than_its_time()
+    {
+        var node = Member("node-2", NodeState.Standby) with { StandbyUntil = _clock.GetUtcNow().AddDays(1) };
+        _members.Add(node);
+        (await Join().CreateTokenAsync(Guid.CreateVersion7(), withoutWitness: true, Ct)).ShouldBeSuccess();
+        _clock.Advance(TimeSpan.FromDays(2));
+        var refused = await Join().CreateTokenAsync(Guid.CreateVersion7(), withoutWitness: true, Ct);
+        refused.ShouldFailWith(ClusterErrors.NotLicensedCode);
+        refused.Error.Args["node"].ShouldBe("node-2");
+    }
+
+    private sealed class AloneLink : IClusterPeers
+    {
+        public ClusterPeer? Self => null;
+
+        public IReadOnlyList<ClusterPeer> Known => [];
+
+        public Task ApplyAsync(IReadOnlyList<ClusterPeer> peers, CancellationToken ct) => Task.CompletedTask;
+
+        public Task<int?> CountServersAsync(CancellationToken ct) => Task.FromResult<int?>(null);
+
+        public Task<IReadOnlySet<string>?> ServersAnsweringAsync(CancellationToken ct) => Task.FromResult<IReadOnlySet<string>?>(null);
+
+        public Task<bool> RemoveServerAsync(string server, CancellationToken ct) => Task.FromResult(false);
+    }
+
     private async Task<JoinToken> TokenAsync(bool withoutWitness = false) =>
         JoinToken.Parse((await _tokens.CreateAsync(null, _certificates.GetCaFingerprintSha256(), withoutWitness, Ct)).ShouldBeSuccess().Value).ShouldBeSuccess();
 

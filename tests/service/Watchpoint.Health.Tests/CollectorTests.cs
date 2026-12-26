@@ -151,8 +151,43 @@ public sealed class CollectorTests
         (items[$"cluster.removed.{gone:N}"].Status, items[$"cluster.removed.{gone:N}"].Message!.Key).ShouldBe((HealthStatus.Warning, "health.messages.clusterRemoved"));
     }
 
+    [Fact]
+    public async Task HLT_U_102_One_copy_of_the_event_log_and_a_first_node_that_is_not_ready()
+    {
+        var one = (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(1, [], Copies: 1)))))["cluster.copies"];
+        (one.Status, one.Message!.Key, one.Category).ShouldBe((HealthStatus.Warning, "health.messages.clusterOneCopy", HealthCategories.Security));
+        foreach (var fine in new int?[] { 3, null })
+        {
+            (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, [], fine)))))["cluster.copies"].Status.ShouldBe(HealthStatus.Ok);
+        }
+
+        var self = new HealthNode(Guid.CreateVersion7(), "a", []);
+        async Task<HealthItem?> First(FirstNodeSample? sample) =>
+            (await RunAsync(new FirstNodeCollector(self, new FakeCluster(null) { FirstNode = sample }))).GetValueOrDefault($"cluster.firstNode.{self.Id:N}");
+        (await First(null)).ShouldBeNull();
+        var old = (await First(new FirstNodeSample(false, null, null, 3L << 30)))!;
+        (old.Status, old.Message!.Key, old.Message.Args["size"]).ShouldBe((HealthStatus.Ok, "health.messages.clusterOldLog", 3072L));
+        var failed = (await First(new FirstNodeSample(true, null, null, null)))!;
+        (failed.Status, failed.Message!.Key).ShouldBe((HealthStatus.Error, "health.messages.clusterFirstNodeFailed"));
+        var space = (await First(new FirstNodeSample(true, 2L << 20, 1, null)))!;
+        (space.Status, space.Message!.Key, space.Message.Args["needed"], space.Message.Args["free"]).ShouldBe((HealthStatus.Error, "health.messages.clusterFirstNodeSpace", 2L, 1L));
+    }
+
+    [Fact]
+    public async Task HLT_U_106_A_node_without_a_licence_is_a_warning_and_after_its_time_an_error()
+    {
+        foreach (var (until, status, message) in new[] { (At(3600), HealthStatus.Warning, "clusterStandby"), (At(-3600), HealthStatus.Error, "clusterStandbyOver") })
+        {
+            var node = Guid.CreateVersion7();
+            var item = (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, [], 3, [new StandbyNodeSample(node, "b", until)])))))[$"cluster.standby.{node:N}"];
+            (item.Status, item.Message!.Key).ShouldBe((status, "health.messages." + message));
+        }
+    }
+
     private sealed class FakeCluster(ClusterSample? sample) : IClusterHealthSource
     {
+        public FirstNodeSample? FirstNode { get; init; }
+
         public ValueTask<ClusterSample?> SampleAsync(CancellationToken ct) => ValueTask.FromResult(sample);
     }
 

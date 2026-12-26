@@ -5,6 +5,7 @@ using Watchpoint.Cluster.Internal.Kv;
 using Watchpoint.Cluster.Internal.Leases;
 using Watchpoint.Cluster.Internal.Membership;
 using Watchpoint.Cluster.Internal.Ownership;
+using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.Cluster.Internal;
 
@@ -39,7 +40,8 @@ internal sealed class ClusterRuntime(
     OwnershipService ownership,
     PeerDirectory peers,
     TimeProvider time,
-    ILogger<ClusterRuntime> logger) : IClusterLifecycle, IAsyncDisposable
+    ILogger<ClusterRuntime> logger,
+    IEventLogServers? servers = null) : IClusterLifecycle, IAsyncDisposable
 {
     private readonly CancellationTokenSource _stopping = new();
     private readonly CancellationTokenSource _ownershipStopping = new();
@@ -125,7 +127,7 @@ internal sealed class ClusterRuntime(
             {
                 try
                 {
-                    bucket.Open(await JetStreamClusterKv.OpenAsync(_connection!, bucket.Bucket, settings.Replicas, ct).ConfigureAwait(false));
+                    bucket.Open(await JetStreamClusterKv.OpenAsync(_connection!, bucket.Bucket, settings.Replicas, ct, servers).ConfigureAwait(false));
                 }
                 catch (KvUnavailableException)
                 {

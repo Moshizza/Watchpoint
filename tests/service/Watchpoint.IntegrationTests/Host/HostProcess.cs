@@ -169,7 +169,20 @@ internal sealed class HostProcess : IAsyncDisposable
         }
 
         File.WriteAllText(configPath, config.ToJsonString());
+        return Launch(configPath, tempDir, dataDirectory is not null, mainPort, managementPort, environment);
+    }
 
+    /// <summary>Starts the host on a data folder whose <c>watchpoint.json</c> is used as it is; both ports are read from it.</summary>
+    public static HostProcess StartAsIs(string dataDirectory)
+    {
+        var configPath = Path.Combine(dataDirectory, "watchpoint.json");
+        var config = JsonNode.Parse(File.ReadAllText(configPath))!;
+        int Port(string section) => new Uri(config[section]!["Urls"]![0]!.GetValue<string>()).Port;
+        return Launch(configPath, dataDirectory, true, Port("Http"), Port("Management"), null);
+    }
+
+    private static HostProcess Launch(string configPath, string tempDir, bool keepData, int mainPort, int managementPort, IReadOnlyDictionary<string, string>? environment)
+    {
         var process = new Process
         {
             StartInfo = new ProcessStartInfo
@@ -197,7 +210,7 @@ internal sealed class HostProcess : IAsyncDisposable
         process.Start();
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
-        return new HostProcess(process, tempDir, dataDirectory is not null, mainPort, managementPort) { _output = output };
+        return new HostProcess(process, tempDir, keepData, mainPort, managementPort) { _output = output };
     }
 
     /// <summary>Kills the host process only (not its children), as a crash or <c>kill -9</c> would.</summary>

@@ -8,6 +8,8 @@ using Shouldly;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Cluster.Internal.Kv;
 using Watchpoint.Cluster.Internal.Leases;
+using Watchpoint.Health.Contracts;
+using Watchpoint.Health.Internal.Collectors;
 using Watchpoint.IntegrationTests.Pipeline;
 using Watchpoint.IntegrationTests.Storage;
 using Watchpoint.Kernel.Cluster;
@@ -72,6 +74,31 @@ public sealed class ClusterIntegrationTests
             info.Cluster.ShouldNotBeNull(name).Replicas.ShouldNotBeNull(name).Count.ShouldBe(2, $"{name}: two other peers");
             info.Cluster.Replicas!.ShouldAllBe(r => r.Current, $"{name}: replicas current");
         }
+    }
+
+    [Fact]
+    public async Task CLU_I_005_A_clock_that_is_off_is_seen_by_the_other_node()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(3, Ct);
+        var (settings, pipeline) = Setup();
+        await using var a = await ClusterTestNode.StartAsync(nats.ClientUrl(0), settings, pipeline, Ct, provisionStreams: true);
+        await using var b = await ClusterTestNode.StartAsync(nats.ClientUrl(1), settings, pipeline, Ct, configure: s => s.AddSingleton<TimeProvider>(new FastClock(TimeSpan.FromSeconds(3))));
+
+        foreach (var (node, sign) in new[] { (a, 1), (b, -1) })
+        {
+            // As the host hands it to health (HLT §5): over 2 s is an error, over 1 s a warning.
+            var collector = new ClockCollector(new HealthNode(node.Id.Value, "self", []), new Watchpoint.Host.Modules.HealthModule.ClockSource(node.Services.GetRequiredService<IClusterClocks>()));
+            IReadOnlyList<HealthReading> readings = [];
+            await Eventually.UntilAsync(async () => (readings = await collector.CollectAsync(DateTimeOffset.UnixEpoch, Ct)).Count == 1, TimeSpan.FromSeconds(30), "measured", ct: Ct);
+            readings[0].Metrics.Single().Value.ShouldBeInRange(2.5m, 3.5m);
+            Math.Sign((double)readings[0].Message!.Args["offset"]!).ShouldBe(sign);
+        }
+    }
+
+    /// <summary>A clock that is ahead; it runs as fast as the others.</summary>
+    private sealed class FastClock(TimeSpan ahead) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => System.GetUtcNow() + ahead;
     }
 
     [Fact]

@@ -69,6 +69,7 @@ public static class LicensingModule
             sp.GetRequiredService<ILogger<LicenceValidator>>()));
         services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<LicenceValidator>(sp, sp.GetRequiredService<LastKnownStatus>(),
             sp.GetRequiredService<TrialService>(), sp.GetRequiredService<LicensingOptions>()));
+        services.TryAddSingleton<Watchpoint.Cluster.Contracts.INodeStanding>(sp => new NodeStanding(sp.GetRequiredService<LicenceValidator>()));
         services.TryAddSingleton(sp => new TrialService(sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>(),
             sp.GetRequiredService<LicensingOptions>().TrialFilePath, sp.GetRequiredService<TimeProvider>()));
         services.TryAddSingleton<ILicenceGate>(sp => new LicenceGate(sp.GetRequiredService<LicenceValidator>(), sp.GetRequiredService<TimeProvider>()));

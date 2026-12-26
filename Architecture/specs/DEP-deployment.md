@@ -207,7 +207,7 @@ data folder.
 | `wpctl update apply <file.wpup>` / `wpctl update status` | §8 |
 | `wpctl reset-admin` | Bootstrap admin recovery (IDN; local root/administrator only, audited, forces password change) |
 | `wpctl maintenance on|off [--reason --until]` | MNT |
-| `wpctl cluster status|join <addr>|drain|undrain` | CLU. The join token is asked for, or read with `--token-file <file>` or from stdin: never an argument, which the process list and the shell history show |
+| `wpctl cluster status|join <addr>|drain|undrain` | CLU; `join` exists (T9.01b, CLU §4.5). The join token is asked for, or read with `--token-file <file>` or from stdin: never an argument, which the process list and the shell history show |
 | `wpctl cert renew|show` | SEC |
 | `wpctl storage migrate|cleanup|status` | STO-MS |
 | `wpctl setup token|reset` | §7 |

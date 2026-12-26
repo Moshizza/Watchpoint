@@ -142,6 +142,13 @@ public static class Program
                 return ExitCodeConfig;
             }
 
+            // Half of a joined node would begin a site of its own with the secrets of the cluster (spec CLU §4.5).
+            if (NodePaths.Resolve(settings.Paths).PendingJoin is var pending && Directory.Exists(pending))
+            {
+                HostingLog.LogJoinPending(bootstrap, pending);
+                return ExitCodeConfig;
+            }
+
             // Node and site ID persistence (spec HST §4, HST-U-004, HST-U-046)
             EnsureNodeId(settings, watchpointJsonPath, bootstrap);
             EnsureSiteId(settings, watchpointJsonPath, bootstrap);
@@ -307,6 +314,9 @@ public static class Program
         builder.Services.AddSingleton(sp => sp.GetRequiredService<NatsProcessSpecFactory>().Endpoint());
         if (settings.Nats.Mode == NatsMode.Bundled)
         {
+            builder.Services.AddSingleton<FirstNodeConversion>();
+            builder.Services.AddSingleton<IFirstNodeStatus>(sp => sp.GetRequiredService<FirstNodeConversion>());
+            builder.Services.AddSingleton<Watchpoint.Pipeline.Contracts.IEventLogMoves>(sp => sp.GetRequiredService<FirstNodeConversion>());
             builder.Services.AddStartupTask<BundledNatsStartupTask>();
         }
 

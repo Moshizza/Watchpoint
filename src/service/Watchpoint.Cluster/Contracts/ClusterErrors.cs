@@ -24,6 +24,12 @@ public static class ClusterErrors
     /// <summary>The database is set to an address only this machine reaches.</summary>
     public const string DatabaseLocalCode = "cluster.join.database_local";
 
+    /// <summary>The event log of this node is not the one of a cluster (yet): no other server can join it.</summary>
+    public const string LogAloneCode = "cluster.join.log_alone";
+
+    /// <summary>A node of this cluster is without a licence for longer than its time: no other one joins before that is settled.</summary>
+    public const string NotLicensedCode = "cluster.join.not_licensed";
+
     /// <summary>The nodes run versions that do not work together.</summary>
     public const string VersionIncompatibleCode = "cluster.version.incompatible";
 
@@ -77,6 +83,15 @@ public static class ClusterErrors
     /// <param name="database">The key of the database.</param>
     /// <returns>The error.</returns>
     public static Error DatabaseLocal(string database) => Error.Conflict(DatabaseLocalCode, ("database", database));
+
+    /// <summary>Creates <c>cluster.join.log_alone</c>.</summary>
+    /// <returns>The error.</returns>
+    public static Error LogAlone() => Error.Conflict(LogAloneCode);
+
+    /// <summary>Creates <c>cluster.join.not_licensed</c>.</summary>
+    /// <param name="node">The name of the node without a licence.</param>
+    /// <returns>The error.</returns>
+    public static Error NotLicensed(string node) => Error.Conflict(NotLicensedCode, ("node", node));
 
     /// <summary>Creates <c>cluster.version.incompatible</c>.</summary>
     /// <param name="expected">The version of the cluster.</param>

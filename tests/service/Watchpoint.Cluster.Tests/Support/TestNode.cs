@@ -39,7 +39,8 @@ internal sealed class TestNode
     private readonly SwitchableKv _leases;
 
     public TestNode(TestCluster cluster, TestClock clock, ClusterSettings? settings = null, IReadOnlySet<NodeRole>? roles = null,
-        Func<string?>? joinBlocked = null, Guid? siteId = null, IPlacementSource? source = null, Func<NodeLoad>? load = null)
+        Func<string?>? joinBlocked = null, Guid? siteId = null, IPlacementSource? source = null, Func<NodeLoad>? load = null,
+        Func<DateTimeOffset?>? standbyUntil = null)
     {
         _cluster = cluster;
         Clock = clock;
@@ -56,7 +57,7 @@ internal sealed class TestNode
         Identity = new ClusterNodeIdentity(
             Id, "node-" + Id.Value.ToString("N")[..6], roles ?? Enum.GetValues<NodeRole>().ToHashSet(), "1.2.3",
             [new Uri($"https://node-{Id.Value.ToString("N")[^12..]}.example:8443"), new Uri($"nats://node-{Id.Value.ToString("N")[^12..]}.example:6222")], "linux", siteId ?? cluster.SiteId);
-        Membership = new MembershipService(_members, Identity, Settings, Quorum, clock, log, joinBlocked, load, source is null ? null : () => source.LinkedHosts);
+        Membership = new MembershipService(_members, Identity, Settings, Quorum, clock, log, joinBlocked, load, source is null ? null : () => source.LinkedHosts, standbyUntil);
         Failover = new FailoverMonitor(Leases, Membership, Settings, clock, log);
         Ownership = new OwnershipService(Renewer, Leases, Membership, Quorum, Settings, clock, log, new LeasePlacement(PlacementEngine.Instance, source), Failover);
         Gate = new ClusterLeaseGate(Renewer, Leases, Membership, Ownership, Settings, clock);
