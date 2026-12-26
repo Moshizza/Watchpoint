@@ -36,20 +36,25 @@ public sealed class ApiIntegrationTests(ApiNodeFixture node) : IClassFixture<Api
     [Fact]
     public async Task API_I_028_The_refreshed_tokens_come_with_the_user()
     {
+        // A user of its own: the sign-ins of one login are limited (IDN §7.1), and the other tests need those of the administrator.
+        const string login = "api-i-028";
+        const string password = "Refreshed-And-Known-1!";
+        using var admin = node.Client(node.AdminToken);
+        (await admin.PostAsJsonAsync("api/v1/users", new { login, displayName = "Refreshed", password, mustChangePassword = false }, Ct)).StatusCode.ShouldBe(HttpStatusCode.Created);
+
         using var client = node.Client();
-        const string instance = "api-i-028";
-        var signIn = await client.PostAsJsonAsync("api/v1/auth/sign-in", new { login = "admin", password = "Dev-Watchpoint-1!", clientKind = "desktop", clientInstanceId = instance }, Ct);
+        var signIn = await client.PostAsJsonAsync("api/v1/auth/sign-in", new { login, password, clientKind = "desktop", clientInstanceId = login }, Ct);
         signIn.StatusCode.ShouldBe(HttpStatusCode.OK, await signIn.Content.ReadAsStringAsync(Ct));
         var signed = JsonNode.Parse(await signIn.Content.ReadAsStringAsync(Ct))!;
 
         // What a client has after a restart: its refresh token and nothing else.
         var refresh = await client.PostAsJsonAsync("api/v1/auth/refresh",
-            new { refreshToken = signed["refreshToken"]!.GetValue<string>(), clientKind = "desktop", clientInstanceId = instance }, Ct);
+            new { refreshToken = signed["refreshToken"]!.GetValue<string>(), clientKind = "desktop", clientInstanceId = login }, Ct);
 
         refresh.StatusCode.ShouldBe(HttpStatusCode.OK, await refresh.Content.ReadAsStringAsync(Ct));
         var user = JsonNode.Parse(await refresh.Content.ReadAsStringAsync(Ct))!["user"]!;
-        user["login"]!.GetValue<string>().ShouldBe("admin");
-        user["administrator"]!.GetValue<bool>().ShouldBeTrue();
+        user["login"]!.GetValue<string>().ShouldBe(login);
+        user["displayName"]!.GetValue<string>().ShouldBe("Refreshed");
         user["id"]!.GetValue<string>().ShouldBe(signed["user"]!["id"]!.GetValue<string>());
     }
 
