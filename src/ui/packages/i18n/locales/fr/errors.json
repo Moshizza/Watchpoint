@@ -1181,5 +1181,26 @@
       "unsupported": "Ce fichier ne peut pas servir de fond de plan ({reason}, {type}).",
       "too_large": "{limit, select, side {L’image est trop longue : {width} × {height} pixels, au plus {maxSide, number} pixels par côté.} pixels {L’image est trop grande : {width} × {height} pixels, au plus {maxPixels, number} pixels au total.} other {Le dessin SVG est trop grand : au plus {maxBytes, number} octets et {maxNodes, number} éléments.}}"
     }
+  },
+  "video": {
+    "capability": {
+      "unsupported": "La caméra ou son système ne permet pas cette action."
+    },
+    "camera": {
+      "offline": "La caméra ne répond pas.",
+      "no_provider": "Cet équipement n'a pas de vidéo."
+    },
+    "source": {
+      "failed": "Le système vidéo n'a pas fourni la vidéo."
+    },
+    "recording": {
+      "none": "Il n'y a pas d'enregistrement à ce moment."
+    },
+    "preset": {
+      "not_found": "Cette position prédéfinie n'existe plus."
+    },
+    "snapshot": {
+      "too_large": "L'image est trop grande."
+    }
   }
 }

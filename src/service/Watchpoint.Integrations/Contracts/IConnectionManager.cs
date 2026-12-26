@@ -188,6 +188,20 @@ public interface IConnectionCommandChannel
     bool SupportsBatch(ConnectionId connection);
 }
 
+/// <summary>The video calls of running connections (spec IRT §7.1, VID §5), used by the video module on the node that runs the connection.</summary>
+public interface IConnectionVideoChannel
+{
+    /// <summary>How long a connector has for one call.</summary>
+    static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
+
+    /// <summary>Runs a call on the video provider of a connection. A provider that does not answer in time is a refused call, not a fault of the connection.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="request">The call, encoded by <see cref="Loading.Video.VideoCalls"/>.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The answer; <c>video.camera.no_provider</c> when the connector has no video.</returns>
+    Task<Result<Loading.Video.VideoMessage>> CallAsync(ConnectionId connection, Loading.Video.VideoMessage request, CancellationToken ct);
+}
+
 /// <summary>Admission of a new connection by the licence (LIC §10); existing connections are never asked.</summary>
 public interface IConnectionAdmission
 {
