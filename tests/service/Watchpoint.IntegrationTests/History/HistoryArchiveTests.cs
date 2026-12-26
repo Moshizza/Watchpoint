@@ -70,14 +70,15 @@ public sealed class HistoryArchiveTests(PostgresContainerFixture postgres) : IAs
     public async Task HIS_I_036_Old_rows_of_every_table_move_to_files_without_personal_data_and_the_young_ones_stay(bool timescale)
     {
         await StartAsync(timescale);
-        await SeedAsync(Old.AddHours(9));
-        await SeedAsync(Today.AddDays(-2).AddHours(9));
         if (timescale)
         {
+            // Before the rows: a new limit drops at once what is too old.
             await _store.ApplyRetentionAsync(Retention(), TimeProvider.System.GetUtcNow(), _off, Ct);
             (await PoliciesAsync()).ShouldBe(5);
         }
 
+        await SeedAsync(Old.AddHours(9));
+        await SeedAsync(Today.AddDays(-2).AddHours(9));
         await _store.ApplyRetentionAsync(Retention(), TimeProvider.System.GetUtcNow(), _on, Ct);
         if (timescale)
         {
@@ -311,22 +312,19 @@ public sealed class HistoryArchiveTests(PostgresContainerFixture postgres) : IAs
         var late = Event(at.AddMinutes(30));
         await _store.WriteEventsAsync([late], Ct);
         (await CountsAsync(old: true))[0].ShouldBe(5);
+
+        // Longer limits: the old days stay, so that the row can be seen.
+        var longer = Retention().ToDictionary(r => r.Key, _ => TimeSpan.FromDays(3650));
+        await _store.ApplyRetentionAsync(longer, TimeProvider.System.GetUtcNow(), _off, Ct);
+        (await CountsAsync(old: true))[0].ShouldBe(6);
         if (timescale)
         {
-            await _store.ApplyRetentionAsync(Retention(), TimeProvider.System.GetUtcNow(), _off, Ct);
-            (await CountsAsync(old: true))[0].ShouldBe(6);
             (await PoliciesAsync()).ShouldBe(5);
             (await ScalarAsync<long>("SELECT count(*) FROM wp_history.late_days WHERE table_name = 'events'")).ShouldBeGreaterThan(0, "the row has a name");
         }
-        else
-        {
-            // Longer limits: the partitions stay, so that the row can be seen.
-            var longer = Retention().ToDictionary(r => r.Key, _ => TimeSpan.FromDays(3650));
-            await _store.ApplyRetentionAsync(longer, TimeProvider.System.GetUtcNow(), _off, Ct);
-            (await CountsAsync(old: true))[0].ShouldBe(6);
-            await _store.ApplyRetentionAsync(Retention(), TimeProvider.System.GetUtcNow(), _off, Ct);
-            (await CountsAsync(old: true))[0].ShouldBe(0);
-        }
+
+        await _store.ApplyRetentionAsync(Retention(), TimeProvider.System.GetUtcNow(), _off, Ct);
+        (await CountsAsync(old: true))[0].ShouldBe(0);
 
         await AssertNothingWaitsAsync();
         (await ScalarAsync<long>("SELECT count(*) FROM wp_history.archived_days")).ShouldBe(0);
