@@ -124,8 +124,19 @@ internal sealed class GroupFollower : BackgroundService
         }
 
         // Read before the first record is: what comes after this end is written by this node, or by the one before it at its very end.
-        long? end = IsWriter ? (await _reader.GetEndAsync(LogStream.Sys, ct).ConfigureAwait(false))?.LastSequence ?? 0 : null;
-        _position ??= (await _reader.FindSequenceAsync(LogStream.Sys, null, _time.GetUtcNow() - GroupCommandCoordinator.Kept, ct).ConfigureAwait(false) ?? 1) - 1;
+        // Nobody takes a group meanwhile, so a quiet cluster is not waited for (spec PIP §5.4).
+        var writer = IsWriter;
+        var last = writer ? (await _reader.GetRecoveryEndAsync(LogStream.Sys, ct).ConfigureAwait(false))?.LastSequence : null;
+        long? end = writer ? last ?? 0 : null;
+        var since = _time.GetUtcNow() - GroupCommandCoordinator.Kept;
+        if (_position is null)
+        {
+            var first = last is { } known
+                ? await _reader.FindSequenceAsync(LogStream.Sys, null, since, known, ct).ConfigureAwait(false)
+                : await _reader.FindSequenceAsync(LogStream.Sys, null, since, ct).ConfigureAwait(false);
+            _position = (first ?? 1) - 1;
+        }
+
         await foreach (var batch in _consumers.FollowAsync(LogStream.Sys, _kinds, _position + 1, 500, _pollInterval, ct).ConfigureAwait(false))
         {
             foreach (var record in batch.Records.Where(_registry.CanRead))

@@ -372,7 +372,8 @@ servers (the stream itself says so, their number grows with the cluster):
   end: the recovery waits and asks again. One mark serves all who wait at that moment on a node; who asks while it is written shares the next.
 
 Only what nobody can work without asks in this way: the recovery of partitions and of the state (§7.4), the follower after a change of the owner
-(§7.5), a worker that looks for its records after a failed append (§7.3) and the first operation of a new owner (§8.3). Every other question
+(§7.5), a worker that looks for its records after a failed append (§7.3), the first operation of a new owner (§8.3) and the node that
+begins to write the groups of commands (CMD §8.1). Every other question
 (live lists, the watcher, automations) waits up to the second, because it comes again and again. One place asks simply
 (`GetKnownSequenceAsync`): a node that sends observations to the owner of their partition (§8.1) notes a sequence that is not after the present end.
 An older one is right too, it only makes a later search longer, and the first event of a quiet site must not wait. A recovery asks once and replays up to
