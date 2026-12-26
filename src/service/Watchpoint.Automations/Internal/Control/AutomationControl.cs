@@ -303,7 +303,11 @@ internal sealed class AutomationControl(AutomationCatalog catalog, RunStore runs
         await FindAsync(run, ct).ConfigureAwait(false) is { Run.AutomationId: var id } ? AutomationId.From(id) : null;
 
     /// <summary>The engine waits for a log that is away as long as it takes; a person does not.</summary>
-    private async Task<Result<T>> WithinAsync<T>(Func<CancellationToken, Task<Result<T>>> work, CancellationToken ct)
+    /// <typeparam name="T">What it gives.</typeparam>
+    /// <param name="work">The work.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>What the work gives, or that the log did not answer.</returns>
+    internal async Task<Result<T>> WithinAsync<T>(Func<CancellationToken, Task<Result<T>>> work, CancellationToken ct)
     {
         using var limit = new CancellationTokenSource(_answerWithin, time);
         using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
@@ -322,10 +326,34 @@ internal sealed class AutomationControl(AutomationCatalog catalog, RunStore runs
     }
 
     /// <summary>The audit says who started or ended which run; the values are not in it, because it is never erased and they can be personal.</summary>
-    private ValueTask AuditAsync(string action, AutomationId automation, AutomationRunId run, Caller caller, CancellationToken ct) => audit is null ? ValueTask.CompletedTask
+    /// <param name="action">What was done.</param>
+    /// <param name="automation">The automation.</param>
+    /// <param name="run">The run.</param>
+    /// <param name="caller">Who.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <param name="step">The number of the step, when it is about one.</param>
+    /// <param name="answer">The answer, when it is none that a person wrote.</param>
+    /// <returns>A task.</returns>
+    internal ValueTask AuditAsync(string action, AutomationId automation, AutomationRunId run, Caller caller, CancellationToken ct, int? step = null, string? answer = null) => audit is null ? ValueTask.CompletedTask
         : audit.WriteAsync(new AuditRecord(new AuditAction(action), AuditOutcome.Success,
             AuditActor.User(caller.User.Value, names.NameOf(caller.User) ?? caller.User.Value.ToString("D"), Enum.Parse<AuditClientKind>(caller.Client.ToString()), caller.Workstation),
-            [new AuditObjectRef("automations.automation", automation.Value)], null, JsonSerializer.SerializeToElement(new Dictionary<string, Guid> { ["run"] = run.Value }), CorrelationId: run.Value), ct);
+            [new AuditObjectRef("automations.automation", automation.Value)], null, JsonSerializer.SerializeToElement(Detail(run, step, answer)), CorrelationId: run.Value), ct);
+
+    private static Dictionary<string, object> Detail(AutomationRunId run, int? step, string? answer)
+    {
+        Dictionary<string, object> detail = new(StringComparer.Ordinal) { ["run"] = run.Value };
+        if (step is { } number)
+        {
+            detail["step"] = number;
+        }
+
+        if (answer is not null)
+        {
+            detail["answer"] = answer;
+        }
+
+        return detail;
+    }
 
     /// <summary>The values of <c>trigger</c> from what the client gave, each checked against its declaration.</summary>
     private static Dictionary<string, WpValue> Values(Trigger.Manual manual, JsonElement? given, List<FieldError> errors)

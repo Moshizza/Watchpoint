@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
 using NATS.Client.KeyValueStore;
+using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.Cluster.Internal.Kv;
 
@@ -24,15 +25,17 @@ internal sealed class JetStreamClusterKv : IClusterKv
     /// <param name="bucket">The bucket name.</param>
     /// <param name="replicas">The replicas (3 in a cluster).</param>
     /// <param name="ct">The cancellation token.</param>
+    /// <param name="servers">The servers of a cluster that grows by itself (CLU §4.4), which the replicas follow up to <paramref name="replicas"/>.</param>
     /// <returns>The bucket.</returns>
     /// <exception cref="KvUnavailableException">JetStream did not answer.</exception>
-    public static async Task<JetStreamClusterKv> OpenAsync(INatsConnection connection, string bucket, int replicas, CancellationToken ct)
+    public static async Task<JetStreamClusterKv> OpenAsync(INatsConnection connection, string bucket, int replicas, CancellationToken ct, IEventLogServers? servers = null)
     {
         try
         {
             var context = new NatsKVContext(new NatsJSContext((NatsConnection)connection));
             var config = new NatsKVConfig(bucket) { History = 1, NumberOfReplicas = replicas, Storage = NatsKVStorageType.File };
-            return new JetStreamClusterKv(await CreateOrUpdateAsync(context, config, ct).ConfigureAwait(false));
+            var count = servers is null ? (int?)null : await servers.CountAsync(ct).ConfigureAwait(false);
+            return new JetStreamClusterKv(await CreateOrUpdateAsync(context, config, count, ct).ConfigureAwait(false));
         }
         catch (Exception ex) when (ex is NatsException or TimeoutException)
         {
@@ -46,14 +49,21 @@ internal sealed class JetStreamClusterKv : IClusterKv
     /// both requests without an answer, and each node waits 5 s per bucket (measured on nats-server 2.15.2, T9.02e). A create
     /// with the configuration of the existing bucket is answered like the first one.
     /// </summary>
-    private static async Task<INatsKVStore> CreateOrUpdateAsync(NatsKVContext context, NatsKVConfig config, CancellationToken ct)
+    private static async Task<INatsKVStore> CreateOrUpdateAsync(NatsKVContext context, NatsKVConfig config, int? servers, CancellationToken ct)
     {
         try
         {
-            return await context.CreateStoreAsync(config, ct).ConfigureAwait(false);
+            return await context.CreateStoreAsync(servers is { } now ? config with { NumberOfReplicas = EventLogCopies.For(config.NumberOfReplicas, now, 0) } : config, ct)
+                .ConfigureAwait(false);
         }
         catch (NatsJSApiException ex) when (ex.Error.ErrCode == OtherConfiguration)
         {
+            if (servers is { } now)
+            {
+                var existing = (await context.JetStreamContext.GetStreamAsync("KV_" + config.Bucket, cancellationToken: ct).ConfigureAwait(false)).Info.Config.NumReplicas;
+                config = config with { NumberOfReplicas = EventLogCopies.For(config.NumberOfReplicas, now, existing) };
+            }
+
             return await context.UpdateStoreAsync(config, ct).ConfigureAwait(false);
         }
     }

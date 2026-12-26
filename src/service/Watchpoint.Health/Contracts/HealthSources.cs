@@ -154,7 +154,15 @@ public interface IPipelineHealthSource
 /// <summary>The nodes of the cluster (spec CLU §4.2).</summary>
 /// <param name="Servers">The servers that form the majority of the event log, or null when that is not known.</param>
 /// <param name="Removed">The removed nodes nobody has acknowledged: they still know the secrets of the site.</param>
-public sealed record ClusterSample(int? Servers, IReadOnlyList<RemovedNodeSample> Removed);
+/// <param name="Copies">The fewest complete copies any stream of the event log has, or null when that is not known.</param>
+public sealed record ClusterSample(int? Servers, IReadOnlyList<RemovedNodeSample> Removed, int? Copies = null);
+
+/// <summary>The event log of the node that founds a cluster (spec CLU §4.3).</summary>
+/// <param name="NotReady">Whether it could not be made ready for a cluster.</param>
+/// <param name="NeededBytes">The free disk space it needs, when that is the reason.</param>
+/// <param name="FreeBytes">The free disk space there was.</param>
+/// <param name="OldLogBytes">The size of the log of before, while it is kept.</param>
+public sealed record FirstNodeSample(bool NotReady, long? NeededBytes, long? FreeBytes, long? OldLogBytes);
 
 /// <summary>A node that was removed.</summary>
 /// <param name="Id">The node id.</param>
@@ -169,6 +177,9 @@ public interface IClusterHealthSource
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The sample, or null on a node on its own.</returns>
     ValueTask<ClusterSample?> SampleAsync(CancellationToken ct);
+
+    /// <summary>Gets what there is to say about the event log of this node, or null.</summary>
+    FirstNodeSample? FirstNode => null;
 }
 
 /// <summary>The state of a connection or an integration host, as the health dashboard groups them.</summary>
@@ -228,7 +239,8 @@ public interface IIntegrationHealthSource
 /// <param name="Streams">Streams served.</param>
 /// <param name="WebRtcFailuresPerHour">WebRTC session failures over the last hour.</param>
 /// <param name="CpuPercent">CPU usage of the gateway, 0–100.</param>
-public sealed record GatewaySample(Guid Id, string Name, bool Up, int Streams, double WebRtcFailuresPerHour, double CpuPercent = 0);
+/// <param name="ForcedRestarts">How often it was started again because a viewer did not end.</param>
+public sealed record GatewaySample(Guid Id, string Name, bool Up, int Streams, double WebRtcFailuresPerHour, double CpuPercent = 0, int ForcedRestarts = 0);
 
 /// <summary>Lists the media gateways (VID).</summary>
 public interface IVideoHealthSource

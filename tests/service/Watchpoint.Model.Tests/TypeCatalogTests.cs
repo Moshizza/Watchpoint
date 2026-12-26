@@ -1034,6 +1034,34 @@ public class TypeCatalogTests
         }
     }
 
+    [Fact]
+    public async Task MOD_U_040_A_package_keeps_its_texts_when_another_is_registered_or_removed()
+    {
+        var (catalog, _) = CreateCatalog();
+        var version = SemVersion.Parse("1.0.0").Value;
+        var first = PackageId.FromTrusted("vendor.first");
+        var second = PackageId.FromTrusted("vendor.second");
+
+        static PackageTypeDocuments Texts(string json) => new(
+            [],
+            [],
+            new Dictionary<string, JsonDocument> { ["en"] = JsonDocument.Parse(json) },
+            new Dictionary<string, ReadOnlyMemory<byte>>());
+
+        string Bundle() => System.Text.Encoding.UTF8.GetString(catalog.Resources.GetTranslationBundle("en", out _).Span);
+
+        await catalog.RegisterPackageAsync(first, version, Texts("{\"packages\":{\"first\":\"Text of the first\"}}"), CancellationToken.None);
+        await catalog.RegisterPackageAsync(second, version, Texts("{\"packages\":{\"second\":\"Text of the second\"}}"), CancellationToken.None);
+
+        Bundle().ShouldContain("Text of the first");
+        Bundle().ShouldContain("Text of the second");
+
+        await catalog.UnregisterPackageAsync(second, version, CancellationToken.None);
+
+        Bundle().ShouldContain("Text of the first");
+        Bundle().ShouldNotContain("Text of the second");
+    }
+
     private static PropertyDefinition CreateProperty(
         string name,
         string valueType,

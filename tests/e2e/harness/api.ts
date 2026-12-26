@@ -118,7 +118,12 @@ export class ApiDriver {
     this.baseUrl = baseUrl;
   }
 
-  static async signIn(login: string, password: string, baseUrl = nodeUrl): Promise<ApiDriver> {
+  static async signIn(
+    login: string,
+    password: string,
+    baseUrl = nodeUrl,
+    kind: 'desktop' | 'web' = 'desktop',
+  ): Promise<ApiDriver> {
     let refreshToken: string | undefined;
     const { api, auth } = createApiWithAuth({
       baseUrl,
@@ -130,7 +135,7 @@ export class ApiDriver {
           return Promise.resolve();
         },
       },
-      client: { kind: 'desktop', clientInstanceId: crypto.randomUUID(), appVersion: 'e2e', workstationId: 'e2e' },
+      client: { kind, clientInstanceId: crypto.randomUUID(), appVersion: 'e2e', workstationId: 'e2e' },
     });
     // A sign-in can fail with an internal error while the user directory is read synchronously (#272): retry.
     let result: Awaited<ReturnType<typeof auth.signIn>>;
