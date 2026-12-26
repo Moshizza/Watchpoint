@@ -25,7 +25,7 @@ public sealed class AccessTests
         app.MapSynopticsEndpoints();
         var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).Cast<RouteEndpoint>().ToList();
 
-        endpoints.Count.ShouldBe(9);
+        endpoints.Count.ShouldBe(10);
 
         // Reading never writes; the one write makes a background and is for those who change plans, from the configuration side.
         var job = endpoints.Single(e => e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains("POST"));

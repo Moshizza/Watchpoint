@@ -43,6 +43,7 @@ type Field =
   | 'max'
   | 'maxZoom'
   | 'onClick'
+  | 'url'
   | 'target'
   | 'confirm'
   | 'min'

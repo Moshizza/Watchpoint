@@ -59,6 +59,8 @@ export function mayShow(url: string, allowed: readonly string[], own: string): b
   return allowed.some((entry) => {
     const root = read(entry);
     const path = root?.pathname.replace(/\/+$/, '') ?? '';
-    return root?.origin === page.origin && (path === '' || page.pathname === path || page.pathname.startsWith(`${path}/`));
+    return (
+      root?.origin === page.origin && (path === '' || page.pathname === path || page.pathname.startsWith(`${path}/`))
+    );
   });
 }
