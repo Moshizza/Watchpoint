@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -38,7 +39,7 @@ internal sealed class Viewers
         (_broker, _gateway, _tickets, _watch, _audit, _cameras, _names, _metrics, _time, _logger) =
             (broker, gateway, tickets, watch, audit, cameras, names, metrics, time, logger);
         monitor.Viewers = () => _viewers.Keys.ToHashSet(StringComparer.Ordinal);
-        metrics.Observe(() => _broker.Count, () => _viewers.Count);
+        metrics.Observe(() => _broker.Count - _broker.Playbacks, () => _broker.Playbacks, () => _viewers.Count);
     }
 
     public int Count => _viewers.Count;
@@ -69,7 +70,7 @@ internal sealed class Viewers
         var redeemed = _tickets.Redeem(ticket, address);
         if (redeemed.TryGetValue(out var grant, out _))
         {
-            redeemed = _watch.Admit(grant, VideoRights.Live);
+            redeemed = _watch.Admit(grant);
         }
 
         _metrics.Ticket(redeemed.IsSuccess ? "used" : redeemed.Error.Code.Value);
@@ -90,7 +91,15 @@ internal sealed class Viewers
         var reason = EndReasons.GatewayLost;
         try
         {
-            await AuditAsync(grant).ConfigureAwait(false);
+            if (stream.Playback is { } playback)
+            {
+                playback.Begin(_time.GetUtcNow());
+            }
+            else
+            {
+                await AuditLiveAsync(grant).ConfigureAwait(false);
+            }
+
             reason = await viewer.RunAsync(ct).ConfigureAwait(false);
         }
         finally
@@ -107,11 +116,16 @@ internal sealed class Viewers
                 _failures.Enqueue(_time.GetUtcNow());
             }
 
+            if (stream.Playback is { } played)
+            {
+                await AuditPlaybackAsync(grant, played).ConfigureAwait(false);
+            }
+
             VideoLog.ViewerEnded(_logger, grant.Camera.Value, grant.Requester.User.Value, reason);
         }
     }
 
-    private async Task AuditAsync(TicketGrant grant)
+    private async Task AuditLiveAsync(TicketGrant grant)
     {
         var (requester, now) = (grant.Requester, _time.GetUtcNow());
         foreach (var old in _audited.Where(a => now - a.Value >= AuditWindow).ToList())
@@ -124,18 +138,32 @@ internal sealed class Viewers
             return;
         }
 
-        AuditClientKind? client = Enum.TryParse<AuditClientKind>(requester.Client?.ToString(), out var kind) ? kind : null;
         try
         {
-            await _audit.WriteAsync(new AuditRecord(new AuditAction("video.liveViewed"), AuditOutcome.Success,
-                AuditActor.User(requester.User.Value, _names.NameOf(requester.User) ?? requester.User.Value.ToString("D"), client, requester.Workstation, requester.Address),
-                [new AuditObjectRef("registry.device", grant.Camera.Value, _cameras.NameOf(grant.Camera))], null,
-                JsonSerializer.SerializeToElement(new Dictionary<string, string> { ["profile"] = grant.Stream!.Profile.ToString() }, VideoJson.Default.DictionaryStringString)), CancellationToken.None).ConfigureAwait(false);
+            await WriteAsync("video.liveViewed", grant, new() { ["profile"] = grant.Stream!.Profile.ToString() }).ConfigureAwait(false);
         }
         catch
         {
             _audited.TryRemove((requester.User, grant.Camera), out _);
             throw;
         }
+    }
+
+    /// <summary>What part of a recording somebody saw, once they have seen it.</summary>
+    private Task AuditPlaybackAsync(TicketGrant grant, Playback playback) => WriteAsync("video.playbackViewed", grant, new()
+    {
+        ["from"] = playback.Start.ToString("o"),
+        ["to"] = playback.PositionAt(_time.GetUtcNow()).ToString("o"),
+        ["speed"] = playback.Speed.ToString(CultureInfo.InvariantCulture),
+    });
+
+    private async Task WriteAsync(string action, TicketGrant grant, Dictionary<string, string> details)
+    {
+        var requester = grant.Requester;
+        AuditClientKind? client = Enum.TryParse<AuditClientKind>(requester.Client?.ToString(), out var kind) ? kind : null;
+        await _audit.WriteAsync(new AuditRecord(new AuditAction(action), AuditOutcome.Success,
+            AuditActor.User(requester.User.Value, _names.NameOf(requester.User) ?? requester.User.Value.ToString("D"), client, requester.Workstation, requester.Address),
+            [new AuditObjectRef("registry.device", grant.Camera.Value, _cameras.NameOf(grant.Camera))], null,
+            JsonSerializer.SerializeToElement(details, VideoJson.Default.DictionaryStringString)), CancellationToken.None).ConfigureAwait(false);
     }
 }

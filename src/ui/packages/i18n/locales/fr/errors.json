@@ -1203,6 +1203,10 @@
     "ptz": {
       "locked": "{by} pilote cette caméra. Elle sera libre après un moment sans mouvement."
     },
+    "playback": {
+      "lookback_exceeded": "Vous pouvez consulter les enregistrements à partir du {earliest}.",
+      "limit_reached": "Ce serveur lit déjà {max, number} enregistrements, c'est sa limite. Réessayez plus tard."
+    },
     "recording": {
       "none": "Il n'y a pas d'enregistrement à ce moment."
     },
