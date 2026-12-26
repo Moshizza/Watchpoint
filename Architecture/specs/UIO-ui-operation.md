@@ -489,7 +489,7 @@ coverage in [tests/e2e-scenarios.md](../tests/e2e-scenarios.md).
 | UIO-U-103 | Alarm details are not re-read by a mere re-render |
 | UIO-U-104 | History behind a live change → details read again until the entry is there, then stop (T1.25h) |
 | UIO-U-105 | History still behind at the bound → said so, *Reload* reads again; nothing asked once closed (T1.25h) |
-| UIO-U-106 | Own comment missing from the history → read again until it is there (T1.25h) |
+| UIO-U-106 | Own comment missing from the history → read again until it is there, also when a colleague comments meanwhile (T1.25h) |
 | UIO-U-107 | "Mute 5 min" in the top bar; muted or blocked sounds → a strip outside the scrolling content (T2.13b) |
 | UIO-U-108 | Sound controls in a panel window; axe on the top bar and the strip (T2.13b) |
 | UIO-U-109 | The navigator's Journals section opens the journals, each entry with its permission (T1.25i) |

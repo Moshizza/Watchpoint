@@ -10,7 +10,7 @@ import { bandColours } from './AlarmRow.tsx';
 import { useAlarms, useAlarmSource } from './AlarmsContext.tsx';
 import { CloseDialog, CommentBox, ShelveDialog, TransferDialog, type TransferTarget } from './dialogs.tsx';
 import { useSendFiles } from './files.tsx';
-import { entriesOfKind, historyHolds, useFollowHistory, useFollowMessages, type AwaitedEntry } from './history.ts';
+import { entriesOf, historyHolds, useFollowHistory, useFollowMessages, type AwaitedEntry } from './history.ts';
 import { useAlarmAction, useAlarmDetail, useAnswerStep, useInvalidateAlarm } from './hooks.ts';
 import { isUnacknowledged, type AlarmItem } from './model.ts';
 import { missingMandatory, type ProcedureAnswers } from './procedure.ts';
@@ -166,7 +166,7 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
   }, [stamp, id, invalidate]);
 
   const entries = detail.data?.timeline;
-  const pending = awaited.filter((a) => a.alarmId === id && entriesOfKind(entries ?? [], a.kind) <= a.before);
+  const pending = awaited.filter((a) => a.alarmId === id && entriesOf(entries ?? [], a.kind, me) <= a.before);
   // The history of an old alarm is all there will be.
   const behind =
     !detail.past &&
@@ -179,7 +179,7 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
   const awaitEntry = (kind: AwaitedEntry['kind']) =>
     setAwaited((previous) => {
       const earlier = previous.findLast((a) => a.alarmId === id && a.kind === kind);
-      const before = Math.max(entriesOfKind(entries ?? [], kind), earlier === undefined ? 0 : earlier.before + 1);
+      const before = Math.max(entriesOf(entries ?? [], kind, me), earlier === undefined ? 0 : earlier.before + 1);
       return [...previous, { alarmId: id, kind, before }];
     });
 

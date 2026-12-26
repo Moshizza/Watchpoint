@@ -848,7 +848,7 @@ describe('alarm details', () => {
     }
   });
 
-  it('UIO-U-106 own comment: read again until it is in the history', async () => {
+  it('UIO-U-106 own comment: read again until it is in the history, also when a colleague comments meanwhile', async () => {
     const { history, item, routes } = lateHistory();
     await openDetails({ item, routes });
     await waitFor(() => expect(screen.getAllByTestId('timeline-entry')).toHaveLength(1));
@@ -856,8 +856,15 @@ describe('alarm details', () => {
     fireEvent.change(screen.getByTestId('comment-text'), { target: { value: 'Guard sent' } });
     fireEvent.click(screen.getByTestId('comment-send'));
     await waitFor(() => expect(history.reads).toBeGreaterThan(before));
-    history.entries.push(entry(1, 'alarm.commented', 'active', { text: 'Guard sent' }));
+    // A colleague comments at the same moment: theirs is not the one that is waited for.
+    const by = (n: number, user: string, text: string) => ({
+      ...entry(n, 'alarm.commented', 'active', { text }),
+      actorUser: user,
+    });
+    history.entries.push(by(1, 'user-2', 'Seen'));
     await waitFor(() => expect(screen.getAllByTestId('timeline-entry')).toHaveLength(2), { timeout: 3000 });
+    history.entries.push(by(2, 'user-1', 'Guard sent'));
+    await waitFor(() => expect(screen.getAllByTestId('timeline-entry')).toHaveLength(3), { timeout: 3000 });
   });
 
   const rights = {
