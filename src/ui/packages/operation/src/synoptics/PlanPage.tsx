@@ -35,6 +35,7 @@ import { PlanPopover } from './PlanPopover.tsx';
 import { useOperation } from '../app/context.tsx';
 import { Breadcrumbs } from './Breadcrumbs.tsx';
 import { FollowAlarms } from './FollowAlarms.tsx';
+import { Widgets } from './Widgets.tsx';
 import { useTrends } from './trends.ts';
 import { place, trendsIn, wantedIn, type Wanted } from './visible.ts';
 
@@ -357,7 +358,17 @@ function PlanView({ plan }: { plan: Plan }) {
   const stale = useLiveStale();
   const devices = useDeviceStates(wanted.devices);
   const followed = useMemo(() => new Set(wanted.devices), [wanted.devices]);
-  const scopes = useMemo(() => wanted.locations.map((id) => ({ kind: 'location', id })), [wanted.locations]);
+  // The places of the counters are followed with those of the zones.
+  const scopes = useMemo(
+    () =>
+      [
+        ...new Set([
+          ...wanted.locations,
+          ...items.flatMap((i) => (i.widget?.kind === 'counters' ? [i.widget.location] : [])),
+        ]),
+      ].map((id) => ({ kind: 'location', id })),
+    [wanted.locations, items],
+  );
   const aggregates = useAggregates(scopes);
   const { trends, show: showTrends } = useTrends(items, devices, !stale);
   const evaluatorFor = useExpressions(items, devices);
@@ -568,13 +579,20 @@ function PlanView({ plan }: { plan: Plan }) {
           />
         )}
         {/* The drawing is a picture to a screen reader; the list beside it says the same, from the same draw list. */}
-        <div
-          ref={host}
-          role="application"
-          aria-label={t('synoptics.drawing', { name })}
-          className="min-h-0 min-w-0 flex-1 overflow-hidden"
-          dir="ltr"
-        />
+        <div className="relative flex min-h-0 min-w-0 flex-1">
+          <div
+            ref={host}
+            role="application"
+            aria-label={t('synoptics.drawing', { name })}
+            className="min-h-0 min-w-0 flex-1 overflow-hidden"
+            dir="ltr"
+          />
+          <Widgets
+            items={items}
+            stage={stage}
+            counts={stale ? new Map() : new Map([...aggregates.values()].map((c) => [c.scopeId, c]))}
+          />
+        </div>
         <ElementList
           items={items}
           looks={looks}

@@ -17,6 +17,10 @@ internal static class UrlAllowList
             && Below(address.AbsolutePath, allow.AbsolutePath.TrimEnd('/')));
     }
 
+    /// <summary>The https entries of the list: what a web page widget may show.</summary>
+    public static IReadOnlyList<Uri> Pages(IEnumerable<string> allowed) =>
+        [.. allowed.Select(entry => TryWeb(entry, out var address) ? address : null).OfType<Uri>().Where(a => a.Scheme == Uri.UriSchemeHttps)];
+
     private static bool Below(string path, string root) =>
         root.Length == 0 || path.Equals(root, StringComparison.Ordinal) || path.StartsWith(root + "/", StringComparison.Ordinal);
 

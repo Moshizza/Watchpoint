@@ -27,9 +27,13 @@ function fakeContents(currentUrl: string) {
     },
     getURL: () => currentUrl,
   } as unknown as WebContentsLike;
-  const navigate = (kind: string, url: string) => {
+  const navigate = (kind: string, url: string, isMainFrame?: boolean) => {
     let prevented = false;
-    const event: NavigationEventLike = { url, preventDefault: () => (prevented = true) };
+    const event: NavigationEventLike = {
+      url,
+      preventDefault: () => (prevented = true),
+      ...(isMainFrame === undefined ? {} : { isMainFrame }),
+    };
     emitter.emit(kind, event, url);
     return prevented;
   };
@@ -81,6 +85,33 @@ describe('navigation guard', () => {
     expect(navigate('will-redirect', `${site}/app/desktop/next`)).toBe(false);
     await flush();
     expect(l.asked).toEqual(['https://evil.example/', 'https://evil.example/frame']);
+  });
+
+  it('DSK-U-037 lets a frame in the node page go to https elsewhere, and offers nothing it asks for to the system', async () => {
+    const l = links(true);
+    const { contents, navigate } = fakeContents(`${site}/app/desktop/`);
+    guardWebContents(contents, { activeOrigin: () => site, links: l });
+    for (const kind of ['will-frame-navigate', 'will-redirect']) {
+      expect(navigate(kind, 'https://intranet.example/wiki', false)).toBe(false);
+      for (const url of [
+        'http://intranet.example/wiki',
+        `${site}/api/v1/me`,
+        'https://user@intranet.example/',
+        'app://local/trust.html',
+        'mailto:someone@example.org',
+        'file:///etc/passwd',
+      ]) {
+        expect(navigate(kind, url, false), `${kind} ${url}`).toBe(true);
+      }
+      // The main frame is guarded as before.
+      expect(navigate(kind, 'https://intranet.example/wiki', true)).toBe(true);
+    }
+    await flush();
+    expect(l.asked.every((url) => url === 'https://intranet.example/wiki')).toBe(true);
+    // A frame of a shell page goes nowhere.
+    const local = fakeContents('app://local/profiles.html');
+    guardWebContents(local.contents, { activeOrigin: () => site, links: links(false) });
+    expect(local.navigate('will-frame-navigate', 'https://intranet.example/', false)).toBe(true);
   });
 
   it('DSK-U-008 external links open in the system browser only after confirmation, http(s) only', async () => {

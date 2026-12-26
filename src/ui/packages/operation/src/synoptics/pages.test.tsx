@@ -555,3 +555,95 @@ describe('following new critical alarms', () => {
     app.unmount();
   });
 });
+
+describe('widgets on a plan', () => {
+  it('SYN-U-049 draws clock, counters and a video tile as text over the plan', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const widget = (id: string, kind: string, extra: object = {}) => ({
+      id,
+      layer: 'l',
+      type: 'widget',
+      widget: kind,
+      ...extra,
+    });
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/site': () => ({ id: 's', name: { default: 'Main' }, defaultTimezone: 'UTC', version: 1 }),
+      'GET /api/v1/synoptics/{id}': () => ({
+        version: 1,
+        document: {
+          ...document('Widgets'),
+          elements: [
+            widget('c', 'clock'),
+            widget('n', 'stateCounters', { location: 'loc-1' }),
+            widget('v', 'videoTile'),
+          ],
+        },
+      }),
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    expect(await screen.findByRole('region', { name: 'Clock' })).toBeDefined();
+    expect(screen.getByRole('region', { name: 'State counters' })).toBeDefined();
+    expect(
+      within(screen.getByRole('region', { name: 'Video' })).getByText('Video is not available yet.'),
+    ).toBeDefined();
+    width.mockRestore();
+    height.mockRestore();
+    app.unmount();
+  });
+});
+
+describe('list widgets on a plan', () => {
+  it('SYN-U-049 lists the alarms of a place as the server says them, and follows the events of the place', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const widget = (id: string, kind: string) => ({
+      id,
+      layer: 'l',
+      type: 'widget',
+      widget: kind,
+      filter: { locations: ['loc-1'] },
+    });
+    const app = await renderOperation({
+      routes: {
+        ...routes,
+        'GET /api/v1/site': () => ({ id: 's', name: { default: 'Main' }, defaultTimezone: 'UTC', version: 1 }),
+        'GET /api/v1/alarms': ({ request }) =>
+          new URL(request.url).searchParams.get('location') === 'loc-1' ? [{ id: 'in' }] : [],
+        'GET /api/v1/synoptics/{id}': () => ({
+          version: 1,
+          document: { ...document('Lists'), elements: [widget('a', 'alarmList'), widget('e', 'eventList')] },
+        }),
+      },
+      signedIn: true,
+      initialEntries: ['/synoptics/p1'],
+      extensions: [synopticsExtension, alarmsExtension],
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    await screen.findByRole('region', { name: 'Alarms' });
+    act(() =>
+      app.live.emitSnapshot(
+        'alarms',
+        [
+          alarm({ id: 'in', ruleKey: 'rule.inside', titleKey: '' }),
+          alarm({ id: 'out', ruleKey: 'rule.outside', titleKey: '' }),
+        ],
+        1,
+      ),
+    );
+    const list = screen.getByRole('region', { name: 'Alarms' });
+    expect(await within(list).findByText('rule.inside')).toBeDefined();
+    expect(within(list).queryByText('rule.outside')).toBeNull();
+    // The band in words and whether it was acknowledged; the row opens the alarm.
+    const row = within(list).getByRole('button', { name: /High.*rule\.inside/ });
+    expect(row.textContent).toMatch(/Active/);
+    act(() => app.liveStatus.set('disconnected'));
+    expect(await within(list).findByTestId('stale-note')).toBeDefined();
+    await waitFor(() => expect(app.live.subscriptions.get('events')?.filter).toEqual({ locationsSubtree: ['loc-1'] }));
+    width.mockRestore();
+    height.mockRestore();
+    app.unmount();
+  });
+});
