@@ -72,12 +72,16 @@ internal sealed class PictureFiles(IFileStore files, VideoSettings settings) : I
         return (await files.PutAsync(file, content, ct).ConfigureAwait(false)).TryGetValue(out var stored, out error) ? stored.Id : error;
     }
 
-    /// <summary>The camera and the time, in characters that every system takes.</summary>
-    private static string NameOf(string camera, DateTimeOffset at, string contentType)
+    /// <summary>The name of a camera in the name of a file, in characters that every system takes.</summary>
+    public static string Safe(string camera)
     {
         var name = new string([.. camera.Where(c => !char.IsControl(c) && !"/\\:*?\"<>|".Contains(c, StringComparison.Ordinal)).Take(100)]).Trim(' ', '.');
-        return string.Create(CultureInfo.InvariantCulture, $"{(name.Length == 0 ? "camera" : name)} {at.UtcDateTime:yyyy-MM-dd HH-mm-ss}{(contentType == "image/png" ? ".png" : ".jpg")}");
+        return name.Length == 0 ? "camera" : name;
     }
+
+    /// <summary>The camera and the time.</summary>
+    private static string NameOf(string camera, DateTimeOffset at, string contentType) =>
+        string.Create(CultureInfo.InvariantCulture, $"{Safe(camera)} {at.UtcDateTime:yyyy-MM-dd HH-mm-ss}{(contentType == "image/png" ? ".png" : ".jpg")}");
 }
 
 /// <summary>
