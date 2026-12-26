@@ -196,6 +196,8 @@
       },
       "video": {
         "liveViewed": "تمت مشاهدة الفيديو المباشر",
+        "playbackStarted": "تم فتح تسجيل",
+        "playbackViewed": "تمت مشاهدة تسجيل",
         "ptzRefused": "رُفض تحريك كاميرا: شخص آخر يتحكم فيها",
         "ptzTaken": "تم التحكم في الكاميرا لتحريكها"
       }
@@ -1380,6 +1382,8 @@
       "startWait": "بدء المؤقت",
       "photo": "صورة",
       "photoAttached": "تم إرفاق الصورة",
+      "photoSending": "جارٍ إرسال الصورة…",
+      "photoRefused": "لم تُرسل: الصورة ملف PNG أو JPEG حتى {max} ميغابايت.",
       "falseAlarm": "إنذار كاذب"
     },
     "sound": {

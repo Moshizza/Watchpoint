@@ -222,7 +222,7 @@ Checked with the documents of all automations as they will be after the draft (`
     is: sent again, also with a new time or another body, it is the same start, for as long as the run is in the history.
     The id names the event, never a person: it can be in the message of a run (`trigger.request`), which is kept.
   - **Secret**: `POST …/{id}/hook-secret` makes it (32 random bytes) and shows it once; it is kept in SEC. Another one takes the place of the old one at once. Who makes it can
-    start the automation from outside, so it needs `automations.run` for the place of the automation too, and always a fresh proof; audit `automations.hookSecretMade`. It
+    start the automation from outside, so it needs `automations.run` for the place of the automation too, and always a fresh proof; only on the desktop, as everything that changes the configuration (API §5.3); audit `automations.hookSecretMade`. It
     is not in the document, and is deleted with the automation.
   - **Parameters**: the members of the body that are declared are checked as for a start by hand; others are left out, because other systems send more than is wanted. A
     wrong one is refused with its place in the body.

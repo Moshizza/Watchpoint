@@ -20,6 +20,16 @@ public static class VideoErrors
     /// <summary>The client cannot show the codec of the stream.</summary>
     public const string CodecUnsupported = "video.codec.unsupported";
 
+    /// <summary>The recording is older than the person may look back.</summary>
+    public const string LookbackExceeded = "video.playback.lookback_exceeded";
+
+    /// <summary>The node plays as many recordings as it may.</summary>
+    public const string PlaybackLimitReached = "video.playback.limit_reached";
+
+    internal static Error LookbackExceededError(DateTimeOffset earliest) => Error.Forbidden(LookbackExceeded, ("earliest", earliest.ToString("o")));
+
+    internal static Error PlaybackLimitReachedError(int max) => Error.Create(ErrorKind.TooManyRequests, PlaybackLimitReached, ("max", max));
+
     internal static Error TicketInvalidError() => Error.Forbidden(TicketInvalid);
 
     internal static Error TicketExpiredError() => Error.Forbidden(TicketExpired);

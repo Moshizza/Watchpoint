@@ -27,13 +27,25 @@ public static class CommandGroupRecordKinds
 /// <param name="RetryOf">The group whose failed children this group retries, if any.</param>
 /// <param name="ClientKey">The client's key of the request (<c>clientCommandId</c>), if any: the same request sent again gives this group.</param>
 /// <param name="Content">With a key: a hash of what was requested; the key with another content is refused.</param>
+/// <param name="Reason">The reason given, for a retry on any node.</param>
+/// <param name="Priority">The priority asked for, for a retry on any node.</param>
+/// <param name="Timeout">The timeout asked for, for a retry on any node.</param>
 public sealed record CommandGroupRequestedBody(CommandId GroupId, CommandPath Path, JsonElement Args, CommandIssuer Issuer, int Count,
-    IReadOnlyList<DeviceId> Targets, CommandId? RetryOf = null, string? ClientKey = null, string? Content = null);
+    IReadOnlyList<DeviceId> Targets, CommandId? RetryOf = null, string? ClientKey = null, string? Content = null,
+    string? Reason = null, CommandPriority? Priority = null, TimeSpan? Timeout = null);
 
 /// <summary><c>commandGroup.progress</c> / <c>commandGroup.completed</c>.</summary>
 /// <param name="GroupId">The group id.</param>
 /// <param name="Counters">The counters.</param>
-public sealed record CommandGroupProgressBody(CommandId GroupId, CommandGroupCounters Counters);
+/// <param name="Ended">The children that ended and are in no earlier record of the group: all records together name every child that ended.</param>
+public sealed record CommandGroupProgressBody(CommandId GroupId, CommandGroupCounters Counters, IReadOnlyList<CommandGroupChildEnd>? Ended = null);
+
+/// <summary>The end of a child, in the records of its group (its own command leaves the pending store after a minute).</summary>
+/// <param name="Target">The position of its device in the targets of the group.</param>
+/// <param name="Id">The child command.</param>
+/// <param name="State">The state it ended in.</param>
+/// <param name="At">When it ended.</param>
+public sealed record CommandGroupChildEnd(int Target, CommandId Id, CommandState State, DateTimeOffset At);
 
 /// <summary>
 /// The counters of a group (spec CMD §10). <see cref="Succeeded"/> counts the children that succeeded, verified or not;

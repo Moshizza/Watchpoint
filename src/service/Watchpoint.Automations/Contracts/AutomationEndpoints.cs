@@ -56,7 +56,7 @@ public static class AutomationEndpoints
         var automations = endpoints.MapGroup("/api/v1/automations").WithTags("Automations");
         automations.MapGet("/", List).RequirePermission(AutomationPermissions.View).OperationRead().WithName("Automations_List").WithSummary("The published automations the caller may see");
         automations.MapPost("/{id:guid}/start", StartAsync).RequirePermission(AutomationPermissions.Run).WithName("Automations_Start").WithSummary("Start an automation by hand");
-        automations.MapPost("/{id:guid}/hook-secret", MakeHookSecretAsync).RequirePermission(AutomationPermissions.ConfigEdit).WithName("Automations_MakeHookSecret")
+        automations.MapPost("/{id:guid}/hook-secret", MakeHookSecretAsync).RequirePermission(AutomationPermissions.ConfigEdit).ConfigurationEndpoint().WithName("Automations_MakeHookSecret")
             .WithSummary("Make the secret of a webhook, shown once; an older one counts no more");
         automations.MapPost("/{id:guid}/test", Test).RequirePermission(AutomationPermissions.ConfigEdit).Heavy().WithName("Automations_Test")
             .WithSummary("Go through an automation, published or not, without doing anything");
