@@ -129,6 +129,7 @@ public static class ApiServiceCollectionExtensions
         app.UseRateLimiter();
         app.UseMiddleware<BodyLimitMiddleware>();
         app.UseMiddleware<WriteGateMiddleware>();
+        app.UseMiddleware<ConfigurationClientMiddleware>();
         return app;
     }
 

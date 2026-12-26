@@ -314,7 +314,7 @@ public sealed class ApiTests : IDisposable
 
         public SessionId SessionId => default;
 
-        public Identity.Contracts.ClientKind ClientKind => Identity.Contracts.ClientKind.Web;
+        public Identity.Contracts.ClientKind ClientKind => Identity.Contracts.ClientKind.Desktop;
 
         public bool IsAdministrator => true;
 

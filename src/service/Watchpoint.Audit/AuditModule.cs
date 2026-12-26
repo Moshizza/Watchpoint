@@ -3,6 +3,7 @@ using System.Xml;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Audit.Internal;
 using Watchpoint.Identity.Contracts;
@@ -56,6 +57,7 @@ public static class AuditModule
         services.Replace(ServiceDescriptor.Singleton<IAuditSink>(sp => sp.GetRequiredService<AuditWriter>()));
         services.Replace(ServiceDescriptor.Singleton<IIdentityAuditSink, IdentityAuditAdapter>());
         services.Replace(ServiceDescriptor.Singleton<ISecretsAuditSink, SecretsAuditAdapter>());
+        services.AddSingleton<IRefusedRequestAudit, RefusedRequestAudit>();
 
         services.AddSingleton<AuditVerifier>();
         services.AddSingleton<IAuditVerifier>(sp => sp.GetRequiredService<AuditVerifier>());

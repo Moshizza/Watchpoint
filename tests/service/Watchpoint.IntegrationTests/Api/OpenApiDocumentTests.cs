@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Shouldly;
 using Watchpoint.Host;
 using Xunit;
@@ -22,6 +23,21 @@ public sealed class OpenApiDocumentTests
         generated.ShouldContain("\"operationId\": \"Devices_ListDevices\"");
         generated.ShouldContain("\"x-wp-permission\": \"config.registry.edit\"");
         generated.ShouldContain("\"x-wp-idempotent\": true");
+    }
+
+    [Fact]
+    public async Task API_I_027_Every_operation_that_changes_the_configuration_is_for_the_desktop_only()
+    {
+        using var document = JsonDocument.Parse(await OpenApiExport.GenerateAsync(TestContext.Current.CancellationToken));
+        var changes = document.RootElement.GetProperty("paths").EnumerateObject()
+            .SelectMany(path => path.Value.EnumerateObject())
+            .Where(method => method.Name is "post" or "put" or "patch" or "delete")
+            .Where(method => method.Value.TryGetProperty("x-wp-permission", out var permission) && permission.GetString()!.StartsWith("config.", StringComparison.Ordinal))
+            .ToList();
+
+        changes.Count.ShouldBeGreaterThan(50);
+        changes.Where(method => !method.Value.TryGetProperty("x-wp-config", out _)).Select(method => method.Value.GetProperty("operationId").GetString())
+            .ShouldBeEmpty("a right to configure is not enough on the web or a mobile (API §5.3): add .ConfigurationEndpoint()");
     }
 
     private static string RepositoryRoot()

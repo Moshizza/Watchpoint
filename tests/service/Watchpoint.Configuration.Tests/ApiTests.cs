@@ -118,10 +118,15 @@ public sealed class ApiTests
     public async Task CFG_U_072_Configuration_endpoints_are_desktop_only_authenticated_and_marked_in_OpenAPI()
     {
         await using var h = await StartAsync();
-        var configuration = h.Endpoints.Where(e => e.Metadata.GetMetadata<ConfigurationEndpointMarker>() is not null).ToList();
-        var names = configuration.Select(e => e.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.IEndpointNameMetadata>()?.EndpointName).ToList();
+        static string? NameOf(Microsoft.AspNetCore.Http.Endpoint e) => e.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.IEndpointNameMetadata>()?.EndpointName;
+
+        // The host of the test also has the endpoints of the API module (users, providers): API-I-027 looks at those.
+        string[] own = ["Drafts_", "Versions_", "Locks_", "Config_"];
+        var mapped = h.Endpoints.Where(e => own.Any(prefix => NameOf(e)?.StartsWith(prefix, StringComparison.Ordinal) == true)).ToList();
+        var configuration = mapped.Where(e => e.Metadata.GetMetadata<ConfigurationEndpointMarker>() is not null).ToList();
+        configuration.Count.ShouldBe(mapped.Count);
+        var names = configuration.Select(NameOf).ToList();
         names.Count.ShouldBe(30);
-        names.ShouldAllBe(n => n != null && (n.StartsWith("Drafts_") || n.StartsWith("Versions_") || n.StartsWith("Locks_") || n.StartsWith("Config_")));
         configuration.ShouldAllBe(e => e.Metadata.GetMetadata<AuthenticationRequired>() != null);
 
         foreach (var kind in new[] { ClientKind.Web, ClientKind.Mobile })

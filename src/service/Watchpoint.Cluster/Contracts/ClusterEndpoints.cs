@@ -43,11 +43,11 @@ public static class ClusterEndpoints
         cluster.MapGet("/leases", ListLeases).WithName("Cluster_ListLeases").WithSummary("Lease owners and fencing tokens, optionally by key prefix");
         endpoints.MapGet("/api/v1/cluster/nodes/public", ListPublicNodes).AllowAnonymous().WithTags("Cluster").WithName("Cluster_ListPublicNodes")
             .WithSummary("Front node URLs clients reconnect to (no internal details)");
-        endpoints.MapPost("/api/v1/cluster/join-tokens", CreateJoinTokenAsync).WithTags("Cluster").RequirePermission(EditPermission).WithName("Cluster_CreateJoinToken")
+        endpoints.MapPost("/api/v1/cluster/join-tokens", CreateJoinTokenAsync).WithTags("Cluster").RequirePermission(EditPermission).ConfigurationEndpoint().WithName("Cluster_CreateJoinToken")
             .WithSummary("Create a join token, shown once: valid 15 minutes for one node").Produces<JoinTokenDto>(StatusCodes.Status201Created);
-        endpoints.MapDelete("/api/v1/cluster/nodes/{id:guid}", RemoveNodeAsync).WithTags("Cluster").RequirePermission(EditPermission).WithName("Cluster_RemoveNode")
+        endpoints.MapDelete("/api/v1/cluster/nodes/{id:guid}", RemoveNodeAsync).WithTags("Cluster").RequirePermission(EditPermission).ConfigurationEndpoint().WithName("Cluster_RemoveNode")
             .WithSummary("Remove a node that has left or does not answer; it still knows the secrets of the site").Produces<NodeRemovedDto>();
-        endpoints.MapPost("/api/v1/cluster/nodes/{id:guid}/acknowledge-removal", AcknowledgeRemovalAsync).WithTags("Cluster").RequirePermission(EditPermission)
+        endpoints.MapPost("/api/v1/cluster/nodes/{id:guid}/acknowledge-removal", AcknowledgeRemovalAsync).WithTags("Cluster").RequirePermission(EditPermission).ConfigurationEndpoint()
             .WithName("Cluster_AcknowledgeRemoval").WithSummary("Acknowledge that a removed node still knows the secrets of the site").Produces(StatusCodes.Status204NoContent);
         endpoints.MapPost("/api/v1/cluster/join", JoinAsync).AllowAnonymous().WithTags("Cluster").WithName("Cluster_Join")
             .WithMetadata(new RequestSizeLimitAttribute(MaxJoinBytes))

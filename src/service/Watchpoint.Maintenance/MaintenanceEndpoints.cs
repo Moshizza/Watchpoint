@@ -42,7 +42,7 @@ public static class MaintenanceEndpoints
             }
 
             return HttpResults.From(await service.PreviewImpactAsync(scope, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), i => ApiResults.Ok(ImpactDto.Of(i)));
-        }).RequirePermission(ConfigMaintenance).WithName("Maintenance_PreviewImpact").WithSummary("Who would be locked out and what still runs");
+        }).RequirePermission(ConfigMaintenance).ConfigurationEndpoint().WithName("Maintenance_PreviewImpact").WithSummary("Who would be locked out and what still runs");
 
         api.MapPost("/maintenance", async (StartBody body, HttpContext http, [FromServices] IMaintenanceService service) =>
         {
@@ -60,16 +60,16 @@ public static class MaintenanceEndpoints
                 body.PauseNonSafetyAutomations, body.NotifyGroup is { } g ? UserGroupId.From(g) : null, body.ImpactConfirmationToken ?? string.Empty);
             return HttpResults.From(await service.StartAsync(request, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false),
                 p => HttpResults.CreatedVersioned("/api/v1/maintenance/" + p.Id, PeriodDto.Of(p), p.Version));
-        }).RequirePermission(ConfigMaintenance).WithName("Maintenance_Start").WithSummary("Starts a maintenance period");
+        }).RequirePermission(ConfigMaintenance).ConfigurationEndpoint().WithName("Maintenance_Start").WithSummary("Starts a maintenance period");
 
         api.MapPatch("/maintenance/{id:guid}", async (Guid id, ExtendBody body, HttpContext http, [FromServices] IMaintenanceService service) =>
             HttpResults.From(await service.ExtendAsync(id, body.ExpectedEnd, body.Reason, http.CurrentUser().UserId, http.ExpectedVersion() ?? -1, http.RequestAborted).ConfigureAwait(false),
                 p => HttpResults.Versioned(PeriodDto.Of(p), p.Version)))
-            .RequirePermission(ConfigMaintenance).Versioned().WithName("Maintenance_Extend").WithSummary("Extends an active period's expected end");
+            .RequirePermission(ConfigMaintenance).ConfigurationEndpoint().Versioned().WithName("Maintenance_Extend").WithSummary("Extends an active period's expected end");
 
         api.MapPost("/maintenance/{id:guid}/end", async (Guid id, HttpContext http, [FromServices] IMaintenanceService service) =>
             HttpResults.From(await service.EndAsync(id, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), p => ApiResults.Ok(PeriodDto.Of(p))))
-            .RequirePermission(ConfigMaintenance).WithName("Maintenance_End").WithSummary("Ends an active period");
+            .RequirePermission(ConfigMaintenance).ConfigurationEndpoint().WithName("Maintenance_End").WithSummary("Ends an active period");
 
         api.MapGet("/maintenance/history", async (DateTimeOffset from, DateTimeOffset to, HttpContext http, [FromServices] IMaintenanceService service) =>
         {

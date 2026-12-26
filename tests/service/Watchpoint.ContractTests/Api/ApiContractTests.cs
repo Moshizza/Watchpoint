@@ -91,12 +91,13 @@ public sealed partial class ApiContractTests(PostgresContainerFixture postgres)
         var endpoints = ConfigurationEndpoints(node);
         endpoints.Count.ShouldBeGreaterThan(10, "the M1 configuration endpoints are found");
 
-        foreach (var kind in new[] { "web", "mobile" })
+        // A session may send 100 requests at once (spec API §4.2): one of its own for every 50 endpoints.
+        foreach (var (part, kind) in endpoints.Chunk(50).SelectMany(part => new[] { (part, "web"), (part, "mobile") }))
         {
             var (token, _, body) = await node.SignInAsync(kind, Ct);
             body["session"]?["clientKind"]?.GetValue<string>().ShouldBe(kind);
             using var client = node.Http(token);
-            foreach (var (method, path) in endpoints)
+            foreach (var (method, path) in part)
             {
                 using var request = new HttpRequestMessage(new HttpMethod(method), path) { Content = new StringContent("{}", Encoding.UTF8, "application/json") };
                 request.Headers.TryAddWithoutValidation("If-Match", "\"1\"");
