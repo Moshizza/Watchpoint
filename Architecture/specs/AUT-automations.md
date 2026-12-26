@@ -315,7 +315,7 @@ by one, the others as one record with their number, so that a storm does not fil
 
 | Rule | Reason |
 |---|---|
-| The automation is there and on, and its version can run | `aut.run.automation_deleted`, `aut.start.disabled`, `aut.run.version_gone` |
+| The automation is there and on, and its version can run. When the start names a version this node has not read yet, because it was published a moment ago, it is read first | `aut.run.automation_deleted`, `aut.start.disabled`, `aut.run.version_gone` |
 | The identity can be used and may see what starts the automation (§5.1) | `aut.identity.unusable`, `aut.identity.missing_rights` |
 | The reason is not older than `maxStartAge` | `aut.start.too_old` |
 | **No loop**: a run whose command led to the start hands on its chain of automations. One that is in the chain already does not start again, and no chain is longer than 5 | `aut.start.loop` |
