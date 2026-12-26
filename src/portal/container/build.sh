@@ -2,6 +2,7 @@
 # Builds the images watchpoint-portal and watchpoint-portal-signer: build.sh [tag]
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+cd "$here" # dotnet looks for global.json, the version of the SDK, from the current folder
 tag=${1:-latest}
 context=$(mktemp -d)
 trap 'rm -rf "$context"' EXIT
