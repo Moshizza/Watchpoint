@@ -1302,8 +1302,23 @@
       "label": "إضافة تعليق",
       "send": "إرسال",
       "length": "{count} / {max}",
-      "tooLong": "{max} حرفًا كحد أقصى",
-      "photo": "إرفاق صورة"
+      "tooLong": "{max} حرفًا كحد أقصى"
+    },
+    "files": {
+      "title": "الملفات",
+      "attach": "إرفاق ملفات",
+      "refused": "لم تُرفق: {names}. يمكن إرفاق الصور (PNG وJPEG) وملفات PDF حتى {max} ميغابايت.",
+      "tooMany": "يمكن إرفاق {max} ملفات كحد أقصى بالتعليق.",
+      "needsText": "اكتب تعليقًا لإرسال الملفات.",
+      "sending": "جارٍ إرسال الملف {n} من {count}…",
+      "removeName": "إزالة {name}",
+      "show": "عرض",
+      "hide": "إخفاء",
+      "save": "حفظ",
+      "showName": "عرض {name}",
+      "hideName": "إخفاء {name}",
+      "saveName": "حفظ {name}",
+      "gone": "لم يعد هذا الملف موجودًا."
     },
     "procedure": {
       "title": "الإجراء",

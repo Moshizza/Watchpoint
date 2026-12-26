@@ -9,6 +9,7 @@ import { useAcknowledge } from './actions.ts';
 import { bandColours } from './AlarmRow.tsx';
 import { useAlarms, useAlarmSource } from './AlarmsContext.tsx';
 import { CloseDialog, CommentBox, ShelveDialog, TransferDialog, type TransferTarget } from './dialogs.tsx';
+import { useSendFiles } from './files.tsx';
 import { entriesOfKind, historyHolds, useFollowHistory, useFollowMessages, type AwaitedEntry } from './history.ts';
 import { useAlarmAction, useAlarmDetail, useAnswerStep, useInvalidateAlarm } from './hooks.ts';
 import { isUnacknowledged, type AlarmItem } from './model.ts';
@@ -136,6 +137,7 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
   const close = useAlarmAction('close');
   const comment = useAlarmAction('comment');
   const answer = useAnswerStep();
+  const sendFiles = useSendFiles(id);
   const [given, setGiven] = useState<ProcedureAnswers>({});
   const [dialog, setDialog] = useState<'transfer' | 'shelve' | 'close'>();
   const [reportRequired, setReportRequired] = useState(false);
@@ -331,10 +333,18 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
       ) : null}
       {open ? (
         <CommentBox
+          key={id}
           allowed={may?.comment !== false}
           pending={comment.isPending}
-          onSend={async (value) => {
-            const sent = await run(comment, { text: value });
+          onSend={async (value, files, onFile) => {
+            let attachments: string[];
+            try {
+              attachments = await sendFiles(files, onFile);
+            } catch (error) {
+              fail(error);
+              return false;
+            }
+            const sent = await run(comment, { text: value, ...(attachments.length === 0 ? {} : { attachments }) });
             if (sent) {
               awaitEntry('alarm.commented');
             }

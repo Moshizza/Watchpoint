@@ -456,6 +456,117 @@ describe('alarm details', () => {
     await waitFor(() => expect((box as HTMLTextAreaElement).value).toBe(''));
   });
 
+  it('UIO-U-139 files are sent for the alarm and named in the comment, and are not sent twice', async () => {
+    const urls: string[] = [];
+    let answer = 201;
+    class Xhr {
+      status = 0;
+      responseText = '';
+      upload = {};
+      onload?: () => void;
+      open = (_method: string, url: string) => void urls.push(url);
+      setRequestHeader = () => undefined;
+      send = () => {
+        this.status = answer;
+        this.responseText = JSON.stringify(
+          answer === 201 ? { id: `f${urls.length}` } : { status: answer, code: 'files.disk.full' },
+        );
+        this.onload?.();
+      };
+    }
+    vi.stubGlobal('XMLHttpRequest', Xhr);
+    try {
+      let failing = false;
+      const { h } = await openDetails({
+        routes: {
+          'POST /api/v1/alarms/{id}/comment': () => (failing ? problem(503, 'common.unavailable') : noContent()),
+        },
+      });
+      const pick = (...files: File[]) => fireEvent.change(screen.getByTestId('comment-file-picker'), { target: { files } });
+      const listed = () => screen.queryByTestId('comment-files')?.textContent ?? '';
+      const send = () => fireEvent.click(screen.getByTestId('comment-send'));
+      const comments = () => posts(h).filter((r) => r.url.pathname.endsWith('/comment'));
+      const file = (name: string, type = 'image/jpeg') => new File(['x'], name, { type });
+
+      // What the server would not take is said before anything is sent.
+      pick(file('door.jpg'), file('notes.txt', 'text/plain'), file('plan.pdf', 'application/pdf'));
+      expect(listed()).toBe('door.jpgplan.pdf');
+      expect(plain(screen.getByTestId('comment-files-refused').textContent)).toContain('notes.txt');
+      expect((screen.getByTestId('comment-send') as HTMLButtonElement).disabled).toBe(true);
+      expect(screen.getByTestId('comment-needs-text')).toBeTruthy();
+      fireEvent.change(screen.getByTestId('comment-text'), { target: { value: 'Photo of the door' } });
+
+      // A file that cannot be sent keeps the comment and the files.
+      answer = 503;
+      send();
+      await waitFor(() => expect((screen.getByTestId('comment-send') as HTMLButtonElement).disabled).toBe(false));
+      expect([comments().length, listed()]).toEqual([0, 'door.jpgplan.pdf']);
+
+      // Neither does a comment that fails lose them; the files are there already and are not sent again.
+      answer = 201;
+      failing = true;
+      urls.length = 0;
+      send();
+      await waitFor(() => expect(comments()).toHaveLength(1));
+      await waitFor(() => expect((screen.getByTestId('comment-send') as HTMLButtonElement).disabled).toBe(false));
+      expect(urls).toEqual([expect.stringContaining('entityId=al-1'), expect.stringContaining('category=alarm.attachment')]);
+      failing = false;
+      send();
+      await waitFor(() => expect(listed()).toBe(''));
+      expect(urls).toHaveLength(2);
+      expect(comments().at(-1)?.body).toEqual({ text: 'Photo of the door', attachments: ['f1', 'f2'] });
+
+      // At most ten.
+      pick(...Array.from({ length: 11 }, (_, n) => file(`${n}.jpg`)));
+      expect(screen.getAllByTestId('comment-file-remove')).toHaveLength(10);
+      expect(plain(screen.getByTestId('comment-files-refused').textContent)).toContain('At most 10');
+      expect((screen.getByTestId('comment-attach') as HTMLButtonElement).disabled).toBe(true);
+      fireEvent.click(screen.getAllByTestId('comment-file-remove')[0] as HTMLElement);
+      expect(listed().startsWith('1.jpg')).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('UIO-U-140 the timeline shows a picture in place, saves every file and says when one is gone', async () => {
+    const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:one');
+    const revoke = vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockReturnValue(undefined);
+    try {
+      const { h } = await openDetails({
+        timeline: [entry(0, 'alarm.commented', 'active', { text: 'See', attachments: ['pic', 'doc', 'old'] })],
+        routes: {
+          'GET /api/v1/files/{id}': ({ params }) =>
+            params['id'] === 'old'
+              ? problem(404, 'files.file.not_found')
+              : params['id'] === 'pic'
+                ? { id: 'pic', name: 'door.jpg', contentType: 'image/jpeg' }
+                : { id: 'doc', name: 'plan.pdf', contentType: 'application/pdf' },
+          'GET /api/v1/files/{id}/content': () => new Response('x', { headers: { 'Content-Type': 'image/jpeg' } }),
+        },
+      });
+      await waitFor(() => expect(screen.getAllByTestId('timeline-file-name').map((n) => n.textContent)).toEqual(['door.jpg', 'plan.pdf']));
+      await screen.findByTestId('timeline-file-gone');
+      // Nothing is read before it is asked for: each reading is recorded.
+      expect(h.server.requests.some((r) => r.url.pathname.endsWith('/content'))).toBe(false);
+
+      fireEvent.click(screen.getByTestId('timeline-file-show'));
+      expect((await screen.findByTestId('timeline-file-picture')).getAttribute('alt')).toBe('door.jpg');
+      fireEvent.click(screen.getByTestId('timeline-file-show'));
+      expect(screen.queryByTestId('timeline-file-picture')).toBeNull();
+      expect(revoke).toHaveBeenCalledWith('blob:one');
+
+      fireEvent.click(screen.getAllByTestId('timeline-file-save')[1] as HTMLElement);
+      await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+      expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe('plan.pdf');
+      expect((await axe.run(screen.getByTestId('alarm-timeline'), { rules: { 'color-contrast': { enabled: false } } })).violations).toEqual([]);
+    } finally {
+      create.mockRestore();
+      revoke.mockRestore();
+      click.mockRestore();
+    }
+  });
+
   it('UIO-U-054 take ownership', async () => {
     const { h, item } = await openDetails();
     fireEvent.click(screen.getByTestId('details-take'));

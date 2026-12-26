@@ -199,7 +199,7 @@ Opened in the context panel or as a dialog/window (pop-up rules §9).
 | Summary | Priority band, title, source with live state, location breadcrumb, times (raised, acknowledged, resolved), owner, counter with first/last occurrence, rule name |
 | Procedure | `ProcedureRunner`: steps in order — instruction (text), checklist (checkboxes), question (choices; branching), input (text/number/choice/photo upload), call (contact with phone/intercom action), action button (command/automation with rights), wait (timer). Answers saved immediately (API) and shown in the timeline; mandatory steps block closing; progress indicator. Exported for the configuration side's procedure editor, with a read-only **test mode** (answers stay local, action steps send nothing; UIF §9) |
 | Timeline | Transitions, comments, procedure answers, escalations, actions results, notifications sent — chronological |
-| Comment box | Text (≤ 2,000 chars), attach photo (M5 files) |
+| Comment box | Text (≤ 2,000 chars), files (ALM §7.4) |
 | Linked devices | Linked cameras (M6 video tiles), linked devices states |
 | Actions | Acknowledge, take ownership, transfer (user or group picker), shelve, close (report text required if the rule says so), link to incident (later) |
 
@@ -245,7 +245,11 @@ package): the hosting app adds it to `OperationApp`'s extensions.
   group: `GET /users`, `GET /user-groups`), shelve (15 min…24 h + required reason → `durationSeconds`; the maximum
   is server-enforced, `alarms.shelve.too_long`), unshelve, close (report; `alarms.close.report_required` reopens the
   dialog with the report mandatory; unanswered mandatory reachable steps block the button). Comment ≤ 2,000
-  characters; the photo attachment is disabled until M5 files; plan/video actions are hidden until M6.
+  characters; plan/video actions are hidden until M6.
+- **Files of a comment** (ALM §7.4). *Attach files* takes up to 10 photos (PNG, JPEG) and PDF files of at most 20 MB; what the server would refuse is
+  said before anything is sent. The files go with the comment, which needs a text: first each file, for this alarm, then the comment that names
+  them. When one of these fails, the text and the files stay, and what was sent is not sent again. The timeline names the files of a comment; a picture is
+  shown in place and every file can be saved, both read only when asked for, because each reading is recorded (FIL §6.1).
 - **Procedure runner.** Driven by the optional `procedure` and `procedureAnswers` of `GET /alarms/{id}` (ALM §8). Each
   answer is posted at once (`POST /alarms/{id}/procedure/{stepId} { value, falseAlarm? }`) and shown optimistically
   (reverted on error). Answer values: instruction/call `done`/`called`, checklist the ticked indexes (`0,1`),
