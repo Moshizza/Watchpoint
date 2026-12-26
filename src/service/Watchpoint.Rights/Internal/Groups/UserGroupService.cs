@@ -9,11 +9,13 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.Rights.Internal.Groups;
 
 /// <summary>User groups: organisation only, no rights (spec RGT §7).</summary>
-internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEvaluator evaluator, IUserBulkActions bulk, TimeProvider time) : IUserGroupService, IDisposable
+internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEvaluator evaluator, IUserBulkActions bulk, TimeProvider time, IRightsChangedSink? sink = null)
+    : IUserGroupService, IDisposable
 {
     private static readonly PermissionCode EditUsers = PermissionCode.FromTrusted("config.users.edit");
     private readonly ConcurrentDictionary<UserGroupId, UserGroup> _groups = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private bool _loaded;
 
     /// <summary>Holds the other writes back until the lease is disposed: a publish keeps it from its prepare to its complete or abort (CFG §7.1).</summary>
     /// <param name="ct">Cancellation token.</param>
@@ -27,22 +29,50 @@ internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEv
     {
         ArgumentNullException.ThrowIfNull(groups);
         ArgumentNullException.ThrowIfNull(deleted);
+        if (Set(groups, deleted) is { Count: > 0 } moved)
+        {
+            sink?.RightsChanged(moved);
+        }
+    }
+
+    /// <summary>Changes the groups in memory.</summary>
+    /// <returns>Who joined or left one: they may see other alarms than before (ALM §13).</returns>
+    private HashSet<UserId> Set(IReadOnlyList<UserGroup> groups, IReadOnlyList<UserGroupId> deleted)
+    {
+        var moved = new HashSet<UserId>();
         foreach (var group in groups)
         {
+            var before = _groups.TryGetValue(group.Id, out var old) ? old.Members.ToHashSet() : [];
+            before.SymmetricExceptWith(group.Members);
+            moved.UnionWith(before);
             _groups[group.Id] = group;
         }
 
         foreach (var id in deleted)
         {
-            _groups.TryRemove(id, out _);
+            if (_groups.TryRemove(id, out var gone))
+            {
+                moved.UnionWith(gone.Members);
+            }
         }
+
+        return moved;
     }
 
     public async Task LoadAsync(CancellationToken ct)
     {
         var stored = await persistence.LoadGroupsAsync(ct).ConfigureAwait(false);
         var kept = stored.Select(g => g.Id).ToHashSet();
-        SetCommitted(stored, [.. _groups.Keys.Where(id => !kept.Contains(id))]);
+        UserGroupId[] gone = [.. _groups.Keys.Where(id => !kept.Contains(id))];
+        if (_loaded)
+        {
+            SetCommitted(stored, gone);
+            return;
+        }
+
+        // The first read tells nobody.
+        Set(stored, gone);
+        _loaded = true;
     }
 
     public Result<UserGroup> Get(UserGroupId id) => _groups.TryGetValue(id, out var g) ? g : RightsErrors.GroupNotFound(id);
@@ -59,7 +89,7 @@ internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEv
         using var lease = await LockAsync(ct).ConfigureAwait(false);
         var group = new UserGroup(UserGroupId.New(), name, description, [.. members.Distinct()], [.. managers.Distinct()], 1);
         await persistence.SaveGroupAsync(group, ct).ConfigureAwait(false);
-        _groups[group.Id] = group;
+        SetCommitted([group], []);
         return group;
     }
 
@@ -152,7 +182,7 @@ internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEv
         }
 
         await persistence.DeleteGroupAsync(id, ct).ConfigureAwait(false);
-        _groups.TryRemove(id, out _);
+        SetCommitted([], [id]);
         return Result.Success();
     }
 
@@ -194,7 +224,7 @@ internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEv
             return false;
         }
 
-        _groups[group.Id] = group;
+        SetCommitted([group], []);
         return true;
     }
 

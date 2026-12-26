@@ -9,14 +9,14 @@ using Watchpoint.Pipeline.Contracts;
 namespace Watchpoint.Alarms.Internal.Service;
 
 /// <summary>
-/// Operator actions (spec ALM §7.2, §7.3): each checks the permission here, then runs as an operation on the partition of the alarm, whichever
+/// Operator actions (spec ALM §7.2, §7.3): each checks the rights here, then runs as an operation on the partition of the alarm, whichever
 /// node runs it (<see cref="AlarmActionHandler"/>), and answers when this node shows it too.
 /// </summary>
 /// <param name="runtime">The alarms.</param>
 /// <param name="operations">Runs operations on partitions.</param>
-/// <param name="permissions">The permissions.</param>
+/// <param name="rights">The rights of the actor.</param>
 /// <param name="time">The clock.</param>
-internal sealed class AlarmService(AlarmRuntime runtime, IPartitionOperations operations, IAlarmPermissions permissions, TimeProvider time) : IAlarmService
+internal sealed class AlarmService(AlarmRuntime runtime, IPartitionOperations operations, AlarmActionRights rights, TimeProvider time) : IAlarmService
 {
     /// <summary>The largest batch.</summary>
     public const int MaxBatch = 500;
@@ -26,7 +26,7 @@ internal sealed class AlarmService(AlarmRuntime runtime, IPartitionOperations op
 
     /// <inheritdoc />
     public Task<Result> AcknowledgeAsync(AlarmId id, AlarmActor actor, CancellationToken ct) =>
-        ActAsync(id, actor, AlarmPermissionNames.Acknowledge, _ => new AlarmAction(AlarmActionVerb.Acknowledge, [id], actor), ct);
+        ActAsync(new AlarmAction(AlarmActionVerb.Acknowledge, [id], actor), ct);
 
     /// <inheritdoc />
     public async Task<Result<BatchResult>> AcknowledgeManyAsync(IReadOnlyList<AlarmId> ids, AlarmActor actor, CancellationToken ct)
@@ -42,9 +42,9 @@ internal sealed class AlarmService(AlarmRuntime runtime, IPartitionOperations op
         var allowed = new List<(int Index, int Partition)>(ids.Count);
         for (var i = 0; i < ids.Count; i++)
         {
-            if (Check(ids[i], actor, AlarmPermissionNames.Acknowledge).TryGetValue(out var alarm, out var error))
+            if (Check(new AlarmAction(AlarmActionVerb.Acknowledge, [ids[i]], actor)).TryGetValue(out var found, out var error))
             {
-                allowed.Add((i, alarm.Partition));
+                allowed.Add((i, found.Partition));
             }
             else
             {
@@ -67,53 +67,52 @@ internal sealed class AlarmService(AlarmRuntime runtime, IPartitionOperations op
 
     /// <inheritdoc />
     public Task<Result> CommentAsync(AlarmId id, AlarmActor actor, string text, IReadOnlyList<FileId>? attachments, CancellationToken ct) =>
-        ActAsync(id, actor, AlarmPermissionNames.Comment, _ => new AlarmAction(AlarmActionVerb.Comment, [id], actor) { Text = text, Attachments = attachments }, ct);
+        ActAsync(new AlarmAction(AlarmActionVerb.Comment, [id], actor) { Text = text, Attachments = attachments }, ct);
 
     /// <inheritdoc />
     public Task<Result> TransferAsync(AlarmId id, AlarmActor actor, AlarmOwner newOwner, string? message, CancellationToken ct) =>
-        ActAsync(id, actor, AlarmPermissionNames.Transfer, _ => new AlarmAction(AlarmActionVerb.Transfer, [id], actor) { Owner = newOwner, Text = message }, ct);
+        ActAsync(new AlarmAction(AlarmActionVerb.Transfer, [id], actor) { Owner = newOwner, Text = message }, ct);
 
     /// <inheritdoc />
     public Task<Result> TakeOwnershipAsync(AlarmId id, AlarmActor actor, CancellationToken ct) =>
-        ActAsync(id, actor, AlarmPermissionNames.Transfer, _ => new AlarmAction(AlarmActionVerb.Take, [id], actor), ct);
+        ActAsync(new AlarmAction(AlarmActionVerb.Take, [id], actor), ct);
 
     /// <inheritdoc />
     public Task<Result> ShelveAsync(AlarmId id, AlarmActor actor, TimeSpan duration, string reason, CancellationToken ct) =>
-        ActAsync(id, actor, AlarmPermissionNames.Shelve,
-            alarm => new AlarmAction(AlarmActionVerb.Shelve, [id], actor) { Duration = duration, Text = reason, MaxShelve = permissions.MaxShelve(actor, alarm) }, ct);
+        ActAsync(new AlarmAction(AlarmActionVerb.Shelve, [id], actor) { Duration = duration, Text = reason }, ct);
 
     /// <inheritdoc />
     public Task<Result> UnshelveAsync(AlarmId id, AlarmActor actor, CancellationToken ct) =>
-        ActAsync(id, actor, AlarmPermissionNames.Shelve, _ => new AlarmAction(AlarmActionVerb.Unshelve, [id], actor), ct);
+        ActAsync(new AlarmAction(AlarmActionVerb.Unshelve, [id], actor), ct);
 
     /// <inheritdoc />
     public Task<Result> CloseAsync(AlarmId id, AlarmActor actor, string? report, CancellationToken ct) =>
-        ActAsync(id, actor, AlarmPermissionNames.Close,
-            alarm => new AlarmAction(AlarmActionVerb.Close, [id], actor) { Text = report, MayCloseWithoutReport = permissions.MayCloseWithoutReport(actor, alarm) }, ct);
+        ActAsync(new AlarmAction(AlarmActionVerb.Close, [id], actor) { Text = report }, ct);
 
     /// <inheritdoc />
     public Task<Result> AnswerProcedureStepAsync(AlarmId id, AlarmActor actor, string stepId, ProcedureAnswer answer, CancellationToken ct) =>
-        ActAsync(id, actor, AlarmPermissionNames.Comment, _ => new AlarmAction(AlarmActionVerb.AnswerStep, [id], actor) { Step = stepId, Answer = answer }, ct);
+        ActAsync(new AlarmAction(AlarmActionVerb.AnswerStep, [id], actor) { Step = stepId, Answer = answer }, ct);
 
-    private Result<Alarm> Check(AlarmId id, AlarmActor actor, string permission)
+    /// <summary>The alarm's partition and the action within the limits of the actor's rights.</summary>
+    private Result<(int Partition, AlarmAction Action)> Check(AlarmAction action)
     {
-        if (runtime.Find(id) is not { } alarm)
+        if (runtime.Find(action.Alarms[0]) is not { } alarm)
         {
-            return Error.NotFound(AlarmErrors.NotFound, ("id", id.ToString()));
+            return Error.NotFound(AlarmErrors.NotFound, ("id", action.Alarms[0].ToString()));
         }
 
-        return permissions.Allows(actor, permission, alarm) ? alarm : Error.Forbidden(AlarmErrors.Forbidden, ("permission", permission));
+        return rights.Check(action, alarm).TryGetValue(out var allowed, out var error) ? (alarm.Partition, allowed) : error;
     }
 
-    private async Task<Result> ActAsync(AlarmId id, AlarmActor actor, string permission, Func<Alarm, AlarmAction> action, CancellationToken ct)
+    private async Task<Result> ActAsync(AlarmAction action, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(actor);
-        if (!Check(id, actor, permission).TryGetValue(out var alarm, out var error))
+        ArgumentNullException.ThrowIfNull(action.Actor, "actor");
+        if (!Check(action).TryGetValue(out var allowed, out var error))
         {
             return error;
         }
 
-        return (await SendAsync(alarm.Partition, action(alarm), ct).ConfigureAwait(false))[0] is { } refused
+        return (await SendAsync(allowed.Partition, allowed.Action, ct).ConfigureAwait(false))[0] is { } refused
             ? Result.Failure(refused)
             : Result.Success();
     }
