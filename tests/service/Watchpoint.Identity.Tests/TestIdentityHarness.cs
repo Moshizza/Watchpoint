@@ -106,7 +106,7 @@ internal sealed class TestIdentityHarness : IDisposable
         UserDirectory = new UserDirectory(DbFactory, SessionRegistry, PasswordPolicy, FastHasher, Clock, LockoutService, policyOptions, Auditor, cache: UserCache);
         WebAuthn = new WebAuthnService(DbFactory, Clock, webAuthnOptions);
         Mfa = new MfaService(DbFactory, UserDirectory, FastHasher, Clock, WebAuthn, Auditor, mfaOptions, Permissions, Vault);
-        Providers = new IdentityProviderStore(DbFactory, UserDirectory, Clock, Auditor, Vault);
+        Providers = new IdentityProviderStore(DbFactory, UserDirectory, Clock, Auditor, Vault, mappingTarget: MappingTarget);
         Provisioner = new ExternalAccountProvisioner(DbFactory, UserDirectory, Clock, MappingTarget);
         Directory = new DirectorySignIn(Providers, new LdapAuthenticator(Ldap, Providers), Provisioner);
     }

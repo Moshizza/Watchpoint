@@ -404,8 +404,15 @@ internal sealed partial class OidcSignInService : IOidcSignIn
             Claim(token, claims.Email),
             Claim(token, "phone_number"),
             Claim(token, "locale"),
-            groups);
+            groups,
+            !HasMoreGroups(token, claims.Groups));
     }
+
+    // Microsoft Entra ID leaves the groups out of the token when they are too many, and says so (OpenID Connect Core §5.6.2, "hasgroups").
+    private static bool HasMoreGroups(JsonWebToken token, string? groupsClaim) =>
+        groupsClaim is not null
+        && (token.TryGetPayloadValue<bool>("hasgroups", out var has) && has
+            || (token.TryGetPayloadValue<JsonElement>("_claim_names", out var names) && names.ValueKind == JsonValueKind.Object && names.TryGetProperty(groupsClaim, out _)));
 
     [GeneratedRegex("^[A-Za-z0-9._@-]{2,64}$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex LoginPattern();

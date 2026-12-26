@@ -139,10 +139,12 @@ internal sealed class LdapAuthenticator
             }
 
             var entry = search.Entries[0];
-            var (groupCode, groups) = await GroupsAsync(connection, settings, entry, ct).ConfigureAwait(false);
+            var (groupCode, groups, complete) = await GroupsAsync(connection, settings, entry, ct).ConfigureAwait(false);
             if (groupCode is not (LdapResultCodes.Success or LdapResultCodes.SizeLimitExceeded))
             {
+                // Not the same as "in no group": the rights of the mappings would go.
                 Refused(provider, "group search", groupCode);
+                return DirectoryOutcome.Unavailable;
             }
 
             // The password check: bind as the user (the service account's rights are dropped with it).
@@ -159,7 +161,8 @@ internal sealed class LdapAuthenticator
                 entry.First(attributes.Email),
                 entry.First(attributes.Phone),
                 entry.First(attributes.Language),
-                groups));
+                groups,
+                complete));
         }
     }
 
@@ -181,16 +184,20 @@ internal sealed class LdapAuthenticator
         return wanted;
     }
 
-    /// <summary>The DNs of the groups of a user, and the result code of the search for them.</summary>
-    internal static async Task<(int Code, IReadOnlyList<string> Groups)> GroupsAsync(ILdapConnection connection, LdapProviderSettings settings, LdapEntry user, CancellationToken ct)
+    /// <summary>The DNs of the groups of a user, the result code of the search for them, and whether these are all the groups.</summary>
+    internal static async Task<(int Code, IReadOnlyList<string> Groups, bool Complete)> GroupsAsync(ILdapConnection connection, LdapProviderSettings settings, LdapEntry user, CancellationToken ct)
     {
         if (GroupFilter(settings, user.Dn) is not { } filter)
         {
-            return (LdapResultCodes.Success, user.Strings("memberOf"));
+            // Active Directory gives a long attribute in parts, "memberOf;range=0-1499", and "memberOf" itself empty.
+            var part = user.Attributes.Keys.FirstOrDefault(name => name.StartsWith("memberOf;range=", StringComparison.OrdinalIgnoreCase));
+            return part is null
+                ? (LdapResultCodes.Success, user.Strings("memberOf"), true)
+                : (LdapResultCodes.Success, user.Strings(part), part.EndsWith('*'));
         }
 
         var search = await connection.SearchAsync(settings.GroupSearchBase!, LdapScope.Subtree, filter, ["1.1"], MaxGroups, ct).ConfigureAwait(false);
-        return (search.ResultCode, [.. search.Entries.Select(e => e.Dn)]);
+        return (search.ResultCode, [.. search.Entries.Select(e => e.Dn)], search.ResultCode == LdapResultCodes.Success);
     }
 
     // objectGUID is 16 raw bytes; entryUUID is text; without either the DN is the id.

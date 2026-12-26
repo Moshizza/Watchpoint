@@ -230,7 +230,7 @@ public interface IIdentityProviderStore
     /// <returns>The provider, or an error.</returns>
     Task<Result<IdentityProvider>> UpdateAsync(Guid id, IdentityProviderDraft draft, string? secret, long expectedVersion, ChangeContext ctx, CancellationToken ct);
 
-    /// <summary>Deletes a provider and its secret. Its users keep their accounts but can no longer sign in until moved to another provider.</summary>
+    /// <summary>Deletes a provider and its secret. Its users keep their accounts, without what its mappings gave them, but can no longer sign in until moved to another provider.</summary>
     /// <param name="id">The provider id.</param>
     /// <param name="ctx">Who changes it.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -245,17 +245,21 @@ public interface IIdentityProviderStore
 /// <param name="TemplateGroup">The directory group of that mapping.</param>
 /// <param name="AddToGroups">User groups of every matching mapping.</param>
 /// <param name="RemoveFromGroups">User groups the provider's mappings put the user in before and that no longer match.</param>
+/// <param name="GroupsComplete">Whether the directory named all groups of the user; if not, nothing an earlier mapping gave is taken away.</param>
 public sealed record DirectoryMappingRequest(
     UserId User,
     Guid ProviderId,
     UserId? TemplateUser,
     string? TemplateGroup,
     IReadOnlyList<UserGroupId> AddToGroups,
-    IReadOnlyList<UserGroupId> RemoveFromGroups);
+    IReadOnlyList<UserGroupId> RemoveFromGroups,
+    bool GroupsComplete = true);
 
 /// <summary>
-/// Hook (implemented by RGT): applies the template rights (rights-copy engine, Merge, source "directory mapping") and the
-/// user groups of the mappings that matched at sign-in. Without it mappings are not applied (log 2762).
+/// Hook (implemented by RGT): applies the template rights (rights-copy engine, source "directory mapping") and the user
+/// groups of the mappings that matched at sign-in, and takes away what earlier mappings gave and these do not. Called at
+/// every sign-in, also without a match, and for each user of a provider that is deleted. Without it mappings are not applied
+/// (log 2762).
 /// </summary>
 public interface IDirectoryMappingTarget
 {

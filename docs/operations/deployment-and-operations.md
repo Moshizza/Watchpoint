@@ -46,6 +46,9 @@ automatically.
 - **Cluster**: rolling upgrade one node at a time: drain (move leases), upgrade, health check,
   rejoin. Database migrations are designed **expand/contract** so mixed versions run during
   the upgrade window.
+- **Rights from a directory** (upgrade note): rights and user groups that a mapping gave before the upgrade now follow the
+  mapping. Who has left the directory group since loses them at the next sign-in; rights given by hand stay. Look at the
+  mappings (page *Directories*) before the upgrade.
 - **Clients** update themselves from the nodes (signed packages).
 - **Integration packages** upgrade per connection with canary and rollback (see
   [Integrations](../modules/integrations.md#7-upgrades-of-packages)).

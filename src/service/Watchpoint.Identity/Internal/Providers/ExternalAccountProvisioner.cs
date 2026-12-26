@@ -19,7 +19,9 @@ namespace Watchpoint.Identity.Internal.Providers;
 /// <param name="Phone">Telephone.</param>
 /// <param name="Language">Preferred language (any form; kept when it maps to a supported culture).</param>
 /// <param name="Groups">Directory group DNs or groups claim values.</param>
-internal sealed record ExternalAccount(string ExternalId, string Login, string? DisplayName, string? Email, string? Phone, string? Language, IReadOnlyList<string> Groups);
+/// <param name="GroupsComplete">False when the directory said that there are more groups than it named: then nothing is taken away.</param>
+internal sealed record ExternalAccount(string ExternalId, string Login, string? DisplayName, string? Email, string? Phone, string? Language, IReadOnlyList<string> Groups,
+    bool GroupsComplete = true);
 
 /// <summary>
 /// Turns an authenticated external account into a Watchpoint user (spec IDN §8, §9): finds it by its external id, links
@@ -226,14 +228,17 @@ internal sealed class ExternalAccountProvisioner
         var add = matching.SelectMany(m => m.UserGroupIds ?? []).Distinct().ToList();
 
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var link = await db.ExternalIdentities.AsTracking().FirstOrDefaultAsync(e => e.ProviderId == provider.Id && e.UserId == user.Id, ct).ConfigureAwait(false);
-        var previous = link is null ? [] : JsonSerializer.Deserialize<List<Guid>>(link.MappedGroupsJson) ?? [];
-        var remove = previous.Select(UserGroupId.From).Except(add).ToList();
+        // Also the links of a provider the user was moved from: what its mappings gave goes with the first sign-in here.
+        var links = await db.ExternalIdentities.AsTracking().Where(e => e.UserId == user.Id).ToListAsync(ct).ConfigureAwait(false);
+        var link = links.Find(e => e.ProviderId == provider.Id);
+        var previous = links.SelectMany(e => JsonSerializer.Deserialize<List<Guid>>(e.MappedGroupsJson) ?? []).Distinct();
+        var gone = previous.Select(UserGroupId.From).Except(add).ToList();
+        var remove = account.GroupsComplete ? gone : [];
 
         var applied = true;
-        if (template is not null || add.Count > 0 || remove.Count > 0)
+        if (_mappingTarget is null)
         {
-            if (_mappingTarget is null)
+            if (template is not null || add.Count > 0 || remove.Count > 0)
             {
                 applied = false;
                 if (_logger is not null)
@@ -241,26 +246,29 @@ internal sealed class ExternalAccountProvisioner
                     IdentityLog.MappingsNotApplied(_logger, provider.Id, user.Id.Value, "no_rights_module");
                 }
             }
-            else
+        }
+        else
+        {
+            var result = await _mappingTarget.ApplyAsync(
+                new DirectoryMappingRequest(user.Id, provider.Id, template?.TemplateUserId, template?.Group, add, remove, account.GroupsComplete), ct).ConfigureAwait(false);
+            if (!result.IsSuccess)
             {
-                var result = await _mappingTarget.ApplyAsync(
-                    new DirectoryMappingRequest(user.Id, provider.Id, template?.TemplateUserId, template?.Group, add, remove), ct).ConfigureAwait(false);
-                if (!result.IsSuccess)
+                applied = false;
+                if (_logger is not null)
                 {
-                    applied = false;
-                    if (_logger is not null)
-                    {
-                        IdentityLog.MappingsNotApplied(_logger, provider.Id, user.Id.Value, result.Error.Code.Value);
-                    }
+                    IdentityLog.MappingsNotApplied(_logger, provider.Id, user.Id.Value, result.Error.Code.Value);
                 }
             }
         }
 
         if (link is not null)
         {
-            if (applied)
+            if (_mappingTarget is not null)
             {
-                link.MappedGroupsJson = JsonSerializer.Serialize(add.Select(g => g.Value));
+                // What could not be taken away now is taken away another time.
+                List<UserGroupId> mapped = applied && account.GroupsComplete ? add : [.. add, .. gone];
+                links.ForEach(e => e.MappedGroupsJson = "[]");
+                link.MappedGroupsJson = JsonSerializer.Serialize(mapped.Select(g => g.Value));
             }
 
             link.LastSignInAt = _clock.GetUtcNow();

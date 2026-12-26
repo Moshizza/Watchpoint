@@ -227,6 +227,27 @@ public sealed class IdentityOidcTests : IDisposable
     }
 
     [Fact]
+    public async Task IDN_U_193_A_token_that_says_there_are_more_groups_takes_nothing_away()
+    {
+        var group = UserGroupId.New();
+        var provider = await ProviderAsync(
+            settings: Settings() with { Claims = OidcClaimMap.Default with { Groups = "groups" } }, mappings: [new DirectoryGroupMapping("guards", null, [group])]);
+        var claims = Claims("jdoe");
+        claims["groups"] = new[] { "guards" };
+        await SignInAsync(provider, claims);
+
+        // Microsoft Entra ID, too many groups for the token.
+        claims.Remove("groups");
+        claims["_claim_names"] = new Dictionary<string, object> { ["groups"] = "src1" };
+        await SignInAsync(provider, claims);
+        _h.MappingTarget.Requests.Last().ShouldSatisfyAllConditions(r => r.GroupsComplete.ShouldBeFalse(), r => r.RemoveFromGroups.ShouldBeEmpty());
+
+        claims.Remove("_claim_names");
+        await SignInAsync(provider, claims);
+        _h.MappingTarget.Requests.Last().RemoveFromGroups.ShouldBe([group]);
+    }
+
+    [Fact]
     public async Task IDN_U_046_Exchange_code_is_single_use_bound_to_the_client_and_lives_60_seconds()
     {
         var provider = await ProviderAsync();

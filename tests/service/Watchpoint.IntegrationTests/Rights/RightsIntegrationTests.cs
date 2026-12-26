@@ -354,7 +354,7 @@ public sealed class RightsIntegrationTests(PostgresContainerFixture postgres) : 
         await a.Store.ReplaceAsync(user, [], Ct);
         await a.Store.ReplaceAsync(template, [Grant(template, "operate.devices.view")], Ct);
         b.Store.GetGrants(user).Count.ShouldBe(1);
-        (await b.Mapping.ApplyTemplateAsync(user, template, Guid.NewGuid(), "CN=Guards", Ct)).Value.ShouldBe(1);
+        (await b.Mapping.ApplyTemplateAsync(user, template, Guid.NewGuid(), "CN=Guards", true, Ct)).Value.ShouldBe(1);
 
         b.Store.GetGrants(user).Single().Permission.Value.ShouldBe("operate.devices.view");
         (await b.Persistence.LoadGrantsAsync(Ct)).Where(g => g.User == user).Single().Permission.Value.ShouldBe("operate.devices.view");

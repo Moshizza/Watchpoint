@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Identity.Internal.Audit;
 using Watchpoint.Identity.Internal.Configuration;
@@ -36,9 +37,11 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
     private readonly IdentityAuditor _auditor;
     private readonly ISecretVault? _vault;
     private readonly UserWriteGate _gate;
+    private readonly IDirectoryMappingTarget? _mappingTarget;
+    private readonly ILogger<IdentityProviderStore>? _logger;
 
     public IdentityProviderStore(IDbContextFactory<IdentityDbContext> dbFactory, IUserDirectory users, TimeProvider clock, IdentityAuditor auditor, ISecretVault? vault = null,
-        UserWriteGate? gate = null)
+        UserWriteGate? gate = null, IDirectoryMappingTarget? mappingTarget = null, ILogger<IdentityProviderStore>? logger = null)
     {
         _dbFactory = dbFactory ?? throw new ArgumentNullException(nameof(dbFactory));
         _users = users ?? throw new ArgumentNullException(nameof(users));
@@ -46,6 +49,8 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
         _auditor = auditor ?? throw new ArgumentNullException(nameof(auditor));
         _vault = vault;
         _gate = gate ?? new UserWriteGate();
+        _mappingTarget = mappingTarget;
+        _logger = logger;
     }
 
     public async Task<IReadOnlyList<IdentityProvider>> ListAsync(CancellationToken ct)
@@ -203,29 +208,55 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
         }
 
         // No user changes between the check of the last administrator and the write (as in a publish, spec IDN §4.1).
-        using var lease = await _gate.EnterAsync(ct).ConfigureAwait(false);
-        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var entity = await db.IdentityProviders.AsTracking().FirstOrDefaultAsync(p => p.Id == id, ct).ConfigureAwait(false);
-        if (entity is null)
+        List<ExternalIdentityEntity> links;
+        using (await _gate.EnterAsync(ct).ConfigureAwait(false))
         {
-            return IdentityErrors.ProviderNotFound(id);
-        }
+            await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var entity = await db.IdentityProviders.AsTracking().FirstOrDefaultAsync(p => p.Id == id, ct).ConfigureAwait(false);
+            if (entity is null)
+            {
+                return IdentityErrors.ProviderNotFound(id);
+            }
 
-        if (await LocksOutAsync(db, providers => providers.Remove(id), ct).ConfigureAwait(false))
-        {
-            return IdentityErrors.LastAdministrator();
-        }
+            if (await LocksOutAsync(db, providers => providers.Remove(id), ct).ConfigureAwait(false))
+            {
+                return IdentityErrors.LastAdministrator();
+            }
 
-        db.IdentityProviders.Remove(entity);
-        await db.ExternalIdentities.Where(e => e.ProviderId == id).ExecuteDeleteAsync(ct).ConfigureAwait(false);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        if (entity.SecretId is { } secretId)
-        {
-            await DeleteSecretAsync(id, secretId, ct).ConfigureAwait(false);
+            links = await db.ExternalIdentities.AsNoTracking().Where(e => e.ProviderId == id).ToListAsync(ct).ConfigureAwait(false);
+            db.IdentityProviders.Remove(entity);
+            await db.ExternalIdentities.Where(e => e.ProviderId == id).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            if (entity.SecretId is { } secretId)
+            {
+                await DeleteSecretAsync(id, secretId, ct).ConfigureAwait(false);
+            }
         }
 
         await AuditAsync(ctx, id, "deleted", ct).ConfigureAwait(false);
+        await TakeMappedRightsAsync(id, links).ConfigureAwait(false);
         return Result.Success();
+    }
+
+    // Its users never sign in through it again, so what its mappings gave them goes now (spec IDN §8). The provider is gone
+    // already: nothing cancels this half way.
+    private async Task TakeMappedRightsAsync(Guid id, List<ExternalIdentityEntity> links)
+    {
+        if (_mappingTarget is null)
+        {
+            return;
+        }
+
+        var provider = id.ToString();
+        foreach (var link in links.Where(l => _users.Get(l.UserId).TryGetValue(out var user, out _) && string.Equals(user.ExternalProvider, provider, StringComparison.OrdinalIgnoreCase)))
+        {
+            var groups = (JsonSerializer.Deserialize<List<Guid>>(link.MappedGroupsJson) ?? []).Select(UserGroupId.From).ToList();
+            var taken = await _mappingTarget.ApplyAsync(new DirectoryMappingRequest(link.UserId, id, null, null, [], groups), CancellationToken.None).ConfigureAwait(false);
+            if (!taken.IsSuccess && _logger is not null)
+            {
+                IdentityLog.MappingsNotApplied(_logger, id, link.UserId.Value, taken.Error.Code.Value);
+            }
+        }
     }
 
     /// <summary>Reads the provider's secret from the vault for the duration of <paramref name="use"/> only (spec IDN-U-049).</summary>
