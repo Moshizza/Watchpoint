@@ -122,7 +122,7 @@ internal sealed class ExportService(
 
     /// <summary>Whether an export waits for somebody else, and the person may be that one.</summary>
     public bool MayDecide(ExportRecord export, VideoRequester person) =>
-        export.State == CameraExportState.AwaitingApproval && export.Requester != person.User.Value
+        export is { State: CameraExportState.AwaitingApproval, Approver: null } && export.Requester != person.User.Value
         && rights.MayApprove([.. export.Cameras.Select(DeviceId.From)], person, export.From, export.RequestedAt);
 
     /// <summary>Those that wait for the person, the oldest first.</summary>
@@ -169,18 +169,16 @@ internal sealed class ExportService(
             throw;
         }
 
-        if (refusal is null)
+        var done = refusal is null ? await store.ApprovedAsync(id, CancellationToken.None).ConfigureAwait(false) : await store.RejectedAsync(id, time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false);
+        if (refusal is not null)
         {
-            await store.ApprovedAsync(id, CancellationToken.None).ConfigureAwait(false);
-        }
-        else
-        {
-            await store.EndAsync(id, CameraExportState.Failed, VideoErrors.ExportRejected, time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false);
             await passwords.ForgetAsync(export).ConfigureAwait(false);
         }
 
         changes.Wake();
-        return Result.Success();
+
+        // Its person can have ended it meanwhile, or the time ran out: then the decision changed nothing.
+        return done ? Result.Success() : VideoErrors.ExportApprovalNotPendingError();
     }
 
     /// <summary>Ends one that did not end yet. The system goes on with it: a connector cannot call one back.</summary>
@@ -202,7 +200,7 @@ internal sealed class ExportService(
 
     public ExportDto Shown(ExportRecord e) =>
         new(e.Id, e.Cameras, e.From, e.To, e.Format, e.HasPassword, e.Reason, e.State, e.Progress, e.RequestedAt, e.FinishedAt, e.File, e.Name, e.Bytes, e.Sha256, e.Error,
-            Person(e.Requester)!, Person(e.Approver), e.DecisionReason, e.State == CameraExportState.AwaitingApproval ? e.RequestedAt + settings.ExportApprovalWindow : null);
+            Person(e.Requester)!, e.State == CameraExportState.AwaitingApproval ? null : Person(e.Approver), e.DecisionReason, e.State == CameraExportState.AwaitingApproval ? e.RequestedAt + settings.ExportApprovalWindow : null);
 
     private ExportPerson? Person(Guid? id) => id is { } user ? new ExportPerson(user, names.NameOf(UserId.From(user))) : null;
 
@@ -350,7 +348,7 @@ internal sealed class ExportAudit(IAuditSink sink, IUserNames names, ICameras ca
         {
             details["requestedBy"] = export.Requester.ToString("D");
         }
-        else if (export.Approver is { } approver)
+        else if (export.State != CameraExportState.AwaitingApproval && export.Approver is { } approver)
         {
             details["decidedBy"] = approver.ToString("D");
         }

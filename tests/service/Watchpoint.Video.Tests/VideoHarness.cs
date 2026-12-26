@@ -405,6 +405,9 @@ internal sealed class FakeAudit : IAuditSink
     /// <summary>Gets or sets a value indicating whether nothing can be written.</summary>
     public bool Fails { get; set; }
 
+    /// <summary>Gets or sets what happens while a record is written.</summary>
+    public Func<AuditRecord, Task>? Meanwhile { get; set; }
+
     public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
     {
         if (Fails)
@@ -413,6 +416,6 @@ internal sealed class FakeAudit : IAuditSink
         }
 
         Records.Enqueue(record);
-        return ValueTask.CompletedTask;
+        return new ValueTask(Meanwhile?.Invoke(record) ?? Task.CompletedTask);
     }
 }

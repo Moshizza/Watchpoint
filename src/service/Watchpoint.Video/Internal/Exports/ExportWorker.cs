@@ -32,7 +32,11 @@ internal sealed class ExportWorker(
     public const int MaxAttempts = 5;
     public static readonly TimeSpan Pause = TimeSpan.FromSeconds(30);
 
+    /// <summary>How long a refusal lasts in a cluster before it ends an export: the nodes read the rights every 2 s.</summary>
+    public static readonly TimeSpan Settled = TimeSpan.FromSeconds(10);
+
     private readonly CancellationTokenSource _stop = new();
+    private readonly Dictionary<Guid, DateTimeOffset> _refused = [];
     private readonly Dictionary<ConnectionId, Work> _working = [];
     private Task? _loop;
     private bool _cleared;
@@ -88,35 +92,45 @@ internal sealed class ExportWorker(
             }
         }
 
-        foreach (var group in open.GroupBy(e => ConnectionId.From(e.Connection)).Where(g => IsMine(g.Key)))
+        // What needs no system is done by every node: a connection that is stopped or deleted belongs to none.
+        List<ExportRecord> left = [];
+        foreach (var export in open)
         {
-            List<ExportRecord> next = [];
-            foreach (var export in group)
+            if (export.FinishedAt is not null)
             {
-                if (export.FinishedAt is not null)
+                await passwords.ForgetAsync(export).ConfigureAwait(false);
+            }
+            else if (WhyNot(export, _working.Values.Any(w => w.Export == export.Id)) is not { } error)
+            {
+                _refused.Remove(export.Id);
+                if (export.State != CameraExportState.AwaitingApproval)
                 {
-                    await passwords.ForgetAsync(export).ConfigureAwait(false);
-                }
-                else if (WhyNot(export, _working.GetValueOrDefault(group.Key)?.Export == export.Id) is { } error)
-                {
-                    await EndAsync(export, error).ConfigureAwait(false);
-                    if (_working.TryGetValue(group.Key, out var work) && work.Export == export.Id)
-                    {
-                        await work.Stop.CancelAsync().ConfigureAwait(false);
-                    }
-                }
-                else if (export.State != CameraExportState.AwaitingApproval)
-                {
-                    next.Add(export);
+                    left.Add(export);
                 }
             }
+            else if (IsSettled(export, error))
+            {
+                await EndAsync(export, error).ConfigureAwait(false);
+                if (_working.Values.FirstOrDefault(w => w.Export == export.Id) is { } work)
+                {
+                    await work.Stop.CancelAsync().ConfigureAwait(false);
+                }
+            }
+        }
 
-            if (_working.ContainsKey(group.Key) || next.Any(e => e.State == CameraExportState.Starting))
+        foreach (var gone in _refused.Keys.Except(open.Where(e => e.FinishedAt is null).Select(e => e.Id)).ToList())
+        {
+            _refused.Remove(gone);
+        }
+
+        foreach (var group in left.GroupBy(e => ConnectionId.From(e.Connection)).Where(g => IsMine(g.Key)))
+        {
+            if (_working.ContainsKey(group.Key) || open.Any(e => e.Connection == group.Key.Value && e.State == CameraExportState.Starting))
             {
                 continue;
             }
 
-            foreach (var export in next.OrderBy(e => e.State == CameraExportState.Waiting))
+            foreach (var export in group.OrderBy(e => e.State == CameraExportState.Waiting))
             {
                 if (export.State == CameraExportState.Running || await TakeAsync(export, ct).ConfigureAwait(false))
                 {
@@ -154,6 +168,21 @@ internal sealed class ExportWorker(
     }
 
     private bool IsMine(ConnectionId connection) => !ownership.IsClustered || ownership.OwnsConnection(connection);
+
+    /// <summary>
+    /// Whether an export is ended for a reason. This node may not have read yet that a person just got the right: in a cluster a refusal counts when it lasts, and until then the
+    /// export does not begin here.
+    /// </summary>
+    private bool IsSettled(ExportRecord export, string error)
+    {
+        if (!ownership.IsClustered || error is not (VideoErrors.ExportRightLost or VideoErrors.ExportApproverRightLost))
+        {
+            return true;
+        }
+
+        _refused.TryAdd(export.Id, time.GetUtcNow());
+        return time.GetUtcNow() - _refused[export.Id] >= Settled;
+    }
 
     private string? WhyNot(ExportRecord export, bool working) =>
         !rights.CheckExport(export.Cameras.Select(DeviceId.From), Requester(export), export.From, export.RequestedAt).IsSuccess ? VideoErrors.ExportRightLost
@@ -338,7 +367,7 @@ internal sealed class ExportWorker(
 
     private async Task EndAsync(ExportRecord export, string error)
     {
-        if (await store.EndAsync(export.Id, CameraExportState.Failed, error, time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false))
+        if (await store.EndAsync(export.Id, CameraExportState.Failed, error, time.GetUtcNow(), CancellationToken.None, error == VideoErrors.ExportApprovalExpired ? CameraExportState.AwaitingApproval : null).ConfigureAwait(false))
         {
             VideoLog.ExportEnded(logger, export.Id, error);
             await audit.EndedAsync(export, "video.exportFailed", error).ConfigureAwait(false);
