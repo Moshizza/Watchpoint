@@ -97,6 +97,26 @@ public sealed class GatewayClientTests : IAsyncLifetime
         (await client.ConsumersAsync(Ct)).ShouldBe(["wp-viewer-1", string.Empty]);
     }
 
+    [Fact]
+    public async Task VID_U_125_A_picture_of_a_stream_is_read_up_to_its_limit()
+    {
+        using var client = Client();
+        _answer = http => http.Response.Body.WriteAsync(new byte[1000], http.RequestAborted).AsTask();
+        (await client.FrameAsync("abc", 1000, Ct)).Value.Length.ShouldBe(1000);
+        (await client.FrameAsync("abc", 999, Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.PictureTooLarge);
+        _asked[0].ShouldBe("GET /api/frame.jpeg?src=abc");
+
+        _answer = http =>
+        {
+            http.Response.StatusCode = StatusCodes.Status500InternalServerError;
+            return http.Response.WriteAsync("streams: rtsp://u:S3cret@10.0.0.5: timeout", http.RequestAborted);
+        };
+        var failed = (await client.FrameAsync("abc", 1000, Ct)).Error;
+        (failed.Code.Value, failed.ToString().Contains("S3cret", StringComparison.Ordinal)).ShouldBe((VideoProviderErrors.SourceFailed, false));
+        using var nobody = new GatewayClient(Path.Combine(_folder, "none.sock"), "secret", TimeProvider.System);
+        (await nobody.FrameAsync("abc", 1000, Ct)).Error.Code.Value.ShouldBe(VideoErrors.GatewayUnavailable);
+    }
+
     [Theory]
     [InlineData("nobody listens")]
     [InlineData("wrong password")]

@@ -18,6 +18,9 @@ internal interface IGatewayFiles
 {
     bool Installed { get; }
 
+    /// <summary>Gets a value indicating whether FFmpeg is beside it, which it needs for a single picture.</summary>
+    bool HasDecoder { get; }
+
     string Program { get; }
 
     /// <summary>Writes the configuration and says how to start the program.</summary>
@@ -47,6 +50,10 @@ internal sealed partial class GatewayFiles(VideoFolders folders, VideoSettings s
     public string Socket => Path.Combine(_folder, "gateway.sock");
 
     public bool Installed => File.Exists(Program);
+
+    public bool HasDecoder => File.Exists(Decoder);
+
+    private string Decoder { get; } = Path.GetFullPath(Path.Combine(folders.Binaries, OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg"));
 
     private string Configuration => Path.Combine(_folder, "go2rtc.json");
 
@@ -98,7 +105,7 @@ internal sealed partial class GatewayFiles(VideoFolders folders, VideoSettings s
                 List("ice_servers", []);
                 List("candidates", settings.WebRtcCandidates.Select(c => new Uri("tcp://" + c).Port > 0 ? c : c + ":" + port));
             });
-            Section("ffmpeg", () => json.WriteString("bin", Path.GetFullPath(Path.Combine(folders.Binaries, OperatingSystem.IsWindows() ? "ffmpeg.exe" : "ffmpeg"))));
+            Section("ffmpeg", () => json.WriteString("bin", Decoder));
             Section("log", () =>
             {
                 json.WriteString("level", "warn");

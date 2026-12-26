@@ -100,7 +100,7 @@ public sealed class StreamTests
 
         await node.AdvanceUntilAsync(() => node.Broker.Count == 0);
 
-        await Eventually.UntilAsync(() => node.Go2rtc.Streams.Count == 0, ct: Ct);
+        await Eventually.UntilAsync(() => node.Go2rtc.Streams.IsEmpty, ct: Ct);
     }
 
     [Fact]

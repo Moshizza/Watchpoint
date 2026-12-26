@@ -18,7 +18,7 @@ using Xunit;
 
 namespace Watchpoint.IntegrationTests.Video;
 
-/// <summary>A node with the real go2rtc and three simulated cameras.</summary>
+/// <summary>A node with the real go2rtc and four simulated cameras; the system gives no picture of the fourth.</summary>
 public sealed class VideoNodeFixture(PostgresContainerFixture postgres) : ApiNodeFixture(postgres)
 {
     internal const string Password = "Qv7#mK2!pL9@wZ4r";
@@ -47,10 +47,11 @@ public sealed class VideoNodeFixture(PostgresContainerFixture postgres) : ApiNod
     protected override async Task AfterReadyAsync(HttpClient admin, CancellationToken ct)
     {
         await Go2rtcBinary.InstallAsync(Path.Combine(DataDirectory, "bin"), ct);
-        await PatchSimulatorSettingsAsync(admin, new Dictionary<string, object> { ["cameras"] = 3 }, ct);
+        await InstallDecoderAsync(ct);
+        await PatchSimulatorSettingsAsync(admin, new Dictionary<string, object> { ["cameras"] = 4 }, ct);
         await RestartHostAsync(ct);
         using var again = Client(AdminToken);
-        await PollAsync(async () => (Cameras = await CamerasAsync(again, ct)).Length == 3, TestTimeouts.Container * 3, "the cameras are imported", ct);
+        await PollAsync(async () => (Cameras = await CamerasAsync(again, ct)).Length == 4, TestTimeouts.Container * 3, "the cameras are imported", ct);
         await PollAsync(async () => (await GatewayAsync(again, ct))?["up"]?.GetValue<bool>() == true, TestTimeouts.Container, "the gateway answers", ct);
         OldTicket = (await PostAsync(again, $"api/v1/video/cameras/{Cameras[0]}/live", ct)).Body;
     }
@@ -64,9 +65,28 @@ public sealed class VideoNodeFixture(PostgresContainerFixture postgres) : ApiNod
         return (response.StatusCode, JsonNode.Parse(await response.Content.ReadAsStringAsync(ct))!);
     }
 
+    /// <summary>What the stand-in for FFmpeg was started with and how much it was given.</summary>
+    internal string DecoderNote => Path.Combine(DataDirectory, "bin", "ffmpeg.note");
+
+    /// <summary>What the stand-in gives: a grey picture of 16×16.</summary>
+    internal static byte[] Picture { get; } = Convert.FromBase64String(
+        "/9j/4AAQSkZJRgABAgAAAQABAAD/2wBDAAg+Pkk+SVVVVVVVVWRdZGhoaGRkZGRoaGhwcHCDg4NwcHBoaHBwfHyDg4+Tj4eHg4eTk5ubm7q6srLZ2eD/////xABKAAEAAAAAAAAAAAAAAAAAAAAAAQEAAAAAAAAAAAAAAAAAAAAAEAEAAAAAAAAAAAAAAAAAAAAAEQEAAAAAAAAAAAAAAAAAAAAA/8AAEQgAEAAQAwEiAAIRAAMRAP/aAAwDAQACEQMRAD8AAA//2Q==");
+
+    /// <summary>A stand-in: the archive of FFmpeg has 120 MB, too much for every job of CI. go2rtc is the real one; what FFmpeg makes of a picture was measured (ADR-004).</summary>
+    private async Task InstallDecoderAsync(CancellationToken ct)
+    {
+        var program = Path.Combine(DataDirectory, "bin", "ffmpeg");
+        await File.WriteAllBytesAsync(program + ".jpg", Picture, ct);
+        await File.WriteAllTextAsync(program, $"#!/bin/sh\necho \"$@\" > '{DecoderNote}'\nwc -c >> '{DecoderNote}'\ncat '{program}.jpg'\n", ct);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(program, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
     private static async Task<Guid[]> CamerasAsync(HttpClient admin, CancellationToken ct) =>
         [.. JsonNode.Parse(await admin.GetStringAsync("api/v1/devices?limit=200", ct))!["items"]!.AsArray()
-            .Where(d => d!.ToJsonString().Contains("video.camera", StringComparison.Ordinal)).Select(d => d!["id"]!.GetValue<Guid>())];
+            .Where(d => d!.ToJsonString().Contains("video.camera", StringComparison.Ordinal)).OrderBy(d => d!["nativeId"]!.GetValue<string>(), StringComparer.Ordinal).Select(d => d!["id"]!.GetValue<Guid>())];
 }
 
 /// <summary>Live video through a real node and the real go2rtc (VID §4, §6). What a browser shows is in the scenario VID-I-001.</summary>
@@ -492,6 +512,25 @@ public sealed class VideoGatewayTests(VideoNodeFixture node) : IClassFixture<Vid
         (await DecideAsync(second, refused, "reject", new { reason = "Pas cette caméra" })).ShouldBe(HttpStatusCode.NoContent);
         state = JsonNode.Parse(await person.GetStringAsync($"api/v1/video/exports/{refused}", Ct))!;
         (state["error"]!.GetValue<string>(), state["decisionReason"]!.GetValue<string>()).ShouldBe(("video.export.rejected", "Pas cette caméra"));
+    }
+
+    [Fact]
+    public async Task VID_I_018_A_camera_whose_system_gives_no_picture_has_one_of_its_live_stream()
+    {
+        using var admin = node.Client(node.AdminToken);
+        var path = $"api/v1/video/cameras/{node.Cameras[3]}";
+        JsonNode.Parse(await admin.GetStringAsync(path + "/capabilities", Ct))!["snapshot"]!.GetValue<bool>().ShouldBeTrue();
+        using var taken = await admin.PostAsJsonAsync(path + "/snapshot", new { }, Ct);
+        var picture = JsonNode.Parse(await taken.Content.ReadAsStringAsync(Ct))!;
+        taken.StatusCode.ShouldBe(HttpStatusCode.OK, picture.ToJsonString());
+        var content = await admin.GetByteArrayAsync($"api/v1/files/{picture["id"]!.GetValue<Guid>()}/content", Ct);
+        content.ShouldBe(VideoNodeFixture.Picture);
+
+        var note = await File.ReadAllLinesAsync(node.DecoderNote, Ct);
+        note[0].ShouldNotContain("://");
+        note[0].ShouldNotContain("127.0.0.1");
+        int.Parse(note[1], CultureInfo.InvariantCulture).ShouldBeGreaterThan(100, "a whole picture of the stream");
+        (await admin.PostAsJsonAsync(path + "/playback/snapshot", new { at = DateTimeOffset.UtcNow.AddMinutes(-30) }, Ct)).StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
     }
 
     [Fact]

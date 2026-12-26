@@ -160,6 +160,8 @@ public sealed class SimulatedCameraTests
         Pixels(recorded.Image.ToArray()).ShouldNotBe(pixels);
 
         (await connector.GetSnapshotAsync(Camera(3), _now.AddHours(-3).AddMinutes(1), Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.Unsupported);
+        (await connector.GetSnapshotAsync(Camera(4), null, Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.Unsupported);
+        ((await connector.GetCapabilitiesAsync(Camera(4), Ct)).Value.Snapshot, (await connector.GetCapabilitiesAsync(Camera(1), Ct)).Value.Snapshot).ShouldBe((false, true));
         (await connector.GetSnapshotAsync(Camera(1), _now.AddDays(-8), Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.NoRecording);
     }
 

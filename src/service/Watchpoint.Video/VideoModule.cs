@@ -44,9 +44,11 @@ public static class VideoModule
         services.AddSingleton<AccessWatch>();
         services.AddSingleton<PtzSessions>();
         services.AddSingleton<StreamBroker>();
+        services.AddSingleton<Frames>();
+        services.AddSingleton<PictureFiles>();
         services.AddSingleton<PictureService>();
         services.AddSingleton<IVideoPictureService>(sp => sp.GetRequiredService<PictureService>());
-        services.AddSingleton<IVideoPictures, PictureFiles>();
+        services.AddSingleton<IVideoPictures>(sp => sp.GetRequiredService<PictureFiles>());
         services.AddSingleton<IFileAccessPolicy, PicturePolicy>();
         services.AddModuleStorage<VideoDbContext>(VideoDbContext.ModuleName, providers => providers.Add<VideoPostgresDbContext>("postgres"));
         services.AddSingleton<ExportStore>();

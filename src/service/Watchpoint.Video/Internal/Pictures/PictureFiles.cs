@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Files.Contracts;
+using Watchpoint.Integration.Abstractions.Features.Video;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Loading.Video;
 using Watchpoint.Kernel.Ids;
@@ -56,11 +57,16 @@ internal sealed class PictureFiles(IFileStore files, VideoSettings settings) : I
     public async Task<Result<FileId>> StoreAsync(VideoMessage answer, JsonElement note, CancellationToken ct)
     {
         var about = note.Deserialize(PictureJson.Default.PictureNote) ?? throw new JsonException("The note is null.");
-        if (!VideoCalls.PictureOf(answer).TryGetValue(out var picture, out var error))
-        {
-            return error;
-        }
+        return VideoCalls.PictureOf(answer).TryGetValue(out var picture, out var error) ? await StoreAsync(picture, about, ct).ConfigureAwait(false) : error;
+    }
 
+    /// <summary>Stores a picture.</summary>
+    /// <param name="picture">The picture.</param>
+    /// <param name="about">What it is of.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The file.</returns>
+    public async Task<Result<FileId>> StoreAsync(VideoSnapshot picture, PictureNote about, CancellationToken ct)
+    {
         var file = new NewFile(NameOf(about.Name, picture.At, picture.ContentType), picture.ContentType, Category, about.By is { } by ? UserId.From(by) : null, Module,
             about.Alarm is null ? settings.SnapshotRetention : null,
             new Dictionary<string, string>
@@ -69,7 +75,7 @@ internal sealed class PictureFiles(IFileStore files, VideoSettings settings) : I
             },
             about.Alarm is { } alarm ? new FileRef(default, AlarmsModule, AlarmEntity, alarm, AlarmRole) : null);
         using var content = new MemoryStream(picture.Image.ToArray(), writable: false);
-        return (await files.PutAsync(file, content, ct).ConfigureAwait(false)).TryGetValue(out var stored, out error) ? stored.Id : error;
+        return (await files.PutAsync(file, content, ct).ConfigureAwait(false)).TryGetValue(out var stored, out var error) ? stored.Id : error;
     }
 
     /// <summary>The name of a camera in the name of a file, in characters that every system takes.</summary>
