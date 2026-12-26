@@ -122,7 +122,7 @@ internal sealed partial class RequestIntake(PortalDbContext db, OrderService ord
 
         return request.Status switch
         {
-            RequestStatus.Issued => new RequestAnswer(request.Status, Licence: await db.Licences.Where(l => l.RequestId == id).OrderByDescending(l => l.Version).Select(l => l.Document).FirstOrDefaultAsync(ct)),
+            RequestStatus.Issued => new RequestAnswer(request.Status, Licence: await db.Licences.Where(l => l.RequestId == id && l.RevokedAt == null).OrderByDescending(l => l.Version).Select(l => l.Document).FirstOrDefaultAsync(ct)),
             RequestStatus.Rejected or RequestStatus.NeedsCorrection => new RequestAnswer(request.Status, Message: request.Message),
             _ => new RequestAnswer(request.Status),
         };
