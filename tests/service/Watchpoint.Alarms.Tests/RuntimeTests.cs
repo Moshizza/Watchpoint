@@ -1047,7 +1047,9 @@ public sealed class SystemAlarmTests : AlarmRig
         await processor.ProcessAsync(SysEvent(1, "identity.accountLocked", 0), false, TestContext.Current.CancellationToken);
 
         var partition = AlarmFunctions.SystemPartition(rule.Rule.Id);
-        _partitions.Ran.Except(AutomationRules.All.Select(r => AlarmFunctions.SystemPartition(r.Id))).ShouldBe([partition]);
+
+        // The two rules of the automations are always there. By chance the rule of this test can share a partition with one of them.
+        _partitions.Ran.Distinct().ShouldBe(AutomationRules.All.Select(r => AlarmFunctions.SystemPartition(r.Id)).Append(partition).Distinct(), ignoreOrder: true);
         var alarm = runtime.Partition(partition).All.ShouldHaveSingleItem();
         alarm.Source.Device.ShouldBeNull();
         alarm.State.ShouldBe(AlarmState.Active);
