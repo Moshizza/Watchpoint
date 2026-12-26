@@ -421,7 +421,7 @@ internal sealed class CommandService(
         string? content, CancellationToken ct)
     {
         var path = request.Path.Value;
-        var (refusal, risk, arguments) = DecideGroup(request, distinct, now, repeat: false);
+        var (refusal, risk, arguments, approval) = DecideGroup(request, distinct, now, repeat: false);
         if (refusal is not null)
         {
             audit.GroupRefused(request, distinct, refusal.Code.Value, now);
@@ -442,7 +442,7 @@ internal sealed class CommandService(
         }
 
         await groups.BeginAsync(new Groups.GroupRequest(groupId, request with { StepUpToken = null, ClientCommandId = null }, distinct, now, retryOf,
-            content is null ? null : request.ClientCommandId, content, risk, arguments), content is null ? ct : CancellationToken.None).ConfigureAwait(false);
+            content is null ? null : request.ClientCommandId, content, risk, arguments, validator.ExpiresAt(request, now, approval)), content is null ? ct : CancellationToken.None).ConfigureAwait(false);
         if (content is not null)
         {
             // Another node may have recorded the same request at the same moment: the first record in the stream counts.
@@ -465,8 +465,8 @@ internal sealed class CommandService(
     /// What a group decides once for all its children: reason and step-up, on a risk one level above its highest child's (CMD §10).
     /// A <paramref name="repeat"/> creates no child that could be refused on its own: it is refused when no target is allowed any more.
     /// </summary>
-    /// <returns>The refusal, or <see langword="null"/>; the risk of the group and its arguments, when a target was known.</returns>
-    private (Error? Refusal, Risk? Risk, IReadOnlyDictionary<string, WpValue>? Arguments) DecideGroup(CommandRequest request, List<DeviceId> distinct, DateTimeOffset now, bool repeat)
+    /// <returns>The refusal, or <see langword="null"/>; the risk of the group and its arguments, when a target was known; whether a child waits for an approval.</returns>
+    private (Error? Refusal, Risk? Risk, IReadOnlyDictionary<string, WpValue>? Arguments, bool Approval) DecideGroup(CommandRequest request, List<DeviceId> distinct, DateTimeOffset now, bool repeat)
     {
         Error? denial = null;
         var allowed = false;
@@ -490,6 +490,7 @@ internal sealed class CommandService(
                     {
                         ReasonRequired = constraints.ReasonRequired || decision.Constraints.ReasonRequired,
                         StepUpRequired = constraints.StepUpRequired || decision.Constraints.StepUpRequired,
+                        ApprovalRequired = constraints.ApprovalRequired || decision.Constraints.ApprovalRequired,
                     };
                 }
             }
@@ -497,22 +498,22 @@ internal sealed class CommandService(
 
         if (repeat && !allowed && denial is not null)
         {
-            return (denial, null, read);
+            return (denial, null, read, false);
         }
 
         var groupRisk = highest == Risk.Normal ? Risk.Sensitive : Risk.Critical;
         if (CommandValidator.CheckReason(request.Reason, groupRisk == Risk.Critical || constraints.ReasonRequired) is { } reasonError)
         {
-            return (reasonError, groupRisk, read);
+            return (reasonError, groupRisk, read, false);
         }
 
         if (request.Issuer is CommandIssuer.User user && validator.RequiresStepUp(groupRisk, constraints)
             && stepUp.Consume(request.StepUpToken, user.SessionId, now) is { IsSuccess: false } stepUpFailure)
         {
-            return (stepUpFailure.Error, groupRisk, read);
+            return (stepUpFailure.Error, groupRisk, read, false);
         }
 
-        return (null, read is null ? null : groupRisk, read);
+        return (null, read is null ? null : groupRisk, read, constraints.ApprovalRequired);
     }
 
     /// <summary>
@@ -535,20 +536,48 @@ internal sealed class CommandService(
             audit.ChildrenRefused(groupId, request, [.. refused], refused.Key, now);
         }
 
-        var perOperation = Math.Clamp(MaxOperationBytes / (BytesPerChild + ArgumentBytes(request)), 1, MaxChildrenPerOperation);
-        var sent = await Task.WhenAll(prepared
-            .GroupBy(p => Partitioning.Of(p.Target), p => p.Asked)
-            .Select(devices => RequestPartitionAsync(groupId, devices.Key,
-            [
-                .. devices
-                    .GroupBy(c => c.Verb, c => c.Item)
-                    .SelectMany(v => v.Chunk(perOperation).Select(items => (Guid.NewGuid(), new CommandOperation(v.Key, items)))),
-            ]))).ConfigureAwait(false);
+        var sent = await Task.WhenAll(Operations(request, prepared).Select(p => RequestPartitionAsync(groupId, p.Partition, p.Asked))).ConfigureAwait(false);
 
         var states = sent.SelectMany(s => s).ToList();
         var result = new CommandAccepted(groupId, true, Overall(states, distinct.Count), distinct.Count);
         _groups[groupId] = result;
         return result;
+    }
+
+    /// <summary>
+    /// The commands of a group that the node which took the request did not ask for any more (CMD §10). Their time is over: they are recorded
+    /// like the others and expire, and none is sent. What cannot be recorded now is found again later.
+    /// </summary>
+    internal async Task RequestMissingAsync(Groups.GroupRequest group, IReadOnlyList<DeviceId> targets)
+    {
+        var child = group.Request with { ClientCommandId = null, NotBefore = null };
+        var decided = new GroupDecision(group.Id);
+        var prepared = targets.Select(d => (Target: d, Asked: Prepare(child, d, decided, group.RequestedAt))).Select(p => p.Asked.Item.Command is { } c && c.ExpiresAt > group.ExpiresAt
+            ? p with { Asked = p.Asked with { Item = p.Asked.Item with { Command = c with { ExpiresAt = group.ExpiresAt.Value } } } } // whatever this node's options say
+            : p).ToList();
+        await Task.WhenAll(Operations(child, prepared).Select(async p =>
+        {
+            foreach (var (id, asked) in p.Asked)
+            {
+                if (!await TryRequestChildrenAsync(p.Partition, id, asked).ConfigureAwait(false))
+                {
+                    return;
+                }
+            }
+        })).ConfigureAwait(false);
+    }
+
+    /// <summary>What each partition is asked for: at most 100 children and about 512 KB at once.</summary>
+    private static IEnumerable<(int Partition, IReadOnlyList<(Guid Id, CommandOperation Asked)> Asked)> Operations(
+        CommandRequest request, IEnumerable<(DeviceId Target, (CommandOperationVerb Verb, CommandOperationItem Item, Error? Refusal) Asked)> prepared)
+    {
+        var perOperation = Math.Clamp(MaxOperationBytes / (BytesPerChild + ArgumentBytes(request)), 1, MaxChildrenPerOperation);
+        return prepared.GroupBy(p => Partitioning.Of(p.Target), p => p.Asked).Select(devices => (devices.Key, (IReadOnlyList<(Guid, CommandOperation)>)
+        [
+            .. devices
+                .GroupBy(c => c.Verb, c => c.Item)
+                .SelectMany(v => v.Chunk(perOperation).Select(items => (Guid.NewGuid(), new CommandOperation(v.Key, items)))),
+        ]));
     }
 
     /// <summary>The state a group is answered with: what its first accepted children are in.</summary>

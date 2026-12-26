@@ -288,6 +288,19 @@ describe('command data that may not be current', () => {
     return { server, view, refetch: () => act(() => view.queryClient.invalidateQueries()) };
   };
 
+  it('UIO-U-148 a device whose command nobody confirmed yet is shown as such', async () => {
+    const { server, refetch } = await openBulk();
+    expect(screen.queryByTestId('bulk-unconfirmed')).toBeNull();
+
+    server.on('GET /api/v1/command-groups/:id', () =>
+      json({ id: 'g1', command: 'openable.open', children: [{ deviceId: 'd1', commandId: null, state: 'requested' }] }),
+    );
+    await refetch();
+
+    const row = within(await screen.findByTestId('bulk-row'));
+    expect((await row.findByTestId('bulk-unconfirmed')).textContent).toBe('Not confirmed yet');
+  });
+
   it('UIO-U-114 the progress of a bulk command is marked stale', async () => {
     const { view } = await openBulk();
     expect(screen.queryByTestId('stale-note')).toBeNull();

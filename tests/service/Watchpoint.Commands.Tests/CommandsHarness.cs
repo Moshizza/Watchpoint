@@ -467,6 +467,15 @@ internal sealed class FakeSys : ICommandSysRecords
     /// <summary>The log does not answer.</summary>
     public bool Unavailable { get; set; }
 
+    /// <summary>Puts another record in the place of one.</summary>
+    public void Replace(Guid id, LogEnvelope record)
+    {
+        lock (_records)
+        {
+            _records[_records.FindIndex(r => r.Id == id)] = record;
+        }
+    }
+
     public void Store(LogEnvelope record)
     {
         lock (_records)

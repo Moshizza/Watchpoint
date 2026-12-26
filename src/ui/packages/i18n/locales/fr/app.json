@@ -644,7 +644,8 @@
       "progress": "{done} sur {total} terminées",
       "retryFailed": "Relancer les échecs",
       "device": "Équipement",
-      "result": "Résultat"
+      "result": "Résultat",
+      "unconfirmed": "Pas encore confirmé"
     },
     "journal": {
       "unknownUser": "Utilisateur inconnu",

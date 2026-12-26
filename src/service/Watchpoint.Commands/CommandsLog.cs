@@ -32,6 +32,13 @@ internal static partial class CommandsLog
     [LoggerMessage(EventId = 2446, Level = LogLevel.Warning, Message = "The record {Kind} with number {Sequence} cannot be read; it is left out")]
     public static partial void GroupRecordUnreadable(ILogger logger, Exception exception, string kind, long sequence);
 
+    [LoggerMessage(EventId = 2447, Level = LogLevel.Warning,
+        Message = "Group {GroupId}: {Count} commands were never requested, the node that took the request was gone; their time is over, they are recorded and not sent")]
+    public static partial void ChildrenMissing(ILogger logger, Guid groupId, int count);
+
+    [LoggerMessage(EventId = 2448, Level = LogLevel.Warning, Message = "The commands missing in a group could not be recorded; tried again in 30 s")]
+    public static partial void MissingNotRequested(ILogger logger, Exception exception);
+
     [LoggerMessage(EventId = 2440, Level = LogLevel.Error, Message = "Command dispatch of connection {ConnectionId} failed")]
     public static partial void DispatchFailed(ILogger logger, Exception exception, Guid connectionId);
 

@@ -59,7 +59,9 @@ public static class CommandsModule
         services.AddSingleton<IPartitionOperationHandler, CommandOperationHandler>();
         services.AddSingleton<IPartitionOperationHandler, DispatchOperationHandler>();
         services.AddSingleton<CommandValidator>();
-        services.AddSingleton<ICommandService, CommandService>();
+        services.AddSingleton<CommandService>();
+        services.AddSingleton<ICommandService>(sp => sp.GetRequiredService<CommandService>());
+        services.AddHostedService<MissingChildren>();
         services.AddLiveTopic<Internal.Live.CommandsTopic>();
         services.AddLiveTopic<Internal.Live.ApprovalsTopic>();
         services.AddLiveTopic<Internal.Live.CommandGroupsTopic>();

@@ -644,7 +644,8 @@
       "progress": "اكتمل {done} من {total}",
       "retryFailed": "إعادة محاولة الفاشلة",
       "device": "الجهاز",
-      "result": "النتيجة"
+      "result": "النتيجة",
+      "unconfirmed": "لم يُؤكَّد بعد"
     },
     "journal": {
       "unknownUser": "مستخدم غير معروف",
