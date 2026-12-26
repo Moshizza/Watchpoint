@@ -93,6 +93,15 @@ public static class AutomationErrors
     /// <summary>The node stopped while a step was under way, and nothing says that its command was sent: it is not sent again.</summary>
     public const string StepOutcomeUnknown = "aut.step.outcome_unknown";
 
+    /// <summary>It is not known whether a step that is no command was done: no answer came in its time.</summary>
+    public const string StepEffectUnknown = "aut.step.effect_unknown";
+
+    /// <summary>The text of a step came out empty.</summary>
+    public const string StepTextEmpty = "aut.step.text_empty";
+
+    /// <summary>No recipient of a message can be reached.</summary>
+    public const string StepNobodyNotified = "aut.step.nobody_notified";
+
     /// <summary>The automation of a run or start was deleted.</summary>
     public const string AutomationDeleted = "aut.run.automation_deleted";
 

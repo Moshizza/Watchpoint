@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Watchpoint.Automations.Contracts;
 using Watchpoint.Automations.Internal.Compile;
 using Watchpoint.Automations.Internal.Document;
@@ -31,6 +33,13 @@ internal abstract record RunMove
     /// </param>
     internal sealed record Sends(string Strand, Step.Command Step, CommandRequest? Request) : RunMove;
 
+    /// <summary>Something else to do outside of the run, after the start of the step is recorded.</summary>
+    /// <param name="Strand">The flow the step is in.</param>
+    /// <param name="Step">The step.</param>
+    /// <param name="Effects">What to do, one after the other.</param>
+    /// <param name="Error">Why it cannot be done.</param>
+    internal sealed record Acts(string Strand, Step.Effect Step, IReadOnlyList<EffectRequest> Effects, string? Error) : RunMove;
+
     /// <summary>Nothing, until a time or a change.</summary>
     /// <param name="Until">When to look again at the latest.</param>
     /// <param name="Looks">Whether a condition can come true before.</param>
@@ -41,11 +50,32 @@ internal abstract record RunMove
     internal sealed record Stands(string Strand) : RunMove;
 }
 
-/// <summary>The result of a command step.</summary>
+/// <summary>One request to what is outside of the automations.</summary>
+internal abstract record EffectRequest
+{
+    private EffectRequest()
+    {
+    }
+
+    /// <summary>Raises an alarm.</summary>
+    /// <param name="Alarm">The alarm.</param>
+    internal sealed record Raise(AlarmToRaise Alarm) : EffectRequest;
+
+    /// <summary>Changes an alarm.</summary>
+    /// <param name="What">The change.</param>
+    internal sealed record Change(AlarmToChange What) : EffectRequest;
+
+    /// <summary>Sends a message.</summary>
+    /// <param name="Message">The message.</param>
+    internal sealed record Send(MessageToSend Message) : EffectRequest;
+}
+
+/// <summary>The result of a step with an effect outside of the run.</summary>
 /// <param name="Succeeded">The devices that did it.</param>
 /// <param name="Failed">The devices that did not.</param>
 /// <param name="Error">Why the step failed as a whole or in part; <see langword="null"/>: it did not.</param>
-internal sealed record StepResult(int Succeeded, int Failed, string? Error);
+/// <param name="Alarm">The alarm it raised.</param>
+internal sealed record StepResult(int Succeeded, int Failed, string? Error, AlarmId? Alarm = null);
 
 /// <summary>
 /// The rules of a run (spec AUT §7), without a clock, a log or a device: from a state follows one move. The same state gives the same move, with the same
@@ -53,6 +83,9 @@ internal sealed record StepResult(int Succeeded, int Failed, string? Error);
 /// </summary>
 internal static class RunLogic
 {
+    private const int FailurePriority = 300;
+    private const int SafetyFailurePriority = 100;
+
     /// <summary>What a run does next: one thing that happens, or what each of its flows waits for.</summary>
     /// <param name="compiled">The version the run started with.</param>
     /// <param name="run">The run.</param>
@@ -101,6 +134,8 @@ internal static class RunLogic
         {
             case Step.Command s:
                 return new RunMove.Sends(key, s, Request(compiled, run, key, s, context));
+            case Step.Effect s:
+                return Acts(compiled, run, key, s, context);
             case Step.Wait:
                 return context.Now >= current.Until ? Completes(compiled, run, key, step, null) : new RunMove.Waits(current.Until!.Value, false);
             case Step.WaitUntil s:
@@ -148,6 +183,9 @@ internal static class RunLogic
             case Step.Command s:
                 return Request(compiled, run, key, s, context) is { } request ? new RunMove.Sends(key, s, request)
                     : new RunMove.Happens(Done(compiled, run, key, s, new StepResult(0, 0, AutomationErrors.StepTargetInvalid)), Begins: true);
+            case Step.Effect s:
+                var acts = Acts(compiled, run, key, s, context);
+                return acts.Error is { } impossible ? new RunMove.Happens(Done(compiled, run, key, s, new StepResult(0, 0, impossible)), Begins: true) : acts;
             case Step.Wait s:
                 return Starts(run, key, s, context.Now + s.Duration);
             case Step.WaitUntil s:
@@ -172,27 +210,106 @@ internal static class RunLogic
             null, KeyOf(run, key), step.Priority, null, null, new Pipeline.Contracts.RecordCorrelation(AutomationRun: run.Id))
         : null;
 
-    /// <summary>What follows from the result of a command step: the next step, the way of a <c>try</c> for failures, or the end of the run.</summary>
+    /// <summary>What a step does outside of the run. Its requests have ids made from the key of the step.</summary>
+    private static RunMove.Acts Acts(CompiledAutomation compiled, RunState run, string key, Step.Effect step, FlowContext context)
+    {
+        var (name, identity) = (KeyOf(run, key), compiled.Automation.Identity);
+        string Text(TextTemplate text, int max) => FlowContext.TextOf(context.Fill(text)).Trim() is var filled && filled.Length > max ? filled[..max] : filled;
+        Guid? IdOf(TextTemplate text) => Ids([text], context) is [var id] ? id : null;
+        RunMove.Acts Does(params EffectRequest[] effects) => new(key, step, effects, null);
+        RunMove.Acts Cannot(string error) => new(key, step, [], error);
+        switch (step)
+        {
+            case Step.RaiseAlarm s:
+                var device = s.Device is { } named ? IdOf(named) : null;
+                return s.Device is not null && device is null ? Cannot(AutomationErrors.StepTargetInvalid)
+                    : Text(s.Text, 200) is not { Length: > 0 } says ? Cannot(AutomationErrors.StepTextEmpty)
+                    : Does(new EffectRequest.Raise(new AlarmToRaise(AlarmId.From(IdFrom(name)), run.Automation, run.Id, says, s.Priority, device is { } d ? DeviceId.From(d) : null, identity)));
+            case Step.ChangeAlarm s:
+                if (IdOf(s.Alarm) is not { } alarm)
+                {
+                    return Cannot(AutomationErrors.StepTargetInvalid);
+                }
+
+                AlarmToChange Change(AlarmChangeKind kind) => new(AlarmId.From(alarm), kind, run.Id, identity, IdFrom($"{name}:{kind}"));
+                List<EffectRequest> changes = [];
+                if (s.Priority is { } priority)
+                {
+                    changes.Add(new EffectRequest.Change(Change(AlarmChangeKind.Priority) with { Priority = priority }));
+                }
+
+                if (s.Comment is { } comment)
+                {
+                    if (Text(comment, 2000) is not { Length: > 0 } written)
+                    {
+                        return Cannot(AutomationErrors.StepTextEmpty);
+                    }
+
+                    changes.Add(new EffectRequest.Change(Change(AlarmChangeKind.Comment) with { Text = written }));
+                }
+
+                if (s.Closes)
+                {
+                    changes.Add(new EffectRequest.Change(Change(AlarmChangeKind.Close) with { Text = s.Report is { } report ? Text(report, 2000) : null }));
+                }
+
+                return Does([.. changes]);
+            case Step.Notify s:
+                var (subject, text) = (Text(s.Subject, 200), Text(s.Text, 4000));
+                return subject.Length == 0 || text.Length == 0 ? Cannot(AutomationErrors.StepTextEmpty)
+                    : Does(new EffectRequest.Send(new MessageToSend(IdFrom(name), run.Id, identity, s.To, s.Channels, subject, text, s.Priority)));
+            default:
+                return Cannot(AutomationErrors.BlockNotAvailable);
+        }
+    }
+
+    /// <summary>The alarm that says that a run failed (failure policy <c>stopAndAlarm</c>): the same however often it is asked for.</summary>
+    /// <param name="automation">The automation.</param>
+    /// <param name="run">The run.</param>
+    /// <param name="error">Why it failed.</param>
+    /// <returns>The alarm.</returns>
+    public static AlarmToRaise FailureOf(Automation automation, AutomationRunId run, string? error)
+    {
+        ArgumentNullException.ThrowIfNull(automation);
+        return new AlarmToRaise(AlarmId.From(IdFrom($"aut:{run.Value:N}:failed")), automation.Id, run, automation.Name.Default,
+            automation.Safety ? SafetyFailurePriority : FailurePriority, null, null, error);
+    }
+
+    /// <summary>The id of a request: always the same for the same key, another one for every other.</summary>
+    private static Guid IdFrom(string key)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(key)).AsSpan(0, 16);
+        bytes[6] = (byte)((bytes[6] & 0x0F) | 0x80);
+        bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80);
+        return new Guid(bytes, bigEndian: true);
+    }
+
+    /// <summary>What follows from the result of a step with an effect outside of the run: the next step, the way of a <c>try</c> for failures, or the end of the run.</summary>
     /// <param name="compiled">The automation.</param>
     /// <param name="run">The run.</param>
     /// <param name="strand">The flow the step is in.</param>
     /// <param name="step">The step.</param>
     /// <param name="result">Its result.</param>
     /// <returns>What happens.</returns>
-    public static RunEvent Done(CompiledAutomation compiled, RunState run, string strand, Step.Command step, StepResult result)
+    public static RunEvent Done(CompiledAutomation compiled, RunState run, string strand, Step step, StepResult result)
     {
         ArgumentNullException.ThrowIfNull(compiled);
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(step);
         ArgumentNullException.ThrowIfNull(result);
-        var counts = new Dictionary<string, WpValue>(StringComparer.Ordinal)
+        if (step is not (Step.Command or Step.Effect))
+        {
+            throw new ArgumentException($"{step.GetType().Name} has no result.", nameof(step));
+        }
+
+        var counts = step is Step.Effect ? result.Alarm is { } alarm ? new(StringComparer.Ordinal) { ["alarm"] = WpValue.String(alarm.Value.ToString("D")) } : [] : new Dictionary<string, WpValue>(StringComparer.Ordinal)
         {
             ["succeeded"] = WpValue.Int(result.Succeeded),
             ["failed"] = WpValue.Int(result.Failed),
             ["total"] = WpValue.Int(result.Succeeded + result.Failed),
         };
-        var vars = step.Outputs.ToDictionary(o => o.Value, o => counts[o.Key], StringComparer.Ordinal);
-        if (result.Error is { } error && !(step.ContinueOnFailure ?? compiled.Automation.FailurePolicy == FailurePolicy.Continue))
+        var vars = (step as Step.Command)?.Outputs.ToDictionary(o => o.Value, o => counts[o.Key], StringComparer.Ordinal) ?? [];
+        if (result.Error is { } error && !(step.GoesOn ?? compiled.Automation.FailurePolicy == FailurePolicy.Continue))
         {
             return Fails(compiled, run, strand, step.Id, error).Event is RunEvent.StepCompleted caught ? caught with { Results = counts, Vars = vars }
                 : new RunEvent.Finished(RunStatus.Failed, error, null, step.Id);

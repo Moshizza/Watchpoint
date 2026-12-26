@@ -37,6 +37,10 @@ public sealed class AdapterTests
 
         new ConfigHarness().Types.Find("automations.automation")!.GetReferences(flow)
             .ShouldBe([Ref("registry.device", 1), Ref("registry.location", 2), Ref("registry.device", 3)], ignoreOrder: true);
+
+        var steps = Doc($$$"""{"nodes":[{"type":"raiseAlarm","deviceId":"{{{Id(4)}}}"},{"type":"try","body":{"nodes":[{"type":"notify","recipients":{"users":["{{{Id(5)}}}"],"groups":["{{{Id(6)}}}"],"contacts":["{{{Id(7)}}}"],"rosters":["{{{Id(8)}}}"]} } ]} }]}""");
+        new ConfigHarness().Types.Find("automations.automation")!.GetReferences(steps).ShouldBe(
+            [Ref("registry.device", 4), Ref("identity.user", 5), Ref("rights.userGroup", 6), Ref("notifications.contact", 7), Ref("notifications.roster", 8)], ignoreOrder: true);
     }
 
     [Fact]
@@ -166,16 +170,17 @@ public sealed class AdapterTests
             "integrations.connection", "scheduling.holidaySet", "scheduling.calendar", "identity.user", "identity.provider", "history.settings", "history.policyOverride",
             "automations.automation",
         ]);
+        string[] describedThere = ["rights.userGroup", "alarms.rule", "notifications.contact", "notifications.roster"];
         foreach (var type in all)
         {
             type.Type.ShouldStartWith(type.Module.ToLowerInvariant() + ".");
             type.Schema.ShouldNotBeNull();
             new[] { ConfigAccess.View, ConfigAccess.Edit, ConfigAccess.Publish }.Select(a => type.PermissionFor(a).Value).Distinct().Count().ShouldBe(3);
 
-            // Every reference of every type names a type of the catalogue, or one that the rights or the alarms module describes itself.
+            // Every reference of every type names a type of the catalogue, or one that its module describes itself.
             foreach (var definition in ModuleObjectTypes.All.Where(d => d.Type == type.Type))
             {
-                definition.References.ShouldAllBe(r => all.Any(t => t.Type == r.TargetType) || r.TargetType == "rights.userGroup" || r.TargetType == "alarms.rule", $"{type.Type} refers to a type that is not registered");
+                definition.References.ShouldAllBe(r => all.Any(t => t.Type == r.TargetType) || describedThere.Contains(r.TargetType), $"{type.Type} refers to a type that is not registered");
             }
         }
 

@@ -909,8 +909,9 @@ partition (drain) does the same. A single node has none of this: `IngestService`
 - **Stop** (§7.3): the lanes deliver what they hold within the same 10 s as the workers; the rest is rejected and counted (log 1644).
 - `watchpoint.pipeline.observations` and `ingest.latency` are measured once, by the sender.
 
-Limits: a sink sends one batch at a time, so while one partition has no owner (after the loss of a node until its leases are taken)
-the whole connection waits. An owner of a version without this section does not listen: the observations wait until it is updated.
+While one partition has no owner (after the loss of a node until its leases are taken), the sink of a connection holds back only the
+observations of that partition (IRT §8). Limit: a connection over its quota (§8) sends in one order, so there the others can wait too when
+the lane is full. An owner of a version without this section does not listen: the observations wait until it is updated.
 
 ### 8.2 What the owner of a partition tells the other nodes (T9.02b)
 

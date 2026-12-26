@@ -40,6 +40,18 @@ internal sealed class LicenceRequest
 
     public RequestStatus Status { get; set; }
 
+    /// <summary>Goes up with every change of the review.</summary>
+    public int Revision { get; set; }
+
+    public Guid? AssignedTo { get; set; }
+
+    /// <summary>The first of the two people that a large licence needs.</summary>
+    public Guid? FirstApprovedBy { get; set; }
+
+    public DateTimeOffset? DecidedAt { get; set; }
+
+    public Guid? DecidedBy { get; set; }
+
     /// <summary>What the site is told with <see cref="RequestStatus.Rejected"/> and <see cref="RequestStatus.NeedsCorrection"/>.</summary>
     public string? Message { get; set; }
 }
