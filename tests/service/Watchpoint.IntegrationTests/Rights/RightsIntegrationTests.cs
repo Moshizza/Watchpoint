@@ -256,8 +256,18 @@ public sealed class RightsIntegrationTests(PostgresContainerFixture postgres) : 
 
     private static Alarm AlarmOn(DeviceId? device, int priority) => new()
     {
-        Id = AlarmId.New(), RuleId = AlarmRuleId.New(), RuleVersion = 1, RuleKey = "forced", Source = new AlarmSource(device), Partition = 0, State = AlarmState.Active,
-        Priority = priority, InitialPriority = priority, Title = Message.Of("alarms.title"), RaisedAt = Noon, LastOccurrenceAt = Noon,
+        Id = AlarmId.New(),
+        RuleId = AlarmRuleId.New(),
+        RuleVersion = 1,
+        RuleKey = "forced",
+        Source = new AlarmSource(device),
+        Partition = 0,
+        State = AlarmState.Active,
+        Priority = priority,
+        InitialPriority = priority,
+        Title = Message.Of("alarms.title"),
+        RaisedAt = Noon,
+        LastOccurrenceAt = Noon,
     };
 
     [Fact]
