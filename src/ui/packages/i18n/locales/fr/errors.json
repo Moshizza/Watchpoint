@@ -1070,6 +1070,15 @@
     "automation": {
       "not_found": "Cette automatisation n'existe pas, ou vous n'avez pas le droit de la voir."
     },
+    "call": {
+      "not_called": "« {automation} » ne se laisse pas démarrer par d'autres automatisations : son déclencheur doit être « appelée ».",
+      "disabled": "« {automation} » est désactivée : l'étape échouera tant qu'elle n'est pas activée.",
+      "circle": "Ces automatisations se démarreraient en boucle : {automations}.",
+      "too_deep": "Au plus {max} automatisations peuvent se démarrer l'une après l'autre : {automations}.",
+      "breaks_caller": "Ces automatisations démarrent celle-ci, et ce qu'elles lui donnent ne conviendrait plus : {automations}. Modifiez-les dans le même brouillon.",
+      "parameters": "Ce que l'étape donne ne convient plus à l'automatisation qu'elle démarre.",
+      "failed": "L'automatisation démarrée n'a pas réussi."
+    },
     "trigger": {
       "event_unknown": "Aucun équipement du périmètre choisi ne signale l'événement {kind}.",
       "scope_empty": "Choisissez quels équipements peuvent démarrer l'automatisation.",
