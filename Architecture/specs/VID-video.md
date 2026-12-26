@@ -203,6 +203,17 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
 - **The connection moves to another node**: its locks and clocks are gone, the camera stops by the limit in the connector, and the next node starts without a holder and
   sends nothing until somebody asks. A question carries the lease of the connection (CLU §5); a node with another lease refuses.
 - An operation that was overtaken on its way (each has a number for its source) is left out: a move that arrives after the stop does not start the camera again.
+- **One operation**: `POST …/ptz` `{ action, … }`, `action` one of `move` (`pan`, `tilt`, `zoom`), `stop`, `preset` (`preset`), `home`, `centre` (`x`, `y`, `factor`), `area`
+  (`x`, `y`, `width`, `height`), `focus`, `iris` (`speed`), `release` (let go). A `move` ends after 1 s.
+- **To go on moving**: `POST …/ptz/ticket` gives a ticket (§6: once, 30 s, this session, this address, this node) for `GET /video/v1/ptz?ticket=`, a WebSocket for one
+  camera. It is not good for watching, nor the other way round. The client sends the same objects; at most 10 moves a second reach the camera, of what comes faster the newest
+  counts, and a stop takes the place of a move that waits. A message that is wrong ends the connection.
+  - The node sends `{ type: "state", by, until, mine }` at the start and whenever that changes. It looks every second and at every operation, so whoever loses the camera
+    knows within a second, also when they do nothing, and at once when they move it. What was refused is `{ type: "error", error }`.
+  - The right is asked at every operation, the session, the right and the camera every second as for a stream (§6). **However the connection ends, what the client moves stops
+    at once**; who lost the right also lets go.
+  - A person has at most `Video:MaxStreamsPerUser` such connections, counted apart from the streams.
+- While the node cannot read who was signed out, no camera is moved by a request (IDN §6.2); an open connection goes on until its access token is over.
 - **Audit**, on the node with the lock: `video.ptzTaken` for each new holder (with who lost it) and `video.ptzRefused` once for each person who was refused while the
   same holder had the camera; not one for each move.
 
@@ -253,11 +264,14 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
 | `POST /api/v1/video/cameras/{id}/playback` `{ start, speed }` | `video.playback` | → ticket |
 | `GET /api/v1/video/cameras/{id}/timeline?from=&to=` | `video.playback` | Timeline |
 | `GET /api/v1/video/cameras/{id}/capabilities` | `video.live` | |
-| `POST /api/v1/video/cameras/{id}/ptz` / `GET …/presets` | `video.ptz` | |
+| `POST /api/v1/video/cameras/{id}/ptz` | `video.ptz` | One operation (§7) |
+| `POST /api/v1/video/cameras/{id}/ptz/ticket` | `video.ptz` | → ticket for `GET /video/v1/ptz` |
+| `GET /api/v1/video/cameras/{id}/presets` | `video.ptz` | Saved positions `{ items: [{ id, name }] }` |
 | `POST /api/v1/video/cameras/{id}/snapshot` `{ at? }` | `video.live` (or playback for past) | → FileInfo |
 | `POST /api/v1/video/exports` | `video.export` | → job |
 | `POST /api/v1/video/cameras/{id}/bookmarks` | `video.playback` | |
-| `GET /video/v1/ws`, `GET /video/v1/ptz` | ticket | Proxied media signalling |
+| `GET /video/v1/ws` | ticket | Proxied media signalling |
+| `GET /video/v1/ptz` | ticket | Moving one camera (§7) |
 | `GET /api/v1/video/gateways` | `admin.health.view` | Gateway status |
 
 ## 12. Settings, errors, observability

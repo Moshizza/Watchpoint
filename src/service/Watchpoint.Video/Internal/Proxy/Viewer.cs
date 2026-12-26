@@ -74,8 +74,9 @@ internal sealed class Viewer(string agent, TicketGrant grant, WebSocket client, 
         using (var stop = CancellationTokenSource.CreateLinkedTokenSource(ct))
         {
             // Both sides are read until the end was agreed on: go2rtc has to answer, and a socket whose read is cancelled cannot say goodbye.
+            // What goes to go2rtc is not cancelled before that either, also when the client is gone: that would cut the connection the end needs.
             using var stopReading = new CancellationTokenSource();
-            var fromClient = FromClientAsync(signalling, ct);
+            var fromClient = FromClientAsync(signalling, stopReading.Token, ct);
             List<Task<string>> parts = [fromClient, FromGatewayAsync(signalling, stopReading.Token), watch.UntilLostAsync(grant, VideoRights.Live, stop.Token)];
             var reason = await (await Task.WhenAny(parts).ConfigureAwait(false)).ConfigureAwait(false);
 
@@ -93,7 +94,7 @@ internal sealed class Viewer(string agent, TicketGrant grant, WebSocket client, 
     }
 
     /// <summary>Reads what the client sends: one offer and one wish for MSE. Its addresses are not passed on; anything else ends the stream.</summary>
-    private async Task<string> FromClientAsync(WebSocket signalling, CancellationToken ct)
+    private async Task<string> FromClientAsync(WebSocket signalling, CancellationToken untilAgreed, CancellationToken ct)
     {
         var buffer = new byte[MaxMessageBytes];
         try
@@ -117,11 +118,11 @@ internal sealed class Viewer(string agent, TicketGrant grant, WebSocket client, 
                             return EndReasons.Protocol;
                         }
 
-                        await signalling.SendAsync((message with { Value = offer }).ToBytes(), WebSocketMessageType.Text, true, ct).ConfigureAwait(false);
+                        await signalling.SendAsync((message with { Value = offer }).ToBytes(), WebSocketMessageType.Text, true, untilAgreed).ConfigureAwait(false);
                         break;
                     case { Type: SignalMessage.Mse } when !_mse && Signalling.IsCodecs(message.Value):
                         _mse = true;
-                        await signalling.SendAsync(message.ToBytes(), WebSocketMessageType.Text, true, ct).ConfigureAwait(false);
+                        await signalling.SendAsync(message.ToBytes(), WebSocketMessageType.Text, true, untilAgreed).ConfigureAwait(false);
                         break;
                     default:
                         return EndReasons.Protocol;

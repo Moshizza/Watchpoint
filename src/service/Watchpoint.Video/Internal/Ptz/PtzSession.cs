@@ -45,13 +45,21 @@ internal sealed class PtzSession(PtzSessions sessions, TicketGrant grant, WebSoc
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var reading = ReadAsync(ct);
         List<Task<string>> parts = [reading, MoveAsync(stop.Token), LookAsync(stop.Token), watch.UntilLostAsync(grant, VideoRights.Ptz, stop.Token)];
-        var reason = await (await Task.WhenAny(parts).ConfigureAwait(false)).ConfigureAwait(false);
+        var reason = EndReasons.Shutdown;
+        try
+        {
+            reason = await (await Task.WhenAny(parts).ConfigureAwait(false)).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Also after an error, and first of all: a client that does not answer must not hold up the stop.
+            await stop.CancelAsync().ConfigureAwait(false);
+            var ended = sessions.EndAsync(grant.Camera, grant.Requester, _source, reason == EndReasons.RightLost);
+            await CloseAsync(reason, reading).ConfigureAwait(false);
+            await ended.ConfigureAwait(false);
+        }
 
-        // First the camera: a client that does not answer must not hold up the stop.
-        await stop.CancelAsync().ConfigureAwait(false);
-        var ended = sessions.EndAsync(grant.Camera, grant.Requester, _source, reason == EndReasons.RightLost);
-        await CloseAsync(reason, reading).ConfigureAwait(false);
-        await Task.WhenAll([.. parts, ended]).ConfigureAwait(false);
+        await Task.WhenAll(parts).ConfigureAwait(false);
         return reason;
     }
 

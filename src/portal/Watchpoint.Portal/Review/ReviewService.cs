@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Watchpoint.Licensing.Format;
 using Watchpoint.Portal.Accounts;
 using Watchpoint.Portal.Audit;
+using Watchpoint.Portal.Issuance;
 using Watchpoint.Portal.Orders;
 using Watchpoint.Portal.Requests;
 using Watchpoint.Portal.Sites;
@@ -18,7 +19,10 @@ internal sealed record Take(int Revision);
 internal sealed record Refusal(int Revision, string Message);
 
 /// <summary><paramref name="RegisterNewKey"/> confirms that the key of the request takes the place of the registered one.</summary>
-internal sealed record Approval(int Revision, IReadOnlyList<Guid> Lines, bool RegisterNewKey = false);
+internal sealed record Approval(int Revision, IReadOnlyList<Guid> Lines, bool RegisterNewKey = false, LicenceType Type = LicenceType.HardwareBound);
+
+/// <summary>What the reviewer would approve, to see the licence that it gives.</summary>
+internal sealed record Choice(IReadOnlyList<Guid> Lines, LicenceType Type = LicenceType.HardwareBound);
 
 internal sealed record NewComment(string Text, bool Internal = false);
 
@@ -34,7 +38,7 @@ internal sealed record RequestView(
 internal sealed record CommentView(DateTimeOffset At, string? Author, bool FromTeam, bool Internal, string Text);
 
 /// <summary>What only the staff sees: who works on it, the checks, and the lines that the licence can be made of.</summary>
-internal sealed record TeamView(string? AssignedTo, string? FirstApprovedBy, string? DecidedBy, IReadOnlyList<CheckView> Checks, IReadOnlyList<LineView> Lines, LicenceContent? Content);
+internal sealed record TeamView(string? AssignedTo, string? FirstApprovedBy, string? DecidedBy, IReadOnlyList<CheckView> Checks, IReadOnlyList<LineView> Lines, LicenceContent? Content, LicenceType? Type, DraftView? Licence);
 
 internal sealed record LineView(Guid Id, string OrderNumber, int Site, OrderItemView Item, bool Chosen);
 
@@ -94,17 +98,18 @@ internal sealed partial class ReviewService(
     /// Approves a request with the lines of the orders that the licence is made of. Large licences need two people who choose the same
     /// lines; whoever chooses others starts again as the first. Nobody approves an order or a file that they had a hand in.
     /// </summary>
-    public Task<Outcome<None>> ApproveAsync(Actor actor, Guid id, Approval change, CancellationToken ct) => ChangeAsync(actor, id, change.Revision, "request.approved", [RequestStatus.InReview], async (request, installation) =>
+    public async Task<Outcome<RequestStatus>> ApproveAsync(Actor actor, Guid id, Approval change, CancellationToken ct)
+    {
+        var done = await ChangeAsync(actor, id, change.Revision, "request.approved", [RequestStatus.InReview], async (request, installation) =>
     {
         var chosen = change.Lines.ToHashSet();
-        var from = await OrdersOfAsync(installation, ct);
-        var parts = from.SelectMany(o => o.Sites, (order, site) => (Order: order, Site: site)).Where(p => p.Site.Items.Any(i => chosen.Contains(i.Id))).ToList();
-        var items = parts.SelectMany(p => p.Site.Items).Where(i => chosen.Contains(i.Id)).ToList();
-        if (chosen.Count == 0 || chosen.Count != change.Lines.Count || items.Count != chosen.Count || LicenceContent.From(items) is not { } content)
+        var built = await BuildAsync(request, installation, change.Lines, change.Type, ct);
+        if (built.Problem is not null)
         {
-            return Problems.LinesInvalid;
+            return built.Problem;
         }
 
+        var (licence, parts) = built.Value!;
         var touched = parts.Select(p => (Guid?)p.Order.Id).ToHashSet();
         if (request.UploadedBy == actor.UserId || await db.Audit.AnyAsync(a => touched.Contains(a.SubjectId) && a.ActorId == actor.UserId, ct))
         {
@@ -118,11 +123,12 @@ internal sealed partial class ReviewService(
         }
 
         var before = await db.RequestLines.Where(l => l.RequestId == id).ToListAsync(ct);
-        var second = request.FirstApprovedBy is { } first && first != actor.UserId && chosen.SetEquals(before.Select(l => l.OrderItemId))
+        var second = request.FirstApprovedBy is { } first && first != actor.UserId && request.LicenceType == change.Type && chosen.SetEquals(before.Select(l => l.OrderItemId))
             && await db.Users.AnyAsync(u => u.Id == first && u.DisabledAt == null && u.Roles.Any(r => Roles.Reviewers.Contains(r.Role)), ct);
         db.RequestLines.RemoveRange(before.Where(l => !chosen.Contains(l.OrderItemId)));
         db.RequestLines.AddRange(chosen.Except(before.Select(l => l.OrderItemId)).Select(line => new RequestLine { RequestId = id, OrderItemId = line }));
-        if (content.Quotas.DeviceUnits > options.Value.SecondApprovalAbove && !second)
+        request.LicenceType = change.Type;
+        if (licence.Quotas.DeviceUnits > options.Value.SecondApprovalAbove && !second)
         {
             request.FirstApprovedBy = actor.UserId;
             return null;
@@ -147,10 +153,31 @@ internal sealed partial class ReviewService(
             db.Record(time.GetUtcNow(), actor.UserId, "installation.keyRegistered", id, installation.CustomerId, new { installation = installation.Id });
         }
 
+        db.LicenceDrafts.Add(new LicenceDraft { RequestId = id, InstallationId = installation.Id, LicenceId = licence.LicenceId, Version = licence.Version, Payload = LicenceFile.Canonical(licence) });
         request.Status = RequestStatus.Approved;
         Decide(request, actor);
         return null;
     }, ct);
+        return done.Problem is { } problem ? problem : await db.Requests.Where(r => r.Id == id).Select(r => r.Status).SingleAsync(ct);
+    }
+
+    /// <summary>The licence that the lines would give, next to the current one. Changes nothing.</summary>
+    public async Task<Outcome<DraftView>> DraftAsync(Guid id, Choice choice, CancellationToken ct)
+    {
+        if (await db.Requests.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, ct) is not { } request)
+        {
+            return Problems.NotFound;
+        }
+
+        if (request.Status is not (RequestStatus.Submitted or RequestStatus.InReview))
+        {
+            return Problems.Conflict;
+        }
+
+        var installation = await db.Installations.AsNoTracking().SingleAsync(i => i.Id == request.InstallationId, ct);
+        var built = await BuildAsync(request, installation, choice.Lines, choice.Type, ct);
+        return built.Problem is { } problem ? problem : DraftView.Of(built.Value.Licence, await CurrentAsync(installation.Id, null, ct), built.Value.Licence.Version > 1);
+    }
 
     /// <summary>Adds to the thread, or for the team only a note.</summary>
     public async Task<Outcome<None>> CommentAsync(Actor actor, Guid id, NewComment comment, CancellationToken ct)
@@ -213,6 +240,39 @@ internal sealed partial class ReviewService(
         return default(None);
     }
 
+    private async Task<Outcome<(LicencePayload Licence, List<(Order Order, OrderSite Site)> Parts)>> BuildAsync(
+        LicenceRequest request, Installation installation, IReadOnlyList<Guid> lines, LicenceType type, CancellationToken ct)
+    {
+        var chosen = lines.ToHashSet();
+        var from = await OrdersOfAsync(installation, ct);
+        var parts = from.SelectMany(o => o.Sites, (order, site) => (Order: order, Site: site)).Where(p => p.Site.Items.Any(i => chosen.Contains(i.Id))).ToList();
+        var items = parts.SelectMany(p => p.Site.Items).Where(i => chosen.Contains(i.Id)).ToList();
+        if (chosen.Count == 0 || chosen.Count != lines.Count || items.Count != chosen.Count || LicenceContent.From(items) is not { } content)
+        {
+            return Problems.LinesInvalid;
+        }
+
+        // The order with the edition says who sold the licence.
+        var main = parts.Single(p => p.Site.Items.Any(i => i.Kind == ItemKind.Edition && chosen.Contains(i.Id))).Order;
+        var customer = await db.Organisations.AsNoTracking().SingleAsync(o => o.Id == installation.CustomerId, ct);
+        var partner = await db.Organisations.AsNoTracking().SingleOrDefaultAsync(o => o.Id == main.PartnerId, ct);
+
+        // Also of a licence that is approved and not signed yet: its number is taken.
+        var before = await db.LicenceDrafts.Where(d => d.InstallationId == installation.Id).OrderByDescending(d => d.Version).Select(d => new { d.LicenceId, d.Version }).FirstOrDefaultAsync(ct);
+        var licence = LicenceBuilder.Build(
+            SiteDocuments.Request(request.Document), content, [main, .. parts.Select(p => p.Order).Where(o => o.Id != main.Id).Distinct()], type, customer, partner,
+            before is null ? null : (before.LicenceId, before.Version), time.GetUtcNow());
+        return licence.Problem is { } problem ? problem : (licence.Value!, parts);
+    }
+
+    /// <summary>The licence that the installation has, or had before the one of <paramref name="than"/>.</summary>
+    private async Task<LicencePayload?> CurrentAsync(string installation, int? than, CancellationToken ct) =>
+        await (from licence in db.Licences
+               join draft in db.LicenceDrafts on licence.RequestId equals draft.RequestId
+               where licence.InstallationId == installation && (than == null || licence.Version < than)
+               orderby licence.Version descending
+               select draft.Payload).FirstOrDefaultAsync(ct) is { } payload ? LicenceFile.ReadPayload(payload) : null;
+
     private void Decide(LicenceRequest request, Actor actor) => (request.DecidedAt, request.DecidedBy) = (time.GetUtcNow(), actor.UserId);
 
     private async Task<TeamView> TeamAsync(LicenceRequest request, CancellationToken ct)
@@ -232,7 +292,11 @@ internal sealed partial class ReviewService(
             Name(request.AssignedTo), Name(request.FirstApprovedBy), Name(request.DecidedBy),
             await checks.RunAsync(request, installation, [.. counted.Select(p => p.Order).Distinct()], items, ct),
             [.. parts.SelectMany(p => p.Site.Items.OrderBy(i => i.Line), (p, i) => new LineView(i.Id, p.Order.Number, p.Site.Number, new OrderItemView(i.Line, i.ProductCode, i.Kind, i.Value, i.Quantity), chosen.Contains(i.Id)))],
-            LicenceContent.From(items));
+            LicenceContent.From(items),
+            chosen.Count > 0 ? request.LicenceType : null,
+            await db.LicenceDrafts.Where(d => d.RequestId == request.Id).Select(d => d.Payload).SingleOrDefaultAsync(ct) is { } payload && LicenceFile.ReadPayload(payload) is { } licence
+                ? DraftView.Of(licence, await CurrentAsync(installation.Id, licence.Version, ct), hasNumber: true)
+                : null);
     }
 
     /// <summary>The orders of the customer with the parts that this installation has or can still have.</summary>
