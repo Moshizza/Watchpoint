@@ -181,7 +181,8 @@ public sealed class GroupsOnEveryNodeTests : IAsyncDisposable
         var targets = Enumerable.Range(1_000, 5_000).Select(i => TestIds.Device(i)).ToList();
         var group = (await _a.AcceptAsync(_a.Request(reason: "r") with { Target = new CommandTargetSpec.Devices(targets) })).Id;
 
-        await WrittenAsync(g => g.Counters.Pending == 0);
+        // The numbers are those of the group from the first record on; the names of the children follow.
+        await Eventually.UntilAsync(() => Written(CommandGroupRecordKinds.Completed).Count == 1, ct: Ct);
 
         _sys.Records.ShouldAllBe(r => r.Body.GetRawText().Length < 512 * 1024);
         var bodies = Written(CommandGroupRecordKinds.Progress).Concat(Written(CommandGroupRecordKinds.Completed)).ToList();
