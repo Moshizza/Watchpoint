@@ -292,8 +292,8 @@ it shows nothing of the plan until it has read it again. Device states come from
   `location` is deepest containing the device (or the only one) → open, centre on the element,
   zoom to at least `labelsFrom`, pulse for 5 s.
 - "Follow new critical alarms", on the plan itself, per user and window, off by default. It never takes the plan away from
-  somebody working in it (a dialog, menu or command form open, or a key or the pointer used in the last 10 s): it then only
-  offers "Show on plan".
+  somebody working in it (a dialog, menu or command form open, or a key, the pointer, the wheel or touch used in the last 10 s): it then only
+  offers "Show on plan". Only the tab in front is drawn, so no other one follows.
 - Navigation history (back/forward per panel), breadcrumbs from the document's location path,
   "go to parent location's synoptic".
 - Deep links: `/synoptics/{id}?focus=<deviceId>&zoom=`.

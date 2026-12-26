@@ -29,11 +29,13 @@ export function ShowOnPlan() {
       : bestPlan(plans.data.items, chainOf(locations.data.items, info.data.locationId));
   useEffect(() => {
     if (plan !== undefined) {
-      navigate(`/synoptics/${plan}?focus=${device}`);
+      // In the place of this address: "back" must not come here again and be sent on.
+      navigate(`/synoptics/${plan}?focus=${device}`, { replace: true });
     }
   }, [plan, device, navigate]);
-  if (plans.error !== null) {
-    return <ErrorView title={errorText(plans.error).title} />;
+  const failed = plans.error ?? info.error ?? locations.error;
+  if (failed !== null) {
+    return <ErrorView title={errorText(failed).title} />;
   }
   const waiting = plans.data === undefined || info.data === undefined || locations.data === undefined;
   return (

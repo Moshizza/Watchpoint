@@ -22,14 +22,16 @@ export function FollowAlarms({ onFollow }: { onFollow: (device: string) => void 
   const seen = useRef<Set<string>>(undefined);
   const lastInput = useRef(0);
   useEffect(() => {
-    const used = () => {
-      lastInput.current = Date.now();
+    // Zooming with the wheel and a long drag are work too: the end of a drag and a move with a button down count.
+    const used = (event: Event) => {
+      if (event.type !== 'pointermove' || (event as PointerEvent).buttons > 0) {
+        lastInput.current = Date.now();
+      }
     };
-    window.addEventListener('pointerdown', used, true);
-    window.addEventListener('keydown', used, true);
+    const inputs = ['pointerdown', 'pointermove', 'pointerup', 'keydown', 'wheel', 'touchmove'] as const;
+    inputs.forEach((type) => window.addEventListener(type, used, true));
     return () => {
-      window.removeEventListener('pointerdown', used, true);
-      window.removeEventListener('keydown', used, true);
+      inputs.forEach((type) => window.removeEventListener(type, used, true));
     };
   }, []);
   useEffect(() => {
