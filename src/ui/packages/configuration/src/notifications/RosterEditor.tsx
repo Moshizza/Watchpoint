@@ -1,6 +1,6 @@
 import { useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useRef } from 'react';
 import { useParams } from 'react-router';
 import { EditorSection } from '../alarms/alarmFields.tsx';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
@@ -10,6 +10,7 @@ import { buttonClass } from '../shared/Dialog.tsx';
 import { fieldIdOf } from '../shared/problems.ts';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
+import { Field, ZoneSelect } from './Field.tsx';
 import { HeldInput, wholeNumber } from './HeldInput.tsx';
 import { RecipientsField, type Recipient } from './recipients.tsx';
 import {
@@ -23,32 +24,6 @@ import {
 } from './rosters.ts';
 
 const entriesOf = (parts: EditorParts) => (parts.value['entries'] as RosterEntry[] | undefined) ?? [];
-
-function Field(props: {
-  label: string;
-  hint?: string;
-  id?: string;
-  messages?: readonly string[];
-  children(aria: { id: string; 'aria-invalid': boolean; 'aria-describedby': string }): ReactNode;
-}) {
-  const own = useId();
-  const id = props.id ?? own;
-  const messages = props.messages ?? [];
-  return (
-    <div className="flex flex-col gap-1 text-sm">
-      <label htmlFor={id} className="font-medium">
-        {props.label}
-      </label>
-      {props.children({ id, 'aria-invalid': messages.length > 0, 'aria-describedby': `${id}-hint ${id}-problems` })}
-      {props.hint === undefined ? null : (
-        <span id={`${id}-hint`} className="text-xs text-wp-text-muted">
-          {props.hint}
-        </span>
-      )}
-      <FieldProblems messages={messages} id={`${id}-problems`} />
-    </div>
-  );
-}
 
 function Shifts(props: {
   shifts: readonly RosterShift[];
@@ -269,7 +244,6 @@ function RosterForm(props: { parts: EditorParts; isNew: boolean; swapOn: string 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, parts.readOnly, swapOn]);
 
-  const zones = Intl.supportedValuesOf('timeZone');
   return (
     <div className="flex flex-col gap-4">
       <EditorSection title={t('config.notifications.rosters.general')}>
@@ -295,21 +269,13 @@ function RosterForm(props: { parts: EditorParts; isNew: boolean; swapOn: string 
           messages={parts.messagesAt('/timeZone')}
         >
           {(aria) => (
-            <select
+            <ZoneSelect
               {...aria}
-              className={fieldClass}
               value={zone}
-              onChange={(event) => {
-                set('timeZone', event.target.value === '' ? undefined : event.target.value);
+              onChange={(next) => {
+                set('timeZone', next);
               }}
-            >
-              <option value="">{t('config.notifications.rosters.siteTimeZone')}</option>
-              {(zone === '' || zones.includes(zone) ? zones : [zone, ...zones]).map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
+            />
           )}
         </Field>
         <RecipientsField

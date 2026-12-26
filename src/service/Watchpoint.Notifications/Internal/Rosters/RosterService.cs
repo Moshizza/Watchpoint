@@ -175,21 +175,21 @@ internal sealed class RosterService(NotificationConfigStore store, RosterDuty du
         [.. (alarms?.List(draft) ?? []).Where(a => AlarmNotificationHook.ParseRecipients(a.Parameters).Any(r => r is RecipientRef.Roster named && named.Id == roster))
             .Select(a => a.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
 
-    /// <summary>Whether a roster names a contact.</summary>
+    /// <summary>The names of the rosters that name a contact.</summary>
     /// <param name="contact">The contact.</param>
     /// <param name="draft">The entries published with the change, which may delete or change the rosters.</param>
     /// <param name="ct">The cancellation token.</param>
-    /// <returns><see langword="true"/> when one does.</returns>
-    public async Task<bool> UsesAsync(ContactId contact, IReadOnlyCollection<DraftEntry> draft, CancellationToken ct) =>
-        Uses(await store.GetAsync(ct).ConfigureAwait(false), contact, draft);
+    /// <returns>The names; none when the contact can go.</returns>
+    public async Task<IReadOnlyList<string>> NamingAsync(ContactId contact, IReadOnlyCollection<DraftEntry> draft, CancellationToken ct) =>
+        Naming(await store.GetAsync(ct).ConfigureAwait(false), contact, draft);
 
-    /// <inheritdoc cref="UsesAsync"/>
-    public static bool Uses(Snapshot snapshot, ContactId contact, IReadOnlyCollection<DraftEntry> draft)
+    /// <inheritdoc cref="NamingAsync"/>
+    public static IReadOnlyList<string> Naming(Snapshot snapshot, ContactId contact, IReadOnlyCollection<DraftEntry> draft)
     {
         var changed = draft.Where(e => e.Ref.Type == NotificationObjectType.RosterType).ToList();
         var live = snapshot.Rosters.Values.Where(r => changed.All(c => c.Ref.Id != r.Id.Value)).Select(r => r.Document);
-        return live.Concat(changed.Where(c => c.Operation != EntryOperation.Delete && c.Content is not null).Select(c => NotificationsJson.Deserialize<RosterDocument>(c.Content!.Value)!))
-            .Any(r => ContactsOf(r).Contains(contact.Value));
+        return [.. live.Concat(changed.Where(c => c.Operation != EntryOperation.Delete && c.Content is not null).Select(c => NotificationsJson.Deserialize<RosterDocument>(c.Content!.Value)!))
+            .Where(r => ContactsOf(r).Contains(contact.Value)).Select(r => r.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
     }
 
     private static IEnumerable<Guid> ContactsOf(RosterDocument roster) =>

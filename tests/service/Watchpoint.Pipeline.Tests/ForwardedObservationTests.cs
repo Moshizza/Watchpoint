@@ -104,6 +104,26 @@ public sealed class ForwardedObservationTests : IAsyncDisposable
         _subscriberA.Records.Count.ShouldBe(6, "the records of B were replayed first");
     }
 
+    [Fact]
+    public async Task PIP_U_131_A_partition_that_comes_here_ends_the_wait_for_an_answer_of_its_former_owner()
+    {
+        await StartAsync();
+        await GainAsync(_b, _ownsB, 7);
+        await Eventually.UntilAsync(() => _a.Transport.Listens(_p), ct: Ct);
+        _a.Transport.Silent = true;
+        var call = _a.IngestAsync(_a.Event(_a.Door));
+        await Eventually.UntilAsync(() => _a.Records().Count == 1, ct: Ct);
+        var asked = _a.Time.GetUtcNow();
+
+        await _ownsB.HandOverAsync(_p, Ct);
+        await _b.Router.OwnershipChangesApplied();
+        await GainAsync(_a, _ownsA, 9);
+        (await _a.PumpAsync(call, TimeSpan.FromMilliseconds(100))).Accepted.ShouldBe(1);
+
+        (_a.Time.GetUtcNow() - asked).ShouldBeLessThan(TimeSpan.FromSeconds(3), "not the 5 s of the request");
+        _a.Records().Count.ShouldBe(1, "what the former owner wrote is found in the log");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
