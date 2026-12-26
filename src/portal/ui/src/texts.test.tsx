@@ -42,13 +42,38 @@ describe('texts', () => {
     const named = sources.flatMap((file) =>
       [
         ...readFileSync(file, 'utf8').matchAll(
-          /['"`]((?:frame|menu|start|signIn|secondFactor|password|account|people|staff|notFound|role)\.[\w.]+)['"`]/g,
+          /['"`]((?:frame|menu|start|sites|licence|requests|comments|upload|orders|signIn|secondFactor|password|account|people|staff|notFound|role)\.[\w.]+)['"`]/g,
         ),
       ].map((match) => match[1] ?? ''),
     );
-    expect(named.length).toBeGreaterThan(80);
+    expect(named.length).toBeGreaterThan(150);
     // `staff.sales` and the like are roles, which have their texts below `role`.
     expect(named.filter((key) => !(key in texts) && !(`role.${key}` in texts))).toEqual([]);
+
+    // Words that the portal answers with, which have a text each.
+    const schemas = (
+      JSON.parse(readFileSync(`${root}openapi/v1.json`, 'utf8')) as {
+        components: { schemas: Record<string, { enum?: (string | null)[] }> };
+      }
+    ).components.schemas;
+    const editions = readFileSync(`${root}../../service/Watchpoint.Licensing.Format/Editions.cs`, 'utf8');
+    const words = [
+      ...[...editions.matchAll(/^ +\["(\w+)"\] = new EditionDefaults/gm)].map(
+        (match) => `licence.editions.${match[1]}`,
+      ),
+      ...Object.entries({
+        RequestStatus: ['requests.status', 'requests.next'],
+        RequestKind: ['requests.kinds'],
+        LicenceModelKind: ['licence.models'],
+        ItemKind: ['licence.items'],
+      }).flatMap(([name, places]) =>
+        places.flatMap((place) =>
+          (schemas[name]?.enum ?? []).filter((word) => word !== null).map((word) => `${place}.${word}`),
+        ),
+      ),
+    ];
+    expect(words.length).toBeGreaterThan(25);
+    expect(words.filter((key) => !(key in texts))).toEqual([]);
 
     const outcomes = `${root}../Watchpoint.Portal/Web/Outcome.cs`;
     expect(existsSync(outcomes)).toBe(true);

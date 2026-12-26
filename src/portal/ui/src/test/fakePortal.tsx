@@ -53,7 +53,8 @@ export function fakePortal(answers: Record<string, (body: unknown) => Response |
   const api = createApi(async (request) => {
     const { pathname, search } = new URL(request.url);
     const text = await request.text();
-    const body: unknown = text === '' ? undefined : JSON.parse(text);
+    const file = request.headers.get('Content-Type') === 'application/octet-stream';
+    const body: unknown = text === '' ? undefined : file ? text : JSON.parse(text);
     portal.calls.push({
       to: `${request.method} ${pathname}${search}`,
       body,

@@ -5,6 +5,7 @@ import {
   type InputHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
   useId,
   useRef,
   useState,
@@ -31,6 +32,21 @@ export function Field({
           {hint}
         </p>
       )}
+    </div>
+  );
+}
+
+export function TextArea({
+  label,
+  ...area
+}: { label: string } & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'id' | 'className'>) {
+  const id = useId();
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="text-sm font-medium">
+        {label}
+      </label>
+      <textarea id={id} className={field} dir="auto" {...area} />
     </div>
   );
 }

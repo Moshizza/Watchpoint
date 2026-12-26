@@ -1,4 +1,5 @@
 import { useT } from '@watchpoint/i18n';
+import { QrCode } from '@watchpoint/ui';
 import { type FormEvent, useState } from 'react';
 import { type Schema, result } from '../api.ts';
 import { Button, Field, Problem, useAction } from './forms.tsx';
@@ -55,6 +56,8 @@ export function SecondFactorSetup({ onDone }: { onDone: () => void }) {
   };
   return (
     <form className="flex flex-col gap-4" onSubmit={submit}>
+      <p>{t('secondFactor.scan')}</p>
+      <QrCode value={setup.uri} title={t('secondFactor.qr')} />
       <p>{t('secondFactor.enterKey')}</p>
       <p className="rounded-md border border-wp-border bg-wp-bg p-3 font-mono break-words" dir="ltr">
         {setup.secret.match(/.{1,4}/g)?.join(' ')}

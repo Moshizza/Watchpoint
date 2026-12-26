@@ -1,6 +1,6 @@
 import { ApiError, type SignInResult, type TotpEnrolment } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
-import { QRCodeSVG } from 'qrcode.react';
+import { QrCode } from '@watchpoint/ui';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useOperation } from '../app/context.tsx';
 import { useErrorText } from '../shared/errors.ts';
@@ -98,14 +98,7 @@ export function SecondFactorSetup(props: {
       {enrolment && (
         <>
           <p className="text-sm">{t('signIn.setup.scan')}</p>
-          <QRCodeSVG
-            value={enrolment.otpAuthUri}
-            size={192}
-            marginSize={4}
-            title={t('signIn.setup.qr')}
-            data-testid="second-factor-qr"
-            className="mx-auto rounded-md"
-          />
+          <QrCode value={enrolment.otpAuthUri} title={t('signIn.setup.qr')} testId="second-factor-qr" />
           <div className="space-y-1 text-sm">
             <p id="second-factor-key">{t('signIn.setup.key')}</p>
             <code dir="ltr" aria-labelledby="second-factor-key" className="block break-words font-mono select-all">

@@ -101,7 +101,7 @@ test('LPT-I-011 a customer signs in, sets up the second factor and invites a col
   await accessible(page, 'recovery codes');
   const recovery = await page.locator('ul li').first().innerText();
   await page.getByRole('button', { name: 'I have kept these codes' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Sites' })).toBeFocused();
 
   await page.getByRole('navigation').getByRole('link', { name: 'People' }).click();
   await accessible(page, 'people');
@@ -121,7 +121,7 @@ test('LPT-I-011 a customer signs in, sets up the second factor and invites a col
   await expect(page.getByRole('heading', { name: 'My account' })).toBeVisible();
   expect(files.filter((file) => file.includes('staff'))).toEqual([]);
   await page.goto('/staff/people');
-  await expect(page.getByRole('heading', { name: 'Welcome' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sites' })).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByLabel('Password')).toBeVisible();
 
@@ -131,7 +131,7 @@ test('LPT-I-011 a customer signs in, sets up the second factor and invites a col
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.getByLabel('Code').fill(recovery);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sites' })).toBeVisible();
   expect(wrong).toEqual([]);
 
   const other = await browser.newContext({ locale: 'fr-FR' });

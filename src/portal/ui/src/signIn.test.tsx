@@ -38,7 +38,7 @@ describe('sign-in', () => {
     await press('Sign in');
     await type('Code', '123456');
     await press('Sign in');
-    expect(await screen.findByText('You are signed in as', { exact: false })).toBeTruthy();
+    expect(await screen.findByText('Amina')).toBeTruthy();
     expect(fake.portal.changes()).toEqual([
       { to: 'POST /api/v1/session', body: { email: 'amina@example.com', password: 'wrong' }, token: 'token-1' },
       { to: 'POST /api/v1/session', body: { email: 'amina@example.com', password: 'right' }, token: 'token-1' },
@@ -73,7 +73,7 @@ describe('sign-in', () => {
     expect(await screen.findByText('CODE-TWO')).toBeTruthy();
 
     await press('I have kept these codes');
-    expect(await screen.findByRole('heading', { name: 'Welcome' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'Sites' })).toBeTruthy();
     expect(screen.queryByText('CODE-TWO')).toBeNull();
   });
 
