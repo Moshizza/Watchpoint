@@ -55,6 +55,10 @@ internal sealed class HistoryHarness : IDisposable
         Writers = new HistoryWriters(Registry, Enrichment, Catalog, Store, Policies, Cache, _loggers, RegistryCatchUp);
     }
 
+    /// <summary>A runner that asks for leases, as in a cluster.</summary>
+    public ConsumerRunner RunnerWith(Watchpoint.Kernel.Time.ILeaseGate gate) =>
+        new(Consumers, Registry, Settings, Time, Metrics, Lag, _loggers.CreateLogger<ConsumerRunner>(), gate: gate);
+
     public ILogRecordTypeRegistry Registry { get; }
 
     public FakeTimeProvider Time { get; }

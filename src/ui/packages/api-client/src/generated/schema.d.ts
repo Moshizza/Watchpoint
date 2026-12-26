@@ -2455,7 +2455,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Per-entry diff against live (CFG §7.4) */
+        /** Per-entry diff against live (CFG §7.4), with the names of the objects by id (CFG §7.5) */
         get: operations["Drafts_Diff"];
         put?: never;
         post?: never;
