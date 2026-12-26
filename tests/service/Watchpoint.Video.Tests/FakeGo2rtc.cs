@@ -28,6 +28,9 @@ internal sealed class FakeGo2rtc : IGatewayClient, IGatewayProcess, IGatewayFile
 
     public string Program => "/opt/watchpoint/go2rtc";
 
+    /// <summary>Gets or sets how often the program cannot be started.</summary>
+    public int FailedStarts { get; set; }
+
     public int Starts { get; private set; }
 
     public int Restarts { get; private set; }
@@ -45,6 +48,12 @@ internal sealed class FakeGo2rtc : IGatewayClient, IGatewayProcess, IGatewayFile
 
     public Task StartAsync(GatewayProgram program, CancellationToken ct)
     {
+        if (FailedStarts > 0)
+        {
+            FailedStarts--;
+            throw new IOException("no such program");
+        }
+
         Starts++;
         return Task.CompletedTask;
     }

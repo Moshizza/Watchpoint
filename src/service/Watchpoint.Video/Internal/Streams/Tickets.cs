@@ -11,7 +11,8 @@ namespace Watchpoint.Video.Internal.Streams;
 /// <param name="Stream">The stream.</param>
 /// <param name="Camera">The camera.</param>
 /// <param name="Requester">Who may use it.</param>
-internal sealed record TicketGrant(LiveStream Stream, DeviceId Camera, VideoRequester Requester);
+/// <param name="Until">When the session is over at the latest (spec IDN §6.3).</param>
+internal sealed record TicketGrant(LiveStream Stream, DeviceId Camera, VideoRequester Requester, DateTimeOffset Until);
 
 /// <summary>
 /// The tickets of this node (spec VID §6): 256 random bits, good once, for one stream, one session and one address, for 30 s. Only a hash is kept. The node

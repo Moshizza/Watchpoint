@@ -19,6 +19,9 @@ internal interface ICameras
     /// <summary>Finds a camera.</summary>
     Result<CameraProvider> Find(DeviceId camera);
 
+    /// <summary>Whether a camera is still there and in use: it, and its connection, are enabled.</summary>
+    bool IsInUse(DeviceId camera);
+
     /// <summary>The name of a camera, for people.</summary>
     string? NameOf(DeviceId camera);
 
@@ -30,7 +33,7 @@ internal interface ICameras
 /// The providers behind the connections of this node (spec VID §5). The answers of a connector are shown as they are only when the node has a text for them:
 /// anything else is <c>video.source.failed</c>, without what the connector wrote.
 /// </summary>
-internal sealed class Cameras(IRegistryReader registry, IConnectionVideoChannel channel, ILogger<Cameras> logger) : ICameras
+internal sealed class Cameras(IRegistryReader registry, IConnectionManager connections, IConnectionVideoChannel channel, ILogger<Cameras> logger) : ICameras
 {
     private static readonly HashSet<string> _shown = new(StringComparer.Ordinal)
     {
@@ -57,6 +60,11 @@ internal sealed class Cameras(IRegistryReader registry, IConnectionVideoChannel 
             return answer.TryGetValue(out var message, out var refused) ? message : VideoCalls.Refuse(refused);
         }));
     }
+
+    public bool IsInUse(DeviceId camera) =>
+        registry.GetDevice(camera).TryGetValue(out var device, out _) && device is { Enabled: true, Orphaned: false }
+        && registry.GetServer(device.ServerId).TryGetValue(out var server, out _)
+        && connections.Get(server.ConnectionId).TryGetValue(out var connection, out _) && connection.Enabled;
 
     public string? NameOf(DeviceId camera) => registry.GetDevice(camera).TryGetValue(out var device, out _) ? device.DisplayName?.Default ?? device.VendorName : null;
 

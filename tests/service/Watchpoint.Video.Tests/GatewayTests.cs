@@ -178,6 +178,37 @@ public sealed class GatewayTests : IDisposable
     }
 
     [Fact]
+    public async Task VID_U_075_The_watch_goes_on_after_an_error()
+    {
+        await using var node = new VideoHarness();
+        var failures = 0;
+        node.Monitor.Up += _ => failures++ == 0 ? throw new InvalidOperationException("once") : Task.CompletedTask;
+        node.Monitor.Start();
+
+        await node.AdvanceUntilAsync(() => failures > 1);
+
+        await node.AdvanceUntilAsync(() => node.Monitor.IsUp);
+        node.Logs.WithEventId(3315).ShouldHaveSingleItem().Properties["Error"].ShouldBe("InvalidOperationException");
+
+        // And it still ends who should have ended.
+        node.Go2rtc.Consumers.Add(GatewayMonitor.ViewerAgent + "stray");
+        await node.AdvanceUntilAsync(() => node.Go2rtc.Restarts == 1);
+    }
+
+    [Fact]
+    public async Task VID_U_075_A_program_that_cannot_be_started_is_tried_again()
+    {
+        await using var node = new VideoHarness();
+        node.Go2rtc.FailedStarts = 2;
+        node.Monitor.Start();
+
+        await node.AdvanceUntilAsync(() => node.Monitor.IsUp);
+
+        node.Go2rtc.Starts.ShouldBe(1);
+        node.Logs.WithEventId(3315).Count().ShouldBe(2);
+    }
+
+    [Fact]
     public async Task VID_U_002_Without_go2rtc_the_node_has_no_video()
     {
         await using var node = new VideoHarness();

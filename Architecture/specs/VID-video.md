@@ -63,7 +63,7 @@ Measurements and reasons: [ADR-004](../decisions/ADR-004-media-gateway-go2rtc.md
   :<Video:WebRtcPort>` (UDP+TCP, default 8555) with `candidates` = node addresses and `Video:WebRtcCandidates` and **no STUN server**; no static streams;
   `log.level: warn`; `ffmpeg.bin` = the shipped FFmpeg, used for single pictures only. When the data folder is too long for the path of a socket, the socket is in
   the folder for temporary files.
-- **Health**: `GET /api` every 10 s; three missed answers restart it. After a restart the node adds the streams again; viewers connect again with a new ticket.
+- **Health**: `GET /api` every 10 s; three missed answers restart it. An error in the watch itself, or a program that cannot be started, is tried again after 10 s. After a restart the node adds the streams again; viewers connect again with a new ticket.
   For its first 10 s a gateway that does not answer yet is `starting`, and health does not call it down.
   Without the program (log 3302) the node has no video and is otherwise the same.
 - **No transcoding.** H.265 is passed on; a client that cannot show it is told so and may take another profile.
@@ -163,15 +163,19 @@ public sealed record StreamTicket(string Ticket /* 256-bit random, base64url */,
 2. Resolve the camera's connection → `IVideoProvider` (`video.camera.no_provider` otherwise),
    capability check.
 3. **Reuse**: live streams are shared per (camera, profile); playback streams are per viewer. The connector is asked for the source at every request, so that a
-   camera that was disabled or has another password is noticed.
+   camera that was disabled or has another password is noticed. When the address is another one and nobody watches, the stream starts afresh in go2rtc, which may
+   still be trying the old address for somebody who has left; who watches keeps the stream, and go2rtc goes on with the new address when the old one ends.
 4. Get source (with credentials from the provider; credentials embedded in the go2rtc source URL
    only, never logged: every address in what go2rtc writes is cut to its kind), register with go2rtc
    if not registered; refresh sources that expire (`ExpiresAt` − 10 s) transparently.
 5. Issue a **one-time ticket** bound to (user session, stream key, client IP), valid 30 s for the
    first connection; the proxy consumes it, also when it was not good. Only the node that gave it knows it (as a hash).
-   **While a stream runs** the node asks every second for the session and the right, whatever node took them away: the stream then ends within 2 s of the
-   moment this node knows (IDN §6.2, RGT §11.1), with close code 4000 and a reason: `sessionRevoked`, `rightLost`, `gatewayLost`, `protocol`, `shutdown`,
-   `unconfirmed`. The last one is of a node that cannot read who was signed out: a stream there ends when the access token it was asked for with is over
+   **While a stream runs** the node asks every second for the session, the right and the camera, whatever node took them away: the stream then ends within 2 s of the
+   moment this node knows (IDN §6.2, RGT §11.1), with close code 4000 and a reason: `sessionRevoked`, `sessionEnded`, `rightLost`, `cameraGone`, `gatewayLost`, `protocol`, `shutdown`,
+   `unconfirmed`. `cameraGone`: the camera or its connection was removed or disabled, or the camera is no longer known to its system.
+   `sessionEnded`: "revoked" (`ISessionRegistry.IsRevoked`) does not cover a session that is over by itself, so a stream has an end from the start: the
+   longest time of the session, or `Identity:RefreshIdleLifetime` after the ticket, whichever comes first (IDN §6.3). A client that is still signed in
+   then asks for a new ticket. The last one is of a node that cannot read who was signed out: a stream there ends when the access token it was asked for with is over
    (IDN §6.2), and live video belongs to the reads that go on until then.
 6. Audit `video.liveViewed` (aggregated per user × camera × 10 min) and `video.playbackViewed`
    (range) — AUD action catalogue additions.
@@ -273,6 +277,7 @@ Errors: `video.camera.no_provider`, `video.camera.offline`, `video.capability.un
 | 3312 | Information | Stream of camera {Camera} for {User} ended: {Reason} |
 | 3313 | Warning | Streams could not be tidied: {Error} |
 | 3314 | Warning | The media gateway did not confirm the end of a stream of camera {Camera}; it is watched |
+| 3315 | Error | The watch over the media gateway failed and goes on: {Error} |
 | 3320 | Information | PTZ lock on {Camera} taken by {User} (priority {Priority}) |
 | 3330 | Information | Export {ExportId} for {Cameras} cameras ready ({Bytes} bytes) |
 
@@ -284,7 +289,7 @@ Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.vie
 - go2rtc's interface is a Unix socket only the service's user reaches, behind a password; no RTSP listener; only the WebRTC port is exposed; the proxy validates
   tickets (one-time, short-lived, bound to session and IP) and enforces session revocation.
 - Camera credentials only travel from the provider to go2rtc over its socket; addresses of streams are in no log,
-  error, answer, audit record or file.
+  error, answer, audit record or file. A ticket is in no log either, also at `Debug`: the path is logged, never the query (API §10).
 - Bundled FFmpeg is an LGPL build (no GPL components) — licence check in CI (DEP).
 
 ## 14. Tests

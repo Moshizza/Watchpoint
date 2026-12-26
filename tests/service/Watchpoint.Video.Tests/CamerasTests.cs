@@ -23,7 +23,7 @@ public sealed class CamerasTests
     {
         using var logs = new LogCollector();
         using var loggers = LoggerFactory.Create(b => b.AddProvider(logs));
-        var cameras = new Cameras(null!, null!, loggers.CreateLogger<Cameras>());
+        var cameras = new Cameras(null!, null!, null!, loggers.CreateLogger<Cameras>());
 
         var error = cameras.Shown(TestIds.Device(1), Error.Unavailable(said, ("url", "rtsp://u:S3cret@10.0.0.5")));
 

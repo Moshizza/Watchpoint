@@ -30,6 +30,9 @@ internal static partial class VideoLog
     [LoggerMessage(EventId = 3313, Level = LogLevel.Warning, Message = "Streams could not be tidied: {Error}")]
     public static partial void TidyFailed(ILogger logger, string error);
 
+    [LoggerMessage(EventId = 3315, Level = LogLevel.Error, Message = "The watch over the media gateway failed and goes on: {Error}")]
+    public static partial void WatchFailed(ILogger logger, string error);
+
     [LoggerMessage(EventId = 3312, Level = LogLevel.Information, Message = "Stream of camera {Camera} for {User} ended: {Reason}")]
     public static partial void ViewerEnded(ILogger logger, Guid camera, Guid user, string reason);
 }
