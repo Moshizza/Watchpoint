@@ -26,6 +26,9 @@ internal static partial class CommandsLog
     [LoggerMessage(EventId = 2441, Level = LogLevel.Warning, Message = "Group {GroupId}: a group record could not be appended")]
     public static partial void GroupRecordFailed(ILogger logger, Exception exception, Guid groupId);
 
+    [LoggerMessage(EventId = 2445, Level = LogLevel.Warning, Message = "The group records could not be read; they are read again in 5 s")]
+    public static partial void GroupsNotFollowed(ILogger logger, Exception exception);
+
     [LoggerMessage(EventId = 2440, Level = LogLevel.Error, Message = "Command dispatch of connection {ConnectionId} failed")]
     public static partial void DispatchFailed(ILogger logger, Exception exception, Guid connectionId);
 

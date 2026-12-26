@@ -167,6 +167,11 @@ internal sealed class CommandProcessor
             store.Put(command, command.VerifiedAt ?? command.CompletedAt ?? now);
             _directory.Publish(command);
             Remember(command);
+            if (command.GroupId is not null)
+            {
+                GroupSink?.Changed(command);
+            }
+
             if (command.State == CommandState.Queued)
             {
                 Sink?.Restored(command);
@@ -293,7 +298,7 @@ internal sealed class CommandProcessor
 
                 if (refused.GroupId is { } group)
                 {
-                    GroupSink?.ChildRefused(group, refused.Id, envelope.Dev);
+                    GroupSink?.ChildRefused(group, refused.Id, envelope.Dev, at);
                 }
 
                 return null;

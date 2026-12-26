@@ -48,6 +48,7 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
 
     private static readonly Lazy<(IValueValidator Values, ILogRecordTypeRegistry Records)> _shared = new(Load);
     private readonly ILoggerFactory _loggerFactory;
+    private int _groupsRead;
 
     public CommandsHarness(Action<CommandsOptions>? configure = null, ICommandAuthorizer? authorizer = null, bool dispatch = false,
         IWorkOwnership? ownership = null, FakeSys? sys = null, int auditCapacity = 10_000)
@@ -75,7 +76,8 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
         StepUpGuard = new StepUpGuard(StepUp);
         var rights = authorizer ?? Authorizer;
         Validator = new CommandValidator(Registry, Types, _shared.Value.Values, rights, StepUpGuard, Connections, Options);
-        Groups = new GroupCommandCoordinator(Sys, _shared.Value.Records, Time, _loggerFactory.CreateLogger<GroupCommandCoordinator>());
+        Groups = new GroupCommandCoordinator(Sys, _shared.Value.Records, Options, Time, _loggerFactory.CreateLogger<GroupCommandCoordinator>());
+        Groups.Write(true); // alone, and nothing in the log
         var waiting = new CommandRights(rights, Registry, Types);
         Service = new CommandService(Validator, Processor, Directory, Operations, waiters, Registry, Types, _shared.Value.Values, rights, StepUpGuard, Time, Metrics,
             Groups, new GroupClientKeys(Sys, _shared.Value.Records, Options, Time), waiting, AuditTrail);
@@ -229,6 +231,19 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
         {
             Processor.OnRecords(partition.Key, [.. partition], recovering: true, followed: true);
         }
+    }
+
+    /// <summary>Reads the group records nobody gave this node yet, as <see cref="GroupFollower"/> does; tells how many.</summary>
+    public int ReadGroups()
+    {
+        var all = Sys.Records;
+        var before = _groupsRead;
+        for (; _groupsRead < all.Count; _groupsRead++)
+        {
+            Groups.Apply(new LogRecord(_groupsRead + 1, all[_groupsRead]));
+        }
+
+        return all.Count - before;
     }
 
     public Task TickAsync(DeviceId? device = null) => Partitions.TickAsync(Partitioning.Of(device ?? Door));

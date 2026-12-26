@@ -17,9 +17,9 @@ internal interface ICommandGroupSink
     void Changed(Command child);
 
     /// <summary>A child was refused by validation (no <c>command.requested</c>).</summary>
-    void ChildRefused(CommandId group, CommandId child, DeviceId? target);
+    void ChildRefused(CommandId group, CommandId child, DeviceId? target, DateTimeOffset at);
 
-    /// <summary>Forgets the groups completed before <paramref name="before"/>.</summary>
+    /// <summary>Forgets the groups completed before <paramref name="before"/>, and those that never completed a day later.</summary>
     void Prune(DateTimeOffset before);
 }
 
@@ -81,27 +81,41 @@ internal sealed record GroupRequest(CommandId Id, CommandRequest Request, IReadO
     string? ClientKey = null, string? Content = null, Risk? Risk = null, IReadOnlyDictionary<string, WpValue>? Arguments = null);
 
 /// <summary>
-/// The counters of the groups (spec CMD §10): fed by the processor with every change of a child, publishes
-/// <c>commandGroup.progress</c> at most every 500 ms per group and <c>commandGroup.completed</c> once every child is
-/// terminal (log 2430). Groups are kept in memory for the read cache's 24 h after completion.
+/// The groups and their counters (spec CMD §10), on every node: from the group records of <c>WP_SYS</c> (<see cref="GroupFollower"/>)
+/// and from the processor, which tells every change of a child, whichever node runs it. The two come in any order. The node that
+/// writes (<see cref="Write"/>) appends <c>commandGroup.progress</c> at most every 500 ms per group and
+/// <c>commandGroup.completed</c> once every child is terminal (log 2430); these records name the children that ended, so a node
+/// that starts later finds them. Groups are kept for the read cache's 24 h after completion.
 /// </summary>
 internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposable
 {
     /// <summary>The shortest interval between two progress records of a group.</summary>
     public static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(500);
 
+    /// <summary>The most children one record names (about 130 bytes each).</summary>
+    public const int MaxEndedPerRecord = 2_000;
+
+    /// <summary>How long after its request a group can still be of interest: a day until its commands start, a day after its end.</summary>
+    public static readonly TimeSpan Kept = CommandsOptions.MaxNotBeforeAhead + CommandsOptions.ReadCacheRetention + TimeSpan.FromHours(2);
+
+    private static readonly TimeSpan _repeatAppend = TimeSpan.FromSeconds(5);
+
     private readonly ConcurrentDictionary<CommandId, GroupState> _groups = new();
     private readonly ConcurrentDictionary<Task, byte> _appends = new();
     private readonly ICommandSysRecords _sys;
     private readonly ILogRecordTypeRegistry _registry;
+    private readonly CommandsOptions _options;
     private readonly TimeProvider _time;
     private readonly ILogger<GroupCommandCoordinator> _logger;
     private readonly CancellationTokenSource _stop = new();
+    private readonly Dictionary<(UserId, string), (CommandId Group, DateTimeOffset At)> _keys = [];
+    private volatile bool _writing;
 
-    public GroupCommandCoordinator(ICommandSysRecords sys, ILogRecordTypeRegistry registry, TimeProvider time, ILogger<GroupCommandCoordinator> logger)
+    public GroupCommandCoordinator(ICommandSysRecords sys, ILogRecordTypeRegistry registry, CommandsOptions options, TimeProvider time, ILogger<GroupCommandCoordinator> logger)
     {
         _sys = sys;
         _registry = registry;
+        _options = options;
         _time = time;
         _logger = logger;
         CommandRecordCodec.RegisterGroups(registry);
@@ -111,10 +125,12 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
     public async Task BeginAsync(GroupRequest group, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(group);
-        _groups[group.Id] = new GroupState(group);
+        var state = new GroupState(group.RequestedAt);
+        state.Start(group);
+        _groups[group.Id] = state;
         var request = group.Request;
         var body = new CommandGroupRequestedBody(group.Id, request.Path, request.Arguments, request.Issuer, group.Targets.Count, group.Targets, group.RetryOf,
-            group.ClientKey, group.Content);
+            group.ClientKey, group.Content, request.Reason, request.Priority, request.Timeout);
         await _sys.AppendAsync(Envelope(CommandGroupRecordKinds.Requested, group.Request, group.Id, body, group.RequestedAt), ct).ConfigureAwait(false);
     }
 
@@ -144,11 +160,52 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
         _ = running.ContinueWith(t => _appends.TryRemove(t, out _), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
+    /// <summary>
+    /// Whether this node writes the progress and the end of the groups: the owner of partition 0, once it has read what is in the log.
+    /// The first thing it does is what the node before it did not write any more.
+    /// </summary>
+    /// <param name="writes">Whether it writes from now on.</param>
+    public void Write(bool writes)
+    {
+        _writing = writes;
+        if (!writes)
+        {
+            return;
+        }
+
+        foreach (var group in _groups.Values)
+        {
+            lock (group)
+            {
+                if (group.Request is not null && group.HasUnwritten)
+                {
+                    Publish(group, _time.GetUtcNow());
+                }
+            }
+        }
+    }
+
+    /// <summary>A record of <c>WP_SYS</c>, in the order of the stream, written by any node.</summary>
+    /// <param name="record">A readable <c>commandGroup.*</c> record.</param>
+    public void Apply(LogRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        var envelope = record.Envelope;
+        if (envelope.Kind == CommandGroupRecordKinds.Requested)
+        {
+            Requested(record.BodyAs<CommandGroupRequestedBody>(_registry), envelope);
+        }
+        else if (envelope.Kind is CommandGroupRecordKinds.Progress or CommandGroupRecordKinds.Completed)
+        {
+            Written(record.BodyAs<CommandGroupProgressBody>(_registry), envelope.Kind == CommandGroupRecordKinds.Completed);
+        }
+    }
+
     /// <summary>Forgets a group that got no children: the same request was recorded first by another node.</summary>
     public void Withdraw(CommandId id) => _groups.TryRemove(id, out _);
 
-    /// <summary>A group, if it is known (in memory since its request).</summary>
-    public GroupRequest? Find(CommandId id) => _groups.TryGetValue(id, out var group) ? group.Request : null;
+    /// <summary>A group, if it is known.</summary>
+    public GroupRequest? Find(CommandId id) => Known(id)?.Request;
 
     /// <summary>
     /// The group with its counters and children. With <paramref name="visible"/>, they cover only those devices (spec CMD §11),
@@ -156,7 +213,7 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
     /// </summary>
     public CommandGroup? View(CommandId id, IReadOnlySet<DeviceId>? visible = null)
     {
-        if (!_groups.TryGetValue(id, out var group))
+        if (Known(id) is not { } group)
         {
             return null;
         }
@@ -169,7 +226,7 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
                 return null;
             }
 
-            var request = group.Request;
+            var request = group.Request!;
             return new CommandGroup(id, request.Request.Path, request.Request.Issuer, request.RequestedAt, share.Counters,
                 [.. share.Targets.Select(i => request.Targets[i]).Select(t => group.Children.TryGetValue(t, out var c)
                     ? new CommandGroupChild(t, c.Id, c.State) : new CommandGroupChild(t, null, CommandState.Requested))],
@@ -183,7 +240,7 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
     /// </summary>
     public CommandGroupLiveItem? Item(CommandId id, IReadOnlySet<DeviceId>? visible, IUserNames names)
     {
-        if (!_groups.TryGetValue(id, out var group))
+        if (Known(id) is not { } group)
         {
             return null;
         }
@@ -196,7 +253,7 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
                 return null;
             }
 
-            var request = group.Request;
+            var request = group.Request!;
             var c = share.Counters;
             var item = share.Item ??= new(id.Value, request.Request.Path.Value, request.Request.Issuer.Identity.Value, request.RequestedAt,
                 c.Total, c.Succeeded, c.Failed, c.TimedOut, c.Verified, c.Unverified, c.Rejected, c.Pending, request.RetryOf?.Value, share.CompletedAt);
@@ -208,14 +265,14 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
     /// <summary>The targets whose child failed, timed out or expired (what "retry failed" sends again).</summary>
     public IReadOnlyList<DeviceId> FailedTargets(CommandId id)
     {
-        if (!_groups.TryGetValue(id, out var group))
+        if (Known(id) is not { } group)
         {
             return [];
         }
 
         lock (group)
         {
-            return [.. group.Request.Targets.Where(t => group.Children.TryGetValue(t, out var c)
+            return [.. group.Request!.Targets.Where(t => group.Children.TryGetValue(t, out var c)
                 && c.State is CommandState.Failed or CommandState.TimedOut or CommandState.Expired)];
         }
     }
@@ -223,26 +280,27 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
     public void Changed(Command child)
     {
         ArgumentNullException.ThrowIfNull(child);
-        if (child.GroupId is { } id && _groups.TryGetValue(id, out var group))
+        if (child.GroupId is { } id)
         {
-            Update(group, child.Target, new Child(child.Id, child.State, CommandStateMachine.IsTerminal(child)));
+            var terminal = CommandStateMachine.IsTerminal(child);
+            Update(id, child.Target, new Child(child.Id, child.State, terminal, terminal ? child.VerifiedAt ?? child.CompletedAt ?? _time.GetUtcNow() : null));
         }
     }
 
-    public void ChildRefused(CommandId group, CommandId child, DeviceId? target)
+    public void ChildRefused(CommandId group, CommandId child, DeviceId? target, DateTimeOffset at)
     {
-        if (target is { } device && _groups.TryGetValue(group, out var state))
+        if (target is { } device)
         {
-            Update(state, device, new Child(child, CommandState.Rejected, Terminal: true));
+            Update(group, device, new Child(child, CommandState.Rejected, Terminal: true, at));
         }
     }
 
-    /// <summary>Forgets the groups completed before <paramref name="before"/>.</summary>
     public void Prune(DateTimeOffset before)
     {
+        var never = before + CommandsOptions.ReadCacheRetention - Kept;
         foreach (var (id, group) in _groups)
         {
-            if (group.CompletedAt is { } done && done <= before)
+            if (group.CompletedAt is { } done ? done <= before : group.Since <= never)
             {
                 _groups.TryRemove(id, out _);
             }
@@ -264,39 +322,133 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
         _stop.Dispose();
     }
 
-    private void Update(GroupState group, DeviceId target, Child child)
+    private GroupState? Known(CommandId id) => _groups.TryGetValue(id, out var group) && group.Request is not null ? group : null;
+
+    private void Requested(CommandGroupRequestedBody body, LogEnvelope envelope)
     {
+        if (body.ClientKey is { } key && !IsFirst((body.Issuer.Identity, key), body.GroupId, envelope.Ts))
+        {
+            return; // the same request on two nodes: the first record counts, this one got no children
+        }
+
+        var group = _groups.GetOrAdd(body.GroupId, _ => new GroupState(envelope.Ts));
         lock (group)
         {
-            if (group.CompletedAt is not null || (group.Children.TryGetValue(target, out var previous) && previous.Terminal))
+            if (group.Request is not null)
+            {
+                return; // requested here
+            }
+
+            var request = new CommandRequest(new CommandTargetSpec.Devices(body.Targets), body.Path, body.Args, body.Issuer, body.Reason, null, null, body.Priority, null,
+                body.Timeout, envelope.Corr with { Command = null });
+            group.Since = envelope.Ts;
+            group.Start(new GroupRequest(body.GroupId, request, body.Targets, envelope.Ts, body.RetryOf, body.ClientKey, body.Content));
+            Recount(group); // with the children that were faster
+            Progressed?.Invoke(body.GroupId);
+        }
+    }
+
+    /// <summary>Whether a group holds its client key, going through the records in order (like <see cref="GroupClientKeys"/>).</summary>
+    private bool IsFirst((UserId, string) key, CommandId group, DateTimeOffset at)
+    {
+        if (_keys.TryGetValue(key, out var first) && first.At + _options.IdempotencyWindow > at)
+        {
+            return first.Group == group;
+        }
+
+        foreach (var (old, held) in _keys)
+        {
+            if (held.At + _options.IdempotencyWindow <= at)
+            {
+                _keys.Remove(old);
+            }
+        }
+
+        _keys[key] = (group, at);
+        return true;
+    }
+
+    private void Written(CommandGroupProgressBody body, bool completed)
+    {
+        if (Known(body.GroupId) is not { } group)
+        {
+            return;
+        }
+
+        if (completed && body.Ended is null)
+        {
+            _groups.TryRemove(body.GroupId, out _); // from before the records named the children: it stays unknown, as it was then
+            return;
+        }
+
+        lock (group)
+        {
+            foreach (var end in body.Ended ?? [])
+            {
+                if (end.Target >= 0 && end.Target < group.Request!.Targets.Count)
+                {
+                    var target = group.Request.Targets[end.Target];
+                    group.Children[target] = group.Children.TryGetValue(target, out var child) && child.Terminal
+                        ? child with { Written = true } : new Child(end.Id, end.State, Terminal: true, end.At, Written: true);
+                }
+            }
+
+            group.CompletedWritten |= completed;
+            Recount(group);
+        }
+    }
+
+    private void Update(CommandId id, DeviceId target, Child child)
+    {
+        // A child can be known before its group: its partition is read apart from WP_SYS.
+        var group = _groups.GetOrAdd(id, _ => new GroupState(_time.GetUtcNow()));
+        lock (group)
+        {
+            if (group.Children.TryGetValue(target, out var previous) && previous.Terminal)
             {
                 return;
             }
 
-            var now = _time.GetUtcNow();
-            var before = group.Counters();
-            group.Children[target] = child with { EndedAt = child.Terminal ? now : null };
+            group.Children[target] = child;
+            if (group.Request is not null)
+            {
+                Recount(group);
+            }
+        }
+    }
+
+    /// <summary>Tells the new counters, if they are new: at once when the group is complete, else at most every 500 ms (under the group's lock).</summary>
+    private void Recount(GroupState group)
+    {
+        group.Version++;
+        var counters = group.Counters();
+        if (counters == group.Told)
+        {
+            return; // e.g. queued or dispatched: the counters did not change
+        }
+
+        var now = _time.GetUtcNow();
+        if (counters.Pending == 0)
+        {
+            group.CompletedAt ??= group.Children.Values.Max(c => c.EndedAt);
             group.Version++;
-            if (group.Counters() == before)
-            {
-                return; // e.g. queued or dispatched: the counters did not change
-            }
+            Publish(group, now);
+        }
+        else if (group.LastProgress is not { } last || now - last >= ProgressInterval)
+        {
+            Publish(group, now);
+        }
+        else
+        {
+            FlushAfter(group, last + ProgressInterval - now);
+        }
+    }
 
-            group.Dirty = true;
-            if (group.Children.Count == group.Request.Targets.Count && group.Children.Values.All(c => c.Terminal))
-            {
-                Complete(group, now);
-                return;
-            }
-
-            if (group.LastProgress is not { } last || now - last >= ProgressInterval)
-            {
-                Publish(group, CommandGroupRecordKinds.Progress, now);
-            }
-            else
-            {
-                group.Timer ??= _time.CreateTimer(_ => Flush(group), null, last + ProgressInterval - now, Timeout.InfiniteTimeSpan);
-            }
+    private void FlushAfter(GroupState group, TimeSpan delay)
+    {
+        if (!_stop.IsCancellationRequested)
+        {
+            group.Timer ??= _time.CreateTimer(_ => Flush(group), null, delay, Timeout.InfiniteTimeSpan);
         }
     }
 
@@ -306,7 +458,7 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
         {
             group.Timer?.Dispose();
             group.Timer = null;
-            if (!group.Dirty || group.CompletedAt is not null)
+            if (group.Told == group.Counters() && !(_writing && group.HasUnwritten))
             {
                 return;
             }
@@ -315,65 +467,110 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
             var now = _time.GetUtcNow();
             if (group.LastProgress is { } last && now - last < ProgressInterval)
             {
-                group.Timer = _time.CreateTimer(_ => Flush(group), null, last + ProgressInterval - now, Timeout.InfiniteTimeSpan);
+                FlushAfter(group, last + ProgressInterval - now);
                 return;
             }
 
-            Publish(group, CommandGroupRecordKinds.Progress, now);
+            Publish(group, now);
         }
     }
 
-    private void Complete(GroupState group, DateTimeOffset now)
-    {
-        group.Timer?.Dispose();
-        group.Timer = null;
-        group.CompletedAt = now;
-        group.Version++;
-        var counters = group.Counters();
-        Publish(group, CommandGroupRecordKinds.Completed, now);
-        CommandsLog.GroupCompleted(_logger, group.Request.Id.Value, counters);
-    }
-
-    /// <summary>Raised with the group id when a progress or completion record is published (under the group's lock; live <c>commandGroups</c>, CMD §11).</summary>
+    /// <summary>Raised with the group id when its counters are told, at most every 500 ms and at its end (under the group's lock; live <c>commandGroups</c>, CMD §11).</summary>
     public event Action<CommandId>? Progressed;
 
-    /// <summary>Appends a progress or completion record (in the background; called under the group's lock).</summary>
-    private void Publish(GroupState group, string kind, DateTimeOffset now)
+    /// <summary>Tells the counters: to the live topic of this node, and in a record when this node writes them (under the group's lock).</summary>
+    private void Publish(GroupState group, DateTimeOffset now)
     {
         // A pending flush would publish again right after this record.
         group.Timer?.Dispose();
         group.Timer = null;
         group.LastProgress = now;
-        group.Dirty = false;
-        var envelope = Envelope(kind, group.Request.Request, group.Request.Id, new CommandGroupProgressBody(group.Request.Id, group.Counters()), now);
-        var previous = group.LastAppend;
-        var append = Task.Run(async () =>
+        group.Told = group.Counters();
+        if (_writing)
         {
+            var previous = group.LastAppend;
+            var append = Task.Run(() => AppendAsync(group, previous));
+            group.LastAppend = append;
+            _appends.TryAdd(append, 0);
+            _ = append.ContinueWith(t => _appends.TryRemove(t, out _), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+        }
+
+        Progressed?.Invoke(group.Request!.Id);
+    }
+
+    /// <summary>Appends what is not written yet, after the record before it. What fails is written again later.</summary>
+    private async Task AppendAsync(GroupState group, Task previous)
+    {
+        await previous.ConfigureAwait(false); // in order per group
+        while (true)
+        {
+            Unwritten? next;
+            lock (group)
+            {
+                next = _writing ? group.TakeUnwritten(MaxEndedPerRecord) : null;
+            }
+
+            if (next is null)
+            {
+                return;
+            }
+
+            var request = group.Request!;
             try
             {
-                await previous.ConfigureAwait(false); // in order per group
-                await _sys.AppendAsync(envelope, _stop.Token).ConfigureAwait(false);
+                var now = _time.GetUtcNow();
+                var record = Envelope(next.Completed ? CommandGroupRecordKinds.Completed : CommandGroupRecordKinds.Progress, request.Request, request.Id,
+                    new CommandGroupProgressBody(request.Id, next.Counters, next.Ended), now);
+                if (next.Completed)
+                {
+                    // The same id on every node: the log takes it once when the writer changes at that moment.
+                    record = record with { Id = PartitionOperation.RecordId(request.Id.Value, Guid.Empty, 0) };
+                }
+
+                await _sys.AppendAsync(record, _stop.Token).ConfigureAwait(false);
+                if (next.Completed)
+                {
+                    CommandsLog.GroupCompleted(_logger, request.Id.Value, next.Counters);
+                }
             }
             catch (OperationCanceledException) when (_stop.IsCancellationRequested)
             {
-                // Node stopping.
+                return; // Node stopping.
             }
+#pragma warning disable CA1031 // Nobody waits for it.
             catch (Exception ex)
+#pragma warning restore CA1031
             {
-                CommandsLog.GroupRecordFailed(_logger, ex, group.Request.Id.Value);
+                CommandsLog.GroupRecordFailed(_logger, ex, request.Id.Value);
+                lock (group)
+                {
+                    group.PutBack(next);
+                    FlushAfter(group, _repeatAppend);
+                }
+
+                return;
             }
-        });
-        group.LastAppend = append;
-        Progressed?.Invoke(group.Request.Id);
-        _appends.TryAdd(append, 0);
-        _ = append.ContinueWith(t => _appends.TryRemove(t, out _), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+
+            if (!next.More)
+            {
+                return;
+            }
+        }
     }
 
     private LogEnvelope Envelope<TBody>(string kind, CommandRequest request, CommandId group, TBody body, DateTimeOffset now) =>
         new(Guid.CreateVersion7(now), kind, now, Src: null, P: 0, Dev: null, Srv: null, CommandRecordCodec.Origin(request.Issuer),
             (request.Correlation ?? RecordCorrelation.None) with { Command = group }, _registry.SerializeBody(kind, body));
 
-    private readonly record struct Child(CommandId Id, CommandState State, bool Terminal, DateTimeOffset? EndedAt = null);
+    /// <param name="Id">The command.</param>
+    /// <param name="State">Its state.</param>
+    /// <param name="Terminal">Whether it ended.</param>
+    /// <param name="EndedAt">When, by its record: the same on every node.</param>
+    /// <param name="Written">Whether a group record names its end.</param>
+    private readonly record struct Child(CommandId Id, CommandState State, bool Terminal, DateTimeOffset? EndedAt, bool Written = false);
+
+    /// <summary>What the next record of a group says.</summary>
+    private sealed record Unwritten(bool Completed, CommandGroupCounters Counters, IReadOnlyList<CommandGroupChildEnd> Ended, bool More);
 
     /// <summary>The targets of a group that one set of visible devices covers, and their counts at a version of the group.</summary>
     private sealed class Share(int[] targets)
@@ -408,14 +605,18 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
         }
     }
 
-    private sealed class GroupState(GroupRequest request)
+    private sealed class GroupState(DateTimeOffset since)
     {
         // The targets a set of visible devices covers never change, so they are looked up once per set; equal results share one.
         private readonly ConditionalWeakTable<IReadOnlySet<DeviceId>, Share> _bySet = [];
         private readonly Dictionary<int[], Share> _shares = new(SameTargets.Instance);
         private Share? _whole;
 
-        public GroupRequest Request { get; } = request;
+        /// <summary>Gets or sets the request; <see langword="null"/> while only children are known.</summary>
+        public GroupRequest? Request { get; private set; }
+
+        /// <summary>Gets or sets when it was requested, or first heard of.</summary>
+        public DateTimeOffset Since { get; set; } = since;
 
         public Dictionary<DeviceId, Child> Children { get; } = [];
 
@@ -426,11 +627,76 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
 
         public DateTimeOffset? CompletedAt { get; set; }
 
-        public bool Dirty { get; set; }
+        /// <summary>Gets or sets the counters told last, to the live topic and in a record.</summary>
+        public CommandGroupCounters? Told { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether <c>commandGroup.completed</c> is in the log, or on its way.</summary>
+        public bool CompletedWritten { get; set; }
+
+        /// <summary>Gets a value indicating whether the log lacks the end of the group or of a child.</summary>
+        public bool HasUnwritten => (CompletedAt is not null && !CompletedWritten) || Children.Values.Any(c => c is { Terminal: true, Written: false });
 
         public ITimer? Timer { get; set; }
 
         public Task LastAppend { get; set; } = Task.CompletedTask;
+
+        private CommandGroupCounters? _written;
+
+        /// <summary>The group is requested: nothing of its children is told yet.</summary>
+        public void Start(GroupRequest request)
+        {
+            Request = request;
+            Told = _written = new CommandGroupCounters(request.Targets.Count, 0, 0, 0, 0, 0, 0, request.Targets.Count);
+        }
+
+        /// <summary>What the log lacks, at most <paramref name="most"/> children at once; it counts as written from now on.</summary>
+        public Unwritten? TakeUnwritten(int most)
+        {
+            var targets = Request!.Targets;
+            var ended = new List<CommandGroupChildEnd>();
+            var more = false;
+            for (var i = 0; i < targets.Count && !more; i++)
+            {
+                if (Children.TryGetValue(targets[i], out var child) && child is { Terminal: true, Written: false })
+                {
+                    if (ended.Count == most)
+                    {
+                        more = true;
+                        break;
+                    }
+
+                    ended.Add(new CommandGroupChildEnd(i, child.Id, child.State, child.EndedAt!.Value));
+                }
+            }
+
+            var counters = Counters();
+            var completed = !more && CompletedAt is not null && !CompletedWritten;
+            if (ended.Count == 0 && !completed && (counters == _written || CompletedWritten))
+            {
+                return null;
+            }
+
+            foreach (var end in ended)
+            {
+                Children[targets[end.Target]] = Children[targets[end.Target]] with { Written = true };
+            }
+
+            CompletedWritten |= completed;
+            _written = counters;
+            return new Unwritten(completed, counters, ended, more);
+        }
+
+        public void PutBack(Unwritten record)
+        {
+            foreach (var end in record.Ended)
+            {
+                var target = Request!.Targets[end.Target];
+                Children[target] = Children[target] with { Written = false };
+            }
+
+            CompletedWritten &= !record.Completed;
+            _written = null;
+        }
 
         /// <summary>The counts of all targets.</summary>
         public CommandGroupCounters Counters() => ShareOf(null)!.Counters;
@@ -441,11 +707,11 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
             Share? share;
             if (visible is null)
             {
-                share = _whole ??= new([.. Enumerable.Range(0, Request.Targets.Count)]);
+                share = _whole ??= new([.. Enumerable.Range(0, Request!.Targets.Count)]);
             }
             else if (!_bySet.TryGetValue(visible, out share))
             {
-                int[] targets = [.. Enumerable.Range(0, Request.Targets.Count).Where(i => visible.Contains(Request.Targets[i]))];
+                int[] targets = [.. Enumerable.Range(0, Request!.Targets.Count).Where(i => visible.Contains(Request!.Targets[i]))];
                 if (!_shares.TryGetValue(targets, out share))
                 {
                     _shares[targets] = share = new(targets);
@@ -474,7 +740,7 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
             DateTimeOffset? last = null;
             foreach (var i in share.Targets)
             {
-                if (!Children.TryGetValue(Request.Targets[i], out var child))
+                if (!Children.TryGetValue(Request!.Targets[i], out var child))
                 {
                     continue;
                 }
@@ -512,7 +778,7 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
 
             var total = share.Targets.Length;
             share.Counters = new CommandGroupCounters(total, succeeded, failed, timedOut, verified, unverified, rejected, total - terminal);
-            share.CompletedAt = total == Request.Targets.Count ? CompletedAt : terminal == total ? last : null;
+            share.CompletedAt = total == Request!.Targets.Count ? CompletedAt : terminal == total ? last : null;
             share.Item = null;
         }
     }
