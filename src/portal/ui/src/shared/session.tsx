@@ -35,8 +35,8 @@ export function useSession() {
 export function useSessionChanged(): () => Promise<void> {
   const queries = useQueryClient();
   return useCallback(async () => {
+    // What the person before saw is not for the next one, so it goes before the next one is known.
+    queries.removeQueries({ type: 'inactive', predicate: (query) => query.queryKey[0] !== key[0] });
     await queries.refetchQueries({ queryKey: key });
-    // What the person before saw is not for the next one.
-    queries.removeQueries({ predicate: (query) => query.queryKey[0] !== key[0] });
   }, [queries]);
 }
