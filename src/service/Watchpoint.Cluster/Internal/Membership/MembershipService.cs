@@ -43,6 +43,7 @@ internal sealed class MembershipService : IClusterMembership
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, Member> _members = [];
     private NodeState _state = NodeState.Joining;
+    private NodeState _working = NodeState.Active;
     private string? _blockedReason;
     private long _lastFailureLog = long.MinValue;
     private ulong _firstHeartbeat;
@@ -131,6 +132,52 @@ internal sealed class MembershipService : IClusterMembership
         }
     }
 
+    /// <summary>
+    /// Returns whether a member takes what is given to it: one that has just appeared takes nothing during its settle delay (spec CLU §6), which begins when it has
+    /// read the members.
+    /// </summary>
+    /// <param name="node">The member.</param>
+    /// <returns><see langword="false"/> for a new one, and for a node that is no member.</returns>
+    public bool HasSettled(NodeId node) =>
+        AppearedAt(node) is { } appeared && _time.GetUtcNow() - appeared >= _settings.SettleDelay + _settings.HeartbeatInterval + _settings.HeartbeatInterval;
+
+    /// <summary>Shows how this node works: <see cref="NodeState.Active"/>, <see cref="NodeState.Draining"/> or <see cref="NodeState.Drained"/>, as soon as it has joined and has quorum.</summary>
+    /// <param name="state">The state.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>Whether it changed; the others are told at once.</returns>
+    public async Task<bool> ShowAsync(NodeState state, CancellationToken ct)
+    {
+        NodeInfo? self = null;
+        lock (_gate)
+        {
+            if (_working == state)
+            {
+                return false;
+            }
+
+            _working = state;
+            if (!IsWorking(_state))
+            {
+                return true;
+            }
+
+            _state = state;
+            if (_members.TryGetValue(_self.Id.Value, out var member))
+            {
+                member.Info = member.Info with { State = state };
+                self = member.View;
+            }
+        }
+
+        if (self is not null)
+        {
+            Changed?.Invoke(new MembershipChange(self, MembershipChangeKind.Updated));
+        }
+
+        await HeartbeatAsync(ct).ConfigureAwait(false);
+        return true;
+    }
+
     /// <summary>Writes one heartbeat.</summary>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>Whether the heartbeat was stored.</returns>
@@ -152,7 +199,7 @@ internal sealed class MembershipService : IClusterMembership
         NodeState state;
         lock (_gate)
         {
-            state = _state == NodeState.Isolated ? NodeState.Active : _state;
+            state = _state == NodeState.Isolated ? _working : _state;
         }
 
         var info = Describe(state, now);
@@ -189,7 +236,7 @@ internal sealed class MembershipService : IClusterMembership
 
             if (_state == NodeState.Joining)
             {
-                _state = NodeState.Active;
+                _state = _working;
                 LogJoined(_self.Id, _self.Roles, _self.Version);
             }
         }
@@ -450,14 +497,16 @@ internal sealed class MembershipService : IClusterMembership
         }
     }
 
+    private static bool IsWorking(NodeState state) => state is NodeState.Active or NodeState.Draining or NodeState.Drained;
+
     private void OnQuorumChanged(bool hasQuorum)
     {
         NodeInfo? self = null;
         lock (_gate)
         {
-            if (_state is NodeState.Active or NodeState.Isolated)
+            if (IsWorking(_state) || _state == NodeState.Isolated)
             {
-                _state = hasQuorum ? NodeState.Active : NodeState.Isolated;
+                _state = hasQuorum ? _working : NodeState.Isolated;
                 if (_members.TryGetValue(_self.Id.Value, out var member))
                 {
                     member.Info = member.Info with { State = _state };

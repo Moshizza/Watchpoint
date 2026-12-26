@@ -35,7 +35,7 @@ public sealed class MoveTests
     private static async Task MoveAsync(TestNode by, int partition, NodeId from, NodeId to)
     {
         var token = by.Leases.Find(LeaseKey.Partition(partition))!.Token.Value;
-        (await by.Moves.TryAddAsync([new Internal.MoveValue(LeaseKey.Partition(partition).Value, from.Value, to.Value, token, by.Clock.GetUtcNow())], DateTimeOffset.MinValue, Ct)).ShouldBeTrue();
+        (await by.Moves.TryAddAsync([new Internal.MoveValue(LeaseKey.Partition(partition).Value, from.Value, to.Value, token, by.Clock.GetUtcNow())], _ => true, Ct)).ShouldBeTrue();
     }
 
     [Fact]
@@ -187,8 +187,18 @@ public sealed class MoveTests
         var clock = new TestClock();
         TestNode a = new(cluster, clock), b = new(cluster, clock);
         await RunAsync(clock, [a, b], 6);
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var (hangs, fails) = (a.Ownership.OwnedPartitions.First(), a.Ownership.OwnedPartitions.Last());
-        ((IWorkOwnership)a.Ownership).OnHandover((work, _) => work.Partition == hangs ? new TaskCompletionSource().Task : throw new InvalidOperationException("planned"));
+        ((IWorkOwnership)a.Ownership).OnHandover((work, _) =>
+        {
+            if (work.Partition != hangs)
+            {
+                throw new InvalidOperationException("planned");
+            }
+
+            asked.TrySetResult();
+            return new TaskCompletionSource().Task;
+        });
 
         await MoveAsync(a, fails, a.Id, b.Id);
         await RunAsync(clock, [a, b], 1);
@@ -196,7 +206,8 @@ public sealed class MoveTests
         a.Logs.WithEventId(3533).ShouldNotBeEmpty();
 
         await MoveAsync(a, hangs, a.Id, b.Id);
-        var round = a.Ownership.ReconcileAsync(Ct);
+        var round = a.Ownership.HandOverDueAsync(Ct);
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         round.IsCompleted.ShouldBeFalse();
         clock.Advance(Internal.Ownership.OwnershipService.HandoverLimit);
         await round.WaitAsync(TimeSpan.FromSeconds(10), Ct);
@@ -239,13 +250,19 @@ public sealed class MoveTests
         var (from, to) = a.Ownership.OwnsConnection(connection) ? (a, b) : (b, a);
         var key = LeaseKey.Connection(connection);
         var stopped = new TaskCompletionSource();
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var lost = 0;
         ((IWorkOwnership)from.Ownership).Changed += change => lost += change.Gained ? 0 : 1;
-        ((IWorkOwnership)from.Ownership).OnHandover((_, _) => stopped.Task);
-        (await a.Moves.TryAddAsync([new Internal.MoveValue(key.Value, from.Id.Value, to.Id.Value, from.Leases.Find(key)!.Token.Value, clock.GetUtcNow())], DateTimeOffset.MinValue, Ct)).ShouldBeTrue();
+        ((IWorkOwnership)from.Ownership).OnHandover((_, _) =>
+        {
+            asked.TrySetResult();
+            return stopped.Task;
+        });
+        (await a.Moves.TryAddAsync([new Internal.MoveValue(key.Value, from.Id.Value, to.Id.Value, from.Leases.Find(key)!.Token.Value, clock.GetUtcNow())], _ => true, Ct)).ShouldBeTrue();
         from.Sync();
 
-        var round = from.Ownership.ReconcileAsync(Ct);
+        var round = from.Ownership.HandOverDueAsync(Ct);
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         lost.ShouldBe(1);
         from.Ownership.OwnsConnection(connection).ShouldBeFalse("no command goes to it any more");
         round.IsCompleted.ShouldBeFalse();

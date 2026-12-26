@@ -50,6 +50,21 @@ public interface IClusterPeers
 /// <param name="AcknowledgedAt">When somebody said to know what that means.</param>
 public sealed record RemovedNode(Guid Id, string Name, DateTimeOffset RemovedAt, DateTimeOffset? AcknowledgedAt);
 
+/// <summary>A connection that somebody pinned to a node (spec CLU §9).</summary>
+/// <param name="Connection">The connection.</param>
+/// <param name="Node">The node.</param>
+/// <param name="By">Who pinned it.</param>
+/// <param name="At">When.</param>
+/// <param name="Counts">Whether the connection can run there now: the node works, and has the role, the platform and the remote host. Otherwise it runs elsewhere.</param>
+public sealed record PinStatus(Guid Connection, Guid Node, Guid By, DateTimeOffset At, bool Counts);
+
+/// <summary>What people ordered about the place of work.</summary>
+public interface IPlacementStatus
+{
+    /// <summary>Gets the pins.</summary>
+    IReadOnlyList<PinStatus> Pins { get; }
+}
+
 /// <summary>What health shows of the cluster (spec HLT §5).</summary>
 public interface IClusterNodesStatus
 {

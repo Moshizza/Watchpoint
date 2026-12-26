@@ -11,7 +11,8 @@ namespace Watchpoint.Cluster.Internal.Placement;
 /// </summary>
 /// <param name="engine">The engine.</param>
 /// <param name="source">What the modules know about the connections, or <see langword="null"/>.</param>
-internal sealed class LeasePlacement(IPlacementEngine engine, IPlacementSource? source = null)
+/// <param name="orders">What people ordered: a node to drain gets nothing, a pin narrows the choice.</param>
+internal sealed class LeasePlacement(IPlacementEngine engine, IPlacementSource? source = null, PlacementOrders? orders = null)
 {
     private const double PartitionWeight = 1.0 / Partitioning.PartitionCount;
 
@@ -25,7 +26,7 @@ internal sealed class LeasePlacement(IPlacementEngine engine, IPlacementSource? 
         ArgumentNullException.ThrowIfNull(members);
         ArgumentNullException.ThrowIfNull(connections);
         ArgumentNullException.ThrowIfNull(ownerOf);
-        var context = new PlacementContext(members.Where(m => m.State is NodeState.Active or NodeState.Joining));
+        var context = new PlacementContext(members.Where(m => m.State is NodeState.Active or NodeState.Joining && orders?.IsDrained(m.Id) != true));
 
         var work = Describe(connections);
         var free = new List<(PlacementConstraint Constraint, double Weight)>();
@@ -62,15 +63,30 @@ internal sealed class LeasePlacement(IPlacementEngine engine, IPlacementSource? 
         ArgumentNullException.ThrowIfNull(connections);
 
         // A connection without devices is work too.
-        var known = connections.Select(c => (Key: LeaseKey.Connection(c), Facts: source?.Find(c))).ToList();
+        var known = connections.Select(c => (Connection: c, Facts: source?.Find(c))).ToList();
         double total = known.Sum(c => 1.0 + (c.Facts?.Devices ?? 0));
         return
         [
             .. Enumerable.Range(0, Partitioning.PartitionCount).Select(p => (new PlacementConstraint(LeaseKey.Partition(p), NodeRole.Pipeline), PartitionWeight)),
             .. known.Select(c => (
-                    Constraint: new PlacementConstraint(c.Key, NodeRole.Integration, Platforms: c.Facts?.Platforms, RemoteHost: c.Facts?.RemoteHost),
+                    Constraint: Constrain(c.Connection, c.Facts),
                     Weight: (1.0 + (c.Facts?.Devices ?? 0)) / total))
                 .OrderByDescending(c => c.Weight).ThenBy(c => c.Constraint.Key.Value, StringComparer.Ordinal),
         ];
     }
+
+    /// <summary>Returns whether a connection would run on a node if it were pinned to it: the node works, and has the role, the platform and the remote host.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="node">The node.</param>
+    /// <param name="members">The members.</param>
+    /// <returns><see langword="false"/> when a pin to it does not count now.</returns>
+    public bool CanRun(ConnectionId connection, NodeId node, IEnumerable<NodeInfo> members)
+    {
+        ArgumentNullException.ThrowIfNull(members);
+        var pinned = Constrain(connection, source?.Find(connection)) with { PinnedTo = new HashSet<NodeId> { node } };
+        return engine.ChooseOwner(pinned, new PlacementContext(members.Where(m => m.State == NodeState.Active))) == node;
+    }
+
+    private PlacementConstraint Constrain(ConnectionId connection, ConnectionPlacement? facts) => new(
+        LeaseKey.Connection(connection), NodeRole.Integration, orders?.PinOf(connection) is { } pin ? new HashSet<NodeId> { NodeId.From(pin.Node) } : null, facts?.Platforms, facts?.RemoteHost);
 }

@@ -33,6 +33,18 @@ public static class ClusterErrors
     /// <summary>The node still works: it must leave first.</summary>
     public const string NodeNotDrainedCode = "cluster.node.not_drained";
 
+    /// <summary>The node does not work: it is drained, does not answer or has left.</summary>
+    public const string NodeNotActiveCode = "cluster.node.not_active";
+
+    /// <summary>No other active node could take the work.</summary>
+    public const string NoOtherActiveCode = "cluster.node.no_other_active";
+
+    /// <summary>The cluster runs no such connection.</summary>
+    public const string ConnectionNotFoundCode = "cluster.connection.not_found";
+
+    /// <summary>The connection cannot run on that node.</summary>
+    public const string MoveConstraintCode = "cluster.move.constraint_violation";
+
     /// <summary>Without the node too few event log servers would answer for a majority.</summary>
     public const string NoMajorityWithoutCode = "cluster.node.no_majority_without";
 
@@ -97,6 +109,31 @@ public static class ClusterErrors
     /// <param name="node">The node.</param>
     /// <returns>The error.</returns>
     public static Error NodeNotDrained(NodeId node) => Error.Conflict(NodeNotDrainedCode, ("node", node.Value));
+
+    /// <summary>Creates <c>cluster.node.not_active</c>.</summary>
+    /// <param name="node">The node.</param>
+    /// <param name="state">Its state.</param>
+    /// <returns>The error.</returns>
+    public static Error NodeNotActive(NodeId node, NodeState state) => Error.Conflict(NodeNotActiveCode, ("node", node.Value), ("state", state.ToString().ToLowerInvariant()));
+
+    /// <summary>Creates <c>cluster.node.no_other_active</c>.</summary>
+    /// <param name="node">The node to drain.</param>
+    /// <param name="role">The role no other active node has.</param>
+    /// <returns>The error.</returns>
+    public static Error NoOtherActive(NodeId node, NodeRole role) => Error.Conflict(NoOtherActiveCode, ("node", node.Value), ("role", role.ToString().ToLowerInvariant()));
+
+    /// <summary>Creates <c>cluster.connection.not_found</c>.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <returns>The error.</returns>
+    public static Error ConnectionNotFound(ConnectionId connection) => Error.NotFound(ConnectionNotFoundCode, ("connection", connection.Value));
+
+    /// <summary>Creates <c>cluster.move.constraint_violation</c>.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="node">The node it cannot go to.</param>
+    /// <param name="reason"><c>eligibility</c> (role, platforms, remote host) or <c>pin</c> (it is pinned to another node).</param>
+    /// <returns>The error.</returns>
+    public static Error MoveConstraint(ConnectionId connection, NodeId node, string reason) =>
+        Error.Conflict(MoveConstraintCode, ("connection", connection.Value), ("node", node.Value), ("reason", reason));
 
     /// <summary>Creates <c>cluster.node.no_majority_without</c>.</summary>
     /// <param name="name">The node.</param>

@@ -37,15 +37,15 @@ internal sealed class PlacementMoves(IClusterKv kv, ClusterSettings settings, Ti
     public bool IsPending(MoveValue move, Lease? lease) =>
         time.GetUtcNow() - move.At < Timeout && (lease is null || (lease.Owner.Value == move.From && lease.Token.Value == move.Token));
 
-    /// <summary>Adds moves, and drops those older than <paramref name="since"/>, unless somebody wrote meanwhile.</summary>
+    /// <summary>Adds moves, and drops those that matter no more, unless somebody wrote meanwhile.</summary>
     /// <param name="moves">The moves.</param>
-    /// <param name="since">The oldest to keep.</param>
+    /// <param name="keep">Which of the others stay, as long as they matter.</param>
     /// <param name="ct">Cancels the write.</param>
     /// <returns><see langword="true"/> when written.</returns>
-    public async Task<bool> TryAddAsync(IEnumerable<MoveValue> moves, DateTimeOffset since, CancellationToken ct)
+    public async Task<bool> TryAddAsync(IEnumerable<MoveValue> moves, Func<MoveValue, bool> keep, CancellationToken ct)
     {
         var read = _stored;
-        List<MoveValue> next = [.. read.Moves.Where(m => m.At >= since), .. moves];
+        List<MoveValue> next = [.. read.Moves.Where(m => time.GetUtcNow() - m.At < (m.Drain ? Timeout : settings.Rebalance.Rest) && keep(m)), .. moves];
         var value = JsonSerializer.SerializeToUtf8Bytes(new MovesValue(next), ClusterJsonContext.Default.MovesValue);
         try
         {
@@ -58,6 +58,23 @@ internal sealed class PlacementMoves(IClusterKv kv, ClusterSettings settings, Ti
         catch (Exception ex) when (ex is KvConflictException or KvUnavailableException)
         {
             return false;
+        }
+    }
+
+    /// <summary>Reads the entry again after a write that was refused.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task that completes when read, or when the store did not answer.</returns>
+    public async Task RefreshAsync(CancellationToken ct)
+    {
+        try
+        {
+            if (await kv.GetAsync(Entry, ct).ConfigureAwait(false) is { } entry)
+            {
+                Apply(entry);
+            }
+        }
+        catch (KvUnavailableException)
+        {
         }
     }
 

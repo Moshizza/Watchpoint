@@ -59,6 +59,12 @@ internal static partial class ClusterLog
     [LoggerMessage(EventId = 3521, Level = LogLevel.Warning, Message = "Stale fencing token {Token} rejected for {Key}")]
     public static partial void StaleToken(ILogger logger, ulong token, string key);
 
+    [LoggerMessage(EventId = 3534, Level = LogLevel.Information, Message = "Move of {Key} from {From} to {To} ordered by {User}")]
+    public static partial void MoveOrdered(ILogger logger, string key, Guid from, Guid to, Guid user);
+
+    [LoggerMessage(EventId = 3535, Level = LogLevel.Information, Message = "Node {Node} is {State} now")]
+    public static partial void NodeWorks(ILogger logger, Guid node, Contracts.NodeState state);
+
     [LoggerMessage(EventId = 3540, Level = LogLevel.Error, Message = "Cluster loop {Loop} failed; restarting")]
     public static partial void LoopFailed(ILogger logger, string loop, Exception exception);
 

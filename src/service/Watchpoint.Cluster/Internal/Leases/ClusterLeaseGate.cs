@@ -32,7 +32,7 @@ internal sealed class ClusterLeaseGate(
 
             var other = leases.Find(key);
             var free = other is null || other.Owner == membership.Self || other.ExpiresAt < time.GetUtcNow() - settings.MaxClockSkew;
-            if (free && membership.HasQuorum && membership.State == NodeState.Active)
+            if (free && membership.HasQuorum && membership.State == NodeState.Active && ownership.MayTakeWork)
             {
                 var acquired = await renewer.AcquireAsync(key, ct).ConfigureAwait(false);
                 if (acquired.TryGetValue(out var handle, out _))

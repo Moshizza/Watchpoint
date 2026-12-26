@@ -35,7 +35,26 @@ internal sealed record MovesValue(IReadOnlyList<MoveValue> Moves);
 /// <param name="To">Who gets it.</param>
 /// <param name="Token">The fencing token it had when the move was decided: the move is about that lease and no later one.</param>
 /// <param name="At">When it was decided.</param>
-internal sealed record MoveValue(string Key, Guid From, Guid To, ulong Token, DateTimeOffset At);
+/// <param name="Drain">Whether it empties a node that is drained: such a move ends with the order, and does not have to rest.</param>
+internal sealed record MoveValue(string Key, Guid From, Guid To, ulong Token, DateTimeOffset At, bool Drain = false);
+
+/// <summary>What people ordered, in <c>wp_placement</c> (spec CLU §9–§10).</summary>
+/// <param name="Drains">The nodes to drain.</param>
+/// <param name="Pins">The pins.</param>
+internal sealed record OrdersValue(IReadOnlyList<DrainValue> Drains, IReadOnlyList<PinValue> Pins);
+
+/// <summary>A node to drain.</summary>
+/// <param name="Node">The node.</param>
+/// <param name="By">Who ordered it.</param>
+/// <param name="At">When.</param>
+internal sealed record DrainValue(Guid Node, Guid By, DateTimeOffset At);
+
+/// <summary>A connection that is to run on a node.</summary>
+/// <param name="Connection">The connection.</param>
+/// <param name="Node">The node.</param>
+/// <param name="By">Who ordered it.</param>
+/// <param name="At">When.</param>
+internal sealed record PinValue(Guid Connection, Guid Node, Guid By, DateTimeOffset At);
 
 /// <summary>The load in a heartbeat.</summary>
 internal sealed record MemberLoad(double Cpu, long MemoryBytes, int Partitions, int Connections, int Devices, double EventRate, long Backlog = 0);
@@ -45,6 +64,7 @@ internal sealed record MemberLoad(double Cpu, long MemoryBytes, int Partitions, 
 [JsonSerializable(typeof(LeaseValue))]
 [JsonSerializable(typeof(MemberValue))]
 [JsonSerializable(typeof(MovesValue))]
+[JsonSerializable(typeof(OrdersValue))]
 [JsonSerializable(typeof(Watchpoint.Cluster.Internal.Membership.JoinTokenRecord))]
 [JsonSerializable(typeof(Watchpoint.Cluster.Internal.Membership.PeerValue))]
 internal sealed partial class ClusterJsonContext : JsonSerializerContext;

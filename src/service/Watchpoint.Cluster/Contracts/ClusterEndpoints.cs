@@ -5,7 +5,9 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Cluster.Internal;
 using Watchpoint.Cluster.Internal.Membership;
+using Watchpoint.Cluster.Internal.Placement;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 
@@ -13,7 +15,7 @@ namespace Watchpoint.Cluster.Contracts;
 
 /// <summary>
 /// The cluster endpoints (spec CLU §12): the cluster overview and the leases (T9.01), the public node list clients reconnect
-/// to (T9.02), join tokens and the join itself (T9.01b). Node changes, drain and moves come with T9.03. Without the cluster module
+/// to (T9.02), join tokens and the join itself (T9.01b), drain, moves and pins (T9.03). Without the cluster module
 /// the node answers as a single node.
 /// </summary>
 public static class ClusterEndpoints
@@ -49,6 +51,14 @@ public static class ClusterEndpoints
             .WithSummary("Remove a node that has left or does not answer; it still knows the secrets of the site").Produces<NodeRemovedDto>();
         endpoints.MapPost("/api/v1/cluster/nodes/{id:guid}/acknowledge-removal", AcknowledgeRemovalAsync).WithTags("Cluster").RequirePermission(EditPermission)
             .WithName("Cluster_AcknowledgeRemoval").WithSummary("Acknowledge that a removed node still knows the secrets of the site").Produces(StatusCodes.Status204NoContent);
+        endpoints.MapPost("/api/v1/cluster/nodes/{id:guid}/drain", DrainNodeAsync).WithTags("Cluster").RequirePermission(EditPermission).WithName("Cluster_DrainNode")
+            .WithSummary("Give all the work of a node to the others, for maintenance; it takes none until it is let work again").Produces(StatusCodes.Status204NoContent);
+        endpoints.MapPost("/api/v1/cluster/nodes/{id:guid}/undrain", UndrainNodeAsync).WithTags("Cluster").RequirePermission(EditPermission).WithName("Cluster_UndrainNode")
+            .WithSummary("Let a drained node work again").Produces(StatusCodes.Status204NoContent);
+        endpoints.MapPost("/api/v1/cluster/connections/{id:guid}/move", MoveConnectionAsync).WithTags("Cluster").RequirePermission(EditPermission).WithName("Cluster_MoveConnection")
+            .WithSummary("Move a connection to a node now, and pin it there if wanted").Produces(StatusCodes.Status204NoContent);
+        endpoints.MapDelete("/api/v1/cluster/connections/{id:guid}/pin", UnpinConnectionAsync).WithTags("Cluster").RequirePermission(EditPermission).WithName("Cluster_UnpinConnection")
+            .WithSummary("Take the pin of a connection away; it stays where it is for now").Produces(StatusCodes.Status204NoContent);
         endpoints.MapPost("/api/v1/cluster/join", JoinAsync).AllowAnonymous().WithTags("Cluster").WithName("Cluster_Join")
             .WithMetadata(new RequestSizeLimitAttribute(MaxJoinBytes))
             .WithSummary("A new node joins: a proof that it knows a join token, for certificates and secrets encrypted for it").Produces<JoinAnswerDto>();
@@ -60,10 +70,12 @@ public static class ClusterEndpoints
         var services = context.RequestServices;
         if (services.GetService<IClusterMembership>() is not { } membership || services.GetService<ILeaseManager>() is not { } leases)
         {
-            return ApiResults.Ok(new ClusterDto(false, null, true, null, [], new LeaseSummaryDto(0, []), []));
+            return ApiResults.Ok(new ClusterDto(false, null, true, null, [], new LeaseSummaryDto(0, []), [], []));
         }
 
-        var members = membership.Members.OrderBy(m => m.Name, StringComparer.Ordinal).Select(MemberDto.Of).ToList();
+        var drains = services.GetService<PlacementOrders>()?.Drains ?? [];
+        var members = membership.Members.OrderBy(m => m.Name, StringComparer.Ordinal)
+            .Select(m => MemberDto.Of(m, drains.FirstOrDefault(d => d.Node == m.Id.Value))).ToList();
         var all = leases.List(string.Empty);
         var byNode = all.GroupBy(l => l.Owner)
             .Select(g => new NodeLeasesDto(
@@ -76,7 +88,8 @@ public static class ClusterEndpoints
         var self = membership.Members.FirstOrDefault(m => m.Id == membership.Self);
         return ApiResults.Ok(new ClusterDto(
             true, membership.Self.Value, membership.HasQuorum, (membership.HasQuorum ? self?.State : NodeState.Isolated)?.ToString().ToLowerInvariant(),
-            members, new LeaseSummaryDto(all.Count, byNode), [.. (services.GetService<PeerDirectory>()?.Removed ?? []).Select(RemovedNodeDto.Of)]));
+            members, new LeaseSummaryDto(all.Count, byNode), [.. (services.GetService<PeerDirectory>()?.Removed ?? []).Select(RemovedNodeDto.Of)],
+            services.GetService<IPlacementStatus>()?.Pins ?? []));
     }
 
     internal static async Task<IResult> CreateJoinTokenAsync(HttpContext http, JoinTokenBody? body)
@@ -148,6 +161,28 @@ public static class ClusterEndpoints
         return done.IsSuccess ? Results.NoContent() : HttpResults.Problem(done.Error);
     }
 
+    internal static Task<IResult> DrainNodeAsync(HttpContext http, Guid id) => OrderAsync(http, (control, user, ct) => control.DrainAsync(NodeId.From(id), user, ct));
+
+    internal static Task<IResult> UndrainNodeAsync(HttpContext http, Guid id) => OrderAsync(http, (control, user, ct) => control.UndrainAsync(NodeId.From(id), user, ct));
+
+    internal static async Task<IResult> MoveConnectionAsync(HttpContext http, Guid id, MoveConnectionBody? body) =>
+        body is null || body.ToNode == Guid.Empty
+            ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/toNode")]))
+            : await OrderAsync(http, (control, user, ct) => control.MoveAsync(ConnectionId.From(id), NodeId.From(body.ToNode), body.Pin, user, ct)).ConfigureAwait(false);
+
+    internal static Task<IResult> UnpinConnectionAsync(HttpContext http, Guid id) => OrderAsync(http, (control, user, ct) => control.UnpinAsync(ConnectionId.From(id), user, ct));
+
+    private static async Task<IResult> OrderAsync(HttpContext http, Func<PlacementControl, Guid, CancellationToken, Task<Result>> order)
+    {
+        if (http.RequestServices.GetService<PlacementControl>() is not { } control)
+        {
+            return HttpResults.Problem(ClusterErrors.Disabled());
+        }
+
+        var done = await order(control, http.CurrentUser().UserId.Value, http.RequestAborted).ConfigureAwait(false);
+        return done.IsSuccess ? Results.NoContent() : HttpResults.Problem(done.Error);
+    }
+
     internal static IResult ListPublicNodes(HttpContext context)
     {
         var nodes = context.RequestServices.GetService<IClientNodeList>()?.Nodes ?? [];
@@ -185,6 +220,11 @@ public sealed record JoinBody(Guid TokenId, byte[]? Payload, byte[]? Proof);
 /// <param name="Tag">The tag.</param>
 public sealed record JoinAnswerDto(byte[] EphemeralPublicKey, byte[] Nonce, byte[] Ciphertext, byte[] Tag);
 
+/// <summary>Moves a connection.</summary>
+/// <param name="ToNode">The node it goes to.</param>
+/// <param name="Pin">Whether it is to stay there; replaces a pin to another node.</param>
+public sealed record MoveConnectionBody(Guid ToNode, bool Pin = false);
+
 /// <summary>The cluster overview.</summary>
 /// <param name="Enabled">Whether the cluster module runs (otherwise a single node owns everything).</param>
 /// <param name="Self">This node.</param>
@@ -193,8 +233,10 @@ public sealed record JoinAnswerDto(byte[] EphemeralPublicKey, byte[] Nonce, byte
 /// <param name="Members">The members.</param>
 /// <param name="Leases">The leases per owner.</param>
 /// <param name="Removed">The nodes that were removed.</param>
+/// <param name="Pins">The connections that somebody pinned to a node.</param>
 public sealed record ClusterDto(
-    bool Enabled, Guid? Self, bool HasQuorum, string? State, IReadOnlyList<MemberDto> Members, LeaseSummaryDto Leases, IReadOnlyList<RemovedNodeDto> Removed);
+    bool Enabled, Guid? Self, bool HasQuorum, string? State, IReadOnlyList<MemberDto> Members, LeaseSummaryDto Leases, IReadOnlyList<RemovedNodeDto> Removed,
+    IReadOnlyList<PinStatus> Pins);
 
 /// <summary>A node that was removed; it still knows the secrets of the site.</summary>
 /// <param name="Id">The node id.</param>
@@ -227,14 +269,21 @@ public sealed record NodeRemovedDto(Guid Id, bool OutOfMajority, bool KnowsSecre
 /// <param name="Os">The operating system.</param>
 /// <param name="LastHeartbeat">The last heartbeat.</param>
 /// <param name="Load">The reported load.</param>
+/// <param name="Drain">Who ordered to drain it, and when, or null.</param>
 public sealed record MemberDto(
     Guid Id, string Name, IReadOnlyList<string> Roles, string State, string Version, IReadOnlyList<string> Endpoints, string Os, DateTimeOffset LastHeartbeat,
-    NodeLoad Load)
+    NodeLoad Load, DrainDto? Drain)
 {
-    internal static MemberDto Of(NodeInfo node) => new(
+    internal static MemberDto Of(NodeInfo node, DrainValue? drain) => new(
         node.Id.Value, node.Name, [.. node.Roles.Order().Select(r => r.ToString().ToLowerInvariant())], node.State.ToString().ToLowerInvariant(),
-        node.Version, [.. node.Endpoints.Select(e => e.ToString())], node.Os, node.LastHeartbeat, node.Load);
+        node.Version, [.. node.Endpoints.Select(e => e.ToString())], node.Os, node.LastHeartbeat, node.Load,
+        drain is null ? null : new DrainDto(drain.By, drain.At));
 }
+
+/// <summary>An order to drain a node.</summary>
+/// <param name="By">Who ordered it.</param>
+/// <param name="At">When.</param>
+public sealed record DrainDto(Guid By, DateTimeOffset At);
 
 /// <summary>The leases per owner.</summary>
 /// <param name="Total">The leases known.</param>

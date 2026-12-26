@@ -42,6 +42,7 @@ internal sealed class ClusterRuntime(
     OwnershipService ownership,
     PeerDirectory peers,
     PlacementMoves moves,
+    PlacementOrders orders,
     Func<CancellationToken, Task> rebalance,
     TimeProvider time,
     ILogger<ClusterRuntime> logger) : IClusterLifecycle, IAsyncDisposable
@@ -71,7 +72,9 @@ internal sealed class ClusterRuntime(
         _loops.Add(Loop("nodes-renew", peers.RenewAsync, stop));
         _loops.Add(Loop("renewal", renewer.RunAsync, stop));
         _loops.Add(Loop("moves-watch", moves.FollowAsync, stop));
-        _ownershipLoop = Task.WhenAll(Loop("ownership", ownership.RunAsync, _ownershipStopping.Token), Loop("rebalance", rebalance, _ownershipStopping.Token));
+        _loops.Add(Loop("orders-watch", orders.FollowAsync, stop));
+        _ownershipLoop = Task.WhenAll(
+            Loop("ownership", ownership.RunAsync, _ownershipStopping.Token), Loop("handover", ownership.RunHandoversAsync, _ownershipStopping.Token), Loop("rebalance", rebalance, _ownershipStopping.Token));
         return Task.CompletedTask;
     }
 

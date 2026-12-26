@@ -30,8 +30,11 @@ public enum NodeState
     /// <summary>Working.</summary>
     Active,
 
-    /// <summary>Handing its work over (T9.03).</summary>
+    /// <summary>Handing its work over; it takes none.</summary>
     Draining,
+
+    /// <summary>Drained: it has no work and takes none, ready for maintenance, until somebody lets it work again.</summary>
+    Drained,
 
     /// <summary>Kept out of work (licence or majority).</summary>
     Standby,

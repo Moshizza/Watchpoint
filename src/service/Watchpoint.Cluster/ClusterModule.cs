@@ -99,7 +99,8 @@ public static class ClusterModule
         services.AddSingleton<IClusterMembership>(sp => sp.GetRequiredService<MembershipService>());
         services.AddSingleton(sp => new FailoverMonitor(
             sp.GetRequiredService<ILeaseManager>(), sp.GetRequiredService<MembershipService>(), settings, Time(sp), Logger<FailoverMonitor>(sp)));
-        services.AddSingleton(sp => new LeasePlacement(PlacementEngine.Instance, sp.GetService<IPlacementSource>()));
+        services.AddSingleton(sp => new LeasePlacement(PlacementEngine.Instance, sp.GetService<IPlacementSource>(), sp.GetRequiredService<PlacementOrders>()));
+        services.AddSingleton(sp => new PlacementOrders(sp.GetRequiredService<ClusterBuckets>().Placement, settings, Time(sp)));
         services.AddSingleton(sp => new PlacementMoves(sp.GetRequiredService<ClusterBuckets>().Placement, settings, Time(sp)));
         services.AddSingleton(sp => new Rebalancer(
             sp.GetRequiredService<PlacementMoves>(), PlacementEngine.Instance, sp.GetRequiredService<LeasePlacement>(), sp.GetRequiredService<ILeaseManager>(),
@@ -107,7 +108,7 @@ public static class ClusterModule
         services.AddSingleton(sp => new OwnershipService(
             sp.GetRequiredService<LeaseRenewer>(), sp.GetRequiredService<ILeaseManager>(), sp.GetRequiredService<MembershipService>(),
             sp.GetRequiredService<QuorumMonitor>(), settings, Time(sp), Logger<OwnershipService>(sp), sp.GetRequiredService<LeasePlacement>(),
-            sp.GetRequiredService<FailoverMonitor>(), sp.GetRequiredService<PlacementMoves>()));
+            sp.GetRequiredService<FailoverMonitor>(), sp.GetRequiredService<PlacementMoves>(), sp.GetRequiredService<PlacementOrders>()));
         services.AddSingleton<IOwnership>(sp => sp.GetRequiredService<OwnershipService>());
         services.Replace(ServiceDescriptor.Singleton<IWorkOwnership>(sp => sp.GetRequiredService<OwnershipService>()));
         services.Replace(ServiceDescriptor.Singleton<ILeaseGate>(sp => new ClusterLeaseGate(
@@ -120,7 +121,12 @@ public static class ClusterModule
         services.AddSingleton<IClusterNodesStatus>(sp => sp.GetRequiredService<PeerDirectory>());
         services.AddSingleton(sp => new NodeRemoval(
             sp.GetRequiredService<PeerDirectory>(), sp.GetService<IClusterPeers>(), sp.GetRequiredService<MembershipService>(),
-            sp.GetRequiredService<ClusterBuckets>().Members, sp.GetRequiredService<IAuditSink>(), Logger<NodeRemoval>(sp)));
+            sp.GetRequiredService<ClusterBuckets>().Members, sp.GetRequiredService<IAuditSink>(), Logger<NodeRemoval>(sp), sp.GetRequiredService<PlacementOrders>()));
+        services.AddSingleton(sp => new PlacementControl(
+            sp.GetRequiredService<PlacementOrders>(), sp.GetRequiredService<PlacementMoves>(), sp.GetRequiredService<LeasePlacement>(), sp.GetRequiredService<OwnershipService>(),
+            sp.GetRequiredService<ILeaseManager>(), sp.GetRequiredService<MembershipService>(), sp.GetRequiredService<IAuditSink>(), Time(sp), Logger<PlacementControl>(sp)));
+        services.AddSingleton<IPlacementStatus>(sp => new PlacementStatus(
+            sp.GetRequiredService<PlacementOrders>(), sp.GetRequiredService<LeasePlacement>(), sp.GetRequiredService<MembershipService>()));
         services.AddSingleton(sp => new ClusterStepUp(new SingleUseStepUp(sp.GetRequiredService<IAuthenticationService>(), Time(sp))));
         services.AddSingleton(sp => new ClusterJoin(
             sp.GetRequiredService<JoinService>(), sp.GetRequiredService<ClusterNodeIdentity>(), sp.GetRequiredService<ClusterJoinSettings>(),
@@ -141,6 +147,7 @@ public static class ClusterModule
                 () => nats.Create("watchpoint-cluster"), settings, sp.GetRequiredService<ClusterBuckets>(),
                 sp.GetRequiredService<JetStreamLeaseManager>(), sp.GetRequiredService<LeaseRenewer>(), sp.GetRequiredService<MembershipService>(),
                 sp.GetRequiredService<OwnershipService>(), sp.GetRequiredService<PeerDirectory>(), sp.GetRequiredService<PlacementMoves>(),
+                sp.GetRequiredService<PlacementOrders>(),
                 ct => sp.GetRequiredService<Rebalancer>().RunAsync(sp.GetRequiredService<ILeaseGate>(), ct), Time(sp), sp.GetRequiredService<ILogger<ClusterRuntime>>());
         });
         services.AddSingleton<IClusterLifecycle>(sp => sp.GetRequiredService<ClusterRuntime>());

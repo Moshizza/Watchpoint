@@ -209,15 +209,6 @@ public sealed class KnownNodesTests : IDisposable
     private PeerDirectory Directory(FakeLink? link) => new(
         _kv, link, new ClusterNodeIdentity(NodeId.New(), "a", new HashSet<NodeRole>(), "1", [], "linux", Guid.CreateVersion7()), new ClusterSettings(), _clock, _logs.CreateLogger("cluster"));
 
-    private sealed class ListAudit(List<AuditRecord> records) : IAuditSink
-    {
-        public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
-        {
-            records.Add(record);
-            return ValueTask.CompletedTask;
-        }
-    }
-
     private sealed class FakeLink(ClusterPeer self, IReadOnlyList<ClusterPeer> known) : IClusterPeers
     {
         public int Refuses { get; set; }

@@ -36,7 +36,10 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
     private readonly PlacementMoves? _moves;
     private readonly List<Func<OwnedWork, CancellationToken, Task>> _finish = [];
     private readonly ConcurrentDictionary<string, byte> _leaving = new(StringComparer.Ordinal);
-    private TaskCompletionSource _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly PlacementOrders? _orders;
+    private readonly Signal _look = new();
+    private readonly Signal _giveAway = new();
+    private DateTimeOffset? _drainingSince;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, DateTimeOffset> _freeSince = new(StringComparer.Ordinal);
     private HashSet<ConnectionId> _connections = [];
@@ -52,12 +55,19 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         ILogger logger,
         LeasePlacement? placement = null,
         FailoverMonitor? failover = null,
-        PlacementMoves? moves = null)
+        PlacementMoves? moves = null,
+        PlacementOrders? orders = null)
     {
         _moves = moves;
+        _orders = orders;
         if (moves is not null)
         {
             moves.Changed += Wake;
+        }
+
+        if (orders is not null)
+        {
+            orders.Changed += Wake;
         }
 
         _placement = placement ?? new LeasePlacement(PlacementEngine.Instance);
@@ -156,7 +166,7 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
     /// <returns>A task that completes when the round is done.</returns>
     public async Task ReconcileAsync(CancellationToken ct)
     {
-        if (!_membership.HasQuorum || _membership.State != NodeState.Active
+        if (!_membership.HasQuorum || _membership.State is not (NodeState.Active or NodeState.Draining or NodeState.Drained)
             || _membership.MembersReadAt is not { } readAt || _time.GetUtcNow() - readAt < _settings.SettleDelay)
         {
             return;
@@ -167,6 +177,21 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         lock (_gate)
         {
             declared = _connections;
+        }
+
+        // One that nobody declares any more is not given away either.
+        foreach (var handle in _renewer.Held.ToList())
+        {
+            if (handle.Key.TryGetConnection(out var connection) && !declared.Contains(connection))
+            {
+                await _renewer.ReleaseAsync(handle, ct).ConfigureAwait(false);
+                Raise(handle.Key, gained: false, token: null);
+            }
+        }
+
+        if (!MayTakeWork)
+        {
+            return;
         }
 
         var members = _membership.Members;
@@ -183,32 +208,95 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
             await ConsiderAsync(LeaseKey.Connection(connection), integration, proposed, ct).ConfigureAwait(false);
         }
 
-        foreach (var handle in _renewer.Held.ToList())
-        {
-            if (handle.Key.TryGetConnection(out var connection) && !declared.Contains(connection))
-            {
-                await _renewer.ReleaseAsync(handle, ct).ConfigureAwait(false);
-                Raise(handle.Key, gained: false, token: null);
-            }
-        }
-
         _failover?.Observe();
-        await GiveAwayAsync(members, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Looks again at once instead of at the next interval.</summary>
-    internal void Wake() => Volatile.Read(ref _wake).TrySetResult();
+    /// <summary>Gets a value indicating whether this node takes work: it is known that nobody ordered to drain it.</summary>
+    internal bool MayTakeWork => _orders is null || (_orders.IsRead && !_orders.IsDrained(_membership.Self));
 
-    /// <summary>Gives away the leases that have to move, one after the other.</summary>
-    private async Task GiveAwayAsync(IReadOnlyList<NodeInfo> members, CancellationToken ct)
+    /// <summary>Returns whether a node is to be drained.</summary>
+    /// <param name="node">The node.</param>
+    /// <returns><see langword="true"/> from the order on.</returns>
+    internal bool IsDrained(NodeId node) => _orders?.IsDrained(node) == true;
+
+    /// <summary>Looks again at once instead of at the next interval.</summary>
+    internal void Wake()
     {
-        foreach (var move in _moves?.All.Where(m => m.From == _membership.Self.Value) ?? [])
+        _look.Set();
+        _giveAway.Set();
+    }
+
+    /// <summary>
+    /// Gives away what has to move (spec CLU §10), several at a time and beside <see cref="ReconcileAsync"/>: a module that hangs does not keep this node from taking
+    /// free leases. A node that is drained moves all it has.
+    /// </summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task that completes when everything due was given away.</returns>
+    public async Task HandOverDueAsync(CancellationToken ct)
+    {
+        if (_moves is null || !_membership.HasQuorum || _orders is { IsRead: false })
         {
-            var key = new LeaseKey(move.Key);
-            if (_renewer.Find(key) is { } handle && _moves!.IsPending(move, handle.Lease) && members.Any(m => m.Id.Value == move.To && m.State == NodeState.Active))
-            {
-                await HandOverAsync(handle, ct).ConfigureAwait(false);
-            }
+            return;
+        }
+
+        var draining = IsDrained(_membership.Self);
+        _drainingSince = draining ? _drainingSince ?? _time.GetUtcNow() : null;
+        await ShowAsync(draining, ct).ConfigureAwait(false);
+        var members = _membership.Members;
+        if (draining)
+        {
+            await PlanDrainAsync(members, ct).ConfigureAwait(false);
+        }
+
+        var due = _renewer.Held
+            .Where(h => _moves.Pending(h.Key, h.Lease) is { } move && (draining || !move.Drain) && members.Any(m => m.Id.Value == move.To && m.State == NodeState.Active))
+            .ToList();
+        await Parallel.ForEachAsync(due, new ParallelOptions { MaxDegreeOfParallelism = HandoversAtOnce, CancellationToken = ct }, async (handle, token) =>
+            await HandOverAsync(handle, token).ConfigureAwait(false)).ConfigureAwait(false);
+        await ShowAsync(draining, ct).ConfigureAwait(false);
+        if (draining && due.Count > 0 && _renewer.Held.Count > 0)
+        {
+            _giveAway.Set();
+        }
+    }
+
+    private async Task ShowAsync(bool draining, CancellationToken ct)
+    {
+        var state = !draining ? NodeState.Active : _renewer.Held.Count > 0 ? NodeState.Draining : NodeState.Drained;
+        if (await _membership.ShowAsync(state, ct).ConfigureAwait(false))
+        {
+            ClusterLog.NodeWorks(_logger, _membership.Self.Value, state);
+        }
+    }
+
+    /// <summary>
+    /// Says where the work of this node goes, as if it were free: to the nodes that take it at once. While there is none everything stays here, a drain never stops
+    /// work. Singletons are released: the others ask for them all the time.
+    /// </summary>
+    private async Task PlanDrainAsync(IReadOnlyList<NodeInfo> members, CancellationToken ct)
+    {
+        var others = members.Where(m => m.State == NodeState.Active && m.Id != _membership.Self && !IsDrained(m.Id) && _membership.HasSettled(m.Id)).ToList();
+        if (others.Count == 0)
+        {
+            return;
+        }
+
+        var held = _renewer.Held.ToList();
+        foreach (var handle in held.Where(h => h.Key.Value.StartsWith(LeaseKey.SingletonPrefix, StringComparison.Ordinal)))
+        {
+            await _renewer.ReleaseAsync(handle, ct).ConfigureAwait(false);
+            Raise(handle.Key, gained: false, token: null);
+        }
+
+        var proposed = _placement.Propose(
+            others, DeclaredConnections, key => _renewer.Find(key) is not { } mine ? Holder(key) ?? _membership.Self : _moves!.Pending(key, mine.Lease) is { } move ? NodeId.From(move.To) : null);
+        var now = _time.GetUtcNow();
+        var moves = held.Where(h => proposed.ContainsKey(h.Key)).Take(DrainBatch)
+            .Select(h => new MoveValue(h.Key.Value, _membership.Self.Value, proposed[h.Key].Value, h.Token.Value, now, Drain: true)).ToList();
+        if (moves.Count > 0)
+        {
+            var keys = moves.Select(m => m.Key).ToHashSet(StringComparer.Ordinal);
+            await _moves!.TryAddAsync(moves, m => !keys.Contains(m.Key), ct).ConfigureAwait(false);
         }
     }
 
@@ -238,7 +326,8 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
 
             if (work is { } w)
             {
-                using var limit = new CancellationTokenSource(HandoverLimit, _time);
+                var time = LimitNow();
+                using var limit = new CancellationTokenSource(time, _time);
                 using var either = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, ct);
                 try
                 {
@@ -246,7 +335,7 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
-                    ClusterLog.HandoverTimedOut(_logger, key.Value, HandoverLimit.TotalSeconds);
+                    ClusterLog.HandoverTimedOut(_logger, key.Value, time.TotalSeconds);
                 }
 #pragma warning disable CA1031 // A module that fails must not keep the work from moving: it is lost as after a failure.
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -274,27 +363,43 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
     /// <summary>How long a piece of work may take to finish before it is given away.</summary>
     internal static readonly TimeSpan HandoverLimit = TimeSpan.FromSeconds(15);
 
-    /// <summary>Reconciles every <see cref="ClusterSettings.RenewInterval"/>, and when a move concerns this node, until cancelled.</summary>
+    /// <summary>How long the pieces of a drain may take together; those after it get <see cref="LastLimit"/> each.</summary>
+    internal static readonly TimeSpan DrainLimit = TimeSpan.FromSeconds(60);
+
+    private static readonly TimeSpan LastLimit = TimeSpan.FromSeconds(1);
+
+    private const int HandoversAtOnce = 8;
+
+    /// <summary>The moves of a drain that are ordered at once: they are to be done before they are forgotten.</summary>
+    private const int DrainBatch = 100;
+
+    private TimeSpan LimitNow()
+    {
+        if (_drainingSince is not { } since)
+        {
+            return HandoverLimit;
+        }
+
+        var left = since + DrainLimit - _time.GetUtcNow();
+        return left < LastLimit ? LastLimit : left < HandoverLimit ? left : HandoverLimit;
+    }
+
+    /// <summary>Reconciles every <see cref="ClusterSettings.RenewInterval"/>, and when a move or an order concerns this node, until cancelled.</summary>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A task that completes when cancelled.</returns>
-    public async Task RunAsync(CancellationToken ct)
+    public Task RunAsync(CancellationToken ct) => LoopAsync(_look, ReconcileAsync, ct);
+
+    /// <summary>Gives away what has to move every <see cref="ClusterSettings.RenewInterval"/>, and when a move or an order concerns this node, until cancelled.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task that completes when cancelled.</returns>
+    public Task RunHandoversAsync(CancellationToken ct) => LoopAsync(_giveAway, HandOverDueAsync, ct);
+
+    private async Task LoopAsync(Signal signal, Func<CancellationToken, Task> round, CancellationToken ct)
     {
         while (true)
         {
-            var wake = Volatile.Read(ref _wake);
-            using (var tick = CancellationTokenSource.CreateLinkedTokenSource(ct))
-            {
-                await Task.WhenAny(Task.Delay(_settings.RenewInterval, _time, tick.Token), wake.Task).ConfigureAwait(false);
-                await tick.CancelAsync().ConfigureAwait(false);
-            }
-
-            ct.ThrowIfCancellationRequested();
-            if (wake.Task.IsCompleted)
-            {
-                Volatile.Write(ref _wake, new(TaskCreationOptions.RunContinuationsAsynchronously));
-            }
-
-            await ReconcileAsync(ct).ConfigureAwait(false);
+            await signal.WaitAsync(_settings.RenewInterval, _time, ct).ConfigureAwait(false);
+            await round(ct).ConfigureAwait(false);
         }
     }
 
@@ -393,6 +498,30 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         else if (key.TryGetConnection(out var connection))
         {
             work(new WorkOwnershipChange(OwnedWork.OfConnection(connection), gained, token?.Value));
+        }
+    }
+
+    /// <summary>Ends a wait early; one that comes during the round after it is not missed.</summary>
+    private sealed class Signal
+    {
+        private TaskCompletionSource _source = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Set() => Volatile.Read(ref _source).TrySetResult();
+
+        public async Task WaitAsync(TimeSpan interval, TimeProvider time, CancellationToken ct)
+        {
+            var source = Volatile.Read(ref _source);
+            using (var tick = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                await Task.WhenAny(Task.Delay(interval, time, tick.Token), source.Task).ConfigureAwait(false);
+                await tick.CancelAsync().ConfigureAwait(false);
+            }
+
+            ct.ThrowIfCancellationRequested();
+            if (source.Task.IsCompleted)
+            {
+                Volatile.Write(ref _source, new(TaskCreationOptions.RunContinuationsAsynchronously));
+            }
         }
     }
 }

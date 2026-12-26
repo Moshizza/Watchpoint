@@ -1,3 +1,4 @@
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Cluster.Internal.Failover;
 using Watchpoint.Cluster.Internal.Leases;
@@ -61,10 +62,12 @@ internal sealed class TestNode
             [new Uri($"https://node-{Id.Value.ToString("N")[^12..]}.example:8443"), new Uri($"nats://node-{Id.Value.ToString("N")[^12..]}.example:6222")], "linux", siteId ?? cluster.SiteId);
         Membership = new MembershipService(_members, Identity, Settings, Quorum, clock, log, joinBlocked, load, source is null ? null : () => source.LinkedHosts);
         Failover = new FailoverMonitor(Leases, Membership, Settings, clock, log);
-        var placement = new LeasePlacement(PlacementEngine.Instance, source);
         _placement = new SwitchableKv(cluster.Placement);
+        Orders = new PlacementOrders(_placement, Settings, clock);
+        var placement = new LeasePlacement(PlacementEngine.Instance, source, Orders);
         Moves = new PlacementMoves(_placement, Settings, clock);
-        Ownership = new OwnershipService(Renewer, Leases, Membership, Quorum, Settings, clock, log, placement, Failover, Moves);
+        Ownership = new OwnershipService(Renewer, Leases, Membership, Quorum, Settings, clock, log, placement, Failover, Moves, Orders);
+        Control = new PlacementControl(Orders, Moves, placement, Ownership, Leases, Membership, new ListAudit(Audited), clock, log);
         Rebalancer = new Rebalancer(Moves, PlacementEngine.Instance, placement, Leases, Membership, Ownership, Settings, clock, log);
         Gate = new ClusterLeaseGate(Renewer, Leases, Membership, Ownership, Settings, clock);
     }
@@ -131,6 +134,13 @@ internal sealed class TestNode
 
     public PlacementMoves Moves { get; }
 
+    public PlacementOrders Orders { get; }
+
+    public PlacementControl Control { get; }
+
+    /// <summary>Gets what <see cref="Control"/> audited.</summary>
+    public List<AuditRecord> Audited { get; } = [];
+
     public Rebalancer Rebalancer { get; }
 
     public ClusterLeaseGate Gate { get; }
@@ -157,6 +167,8 @@ internal sealed class TestNode
             Moves.Apply(entry);
         }
 
+        Orders.Read(_cluster.Placement.Entries.GetValueOrDefault("orders"));
+
         foreach (var entry in _cluster.Leases.Entries.Values.OrderBy(e => e.Revision))
         {
             if (!_seenLeases.TryGetValue(entry.Key, out var seen) || seen < entry.Revision)
@@ -177,6 +189,7 @@ internal sealed class TestNode
         Quorum.Check();
         await Renewer.RenewAllAsync(ct);
         await Ownership.ReconcileAsync(ct);
+        await Ownership.HandOverDueAsync(ct);
         Sync();
     }
 }
