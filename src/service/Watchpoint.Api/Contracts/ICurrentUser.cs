@@ -24,6 +24,9 @@ public interface ICurrentUser
     /// <summary>Gets the name the client gave its workstation at sign-in, not verified (token claim <c>wkn</c>), or <see langword="null"/>. To show only, never to decide.</summary>
     string? WorkstationName => null;
 
+    /// <summary>Gets when the access token of the request ends; <see langword="null"/> without one.</summary>
+    DateTimeOffset? TokenExpiresAt => null;
+
     /// <summary>Gets a value indicating whether the user is an administrator (token claim <c>adm</c>).</summary>
     bool IsAdministrator { get; }
 

@@ -10,6 +10,8 @@ namespace Watchpoint.Alarms.Internal.Lifecycle;
 /// <summary>Source-generated serialisation of the alarm records and snapshot items (JSON profile <c>Log</c>).</summary>
 [JsonSerializable(typeof(AlarmTransitionBody))]
 [JsonSerializable(typeof(Alarm))]
+[JsonSerializable(typeof(AutomationAlarm))]
+[JsonSerializable(typeof(Service.AutomationAlarmOutcome))]
 [JsonSerializable(typeof(Watchpoint.Alarms.Internal.Actions.AlarmNotifications))]
 [JsonSerializable(typeof(Watchpoint.Alarms.Internal.Actions.AlarmNote))]
 [JsonSerializable(typeof(AlarmOwner))]

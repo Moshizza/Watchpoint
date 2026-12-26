@@ -15,7 +15,7 @@ in `docs/security/evidence/<release>/`). All tools listed are free.
 | OWASP ZAP (Apache-2.0) baseline + API scan with OpenAPI | DAST on a running node |
 | testssl.sh (GPL, external tool, not shipped) | TLS configuration |
 | Trivy (Apache-2.0) | Container image scanning |
-| gitleaks (MIT) | Secret scanning of the repository |
+| gitleaks (MIT) | Secret scanning of the repository: the full history of the checked-out commit (a pull request with `main`, or `main`), also of what was removed again. A branch is scanned with its own pull request, not with those of others |
 
 ## 2. Tests
 

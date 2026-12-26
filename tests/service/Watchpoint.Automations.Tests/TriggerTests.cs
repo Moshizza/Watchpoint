@@ -100,6 +100,10 @@ public sealed class TriggerTests : IDisposable
         Requests(Alarm("alarm.raised", _h.DoorA1, 850, Guid.NewGuid())).ShouldBeEmpty();
         Requests(Alarm("alarm.closed", _h.DoorA1, 850)).ShouldBeEmpty();
         Requests(Alarm("alarm.closed", _h.DoorA1, 900)).ShouldHaveSingleItem();
+
+        // Raised by a run: what starts from it is part of its chain, so that automations cannot start each other for ever.
+        var (run, raised) = (AutomationRunId.New(), Alarm("alarm.raised", _h.DoorA1, 850));
+        Requests(raised with { Envelope = raised.Envelope with { Corr = new RecordCorrelation(AutomationRun: run) } }).ShouldHaveSingleItem().Cause.ShouldBe(run);
     }
 
     [Fact]

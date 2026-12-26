@@ -2,10 +2,12 @@
 # Puts the pinned go2rtc and FFmpeg (deploy/versions.env, ADR-004) into FOLDER as the node expects them in Paths:Binaries:
 # go2rtc(.exe), ffmpeg(.exe) and the licence of FFmpeg. The downloads stay in FOLDER/archives; one that is already there
 # (CI cache) is used when its SHA-256 matches.
-# Usage: fetch-media.sh linux-amd64|linux-arm64|windows-amd64|windows-arm64 FOLDER
+# Usage: fetch-media.sh linux-amd64|linux-arm64|windows-amd64|windows-arm64 FOLDER [gateway]
+# With "gateway" only go2rtc, which is what live video needs (6 MB; FFmpeg has 100 MB).
 set -euo pipefail
 platform=$1
 folder=$2
+only=${3:-}
 # shellcheck source=/dev/null
 source <(tr -d '\r' < "$(dirname "$0")/../../deploy/versions.env")
 case $platform in
@@ -43,19 +45,23 @@ unpack() {
 }
 
 fetch "go2rtc-$GO2RTC_VERSION-$gateway" "${!gateway_pin}" "https://github.com/AlexxIT/go2rtc/releases/download/v$GO2RTC_VERSION/$gateway"
-fetch "$name.$archive" "${!ffmpeg_pin}" "https://github.com/BtbN/FFmpeg-Builds/releases/download/$FFMPEG_TAG/$name.$archive"
 
 if [ -z "$exe" ]; then
   cp -f "archives/go2rtc-$GO2RTC_VERSION-$gateway" go2rtc
 else
   unpack "archives/go2rtc-$GO2RTC_VERSION-$gateway" unpacked
   mv -f unpacked/go2rtc*.exe go2rtc.exe
+  rm -rf unpacked
 fi
+chmod +x "go2rtc$exe"
+if [ "$only" = gateway ]; then exit; fi
+
+fetch "$name.$archive" "${!ffmpeg_pin}" "https://github.com/BtbN/FFmpeg-Builds/releases/download/$FFMPEG_TAG/$name.$archive"
 unpack "archives/$name.$archive" unpacked
 mv -f "unpacked/$name/bin/ffmpeg$exe" "ffmpeg$exe"
 mv -f "unpacked/$name/LICENSE.txt" ffmpeg-LICENSE.txt
 rm -rf unpacked
-chmod +x "go2rtc$exe" "ffmpeg$exe"
+chmod +x "ffmpeg$exe"
 
 # The licence of a build is in the program itself, whatever its archive is called. An arm64 program does not run on another machine.
 if configuration=$("./ffmpeg$exe" -hide_banner -version 2> /dev/null); then

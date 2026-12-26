@@ -90,6 +90,8 @@
         "mfaReset": "MFA reset",
         "breakGlassUsed": "Break-glass account used",
         "tokenTheftDetected": "Token theft detected",
+        "providerChanged": "Directory or sign-on provider changed",
+        "providerTested": "Directory or sign-on provider tested",
         "userCreated": "User created",
         "userUpdated": "User updated",
         "userDisabled": "User disabled",
@@ -124,6 +126,7 @@
         "cancelled": "Command cancelled"
       },
       "automations": {
+        "answered": "Question of an automation answered",
         "held": "Automation run paused by hand",
         "resumed": "Automation run resumed by hand",
         "started": "Automation started by hand",
@@ -188,6 +191,9 @@
       "licence": {
         "activated": "Licence imported",
         "importRefused": "Licence import refused"
+      },
+      "video": {
+        "liveViewed": "Live video viewed"
       }
     }
   },
@@ -839,7 +845,8 @@
       "title": "Maintenance in progress",
       "initiator": "Started by {startedBy}",
       "reason": "Reason: {reason}",
-      "expectedEnd": "Expected end: {expectedEnd}"
+      "expectedEnd": "Expected end: {expectedEnd}",
+      "otherAccount": "Sign in with another account"
     }
   },
   "changePassword": {
@@ -1107,6 +1114,7 @@
   },
   "alarms": {
     "title": "{name}",
+    "automationFailed": "Automation \"{name}\" failed",
     "history": {
       "title": "History (last 30 days)",
       "empty": "No alarm closed in the last 30 days",
@@ -1525,7 +1533,9 @@
       "leaveText": "Your unsaved changes are lost.",
       "leave": "Leave",
       "confirmNeeded": "This change can only be published after you confirm your identity. Save it in a draft, then publish the draft.",
-      "saveInNewDraft": "Save in a new draft"
+      "saveInNewDraft": "Save in a new draft",
+      "deletedInDraft": "Deleted in the draft. It is gone when the draft is published.",
+      "keep": "Keep it"
     },
     "problems": {
       "title": "Problems",
@@ -2243,7 +2253,8 @@
         "audit": "Audit",
         "reports": "Reports",
         "licence": "Licence",
-        "automations": "Automations"
+        "automations": "Automations",
+        "video": "Video"
       },
       "columns": {
         "occurredAt": "When",
@@ -2546,7 +2557,11 @@
           "roster": "On-call roster",
           "address": "E-mail address",
           "invalid": "Cannot be read: choose again"
-        }
+        },
+        "rosterCall": "How {name} is called",
+        "rosterAll": "{name}: everybody on duty at once",
+        "rosterStep": "{name}: one after the other",
+        "rosterMinutes": "Minutes until the next call"
       },
       "audience": {
         "everyone": "Everyone who sees the devices",
@@ -3532,7 +3547,84 @@
         "host": "This is not a server name or address.",
         "with_host": "Choose a serial port or a gateway, not both.",
         "modem_in_use": "Another channel uses this modem already. A modem belongs to one channel."
-      }
+      },
+      "roster": "On-call roster",
+      "rosters": {
+        "title": "On-call rosters",
+        "new": "New roster",
+        "none": "There is no roster yet. A roster says who is told of an alarm at a given time.",
+        "now": "On duty now",
+        "plan": "Duty plan",
+        "planOf": "On duty: {name}",
+        "open": "Edit the roster",
+        "general": "Roster",
+        "name": "Name",
+        "timeZone": "Time zone",
+        "siteTimeZone": "That of the site",
+        "fallback": "Fallback",
+        "fallbackHint": "They are told when nobody on duty can be reached. At least one needs an address that can be used.",
+        "noFallback": "Nobody yet. A fallback is needed.",
+        "people": "On duty, in the order of calling",
+        "nobody": "Nobody yet",
+        "entryTitle": "Entry {number}",
+        "swapTitle": "Entry {number}: swap",
+        "shift": "Hours",
+        "start": "From",
+        "end": "To",
+        "nextDay": "Ends on the next day.",
+        "addShift": "Add hours",
+        "removeShift": "Remove hours",
+        "noShift": "Without hours: on duty all day.",
+        "firstDay": "First day",
+        "lastDay": "Last day",
+        "calendar": "Only while this calendar is active (key)",
+        "order": "Order",
+        "orderHint": "The entry with the lowest order is called first. Give a first or last day only for a swap.",
+        "swapHint": "On these days it replaces every entry with a higher order. A night that begins on the last day goes on to its end.",
+        "addEntry": "Add entry",
+        "addSwap": "Add swap",
+        "removeEntry": "Remove entry",
+        "unreachable": "cannot be reached",
+        "onlyFallback": "Only the fallback",
+        "allDay": "All day",
+        "hours": "{from} – {to}",
+        "previous": "Earlier",
+        "today": "Today",
+        "next": "Later",
+        "view": "View",
+        "week": "Week",
+        "month": "Month",
+        "weekFrom": "Week from {day}",
+        "zoneNote": "Times in {zone}.",
+        "swap": "Swap",
+        "swapOn": "Swap on {day}",
+        "days": {
+          "monday": "Mon",
+          "tuesday": "Tue",
+          "wednesday": "Wed",
+          "thursday": "Thu",
+          "friday": "Fri",
+          "saturday": "Sat",
+          "sunday": "Sun"
+        }
+      },
+      "contact": "External contact",
+      "contacts": {
+        "title": "External contacts",
+        "new": "New contact",
+        "none": "There is no contact yet. A contact is somebody without an account who gets messages.",
+        "name": "Name",
+        "email": "E-mail",
+        "phone": "Phone",
+        "phoneHint": "With the country code: +33612345678.",
+        "language": "Language",
+        "languageHint": "Messages to them are written in it.",
+        "usual": "Usual",
+        "timeZone": "Time zone",
+        "preferredChannels": "Send by",
+        "notes": "Notes"
+      },
+      "newInDraft": "A new roster or contact is made in a draft. Choose or make one on the left."
     }
   },
   "jobs": {
@@ -3578,6 +3670,8 @@
       "backup": "Last backup",
       "certificate": "Certificate {name} ({subject})",
       "clock": "Clock of {node}",
+      "clusterCopies": "Copies of the event log",
+      "clusterFirstNode": "Event log of {node} for the cluster",
       "clusterRemoved": "Removed node {node}",
       "clusterWitness": "Majority of the cluster",
       "connection": "Connection {name}",
@@ -3635,6 +3729,10 @@
       "backupNever": "No successful backup yet.",
       "clockPeer": "Offset of {offset} s against {peer}.",
       "clusterNoWitness": "The cluster has two event log servers and no witness: one that stops, stops both. Add a third node or a witness.",
+      "clusterOneCopy": "There is one copy of the event log: if this server fails, the event log stops. With three servers it is copied to all of them by itself.",
+      "clusterOldLog": "The event log of before the cluster is kept on the disk ({size, number} MB) until the next start of this node has found the new one complete.",
+      "clusterFirstNodeFailed": "The event log could not be prepared for the cluster: the node works alone, nothing is lost, and no other node can join. The next start tries again; the log says why.",
+      "clusterFirstNodeSpace": "The event log could not be prepared for the cluster: {needed, number} MB of free disk space are needed, {free, number} MB are free. The node works alone and no other node can join. Free some space, then start the node again.",
       "clusterRemoved": "{node} was removed on {at}. It still knows the secrets of this site: the master key, the key of the site CA and the database passwords. If somebody else may have it, change them; the help says how. Then acknowledge this with a reason.",
       "configurationBehind": "{parts, plural, one {# part} other {# parts}} of the configuration could not be compared with the other nodes for more than a minute: this node may go on with an older state. The log names what is missing.",
       "connectionFlooding": "The connection is flooding the pipeline.",
@@ -3753,7 +3851,8 @@
       "video": {
         "streams": "Streams",
         "webRtcFailuresPerHour": "WebRTC failures per hour",
-        "cpu": "Gateway CPU"
+        "cpu": "Gateway CPU",
+        "forcedRestarts": "Restarts to end a stream"
       },
       "scripts": {
         "suspended": "Suspended scripts",
@@ -4178,6 +4277,16 @@
     "loading": "Loading the plan…",
     "closed": "This plan is not available",
     "unreadable": "This plan cannot be read by this version",
+    "card": "Element details",
+    "closeCard": "Close",
+    "notAllowed": "You may not run this command here.",
+    "menu": "Actions of the element",
+    "acknowledge": "Acknowledge alarms ({count})",
+    "newWindow": "Open in a new window",
+    "search": "Search this plan",
+    "noMatch": "Nothing found",
+    "noPlanThere": "There is no plan for this place.",
+    "placeNotRead": "The plan of this place could not be read.",
     "elements": "On this plan",
     "drawing": "Drawing of {name}; its elements are listed beside it",
     "device": "Device",

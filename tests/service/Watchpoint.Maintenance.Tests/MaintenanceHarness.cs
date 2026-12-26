@@ -296,6 +296,7 @@ internal sealed class FakeUserDirectory : IUserDirectory
 internal sealed class FakeSessionRegistry : ISessionRegistry
 {
     private readonly Dictionary<SessionId, Session> _sessions = [];
+    private readonly HashSet<SessionId> _revoked = [];
 
     public List<(string Reason, int Count)> RevokeWhereCalls { get; } = [];
 
@@ -317,7 +318,7 @@ internal sealed class FakeSessionRegistry : ISessionRegistry
 
     public Task<Result> RevokeAsync(SessionId id, string reason, UserId? actor, CancellationToken ct)
     {
-        _sessions.Remove(id);
+        Forget(id);
         return Task.FromResult(Result.Success());
     }
 
@@ -326,7 +327,7 @@ internal sealed class FakeSessionRegistry : ISessionRegistry
         var ids = _sessions.Values.Where(s => s.UserId == user).Select(s => s.Id).ToList();
         foreach (var id in ids)
         {
-            _sessions.Remove(id);
+            Forget(id);
         }
 
         return Task.FromResult(ids.Count);
@@ -343,17 +344,24 @@ internal sealed class FakeSessionRegistry : ISessionRegistry
         var ids = _sessions.Values.Where(predicate).Select(s => s.Id).ToList();
         foreach (var id in ids)
         {
-            _sessions.Remove(id);
+            Forget(id);
         }
 
         RevokeWhereCalls.Add((reason, ids.Count));
         return Task.FromResult(ids.Count);
     }
 
-    public bool IsRevoked(SessionId id) => !_sessions.ContainsKey(id);
+    /// <summary>As in the product: a session that is not known is not revoked.</summary>
+    public bool IsRevoked(SessionId id) => _revoked.Contains(id);
 
     public void Touch(SessionId id)
     {
+    }
+
+    private void Forget(SessionId id)
+    {
+        _sessions.Remove(id);
+        _revoked.Add(id);
     }
 }
 
@@ -416,5 +424,12 @@ internal sealed class RecordingLiveHubControl : ILiveHubControl
 
     public void SessionRevoked(SessionId session) => SessionRevokedCalls.Add(session);
 
-    public void MaintenanceStarted() => MaintenanceStartedCalls++;
+    /// <summary>What the last call said about a session.</summary>
+    public Func<SessionId, bool>? LosesAccess { get; private set; }
+
+    public void MaintenanceStarted(Func<SessionId, bool> losesAccess)
+    {
+        MaintenanceStartedCalls++;
+        LosesAccess = losesAccess;
+    }
 }
