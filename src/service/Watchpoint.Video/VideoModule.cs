@@ -4,6 +4,7 @@ using Watchpoint.Video.Contracts;
 using Watchpoint.Video.Internal;
 using Watchpoint.Video.Internal.Gateway;
 using Watchpoint.Video.Internal.Proxy;
+using Watchpoint.Video.Internal.Ptz;
 using Watchpoint.Video.Internal.Streams;
 
 namespace Watchpoint.Video;
@@ -33,6 +34,8 @@ public static class VideoModule
         services.AddSingleton<VideoRights>();
         services.AddSingleton<ICameras, Cameras>();
         services.AddSingleton<Tickets>();
+        services.AddSingleton<AccessWatch>();
+        services.AddSingleton<PtzSessions>();
         services.AddSingleton<StreamBroker>();
         services.AddSingleton<Viewers>();
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<VideoService>(sp, node));

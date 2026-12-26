@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Integration.Abstractions.Features.Video;
@@ -56,6 +57,17 @@ internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership o
         return IsHere(connection)
             ? await local.MoveAsync(connection, camera, operation, caller, lease, ct).ConfigureAwait(false)
             : (await AskPtzAsync(connection, PtzQuestion.Move(camera, operation, caller, lease), ct).ConfigureAwait(false)).TryGetValue(out _, out var error) ? Result.Success() : error;
+    }
+
+    public async Task<Result> EndAsync(ConnectionId connection, DeviceKey camera, Guid source, CancellationToken ct)
+    {
+        if (!IsHere(connection))
+        {
+            return (await AskPtzAsync(connection, new PtzQuestion(PtzAct.End, camera, Source: source), ct).ConfigureAwait(false)).TryGetValue(out _, out var error) ? Result.Success() : error;
+        }
+
+        await local.EndMoveAsync(connection, camera, source).ConfigureAwait(false);
+        return Result.Success();
     }
 
     public async Task<Result> LetGoAsync(ConnectionId connection, DeviceKey camera, PtzCaller caller, CancellationToken ct)
@@ -233,6 +245,9 @@ internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership o
             case PtzAct.Move:
                 var moved = await local.MoveAsync(connection, question.Camera, question.Operation, question.TheCaller, question.Lease, CancellationToken.None).ConfigureAwait(false);
                 return moved.IsSuccess ? PtzAnswer.Write(PtzState.Free) : PtzAnswer.Write(moved.Error);
+            case PtzAct.End:
+                await local.EndMoveAsync(connection, question.Camera, question.Source ?? throw new JsonException("The question has no source.")).ConfigureAwait(false);
+                return PtzAnswer.Write(PtzState.Free);
             case PtzAct.LetGo:
                 await local.LetGoAsync(connection, question.Camera, question.TheCaller.Id).ConfigureAwait(false);
                 return PtzAnswer.Write(PtzState.Free);

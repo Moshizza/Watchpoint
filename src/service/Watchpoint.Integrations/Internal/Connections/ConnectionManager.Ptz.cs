@@ -43,6 +43,8 @@ internal sealed partial class ConnectionManager
                 }).PtzAsync(new DeviceHandle(camera, string.Empty, string.Empty, new Dictionary<string, WpValue>(), []), what, token).ConfigureAwait(false);
     }
 
+    internal Task EndMoveAsync(ConnectionId connection, DeviceKey camera, Guid source) => _ptz.EndAsync(connection, camera, source);
+
     internal Task LetGoAsync(ConnectionId connection, DeviceKey camera, Guid holder) => _ptz.LetGoAsync(connection, camera, holder);
 
     internal PtzState CameraState(ConnectionId connection, DeviceKey camera) => _ptz.StateOf(connection, camera);
