@@ -113,7 +113,7 @@ export function SecondFactorSetup(props: {
             </code>
           </div>
           <label className="block space-y-1 text-sm">
-            <span>{t('signIn.setup.code')}</span>
+            <span className="block">{t('signIn.setup.code')}</span>
             <input
               ref={field}
               className={`${inputClass} font-mono tracking-widest`}

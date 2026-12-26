@@ -90,7 +90,7 @@ export function SecondFactorStep(props: {
     >
       <h2 className="font-semibold">{t('signIn.secondFactor.title')}</h2>
       <label className="block space-y-1 text-sm">
-        <span>{t(`signIn.secondFactor.${method}.label`)}</span>
+        <span className="block">{t(`signIn.secondFactor.${method}.label`)}</span>
         <input
           key={method}
           ref={field}
