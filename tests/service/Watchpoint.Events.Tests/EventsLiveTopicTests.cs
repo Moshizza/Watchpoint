@@ -240,7 +240,9 @@ public sealed class EventsLiveTopicTests
         user.Scope = new FakeScope(false, T.Door);
         sink.Snapshots.Clear();
         await subscription.ResyncAsync("rightsChanged", CancellationToken.None);
-        sink.Snapshots.ShouldHaveSingleItem().ShouldHaveSingleItem();
+        var ofTheDoor = sink.Snapshots.ShouldHaveSingleItem().Cast<EventLiveItem>().ToList();
+        ofTheDoor.Count.ShouldBe(2, "as in the history: also what happened while the right was gone");
+        ofTheDoor.ShouldAllBe(i => Dto(i)["source"]!.ToJsonString().Contains(T.Door.Value.ToString(), StringComparison.Ordinal));
     }
 
     [Fact]
