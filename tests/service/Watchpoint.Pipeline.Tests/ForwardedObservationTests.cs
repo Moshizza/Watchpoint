@@ -77,6 +77,26 @@ public sealed class ForwardedObservationTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task PIP_U_139_The_first_observation_of_a_quiet_site_does_not_wait_for_the_end_of_the_log()
+    {
+        await StartAsync();
+        await GainAsync(_b, _ownsB, 7);
+        var contact = new TaskCompletionSource();
+        _a.Log.Broker.Contact = contact.Task;
+
+        try
+        {
+            var call = _a.IngestAsync(_a.Event(_a.Door));
+            await PumpUntilAsync(() => call.IsCompleted);
+            (await call).Accepted.ShouldBe(1, "the leader has heard from nobody yet");
+        }
+        finally
+        {
+            contact.SetResult();
+        }
+    }
+
+    [Fact]
     public async Task PIP_U_077_Observations_wait_while_nobody_has_the_partition_and_then_arrive_once_and_in_order()
     {
         await StartAsync();

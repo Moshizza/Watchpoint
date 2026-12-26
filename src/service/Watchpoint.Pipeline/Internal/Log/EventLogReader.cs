@@ -54,10 +54,14 @@ internal sealed class EventLogReader(
     public async ValueTask<long> GetFirstAvailableSequenceAsync(CancellationToken ct)
     {
         // Only a lower bound: what was there before it is gone for good, whoever says so. Nothing to confirm.
-        var name = _naming.StreamName(LogStream.Log);
-        var state = await BrokerRetry.RunAsync(token => broker.GetStateAsync(name, token), options, timeProvider, logger, ct).ConfigureAwait(false);
+        var state = await SimpleStateAsync(ct).ConfigureAwait(false);
         return state.Messages > 0 ? state.FirstSequence : state.LastSequence + 1;
     }
+
+    public async ValueTask<long> GetKnownSequenceAsync(CancellationToken ct) => (await SimpleStateAsync(ct).ConfigureAwait(false)).LastSequence;
+
+    private ValueTask<BrokerStreamState> SimpleStateAsync(CancellationToken ct) =>
+        BrokerRetry.RunAsync(token => broker.GetStateAsync(_naming.StreamName(LogStream.Log), token), options, timeProvider, logger, ct);
 
     public ValueTask<LogStreamEnd?> GetEndAsync(LogStream stream, CancellationToken ct) => EndAsync(stream, recovery: false, ct);
 

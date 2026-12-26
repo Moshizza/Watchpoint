@@ -60,6 +60,14 @@ public interface IEventLogReader
     /// <returns>The last sequence.</returns>
     ValueTask<long> GetLastSequenceAsync(CancellationToken ct);
 
+    /// <summary>
+    /// A sequence of <see cref="LogStream.Log"/> that is not after its end, without waiting for a proof that it is the end itself: for a search that has
+    /// to begin somewhere before what comes now (spec PIP §5.4). Never for the question whether there is more.
+    /// </summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The sequence; also one of a leader that is behind.</returns>
+    ValueTask<long> GetKnownSequenceAsync(CancellationToken ct) => GetLastSequenceAsync(ct);
+
     /// <summary>Returns the first sequence of <see cref="LogStream.Log"/> still available after retention (last + 1 when empty).</summary>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The first available sequence.</returns>

@@ -257,6 +257,8 @@ public interface IEventLogReader
     IAsyncEnumerable<LogRecord> ReadPartitionsAsync(IReadOnlySet<int> partitions, long fromSequence, long toSequence, CancellationToken ct);
     IAsyncEnumerable<LogRecord> ReadGlobalAsync(LogStream stream, long fromSequence, CancellationToken ct);
     ValueTask<long> GetLastSequenceAsync(CancellationToken ct);
+    // A sequence not after the end, at once: where a later search begins (§8.1), never whether there is more.
+    ValueTask<long> GetKnownSequenceAsync(CancellationToken ct);
     // The end for a recovery only: does not wait for a quiet stream of a cluster, which gets a mark instead. Also GetRecoveryEndAsync.
     ValueTask<long> GetRecoverySequenceAsync(LogStream stream, CancellationToken ct);
     ValueTask<long> GetFirstAvailableSequenceAsync(CancellationToken ct);   // after retention
@@ -371,7 +373,9 @@ servers (the stream itself says so, their number grows with the cluster):
 
 Only what nobody can work without asks in this way: the recovery of partitions and of the state (§7.4), the follower after a change of the owner
 (§7.5), a worker that looks for its records after a failed append (§7.3) and the first operation of a new owner (§8.3). Every other question
-(followers, live lists, the watcher, automations) waits up to the second, because it comes again and again. A recovery asks once and replays up to
+(live lists, the watcher, automations) waits up to the second, because it comes again and again. One place asks simply
+(`GetKnownSequenceAsync`): a node that sends observations to the owner of their partition (§8.1) notes a sequence that is not after the present end.
+An older one is right too, it only makes a later search longer, and the first event of a quiet site must not wait. A recovery asks once and replays up to
 that end; the first available sequence is a lower bound and needs no proof. Measured with three servers: an end takes about 55 ms in a log in use;
 in a quiet one up to 1 s (1.8 s highest) without a mark and about 70 ms with one. With one server nothing of this is asked and no mark is written.
 

@@ -35,6 +35,9 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
     /// <summary>How often a state was asked for that the majority confirms: each can take a second.</summary>
     public int Confirmations { get; private set; }
 
+    /// <summary>A quiet stream of a cluster: its leader hears from nobody, so an end without a mark is not confirmed before this completes.</summary>
+    public Task Contact { get; set; } = Task.CompletedTask;
+
     /// <summary>Questions for the state of a stream get no answer.</summary>
     public bool StateUnavailable { get; set; }
 
@@ -267,10 +270,15 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
     public ValueTask<BrokerStreamState> GetStateAsync(string stream, CancellationToken ct) =>
         FormerLeaderEnd is { } end ? OfFormerLeaderAsync(stream, end) : StateAsync(stream);
 
-    public ValueTask<BrokerStreamState> GetConfirmedStateAsync(string stream, bool mark, CancellationToken ct)
+    public async ValueTask<BrokerStreamState> GetConfirmedStateAsync(string stream, bool mark, CancellationToken ct)
     {
         Confirmations++;
-        return StateAsync(stream);
+        if (!mark)
+        {
+            await Contact.WaitAsync(ct);
+        }
+
+        return await StateAsync(stream);
     }
 
     private ValueTask<BrokerStreamState> StateAsync(string stream)
