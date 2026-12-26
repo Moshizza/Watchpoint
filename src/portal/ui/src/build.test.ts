@@ -46,4 +46,31 @@ describe('the build', () => {
       ),
     ).rejects.toThrow(/texts of the product/);
   }, 60_000);
+
+  it('LPT-U-116 the notices name every package that is in the pages, with its version', async () => {
+    const files = new Set<string>();
+    await run({
+      name: 'test:packages',
+      generateBundle(_options, bundle) {
+        for (const file of Object.values(bundle)) {
+          for (const [id, module] of file.type === 'chunk' ? Object.entries(file.modules) : []) {
+            const folder = /^\0?(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(id.replaceAll('\\', '/'))?.[1];
+            if (folder !== undefined && module.renderedLength > 0) {
+              files.add(`${folder}/package.json`);
+            }
+          }
+        }
+      },
+    });
+    const used = [...files].map((file) => {
+      const { name, version, license } = JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>;
+      return `${name} ${version} ${license}`;
+    });
+    expect(used.length).toBeGreaterThan(5);
+    const notices = readFileSync(join(root, '../THIRD-PARTY-NOTICES.md'), 'utf8').split('In the pages (npm)')[1] ?? '';
+    const named = [...notices.matchAll(/^\| \[(.+?)\]\(.+?\) \| (.+?) \| (.+?) \|/gm)].map((row) =>
+      row.slice(1).join(' '),
+    );
+    expect(named.sort()).toEqual(used.sort());
+  }, 60_000);
 });

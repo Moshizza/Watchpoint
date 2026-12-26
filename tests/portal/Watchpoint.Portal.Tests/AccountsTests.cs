@@ -80,6 +80,27 @@ public sealed class AccountsTests(PortalDatabase database)
     }
 
     [Fact]
+    public async Task LPT_U_117_One_account_is_shown_only_to_who_may_see_its_organisation()
+    {
+        await using var portal = await PortalHarness.StartAsync(database);
+        var bank = await portal.AddOrganisationAsync(OrganisationKind.Customer);
+        var partner = await portal.AddOrganisationAsync(OrganisationKind.Partner, false, bank);
+        var clerk = await portal.AddUserAsync(bank, Roles.CustomerUser);
+
+        using var administrator = await portal.SignedInAsync(bank, Roles.CustomerAdmin);
+        var shown = await administrator.JsonAsync(HttpMethod.Get, $"users/{clerk.Id}");
+        shown.GetProperty("email").GetString().ShouldBe(clerk.Email);
+        shown.GetProperty("organisationId").GetGuid().ShouldBe(bank.Id);
+
+        // Somebody else's, also a customer's for its partner, and one that does not exist are the same answer.
+        using var other = await portal.SignedInAsync(partner, Roles.PartnerAdmin);
+        (await other.RefusalAsync(HttpMethod.Get, $"users/{clerk.Id}")).ShouldBe((HttpStatusCode.NotFound, "portal.not_found"));
+        (await other.RefusalAsync(HttpMethod.Get, $"users/{Guid.NewGuid()}")).ShouldBe((HttpStatusCode.NotFound, "portal.not_found"));
+        using var user = await portal.SignedInAsync(bank, Roles.CustomerUser);
+        (await user.StatusAsync(HttpMethod.Get, $"users/{clerk.Id}")).ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
     public async Task LPT_U_076_An_administrator_manages_the_accounts_of_the_own_organisation_only()
     {
         await using var portal = await PortalHarness.StartAsync(database);
