@@ -42,7 +42,7 @@ internal sealed class InventoryReconciler(
         int importedCount = 0;
 
         // Load existing servers for connection
-        var existingServers = reader.QueryServers(new ServerQuery(ConnectionId: connection), new PageRequest(10000)).Items;
+        var existingServers = reader.QueryServers(new ServerQuery(ConnectionId: connection), new PageRequest(int.MaxValue)).Items;
         var existingServerByNativeId = existingServers.ToDictionary(s => s.NativeId, StringComparer.Ordinal);
         var reportedServerByNativeId = report.Servers.ToDictionary(s => s.NativeId, StringComparer.Ordinal);
 
@@ -131,7 +131,7 @@ internal sealed class InventoryReconciler(
         var existingDevices = new List<Device>();
         foreach (var srv in existingServers)
         {
-            var paged = reader.QueryDevices(new DeviceQuery(Servers: [srv.Id]), new PageRequest(10000)).Items;
+            var paged = reader.QueryDevices(new DeviceQuery(Servers: [srv.Id]), new PageRequest(int.MaxValue)).Items;
             existingDevices.AddRange(paged);
         }
         var existingDeviceByKey = existingDevices.ToDictionary(d => (d.ServerId, d.NativeId));
