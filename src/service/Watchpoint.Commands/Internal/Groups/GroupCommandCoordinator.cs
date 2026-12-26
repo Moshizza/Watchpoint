@@ -102,9 +102,6 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
     /// <summary>How long after its request a group can still be of interest: a day until its commands start, a day after its end.</summary>
     public static readonly TimeSpan Kept = CommandsOptions.MaxNotBeforeAhead + CommandsOptions.ReadCacheRetention + TimeSpan.FromHours(2);
 
-    /// <summary>How far the clocks of two nodes may be apart, and an operation on its way: a child is only missing this long after its time is over.</summary>
-    public static readonly TimeSpan MissingAfter = TimeSpan.FromSeconds(10);
-
     private static readonly TimeSpan _repeatAppend = TimeSpan.FromSeconds(5);
 
     private readonly ConcurrentDictionary<CommandId, GroupState> _groups = new();
@@ -295,7 +292,7 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
             return [];
         }
 
-        var before = _time.GetUtcNow() - MissingAfter;
+        var before = _time.GetUtcNow() - _options.MissingAfter;
         var missing = new List<(GroupRequest, IReadOnlyList<DeviceId>)>();
         foreach (var group in _groups.Values)
         {

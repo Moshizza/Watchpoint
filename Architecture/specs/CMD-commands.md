@@ -468,7 +468,7 @@ recovery: the live topics `commands` and `approvals`, `Get` and the lists cover 
   (a child failing validation is `Rejected` with its reason; others continue). The children of a partition go to its owner together, at most 100 and about
   512 KB in one operation (§6.2), the partitions side by side. The request is answered after at most one operation per partition without an owner (5 s); its
   children follow, with the same ids, as soon as it has one. One whose time (`ExpiresAt`) is over by then expires and is not sent.
-  Known limit: a node killed while children still wait for an owner loses them. The group is in the log, they are not requested by anybody else.
+  A node killed while children still wait for an owner asks for them no more; another one ends them when their time is over (*Missing children* below).
 - Batch dispatch: when the command definition is `Batchable` and the connection supports batch,
   the dispatcher groups queued children of the same group and connection into batches of up to
   `Commands:BatchSize` (100) and calls `ExecuteBatchAsync`; results mapped per child. Commands of the capability `ptz` go one by one through the lock of
@@ -506,7 +506,7 @@ recovery: the live topics `commands` and `approvals`, `Get` and the lists cover 
       and returns that group.
     - Once a group is recorded its children are requested even when the client goes away. When the log stops answering right after the
       record, the repeat on this node goes on with the group. When the node dies before the last child is requested, the missing
-      children are **not** requested by a repeat: it returns the group, and the user sees which devices got no command.
+      children are **not** requested by a repeat: it returns the group (*Missing children* below).
     - A request without a key reads nothing and is always new.
   - **Every node knows the groups** (T9.02v, #450). `GroupFollower` reads the group records of `WP_SYS` of the last 50 h at the start (a day until the
     commands may start, a day after the end, and a margin), and in a cluster goes on reading what the other nodes write. The children come from the
@@ -519,6 +519,15 @@ recovery: the live topics `commands` and `approvals`, `Get` and the lists cover 
     - `commandGroup.requested` also carries `reason`, `priority` and `timeout`, so the failed children can be retried from any node.
     - A group that ended before its records named the children stays unknown after a restart, as before.
     - Groups are kept in memory until 24 h after completion.
+  - **Missing children** (T9.02v). A node can stop between the record of a group and the request of its last child. Nobody can tell a node that is gone from
+    a slow one, so nobody else sends in its place; the time decides:
+    - `commandGroup.requested` carries `expiresAt`, when the time of its children is over (§5: `DefaultExpiry` after the request or `notBefore`, and
+      `ApprovalWindow` when one needs an approval). A command whose time is over is never sent, whoever asks for it.
+    - Until then such a child has no `commandId` and the state `requested`; the UI says "Not confirmed yet", never that it runs or is done.
+    - 10 s later (or `Cluster:MaxClockSkew` when that is more: by then its time is over on the clock of the node that sends too) the node that writes the groups has the missing children recorded, with the request of the
+      group and its time (`MissingChildren`, every 30 s; log 2447). They expire like any other command, the group ends, and "retry failed" takes them.
+    - A device gets one command of a group: the owner of its partition records no second one, also when the first node still asks for it.
+    - A record without `expiresAt` (older) counts as over after the longest time there can be.
 
 ## 11. API and live (T2.04)
 
@@ -621,6 +630,8 @@ none finished in the last 24 h), plus connector failure messages. Failure messag
 | 2444 | Error | The queue for the audit is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start (the first and every 1,000th) |
 | 2445 | Warning | The group records could not be read; they are read again in 5 s |
 | 2446 | Warning | The record {Kind} with number {Sequence} cannot be read; it is left out |
+| 2447 | Warning | Group {GroupId}: {Count} commands were never requested, the node that took the request was gone; their time is over, they are recorded and not sent |
+| 2448 | Warning | The commands missing in a group could not be recorded; tried again in 30 s |
 
 Metrics: `watchpoint.commands.requests` (counter by `path`, `outcome`),
 `watchpoint.commands.latency` (histogram ms requested→terminal, by `path` and terminal `state`),

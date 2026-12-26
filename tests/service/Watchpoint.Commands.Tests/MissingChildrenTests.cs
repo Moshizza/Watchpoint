@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
 using Shouldly;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Commands.Internal;
@@ -40,8 +41,10 @@ public sealed class MissingChildrenTests : IAsyncDisposable
         b.ReadGroups();
         var missing = new MissingChildren(b.Groups, b.Service, b.Time, b.LoggerOf<MissingChildren>());
 
-        // While it could still be sent, it is left to the node that took the request.
-        b.Time.Advance(b.Options.DefaultExpiry + GroupCommandCoordinator.MissingAfter - TimeSpan.FromSeconds(1));
+        // While it could still be sent, it is left to the node that took the request, and shown as asked for, without a command.
+        Child(b, group).ShouldBe(new CommandGroupChild(_lost, null, CommandState.Requested));
+        b.Service.GetGroup(group).Value.CompletedAt.ShouldBeNull();
+        b.Time.Advance(b.Options.DefaultExpiry + b.Options.MissingAfter - TimeSpan.FromSeconds(1));
         await missing.CheckAsync();
         Asked(b).ShouldBe(0);
         b.Time.Advance(TimeSpan.FromSeconds(1));
@@ -111,11 +114,74 @@ public sealed class MissingChildrenTests : IAsyncDisposable
             b.Time.Advance(a.Options.DefaultExpiry);
         }
 
-        b.Time.Advance(GroupCommandCoordinator.MissingAfter);
+        b.Time.Advance(b.Options.MissingAfter);
         await missing.CheckAsync();
 
         await Eventually.UntilAsync(() => Child(b, group).State == CommandState.Expired, ct: TestContext.Current.CancellationToken);
         b.Channel.Calls.ShouldNotContain(c => c.CommandId == Child(b, group).CommandId!.Value.Value);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CMD_U_141_A_command_that_waits_for_an_approval_or_for_its_start_keeps_its_own_time(bool approval)
+    {
+        var a = Node();
+        var own = approval ? a.Options.ApprovalWindow : TimeSpan.FromHours(3);
+        if (approval)
+        {
+            a.Authorizer.Allowed[a.Operator] = new CommandConstraints(ApprovalRequired: true);
+        }
+
+        var group = await RequestAsync(a, approval ? null : a.Time.GetUtcNow() + own);
+        var b = Node(dispatch: true);
+        b.Authorizer.Allowed[a.Operator] = a.Authorizer.Allowed[a.Operator];
+        b.Channel.Handler = _ => ConnectorCommandResult.Succeeded();
+        b.Follow(a.Log);
+        b.ReadGroups();
+        var missing = new MissingChildren(b.Groups, b.Service, b.Time, b.LoggerOf<MissingChildren>());
+
+        b.Time.Advance(own + b.Options.DefaultExpiry + b.Options.MissingAfter - TimeSpan.FromSeconds(1));
+        await missing.CheckAsync();
+        Asked(b).ShouldBe(0);
+        b.Time.Advance(TimeSpan.FromSeconds(1));
+        await missing.CheckAsync();
+        Asked(b).ShouldBe(1);
+        await b.TickAsync(_lost);
+        await Eventually.UntilAsync(() => Child(b, group).State == (approval ? CommandState.Rejected : CommandState.Expired), ct: TestContext.Current.CancellationToken);
+        b.Channel.Calls.ShouldNotContain(c => c.CommandId == Child(b, group).CommandId!.Value.Value);
+    }
+
+    [Fact]
+    public async Task CMD_U_142_A_node_that_sends_and_whose_clock_is_behind_does_not_send_a_missing_child()
+    {
+        var a = Node();
+        var group = await RequestAsync(a);
+        var b = Node();
+        var sender = Node(dispatch: true);
+        sender.Channel.Handler = _ => ConnectorCommandResult.Succeeded();
+        b.Operations.Owner = _ => sender;
+        sender.Partitions.Appended += b.Follow;
+        foreach (var node in new[] { b, sender })
+        {
+            node.Follow(a.Log);
+            node.ReadGroups();
+        }
+
+        // As far behind as it may be: there, the time of the child is over this moment.
+        b.Time.Advance(b.Options.DefaultExpiry + b.Options.MissingAfter);
+        sender.Time.Advance(b.Options.DefaultExpiry);
+        await new MissingChildren(b.Groups, b.Service, b.Time, b.LoggerOf<MissingChildren>()).CheckAsync();
+
+        await Eventually.UntilAsync(() => Child(b, group).State == CommandState.Expired, ct: TestContext.Current.CancellationToken);
+        Asked(sender).ShouldBe(1);
+
+        // Where the cluster allows more, it waits longer.
+        CommandsOptions.FromConfiguration(Settings("00:00:02")).MissingAfter.ShouldBe(b.Options.MissingAfter);
+        CommandsOptions.FromConfiguration(Settings("00:00:25")).MissingAfter.ShouldBe(TimeSpan.FromSeconds(25));
+        sender.Channel.Calls.ShouldNotContain(c => c.CommandId == Child(b, group).CommandId!.Value.Value);
+
+        static IConfiguration Settings(string skew) => new ConfigurationBuilder().AddInMemoryCollection([new("Cluster:MaxClockSkew", skew)]).Build();
     }
 
     /// <summary>How often the lost door was asked for in the partitions of a node.</summary>
@@ -124,12 +190,12 @@ public sealed class MissingChildrenTests : IAsyncDisposable
     private static CommandGroupChild Child(CommandsHarness node, CommandId group) => node.Service.GetGroup(group).ShouldBeSuccess().Children.Single(c => c.Target == _lost);
 
     /// <summary>Requests a group on a node that finds no owner for the partition of the second door, and is gone then.</summary>
-    private static async Task<CommandId> RequestAsync(CommandsHarness node)
+    private static async Task<CommandId> RequestAsync(CommandsHarness node, DateTimeOffset? notBefore = null)
     {
         List<DeviceId> doors = [.. Enumerable.Range(1, 4).Select(i => TestIds.Device(i))];
         doors.Count(d => Partitioning.Of(d) == Partitioning.Of(_lost)).ShouldBe(1);
         node.Operations.Unowned = p => p == Partitioning.Of(_lost);
-        return (await node.AcceptAsync(node.Request(reason: "drill") with { Target = new CommandTargetSpec.Devices(doors) })).Id;
+        return (await node.AcceptAsync(node.Request(reason: "drill", notBefore: notBefore) with { Target = new CommandTargetSpec.Devices(doors) })).Id;
     }
 
     private CommandsHarness Node(bool dispatch = false, Action<CommandsOptions>? configure = null)
