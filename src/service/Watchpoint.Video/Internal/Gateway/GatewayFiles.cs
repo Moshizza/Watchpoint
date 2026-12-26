@@ -123,17 +123,17 @@ internal sealed partial class GatewayFiles(NodePaths paths, VideoSettings settin
     }
 
     /// <summary>
-    /// Leaves of every address its kind and its host. go2rtc hides a password by itself, but a path or a query can hold a token.
+    /// Leaves of every address its kind only. go2rtc hides a password by itself, but a path or a query can hold a token, and a long line is cut anywhere.
     /// </summary>
     /// <param name="line">What go2rtc wrote.</param>
     /// <returns>The line for the log.</returns>
-    internal static string HideAddresses(string line) => Address().Replace(line, "$1$2/…");
+    internal static string HideAddresses(string line) => Address().Replace(line, "$1…");
 
     /// <summary>A Unix socket has at most about 100 bytes for its path: a node with a long data folder uses the folder for temporary files.</summary>
     private static string SocketFolder(string wanted) =>
         Encoding.UTF8.GetByteCount(wanted) <= 85 ? wanted
             : Path.Combine(Path.GetTempPath(), "wp-video-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(wanted)))[..16]);
 
-    [GeneratedRegex(@"([a-z][a-z0-9+.\-]*://)(?:[^\s""]*@)?([^\s""/?#]*)[^\s""]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(@"([a-z][a-z0-9+.\-]*://)[^\s""]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Address();
 }

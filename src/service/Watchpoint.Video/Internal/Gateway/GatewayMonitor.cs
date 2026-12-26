@@ -138,8 +138,14 @@ internal sealed class GatewayMonitor(IGatewayProcess process, IGatewayClient cli
         }
     }
 
+    /// <summary>Stops. The node does so before it stops the program, and the container once more at the end.</summary>
     public async ValueTask DisposeAsync()
     {
+        if (_stopping.IsCancellationRequested)
+        {
+            return;
+        }
+
         await _stopping.CancelAsync().ConfigureAwait(false);
         await _loop.ConfigureAwait(false);
         _stopping.Dispose();

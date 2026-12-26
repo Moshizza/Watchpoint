@@ -144,8 +144,14 @@ internal sealed class StreamBroker : IAsyncDisposable
         }
     }
 
+    /// <summary>Stops. The node does so before it stops the program, and the container once more at the end.</summary>
     public async ValueTask DisposeAsync()
     {
+        if (_stopping.IsCancellationRequested)
+        {
+            return;
+        }
+
         _monitor.Up -= RegisterAgainAsync;
         await _stopping.CancelAsync().ConfigureAwait(false);
         await _loop.ConfigureAwait(false);

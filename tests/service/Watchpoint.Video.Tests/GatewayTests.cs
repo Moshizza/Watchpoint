@@ -68,9 +68,10 @@ public sealed class GatewayTests : IDisposable
     }
 
     [Theory]
-    [InlineData("WRN rtsp://viewer:c@m3ra@10.0.0.5:554/live?token=abc error=timeout", "WRN rtsp://10.0.0.5:554/… error=timeout")]
-    [InlineData("[http] get https://10.0.0.5/key/abc?x=1: EOF", "[http] get https://10.0.0.5/… EOF")]
-    [InlineData("""url="rtsps://a:b@cam/1" x""", """url="rtsps://cam/…" x""")]
+    [InlineData("WRN rtsp://viewer:c@m3ra@10.0.0.5:554/live?token=abc error=timeout", "WRN rtsp://… error=timeout")]
+    [InlineData("[http] get https://10.0.0.5/key/abc?x=1: EOF", "[http] get https://… EOF")]
+    [InlineData("""url="rtsps://a:b@cam/1" x""", """url="rtsps://…" x""")]
+    [InlineData("rtsp://viewer:c@m3", "rtsp://…")]
     [InlineData("webrtc listen addr=:8555", "webrtc listen addr=:8555")]
     public void VID_U_012_The_log_has_no_password_and_no_token_of_a_stream(string line, string logged) => GatewayFiles.HideAddresses(line).ShouldBe(logged);
 
