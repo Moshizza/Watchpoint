@@ -1105,7 +1105,8 @@
             }
           }
         },
-        "x-wp-permission": "config.system.cluster"
+        "x-wp-permission": "config.system.cluster",
+        "x-wp-config": true
       }
     },
     "/api/v1/cluster/nodes/{id}/undrain": {
@@ -1161,7 +1162,8 @@
             }
           }
         },
-        "x-wp-permission": "config.system.cluster"
+        "x-wp-permission": "config.system.cluster",
+        "x-wp-config": true
       }
     },
     "/api/v1/cluster/connections/{id}/move": {
@@ -1233,7 +1235,8 @@
             }
           }
         },
-        "x-wp-permission": "config.system.cluster"
+        "x-wp-permission": "config.system.cluster",
+        "x-wp-config": true
       }
     },
     "/api/v1/cluster/connections/{id}/pin": {
@@ -1289,7 +1292,8 @@
             }
           }
         },
-        "x-wp-permission": "config.system.cluster"
+        "x-wp-permission": "config.system.cluster",
+        "x-wp-config": true
       }
     },
     "/api/v1/cluster/join": {

@@ -51,13 +51,13 @@ public static class ClusterEndpoints
             .WithSummary("Remove a node that has left or does not answer; it still knows the secrets of the site").Produces<NodeRemovedDto>();
         endpoints.MapPost("/api/v1/cluster/nodes/{id:guid}/acknowledge-removal", AcknowledgeRemovalAsync).WithTags("Cluster").RequirePermission(EditPermission).ConfigurationEndpoint()
             .WithName("Cluster_AcknowledgeRemoval").WithSummary("Acknowledge that a removed node still knows the secrets of the site").Produces(StatusCodes.Status204NoContent);
-        endpoints.MapPost("/api/v1/cluster/nodes/{id:guid}/drain", DrainNodeAsync).WithTags("Cluster").RequirePermission(EditPermission).WithName("Cluster_DrainNode")
+        endpoints.MapPost("/api/v1/cluster/nodes/{id:guid}/drain", DrainNodeAsync).WithTags("Cluster").RequirePermission(EditPermission).ConfigurationEndpoint().WithName("Cluster_DrainNode")
             .WithSummary("Give all the work of a node to the others, for maintenance; it takes none until it is let work again").Produces(StatusCodes.Status204NoContent);
-        endpoints.MapPost("/api/v1/cluster/nodes/{id:guid}/undrain", UndrainNodeAsync).WithTags("Cluster").RequirePermission(EditPermission).WithName("Cluster_UndrainNode")
+        endpoints.MapPost("/api/v1/cluster/nodes/{id:guid}/undrain", UndrainNodeAsync).WithTags("Cluster").RequirePermission(EditPermission).ConfigurationEndpoint().WithName("Cluster_UndrainNode")
             .WithSummary("Let a drained node work again").Produces(StatusCodes.Status204NoContent);
-        endpoints.MapPost("/api/v1/cluster/connections/{id:guid}/move", MoveConnectionAsync).WithTags("Cluster").RequirePermission(EditPermission).WithName("Cluster_MoveConnection")
+        endpoints.MapPost("/api/v1/cluster/connections/{id:guid}/move", MoveConnectionAsync).WithTags("Cluster").RequirePermission(EditPermission).ConfigurationEndpoint().WithName("Cluster_MoveConnection")
             .WithSummary("Move a connection to a node now, and pin it there if wanted").Produces(StatusCodes.Status204NoContent);
-        endpoints.MapDelete("/api/v1/cluster/connections/{id:guid}/pin", UnpinConnectionAsync).WithTags("Cluster").RequirePermission(EditPermission).WithName("Cluster_UnpinConnection")
+        endpoints.MapDelete("/api/v1/cluster/connections/{id:guid}/pin", UnpinConnectionAsync).WithTags("Cluster").RequirePermission(EditPermission).ConfigurationEndpoint().WithName("Cluster_UnpinConnection")
             .WithSummary("Take the pin of a connection away; it stays where it is for now").Produces(StatusCodes.Status204NoContent);
         endpoints.MapPost("/api/v1/cluster/join", JoinAsync).AllowAnonymous().WithTags("Cluster").WithName("Cluster_Join")
             .WithMetadata(new RequestSizeLimitAttribute(MaxJoinBytes))
