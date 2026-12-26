@@ -79,6 +79,16 @@ public sealed partial class ModuleConfigIntegrationTests
         (await ProcedureAsync(called)).Body.ShouldContain(AutomationErrors.StartNotManual);
         (await ProcedureAsync(manual)).Status.ShouldBe(HttpStatusCode.Created);
 
+        // Whoever changes an automation learns which rule or procedure it no longer starts for.
+        async Task<string> LostAsync(Guid automation, string document) => string.Join(", ", (await DraftAsync(node, admin, ("automations.automation", automation, EntryOperation.Update, document))).Problems
+            .Where(p => p.Code == AutomationErrors.CallBreaksAlarms).Select(p => $"{p.Severity} {JsonSerializer.Serialize(p.Args["references"], ApiJson.Options)}"));
+        var kept = """{"kind":"called","parameters":[{"name":"text","type":"string","required":true},{"name":"more","type":"int"}]}""";
+        (await LostAsync(called, Document("locked", kept, "done"))).ShouldBeEmpty();
+        var lost = await LostAsync(called, Document("locked", kept.Replace("\"text\"", "\"words\"", StringComparison.Ordinal), "done"));
+        lost.ShouldStartWith("Warning ");
+        lost.ShouldContain("Account locked");
+        (await LostAsync(manual, Document("by-hand", """{"kind":"called"}""", "done"))).ShouldContain("alarms.procedure");
+
         // The identity of the actions has no right yet: the alarm says so. With it, the automation runs, once per alarm.
         async Task<List<JsonElement>> RunsAsync() =>
             [.. (await http.GetFromJsonAsync<JsonElement>($"/api/v1/automation-runs?automation={called}", ApiJson.Options, Ct)).GetProperty("items").EnumerateArray()];

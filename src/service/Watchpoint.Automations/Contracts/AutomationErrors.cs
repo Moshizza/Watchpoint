@@ -204,6 +204,9 @@ public static class AutomationErrors
     /// <summary>Another automation starts this one and what it gives would no longer fit (argument <c>automations</c>).</summary>
     public const string CallBreaksCaller = "aut.call.breaks_caller";
 
+    /// <summary>Alarm rules or procedures start this automation, and it would no longer start for them (a warning).</summary>
+    public const string CallBreaksAlarms = "aut.call.breaks_alarms";
+
     /// <summary>What a step gives does not fit the automation it starts, as it is now.</summary>
     public const string CallParameters = "aut.call.parameters";
 

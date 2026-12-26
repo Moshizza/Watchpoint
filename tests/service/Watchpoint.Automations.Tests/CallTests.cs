@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Shouldly;
 using Watchpoint.Automations.Contracts;
@@ -47,6 +48,35 @@ public sealed class CallTests : IDisposable
     }
 
     private static string Parameters(string values) => $$""", "parameters": {{values}}""";
+
+    [Fact]
+    public async Task AUT_U_171_Who_changes_an_automation_learns_which_rules_and_procedures_it_no_longer_starts_for()
+    {
+        var id = Guid.NewGuid();
+        AutomationStarter Starter(string name, string? parameters, bool byHand = false) =>
+            new(new ObjectUse("alarms.rule", Guid.NewGuid(), name, "config.alarms.view"), parameters is null ? null : JsonDocument.Parse(parameters).RootElement.Clone(), byHand);
+        async Task<List<string>> LostAsync(JsonObject document)
+        {
+            var problems = await H.Documents.ValidateAsync(Harness.Entry(document, id: id), new Harness.View(H.Alice), Harness.Ct);
+            return [.. problems.Select(p => $"{p.Severity} {p.Code} {p.Path} {string.Join(", ", ((List<object?>)p.Args["references"]!).Select(r => ((Dictionary<string, object?>)r!)["name"]))}")];
+        }
+
+        const string trigger = """{"kind":"called","parameters":[{"name":"door","type":"string","required":true}]}""";
+        var twice = Starter("Gate", """{"gate":"north"}""");
+        H.Starters.All.AddRange([(AutomationId.From(id), Starter("Door", """{"door":"north"}""")), (AutomationId.From(id), twice), (AutomationId.From(id), twice),
+            (AutomationId.New(), Starter("Another one", null))]);
+        (await LostAsync(Document("a", trigger, End))).ShouldBe(["Warning aut.call.breaks_alarms /trigger Gate"]);
+        (await LostAsync(Document("a", """{"kind":"manual"}""", End))).ShouldBe(["Warning aut.call.breaks_alarms /trigger Door, Gate"]);
+        var off = Document("a", trigger, End);
+        off["enabled"] = false;
+        (await LostAsync(off)).ShouldBe(["Warning aut.call.breaks_alarms /enabled Door, Gate"]);
+
+        // A procedure starts one by hand.
+        H.Starters.All.Clear();
+        H.Starters.All.Add((AutomationId.From(id), Starter("Evacuation", null, byHand: true)));
+        (await LostAsync(Document("a", """{"kind":"manual"}""", End))).ShouldBeEmpty();
+        (await LostAsync(Called("a"))).ShouldBe(["Warning aut.call.breaks_alarms /trigger Evacuation"]);
+    }
 
     [Fact]
     public async Task AUT_U_159_What_a_step_gives_must_fit_the_automation_it_starts_also_when_that_one_changes()

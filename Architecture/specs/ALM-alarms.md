@@ -699,7 +699,8 @@ The database gets the places with their priorities as parts (`IAlarmAuthorizer.S
   - gives a proof when the automation, or anything it starts, needs one (AUT §5.2). `POST` and `PATCH /alarm-rules` cannot carry one and answer
     `identity.stepup.required`; the publish of a draft can (CFG §7.1).
   A procedure names an automation with the trigger `manual`; rights and proof are asked when an operator starts it. What a rule or a procedure starts is not deleted
-  (reference). When the automation is changed later so that the parameters do not fit, the action fails, and the timeline says so.
+  (reference). When the automation is changed later so that it no longer starts for a rule or a procedure, whoever changes it is warned, with their names
+  (`IAlarmAutomationUses`, AUT §5.2); published all the same, the action fails, and the timeline says so.
 - **Unavailable kinds** (no handler registered: Snapshot, Bookmark, Script before their
   modules; Command without CMD or IDN) are ignored with warning 2631, counted
   (`outcome=unavailable`), and not recorded on the timeline. A module adds its kind by

@@ -31,6 +31,7 @@ public sealed class AutomationsModule : IWatchpointModule
         services.AddSingleton<IAutomationReports, Reports>();
         services.AddSingleton<IAutomationEffects, AutomationEffects>();
         services.AddSingleton<IAlarmAutomations, AlarmStarts>();
+        services.AddSingleton<IAutomationStarters, Starters>();
         services.AddSingleton<IAutomationHealthSource, Faults>();
         services.AddSingleton<IAutomationMaintenance>(sp => new Maintenance(sp.GetService<IMaintenanceStatus>(), sp.GetService<IMaintenanceService>(), sp.GetRequiredService<IRegistryReader>()));
         services.AddSingleton<IAutomationTimes, Times>();
@@ -62,6 +63,13 @@ public sealed class AutomationsModule : IWatchpointModule
             return starts.StartAsync(new AutomationStart(start.Automation, start.Parameters, start.Identity, $"alarm|{start.Alarm.Value:N}|{start.On}|{start.Action}", start.At,
                 start.RuleKey, start.Alarm, start.Cause), ct);
         }
+    }
+
+    /// <summary>The rules and procedures of the alarms (ALM §12, §14), found when first asked for.</summary>
+    private sealed class Starters(IServiceProvider services) : IAutomationStarters
+    {
+        public IReadOnlyList<AutomationStarter> StartersOf(AutomationId automation, IDraftView draft) =>
+            [.. (services.GetService<IAlarmAutomationUses>()?.UsesOf(automation, draft) ?? []).Select(u => new AutomationStarter(u.By, u.Parameters, u.ByHand))];
     }
 
     /// <summary>The times of the automations as time triggers of SCH (AUT §6).</summary>

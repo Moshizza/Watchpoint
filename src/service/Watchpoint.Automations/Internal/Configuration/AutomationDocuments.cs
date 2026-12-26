@@ -15,7 +15,9 @@ namespace Watchpoint.Automations.Internal.Configuration;
 /// <param name="compiler">Checks the flow.</param>
 /// <param name="identities">Checks the rights.</param>
 /// <param name="calendars">Which calendars exist.</param>
-internal sealed class AutomationDocuments(IAutomationStore store, FlowCompiler compiler, IdentityCheck identities, ICalendarUsage calendars) : IConfigModuleDocuments
+/// <param name="starters">Who starts automations from other modules.</param>
+internal sealed class AutomationDocuments(IAutomationStore store, FlowCompiler compiler, IdentityCheck identities, ICalendarUsage calendars, IAutomationStarters? starters = null)
+    : IConfigModuleDocuments
 {
     /// <summary>The module.</summary>
     public const string ModuleName = "Automations";
@@ -81,6 +83,12 @@ internal sealed class AutomationDocuments(IAutomationStore store, FlowCompiler c
             {
                 problems.Add(Fields.Error(AutomationErrors.CallBreaksCaller, "/trigger",
                     ("automations", string.Join(", ", broken.Select(c => others.Find(AutomationId.From(c.Id))!.Name.Default).Order(StringComparer.Ordinal)))));
+            }
+
+            // A warning: whoever publishes may not be allowed to change the rules. Silence would show only when the alarm is there and nothing starts.
+            if (starters?.StartersOf(automation.Id, draft).Where(s => !AutomationCalls.Starts(automation, s.Parameters, s.ByHand)).Select(s => s.By).Distinct().ToList() is { Count: > 0 } lost)
+            {
+                problems.Add(ObjectsInUse.Problem(AutomationErrors.CallBreaksAlarms, automation.Enabled ? "/trigger" : "/enabled", lost) with { Severity = ProblemSeverity.Warning });
             }
         }
 
