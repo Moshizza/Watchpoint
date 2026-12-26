@@ -4,6 +4,6 @@ import shared from '../../ui/eslint.config.ts';
 export default [
   { ignores: ['src/generated/', 'dist/'] },
   ...shared,
-  // The only place that calls the portal.
-  { files: ['src/api.ts'], rules: { 'wp/no-direct-fetch': 'off' } },
+  // The only place that calls the portal; the tests in a browser ask the mail server.
+  { files: ['src/api.ts', 'browser/**'], rules: { 'wp/no-direct-fetch': 'off' } },
 ];

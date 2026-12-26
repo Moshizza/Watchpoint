@@ -103,6 +103,16 @@ public sealed class StackFixture : IAsyncLifetime
 
     public Task<string> BashAsync(string command) => RunAsync("bash", "-c", "set -euo pipefail; " + command);
 
+    /// <summary>Runs the tests of the pages (src/portal/ui/browser) in a real browser against this stack.</summary>
+    public Task<string> BrowserAsync(string email, string password)
+    {
+        _environment["PORTAL_ADDRESS"] = PortalHarness.Address;
+        _environment["PORTAL_BROWSER_PORT"] = $"{WebPort}";
+        _environment["PORTAL_EMAIL"] = email;
+        _environment["PORTAL_PASSWORD"] = password;
+        return BashAsync($"cd '{Path.Combine(_root, "src", "portal", "ui")}' && pnpm exec playwright test --config browser/playwright.config.ts 2>&1");
+    }
+
     /// <summary>The text of the first e-mail to an address.</summary>
     public async Task<string> MailAsync(string address)
     {

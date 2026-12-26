@@ -59,6 +59,9 @@ export function fakePortal(answers: Record<string, (body: unknown) => Response |
       body,
       token: request.headers.get('X-Csrf-Token'),
     });
+    if (request.method !== 'GET' && request.headers.get('X-Csrf-Token') !== portal.session.csrfToken) {
+      return refuse(400, 'portal.csrf');
+    }
     const answer = answers[`${request.method} ${pathname}`];
     if (answer !== undefined) {
       return answer(body);

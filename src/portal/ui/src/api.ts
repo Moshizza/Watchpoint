@@ -55,8 +55,11 @@ export function createApi(send: (request: Request) => Promise<Response> = (reque
     },
   };
   client.use({
-    onRequest({ request }) {
+    async onRequest({ request }) {
       if (request.method !== 'GET') {
+        if (token === '') {
+          await api.session(); // a page before the sign-in has not asked yet
+        }
         request.headers.set('X-Csrf-Token', token);
       }
     },
