@@ -3,6 +3,7 @@ using NodaTime;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Kernel.Values;
 
 namespace Watchpoint.Scheduling;
 
@@ -187,6 +188,11 @@ public enum MissedPolicy
 
     /// <summary>Fire once with CatchUp = true at start-up if occurrences were missed.</summary>
     FireOnce,
+
+    /// <summary>
+    /// As <see cref="FireOnce"/>, with the last missed occurrence and how many were left out before it: for an owner that lets go of what is too old and says so.
+    /// </summary>
+    FireLast,
 }
 
 /// <summary>Specification of a time trigger.</summary>
@@ -204,14 +210,23 @@ public abstract record TriggerSpec
     /// <summary>Recurring interval trigger with optional anchor instant.</summary>
     public sealed record Every(TimeSpan Interval, DateTimeOffset? Anchor) : TriggerSpec;
 
-    /// <summary>Solar sunrise/sunset trigger with offset for a location or site.</summary>
-    public sealed record Sun(SunEvent Event, TimeSpan Offset, LocationId? Location) : TriggerSpec;
+    /// <summary>Solar sunrise/sunset trigger with offset for a location or site, or for the point itself when it is given.</summary>
+    public sealed record Sun(SunEvent Event, TimeSpan Offset, LocationId? Location, GeoPoint? Point = null) : TriggerSpec;
 }
 
 /// <summary>Payload passed when a trigger fires.</summary>
+/// <param name="Owner">Who registered it.</param>
+/// <param name="Key">Its key.</param>
+/// <param name="ScheduledAt">The occurrence.</param>
+/// <param name="FiredAt">When it fires.</param>
+/// <param name="CatchUp">Whether it was missed: no node fired it in time.</param>
+/// <param name="LeftOut">With <see cref="MissedPolicy.FireLast"/>: how many occurrences before it were missed too (at least so many, when it was very long).</param>
+/// <param name="LeftOutSince">The first of those.</param>
 public sealed record TriggerFired(
     string Owner,
     string Key,
     DateTimeOffset ScheduledAt,
     DateTimeOffset FiredAt,
-    bool CatchUp);
+    bool CatchUp,
+    int LeftOut = 0,
+    DateTimeOffset? LeftOutSince = null);

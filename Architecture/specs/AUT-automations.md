@@ -36,7 +36,7 @@ Watchpoint.Automations/
 │   ├── Document/AutomationModel.cs (the flow as read), AutomationReader.cs, Fields.cs (JSON pointers of problems), TextTemplate.cs (placeholders)
 │   ├── Compile/FlowCompiler.cs (document → executable plan, checks), FlowGraph.cs, TriggerNames.cs (what `trigger` has), SiteTypes.cs, IdentityCheck.cs
 │   ├── Configuration/AutomationDocuments.cs (object type, calendar uses), AutomationApplier.cs
-│   ├── Triggers/TriggerIndex.cs, AutomationSubscriber.cs (IPartitionSubscriber, Order 400), ScheduleTriggers.cs, WebhookTriggers.cs
+│   ├── Triggers/TriggerIndex.cs, AutomationSubscriber.cs (IPartitionSubscriber, Order 400), ScheduleTriggers.cs, MaintenanceTriggers.cs, WebhookTriggers.cs
 │   ├── Engine/AutomationService.cs (lease), AutomationEngine.cs, StartRules.cs, RunLogic.cs, CommandResults.cs, RunStore.cs, RunJournal.cs (WP_AUT, snapshot), RunState.cs, FlowValues.cs
 │   ├── Control/AutomationControl.cs (start by hand, cancel)
 │   ├── History/RunHistoryWriter.cs, RunFold.cs, RunHistoryStore.cs, RunRows.cs
@@ -91,13 +91,13 @@ something out.
 
 | Category | Blocks (type) |
 |---|---|
-| Triggers | `event` (event path + scope + payload filters), `property` (device/scope + property + condition, edge `becomesTrue`), `alarm` (transition raised/acknowledged/resolved/closed/escalated; rule, priority range, scope), `commandResult` (command, outcome), `schedule` (cron, calendar edge, sunrise/sunset ± offset for a location's coordinates), `manual` (with typed parameters; from synoptic button, alarm procedure, menu), `called` (by script/automation, typed parameters and return), `webhook` (inbound, §6.4), `maintenance` (started/ended) |
+| Triggers | `event` (event path + scope + payload filters), `property` (device/scope + property + condition, edge `becomesTrue`), `alarm` (transition raised/acknowledged/resolved/closed/escalated; rule, priority range, scope), `commandResult` (command, outcome), `schedule` (`when`: `cron`, `calendar` with `edge`, or `sun` with `event`, `offset`, `latitude`, `longitude`; §6), `manual` (with typed parameters; from synoptic button, alarm procedure, menu), `called` (by script/automation, typed parameters and return), `webhook` (inbound, §6.4), `maintenance` (`changes`: started/ended; §6) |
 | Conditions | `if` (`condition`: an expression, branches `then`/`else`; the groups of the editor are written as one expression), `switch` (`value`: an expression; `cases` with `branch` and `equals`; else `default`) |
 | Actions | `command` (`target` `deviceId` or `selector`; await `accepted|completed|verified`; outputs `succeeded`/`failed`/`total` counts), `raiseAlarm` (`text`, `priority`, `deviceId`; output `alarm`), `updateAlarm` (`alarm`, `priority`, `comment`), `comment` (`alarm`, `text`), `closeAlarm` (`alarm`, `report`), `notify` (`recipients`, `channels`, `subject`, `text`, `priority`): §7.7, `showOnScreens` (synoptic, cameras, popup message → workstations/user groups), `setVirtual` (virtual device property, SCR), `startAutomation` (fire-and-forget or await), `callScript` (function, typed args, result into variable), `bookmark`, `snapshot`, `setVariable` (`variable`, `value`: an expression). `http` is left out for now (decision T8.01) |
 | Flow | `end` (`status` succeeded/failed, `message`), `wait` (`duration`, shorter than `maxDuration`), `waitUntil` (`condition` + `timeout` → branches `met`/`timeout`), `repeat` (`count` ≤ 100, `body`), `parallel` (`branches`, `join` all/any), `try` (`body` → branches `done`/`failed`); what they do: §7.1b |
 | Operator | `askOperator` (audience users/groups/workstations; kind confirm/choose/text; text localized; timeout + default; outputs `answer`, `answered`, `answeredBy`): §7.4 |
 
-**What runs today.** The triggers `event`, `property`, `alarm`, `commandResult`, `manual` and the steps `command`, `raiseAlarm`, `updateAlarm`, `comment`,
+**What runs today.** The triggers `event`, `property`, `alarm`, `commandResult`, `schedule`, `maintenance`, `manual` and the steps `command`, `raiseAlarm`, `updateAlarm`, `comment`,
 `closeAlarm`, `notify`, `askOperator`, `if`, `switch`, `setVariable`, `wait`, `waitUntil`, `repeat`, `parallel`, `try`, `end` can be published. Every other one of the table is refused with `aut.block.not_available`, so that nobody publishes
 a flow of which a part would silently not run.
 
@@ -106,10 +106,10 @@ one placeholder keeps the type of its value.
 
 | Name | Members |
 |---|---|
-| `trigger` | `time`; from a device `device`, `deviceName`, `type`, `location` (ids as text); `event`: `event`, `severity`, `payload.<field>`; `alarm`: `alarm`, `transition`, `rule`, `ruleKey`, `priority`; `commandResult`: `command`, `commandId`, `outcome`; `manual`: `user`, `parameters.<name>` |
+| `trigger` | `time`; from a device `device`, `deviceName`, `type`, `location` (ids as text); `event`: `event`, `severity`, `payload.<field>`; `alarm`: `alarm`, `transition`, `rule`, `ruleKey`, `priority`; `commandResult`: `command`, `commandId`, `outcome`; `manual`: `user`, `parameters.<name>`; `schedule`: `edge` (`start`/`end`) of a calendar, `time` is the planned time; `maintenance`: `change` (`started`/`ended`), `period`, `wholeSite` |
 | `vars` | The variables |
 | `steps.<id>` | `succeeded`, `failed`, `total` of a command step, `alarm` (id as text) of a `raiseAlarm` step, `answer`, `answered`, `answeredBy` of an `askOperator` step, that may have run **before** (not one of another branch) |
-| `device` | The device of the trigger as it is now, in expressions only; not with `manual`. In the condition of a `property` trigger it is what is watched |
+| `device` | The device of the trigger as it is now, in expressions only; not with `manual`, `schedule`, `maintenance`. In the condition of a `property` trigger it is what is watched |
 
 `now`, `inSchedule("key")` and the functions of EXP §4.4 are there too. A member that does not exist is an error, not an empty value.
 
@@ -166,9 +166,21 @@ An automation that is **not enabled** gets these as warnings and needs no proof:
   records between the two are looked at with later states; that needs a failed snapshot write before the stop.
 - An event a remote host sent long after it happened (`replayed`) starts nothing, as for alarms.
 - Which run follows from a request, and the engine: §7.
-- Schedule triggers through SCH (`TriggerSpec` cron / calendar edge / `Sun(location, event,
-  offset)` — SCH gains sun times computation with NodaTime + a NOAA algorithm implementation,
-  added by T8.01); fired once per occurrence (leader-only in M9).
+- **`schedule`**: `{ when: "cron", cron: "0 18 * * 1-5" }`, `{ when: "calendar", calendar, edge: "start" | "end" | "both" }` or
+  `{ when: "sun", event: "sunrise" | "sunset", offset?, latitude, longitude }` (offset at most 12 h either way).
+  - Cron is in the time zone of the site. The hour that comes twice in autumn counts once for a fixed time; a time in the hour that is missing in spring
+    runs right after it. Places have no coordinates yet (REG §3), so the document has them.
+  - Times that never come (30 February, sunrise at a pole) are refused: `aut.trigger.never`.
+  - The node that fires the time triggers of the site (SCH §5) writes the request into `WP_AUT`, as for a start by hand. The id of the run comes from the
+    automation and the planned time, so a takeover or a second node that fires the same time again starts it once.
+  - **No catching up.** After a stop only the last time that was missed is asked for, and it runs only when it is not older than `maxStartAge`. Otherwise it
+    is in the list of runs as `skipped` (`aut.start.too_old`) with its planned time; how many there were before it, and since when, is in the log (2918).
+  - A time before the version in force was published starts nothing: the automation was off then, or had other times.
+- **`maintenance`**: `{ changes: ["started", "ended"] }`. An automation with a place starts for periods of the whole site, of its place, of a place around it or
+  in it; one without a place for every period. An extended period starts nothing.
+  - The node that runs the automations looks at the periods when one changes and when it takes over, 15 min back. The id of the run comes from the
+    automation, the period and the change.
+  - An automation the period pauses is not started by it (`aut.start.maintenance`, §7.5); one with `safety` is, and so is every one when the period ends.
 - **By hand**: `POST /api/v1/automations/{id}/start { parameters, stepUpToken?, clientKey? }` on any node → `202 { run }`. It writes the same
   `automation.startRequested`, with `by` and `clientKey`, into `WP_AUT`; the engine decides by the rules of §7.2, and the answer is in the run
   (§7.6): such a start that does not run is always recorded by itself, never only counted.
@@ -435,7 +447,7 @@ Health (HLT §5): `configuration.automations` is an error when an automation tha
 Live topic `automationRuns` (filter automation ids/status) and `automationTasks` (own).
 
 Problems of a document (§5): `aut.key.duplicate`, `aut.block.not_available`, `aut.trigger.event_unknown`,
-`aut.trigger.scope_empty`, `aut.trigger.no_property`, `aut.flow.empty`, `aut.flow.too_deep`, `aut.flow.start_unclear`, `aut.flow.cycle`, `aut.flow.step_unknown`, `aut.flow.branch_twice`,
+`aut.trigger.scope_empty`, `aut.trigger.no_property`, `aut.trigger.never`, `aut.flow.empty`, `aut.flow.too_deep`, `aut.flow.start_unclear`, `aut.flow.cycle`, `aut.flow.step_unknown`, `aut.flow.branch_twice`,
 `aut.flow.branch_unknown`, `aut.expression.invalid`, `aut.expression.type`, `aut.placeholder.unknown`, `aut.calendar.unknown`,
 `aut.variable.unknown`, `aut.command.unsupported`, `aut.command.approval_required`, `aut.target.empty`, `aut.target.not_published`,
 `aut.identity.unusable`, `aut.identity.missing_rights`, `aut.identity.rights_by_calendar`, `aut.identity.priorities`, `aut.identity.not_delegable`,
@@ -465,6 +477,7 @@ Errors: `aut.automation.not_found`, `aut.start.not_manual`, `aut.start.disabled`
 | 2913 | Warning | A version of automation {Key} is not in memory and the database does not answer |
 | 2914 | Warning | The history of the automation runs could not be written; it is tried again. The runs go on |
 | 2915 | Information | Automation {Key} run {RunId} stands: maintenance pauses the automations |
+| 2918 | Warning | Automation {Key} was not started {Count} times from {Since} on, because no node was there at those times; the next one after them was {At} |
 | 2917 | Warning | Automation {Key} raises more than {Limit} alarms within a minute: the others are counted in the last one |
 | 2916 | Error | Automation {Key} run {RunId} failed, and the alarm that says so could not be raised: {Code} |
 | 2930 | Warning | Automation {Key} cannot run any more: {Problems} |

@@ -144,7 +144,9 @@ internal sealed class RunFold(IEnumerable<RunRow> runs, IEnumerable<RunStepRow> 
         : trigger.ContainsKey("alarm") ? "alarm"
         : trigger.ContainsKey("commandId") ? "commandResult"
         : trigger.ContainsKey("event") ? "event"
-        : "property";
+        : trigger.ContainsKey("period") ? "maintenance"
+        : trigger.ContainsKey("device") ? "property"
+        : "schedule";
 
     private RunRow? Unfinished(AutomationRunId run) => _runs.GetValueOrDefault(run.Value) is { FinishedAt: null } row ? row : null;
 
