@@ -285,12 +285,7 @@ function Events({ devices, locations }: { devices: readonly string[]; locations:
 }
 
 /** The colours of the lines, in order; each line is also named beside its colour. */
-const strokes = [
-  'var(--wp-accent)',
-  'var(--wp-state-maintenance)',
-  'var(--wp-state-unknown)',
-  'var(--wp-text-muted)',
-];
+const strokes = ['var(--wp-accent)', 'var(--wp-state-maintenance)', 'var(--wp-state-unknown)', 'var(--wp-text-muted)'];
 
 /** The last day of several values on one scale; a gap stays a gap. */
 function Chart(props: {
