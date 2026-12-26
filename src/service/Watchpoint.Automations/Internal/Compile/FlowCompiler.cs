@@ -73,6 +73,13 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
     {
         private static readonly ExprType _counts = ExprType.ObjectOf(Step.Command.Counts.ToDictionary(c => c, _ => ExprType.Int, StringComparer.Ordinal));
         private static readonly ExprType _alarm = ExprType.ObjectOf(new Dictionary<string, ExprType>(StringComparer.Ordinal) { ["alarm"] = ExprType.String });
+        private static readonly ExprType _answer = ExprType.ObjectOf(new Dictionary<string, ExprType>(StringComparer.Ordinal)
+        {
+            ["answer"] = ExprType.String,
+            ["answered"] = ExprType.Bool,
+            ["answeredBy"] = ExprType.String,
+        });
+
         private readonly FlowCompiler _owner;
         private readonly Automation _automation;
         private readonly FlowGraph? _graph;
@@ -117,6 +124,19 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
                         break;
                     case Step.Wait s when s.Duration >= _automation.Limits.MaxDuration:
                         Problem(CommonErrorCodes.ValueOutOfRange.Value, s.Path + "/duration", ("min", "PT1S"), ("max", XmlConvert.ToString(_automation.Limits.MaxDuration)));
+                        break;
+                    case Step.AskOperator s:
+                        if (s.Timeout >= _automation.Limits.MaxDuration)
+                        {
+                            Problem(CommonErrorCodes.ValueOutOfRange.Value, s.Path + "/timeout", ("min", "PT1S"), ("max", XmlConvert.ToString(_automation.Limits.MaxDuration)));
+                        }
+
+                        Placeholders(s.Text, s.Path + "/text/default", names, expected: null);
+                        foreach (var (culture, text) in s.Translations)
+                        {
+                            Placeholders(text, $"{s.Path}/text/translations/{culture}", names, expected: null);
+                        }
+
                         break;
                     case Step.WaitUntil s:
                         Expression(s.Expression, s.Path + "/condition", names, ExpectedType.Bool);
@@ -387,6 +407,11 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
             foreach (var raises in before.OfType<Step.RaiseAlarm>())
             {
                 results[raises.Id] = _alarm;
+            }
+
+            foreach (var asks in before.OfType<Step.AskOperator>())
+            {
+                results[asks.Id] = _answer;
             }
 
             return new Dictionary<string, ExprType>(StringComparer.Ordinal)

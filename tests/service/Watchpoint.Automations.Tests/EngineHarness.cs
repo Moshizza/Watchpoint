@@ -16,9 +16,11 @@ using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Rights.Contracts;
 using Watchpoint.Testing.Logging;
 
 namespace Watchpoint.Automations.Tests;
@@ -209,6 +211,28 @@ internal sealed class FakeEffects : IAutomationEffects
     }
 }
 
+/// <summary>User groups that exist for their members only.</summary>
+internal sealed class FakeGroups : IUserGroupService
+{
+    public Dictionary<Guid, List<UserId>> Members { get; } = [];
+
+    public Result<UserGroup> Get(UserGroupId id) => Members.TryGetValue(id.Value, out var members)
+        ? new UserGroup(id, LocalizedName.Of("group"), null, members, [], 1)
+        : Error.NotFound("rights.group.not_found");
+
+    public IReadOnlyList<UserGroup> List() => throw new NotSupportedException();
+
+    public Task<Result<UserGroup>> CreateAsync(LocalizedName name, string? description, IReadOnlyList<UserId> members, IReadOnlyList<UserId> managers, UserId actor, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    public Task<Result<UserGroup>> UpdateAsync(UserGroupId id, UserGroupUpdate update, long expectedVersion, UserId actor, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result> DeleteAsync(UserGroupId id, UserId actor, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result<IReadOnlyList<UserId>>> BulkAsync(UserGroupId id, GroupBulkAction action, DateTimeOffset? parameter, UserId actor, CancellationToken ct) =>
+        throw new NotSupportedException();
+}
+
 /// <summary>The stored snapshot, kept as text as the database does.</summary>
 internal sealed class FakeSnapshots : IEngineSnapshotStore
 {
@@ -377,6 +401,7 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
             options ?? new AutomationsOptions(), site.Maintenance, _metrics, this, () => site.Effects, _time, _loggers.CreateLogger<AutomationEngine>());
         _history = new RunHistoryWriter(site.History, Store, _catalog, log.Consumers, log.Identity, log.Records, options ?? new AutomationsOptions(), _time, _loggers.CreateLogger<RunHistoryWriter>());
         Control = new AutomationControl(_catalog, Store, Journal, site.History, h.Identities, site.Proofs, h.Rights, new FakeNames(h.Users), _time, site.Audit);
+        Questions = new OperatorQuestions(Store, Journal, Control, h.Rights, site.Groups, new FakeNames(h.Users), _time);
     }
 
     public static async Task<EngineNode> CreateAsync(EngineSite site, AutomationsOptions? options = null, NodeLog? log = null)
@@ -396,6 +421,8 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
     public RunJournal Journal { get; }
 
     public AutomationControl Control { get; }
+
+    public OperatorQuestions Questions { get; }
 
     public Task TidyAsync() => _history.TidyAsync(Harness.Ct);
 
@@ -507,6 +534,8 @@ internal sealed class EngineSite : IDisposable
     public FakeMaintenance Maintenance { get; } = new();
 
     public FakeEffects Effects { get; } = new();
+
+    public FakeGroups Groups { get; } = new();
 
     /// <summary>Gets or sets what the devices do with a command; <see langword="null"/>: they do not answer.</summary>
     public string? Answer { get; set; } = CommandRecordKinds.Succeeded;

@@ -124,6 +124,7 @@
         "cancelled": "Commande annulée"
       },
       "automations": {
+        "answered": "Réponse à la question d'une automatisation",
         "held": "Exécution d'automatisation mise en pause à la main",
         "resumed": "Exécution d'automatisation reprise à la main",
         "started": "Automatisation démarrée à la main",
@@ -4251,6 +4252,11 @@
     "loading": "Chargement du plan…",
     "closed": "Ce plan n’est pas disponible",
     "unreadable": "Cette version ne sait pas lire ce plan",
+    "card": "Détails de l’élément",
+    "closeCard": "Fermer",
+    "notAllowed": "Vous ne pouvez pas exécuter cette commande ici.",
+    "noPlanThere": "Aucun plan pour ce lieu.",
+    "placeNotRead": "Le plan de ce lieu n’a pas pu être lu.",
     "elements": "Sur ce plan",
     "drawing": "Dessin de {name} ; ses éléments sont listés à côté",
     "device": "Équipement",

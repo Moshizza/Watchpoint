@@ -1103,6 +1103,7 @@
     "identity": {
       "unusable": "{reason, select, not_script {The automation can only act as a script user, not as a person.} disabled {The script user of the automation is disabled or not valid now.} other {The script user of the automation does not exist.}}",
       "missing_rights": "{identity} is not allowed to do this{count, plural, =0 {} one { on # device} other { on # devices}}: the right {permission} is missing.",
+      "priorities": "{identity} sees only alarms with a priority from {min} to {max} on {count, plural, one {# device} other {# devices}}. Limit the priorities to these, or give the identity the right to see the others.",
       "rights_by_calendar": "{identity} may do this only at certain times on {count, plural, one {# device} other {# devices}}. Outside them the step fails.",
       "not_delegable": "You cannot let {identity} act: this user has rights that you do not have."
     },
@@ -1121,7 +1122,11 @@
       "outcome_unknown": "The service stopped while this step was under way. Whether the command was sent is not known, so it was not sent again.",
       "effect_unknown": "It is not known whether this was done: no answer came in time.",
       "text_empty": "The text came out empty: what its placeholders name has no value.",
+      "not_answered": "Nobody answered in time, and no answer is set for that case.",
       "nobody_notified": "The message reached nobody: no recipient has a channel that can be used."
+    },
+    "task": {
+      "over": "This question is no longer open: somebody has answered it, or its time is over."
     },
     "run": {
       "maintenance": "Maintenance held this run too long, so it was ended instead of resumed. What it had begun is not finished.",

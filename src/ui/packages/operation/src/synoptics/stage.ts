@@ -40,6 +40,8 @@ export interface StageOptions {
   readonly stateColour?: (state: string) => string;
   /** Asked for no motion: what would blink gets a thick outline instead. */
   readonly reducedMotion?: boolean;
+  /** A click or tap on an element that does something; a double one on a device. */
+  readonly onActivate?: (item: DrawItem, double: boolean) => void;
   /** Told after the view moved. */
   readonly onView?: () => void;
   readonly onBroken: (id: string, cause: unknown) => void;
@@ -81,10 +83,12 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     draggable: true,
   });
   const background = new Konva.Layer({ listening: false });
-  const elements = new Konva.Layer();
-  konva.add(background, elements);
+  const elements = new Konva.Layer({ listening: false });
+  // What is picked has its own layer: states change many times a second and must not redraw what picks.
+  const hits = new Konva.Layer();
+  konva.add(background, elements, hits);
   let scene: Scene | undefined;
-  let drawn: { item: DrawItem; node: Konva.Group; label: Konva.Node | undefined }[] = [];
+  let drawn: { item: DrawItem; node: Konva.Group; label: Konva.Node | undefined; hit: Konva.Group | undefined }[] = [];
   /** Whether the plan has its place on the screen: not while its place has no size (a hidden tab). */
   let placed = false;
   const pictures = createPictureNodes(options.pictures);
@@ -122,8 +126,9 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
       return;
     }
     const scale = konva.scaleX();
-    for (const { item, node, label } of drawn) {
+    for (const { item, node, label, hit } of drawn) {
       node.visible(isShown(item, looks.of(item.id)));
+      hit?.visible(node.visible());
       label?.visible(scale >= scene.labelsFrom);
     }
     if (scene.background?.kind === 'tiles') {
@@ -167,10 +172,12 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     pictures.reset();
     background.destroyChildren();
     elements.destroyChildren();
+    hits.destroyChildren();
     tiles.clear();
     looks.clear();
     drawn = scene.items.map(itemNode);
     elements.add(...drawn.map((d) => d.node));
+    hits.add(...drawn.flatMap((d) => (d.hit === undefined ? [] : [d.hit])));
     looks.again();
     if (scene.background?.kind === 'picture') {
       const { file, vector, opacity } = scene.background;
