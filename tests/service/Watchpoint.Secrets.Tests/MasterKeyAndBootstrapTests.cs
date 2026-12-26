@@ -16,6 +16,20 @@ public sealed class MasterKeyAndBootstrapTests : IDisposable
     public void Dispose() => _harness.Dispose();
 
     [Fact]
+    public void SEC_U_025_Messages_between_nodes_are_sealed_with_the_key_of_the_cluster()
+    {
+        var node = new NodeSeal(_harness.Keys);
+        var message = node.Seal("video|1", "password"u8);
+        message.AsSpan().IndexOf("password"u8).ShouldBe(-1);
+        node.Open("video|1", message).Value.Use(v => v.ToArray()).ShouldBe("password"u8.ToArray());
+        node.Open("video|2", message).Error.Code.Value.ShouldBe("secrets.integrity.failed");
+        node.Open("video|1", message.AsSpan(0, 10)).IsSuccess.ShouldBeFalse();
+        new ClusterJoinSecrets(_harness.Keys, _harness.Bootstrap).Open("video|1", message).IsSuccess.ShouldBeFalse("it is not a value of a join");
+        using var other = new SecretsHarness();
+        new NodeSeal(other.Keys).Open("video|1", message).IsSuccess.ShouldBeFalse("another cluster");
+    }
+
+    [Fact]
     public void SEC_U_022_What_a_cluster_join_seals_and_shares()
     {
         var join = new ClusterJoinSecrets(_harness.Keys, _harness.Bootstrap);

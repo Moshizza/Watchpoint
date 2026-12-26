@@ -101,7 +101,7 @@ public sealed class VideoChannelTests
         }
     }
 
-    private sealed class CameraConnector : ScriptedVideoProvider, IConnector
+    internal sealed class CameraConnector : ScriptedVideoProvider, IConnector
     {
         private IConnectorContext _context = null!;
 

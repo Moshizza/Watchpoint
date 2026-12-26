@@ -1,0 +1,251 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Extensions.Logging;
+using Shouldly;
+using Watchpoint.Integration.Abstractions.Features.Video;
+using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Internal.Connections;
+using Watchpoint.Integrations.Internal.Storage;
+using Watchpoint.Integrations.Loading.Video;
+using Watchpoint.Integrations.Testing;
+using Watchpoint.Integrations.Tests.Support;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Testing;
+using Watchpoint.Kernel.Values;
+using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Secrets.Contracts;
+using Watchpoint.Testing.Async;
+
+namespace Watchpoint.Integrations.Tests;
+
+/// <summary>Video calls to a connection that runs on another node (IRT §7.7, VID §5).</summary>
+[Trait("layer", "U")]
+[Trait("spec", "VID")]
+public sealed class NodeVideoChannelTests
+{
+    private static readonly DeviceHandle _camera = new(new("srv", "cam-1"), "video.camera", "1.0.0", new Dictionary<string, WpValue>(), []);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task VID_U_070_The_node_that_runs_the_connection_answers_and_the_next_one_after_it()
+    {
+        await using var site = await Site.StartAsync();
+
+        (await site.B.LiveAsync(site.Id)).Value.Credentials!.Password.ShouldBe(ScriptedVideoProvider.Password);
+        (site.A.Camera.Calls.Count, site.B.Camera.Calls.Count).ShouldBe((1, 0));
+        (await site.A.LiveAsync(site.Id)).IsSuccess.ShouldBeTrue();
+        site.Wire.Messages.Count.ShouldBe(2, "A does not ask anybody");
+        (await site.B.LiveAsync(ConnectionId.New())).Error.Code.Value.ShouldBe(IntegrationErrors.ConnectionNotFound);
+
+        site.A.Ownership.Lose(site.Id);
+        await Eventually.UntilAsync(() => site.Wire.Listeners.IsEmpty, ct: Ct);
+        (await site.B.LiveAsync(site.Id)).Error.Code.Value.ShouldBe(IntegrationErrors.ConnectionNotRunning);
+        site.B.Ownership.Gain(site.Id, 8);
+        await site.B.Harness.WaitForAsync(site.Id, ConnectionState.Connected);
+        await Eventually.UntilAsync(() => site.Wire.Listeners.Count == 1, ct: Ct);
+
+        (await site.A.LiveAsync(site.Id)).IsSuccess.ShouldBeTrue();
+        site.B.Camera.Calls.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task VID_U_071_Between_the_nodes_nobody_reads_the_password_or_asks_in_their_place()
+    {
+        await using var site = await Site.StartAsync();
+        await site.B.LiveAsync(site.Id);
+
+        var password = Encoding.UTF8.GetBytes(ScriptedVideoProvider.Password);
+        site.Wire.Messages.ShouldAllBe(m => m.AsSpan().IndexOf(password) < 0 && m.AsSpan().IndexOf("cam-1"u8) < 0 && m.AsSpan().IndexOf("10.0.0.5"u8) < 0);
+        var question = site.Wire.Messages.First();
+
+        // Somebody without the key: no answer, and the connector is not asked.
+        (await site.Wire.AskAsync(site.Id, question[..^1])).ShouldBeEmpty();
+        (await site.Wire.AskAsync(site.Id, "{}"u8.ToArray())).ShouldBeEmpty();
+
+        // A question of before, sent once more: the answer is of no use without the key, and after a while there is none.
+        site.A.Harness.Clock.Advance(TimeSpan.FromMinutes(1));
+        (await site.Wire.AskAsync(site.Id, question)).ShouldBeEmpty();
+        site.A.Camera.Calls.Count.ShouldBe(1);
+        site.A.Harness.Logs.WithEventId(1906).Count().ShouldBe(3);
+
+        // An answer to another question.
+        site.Wire.Tamper = _ => site.Wire.Messages.ElementAt(1);
+        site.B.Harness.Clock.Advance(TimeSpan.FromMinutes(1));
+        (await site.B.LiveAsync(site.Id)).Error.Code.Value.ShouldBe(VideoProviderErrors.SourceFailed);
+        site.B.Harness.Logs.WithEventId(1906).Count().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task VID_U_072_Refusals_pass_and_pictures_do_not()
+    {
+        await using var site = await Site.StartAsync();
+        site.A.Camera.Refusal = VideoProviderErrors.OfflineError();
+        (await site.B.LiveAsync(site.Id)).Error.Code.Value.ShouldBe(VideoProviderErrors.Offline);
+        site.A.Camera.Refusal = null;
+
+        (await site.B.Provider(site.Id).GetSnapshotAsync(_camera, null, Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.SourceFailed);
+
+        site.Wire.Silent = true;
+        (await site.B.LiveAsync(site.Id)).Error.Code.Value.ShouldBe(VideoProviderErrors.SourceFailed);
+    }
+
+    /// <summary>Two nodes that share the connections, one with the camera.</summary>
+    private sealed class Site : IAsyncDisposable
+    {
+        public Wire Wire { get; } = new();
+
+        public required Node A { get; init; }
+
+        public required Node B { get; init; }
+
+        public ConnectionId Id { get; private set; }
+
+        public static async Task<Site> StartAsync()
+        {
+            var repository = new InMemoryConnectionRepository();
+            var site = new Site { A = new Node(repository), B = new Node(repository) };
+            site.Id = await site.A.Harness.CreateAsync();
+            foreach (var node in new[] { site.A, site.B })
+            {
+                node.Harness.Registry.AddDevice(node.Harness.Registry.AddServer(site.Id, "srv"), "cam-1");
+                await node.StartAsync(site.Wire);
+            }
+
+            site.A.Ownership.Gain(site.Id, 7);
+            await site.A.Harness.WaitForAsync(site.Id, ConnectionState.Connected);
+            await Eventually.UntilAsync(() => site.Wire.Listeners.Count == 1, ct: Ct);
+            return site;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await A.DisposeAsync();
+            await B.DisposeAsync();
+        }
+    }
+
+    private sealed class Node : IAsyncDisposable
+    {
+        private NodeVideoChannel? _channel;
+
+        public Node(InMemoryConnectionRepository repository)
+        {
+            Harness = new ConnectionHarness { Repository = repository, Ownership = Ownership };
+            Harness.Host.OtherFactory = () => Camera;
+        }
+
+        public TestWorkOwnership Ownership { get; } = new();
+
+        public ConnectionHarness Harness { get; }
+
+        public VideoChannelTests.CameraConnector Camera { get; } = new();
+
+        public async Task StartAsync(Wire wire)
+        {
+            await Harness.Manager.ActivateAsync(Ct);
+            _channel = new NodeVideoChannel(Harness.Manager, Ownership, wire, new Seal(), Harness.Clock, Harness.Loggers.CreateLogger<NodeVideoChannel>());
+            await _channel.StartAsync(Ct);
+        }
+
+        public IVideoProvider Provider(ConnectionId id) => VideoCalls.Remote(async (call, ct) =>
+        {
+            var answer = await _channel!.CallAsync(id, call, ct);
+            return answer.IsSuccess ? answer.Value : VideoCalls.Refuse(answer.Error);
+        });
+
+        public async Task<Result<StreamSource>> LiveAsync(ConnectionId id) => await Provider(id).GetLiveSourceAsync(_camera, StreamProfile.Main, Ct);
+
+        public async ValueTask DisposeAsync()
+        {
+            await _channel!.StopAsync(CancellationToken.None);
+            _channel.Dispose();
+            await Harness.DisposeAsync();
+        }
+    }
+
+    /// <summary>The way between the nodes, and what somebody sees there.</summary>
+    private sealed class Wire : INodeCalls
+    {
+        public ConcurrentDictionary<Guid, Func<ReadOnlyMemory<byte>, Task<byte[]>>> Listeners { get; } = new();
+
+        public ConcurrentQueue<byte[]> Messages { get; } = new();
+
+        public Func<byte[], byte[]> Tamper { get; set; } = answer => answer;
+
+        public bool Silent { get; set; }
+
+        public Task<byte[]> AskAsync(ConnectionId id, byte[] question) => Listeners[id.Value](question);
+
+        public async Task<Result<byte[]>> CallAsync(string topic, Guid key, ReadOnlyMemory<byte> request, TimeSpan timeout, CancellationToken ct)
+        {
+            if (!Listeners.TryGetValue(key, out var listener))
+            {
+                return PipelineErrors.OperationNotTaken();
+            }
+
+            if (Silent)
+            {
+                return PipelineErrors.OperationNotConfirmed();
+            }
+
+            Messages.Enqueue(request.ToArray());
+            var answer = await listener(request);
+            Messages.Enqueue(answer);
+            return Tamper(answer);
+        }
+
+        public Task<IAsyncDisposable> ListenAsync(string topic, Guid key, Func<ReadOnlyMemory<byte>, Task<byte[]>> handler, CancellationToken ct)
+        {
+            Listeners[key] = handler;
+            return Task.FromResult<IAsyncDisposable>(new Subscription(() => Listeners.TryRemove(key, out _)));
+        }
+
+        private sealed class Subscription(Action end) : IAsyncDisposable
+        {
+            public ValueTask DisposeAsync()
+            {
+                end();
+                return ValueTask.CompletedTask;
+            }
+        }
+    }
+
+    /// <summary>The key both nodes have.</summary>
+    private sealed class Seal : INodeSeal
+    {
+        private static readonly byte[] _key = RandomNumberGenerator.GetBytes(32);
+
+        byte[] INodeSeal.Seal(string name, ReadOnlySpan<byte> message)
+        {
+            using var aes = new AesGcm(_key, 16);
+            var result = new byte[28 + message.Length];
+            RandomNumberGenerator.Fill(result.AsSpan(0, 12));
+            aes.Encrypt(result.AsSpan(0, 12), message, result.AsSpan(28), result.AsSpan(12, 16), Encoding.UTF8.GetBytes(name));
+            return result;
+        }
+
+        public Result<SecretValue> Open(string name, ReadOnlySpan<byte> sealedMessage)
+        {
+            if (sealedMessage.Length < 28)
+            {
+                return SecretsErrors.IntegrityFailed("test");
+            }
+
+            using var aes = new AesGcm(_key, 16);
+            var message = new byte[sealedMessage.Length - 28];
+            try
+            {
+                aes.Decrypt(sealedMessage[..12], sealedMessage[28..], sealedMessage[12..28], message, Encoding.UTF8.GetBytes(name));
+                return SecretValue.Copy(message);
+            }
+            catch (AuthenticationTagMismatchException)
+            {
+                return SecretsErrors.IntegrityFailed("test");
+            }
+        }
+    }
+}
