@@ -544,6 +544,7 @@ Every step is idempotent: applying the seed again creates nothing twice.
 | 1105 | Warning | Could not persist Node:Id to {Path} |
 | 1106 | Warning | The changed {Path} cannot be read, the last good settings stay in use: {Reason} |
 | 1107 | Warning | No database is configured (`Database:Databases` in {Path} or the environment): the node uses the default localhost:5432/watchpoint |
+| 1108 | Critical | This node was let into a cluster but the join is not finished ({Folder}) (CLU §4.5) |
 | 1110 | Information | Startup task {Task} (phase {Phase}) starting |
 | 1111 | Information | Startup task {Task} completed in {DurationMs} ms |
 | 1112 | Critical | Startup task {Task} failed |

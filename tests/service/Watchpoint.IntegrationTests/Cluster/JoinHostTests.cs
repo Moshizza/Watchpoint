@@ -102,6 +102,15 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
             Directory.GetFiles(b, "*", SearchOption.AllDirectories).Where(f => !f.Contains("nats-server", StringComparison.Ordinal))
                 .ShouldAllBe(f => !File.ReadAllText(f).Contains("PRIVATE KEY", StringComparison.Ordinal));
 
+            // Half of a join does not start.
+            Directory.CreateDirectory(Path.Combine(b, "join.pending"));
+            await using (var half = HostProcess.StartAsIs(b))
+            {
+                await half.WaitForExitAsync(Ct);
+                (half.ExitCode, half.Output.Contains("wpctl cluster join --continue", StringComparison.Ordinal)).ShouldBe((78, true), half.StoppedDescription());
+            }
+
+            Directory.Delete(Path.Combine(b, "join.pending"));
             await using (var second = HostProcess.StartAsIs(b))
             {
                 await ReadyAsync(second);

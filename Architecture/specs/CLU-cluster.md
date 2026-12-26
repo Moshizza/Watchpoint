@@ -221,6 +221,30 @@ stream or bucket has as many as there are servers for: 1 with one or two servers
 - A server that leaves never lowers them. A smaller setting does, at the next start.
 - With one copy, health says so (`cluster.copies`): if this server fails, the event log stops.
 
+### 4.5 The new node (T9.01b)
+
+`wpctl cluster join <https://address[:port]>` (`src/service/Watchpoint.Ctl`, DEP §10) on a node that was installed and configured for its machine, and never
+started. It does not talk to the service, which must not run.
+
+1. **A site of its own** (`Site:Id`, `secrets`, `certs` or an event log in its folders) is refused before the token is read: it would be lost.
+2. **The token** comes from `--token-file`, a prompt that shows nothing, or the input; a word too many on the command line is refused and not repeated.
+3. **The request** of §4.1. The id of the node is the same at the next try. The CA is known only from the answer (a server does not send it, the token has only
+   its hash), so the certificate the server showed is checked with the answer: of the site CA, or one this machine trusts for the address. Until then nothing
+   secret was sent, and only a holder of the token can make the answer. `http` only to this machine.
+4. **`<Data>/join.pending`** (this account only) holds everything in the layout of a data folder: the secrets sealed under the master key (SEC §6.4), the
+   certificates, and last `plan.json`, which has no secret. No key is a plain file, except the master key of the provider `file`, as on every node.
+5. **Tried with it**: the database of the site with its password, and the event log servers: TLS with the new certificate, a known key on the other side,
+   and its greeting, which a server gives only to a node it knows. One must answer; the first is reached by the address that was typed.
+6. **Put in its place**: `secrets`, `certs`, `peers.json`, `watchpoint.json` (site, node id, database, routes, `Cluster:Enabled`; everything else of the node
+   stays, but not `Nats:ServerName`), then the folder goes. As root the files get the owner of the data folder.
+
+- **Cut off or not reached** (exit code 75): `--continue`, without a token. While `join.pending` exists the host does not start (log 1108, exit code 78): half
+  of a join would begin a site of its own with the secrets of the cluster. Before the folder is complete there is nothing to continue: a new token.
+- **Two servers without a witness**: `--without-witness`; without it the cluster says so and the token stays good.
+- **Not ready** (`cluster.join.log_alone`): no token and no join while the event log of the asked node is not the one of a cluster (§4.3), or its routes are
+  written by hand (no `peers.json`).
+- The first heartbeat makes the node a member. Work moves to it by the placement (§9).
+
 ## 5. Leases and fencing (T9.01)
 
 ```csharp
@@ -493,7 +517,7 @@ module the two join endpoints answer `cluster.disabled`. Node changes, drain, mo
 | `Nats:ServerName` / `ClusterPort` / `Routes` (HST §4) | `Node:Id` / 6222 / written at join |
 
 Errors: `cluster.disabled`, `cluster.no_quorum`, `cluster.join.token_invalid`, `cluster.join.rate_limited`, `cluster.join.no_witness`,
-`cluster.join.node_exists`, `cluster.join.database_local`, `cluster.node.not_found`,
+`cluster.join.node_exists`, `cluster.join.database_local`, `cluster.join.log_alone`, `cluster.node.not_found`,
 `cluster.node.not_drained`, `cluster.node.no_majority_without`, `cluster.lease.held`, `cluster.lease.lost`, `cluster.fence.stale_token`, `cluster.site.mismatch`,
 `cluster.version.incompatible`, `cluster.move.constraint_violation`.
 
@@ -555,7 +579,7 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 | CLU-U-088 | The takeover grace of a node that has just joined starts after its settle delay (T9.02e) |
 | CLU-I-001 | 3-node cluster (2 nodes + witness containers) forms; streams R3 |
 | CLU-I-002 | Leases distributed; partitions split across nodes |
-| CLU-I-003 | Join a node with a token; certificate and secrets work |
+| CLU-I-003 | Join a node with a token; certificate and secrets work: two whole hosts, `wpctl cluster join` with and without `--without-witness`, a half join does not start (T9.01b) |
 | CLU-I-004 | Witness down: cluster continues with 2 of 3 |
 | CLU-I-005 | Clock skew > 2 s detected by HLT warning |
 | CLU-I-006 | Lease store throughput: 5,000 leases renewed every 2 s |

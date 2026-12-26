@@ -1638,6 +1638,16 @@
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },
+      "wpctl": {
+        "type": "Project",
+        "dependencies": {
+          "Watchpoint.Cluster": "[1.0.0, )",
+          "Watchpoint.Hosting": "[1.0.0, )",
+          "Watchpoint.Secrets": "[1.0.0, )",
+          "Watchpoint.Storage": "[1.0.0, )",
+          "Watchpoint.Storage.Postgres": "[1.0.0, )"
+        }
+      },
       "ClosedXML": {
         "type": "CentralTransitive",
         "requested": "[0.105.1, )",
