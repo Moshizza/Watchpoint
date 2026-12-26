@@ -84,8 +84,7 @@ Measurements and reasons: [ADR-004](../decisions/ADR-004-media-gateway-go2rtc.md
   offer of the same peer with ICE credentials that nobody has. If go2rtc still lists the viewer 45 s later (it takes about 30 s by
   itself to forget one), the gateway is started again: log 3303, and `video.forcedRestarts` in health.
 
-- **Open** (T6.05): go2rtc on Windows and macOS (its interface is a Unix socket there too) and a real camera are not tried; cameras whose connection runs on
-  another node show as offline until part 4b.
+- **Open** (T6.05): go2rtc on Windows and macOS (its interface is a Unix socket there too) and a real camera are not tried.
 
 ## 5. Video provider contract (T6.05)
 
@@ -142,8 +141,8 @@ Standard type `video.camera` (added to SCM library by T6.05): capabilities `heal
 geometry), `ptz` (optional; commands `ptz.gotoPreset {preset}` (normal), `ptz.home`), `tamper` (optional), so that
 CMD/automations can drive presets; continuous PTZ goes through §7, not CMD (latency).
 
-In a cluster the node the client is connected to serves the stream. Until the calls between nodes are there (T6.05, part 4b), it does so only for connections it
-runs itself; others are `video.camera.offline`.
+In a cluster the node the client is connected to serves the stream: its go2rtc connects to the camera. It asks the node that runs the connection for the source
+(IRT §7.7). While no node runs the connection the camera is `video.camera.offline`.
 
 Stream addresses must be reachable **by the gateway of every node** (for remote hosts in M9, an edge gateway on the host).
 
@@ -291,7 +290,7 @@ Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.vie
 
 - go2rtc's interface is a Unix socket only the service's user reaches, behind a password; no RTSP listener; only the WebRTC port is exposed; the proxy validates
   tickets (one-time, short-lived, bound to session and IP) and enforces session revocation.
-- Camera credentials only travel from the provider to go2rtc over its socket; addresses of streams are in no log,
+- Camera credentials only travel from the provider to go2rtc over its socket, and between the nodes of a cluster sealed with a key only the nodes have (SEC §6.5); addresses of streams are in no log,
   error, answer, audit record or file. A ticket is in no log either, also at `Debug`: the path is logged, never the query (API §10).
 - Bundled FFmpeg is an LGPL build (no GPL components) — licence check in CI (DEP).
 

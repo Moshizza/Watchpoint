@@ -71,15 +71,16 @@ public sealed class NodeVideoChannelTests
         (await site.Wire.AskAsync(site.Id, question[..^1])).ShouldBeEmpty();
         (await site.Wire.AskAsync(site.Id, "{}"u8.ToArray())).ShouldBeEmpty();
 
-        // A question of before, sent once more: the answer is of no use without the key, and after a while there is none.
-        site.A.Harness.Clock.Advance(TimeSpan.FromMinutes(1));
+        // A question of before, sent once more: at once, and when the node has forgotten it.
+        (await site.Wire.AskAsync(site.Id, question)).ShouldBeEmpty();
+        site.A.Harness.Clock.Advance(TimeSpan.FromMinutes(5));
         (await site.Wire.AskAsync(site.Id, question)).ShouldBeEmpty();
         site.A.Camera.Calls.Count.ShouldBe(1);
-        site.A.Harness.Logs.WithEventId(1906).Count().ShouldBe(3);
+        site.A.Harness.Logs.WithEventId(1906).Count().ShouldBe(4);
 
         // An answer to another question.
         site.Wire.Tamper = _ => site.Wire.Messages.ElementAt(1);
-        site.B.Harness.Clock.Advance(TimeSpan.FromMinutes(1));
+        site.B.Harness.Clock.Advance(TimeSpan.FromMinutes(5));
         (await site.B.LiveAsync(site.Id)).Error.Code.Value.ShouldBe(VideoProviderErrors.SourceFailed);
         site.B.Harness.Logs.WithEventId(1906).Count().ShouldBe(1);
     }

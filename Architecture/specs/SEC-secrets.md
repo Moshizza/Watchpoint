@@ -194,6 +194,13 @@ bootstrap file, then delete the old key.
 
 So every node of a cluster can issue and renew certificates; the CA key is kept as on the first node, under the master key.
 
+### 6.5 Messages between nodes (T6.05)
+
+`INodeSeal`: `Seal`/`Open` for a message between nodes that can hold a secret (the password of a camera, VID §5). AES-256-GCM with a key derived from the
+master key (HKDF-SHA256, label `watchpoint node messages v1`), never the master key itself; a message opens only under its own name (AAD). It does not depend on how
+the event log servers are connected: routes written by hand have no TLS (HST §7.4). It says that a node of the cluster made the message, not when: whoever uses it puts a time
+and a one-time value into the message.
+
 ## 7. Site certificates
 
 At first start (phase `Infrastructure`, after the vault is ready — the CA private key is a

@@ -942,6 +942,13 @@ again.
   handler that it is done. A worker never runs the same operation twice, also
   when its record was refused: what the handler changed in memory is still there.
 
+### 8.4 Questions to one node (T6.05)
+
+`INodeCalls` asks the node that listens for a key, e.g. the one that runs a connection: a NATS request on `<prefix>.calls.<topic>.<key>` (core NATS, the connection of
+§8.1), at most 1 MB each way. It is asked once and nothing keeps it: for reads and for what is worth nothing later; what must be done exactly once is an operation
+(§8.3). `pipeline.operation.not_taken`: no node listens. `pipeline.operation.not_confirmed`: no answer came. Used by the video calls (IRT §7.7). A single node opens
+no connection for it.
+
 ## 9. Side-effect queue
 
 ```csharp

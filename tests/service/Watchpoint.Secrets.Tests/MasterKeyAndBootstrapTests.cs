@@ -25,6 +25,8 @@ public sealed class MasterKeyAndBootstrapTests : IDisposable
         node.Open("video|2", message).Error.Code.Value.ShouldBe("secrets.integrity.failed");
         node.Open("video|1", message.AsSpan(0, 10)).IsSuccess.ShouldBeFalse();
         new ClusterJoinSecrets(_harness.Keys, _harness.Bootstrap).Open("video|1", message).IsSuccess.ShouldBeFalse("it is not a value of a join");
+        EnvelopeCipher.OpenWithMasterKey(message[8..(8 + EnvelopeCipher.NonceSize)], message[(8 + EnvelopeCipher.NonceSize)..], "video|1"u8, _harness.Keys.Ring.Current)
+            .ShouldBeNull("the master key itself is not used");
         using var other = new SecretsHarness();
         new NodeSeal(other.Keys).Open("video|1", message).IsSuccess.ShouldBeFalse("another cluster");
     }

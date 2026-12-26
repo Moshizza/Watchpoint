@@ -30,6 +30,8 @@ internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership o
     private const int Head = 8 + 16;
 
     private readonly Dictionary<ConnectionId, IAsyncDisposable> _listening = [];
+    /// <summary>The questions of the last seconds: none is answered twice.</summary>
+    private readonly Dictionary<Guid, DateTimeOffset> _answered = [];
     private readonly SemaphoreSlim _changed = new(0, 1);
 
     public async Task<Result<VideoMessage>> CallAsync(ConnectionId connection, VideoMessage request, CancellationToken ct)
@@ -146,8 +148,7 @@ internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership o
             question = opened.Use(bytes => bytes.ToArray());
         }
 
-        // An old question is one somebody kept and sent again.
-        if (question.Length < Head || (time.GetUtcNow() - new DateTimeOffset(BinaryPrimitives.ReadInt64BigEndian(question), TimeSpan.Zero)).Duration() > _patience + _skew)
+        if (question.Length < Head || !IsNew(new Guid(question.AsSpan(8, 16)), BinaryPrimitives.ReadInt64BigEndian(question)))
         {
             IntegrationLog.VideoMessageRefused(logger, connection.Value);
             return [];
@@ -162,6 +163,28 @@ internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership o
         }
 
         return seal.Seal(Answer(connection, new Guid(question.AsSpan(8, 16))), answer.Json.Span);
+    }
+
+    /// <summary>Whether a question is one of now that was not asked before: somebody who kept one cannot send it again.</summary>
+    private bool IsNew(Guid id, long sentAt)
+    {
+        var now = time.GetUtcNow();
+        var life = _patience + _skew;
+        if (Math.Abs(now.UtcTicks - sentAt) > life.Ticks)
+        {
+            return false;
+        }
+
+        lock (_answered)
+        {
+            // Kept for as long as the time in it can still be right.
+            foreach (var old in _answered.Where(a => now - a.Value > life * 2).Select(a => a.Key).ToList())
+            {
+                _answered.Remove(old);
+            }
+
+            return _answered.TryAdd(id, now);
+        }
     }
 
     private void OnChanged(WorkOwnershipChange change)

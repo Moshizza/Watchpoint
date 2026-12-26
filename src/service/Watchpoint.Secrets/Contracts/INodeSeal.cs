@@ -3,7 +3,7 @@ using Watchpoint.Kernel.Results;
 namespace Watchpoint.Secrets.Contracts;
 
 /// <summary>
-/// Messages between the nodes of a cluster that can hold a secret (spec SEC §6.5): encrypted with the master key, which only the nodes have. It does not
+/// Messages between the nodes of a cluster that can hold a secret (spec SEC §6.5): encrypted with a key derived from the master key, which only the nodes have. It does not
 /// depend on how the event log servers are connected.
 /// </summary>
 public interface INodeSeal
