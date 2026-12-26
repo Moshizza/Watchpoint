@@ -1109,6 +1109,7 @@
   },
   "alarms": {
     "title": "{name}",
+    "automationFailed": "L'automatisation « {name} » a échoué",
     "history": {
       "title": "Historique (30 derniers jours)",
       "empty": "Aucune alarme fermée ces 30 derniers jours",
@@ -1380,7 +1381,8 @@
       "workstations": "Postes de travail",
       "health": "État du système",
       "reportTemplates": "Modèles de rapport",
-      "licence": "Licence"
+      "licence": "Licence",
+      "notifications": "Notifications"
     },
     "groups": {
       "integrations": "Intégrations",
@@ -3329,6 +3331,210 @@
         "essential": "Essential",
         "professional": "Professional",
         "enterprise": "Enterprise"
+      }
+    },
+    "notifications": {
+      "channel": "Canal",
+      "channels": "Canaux",
+      "newChannel": "Nouveau canal",
+      "dropMine": "Recharger et abandonner mes modifications",
+      "noChannels": "Il n’y a pas encore de canal : aucun message ne peut partir de Watchpoint.",
+      "gone": "Ce canal n’existe plus.",
+      "kind": "Type",
+      "kinds": {
+        "email": "E-mail",
+        "sms": "SMS",
+        "webhook": "Webhook"
+      },
+      "columns": {
+        "name": "Nom",
+        "kind": "Type",
+        "quota": "Limites d’envoi",
+        "state": "État"
+      },
+      "states": {
+        "on": "Actif",
+        "off": "Désactivé",
+        "default": "Préféré"
+      },
+      "advanced": "Avancé",
+      "checkFields": "Le canal n’a pas été enregistré. Vérifiez les champs signalés.",
+      "secretStored": "Enregistré. Saisissez-en un nouveau pour le remplacer.",
+      "forget": "Retirer",
+      "forgetNamed": "Retirer : {name}",
+      "headersHint": "Un en-tête par ligne : Nom: valeur. Toute personne qui voit cette page peut les lire ; un mot de passe va dans son propre champ.",
+      "placeholdersHint": "Peut contenir {list}.",
+      "webhookSigningHint": "Le destinataire peut vérifier avec elle qu’un message vient bien d’ici.",
+      "pinHint": "Essayé une seule fois : un code refusé n’est plus utilisé tant que vous n’en saisissez pas un nouveau.",
+      "modemUntried": "L’envoi par modem n’a pas encore été essayé avec un vrai modem. Envoyez-vous un test avant de compter dessus.",
+      "modemPlaces": {
+        "serial": "Un port série d’un serveur",
+        "gateway": "Une passerelle du réseau"
+      },
+      "shortHint": "Seule la priorité quitte le site : ni équipement, ni lieu.",
+      "callbackHint": "L’adresse publique de ce site. Sans elle, le fournisseur ne peut pas dire si un SMS est arrivé.",
+      "instanceHint": "Lettres minuscules, chiffres et tirets. Il ne pourra plus être changé.",
+      "defaultHint": "Utilisé en premier s’il y a plusieurs canaux de ce type.",
+      "quota": "Limites d’envoi",
+      "quotaHint": "Un message au-delà d’une limite attend. Une part de la limite du jour, 20 % et au moins 20 messages, est réservée aux alarmes critiques.",
+      "quotaParts": {
+        "perHour": "{count, number} par heure",
+        "perDay": "{count, number} par jour",
+        "perRecipientPerHour": "{count, number} par heure et par personne"
+      },
+      "unlimited": "Aucune limite",
+      "usual": "{count, number} (par défaut)",
+      "beyondHint": "Cela peut coûter plus que prévu. La santé du système le signale.",
+      "test": "Test",
+      "testTo": {
+        "email": "Envoyer à cette adresse e-mail",
+        "sms": "Envoyer à ce numéro (+33…)"
+      },
+      "sendTest": "Envoyer un message de test",
+      "testSaveFirst": "Enregistrez d’abord : le test utilise les réglages enregistrés.",
+      "testSent": "Le message est parti. Vérifiez qu’il est arrivé.",
+      "testFailed": "Le message n’est pas parti : {detail}",
+      "deleteTitle": "Supprimer le canal {name} ?",
+      "deleteText": "Plus aucun message ne partira par ce canal, et ses mots de passe sont supprimés.",
+      "fields": {
+        "instanceId": "Nom",
+        "enabled": "Envoyer des messages par ce canal",
+        "isDefault": "Canal préféré de son type",
+        "host": "Serveur de messagerie",
+        "port": "Port",
+        "security": "Chiffrement",
+        "allowInsecure": "J’accepte que les messages et mots de passe circulent sans chiffrement",
+        "fromAddress": "Adresse de l’expéditeur",
+        "fromName": "Nom de l’expéditeur",
+        "replyTo": "Les réponses vont à",
+        "authentication": "Connexion",
+        "username": "Nom d’utilisateur",
+        "password": "Mot de passe",
+        "oAuthProvider": "Fournisseur",
+        "clientId": "Identifiant client",
+        "tenantId": "Identifiant du locataire",
+        "tokenEndpoint": "Adresse du jeton",
+        "clientSecret": "Secret client",
+        "refreshToken": "Jeton d’actualisation",
+        "scope": "Portée",
+        "tlsMode": "Vérification du certificat",
+        "caPem": "Certificat de l’autorité (PEM)",
+        "pinSha256": "Empreinte de la clé (SHA-256)",
+        "maxMessageBytes": "Taille maximale d’un message (octets)",
+        "messageIdDomain": "Domaine de l’identifiant du message",
+        "sessionMaxMessages": "Messages par connexion",
+        "sessionMaxSeconds": "Durée maximale d’une connexion (secondes)",
+        "url": "Adresse",
+        "allowHttp": "J’accepte une adresse sans chiffrement (http)",
+        "preset": "Format pour",
+        "signingSecret": "Clé de signature",
+        "headers": "En-têtes",
+        "bodyTemplate": "Contenu de la requête",
+        "timeoutSeconds": "Attente d’une réponse (secondes)",
+        "modemAt": "Où se trouve le modem",
+        "modemHost": "Adresse de la passerelle",
+        "modemNode": "Serveur auquel le modem est relié",
+        "serialPort": "Port série",
+        "baud": "Vitesse (bauds)",
+        "parity": "Parité",
+        "flowControl": "Contrôle de flux",
+        "pin": "Code PIN de la carte SIM",
+        "method": "Méthode",
+        "format": "Format",
+        "sender": "Expéditeur (numéro ou nom)",
+        "authHeader": "En-tête du mot de passe",
+        "authScheme": "Mot devant le mot de passe",
+        "secret": "Mot de passe ou jeton",
+        "successPath": "Où la réponse indique la réussite",
+        "successValues": "Valeurs qui signifient la réussite (séparées par des virgules)",
+        "idPath": "Où la réponse donne l’identifiant du message",
+        "provider": "Fournisseur",
+        "accountSid": "SID du compte",
+        "apiKeySid": "SID de la clé API (seulement avec une clé API)",
+        "authToken": "Jeton d’authentification ou secret de la clé API",
+        "apiKey": "Clé API",
+        "apiSecret": "Secret API",
+        "short": "Messages courts",
+        "callbackUrl": "Adresse pour les accusés de réception",
+        "perHour": "Messages par heure",
+        "perDay": "Messages par jour",
+        "perRecipientPerHour": "Messages par heure à une même personne",
+        "criticalBeyondQuota": "Envoyer les alarmes critiques même au-delà de la limite"
+      },
+      "securities": {
+        "startTls": "STARTTLS",
+        "sslOnConnect": "TLS dès la connexion",
+        "none": "Aucun"
+      },
+      "authentications": {
+        "none": "Aucune",
+        "password": "Mot de passe",
+        "oAuth2": "OAuth 2"
+      },
+      "oAuthProviders": {
+        "microsoft365": "Microsoft 365",
+        "google": "Google",
+        "generic": "Autre"
+      },
+      "tlsModes": {
+        "system": "Autorités connues du serveur",
+        "customCa": "Votre propre autorité",
+        "pin": "Une clé fixe"
+      },
+      "presets": {
+        "generic": "Un programme",
+        "teams": "Microsoft Teams",
+        "slack": "Slack"
+      },
+      "smsProviders": {
+        "twilio": "Twilio",
+        "vonage": "Vonage",
+        "generic": "Autre fournisseur",
+        "modem": "Modem GSM"
+      },
+      "smsAuthentications": {
+        "none": "Aucune",
+        "basic": "Nom d’utilisateur et mot de passe",
+        "header": "Jeton dans un en-tête"
+      },
+      "methods": {
+        "POST": "POST",
+        "PUT": "PUT",
+        "GET": "GET"
+      },
+      "formats": {
+        "json": "JSON",
+        "form": "Formulaire"
+      },
+      "parities": {
+        "none": "Aucune",
+        "even": "Paire",
+        "odd": "Impaire"
+      },
+      "flowControls": {
+        "none": "Aucun",
+        "hardware": "Matériel (RTS/CTS)",
+        "software": "Logiciel (XON/XOFF)"
+      },
+      "reasons": {
+        "missing": "Ce champ est nécessaire.",
+        "unsupported": "Ce choix n’est pas possible.",
+        "out_of_range": "Ce nombre est trop petit ou trop grand.",
+        "address": "Ce n’est pas une adresse e-mail.",
+        "url": "Ce n’est pas une adresse web (https://…).",
+        "insecure_not_allowed": "Ce n’est pas chiffré. Choisissez un chiffrement, ou cochez que vous l’acceptez.",
+        "template": "Les emplacements sont incorrects : le texte et le numéro sont nécessaires, et ni le serveur ni le mot de passe ne peuvent en provenir.",
+        "header": "Un nom d’en-tête est incorrect, ou le mot de passe doit aller dans son propre champ.",
+        "pin": "Ce n’est pas une empreinte SHA-256 (64 chiffres hexadécimaux).",
+        "instance_id": "Commencez par une lettre minuscule, puis lettres minuscules, chiffres et tirets, de 2 à 64 caractères.",
+        "duplicate": "Un canal porte déjà ce nom.",
+        "secret": "Ce mot de passe ne peut pas être enregistré : il est vide ou trop long.",
+        "secret_not_found": "Le mot de passe enregistré a disparu. Saisissez-le à nouveau.",
+        "enter_again": "L’adresse a changé : saisissez à nouveau le mot de passe. Il ne part que vers l’adresse pour laquelle il a été saisi.",
+        "serial_port": "Ce n’est pas un port série (/dev/ttyUSB0, COM3).",
+        "host": "Ce n’est pas un nom ou une adresse de serveur.",
+        "with_host": "Choisissez un port série ou une passerelle, pas les deux.",
+        "modem_in_use": "Un autre canal utilise déjà ce modem. Un modem appartient à un seul canal."
       }
     }
   },

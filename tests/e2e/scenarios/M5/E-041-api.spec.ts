@@ -49,11 +49,15 @@ const forced = (n: number) => [
 ];
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
+/** Waits for the next period to begin, so that nothing sent before counts in it. */
+const next = (period: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, period - (Date.now() % period) + 500));
+
 /** Waits for the next period when less than this is left of it, so that what follows falls into one. */
 async function roomIn(period: number, needed: number): Promise<void> {
   const left = period - (Date.now() % period);
   if (left < needed) {
-    await new Promise((resolve) => setTimeout(resolve, left + 500));
+    await next(period);
   }
 }
 
@@ -129,7 +133,8 @@ test('E-041 SMS to who is on duty, a summary of a flood, and a quota', async () 
   ]);
 
   // Step 3: fifteen alarms at once are five SMS and one that sums up the others.
-  await roomIn(flood, 40_000);
+  // The SMS of step 2 counts in its window: five more need another one.
+  await next(flood);
   provider.taken.length = 0;
   await play(range(2, 16).map(heldOpen));
   await expect.poll(() => provider.taken.length, { timeout: 30_000 }).toBe(5);

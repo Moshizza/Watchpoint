@@ -110,6 +110,7 @@ responsible for adding the missing rows of its milestone.
 | X-IRT-PIP-C-002 | Unknown native ids counted, not rejected. They are held first (IRT §7.4): the flush does not count them yet, the end of the hold does |
 | X-IRT-PIP-C-003 | Back-pressure from a stalled partition propagates to `FlushAsync` without blocking `Report*` |
 | X-IRT-PIP-C-004 | Kill the node after a connector persisted its cursor → after restart no event between cursor and crash is missing in the log |
+| X-IRT-PIP-C-005 | Cluster: a partition without an owner holds up only its own devices: the events of the others are in the log within 1 s, a flush goes on, one for a device of that partition waits; each event once after the takeover |
 
 ### 2.10 C-SIM ↔ IRT (through the integration contract)
 

@@ -64,6 +64,17 @@ describe('navigator', () => {
       expect(within(nav).getByTestId('aggregate').getAttribute('data-state')).toBe('alarm');
     });
     expect(within(nav).getByTestId('aggregate').textContent).toContain('1');
+    // A part of the place is not seen: it does not look well.
+    act(() => {
+      h.live.emitSnapshot(
+        'aggregates',
+        [{ kind: 'location', scopeId: 'loc-a', total: 3, byState: { unknown: 1, normal: 2 } }],
+        2,
+      );
+    });
+    await waitFor(() => {
+      expect(within(nav).getByTestId('aggregate').getAttribute('data-state')).toBe('unknown');
+    });
     await user.click(within(nav).getByRole('button', { name: 'Expand' }));
     await waitFor(() => {
       expect(scopes()).toEqual(['loc-a', 'loc-b']);
