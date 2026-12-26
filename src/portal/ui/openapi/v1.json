@@ -965,7 +965,21 @@
             }
           },
           {
+            "name": "mine",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "newest",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "open",
             "in": "query",
             "schema": {
               "type": "boolean"
@@ -1120,6 +1134,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "takeRequest",
         "parameters": [
           {
             "name": "id",
@@ -1142,8 +1157,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -1153,6 +1168,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "approveRequest",
         "parameters": [
           {
             "name": "id",
@@ -1175,8 +1191,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -1186,6 +1202,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "draftLicence",
         "parameters": [
           {
             "name": "id",
@@ -1209,7 +1226,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftView"
+                }
+              }
+            }
           }
         }
       }
@@ -1219,6 +1243,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "rejectRequest",
         "parameters": [
           {
             "name": "id",
@@ -1241,8 +1266,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -1252,6 +1277,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "askCorrection",
         "parameters": [
           {
             "name": "id",
@@ -1274,8 +1300,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -1347,6 +1373,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "setDuplicate",
         "parameters": [
           {
             "name": "id",
@@ -1368,8 +1395,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -1379,6 +1406,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "listFlags",
         "responses": {
           "200": {
             "description": "OK",
@@ -1401,6 +1429,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "closeFlag",
         "parameters": [
           {
             "name": "id",
@@ -1423,8 +1452,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -1434,6 +1463,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "issueLicence",
         "parameters": [
           {
             "name": "id",
@@ -1446,8 +1476,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -1535,6 +1565,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "revokeLicence",
         "parameters": [
           {
             "name": "id",
@@ -1556,8 +1587,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -2176,6 +2207,7 @@
           "orderNumber",
           "site",
           "item",
+          "taken",
           "chosen"
         ],
         "type": "object",
@@ -2193,6 +2225,9 @@
           },
           "item": {
             "$ref": "#/components/schemas/OrderItemView"
+          },
+          "taken": {
+            "type": "boolean"
           },
           "chosen": {
             "type": "boolean"
@@ -2772,7 +2807,8 @@
           "installationId",
           "siteName",
           "customerId",
-          "customerName"
+          "customerName",
+          "work"
         ],
         "type": "object",
         "properties": {
@@ -2802,6 +2838,16 @@
           },
           "customerName": {
             "type": "string"
+          },
+          "work": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RequestWork"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -2972,6 +3018,33 @@
                 "$ref": "#/components/schemas/TeamView"
               }
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequestWork": {
+        "required": [
+          "assignedTo",
+          "firstApproval",
+          "dueAt"
+        ],
+        "type": "object",
+        "properties": {
+          "assignedTo": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstApproval": {
+            "type": "boolean"
+          },
+          "dueAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         },
         "additionalProperties": false
