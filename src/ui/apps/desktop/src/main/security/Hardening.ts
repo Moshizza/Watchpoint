@@ -61,6 +61,8 @@ export function externalTarget(url: string): string | undefined {
 export interface NavigationEventLike {
   preventDefault(): void;
   readonly url?: string;
+  /** `false` for a navigation of a frame inside the page. */
+  readonly isMainFrame?: boolean;
 }
 
 /** The part of Electron's `WebContents` the guards use. */
@@ -72,6 +74,22 @@ export interface WebContentsLike {
   on(event: 'will-attach-webview', listener: (event: { preventDefault(): void }) => void): unknown;
   setWindowOpenHandler(handler: (details: { url: string }) => { action: 'deny' } | { action: 'allow' }): void;
   getURL(): string;
+}
+
+/**
+ * A frame inside the node's page may show another site (a plan's web page widget, spec SYN §4): https only and never the
+ * node's own origin. Which sites those are is the node's `frame-src`; this guard does not know the list.
+ */
+export function isAllowedFrame(url: string, activeOrigin: string | undefined, pageUrl: string): boolean {
+  const parsed = parse(url);
+  return (
+    parsed?.protocol === 'https:' &&
+    parsed.username === '' &&
+    parsed.password === '' &&
+    activeOrigin !== undefined &&
+    originOfUrl(pageUrl) === activeOrigin &&
+    parsed.origin !== activeOrigin
+  );
 }
 
 export interface ExternalLinks {
@@ -101,6 +119,14 @@ export function guardWebContents(
 ): void {
   const onNavigate = (event: NavigationEventLike, legacyUrl?: string) => {
     const url = event.url ?? legacyUrl ?? '';
+    if (event.isMainFrame === false) {
+      // Nothing a frame asks for is offered to the system: no browser, no other program.
+      if (!isAllowedFrame(url, options.activeOrigin(), contents.getURL())) {
+        event.preventDefault();
+        options.log?.(`frame navigation blocked to ${originOfUrl(url) ?? 'a non-web URL'}`);
+      }
+      return;
+    }
     if (isAllowedNavigation(url, options.activeOrigin(), contents.getURL())) {
       return;
     }
@@ -112,7 +138,11 @@ export function guardWebContents(
   contents.on('will-frame-navigate', onNavigate);
   contents.on('will-redirect', (event, legacyUrl) => {
     const url = event.url ?? legacyUrl ?? '';
-    if (!isAllowedNavigation(url, options.activeOrigin(), contents.getURL())) {
+    const allowed =
+      event.isMainFrame === false
+        ? isAllowedFrame(url, options.activeOrigin(), contents.getURL())
+        : isAllowedNavigation(url, options.activeOrigin(), contents.getURL());
+    if (!allowed) {
       event.preventDefault();
       options.log?.(`redirect blocked to ${originOfUrl(url) ?? 'a non-web URL'}`);
     }
