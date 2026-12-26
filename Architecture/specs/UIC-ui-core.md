@@ -176,7 +176,7 @@ export function createAuthProvider(api: ApiClient, store: PlatformTokenStore, cl
 
 ### 7.1 Implementation notes (T1.21)
 
-- **Auth** (§6) lives in `@watchpoint/api-client` (`createAuthProvider`, `createApiWithAuth` builds the client and the provider together, since each needs the other). It adds `verifyMfa` and `changePassword` to finish the `mfa` / `changePassword` sign-in outcomes. The refresh token is persisted through `PlatformTokenStore` for `desktop` and `mobile` clients only; the web keeps it in memory. A refresh answered 5xx (e.g. the node cannot reach the database, IDN §6.2) keeps the session: the access token still opens the operation side until it ends, and the refresh token works again afterwards; any other failure signs out.
+- **Auth** (§6) lives in `@watchpoint/api-client` (`createAuthProvider`, `createApiWithAuth` builds the client and the provider together, since each needs the other). It adds `verifyMfa`, `beginMfaEnrolment` with `completeMfaEnrolment`, and `changePassword` to finish the `mfa`, `mfaEnrolment` and `changePassword` sign-in outcomes. The refresh token is persisted through `PlatformTokenStore` for `desktop` and `mobile` clients only; the web keeps it in memory. A refresh answered 5xx (e.g. the node cannot reach the database, IDN §6.2) keeps the session: the access token still opens the operation side until it ends, and the refresh token works again afterwards; any other failure signs out.
 - **Generated API types** come from `scripts/gen-api.mjs` (`pnpm gen:api`): `src/generated/schema.d.ts` (openapi-typescript) and `src/generated/idempotent.ts` (operations marked `x-wp-idempotent`). The server marks the endpoints with `.Idempotent()` or `.Repeatable()` (API §5.5).
 - The OpenAPI document describes request bodies only (responses are "OK" without a schema), so the entity DTOs of `@watchpoint/model` (`Location`, `Device`, `Server`, `Tag`, `DeviceState`…) are written by hand after the registry and state contracts; the type documents come from `pnpm gen:types` (`wptypes gen-ts`) into `packages/model/src/generated/`.
 - **Live wire format**: hub messages are MessagePack maps with PascalCase names (`SubscriptionId`, `Chunk`, `ItemsMsgPack`…); the items inside `ItemsMsgPack` are positional arrays (`[Key(n)]` records) decoded by `@watchpoint/live` (`decode.ts`). `onClosing` in `LiveClientOptions` receives the terminal reasons (`sessionRevoked`, `maintenance`).
@@ -189,7 +189,7 @@ export function createAuthProvider(api: ApiClient, store: PlatformTokenStore, cl
 | Source | Namespace | Location |
 |---|---|---|
 | Application strings | `app`, `errors`, `common` | `packages/i18n/locales/<culture>/<ns>.json` (bundled) |
-| Types, capabilities, packages | `types` | fetched from `GET /api/v1/i18n/types/<culture>` (ETag-cached in memory and IndexedDB) |
+| Types, capabilities, packages | `types` | fetched from `GET /api/v1/i18n/types/<culture>` (ETag-cached in memory and IndexedDB); a fetch that fails is tried again after 2 s, then at doubling intervals up to 60 s, and the screen redraws when it arrives. A package text that is missing reads the bundle again (at most every 30 s): a node may get a package later |
 
 Keys: lowercase dotted (`app.devices.list.title`); ICU MessageFormat via `i18next-icu`.
 
