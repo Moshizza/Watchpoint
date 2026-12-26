@@ -2,7 +2,7 @@ import { useCulture, useT } from '@watchpoint/i18n';
 import { displayName } from '@watchpoint/model';
 import { Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import { inputClass } from '../auth/SignInPage.tsx';
+import { inputClass } from '../auth/styles.ts';
 import { deviceTitle } from '../shared/names.ts';
 import { useDeviceSearch, useLocations } from '../shared/queries.ts';
 import { useTabs } from './tabs.tsx';

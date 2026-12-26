@@ -164,6 +164,7 @@ changed and asks (*Reload and keep my changes*, *Reload*); until then nothing ca
   typed parts (pickers, CEL editor). Read-only until the document is loaded: what is typed before would be saved as the whole
   object. Unsaved changes guard on navigation: the shell's `TabsApi.setLeaveGuard` holds
   navigate, back/forward, another tab or side and closing the active tab until the user confirms leaving.
+  An object deleted in the active draft shows no form: that it goes when the draft is published, what stands in the way, and *Keep it* (the entry leaves the draft).
 - Client-side validation against the same JSON Schemas, interpreted by the editor's own validator (the page's
   Content-Security-Policy, DSK §8, allows no generated code, which rules out compiling validators such as Ajv) (from SCM `schemas/` build
   output or package settings schema endpoints) — immediate feedback; server problems are the
@@ -386,6 +387,9 @@ One page, `/config/notifications` (`config.notifications.view`; changes need `.e
 - **Plan** `/config/notifications/rosters/:id/plan`: a week or a month in the time zone of the roster, today marked, and the hours in which only the fallback is left in words and colour.
 - **Swap** on a day of the plan opens the editor with an entry for that day before all others, with the hours that begin on that day; a night belongs to the day on which it begins.
 - In a `Notify` action a roster is told all at once or one after the other, every 1 to 240 minutes (`step`).
+
+**External contacts** (NOT §5): a list with name, e-mail and phone; the editor `/config/notifications/contacts/:id` (`?new=1` in a draft) is an `ObjectEditor` with these, language, time
+zone, the channels to use and notes. A contact that a roster names is not deleted: the refusal names the rosters.
 
 ## 10. Users, groups and rights (T3.14)
 
