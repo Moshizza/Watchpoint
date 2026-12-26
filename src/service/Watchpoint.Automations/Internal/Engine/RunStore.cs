@@ -8,7 +8,9 @@ namespace Watchpoint.Automations.Internal.Engine;
 /// <param name="Automation">The automation.</param>
 /// <param name="Chain">The automations that led to it.</param>
 /// <param name="At">When it ended.</param>
-internal sealed record EndedRun(AutomationRunId Run, AutomationId Automation, IReadOnlyList<AutomationId> Chain, DateTimeOffset At);
+/// <param name="Ran">Whether it ran.</param>
+/// <param name="Error">Why it did not run or did not succeed.</param>
+internal sealed record EndedRun(AutomationRunId Run, AutomationId Automation, IReadOnlyList<AutomationId> Chain, DateTimeOffset At, bool Ran = true, string? Error = null);
 
 /// <summary>What the engine keeps in the database (spec AUT §7.1): runs that wait longer than the log keeps records go on from here.</summary>
 /// <param name="Generation">Which <c>WP_AUT</c> the position is in (PIP §5.6).</param>
@@ -52,6 +54,9 @@ internal sealed class RunStore
     private readonly Dictionary<string, AskedKey> _keys = new(StringComparer.Ordinal);
     private readonly Dictionary<AutomationRunId, EndedRun> _ended = [];
     private readonly Queue<EndedRun> _endings = new();
+
+    // The answers that counted, for whoever gave them.
+    private readonly Dictionary<Guid, DateTimeOffset> _answers = [];
     private readonly Queue<(DateTimeOffset At, AutomationId Automation)> _starts = new();
     private readonly Dictionary<long, Guid> _recent = [];
     private long _position;
@@ -163,6 +168,17 @@ internal sealed class RunStore
         }
     }
 
+    /// <summary>Whether an answer given a moment ago was the first one.</summary>
+    /// <param name="record">The record of the answer.</param>
+    /// <returns>Whether it was.</returns>
+    public bool Counted(Guid record)
+    {
+        lock (_gate)
+        {
+            return _answers.ContainsKey(record);
+        }
+    }
+
     /// <summary>Whether a run is known: it runs, waits or ended a short while ago.</summary>
     /// <param name="run">The run.</param>
     /// <returns>Whether it is.</returns>
@@ -181,10 +197,18 @@ internal sealed class RunStore
     {
         lock (_gate)
         {
-            return run is not { } id ? []
-                : _open.TryGetValue(id, out var open) ? [.. open.Chain, open.Automation]
-                : _ended.TryGetValue(id, out var ended) ? [.. ended.Chain, ended.Automation]
-                : [];
+            return ChainOf(run);
+        }
+    }
+
+    /// <summary>How a run ended, or why a start did not run.</summary>
+    /// <param name="run">The run.</param>
+    /// <returns>The end; <see langword="null"/>: it has not ended, or was a longer while ago.</returns>
+    public EndedRun? EndOf(AutomationRunId run)
+    {
+        lock (_gate)
+        {
+            return _ended.GetValueOrDefault(run);
         }
     }
 
@@ -301,7 +325,7 @@ internal sealed class RunStore
                     return null;
                 }
 
-                _asked.Add(new RunStart(asked, body.Automation, body.Version, body.At, [], null, body.Trigger));
+                _asked.Add(new RunStart(asked, body.Automation, body.Version, body.At, ChainOf(body.Cause), null, body.Trigger));
                 return asked;
             case AutomationRecords.CancelRequested when record.BodyAs<CancelRequestedBody>(registry) is var body:
                 return Known(body.Run) && !_ended.ContainsKey(body.Run) && _cancelled.Add(body.Run) ? body.Run : null;
@@ -335,7 +359,7 @@ internal sealed class RunStore
                     var waited = _queued.Find(q => q.Run == skipped);
                     _queued.RemoveAll(q => q.Run == skipped);
                     _asked.RemoveAll(a => a.Run == skipped);
-                    End(new EndedRun(skipped, body.Automation, waited?.Chain ?? [], e.Ts));
+                    End(new EndedRun(skipped, body.Automation, waited?.Chain ?? [], e.Ts, Ran: false, body.Reason));
                 }
 
                 return body.Run;
@@ -343,9 +367,18 @@ internal sealed class RunStore
                 return Happened(body.Run, new RunEvent.StepStarted(body.Strand ?? string.Empty, body.Number, body.Step, body.Log, body.System, body.Until)
                 {
                     Opens = body.Opens ?? new Dictionary<string, string>(),
+                    Question = body.Question,
                 }, e);
             case AutomationRecords.CommandSent when record.BodyAs<CommandSentBody>(registry) is var body:
                 return Happened(body.Run, new RunEvent.CommandSent(body.Number, body.Command), e);
+            case AutomationRecords.TaskAnswered when record.BodyAs<TaskAnsweredBody>(registry) is var body:
+                var counts = Happened(body.Run, new RunEvent.TaskAnswered(body.Number, new GivenAnswer(body.By, body.Name, body.Answer)), e);
+                if (counts is not null)
+                {
+                    _answers[e.Id] = e.Ts;
+                }
+
+                return counts;
             case AutomationRecords.RoundStarted when record.BodyAs<RoundStartedBody>(registry) is var body:
                 return Happened(body.Run, new RunEvent.RoundStarted(body.Strand, body.Round, body.First), e);
             case AutomationRecords.StepCompleted when record.BodyAs<StepCompletedBody>(registry) is var body:
@@ -390,11 +423,16 @@ internal sealed class RunStore
         else
         {
             _open.Remove(id);
-            End(new EndedRun(id, run.Automation, run.Chain, e.Ts));
+            End(new EndedRun(id, run.Automation, run.Chain, e.Ts, Error: next.Status == RunStatus.Succeeded ? null : (happened as RunEvent.Finished)?.Error ?? next.Status.ToString()));
         }
 
         return id;
     }
+
+    private IReadOnlyList<AutomationId> ChainOf(AutomationRunId? run) => run is not { } id ? []
+        : _open.TryGetValue(id, out var open) ? [.. open.Chain, open.Automation]
+        : _ended.TryGetValue(id, out var ended) ? [.. ended.Chain, ended.Automation]
+        : [];
 
     private static string KeyOf(UserId by, AutomationId automation, string key) => $"{by.Value:N}:{automation.Value:N}:{key}";
 
@@ -427,6 +465,11 @@ internal sealed class RunStore
         foreach (var old in _keys.Values.Where(k => k.At < now - Memory).ToList())
         {
             _keys.Remove(old.Key);
+        }
+
+        foreach (var old in _answers.Where(a => a.Value < now - TimeSpan.FromMinutes(1)).Select(a => a.Key).ToList())
+        {
+            _answers.Remove(old);
         }
 
         while (_starts.TryPeek(out var start) && start.At < now - TimeSpan.FromMinutes(1))

@@ -149,7 +149,7 @@ public sealed class RoutingTests : IDisposable
         var named = await _h.VerifiedUserAsync("Named");
         var subscriber = await _h.VerifiedUserAsync("Subscriber");
         await _h.Config.SaveSubscriptionAsync(new Subscription(SubscriptionId.New(), subscriber, NotificationKind.All, SubscriptionFilter.All, [ChannelKind.Email], null, true), Ct);
-        NotificationKind[] own = [NotificationKind.ReportReady, NotificationKind.ReportFailed, NotificationKind.ReportStopped, NotificationKind.ContactVerification];
+        NotificationKind[] own = [NotificationKind.ReportReady, NotificationKind.ReportFailed, NotificationKind.ReportStopped, NotificationKind.LicenceAnswered, NotificationKind.LicenceDue, NotificationKind.ContactVerification];
         foreach (var kind in own)
         {
             (await _h.Router.SendAsync(Request(kind, [new RecipientRef.User(named)]), Ct)).Value.Messages.ShouldBe(1, kind.Value);

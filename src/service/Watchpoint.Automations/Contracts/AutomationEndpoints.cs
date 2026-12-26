@@ -28,6 +28,9 @@ public static class AutomationPermissions
 
     /// <summary>End runs.</summary>
     public const string Control = "automations.control";
+
+    /// <summary>Answer the questions of automations.</summary>
+    public const string Answer = "automations.answer";
 }
 
 /// <summary>The HTTP endpoints of the automations (spec AUT §11). The documents are edited through the drafts of the configuration.</summary>
@@ -54,8 +57,43 @@ public static class AutomationEndpoints
             .RequirePermission(AutomationPermissions.Control).WithName("AutomationRuns_Pause").WithSummary("Hold a run: steps under way come to their end, no other begins");
         runs.MapPost("/{id:guid}/resume", (Guid id, HttpContext http, [FromServices] AutomationControl control, CancellationToken ct) => DoneAsync(control.ResumeAsync(AutomationRunId.From(id), CallerOf(http), ct)))
             .RequirePermission(AutomationPermissions.Control).WithName("AutomationRuns_Resume").WithSummary("Let a run go on that somebody held");
+        var tasks = endpoints.MapGroup("/api/v1/automation-tasks").WithTags("Automations");
+        tasks.MapGet("/", ListTasks).RequirePermission(AutomationPermissions.Answer).OperationRead().WithName("AutomationTasks_List").WithSummary("The open questions of automations the caller may answer");
+        tasks.MapPost("/{run:guid}/{number:int}/answer", (Guid run, int number, AnswerBody? body, HttpContext http, [FromServices] OperatorQuestions questions, CancellationToken ct) =>
+            DoneAsync(questions.AnswerAsync(AutomationRunId.From(run), number, body?.Answer, CallerOf(http), ct)))
+            .RequirePermission(AutomationPermissions.Answer).WithName("AutomationTasks_Answer").WithSummary("Answer a question of an automation: the first answer counts");
         return endpoints;
     }
+
+    /// <summary>The body of <c>answer</c>.</summary>
+    internal sealed record AnswerBody(string? Answer);
+
+    /// <summary>An answer to choose.</summary>
+    internal sealed record OptionDto(string Key, LocalizedName Label);
+
+    /// <summary>A question of an automation.</summary>
+    /// <param name="Run">The run that asks.</param>
+    /// <param name="Number">The number of the step that asks.</param>
+    /// <param name="AutomationId">The automation.</param>
+    /// <param name="AutomationName">Its name.</param>
+    /// <param name="Kind">What it wants: <c>confirm</c> (<c>yes</c> or <c>no</c>), <c>choose</c> (the key of an option) or <c>text</c>.</param>
+    /// <param name="Text">The question.</param>
+    /// <param name="Options">What to choose from.</param>
+    /// <param name="AskedAt">Since when it waits.</param>
+    /// <param name="Until">When it stops waiting.</param>
+    /// <param name="DeviceId">The device that started the run.</param>
+    /// <param name="AlarmId">The alarm that started the run.</param>
+    internal sealed record TaskDto(Guid Run, int Number, Guid AutomationId, LocalizedName AutomationName, string Kind, LocalizedName Text, IReadOnlyList<OptionDto> Options, DateTimeOffset AskedAt,
+        DateTimeOffset Until, Guid? DeviceId, Guid? AlarmId);
+
+    private static IResult ListTasks(HttpContext http, [FromServices] OperatorQuestions questions, [FromServices] AutomationCatalog catalog) =>
+        ApiResults.Ok(questions.For(CallerOf(http)).Select(q => new TaskDto(q.Run.Id.Value, q.Step.Number, q.Run.Automation.Value,
+            catalog.All.GetValueOrDefault(q.Run.Automation)?.Automation?.Name ?? LocalizedName.Of(q.Run.Automation.Value.ToString("D")),
+            JsonNamingPolicy.CamelCase.ConvertName(q.Question.Kind.ToString()), q.Question.Text, [.. q.Question.Options.Select(o => new OptionDto(o.Key, o.Label))], q.Step.At, q.Step.Until!.Value,
+            Of(q.Run, "device"), Of(q.Run, "alarm"))).ToList());
+
+    private static Guid? Of(RunState run, string name) =>
+        run.Trigger.TryGetValue(name, out var value) && value.Kind == Kernel.Values.WpValueKind.String && Guid.TryParse(value.AsString(), out var id) ? id : null;
 
     /// <summary>The body of <c>start</c>.</summary>
     internal sealed record StartBody(JsonElement? Parameters, string? StepUpToken, string? ClientKey);
@@ -109,9 +147,10 @@ public static class AutomationEndpoints
     /// <param name="HeldBy">Who holds it.</param>
     /// <param name="HeldByName">Their name.</param>
     /// <param name="InMaintenance">Whether maintenance holds it.</param>
+    /// <param name="CallerRun">The run of another automation that started it.</param>
     internal sealed record RunDto(Guid Id, Guid AutomationId, LocalizedName AutomationName, long? Version, RunStage Status, string? Trigger, Guid? DeviceId, Guid? AlarmId, Guid? CommandId,
         Guid? StartedBy, string? StartedByName, DateTimeOffset RequestedAt, DateTimeOffset? StartedAt, DateTimeOffset? FinishedAt, string? Error, string? Message, bool MessageLeftOut,
-        string? Step, int Count, Guid? CancelledBy, string? CancelledByName, DateTimeOffset? HeldAt, Guid? HeldBy, string? HeldByName, bool InMaintenance);
+        string? Step, int Count, Guid? CancelledBy, string? CancelledByName, DateTimeOffset? HeldAt, Guid? HeldBy, string? HeldByName, bool InMaintenance, Guid? CallerRun);
 
     /// <summary>A step of a run.</summary>
     /// <param name="Number">Its number in the run.</param>
@@ -152,7 +191,7 @@ public static class AutomationEndpoints
         var mayStart = manual is not null && a.Enabled && live.Compiled is not null && control.May(user, AutomationPermissions.Run, live);
         return new AutomationDto(a.Id.Value, a.Key, a.Name, a.Location?.Value, live.Version, a.Enabled, a.Safety, live.Compiled is not null,
             JsonNamingPolicy.CamelCase.ConvertName(a.Trigger.GetType().Name),
-            [.. (manual?.Parameters ?? []).Select(p => new ParameterDto(p.Name, AutomationControl.NameOf(p.Type), p.Required))],
+            [.. (manual?.Parameters ?? []).Select(p => new ParameterDto(p.Name, GivenValues.NameOf(p.Type), p.Required))],
             mayStart, mayStart && control.NeedsProof(a), control.May(user, AutomationPermissions.Control, live));
     }
 
@@ -208,7 +247,7 @@ public static class AutomationEndpoints
     private static RunDto ToDto(RunRow r, AutomationCatalog catalog, IUserNames names) => new(r.Id, r.AutomationId,
         catalog.All.GetValueOrDefault(AutomationId.From(r.AutomationId))?.Automation?.Name ?? LocalizedName.Of(r.Name), r.Version, r.Status, r.Kind, r.DeviceId, r.AlarmId, r.CommandId,
         r.StartedBy, Name(names, r.StartedBy), r.RequestedAt, r.StartedAt, r.FinishedAt, r.Error, r.Message, r.MessageLeftOut, r.Step, r.Count, r.CancelledBy, Name(names, r.CancelledBy),
-        r.HeldAt, r.HeldBy, Name(names, r.HeldBy), r.InMaintenance);
+        r.HeldAt, r.HeldBy, Name(names, r.HeldBy), r.InMaintenance, r.CallerRun);
 
     private static string? Name(IUserNames names, Guid? user) => names.NameOf(user is { } id ? UserId.From(id) : null);
 }

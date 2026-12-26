@@ -19,13 +19,17 @@ export interface CommandButtonProps {
   deviceName: string;
   available: AvailableCommand;
   className?: string;
+  /** Arguments the button fixes. */
+  preset?: Readonly<Record<string, unknown>>;
+  /** Words added to the confirmation. */
+  note?: string;
 }
 
 /**
  * One command of a device (UIO §10.1): the prompt (parameters, confirmation by risk, step-up), then the inline status
  * that follows the command on the `commands` topic, with the four-eyes waiting state and cancel.
  */
-export function CommandButton({ deviceId, deviceName, available, className }: CommandButtonProps) {
+export function CommandButton({ deviceId, deviceName, available, className, preset, note }: CommandButtonProps) {
   const { commandName, errorText } = useOperationText();
   const mine = useMyCommands();
   const send = useSendCommand();
@@ -46,19 +50,24 @@ export function CommandButton({ deviceId, deviceName, available, className }: Co
     return () => clearTimeout(timer);
   }, [ended, item?.state]);
 
-  const prompt = useCommandPrompt(available, deviceName, (submission) => {
-    setError(null);
-    send.mutate(
-      {
-        body: commandRequest({
-          target: { deviceId },
-          command: available.command,
-          ...submission,
-        }),
-      },
-      { onSuccess: (accepted) => setTrackedId(accepted.id), onError: (e) => setError(e) },
-    );
-  });
+  const prompt = useCommandPrompt(
+    available,
+    deviceName,
+    (submission) => {
+      setError(null);
+      send.mutate(
+        {
+          body: commandRequest({
+            target: { deviceId },
+            command: available.command,
+            ...submission,
+          }),
+        },
+        { onSuccess: (accepted) => setTrackedId(accepted.id), onError: (e) => setError(e) },
+      );
+    },
+    { ...(preset === undefined ? {} : { preset }), ...(note === undefined ? {} : { note }) },
+  );
 
   return (
     <div className={cn('flex flex-col gap-1', className)} data-testid={`command-${available.command}`}>

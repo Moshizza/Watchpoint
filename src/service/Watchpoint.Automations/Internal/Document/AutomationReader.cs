@@ -19,15 +19,26 @@ internal static partial class AutomationReader
     /// <summary>The oldest start that runs, unless the document says otherwise.</summary>
     public static readonly TimeSpan DefaultStartAge = TimeSpan.FromSeconds(60);
 
-    private static readonly TimeSpan _maxStartAge = TimeSpan.FromMinutes(15);
+    /// <summary>The oldest start a document can let run.</summary>
+    public static readonly TimeSpan LongestStartAge = TimeSpan.FromMinutes(15);
+
+    private static readonly TimeSpan _maxSunOffset = TimeSpan.FromHours(12);
+    private static readonly TimeSpan _callTimeout = TimeSpan.FromMinutes(5);
+    private static readonly JsonElement _nothing = JsonSerializer.SerializeToElement(new Dictionary<string, string>());
 
     /// <summary>The triggers of the specification this version does not run.</summary>
-    private static readonly HashSet<string> _laterTriggers = new(["schedule", "webhook", "called", "maintenance"], StringComparer.Ordinal);
+    private static readonly HashSet<string> _laterTriggers = new(["webhook"], StringComparer.Ordinal);
 
     /// <summary>The steps of the specification this version does not run.</summary>
     private static readonly HashSet<string> _laterSteps = new(
-        ["raiseAlarm", "updateAlarm", "closeAlarm", "comment", "notify", "showOnScreens", "setVirtual", "startAutomation", "callScript", "http", "bookmark", "snapshot",
-            "askOperator"], StringComparer.Ordinal);
+        ["showOnScreens", "setVirtual", "callScript", "http", "bookmark", "snapshot"],
+        StringComparer.Ordinal);
+
+    /// <summary>The longest text somebody can answer.</summary>
+    public const int MaxAnswer = 500;
+
+    /// <summary>The answers to a question that wants to be confirmed.</summary>
+    public static readonly string[] Confirmations = ["yes", "no"];
 
     /// <summary>How deep steps can hold others.</summary>
     private const int MaxDepth = 5;
@@ -86,15 +97,15 @@ internal static partial class AutomationReader
         var limits = new Limits(
             f.Duration("maxDuration", _defaultLimits.MaxDuration, TimeSpan.FromSeconds(1), TimeSpan.FromDays(7)),
             f.Number("maxSteps", _defaultLimits.MaxSteps, 1, 10_000),
-            f.Duration("maxStartAge", _defaultLimits.MaxStartAge, TimeSpan.FromSeconds(1), _maxStartAge),
+            f.Duration("maxStartAge", _defaultLimits.MaxStartAge, TimeSpan.FromSeconds(1), LongestStartAge),
             f.Number("maxStartsPerMinute", _defaultLimits.MaxStartsPerMinute, 1, 600));
         f.Done();
         return limits;
     }
 
-    private static LocalizedName? Name(Fields parent)
+    private static LocalizedName? Name(Fields parent, string member = "name")
     {
-        if (parent.Object("name", required: true) is not { } f)
+        if (parent.Object(member, required: true) is not { } f)
         {
             return null;
         }
@@ -202,13 +213,43 @@ internal static partial class AutomationReader
             case "manual":
                 trigger = new Trigger.Manual(Parameters(f));
                 break;
+            case "called":
+                trigger = new Trigger.Called(Parameters(f));
+                break;
+            case "schedule":
+                trigger = Times(f) is { } times ? new Trigger.Schedule(times) : null;
+                break;
+            case "maintenance":
+                trigger = f.Words<MaintenanceEdge>("changes") is { } changes ? new Trigger.Maintenance(changes) : null;
+                break;
             default:
-                Unknown(f, "kind", kind, _laterTriggers, ["event", "property", "alarm", "commandResult", "manual"]);
+                Unknown(f, "kind", kind, _laterTriggers, ["event", "property", "alarm", "commandResult", "schedule", "maintenance", "manual", "called"]);
                 return null;
         }
 
         f.Done();
         return trigger;
+    }
+
+    private static AutomationTimes? Times(Fields f)
+    {
+        switch (f.Word<ScheduleKind>("when"))
+        {
+            case ScheduleKind.Cron:
+                return f.Text("cron", required: true) is { } expression ? new AutomationTimes.Cron(expression) : null;
+            case ScheduleKind.Calendar:
+                var calendar = f.Text("calendar", required: true);
+                var edge = f.Word<PeriodSide>("edge");
+                return calendar is null || edge is null ? null : new AutomationTimes.Calendar(calendar, edge.Value);
+            case ScheduleKind.Sun:
+                var sun = f.Word<SunSide>("event");
+                var offset = f.Duration("offset", TimeSpan.Zero, -_maxSunOffset, _maxSunOffset);
+                var latitude = f.Real("latitude", -90, 90);
+                var longitude = f.Real("longitude", -180, 180);
+                return sun is null || latitude is null || longitude is null ? null : new AutomationTimes.Sun(sun.Value, offset, latitude.Value, longitude.Value);
+            default:
+                return null;
+        }
     }
 
     private static List<Parameter> Parameters(Fields parent)
@@ -281,6 +322,21 @@ internal static partial class AutomationReader
                     var source = Expression(f, "value", required: true);
                     step = variable is null || source is null ? null : new Step.SetVariable(at, f.Path, variable, source);
                     break;
+                case "raiseAlarm":
+                    step = RaiseAlarm(f, at);
+                    break;
+                case "updateAlarm" or "comment" or "closeAlarm":
+                    step = ChangeAlarm(f, at, type);
+                    break;
+                case "notify":
+                    step = Notify(f, at);
+                    break;
+                case "askOperator":
+                    step = AskOperator(f, at);
+                    break;
+                case "startAutomation":
+                    step = StartAutomation(f, at);
+                    break;
                 case "wait":
                     f.Get("duration", required: true);
                     step = new Step.Wait(at, f.Path, f.Duration("duration", TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), TimeSpan.FromDays(7)));
@@ -308,7 +364,7 @@ internal static partial class AutomationReader
                     step = new Step.End(at, f.Path, f.Word("status", (EndStatus?)EndStatus.Succeeded) == EndStatus.Failed, f.Template("message"));
                     break;
                 default:
-                    Unknown(f, "type", type, _laterSteps, ["command", "if", "switch", "setVariable", "wait", "waitUntil", "repeat", "parallel", "try", "end"]);
+                    Unknown(f, "type", type, _laterSteps, ["command", "if", "switch", "setVariable", "raiseAlarm", "updateAlarm", "comment", "closeAlarm", "notify", "askOperator", "startAutomation", "wait", "waitUntil", "repeat", "parallel", "try", "end"]);
                     continue;
             }
 
@@ -413,7 +469,7 @@ internal static partial class AutomationReader
         var timeout = f.Duration("timeout", TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(1), TimeSpan.FromHours(1));
         CommandPriority? priority = f.Get("priority") is null ? null : f.Word<CommandPriority>("priority");
         var reason = f.Text("reason", maxLength: 500);
-        bool? goesOn = f.Get("onFailure") is null ? null : f.Word<OnFailure>("onFailure") == OnFailure.Continue;
+        var goesOn = GoesOn(f);
         Dictionary<string, string> outputs = new(StringComparer.Ordinal);
         if (f.Object("outputs") is { } o)
         {
@@ -430,6 +486,153 @@ internal static partial class AutomationReader
 
         return target is null || !known || await is null ? null
             : new Step.Command(id, f.Path, target, path, arguments?.Clone() ?? _noArguments, await.Value, timeout, priority, reason, goesOn, outputs);
+    }
+
+    private static bool? GoesOn(Fields f) => f.Get("onFailure") is null ? null : f.Word<OnFailure>("onFailure") == OnFailure.Continue;
+
+    private static Step.StartAutomation? StartAutomation(Fields f, string id)
+    {
+        var automation = Id(f, "automationId", required: true);
+        var parameters = f.Get("parameters");
+        if (parameters is { ValueKind: not JsonValueKind.Object })
+        {
+            f.Format<string>("parameters", "object");
+        }
+
+        var waits = f.Word("await", (CallAwait?)CallAwait.Started) == CallAwait.Finished;
+
+        // Only a step that waits has a time: one that does not would keep it for nothing.
+        var timeout = waits ? f.Duration("timeout", _callTimeout, TimeSpan.FromSeconds(1), TimeSpan.FromDays(7)) : TimeSpan.Zero;
+        var goesOn = GoesOn(f);
+        return automation is not { } called ? null
+            : new Step.StartAutomation(id, f.Path, AutomationId.From(called), parameters is { ValueKind: JsonValueKind.Object } given ? given : _nothing, waits, timeout, goesOn);
+    }
+
+    private static Step.RaiseAlarm? RaiseAlarm(Fields f, string id)
+    {
+        var text = f.Template("text", required: true, maxLength: 200);
+        f.Get("priority", required: true);
+        var priority = f.Number("priority", 500, 1, 1000);
+        var device = f.Get("deviceId") is null ? null : IdOrPlaceholder(f, "deviceId");
+        var goesOn = GoesOn(f);
+        return text is null ? null : new Step.RaiseAlarm(id, f.Path, text, priority, device, goesOn);
+    }
+
+    private static Step.ChangeAlarm? ChangeAlarm(Fields f, string id, string type)
+    {
+        var alarm = IdOrPlaceholder(f, "alarm");
+        int? priority = type == "updateAlarm" && f.Get("priority") is not null ? f.Number("priority", 500, 1, 1000) : null;
+        var comment = type switch
+        {
+            "updateAlarm" => f.Template("comment", maxLength: 1000),
+            "comment" => f.Template("text", required: true, maxLength: 1000),
+            _ => null,
+        };
+        var report = type == "closeAlarm" ? f.Template("report", maxLength: 1000) : null;
+        if (type == "updateAlarm" && priority is null && f.Get("comment") is null)
+        {
+            f.Refuse(CommonErrorCodes.ValueRequired.Value, "priority");
+        }
+
+        var goesOn = GoesOn(f);
+        return alarm is null || (type == "comment" && comment is null) ? null : new Step.ChangeAlarm(id, f.Path, alarm, priority, comment, type == "closeAlarm", report, goesOn)
+        {
+            CommentField = type == "comment" ? "text" : "comment",
+        };
+    }
+
+    private static Step.Notify? Notify(Fields f, string id)
+    {
+        MessageRecipients? to = null;
+        if (f.Object("recipients", required: true) is { } r)
+        {
+            to = new MessageRecipients(Ids(r, "users"), Ids(r, "groups"), Ids(r, "contacts"), Ids(r, "rosters"));
+            r.Done();
+            if (to.IsEmpty)
+            {
+                f.Refuse(CommonErrorCodes.ValueRequired.Value, "recipients");
+            }
+        }
+
+        var channels = f.Get("channels") is null ? null : f.Words<MessageChannel>("channels");
+        var subject = f.Template("subject", required: true, maxLength: 200);
+        var text = f.Template("text", required: true, maxLength: 2000);
+        var priority = f.Word("priority", (MessagePriority?)MessagePriority.Normal);
+        var goesOn = GoesOn(f);
+        return to is null || subject is null || text is null || priority is null ? null : new Step.Notify(id, f.Path, to, channels, subject, text, priority.Value, goesOn);
+    }
+
+    private static Step.AskOperator? AskOperator(Fields f, string id)
+    {
+        QuestionAudience? audience = null;
+        if (f.Object("audience", required: true) is { } a)
+        {
+            audience = new QuestionAudience(Ids(a, "users"), Ids(a, "groups"), Ids(a, "workstations"));
+            a.Done();
+            if (audience.Users.Count + audience.Groups.Count + audience.Workstations.Count == 0)
+            {
+                f.Refuse(CommonErrorCodes.ValueRequired.Value, "audience");
+            }
+        }
+
+        TextTemplate? text = null;
+        Dictionary<string, TextTemplate> translations = new(StringComparer.Ordinal);
+        if (f.Object("text", required: true) is { } t)
+        {
+            text = t.Template("default", required: true);
+            if (t.Object("translations") is { } others)
+            {
+                foreach (var culture in SupportedCultures.All)
+                {
+                    if (others.Get(culture) is not null && others.Template(culture) is { } translated)
+                    {
+                        translations[culture] = translated;
+                    }
+                }
+
+                others.Done();
+            }
+
+            t.Done();
+        }
+
+        var kind = f.Word<QuestionKind>("kind");
+        List<QuestionOption> options = [];
+        if (kind == QuestionKind.Choose)
+        {
+            foreach (var o in f.Objects("options", required: true, max: 10))
+            {
+                var key = Identifier(o, "key");
+                var label = Name(o, "label");
+                o.Done();
+                if (key is not null && options.Exists(x => x.Key == key))
+                {
+                    o.Refuse(CommonErrorCodes.ValueDuplicate.Value, "key", ("value", key));
+                }
+
+                if (key is not null && label is not null)
+                {
+                    options.Add(new QuestionOption(key, label));
+                }
+            }
+        }
+
+        f.Get("timeout", required: true);
+        var timeout = f.Duration("timeout", TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1), TimeSpan.FromDays(7));
+        var fallback = f.Text("default", maxLength: MaxAnswer);
+        string[]? allowed = kind switch
+        {
+            QuestionKind.Confirm => Confirmations,
+            QuestionKind.Choose => [.. options.Select(o => o.Key)],
+            _ => null,
+        };
+        if (fallback is not null && allowed is not null && !allowed.Contains(fallback))
+        {
+            f.Refuse(CommonErrorCodes.ValueNotAllowed.Value, "default", ("allowed", allowed));
+        }
+
+        var goesOn = GoesOn(f);
+        return audience is null || text is null || kind is null ? null : new Step.AskOperator(id, f.Path, audience, kind.Value, text, translations, options, timeout, fallback, goesOn);
     }
 
     private static List<SwitchCase> Cases(Fields parent, List<Problem> problems)

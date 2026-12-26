@@ -93,7 +93,8 @@ internal sealed class ConnectionCounterSource
 /// <summary>
 /// The connector's observation sink (spec IRT §8, INT §7.1): <c>Report*</c> never blocks; a background flusher sends one
 /// batch at a time to <see cref="IObservationIngest"/> every 50 ms or 500 items, so the ingest's back-pressure stalls the
-/// flusher, not the connector. Beyond <c>SinkBuffer</c> the reports spill into an overflow as large again; beyond that,
+/// flusher, not the connector. In a cluster it is one batch at a time for each partition: one that waits for its next owner
+/// (PIP §8.1) holds up neither the others nor, after <see cref="HoldBackAfter"/>, a flush that does not ask for it. Beyond <c>SinkBuffer</c> the reports spill into an overflow as large again; beyond that,
 /// property reports are coalesced latest-per-(target, path) in place and events and health are kept. A report whose
 /// target is not in the device map is held, not counted unknown at once, and replayed in order by the rebuild that
 /// contains the target (IRT §7.4): before the connection's first rebuild because ConnectorBase's post-connect
@@ -106,12 +107,18 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     public const int BatchSize = 500;
     public static readonly TimeSpan FlushInterval = TimeSpan.FromMilliseconds(50);
 
+    /// <summary>In a cluster: how long a flush waits for a partition that does not take its batch.</summary>
+    public static readonly TimeSpan HoldBackAfter = TimeSpan.FromSeconds(1);
+
     /// <summary>The reports held after the first rebuild (at most the buffer's capacity): one first report for each device of
     /// a large discovery (C-MQTT's default <c>maxDevices</c>).</summary>
     public const int MaxHeld = 10_000;
 
     /// <summary>The reports held for one target after the first rebuild: a chatty device cannot fill the hold alone.</summary>
     public const int MaxHeldPerTarget = 100;
+
+    /// <summary>A flush that waits for every partition.</summary>
+    private const ulong AllLanes = ulong.MaxValue;
 
     private static readonly TimeSpan _retryDelay = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan _minHoldCheck = TimeSpan.FromMilliseconds(50);
@@ -128,7 +135,17 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     private readonly int _capacity;
     private readonly TimeSpan _holdTime;
     private readonly Lock _lock = new();
-    private readonly LinkedList<Entry> _queue = new();
+
+    // One lane per partition in a cluster, else one for all (guarded by _lock).
+    private readonly Lane[] _lanes;
+    private int _queued;
+    private int _sending;
+
+    // What is queued in lanes without a batch under way.
+    private int _ready;
+
+    // A flush was asked for up to this sequence.
+    private long _flushTo;
 
     // Reports whose target is not in the map (guarded by _lock): in report order, and by target (also in report order).
     private readonly LinkedList<HeldReport> _held = new();
@@ -153,14 +170,12 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
 
     // The source time of the last value of each property that has one (guarded by _lock), as UTC ticks.
     private readonly Dictionary<(Guid Target, string Path), long> _sourceTimes = [];
-    private readonly List<(long Seq, TaskCompletionSource Done)> _waiters = [];
+    private readonly List<Waiter> _waiters = [];
     private readonly Dictionary<string, Connectivity> _serverConnectivity = new(StringComparer.Ordinal);
     private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _flusher;
-    private List<Entry> _inFlight = [];
     private long _seq;
-    private bool _flushNow;
     private bool _closed;
     private bool _flooding;
     private long _reportedAccepted;
@@ -171,7 +186,7 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     private long _lastReport;
 
     public ObservationSink(ConnectionId connection, IObservationIngest ingest, DeviceMap map, ConnectionCounterSource counters,
-        Action<InventorySnapshot> onInventory, int bufferSize, TimeSpan holdTime, TimeProvider time, ILogger logger, InstanceEnd? end = null)
+        Action<InventorySnapshot> onInventory, int bufferSize, TimeSpan holdTime, TimeProvider time, ILogger logger, InstanceEnd? end = null, bool clustered = false)
     {
         _connection = connection;
         _ingest = ingest;
@@ -183,6 +198,7 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         _logger = logger;
         _holdTime = holdTime;
         _capacity = Math.Max(1, bufferSize) * 2;
+        _lanes = [.. Enumerable.Range(0, clustered ? Partitioning.PartitionCount : 1).Select(i => new Lane(i))];
         _lastUnknownLog = time.GetTimestamp();
         _holdTimer = time.CreateTimer(_ => OnHoldTimer(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _map.Rebuilt += OnMapRebuilt;
@@ -197,7 +213,7 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         {
             lock (_lock)
             {
-                return _queue.Count + _inFlight.Count + _held.Count;
+                return _queued + _sending + _held.Count;
             }
         }
     }
@@ -377,28 +393,31 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
 
     public async ValueTask<SinkFlushResult> FlushAsync(CancellationToken ct)
     {
-        await WaitFlushedAsync(ct).ConfigureAwait(false);
+        await WaitFlushedAsync([], ct).ConfigureAwait(false);
         lock (_lock)
         {
             return TakeReport();
         }
     }
 
-    /// <summary>Waits until everything enqueued before the call is ingested.</summary>
-    private async Task WaitFlushedAsync(CancellationToken ct)
+    /// <summary>
+    /// Waits until everything enqueued before the call is ingested. In a cluster, a partition that does not take its batch is not
+    /// waited for, unless one of <paramref name="targets"/> is in it.
+    /// </summary>
+    private async Task WaitFlushedAsync(IReadOnlyCollection<Target> targets, CancellationToken ct)
     {
+        var always = PartitionsOf(targets);
         TaskCompletionSource done;
         lock (_lock)
         {
-            var target = _seq;
-            if ((_closed && _queue.Count == 0 && _inFlight.Count == 0) || FlushedSeq() >= target)
+            if (IsFlushed(_seq, always))
             {
                 return;
             }
 
             done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            _waiters.Add((target, done));
-            _flushNow = true;
+            _waiters.Add(new Waiter(_seq, always, done));
+            _flushTo = _seq;
         }
 
         _wake.Writer.TryWrite(true);
@@ -408,10 +427,14 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     public async ValueTask<SinkFlushResult> FlushAsync(IReadOnlyCollection<DeviceKey> devices, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(devices);
-        await SettleHeldAsync([.. devices.Select(d => new Target(d.ServerNativeId, d.NativeId))], ct).ConfigureAwait(false);
-        var result = await FlushAsync(ct).ConfigureAwait(false);
+        HashSet<Target> targets = [.. devices.Select(d => new Target(d.ServerNativeId, d.NativeId))];
+        await SettleHeldAsync(targets, ct).ConfigureAwait(false);
+        await WaitFlushedAsync(targets, ct).ConfigureAwait(false);
         ThrowIfLost();
-        return result;
+        lock (_lock)
+        {
+            return TakeReport();
+        }
     }
 
     /// <inheritdoc/>
@@ -420,9 +443,25 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     /// <inheritdoc/>
     public async Task SettleAsync(string serverNativeId, string? deviceNativeId, CancellationToken ct)
     {
-        await SettleHeldAsync([new Target(serverNativeId, deviceNativeId)], ct).ConfigureAwait(false);
-        await WaitFlushedAsync(ct).ConfigureAwait(false);
+        HashSet<Target> targets = [new Target(serverNativeId, deviceNativeId)];
+        await SettleHeldAsync(targets, ct).ConfigureAwait(false);
+        await WaitFlushedAsync(targets, ct).ConfigureAwait(false);
         ThrowIfLost();
+    }
+
+    /// <inheritdoc/>
+    public bool IsOnItsWay(string serverNativeId, string? deviceNativeId)
+    {
+        if (_lanes.Length == 1)
+        {
+            return false;
+        }
+
+        var partitions = PartitionsOf([new Target(serverNativeId, deviceNativeId)]);
+        lock (_lock)
+        {
+            return _lanes.Any(l => (partitions & l.Bit) != 0 && l.OldestSeq != long.MaxValue);
+        }
     }
 
     /// <summary>Waits until no report of <paramref name="targets"/> held now is held any more; cancelled when the sink closes first.</summary>
@@ -474,20 +513,20 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
             }
 
             _closed = true;
-            _flushNow = true;
+            _flushTo = _seq;
         }
 
         _wake.Writer.TryWrite(true);
         TaskCompletionSource drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_lock)
         {
-            if (_queue.Count == 0 && _inFlight.Count == 0)
+            if (_queued == 0 && _sending == 0)
             {
                 drained.TrySetResult();
             }
             else
             {
-                _waiters.Add((_seq, drained));
+                _waiters.Add(new Waiter(_seq, AllLanes, drained));
             }
         }
 
@@ -531,7 +570,7 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         List<TaskCompletionSource> waiters;
         lock (_lock)
         {
-            dropped = _queue.Count + _inFlight.Count;
+            dropped = _queued + _sending;
             if (_mapRebuilt)
             {
                 // Not in a rebuilt map: unknown, as when their hold ends.
@@ -542,8 +581,13 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
                 dropped += _held.Count;
             }
 
-            _queue.Clear();
-            _inFlight = [];
+            foreach (var lane in _lanes)
+            {
+                lane.Queue.Clear();
+                lane.InFlight = [];
+            }
+
+            _queued = _sending = _ready = 0;
             _coalescible.Clear();
             _lost = dropped > 0;
             waiters = [.. _waiters.Select(w => w.Done), .. _held.Select(h => h.Gone).OfType<TaskCompletionSource>()];
@@ -910,8 +954,9 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
             }
 
             var seq = ++_seq;
+            var lane = LaneOf(observation);
             _lastReport = _time.GetTimestamp();
-            if (_queue.Count + _inFlight.Count >= _capacity && coalesceKey is { } key)
+            if (_queued + _sending >= _capacity && coalesceKey is { } key)
             {
                 if (_coalescible.TryGetValue(key, out var existing))
                 {
@@ -922,14 +967,22 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
 
                 var entry = new Entry(observation, seq, _time.GetTimestamp(), key);
                 _coalescible[key] = entry;
-                _queue.AddLast(entry);
+                lane.Queue.AddLast(entry);
             }
             else
             {
-                _queue.AddLast(new Entry(observation, seq, _time.GetTimestamp(), null));
+                lane.Queue.AddLast(new Entry(observation, seq, _time.GetTimestamp(), null));
             }
 
-            wake = _queue.Count == 1 || _queue.Count >= BatchSize;
+            _queued++;
+            if (lane.IsBusy)
+            {
+                // Its next batch goes when this one is taken.
+                return;
+            }
+
+            _ready++;
+            wake = lane.Queue.Count == 1 || _ready >= BatchSize;
         }
 
         if (wake)
@@ -972,8 +1025,56 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         }
     }
 
-    private long FlushedSeq() =>
-        (_inFlight.Count > 0 ? _inFlight[0].Seq : _queue.First is { } first ? first.Value.Seq : _seq + 1) - 1;
+    private Lane LaneOf(Observation observation) =>
+        _lanes.Length == 1 ? _lanes[0] : _lanes[Partitioning.Of(observation.Device?.Value ?? observation.Server?.Value ?? Guid.Empty)];
+
+    /// <summary>The partitions of some targets, a bit each; all of them when one is not in the map any more: its reports can be in any.</summary>
+    private ulong PartitionsOf(IReadOnlyCollection<Target> targets)
+    {
+        if (_lanes.Length == 1)
+        {
+            return AllLanes;
+        }
+
+        var map = _map.Snapshot;
+        var partitions = 0UL;
+        foreach (var target in targets)
+        {
+            if (target.Device is { } device && map.Ids.TryGetValue(new DeviceKey(target.Server, device), out var id))
+            {
+                partitions |= 1UL << Partitioning.Of(id);
+            }
+            else if (target.Device is null && map.Servers.TryGetValue(target.Server, out var server))
+            {
+                partitions |= 1UL << Partitioning.Of(server.Id);
+            }
+            else
+            {
+                return AllLanes;
+            }
+        }
+
+        return partitions;
+    }
+
+    /// <summary>
+    /// Whether everything up to <paramref name="seq"/> is ingested, except what a partition holds back that is not in
+    /// <paramref name="always"/>. Nothing is excepted when the buffer is full: then a flush is the back-pressure (INT S2). Called with
+    /// the lock held.
+    /// </summary>
+    private bool IsFlushed(long seq, ulong always)
+    {
+        foreach (var lane in _lanes)
+        {
+            if (lane.OldestSeq <= seq
+                && ((always & lane.Bit) != 0 || !lane.IsBusy || _time.GetElapsedTime(lane.SentAt) < HoldBackAfter || _queued + _sending >= _capacity / 2))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private SinkFlushResult TakeReport()
     {
@@ -987,70 +1088,102 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
 
     private async Task RunAsync(CancellationToken ct)
     {
-        while (!ct.IsCancellationRequested)
+        try
         {
-            try
+            while (!ct.IsCancellationRequested)
             {
-                await _wake.Reader.ReadAsync(ct).ConfigureAwait(false);
-                while (!ct.IsCancellationRequested && await WaitForBatchAsync(ct).ConfigureAwait(false) is { Count: > 0 } batch)
+                try
                 {
-                    await SendAsync(batch, ct).ConfigureAwait(false);
+                    await SendDueAsync(ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    // Never leaves the flusher dead with reports waiting: log, pause, go on.
+                    IntegrationLog.RuntimeOperationFailed(_logger, ex, _connection.Value, "sink flush");
+                    await Task.Delay(_retryDelay, _time, ct).ConfigureAwait(false);
                 }
             }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (Exception ex)
-            {
-                // Never leaves the flusher dead with reports waiting: log, pause, go on.
-                IntegrationLog.RuntimeOperationFailed(_logger, ex, _connection.Value, "sink flush");
-                await Task.Delay(_retryDelay, _time, ct).ConfigureAwait(false);
-                _wake.Writer.TryWrite(true);
-            }
+        }
+        finally
+        {
+            await Task.WhenAll(_lanes.Select(l => l.Sending)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
     }
 
-    /// <summary>Waits until 500 items are buffered, a flush is asked for, or the oldest item has waited 50 ms; takes a batch.</summary>
-    private async Task<List<Observation>?> WaitForBatchAsync(CancellationToken ct)
+    /// <summary>
+    /// Sends a batch of every lane that has none under way, when 500 items are buffered, a flush is asked for, or the oldest item has
+    /// waited 50 ms. Otherwise waits until one of these can be true, or a flush need not wait any longer.
+    /// </summary>
+    private async Task SendDueAsync(CancellationToken ct)
     {
-        while (true)
+        List<Lane> due = [];
+        List<TaskCompletionSource> flushed;
+        var wait = Timeout.InfiniteTimeSpan;
+        lock (_lock)
         {
-            TimeSpan wait;
-            lock (_lock)
+            var all = _ready >= BatchSize;
+            foreach (var lane in _lanes)
             {
-                if (_queue.Count == 0)
+                if (lane.IsBusy)
                 {
-                    _flushNow = false;
-                    return null;
+                    if (_waiters.Count > 0 && _lanes.Length > 1)
+                    {
+                        wait = Sooner(wait, HoldBackAfter - _time.GetElapsedTime(lane.SentAt));
+                    }
                 }
-
-                var waited = _time.GetElapsedTime(_queue.First!.Value.EnqueuedAt);
-                if (_queue.Count >= BatchSize || _flushNow || waited >= FlushInterval)
+                else if (lane.Queue.First is { } oldest)
                 {
-                    return TakeBatch();
+                    var left = FlushInterval - _time.GetElapsedTime(oldest.Value.EnqueuedAt);
+                    if (all || oldest.Value.Seq <= _flushTo || left <= TimeSpan.Zero)
+                    {
+                        TakeBatch(lane);
+                        due.Add(lane);
+                    }
+                    else
+                    {
+                        wait = Sooner(wait, left);
+                    }
                 }
-
-                wait = FlushInterval - waited;
             }
 
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            var delay = Task.Delay(wait, _time, timeout.Token);
-            var woken = _wake.Reader.WaitToReadAsync(timeout.Token).AsTask();
-            await Task.WhenAny(delay, woken).ConfigureAwait(false);
-            await timeout.CancelAsync().ConfigureAwait(false);
-            ct.ThrowIfCancellationRequested();
-            _wake.Reader.TryRead(out _);
+            flushed = TakeFlushed();
         }
+
+        flushed.ForEach(d => d.TrySetResult());
+        foreach (var lane in due)
+        {
+            lane.Sending = SendAsync(lane, ct);
+        }
+
+        if (due.Count > 0)
+        {
+            return;
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var woken = _wake.Reader.WaitToReadAsync(timeout.Token).AsTask();
+        await Task.WhenAny(Task.Delay(wait, _time, timeout.Token), woken).ConfigureAwait(false);
+        await timeout.CancelAsync().ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        _wake.Reader.TryRead(out _);
+
+        // What is already over is not waited for again: only the end of a batch can change it.
+        static TimeSpan Sooner(TimeSpan wait, TimeSpan left) =>
+            left > TimeSpan.Zero && (wait == Timeout.InfiniteTimeSpan || left < wait) ? left : wait;
     }
 
-    private List<Observation> TakeBatch()
+    /// <summary>Moves the next items of a lane into its batch (with the lock held).</summary>
+    private void TakeBatch(Lane lane)
     {
-        var batch = new List<Observation>(Math.Min(BatchSize, _queue.Count));
-        var taken = new List<Entry>(batch.Capacity);
-        while (batch.Count < BatchSize && _queue.First is { } node)
+        _ready -= lane.Queue.Count;
+        var taken = new List<Entry>(Math.Min(BatchSize, lane.Queue.Count));
+        while (taken.Count < BatchSize && lane.Queue.First is { } node)
         {
-            _queue.RemoveFirst();
+            lane.Queue.RemoveFirst();
             var entry = node.Value;
             if (entry.CoalesceKey is { } key && _coalescible.TryGetValue(key, out var indexed) && ReferenceEquals(indexed, entry))
             {
@@ -1058,20 +1191,33 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
             }
 
             taken.Add(entry);
-            batch.Add(entry.Observation);
         }
 
-        if (_queue.Count == 0)
-        {
-            _flushNow = false;
-        }
-
-        _inFlight = taken;
-        return batch;
+        _queued -= taken.Count;
+        _sending += taken.Count;
+        lane.InFlight = taken;
+        lane.SentAt = _time.GetTimestamp();
     }
 
-    private async Task SendAsync(List<Observation> batch, CancellationToken ct)
+    /// <summary>The flushes that need not wait any longer (with the lock held).</summary>
+    private List<TaskCompletionSource> TakeFlushed()
     {
+        List<TaskCompletionSource> done = [];
+        for (var i = _waiters.Count - 1; i >= 0; i--)
+        {
+            if (IsFlushed(_waiters[i].Seq, _waiters[i].Always))
+            {
+                done.Add(_waiters[i].Done);
+                _waiters.RemoveAt(i);
+            }
+        }
+
+        return done;
+    }
+
+    private async Task SendAsync(Lane lane, CancellationToken ct)
+    {
+        List<Observation> batch = [.. lane.InFlight.Select(e => e.Observation)];
         while (true)
         {
             try
@@ -1098,22 +1244,17 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
             }
         }
 
-        List<TaskCompletionSource> done = [];
+        List<TaskCompletionSource> flushed;
         lock (_lock)
         {
-            _inFlight = [];
-            var flushed = FlushedSeq();
-            for (var i = _waiters.Count - 1; i >= 0; i--)
-            {
-                if (_waiters[i].Seq <= flushed)
-                {
-                    done.Add(_waiters[i].Done);
-                    _waiters.RemoveAt(i);
-                }
-            }
+            _sending -= lane.InFlight.Count;
+            _ready += lane.Queue.Count;
+            lane.InFlight = [];
+            flushed = TakeFlushed();
         }
 
-        done.ForEach(d => d.TrySetResult());
+        flushed.ForEach(d => d.TrySetResult());
+        _wake.Writer.TryWrite(true);
     }
 
     /// <summary>What a report is about: a device of a server, or the server itself (<see cref="Device"/> null).</summary>
@@ -1135,6 +1276,28 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
 
         /// <summary>Whether its replay did not resolve: another held report took its place (and <see cref="Gone"/>).</summary>
         public bool HeldAnew { get; set; }
+    }
+
+    /// <summary>What waits for a flush: everything up to <see cref="Seq"/>, always that of the partitions <see cref="Always"/>.</summary>
+    private readonly record struct Waiter(long Seq, ulong Always, TaskCompletionSource Done);
+
+    /// <summary>The reports of a partition (of all on a single node), in order: at most one batch of them is under way.</summary>
+    private sealed class Lane(int partition)
+    {
+        public ulong Bit { get; } = 1UL << partition;
+
+        public LinkedList<Entry> Queue { get; } = new();
+
+        public List<Entry> InFlight { get; set; } = [];
+
+        public long SentAt { get; set; }
+
+        /// <summary>Gets or sets the send of the batch under way (used by the flusher alone).</summary>
+        public Task Sending { get; set; } = Task.CompletedTask;
+
+        public bool IsBusy => InFlight.Count > 0;
+
+        public long OldestSeq => IsBusy ? InFlight[0].Seq : Queue.First?.Value.Seq ?? long.MaxValue;
     }
 
     private sealed class Entry(Observation observation, long seq, long enqueuedAt, (Guid, string)? coalesceKey)

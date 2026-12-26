@@ -9,8 +9,11 @@ using Watchpoint.Portal.Web;
 
 namespace Watchpoint.Portal.Orders;
 
-/// <summary>An order as the ERP or a person gives it. Customer and partner are the company's numbers for them.</summary>
-internal sealed record NewOrder(string Number, string Customer, LicenceModelKind Model, DateOnly Until, IReadOnlyList<NewOrderLine> Lines, string? Partner = null);
+/// <summary>
+/// An order as the ERP or a person gives it. Customer and partner are the company's numbers for them, the countries two-letter codes with
+/// a space between them.
+/// </summary>
+internal sealed record NewOrder(string Number, string Customer, LicenceModelKind Model, DateOnly Until, IReadOnlyList<NewOrderLine> Lines, string? Partner = null, string? Countries = null);
 
 /// <summary><paramref name="Line"/> is only for messages: the line of the file, or the place in the list when it is not given.</summary>
 internal sealed record NewOrderLine(string Product, int Quantity, int Site = 1, int Line = 0);
@@ -18,7 +21,7 @@ internal sealed record NewOrderLine(string Product, int Quantity, int Site = 1, 
 internal sealed record ProductView(string Code, string Name, ItemKind Kind, string? Value, int Amount, bool Disabled);
 
 internal sealed record OrderView(
-    Guid Id, string Number, Guid CustomerId, Guid? PartnerId, LicenceModelKind Model, DateOnly Until, DateTimeOffset CreatedAt, bool Cancelled, IReadOnlyList<OrderSiteView> Sites);
+    Guid Id, string Number, Guid CustomerId, Guid? PartnerId, LicenceModelKind Model, DateOnly Until, DateTimeOffset CreatedAt, bool Cancelled, IReadOnlyList<string> Countries, IReadOnlyList<OrderSiteView> Sites);
 
 /// <summary><paramref name="Code"/> only in the answer that made it.</summary>
 internal sealed record OrderSiteView(int Number, string CodeEnding, bool Used, IReadOnlyList<OrderItemView> Items, string? Code = null);
@@ -36,6 +39,7 @@ internal sealed partial class OrderService(PortalDbContext db, TimeProvider time
     private const int MostSites = 100;
     private const int MostOfAnItem = 1_000_000;
     private const int LongestYears = 10;
+    private const int MostCountries = 250;
 
     public async Task<IReadOnlyList<ProductView>> ProductsAsync(string? after, CancellationToken ct) =>
         [.. (await db.Products.AsNoTracking().Where(p => after == null || EF.Functions.Collate(p.Code, "C").CompareTo(after) > 0)
@@ -194,6 +198,8 @@ internal sealed partial class OrderService(PortalDbContext db, TimeProvider time
         Check(Enum.IsDefined(request.Model), first, "model");
         Check(request.Until >= today && request.Until <= today.AddYears(LongestYears), first, "until");
         Check(lines.Count > 0, first, "product");
+        var countries = (request.Countries ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal).ToList();
+        Check(countries.Count <= MostCountries && countries.All(c => c.Length == 2 && c.All(char.IsAsciiLetterUpper)), first, "countries");
 
         var (order, codes) = (new Order
         {
@@ -205,6 +211,7 @@ internal sealed partial class OrderService(PortalDbContext db, TimeProvider time
             Until = request.Until,
             CreatedAt = time.GetUtcNow(),
             CreatedBy = actor.UserId,
+            Countries = countries,
         }, new Dictionary<int, string>());
         foreach (var group in lines.GroupBy(l => l.Site).OrderBy(g => g.Key))
         {
@@ -258,7 +265,7 @@ internal sealed partial class OrderService(PortalDbContext db, TimeProvider time
     }
 
     private static OrderView View(Order order, Dictionary<int, string>? codes = null) => new(
-        order.Id, order.Number, order.CustomerId, order.PartnerId, order.Model, order.Until, order.CreatedAt, order.CancelledAt is not null,
+        order.Id, order.Number, order.CustomerId, order.PartnerId, order.Model, order.Until, order.CreatedAt, order.CancelledAt is not null, order.Countries,
         [.. order.Sites.OrderBy(s => s.Number).Select(s => View(s, codes?[s.Number]))]);
 
     private static OrderSiteView View(OrderSite site, string? code) => new(

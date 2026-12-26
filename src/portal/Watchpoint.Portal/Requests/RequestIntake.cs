@@ -4,6 +4,7 @@ using Watchpoint.Licensing.Format;
 using Watchpoint.Portal.Accounts;
 using Watchpoint.Portal.Audit;
 using Watchpoint.Portal.Orders;
+using Watchpoint.Portal.Review;
 using Watchpoint.Portal.Sites;
 using Watchpoint.Portal.Storage;
 using Watchpoint.Portal.Web;
@@ -16,7 +17,7 @@ internal sealed record RequestReceipt(Guid RequestId, RequestStatus Status);
 internal sealed record RequestAnswer(RequestStatus Status, string? Licence = null, string? Message = null);
 
 /// <summary>Takes the requests of sites, sent by themselves or uploaded by a person (spec LPT §6.1).</summary>
-internal sealed partial class RequestIntake(PortalDbContext db, OrderService orders, SiteRegister sites, TimeProvider time, ILogger<RequestIntake> logger)
+internal sealed partial class RequestIntake(PortalDbContext db, OrderService orders, SiteRegister sites, PortalMeter meter, TimeProvider time, ILogger<RequestIntake> logger)
 {
     private const int MostOpen = 5;
     private const int MostInADay = 10;
@@ -94,6 +95,8 @@ internal sealed partial class RequestIntake(PortalDbContext db, OrderService ord
             ReceivedAt = now,
             UploadedBy = uploader?.UserId,
         });
+        db.RequestHardware.AddRange(request.Nodes.SelectMany(node => node.Footprint.Components.Where(c => c.Value is not null)
+            .Select(c => new RequestHardware { RequestId = request.RequestId, NodeId = node.NodeId, Component = c.Key, Hash = c.Value! })));
         db.Record(now, uploader?.UserId, "request.received", request.RequestId, customer, new { kind = request.Kind.ToString(), otherKey });
         try
         {
@@ -105,6 +108,7 @@ internal sealed partial class RequestIntake(PortalDbContext db, OrderService ord
         }
 
         await transaction.CommitAsync(ct);
+        meter.Reached(RequestStatus.Submitted);
         LogReceived(request.RequestId, request.Kind, uploader is null ? "site" : "upload");
         return new RequestReceipt(request.RequestId, RequestStatus.Submitted);
     }
@@ -119,7 +123,7 @@ internal sealed partial class RequestIntake(PortalDbContext db, OrderService ord
 
         return request.Status switch
         {
-            RequestStatus.Issued => new RequestAnswer(request.Status, Licence: await db.Licences.Where(l => l.RequestId == id).OrderByDescending(l => l.Version).Select(l => l.Document).FirstOrDefaultAsync(ct)),
+            RequestStatus.Issued => new RequestAnswer(request.Status, Licence: await db.Licences.Where(l => l.RequestId == id && l.RevokedAt == null).OrderByDescending(l => l.Version).Select(l => l.Document).FirstOrDefaultAsync(ct)),
             RequestStatus.Rejected or RequestStatus.NeedsCorrection => new RequestAnswer(request.Status, Message: request.Message),
             _ => new RequestAnswer(request.Status),
         };

@@ -7,6 +7,7 @@ using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Pipeline.Internal;
 using Watchpoint.Pipeline.Internal.Log;
 using Watchpoint.Pipeline.Internal.Nats;
+using Watchpoint.Testing.Async;
 using Xunit;
 
 namespace Watchpoint.Pipeline.Tests;
@@ -279,8 +280,58 @@ public sealed class StreamProvisionerTests : IDisposable
     private static IConfiguration Configuration(params (string Key, string Value)[] values) =>
         new ConfigurationBuilder().AddInMemoryCollection(values.Select(v => new KeyValuePair<string, string?>(v.Key, v.Value))).Build();
 
-    private StreamProvisioner Provisioner(PipelineOptions options) =>
-        new(_harness.Broker, options, _harness.Time, _harness.Logger("test").As<StreamProvisioner>());
+    [Theory]
+    [InlineData(null, 1, 0, 1)]
+    [InlineData(null, 2, 0, 1)]
+    [InlineData(null, 3, 1, 3)]
+    [InlineData(null, 5, 1, 3)]
+    [InlineData(null, 1, 3, 3)]
+    [InlineData(null, 1, 5, 5)]
+    [InlineData(5, 3, 1, 3)]
+    [InlineData(5, 4, 3, 3)]
+    [InlineData(5, 5, 3, 5)]
+    [InlineData(3, 2, 3, 3)]
+    [InlineData(1, 3, 1, 1)]
+    [InlineData(1, 3, 3, 1)]
+    public async Task PIP_U_130_The_copies_follow_the_servers_up_to_the_setting_and_only_the_setting_lowers_them(int? setting, int servers, int existing, int expected)
+    {
+        var options = _harness.Options;
+        (options.Replicas, options.ReplicasSet) = (Math.Max(existing, 1), true);
+        if (existing > 0)
+        {
+            await EnsureAsync(Provisioner(options));
+        }
+
+        (options.Replicas, options.ReplicasSet) = (setting ?? 1, setting is not null);
+        await EnsureAsync(Provisioner(options, new Servers(servers)));
+        _harness.Broker.Streams.Values.ShouldAllBe(s => s.Replicas == expected);
+
+        // Where somebody else sees to the servers, the setting is the number.
+        await EnsureAsync(Provisioner(options, new Servers(null)));
+        _harness.Broker.Streams.Values.ShouldAllBe(s => s.Replicas == (setting ?? 1));
+    }
+
+    /// <summary>In a cluster it waits between two new streams.</summary>
+    private async Task EnsureAsync(StreamProvisioner provisioner)
+    {
+        var done = provisioner.EnsureStreamsAsync(Ct);
+        await Eventually.UntilAsync(
+            () =>
+            {
+                _harness.Time.Advance(TimeSpan.FromSeconds(1));
+                return done.IsCompleted;
+            },
+            ct: Ct);
+        await done;
+    }
+
+    private sealed class Servers(int? count) : IEventLogServers
+    {
+        public ValueTask<int?> CountAsync(CancellationToken ct) => ValueTask.FromResult(count);
+    }
+
+    private StreamProvisioner Provisioner(PipelineOptions options, IEventLogServers? servers = null) =>
+        new(_harness.Broker, options, _harness.Time, _harness.Logger("test").As<StreamProvisioner>(), servers);
 }
 
 internal static class LoggerExtensions

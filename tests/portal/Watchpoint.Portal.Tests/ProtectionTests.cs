@@ -37,6 +37,24 @@ public sealed class ProtectionTests(PortalDatabase database)
     }
 
     [Fact]
+    public async Task LPT_U_105_The_first_migrate_creates_the_login_of_the_portal_and_the_next_one_leaves_it()
+    {
+        var (owner, portal) = await database.CreateAsync(PortalHarness.Ct);
+        var login = new NpgsqlConnectionStringBuilder(portal) { Username = "portal \"new\"", Password = "it's {0} \\ \"new\"", Pooling = false };
+        await DatabaseSetup.RunAsync(PortalDatabase.Settings(owner, login.ConnectionString), PortalHarness.Ct);
+        await using (var portalWithIt = await PortalHarness.StartAsync(database, new() { ["ConnectionStrings:Portal"] = login.ConnectionString }))
+        {
+        }
+
+        var changed = new NpgsqlConnectionStringBuilder(login.ConnectionString) { Password = "another" };
+        await DatabaseSetup.RunAsync(PortalDatabase.Settings(owner, changed.ConnectionString), PortalHarness.Ct);
+        await using var first = new NpgsqlConnection(login.ConnectionString);
+        await first.OpenAsync(PortalHarness.Ct);
+        await using var second = new NpgsqlConnection(changed.ConnectionString);
+        (await Should.ThrowAsync<PostgresException>(() => second.OpenAsync(PortalHarness.Ct))).SqlState.ShouldBe(PostgresErrorCodes.InvalidPassword);
+    }
+
+    [Fact]
     public async Task LPT_U_073_A_change_without_the_page_s_token_is_refused()
     {
         await using var portal = await PortalHarness.StartAsync(database);

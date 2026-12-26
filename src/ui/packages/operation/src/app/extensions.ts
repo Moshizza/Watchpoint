@@ -16,6 +16,8 @@ export interface OperationExtension {
   journals?: JournalLink[];
   /** Entries of the navigator that are screens of their own, below its trees (the synoptic plans, SYN §7). */
   screens?: JournalLink[];
+  /** Links a device offers where it is shown: its page, its card, the details of its alarm. */
+  deviceActions?: (deviceId: string) => ReactNode;
   /** Extra tabs of the device page (`Commands`, `Events`, `Alarms`). */
   deviceTabs?: DeviceTabExtension[];
   /**

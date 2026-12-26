@@ -499,12 +499,14 @@ public sealed class EngineTests : IDisposable
         for (var i = 0; i < 10; i++)
         {
             _s.Request(id);
-            await _s.PassAsync(TimeSpan.FromMilliseconds(300));
+            await _s.PassAsync(TimeSpan.FromMilliseconds(300), TimeSpan.FromMilliseconds(20));
         }
 
         bool Done() => a.Store.Open().Count == 0 && b.Store.Open().Count == 0 && _s.Bodies<RunFinishedBody>(AutomationRecords.RunFinished).Select(r => r.Run).Distinct().Count() == 10;
         await _s.UntilAsync(Done, "all run");
-        _s.Taken.Count.ShouldBe(20, "two commands for each of the ten: " + string.Join(", ", _s.Ended()));
+        _s.Taken.Count.ShouldBe(20, "two commands for each of the ten: " + string.Join("; ", _s.Log.Of(LogStream.Aut).Where(r => r.Envelope.Corr.AutomationRun is not null)
+            .GroupBy(r => r.Envelope.Corr.AutomationRun).Where(g => g.Count(r => r.Envelope.Kind == AutomationRecords.StepCompleted) < 2)
+            .Select(g => string.Join(", ", g.Select(r => $"{r.Envelope.Kind["automation.".Length..]} {r.Envelope.Ts:ss.fff}")))));
         await a.Journal.CatchUpAsync(Harness.Ct);
         await b.Journal.CatchUpAsync(Harness.Ct);
         (a.Store.Position, a.Store.Request).ShouldBe((b.Store.Position, b.Store.Request));

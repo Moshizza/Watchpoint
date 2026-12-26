@@ -66,6 +66,9 @@ public static class AutomationErrors
     /// <summary>The identity may not do what a step does (arguments <c>identity</c>, <c>permission</c>, <c>count</c>, <c>devices</c>).</summary>
     public const string IdentityMissingRights = "aut.identity.missing_rights";
 
+    /// <summary>The identity sees only alarms of some priorities (arguments <c>identity</c>, <c>min</c>, <c>max</c>, <c>count</c>, <c>devices</c>).</summary>
+    public const string IdentityPriorities = "aut.identity.priorities";
+
     /// <summary>The identity may do it at certain hours only (arguments as for the missing right): a warning.</summary>
     public const string IdentityRightsByCalendar = "aut.identity.rights_by_calendar";
 
@@ -92,6 +95,21 @@ public static class AutomationErrors
 
     /// <summary>The node stopped while a step was under way, and nothing says that its command was sent: it is not sent again.</summary>
     public const string StepOutcomeUnknown = "aut.step.outcome_unknown";
+
+    /// <summary>It is not known whether a step that is no command was done: no answer came in its time.</summary>
+    public const string StepEffectUnknown = "aut.step.effect_unknown";
+
+    /// <summary>Nobody answered the question of a step in time, and it has no answer for that case.</summary>
+    public const string StepNotAnswered = "aut.step.not_answered";
+
+    /// <summary>A question is not open: somebody answered it, its time is over, or it is not for whoever asks.</summary>
+    public const string TaskOver = "aut.task.over";
+
+    /// <summary>The text of a step came out empty.</summary>
+    public const string StepTextEmpty = "aut.step.text_empty";
+
+    /// <summary>No recipient of a message can be reached.</summary>
+    public const string StepNobodyNotified = "aut.step.nobody_notified";
 
     /// <summary>The automation of a run or start was deleted.</summary>
     public const string AutomationDeleted = "aut.run.automation_deleted";
@@ -167,6 +185,30 @@ public static class AutomationErrors
 
     /// <summary>The condition of a property trigger names no property, so that nothing tells when it changes.</summary>
     public const string TriggerNoProperty = "aut.trigger.no_property";
+
+    /// <summary>The automation to start does not start by a call (trigger <c>called</c>).</summary>
+    public const string CallNotCalled = "aut.call.not_called";
+
+    /// <summary>The automation to start is off (warning).</summary>
+    public const string CallDisabled = "aut.call.disabled";
+
+    /// <summary>Automations would start each other in a circle (argument <c>automations</c>).</summary>
+    public const string CallCircle = "aut.call.circle";
+
+    /// <summary>More automations would start each other in a row than may (arguments <c>automations</c>, <c>max</c>).</summary>
+    public const string CallTooDeep = "aut.call.too_deep";
+
+    /// <summary>Another automation starts this one and what it gives would no longer fit (argument <c>automations</c>).</summary>
+    public const string CallBreaksCaller = "aut.call.breaks_caller";
+
+    /// <summary>What a step gives does not fit the automation it starts, as it is now.</summary>
+    public const string CallParameters = "aut.call.parameters";
+
+    /// <summary>The automation a step waited for did not succeed.</summary>
+    public const string CallFailed = "aut.call.failed";
+
+    /// <summary>The times of a schedule never come: a day no month has, or a place where the sun never rises.</summary>
+    public const string TriggerNever = "aut.trigger.never";
 
     /// <summary>Marking an automation as safety needs a permission (argument <c>permission</c>).</summary>
     public const string SafetyNotAllowed = "aut.safety.not_allowed";

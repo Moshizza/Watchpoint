@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Alarms.Internal.Lifecycle;
+using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.History.Contracts;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Pipeline.Contracts;
@@ -37,7 +38,8 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
     private volatile bool _restored;
 
     /// <summary>Gets the partitions of the system-scope rules, disabled ones included: their sequence follows the stream too.</summary>
-    private IReadOnlyList<int> Targets => [.. rules.Index.Rules.Where(r => r.Rule.Scope.System).Select(r => AlarmFunctions.SystemPartition(r.Rule.Id)).Distinct()];
+    private IReadOnlyList<int> Targets => 
+        [.. rules.Index.Rules.Select(r => r.Rule).Concat(AutomationRules.All).Where(r => r.Scope.System).Select(r => AlarmFunctions.SystemPartition(r.Id)).Distinct()];
 
     /// <summary>A stored snapshot replaced the state of a partition: the stream after it must be replayed onto it.</summary>
     public event Action<int>? Restored

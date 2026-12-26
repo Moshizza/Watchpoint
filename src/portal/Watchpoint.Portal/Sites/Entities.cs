@@ -57,6 +57,9 @@ internal sealed class SiteFlag
     public DateTimeOffset? ClosedAt { get; set; }
 
     public Guid? ClosedBy { get; set; }
+
+    /// <summary>What the person who closed it found.</summary>
+    public string? Remark { get; set; }
 }
 
 /// <summary>A licence that was issued to an installation (§7).</summary>

@@ -7,7 +7,6 @@ using Watchpoint.Automations.Internal.Engine;
 using Watchpoint.Automations.Internal.History;
 using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Commands.Contracts;
-using Watchpoint.Expressions.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -48,9 +47,6 @@ internal sealed record StartByHand(JsonElement? Parameters, string? StepUpToken,
 internal sealed class AutomationControl(AutomationCatalog catalog, RunStore runs, RunJournal journal, IRunHistoryStore history, IdentityCheck identities, IStepUpProofs proofs,
     IRightsEvaluator rights, IUserNames names, TimeProvider time, IAuditSink? audit = null)
 {
-    /// <summary>The longest text a parameter can have.</summary>
-    public const int MaxText = 1000;
-
     /// <summary>The longest key a client can give a start.</summary>
     public const int MaxClientKey = 64;
 
@@ -69,10 +65,10 @@ internal sealed class AutomationControl(AutomationCatalog catalog, RunStore runs
     public bool May(UserId user, string permission, LiveAutomation? automation) => rights.Authorize(user, PermissionCode.FromTrusted(permission),
         automation?.Automation?.Location is { } place ? new AuthorizationTarget.WholeLocation(place) : new AuthorizationTarget.System(), time.GetUtcNow()).Allowed;
 
-    /// <summary>Whether somebody who starts an automation by hand needs a fresh proof, as whoever published it did (spec AUT §5.1).</summary>
+    /// <summary>Whether somebody who starts an automation by hand needs a fresh proof, as whoever published it did (spec AUT §5.1), or one it starts.</summary>
     /// <param name="automation">The automation.</param>
     /// <returns>Whether they do.</returns>
-    public bool NeedsProof(Automation automation) => identities.Check(automation, null).StepUp;
+    public bool NeedsProof(Automation automation) => AutomationCalls.WithCalled(automation, id => catalog.All.GetValueOrDefault(id)?.Automation).Any(a => identities.Check(a, null).StepUp);
 
     /// <summary>Starts an automation.</summary>
     /// <param name="id">The automation.</param>
@@ -109,7 +105,7 @@ internal sealed class AutomationControl(AutomationCatalog catalog, RunStore runs
         }
 
         List<FieldError> errors = [];
-        var trigger = Values(manual, start.Parameters, errors);
+        var trigger = GivenValues.Read(manual.Parameters, start.Parameters, errors);
         if (start.ClientKey is { Length: 0 or > MaxClientKey })
         {
             errors.Add(CommonErrors.TooLongAt("/clientKey", MaxClientKey));
@@ -303,7 +299,11 @@ internal sealed class AutomationControl(AutomationCatalog catalog, RunStore runs
         await FindAsync(run, ct).ConfigureAwait(false) is { Run.AutomationId: var id } ? AutomationId.From(id) : null;
 
     /// <summary>The engine waits for a log that is away as long as it takes; a person does not.</summary>
-    private async Task<Result<T>> WithinAsync<T>(Func<CancellationToken, Task<Result<T>>> work, CancellationToken ct)
+    /// <typeparam name="T">What it gives.</typeparam>
+    /// <param name="work">The work.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>What the work gives, or that the log did not answer.</returns>
+    internal async Task<Result<T>> WithinAsync<T>(Func<CancellationToken, Task<Result<T>>> work, CancellationToken ct)
     {
         using var limit = new CancellationTokenSource(_answerWithin, time);
         using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
@@ -322,71 +322,32 @@ internal sealed class AutomationControl(AutomationCatalog catalog, RunStore runs
     }
 
     /// <summary>The audit says who started or ended which run; the values are not in it, because it is never erased and they can be personal.</summary>
-    private ValueTask AuditAsync(string action, AutomationId automation, AutomationRunId run, Caller caller, CancellationToken ct) => audit is null ? ValueTask.CompletedTask
+    /// <param name="action">What was done.</param>
+    /// <param name="automation">The automation.</param>
+    /// <param name="run">The run.</param>
+    /// <param name="caller">Who.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <param name="step">The number of the step, when it is about one.</param>
+    /// <param name="answer">The answer, when it is none that a person wrote.</param>
+    /// <returns>A task.</returns>
+    internal ValueTask AuditAsync(string action, AutomationId automation, AutomationRunId run, Caller caller, CancellationToken ct, int? step = null, string? answer = null) => audit is null ? ValueTask.CompletedTask
         : audit.WriteAsync(new AuditRecord(new AuditAction(action), AuditOutcome.Success,
             AuditActor.User(caller.User.Value, names.NameOf(caller.User) ?? caller.User.Value.ToString("D"), Enum.Parse<AuditClientKind>(caller.Client.ToString()), caller.Workstation),
-            [new AuditObjectRef("automations.automation", automation.Value)], null, JsonSerializer.SerializeToElement(new Dictionary<string, Guid> { ["run"] = run.Value }), CorrelationId: run.Value), ct);
+            [new AuditObjectRef("automations.automation", automation.Value)], null, JsonSerializer.SerializeToElement(Detail(run, step, answer)), CorrelationId: run.Value), ct);
 
-    /// <summary>The values of <c>trigger</c> from what the client gave, each checked against its declaration.</summary>
-    private static Dictionary<string, WpValue> Values(Trigger.Manual manual, JsonElement? given, List<FieldError> errors)
+    private static Dictionary<string, object> Detail(AutomationRunId run, int? step, string? answer)
     {
-        Dictionary<string, WpValue> values = new(StringComparer.Ordinal);
-        Dictionary<string, JsonElement> fields = new(StringComparer.Ordinal);
-        if (given is { ValueKind: JsonValueKind.Object } body)
+        Dictionary<string, object> detail = new(StringComparer.Ordinal) { ["run"] = run.Value };
+        if (step is { } number)
         {
-            foreach (var field in body.EnumerateObject())
-            {
-                fields[field.Name] = field.Value;
-            }
-        }
-        else if (given is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) })
-        {
-            errors.Add(CommonErrors.InvalidFormatAt("/parameters", "object"));
-            return values;
+            detail["step"] = number;
         }
 
-        foreach (var parameter in manual.Parameters)
+        if (answer is not null)
         {
-            var path = "/parameters/" + parameter.Name;
-            if (!fields.Remove(parameter.Name, out var field) || field.ValueKind == JsonValueKind.Null)
-            {
-                if (parameter.Required)
-                {
-                    errors.Add(CommonErrors.RequiredAt(path));
-                }
-
-                continue;
-            }
-
-            if (field is { ValueKind: JsonValueKind.String } && field.GetString()!.Length > MaxText)
-            {
-                errors.Add(CommonErrors.TooLongAt(path, MaxText));
-            }
-            else if (ValueOf(parameter.Type.Kind, field) is { } value)
-            {
-                values["parameters." + parameter.Name] = value;
-            }
-            else
-            {
-                errors.Add(CommonErrors.InvalidFormatAt(path, NameOf(parameter.Type)));
-            }
+            detail["answer"] = answer;
         }
 
-        errors.AddRange(fields.Keys.Select(name => CommonErrors.NotAllowedAt("/parameters", [.. manual.Parameters.Select(p => p.Name)])).Take(1));
-        return values;
+        return detail;
     }
-
-    /// <summary>The name of a type as documents write it.</summary>
-    /// <param name="type">The type.</param>
-    /// <returns>The name.</returns>
-    internal static string NameOf(ExprType type) => JsonNamingPolicy.CamelCase.ConvertName(type.Kind.ToString());
-
-    private static WpValue? ValueOf(ExprTypeKind type, JsonElement field) => (type, field.ValueKind) switch
-    {
-        (ExprTypeKind.Bool, JsonValueKind.True or JsonValueKind.False) => WpValue.Bool(field.GetBoolean()),
-        (ExprTypeKind.Int, JsonValueKind.Number) when field.TryGetInt64(out var number) => WpValue.Int(number),
-        (ExprTypeKind.Decimal, JsonValueKind.Number) when field.TryGetDecimal(out var number) => WpValue.Decimal(number),
-        (ExprTypeKind.String, JsonValueKind.String) => WpValue.String(field.GetString()!),
-        _ => null,
-    };
 }

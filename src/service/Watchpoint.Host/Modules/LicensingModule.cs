@@ -21,6 +21,7 @@ public sealed class LicensingModule : IWatchpointModule
             options.PortalUrl = context.Configuration["Licensing:PortalUrl"] ?? string.Empty;
             options.PortalKeyPin = context.Configuration["Licensing:PortalKeyPin"] ?? string.Empty;
         });
+        services.AddSingleton<Watchpoint.Licensing.Contracts.ILicenceNotices, LicenceNotices>();
         services.AddStartupTask<LicensingStartupTask>();
     }
 

@@ -103,6 +103,7 @@ public static class PipelineModule
         services.AddHostedService(sp => sp.GetRequiredService<DeletedTargetPurge>());
         services.TryAddSingleton<IObservationTransport, NatsObservationTransport>();
         services.TryAddSingleton<IPartitionBroadcast, NatsPartitionBroadcast>();
+        services.TryAddSingleton<INodeCalls, NatsNodeCalls>();
         services.TryAddSingleton<IOperationTransport, NatsOperationTransport>();
         services.AddSingleton(sp => new PartitionOperations(
             sp.GetRequiredService<PartitionRouter>(), sp.GetRequiredService<IWorkOwnership>(), sp.GetRequiredService<IOperationTransport>(),

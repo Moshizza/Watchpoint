@@ -28,7 +28,7 @@ ASP.NET Core 10 minimal APIs, EF Core + PostgreSQL 17 (own database, separate fr
 site), ASP.NET Core Identity (accounts, TOTP and WebAuthn MFA mandatory for staff and partners),
 staff sign-in through the company OIDC provider (configurable), MailKit (e-mails), React 19 +
 shadcn/ui + i18next (en/fr/ar), `Watchpoint.Licensing.Format` (documents, canonical JSON,
-verification), NSec (Ed25519), Pkcs11Interop (Apache-2.0) for HSM signing (optional), Serilog,
+verification), NSec (Ed25519), Pkcs11Interop (Apache-2.0) for signing with an HSM, gRPC between portal and signer, Serilog,
 OpenTelemetry. Deployed as containers (portal API, signer, PostgreSQL) on company
 infrastructure.
 
@@ -56,6 +56,7 @@ src/portal/
 │   ├── Audit/ (append-only portal audit)
 │   ├── Storage/ (database, migrations, `migrate`)
 │   └── Web/ (endpoints, refusals)
+├── Watchpoint.Portal.Contracts/ (the call between portal and signer)
 ├── Watchpoint.Portal.Signer/   (gRPC service on an isolated network; holds the signing key)
 └── ui/                          (React app: customer/partner area, licensing team area)
 ```
@@ -126,12 +127,13 @@ end all sessions of the person.
 
 - **Order**: number of the ERP (used once), customer and partner by the company's numbers for them, licence model, `until` (last day of
   support for `perpetual`, of the term for `subscription`, of the licence for `trial`, `demo` and `nfr`; at most 10 years ahead), and its
-  lines: product code, quantity, site (1 when not given, at most 100). An order is not changed: a wrong one is cancelled and entered again.
+  lines: product code, quantity, site (1 when not given, at most 100). It can have a list of countries that it is for (`countries`, two-letter
+  codes with a space between them). An order is not changed: a wrong one is cancelled and entered again.
 - **Product table**, kept by the staff: product code → an edition, a feature key (`int.*`, `opt.*`) or a number of device units, seats,
   mobile users, nodes or remote hosts for each piece. An order keeps the meaning that the table had when it came in. A site has at most
   one edition and each feature once. An unknown or disabled product code refuses the order.
 - **Import**: `POST orders` (JSON, one order) or `POST orders/import` (CSV, RFC 4180, UTF-8, comma or semicolon; columns `order`,
-  `customer`, `partner`, `model`, `until` as `yyyy-MM-dd`, `site`, `product`, `quantity`, in any order). Lines with the same number are one
+  `customer`, `partner`, `model`, `until` as `yyyy-MM-dd`, `site`, `product`, `quantity` and, if wanted, `countries`, in any order). Lines with the same number are one
   order. At most 1,000 lines. All orders are taken or none; the refusal names every wrong line and its field (`lines`).
 - **Service account**: the token of a program such as the ERP (`Authorization: Bearer`, shown once, kept as SHA-256). It can bring
   orders and nothing else; it gets the activation codes in the answer. A `staff.admin` makes and ends it.
@@ -172,46 +174,115 @@ end all sessions of the person.
 
 ### 6.2 Anomaly detection (shown to reviewers; never auto-rejects)
 
-| Check | Flag |
+Computed when somebody of the staff reads the request; customers and partners never see them.
+
+| Check | Shown when |
 |---|---|
-| Requested usage vs order quantities | Usage above ordered units/seats |
-| Footprint component hashes already licensed to another site | "Footprint already used by site X" |
-| Re-hosts count for the site in 12 months | > 2 |
-| Virtualisation kind `container` with hardware-bound type | Suggest online-validated |
-| Request from a country outside allowed constraints | Export constraint |
-| Installation id seen from different public IPs via check-in (duplicates) | Possible cloning |
-| Version older than minimum supported | Info |
+| `usageAboveOrder` | The site uses more units, seats, nodes or hosts, or other features, than the chosen lines give (before the choice: the lines that the installation has) |
+| `hardwareElsewhere` | Three of the five hashes of a node (the product's own rule) are in an approved or issued request of another installation; with its id |
+| `manyRehosts` | More than two moves to other hardware in 12 months, this one included |
+| `countryNotInOrder` | The site says a country that is not in the order's list, when the order has one |
+| `severalAddresses` | The check-ins that are kept came from more than one address |
+| `oldVersion` | The version is below `Portal:OldestVersion` |
+| `otherKey` | The key is not the registered one; approving registers it (§6.3) |
+
+A request does not say whether a site runs in a container, so there is no check of it.
 
 Flags of an installation (T7.03): `RequestWithOtherKey` (with: whether the hardware is that of the last request with the registered key),
 `CheckInWithOtherKey` and `CheckInsTooOften` (§8). One of each kind waits at a time. A flag never changes an answer by itself: a person sees
-its reason and decides.
+its reason and decides. It is closed with a remark (500 characters), which is kept. Whether an installation runs twice is a decision of its own,
+with a remark in the audit; from then on its check-ins say `duplicate`, until somebody takes it back.
 
 ### 6.3 Review workflow
 
-States: `submitted → inReview (assigned) → approved | rejected | needsCorrection`; comments
-thread visible to the customer/partner (internal notes separate); approval chooses the order
-lines to apply and produces a licence draft (§7) shown as a diff vs the current licence
-(quotas, features, nodes, dates). Four-eyes option for high-value licences (setting:
-`Issuance:SecondApprovalAbove` units), approval by a second `staff.licensing` user.
+`submitted → inReview → approved | rejected | needsCorrection`, and `approved → issued` (§7). A request that is rejected or needs a correction
+is over; the site sends a new one.
+
+- Somebody of `staff.licensing` takes a request (`assign`), also over from a colleague. Every change names the revision that the person saw; when
+  another one was faster the answer is `portal.conflict` and nothing changed. Every change is in the audit.
+- **Approving** chooses the lines of the orders that the licence is made of: lines of orders of that customer that are not cancelled, from
+  parts that no other installation has. Together they have exactly one edition; its quotas and what was bought on top are added up. The parts
+  belong to the installation from then on, as if it had used their codes.
+- **Nobody approves their own work**: not whoever entered the order, replaced one of its codes or changed it otherwise (read from the audit), and
+  not whoever uploaded the request (`portal.request.own_order`).
+- **Two people**: when the licence has more device units than `Portal:SecondApprovalAbove`, a second person approves the same lines. Other lines
+  start again with that person as the first. The first approval counts only while that person is active and may review; otherwise the next
+  one is the first.
+- **New key**: approving a request with a key that is not the registered one registers it, and the old one is over. Everybody who approves
+  confirms that apart (`registerNewKey`), otherwise the answer is `portal.request.key_not_confirmed`.
+- **Rejecting** and asking for a correction need a message (2,000 characters), which the site shows.
+- **Comments**: one thread for the customer, the partner and the team. Notes of the team are apart (`internal`) and never in an answer to others;
+  they see that a comment is from the team, not from whom. No answer has the activation code.
+
+| Method and path (`/api/v1`) | Permission | Description |
+|---|---|---|
+| `GET requests` | `ReadRequests` | 100 a page in the order of arrival; `status`, `installation`, `after` = last id |
+| `GET requests/{id}/review` | `ReadRequests` | The request and the thread; for the staff also who works on it, the checks and the lines |
+| `POST requests/{id}/comments` | `CreateRequests` or `ReviewRequests` | `{ text, internal }` |
+| `POST requests/{id}/assign`, `…/approve`, `…/reject`, `…/correction` | `ReviewRequests` | `{ revision }` with `lines`, `type` and `registerNewKey`, or `message` |
+| `GET installations` | `ReadSites` | 100 a page, `after` = last id; for the staff with the number of open flags |
+| `PUT installations/{id}/duplicate` | `ReviewRequests` | `{ duplicate, remark }` |
+| `GET flags`, `POST flags/{id}/close` | `ReviewRequests` | The open flags with their reason; `{ remark }` |
 
 ## 7. Issuance and signer (T7.03)
 
-- `LicenceBuilder` composes the payload from the approved request (nodes footprints,
-  installation id, site), order items (edition, quotas, features, model/dates) and previous
-  licence (version + 1).
-- **Signer service** (`Watchpoint.Portal.Signer`): separate process/container on an isolated
-  network segment, gRPC with mTLS (portal client certificate), single RPC
-  `Sign(payloadCanonicalJson, keyId) → signature`, re-verifies the payload against a
-  policy (format, max validity 10 years for perpetual, required fields) before signing, logs
-  every signature (append-only file + portal audit). Key storage: **PKCS#11 HSM** (YubiHSM 2 or
-  cloud HSM) preferred; fallback encrypted key file unlocked at signer start by two staff
-  passphrases (Shamir 2-of-3 shares) — key never leaves the signer.
-- Key rotation: new key id added to the product's embedded keys in a release before it is used;
-  portal setting chooses the active key id; old keys remain valid for verification.
-- Issued licence stored, request → `issued`, e-mail to the requester, available for download
-  and for the site's poll.
-- Revocation (staff): marks a licence revoked; delivered to online sites at next poll/check-in
-  (`revoked` → site treats as Missing after grace); offline sites unaffected (documented).
+**The licence.** `LicenceBuilder` makes the payload when the request is approved, and it is kept word for word (`licence_drafts`):
+
+- The first licence of an installation gets a number `LIC-<year>-<9 random digits>` and version 1; the next ones keep the number and take the
+  next version, also while the one before is not signed yet.
+- Customer and site from the request and its installation, partner from the order that has the edition, nodes with their footprints from the
+  request, quotas and features from the chosen lines (§6.3).
+- The chosen orders have one model (`portal.request.models_differ`); the latest `until` counts: `supportUntil` for perpetual, the end of that day
+  (UTC) as `termEnd` for a subscription and `expiresAt` for the others. A term that is over is refused (`portal.request.term_over`).
+  An order's `until` is at most 10 years away.
+- `constraints.countries`: what every chosen order with a list allows; `null` when none has a list.
+- **Type**: the reviewer chooses `hardwareBound` (when nothing is said) or `onlineValidated`; the second person chooses the same (§6.3).
+- The reviewer sees the draft and what differs from the current licence before approving (`draft`), and afterwards in the review.
+
+**Issuing.** With the last approval the portal asks the signer, checks the answer as the product does, with the product's own embedded keys and not
+with a key from the signer, and then stores the licence and sets `issued` in one transaction. A licence that the product would refuse is never
+stored (`portal.signer.not_verified`). Is the signer away, the request stays `approved` and the staff tries again with the same content
+(`portal.signer.unavailable`), so a request has one licence at most. Whoever uploaded the request gets an e-mail (en, fr, ar).
+
+**Signer** (`Watchpoint.Portal.Signer`), a process of its own on a network of its own:
+
+- gRPC with the one call `Sign(payload, keyId)` (`Watchpoint.Portal.Contracts/signer.proto`), over TLS with certificates on both sides. Each side
+  knows the SHA-256 fingerprint of the other's certificate; names and authorities do not count.
+- It does not trust the portal. Its **policy** takes only canonical JSON without unknown fields, with every field that a licence needs, `issuedAt` not
+  in the future (5 minutes), and support, term or expiry at most 10 years after it.
+- It writes every signature to a **file** that only grows (time, key, number, version, SHA-256 of the payload), on the disk before the answer goes
+  out. From this file it refuses another content under a number and version that it signed before, also after a restart, and more than
+  `Signer:SignaturesPerHour`; both are critical events. Back the file up; a signer that starts without it warns.
+- After the portal's database was put back from an older copy, a version can be used up already: the portal then takes the next one.
+
+**Keys.** The private key is only in the signer: never in the portal, its database, the repository, CI or an image.
+
+- **Production signs with an HSM or a hardware token** through PKCS#11. The label of the key is the key id; a key that can be read out in plain is refused.
+  Its backup is an encrypted copy in a second device.
+- **A key file** is for tests and for setting up: split in three shares, each encrypted with the passphrase of one person, two open it
+  (`Watchpoint.Portal.Signer make-key <key id> <file>`). A signer in production refuses it, and it is in production unless `ASPNETCORE_ENVIRONMENT`
+  says otherwise.
+- **Rotation**: the public half of a new key is in a release of the product before `Portal:Signer:KeyId` names it. Old keys stay good for what they signed.
+
+Which devices do Ed25519 through PKCS#11, from the makers' documents (December 2026; none was tried yet, the tests use SoftHSM 2.6):
+
+| Device | Ed25519 | Notes |
+|---|---|---|
+| YubiHSM 2 (USB) | yes, `CKM_EDDSA` ([data sheet](https://docs.yubico.com/hardware/yubihsm-2/datasheet/_static/YubiHSM_2_Technical_Data_Sheet.pdf)) | About 650 USD in the [maker's shop](https://www.yubico.com/product/yubihsm-2-series/yubihsm-2/). Signs at most [2,019 bytes](https://developers.yubico.com/YubiHSM2/Releases/Known_issues.html): a licence with 3 nodes has about 1,750 and one with 4 about 2,050, so 4 nodes do not fit |
+| Thales Luna 7 | yes, `CKM_EDDSA` ([mechanism](https://thalesdocs.com/gphsm/luna/7/docs/network/Content/sdk/mechanisms/CKM_EDDSA.htm)) | Price on request |
+| AWS CloudHSM | yes, with a mechanism number of its own (`Signer:Pkcs11:Mechanism`), only `hsm2m.medium` outside FIPS mode ([mechanisms](https://docs.aws.amazon.com/cloudhsm/latest/userguide/pkcs11-mechanisms.html)) | At most 16,000 bytes; paid by the hour |
+| Nitrokey HSM 2, SmartCard-HSM | [no](https://support.nitrokey.com/t/ed25519-support-with-pkcs11-tool/4850) | |
+
+**Taking back** (`revoke`, with a reason): all versions of the number. The next check-in says `revoked` (the site treats it as missing after its grace),
+and the portal hands the file out no more. A site that never checks in is not reached.
+
+| Method and path (`/api/v1`) | Permission | Description |
+|---|---|---|
+| `POST requests/{id}/draft` | `ReviewRequests` | `{ lines, type }` → the licence that they give and what differs; changes nothing |
+| `POST requests/{id}/issue` | `IssueLicences` | Asks the signer again for an approved request |
+| `GET licences` | `ReadLicences` | 100 a page, the newest version of a number first; `installation`, `after` and `version` of the last line |
+| `GET licences/{number}/{version}/file` | `ReadLicences` | The `.wplic` |
+| `POST licences/{number}/revoke` | `IssueLicences` | `{ reason }` |
 
 ## 8. Site-facing API and check-in (T7.03)
 
@@ -265,13 +336,31 @@ lines to apply and produces a licence draft (§7) shown as a diff vs the current
 - Data protection: customer contacts' personal data managed under the company's privacy policy
   (export/erase tools for accounts).
 
+### 10.1 Containers
+
+`src/portal/container`: `Dockerfile` (targets `portal` and `signer`), `build.sh`, `prepare.sh`, `compose.yaml`, examples of the settings and of the
+proxy. How to run it: `docs/operations/licensing-portal.md`.
+
+- Base image without shell, pinned by digest; user 1654, read-only file system, no capabilities. What a program keeps is in `/data`.
+- Three networks: `front` (portal; the proxy comes through its gateway, the only known proxy), `database` and `signing` without a way out. The
+  portal listens on 127.0.0.1 only, the signer on no port of the machine.
+- **Secrets are files** in `/run/secrets`, each named like its setting (`Portal__Mail__Password`); this holds for portal, `migrate` and signer. None
+  is in an environment variable or in an image.
+- `migrate` runs as the owner of the database, creates the portal's login the first time, and ends before the portal starts.
+- Health check: the program with the argument `ready`. The portal asks its own `/health/ready`; the signer only connects to its port, which is open
+  once key, certificate and signature file are there.
+- The portal's images have no setting that adds a key. The container tests put a program of their own into the portal's container instead
+  (`tests/portal/Watchpoint.Portal.TestHost`).
+
 ## 11. Observability
 
 | EventId | Level | Message |
 |---|---|---|
 | 6000 | Information | Request {RequestId} ({Kind}) received by {Channel} |
-| 6010 | Information | Request {RequestId} approved by {User}; licence {LicenceId} v{Version} issued |
-| 6011 | Information | Request {RequestId} rejected by {User} |
+| 6010 | Information | Request {RequestId} approved by {UserId} |
+| 6011 | Information | Request {RequestId} rejected or returned by {UserId} |
+| 6012 | Information | Request {RequestId}: licence {LicenceId} v{Version} issued |
+| 6013 | Information | Licence {LicenceId} revoked by {UserId} |
 | 6020 | Warning | Anomaly {Anomaly} on request {RequestId} |
 | 6030 | Warning | Flag {Kind} on installation {InstallationId} |
 | 6040 | Information | Signer signed payload {PayloadHash} with key {KeyId} |
@@ -280,8 +369,27 @@ lines to apply and produces a licence draft (§7) shown as a diff vs the current
 | 6043 | Warning | A staff sign-in was refused: the provider names no person or no second factor |
 | 6044 | Warning | An e-mail ({Kind}) was not sent: no mail server is set, or too many are waiting |
 | 6045 | Warning | An e-mail was not sent: {Error} |
+| 6046 | Warning | The signer did not sign the licence of request {RequestId}: {Reason} |
+| 6047 | Critical | The licence of request {RequestId} signed with key {KeyId} is refused by the product's own check: {Code} |
+| 6050 | Warning | Signer refused a payload: {Field} |
+| 6051 | Critical | Signer refused another content for {LicenceId} v{Version}, which it signed before |
+| 6052 | Critical | Signer refused to sign: more than {Limit} signatures in an hour |
+| 6053 | Warning | Signer started with a new signature file. After the first start this means that the old one is missing: stop and put it back |
 
 Health: `/health/live`, `/health/ready` (the database answers).
+
+With `Portal:Telemetry:Endpoint` the portal sends metrics and traces with OTLP (gRPC); without it nothing leaves. Besides those of ASP.NET Core and
+the runtime:
+
+| Metric | What |
+|---|---|
+| `portal.requests` {status} | Requests that reached a status |
+| `portal.review.duration` {status} | Hours from the arrival to the decision |
+| `portal.signer.answers` {code} | Answers of the signer, with the code of gRPC |
+| `portal.mails.not_sent` | E-mails that were not sent |
+
+No name, address, id, query or path is in them: a trace has the pattern of the path, because the id of a request opens its answer (§8). The
+signer sends nothing.
 
 ## 12. Tests
 
@@ -302,14 +410,14 @@ Health: `/health/live`, `/health/ready` (the database answers).
 | LPT-U-059…066 | Licensing team UI: queue filters/SLA, comparison table, anomaly display, draft diff, approve/reject flows, second approval |
 | LPT-U-067…070 | Sales UI orders, renewals reminders scheduling, reporting views, accessibility checks |
 | LPT-I-001 | Full stack in docker compose (portal, signer with SoftHSM2, PostgreSQL, Mailpit) |
-| LPT-I-002 | Online activation from a real Watchpoint node container (LIC-I-003 counterpart) |
+| LPT-I-002 | Online activation against the containers with the code that a node uses (`Licensing.Format`); a whole node does it in E-060 (T7.05) |
 | LPT-I-003 | Offline file round trip |
 | LPT-I-004 | Rehost with 3/5 footprint changes flagged and approved |
 | LPT-I-005 | Online-validated check-ins and duplicate detection |
 | LPT-I-006 | Signer unreachable → issuance fails cleanly, request stays approved-not-issued, retry |
 | LPT-I-007 | Renewal issuance and site auto-download |
-| LPT-I-008 | Security: OWASP ZAP baseline scan (free) on the UI/API, no high findings |
-| LPT-I-009 | Backup/restore of portal database |
+| LPT-I-008 | Security: OWASP ZAP baseline scan (free) on the UI/API, no finding of risk medium or high |
+| LPT-I-009 | Database, keys and signature file come back from copies on new volumes, with the commands of the operator's page; no number is used twice |
 | LPT-I-010 | Load: 1,000 check-ins/min |
 
 ## 13. Tasks
@@ -330,10 +438,27 @@ Health: `/health/live`, `/health/ready` (the database answers).
 | `Portal:KnownProxies` | None. The addresses of the proxies in front; needed when a proxy ends TLS |
 | `Portal:RequestsPerMinute`, `Portal:SignInsPerMinute` | 300, 10 |
 | `Portal:SiteRequestsPerHour` | 30 |
+| `Portal:SecondApprovalAbove` | None: one person approves |
+| `Portal:OldestVersion` | None: no check |
+| `Portal:Signer:Address`, `KeyId` | None: approved requests wait. The key that signs now |
+| `Portal:Signer:ServerFingerprint`, `Certificate`, `CertificateKey` | The SHA-256 fingerprint of the signer's certificate (hex); the portal's own certificate and key (PEM files) |
 | `Portal:StaffSignIn:Authority`, `ClientId`, `ClientSecret` | None: no staff sign-in |
 | `Portal:StaffSignIn:SecondFactorMethods` | `mfa` (values of `amr`) |
 | `Portal:StaffSignIn:FirstAdministrator` | None (the `sub` of a person) |
+| `Portal:Telemetry:Endpoint` | None: nothing is sent |
 | `Portal:Mail:Host`, `Port`, `User`, `Password`, `From` | None: no e-mail is sent; port 587. Always encrypted |
+
+The signer:
+
+| Key | Default |
+|---|---|
+| `Signer:Port` | 8443 |
+| `Signer:Certificate`, `Signer:CertificateKey` | Required: PEM files |
+| `Signer:Clients` | Required: the SHA-256 fingerprints of the certificates that may ask (hex) |
+| `Signer:SignatureFile` | Required |
+| `Signer:SignaturesPerHour` | 60 |
+| `Signer:Pkcs11:Library`, `TokenLabel`, `Pin`, `Mechanism` | None; the mechanism is `CKM_EDDSA` (4183) |
+| `Signer:KeyFile:Path`, `Passphrases` | None; refused in production |
 
 ## 15. Error codes
 
@@ -341,5 +466,7 @@ Problem details with `code`; the portal's pages translate them (en, fr, ar; T7.0
 `portal.secondFactor.not_open`, `portal.secondFactor.code_wrong`, `portal.password.link_invalid`, `portal.password.too_weak`,
 `portal.not_found`, `portal.invalid`, `portal.csrf`, `portal.user.not_created`, `portal.user.own_account`, `portal.user.too_many_links`,
 `portal.role.not_allowed`, `portal.role.last_administrator`, `portal.organisation.reference_in_use`,
-`portal.conflict`, `portal.request.invalid`, `portal.request.refused`, `portal.request.too_many`, `portal.checkIn.invalid`,
+`portal.conflict`, `portal.request.invalid`, `portal.request.refused`, `portal.request.too_many`, `portal.request.lines_invalid`,
+`portal.request.own_order`, `portal.request.key_not_confirmed`, `portal.request.models_differ`, `portal.request.term_over`,
+`portal.signer.unavailable`, `portal.signer.refused`, `portal.signer.not_verified`, `portal.forbidden`, `portal.checkIn.invalid`,
 `portal.checkIn.clock`, `portal.checkIn.refused`, `portal.order.invalid`, `portal.order.csv_invalid` (the last two with `lines`: `line` and `what`).

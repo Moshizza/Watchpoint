@@ -1,5 +1,7 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Secrets.Contracts;
 using Watchpoint.Secrets.Internal;
@@ -13,7 +15,71 @@ public sealed class MasterKeyAndBootstrapTests : IDisposable
 {
     private readonly SecretsHarness _harness = new();
 
+    [Fact]
+    public async Task SEC_U_024_The_secrets_of_a_cluster_in_the_folder_of_a_node_that_joins()
+    {
+        using var first = new SecretsHarness();
+        first.Bootstrap.Write("database.default", "db-password"u8).IsSuccess.ShouldBeTrue();
+        var own = first.CreateCertificates();
+        own.Initialize();
+        using var exported = new ClusterJoinSecrets(first.Keys, first.Bootstrap).Export(["database.default"]).Value;
+        var bytes = exported.Use(v => v.ToArray());
+        using var serverKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var nodeKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        async Task<X509Certificate2> IssueAsync(ECDsa key) => (await own.IssueFromCsrAsync(
+            new CertificateRequest("CN=b", key, HashAlgorithmName.SHA256).CreateSigningRequestPem(),
+            new CertificateRequestSpec("node-1", [], [System.Net.IPAddress.Loopback], CertificateUsage.ServerAndClient, TimeSpan.FromDays(730)), TestContext.Current.CancellationToken)).Value;
+        using var server = await IssueAsync(serverKey);
+        using var node = await IssueAsync(nodeKey);
+        var certificates = new JoinedNodeCertificates(own.GetCaCertificate().ExportCertificatePem(), server.ExportCertificatePem(), serverKey, node.ExportCertificatePem(), nodeKey);
+
+        using var second = new SecretsHarness();
+        JoinedNodeSecrets.Write(second.Options, bytes, certificates, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
+        second.Keys.Ring.Current.KeyId.ShouldBe(first.Keys.Ring.Current.KeyId);
+        using var password = second.Bootstrap.Read("database.default").Value;
+        password.UseAsString(p => p).ShouldBe("db-password");
+        var there = second.CreateCertificates();
+        there.GetCaFingerprintSha256().ShouldBe(own.GetCaFingerprintSha256());
+        there.GetServerCertificate().Thumbprint.ShouldBe(server.Thumbprint, "the one it got, not a new one");
+        X509Certificate2.CreateFromPem(there.GetNodeLink().Certificate).Thumbprint.ShouldBe(node.Thumbprint);
+        second.Bootstrap.Exists("nats.token").ShouldBeFalse();
+
+        if (OperatingSystem.IsWindows())
+        {
+            using var windows = new SecretsHarness();
+            windows.Options.MasterKeyProvider = DpapiMasterKeyProvider.ProviderName;
+            JoinedNodeSecrets.Write(windows.Options, bytes, certificates, NullLoggerFactory.Instance).IsSuccess.ShouldBeTrue();
+            windows.Keys.Ring.Current.KeyId.ShouldBe(first.Keys.Ring.Current.KeyId);
+            File.Exists(Path.Combine(windows.Options.SecretsDirectory, "master.key")).ShouldBeFalse("protected, not plain");
+            JoinedNodeSecrets.Write(windows.Options, bytes, certificates, NullLoggerFactory.Instance).IsSuccess.ShouldBeFalse();
+        }
+
+        // A node with secrets of its own keeps them; with the environment provider the operator must have set the key of the cluster.
+        JoinedNodeSecrets.Write(second.Options, bytes, certificates, NullLoggerFactory.Instance).Error.Code.Value.ShouldBe(SecretsErrors.MasterKeyUnavailableCode);
+        using var third = new SecretsHarness(new Dictionary<string, string> { [EnvironmentMasterKeyProvider.KeyVariable] = Convert.ToBase64String(new byte[32]) });
+        using var key = new MasterKey(first.Keys.Ring.Current.Bytes);
+        Should.Throw<SecretsException>(() => third.Keys.Import(key)).Error.Code.Value.ShouldBe(SecretsErrors.MasterKeyUnavailableCode);
+        third.Environment[EnvironmentMasterKeyProvider.KeyVariable] = Convert.ToBase64String(first.Keys.Ring.Current.Bytes);
+        Should.NotThrow(() => third.Keys.Import(key));
+    }
+
     public void Dispose() => _harness.Dispose();
+
+    [Fact]
+    public void SEC_U_025_Messages_between_nodes_are_sealed_with_the_key_of_the_cluster()
+    {
+        var node = new NodeSeal(_harness.Keys);
+        var message = node.Seal("video|1", "password"u8);
+        message.AsSpan().IndexOf("password"u8).ShouldBe(-1);
+        node.Open("video|1", message).Value.Use(v => v.ToArray()).ShouldBe("password"u8.ToArray());
+        node.Open("video|2", message).Error.Code.Value.ShouldBe("secrets.integrity.failed");
+        node.Open("video|1", message.AsSpan(0, 10)).IsSuccess.ShouldBeFalse();
+        new ClusterJoinSecrets(_harness.Keys, _harness.Bootstrap).Open("video|1", message).IsSuccess.ShouldBeFalse("it is not a value of a join");
+        EnvelopeCipher.OpenWithMasterKey(message[8..(8 + EnvelopeCipher.NonceSize)], message[(8 + EnvelopeCipher.NonceSize)..], "video|1"u8, _harness.Keys.Ring.Current)
+            .ShouldBeNull("the master key itself is not used");
+        using var other = new SecretsHarness();
+        new NodeSeal(other.Keys).Open("video|1", message).IsSuccess.ShouldBeFalse("another cluster");
+    }
 
     [Fact]
     public void SEC_U_022_What_a_cluster_join_seals_and_shares()

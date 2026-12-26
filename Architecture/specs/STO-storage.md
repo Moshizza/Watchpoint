@@ -359,7 +359,8 @@ CREATE TABLE IF NOT EXISTS wp_state.log_streams (
   acknowledged_at      timestamptz,
   acknowledged_by      text,
   recreate_claim_until timestamptz,            -- one node creates a missing stream again
-  resume_from          bigint                  -- where followers go on in the new stream (PIP §5.6)
+  resume_from          bigint,                 -- where followers go on in the new stream (PIP §5.6)
+  known_as             bigint                  -- the creation time positions were stored with, for a stream that moved to the store of a cluster (CLU §4.3)
 );
 ```
 

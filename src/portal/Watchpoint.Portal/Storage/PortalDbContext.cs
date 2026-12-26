@@ -6,8 +6,10 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Watchpoint.Portal.Accounts;
 using Watchpoint.Portal.Audit;
 using Watchpoint.Portal.CheckIn;
+using Watchpoint.Portal.Issuance;
 using Watchpoint.Portal.Orders;
 using Watchpoint.Portal.Requests;
+using Watchpoint.Portal.Review;
 using Watchpoint.Portal.SignIn;
 using Watchpoint.Portal.Sites;
 
@@ -40,7 +42,15 @@ internal sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
 
     public DbSet<IssuedLicence> Licences => Set<IssuedLicence>();
 
+    public DbSet<LicenceDraft> LicenceDrafts => Set<LicenceDraft>();
+
     public DbSet<LicenceRequest> Requests => Set<LicenceRequest>();
+
+    public DbSet<RequestLine> RequestLines => Set<RequestLine>();
+
+    public DbSet<RequestComment> RequestComments => Set<RequestComment>();
+
+    public DbSet<RequestHardware> RequestHardware => Set<RequestHardware>();
 
     public DbSet<CheckInEntry> CheckIns => Set<CheckInEntry>();
 
@@ -163,6 +173,7 @@ internal sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
             flag.ToTable("site_flags");
             flag.Property(f => f.Kind).HasConversion<string>().HasMaxLength(30);
             flag.Property(f => f.Details).HasColumnType("jsonb");
+            flag.Property(f => f.Remark).HasMaxLength(500);
             flag.HasOne<Installation>().WithMany().HasForeignKey(f => f.InstallationId).OnDelete(DeleteBehavior.Restrict);
             flag.HasIndex(f => new { f.InstallationId, f.Kind }).IsUnique().HasFilter("closed_at IS NULL");
         });
@@ -171,10 +182,37 @@ internal sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
             request.ToTable("requests");
             request.Property(r => r.Kind).HasConversion<string>().HasMaxLength(20);
             request.Property(r => r.Status).HasConversion<string>().HasMaxLength(20);
+            request.Property(r => r.LicenceType).HasConversion<string>().HasMaxLength(20);
             request.Property(r => r.Message).HasMaxLength(2000);
+            request.Property(r => r.Revision).IsConcurrencyToken();
             request.HasOne<Installation>().WithMany().HasForeignKey(r => r.InstallationId).OnDelete(DeleteBehavior.Restrict);
             request.HasOne<OrderSite>().WithMany().HasForeignKey(r => r.OrderSiteId).OnDelete(DeleteBehavior.Restrict);
             request.HasIndex(r => new { r.InstallationId, r.ReceivedAt });
+            request.HasIndex(r => new { r.Status, r.ReceivedAt });
+        });
+        builder.Entity<RequestLine>(line =>
+        {
+            line.ToTable("request_lines");
+            line.HasKey(l => new { l.RequestId, l.OrderItemId });
+            line.HasOne<LicenceRequest>().WithMany().HasForeignKey(l => l.RequestId).OnDelete(DeleteBehavior.Restrict);
+            line.HasOne<OrderItem>().WithMany().HasForeignKey(l => l.OrderItemId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<RequestComment>(comment =>
+        {
+            comment.ToTable("request_comments");
+            comment.Property(c => c.Text).HasMaxLength(2000);
+            comment.HasOne<LicenceRequest>().WithMany().HasForeignKey(c => c.RequestId).OnDelete(DeleteBehavior.Restrict);
+            comment.HasOne<PortalUser>().WithMany().HasForeignKey(c => c.AuthorId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<RequestHardware>(hardware =>
+        {
+            hardware.ToTable("request_hardware");
+            hardware.HasKey(h => new { h.RequestId, h.NodeId, h.Component });
+            hardware.Property(h => h.NodeId).HasMaxLength(100);
+            hardware.Property(h => h.Component).HasMaxLength(10);
+            hardware.Property(h => h.Hash).HasMaxLength(32);
+            hardware.HasOne<LicenceRequest>().WithMany().HasForeignKey(h => h.RequestId).OnDelete(DeleteBehavior.Restrict);
+            hardware.HasIndex(h => new { h.Hash, h.Component });
         });
         builder.Entity<IssuedLicence>(licence =>
         {
@@ -182,7 +220,17 @@ internal sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
             licence.HasKey(l => new { l.LicenceId, l.Version });
             licence.Property(l => l.LicenceId).HasMaxLength(100);
             licence.HasOne<Installation>().WithMany().HasForeignKey(l => l.InstallationId).OnDelete(DeleteBehavior.Restrict);
+            licence.HasIndex(l => l.RequestId).IsUnique();
             licence.HasOne<LicenceRequest>().WithMany().HasForeignKey(l => l.RequestId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<LicenceDraft>(draft =>
+        {
+            draft.ToTable("licence_drafts");
+            draft.HasKey(d => d.RequestId);
+            draft.Property(d => d.LicenceId).HasMaxLength(100);
+            draft.HasOne<LicenceRequest>().WithOne().HasForeignKey<LicenceDraft>(d => d.RequestId).OnDelete(DeleteBehavior.Restrict);
+            draft.HasOne<Installation>().WithMany().HasForeignKey(d => d.InstallationId).OnDelete(DeleteBehavior.Restrict);
+            draft.HasIndex(d => new { d.LicenceId, d.Version }).IsUnique();
         });
         builder.Entity<CheckInEntry>(checkIn =>
         {
@@ -199,6 +247,7 @@ internal sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
             audit.Property(a => a.Action).HasMaxLength(100);
             audit.Property(a => a.Details).HasColumnType("jsonb");
             audit.HasIndex(a => a.At);
+            audit.HasIndex(a => a.SubjectId);
         });
     }
 }

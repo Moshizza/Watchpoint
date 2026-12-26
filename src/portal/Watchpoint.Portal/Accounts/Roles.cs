@@ -54,6 +54,9 @@ internal static class Roles
         [StaffViewer] = _staff,
     }.ToFrozenDictionary(role => role.Key, role => role.Value.ToFrozenSet(), StringComparer.Ordinal);
 
+    /// <summary>The roles that may review requests.</summary>
+    public static IReadOnlyList<string> Reviewers { get; } = [.. Matrix.Where(role => role.Value.Contains(Permission.ReviewRequests)).Select(role => role.Key)];
+
     /// <summary>Whether a person of this kind of organisation (<see langword="null"/>: the company's staff) can have the role.</summary>
     public static bool Fits(string role, OrganisationKind? kind) => Matrix.ContainsKey(role) && role.StartsWith(
         kind switch

@@ -31,7 +31,7 @@ internal sealed class AlarmActionRights(IAlarmAuthorizer authorizer)
         AlarmActionVerb.Comment => AlarmPermissions.Comment,
         AlarmActionVerb.Transfer or AlarmActionVerb.Take => AlarmPermissions.Transfer,
         AlarmActionVerb.Shelve or AlarmActionVerb.Unshelve => AlarmPermissions.Shelve,
-        AlarmActionVerb.Close => AlarmPermissions.Close,
+        AlarmActionVerb.Close or AlarmActionVerb.Finish => AlarmPermissions.Close,
         _ => throw new InvalidOperationException($"Unknown alarm action {kind}."),
     };
 
@@ -57,18 +57,26 @@ internal sealed class AlarmActionRights(IAlarmAuthorizer authorizer)
             return Error.NotFound(AlarmErrors.NotFound, ("id", alarm.Id.ToString()));
         }
 
-        var permission = PermissionOf(action.Kind);
+        // A less urgent alarm can leave the sight of those who should act: that is nearly closing it. A small number is urgent.
+        var permission = action.Kind != AlarmActionVerb.SetPriority ? PermissionOf(action.Kind)
+            : action.Priority > alarm.Priority ? AlarmPermissions.Close : AlarmPermissions.Acknowledge;
         var right = Holds(actor, permission, alarm);
-        if (!right.Allowed)
+        if (!right.Allowed || (action.Kind == AlarmActionVerb.SetPriority && !Holds(actor, permission, alarm with { Priority = action.Priority!.Value }).Allowed))
         {
             return Error.Forbidden(AlarmErrors.Forbidden, ("permission", permission));
+        }
+
+        // Closing an alarm that nobody has answered for answers for it as well.
+        if (action.Kind == AlarmActionVerb.Finish && alarm.State is AlarmState.Active or AlarmState.ActiveResolved && !Holds(actor, AlarmPermissions.Acknowledge, alarm).Allowed)
+        {
+            return Error.Forbidden(AlarmErrors.Forbidden, ("permission", AlarmPermissions.Acknowledge));
         }
 
         return action.Kind switch
         {
             AlarmActionVerb.Transfer when action.Owner is { } to && (to.User is null) != (to.Group is null) && !MaySee(to, alarm) => Error.Create(ErrorKind.Unprocessable, AlarmErrors.TransferTargetCannotSee),
             AlarmActionVerb.Shelve => action with { MaxShelve = right.MaxDuration },
-            AlarmActionVerb.Close => action with { MayCloseWithoutReport = Holds(actor, AlarmPermissions.CloseWithoutReport, alarm).Allowed },
+            AlarmActionVerb.Close or AlarmActionVerb.Finish => action with { MayCloseWithoutReport = Holds(actor, AlarmPermissions.CloseWithoutReport, alarm).Allowed },
             _ => action,
         };
     }

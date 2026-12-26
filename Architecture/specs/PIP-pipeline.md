@@ -452,6 +452,9 @@ at it (a restore of the server's files keeps the creation time, and the stream m
 of a record a reader saw, before it drops a delivery as already acknowledged. A record that retention removed proves nothing, nor does a
 hole. Only answers of the stream's leader count: no answer decides nothing, so an outage is never taken for a replaced log.
 
+A stream that was **moved** is the same one (CLU §4.3): `IEventLogMoves` knows the creation times before and after the copy. The row then holds the new
+time, and in `known_as` the one positions were stored with, so every node, also one that joined later, goes on from them.
+
 The first node to see it raises the generation, and one system event is written (`eventLog.replaced`: stream, time of the newest record
 known, time of the newest one there is now). The health item `log.replaced.<stream>` (HLT §5) says the same on every node until an
 operator acknowledges it. A **durable consumer** carries the generation of its stream (consumer metadata `wp.generation`); one of an
@@ -902,6 +905,8 @@ partition (drain) does the same. A single node has none of this: `IngestService`
   nothing: **the ids in the log decide**. The request then carries `after`, a sequence of the log known before the first attempt; the
   owner's worker reads its partition after it. An id found there was accepted; a value before the last id found was unchanged. So
   this does not depend on the duplicate window of JetStream (2 min).
+- **The partition comes here while a request waits for its former owner** (T9.03): the sender gives the request up at once instead of waiting 5 s, and
+  delivers to its own worker. The result of the attempt is not known, so the ids in the log decide as above.
 - **The connection moved.** A request carries the lease token under which the observation was read. A property or health value with an
   older token than the present one is rejected (`pipeline.observation.superseded`): the new node read the present values itself. An
   event is recorded all the same, never lost. The connector saves its cursor after its events are recorded, so an event recorded
@@ -909,8 +914,9 @@ partition (drain) does the same. A single node has none of this: `IngestService`
 - **Stop** (§7.3): the lanes deliver what they hold within the same 10 s as the workers; the rest is rejected and counted (log 1644).
 - `watchpoint.pipeline.observations` and `ingest.latency` are measured once, by the sender.
 
-Limits: a sink sends one batch at a time, so while one partition has no owner (after the loss of a node until its leases are taken)
-the whole connection waits. An owner of a version without this section does not listen: the observations wait until it is updated.
+While one partition has no owner (after the loss of a node until its leases are taken), the sink of a connection holds back only the
+observations of that partition (IRT §8). Limit: a connection over its quota (§8) sends in one order, so there the others can wait too when
+the lane is full. An owner of a version without this section does not listen: the observations wait until it is updated.
 
 ### 8.2 What the owner of a partition tells the other nodes (T9.02b)
 
@@ -940,6 +946,13 @@ again.
   finds nothing counts only when the leader of the stream has no record of that time either (§5.4), otherwise it is asked again. `IsRecorded` tells the
   handler that it is done. A worker never runs the same operation twice, also
   when its record was refused: what the handler changed in memory is still there.
+
+### 8.4 Questions to one node (T6.05)
+
+`INodeCalls` asks the node that listens for a key, e.g. the one that runs a connection: a NATS request on `<prefix>.calls.<topic>.<key>` (core NATS, the connection of
+§8.1), at most 1 MB each way. It is asked once and nothing keeps it: for reads and for what is worth nothing later; what must be done exactly once is an operation
+(§8.3). `pipeline.operation.not_taken`: no node listens. `pipeline.operation.not_confirmed`: no answer came. Used by the video calls (IRT §7.7). A single node opens
+no connection for it.
 
 ## 9. Side-effect queue
 
@@ -984,7 +997,7 @@ public interface ISideEffectQueue
 | `Log:RecreateMissingAfter` | `PT30S` | PT0S–PT1H (§5.6) |
 | `Log:SubjectPrefix` | `wp` | `^[a-z0-9]{1,16}(\.[a-z0-9]{1,16})?$` |
 | `Log:StreamPrefix` | empty | `^[A-Z0-9_]{0,16}$` |
-| `Log:Replicas` | 1 | 1, 3, 5 |
+| `Log:Replicas` | 1; in a cluster that grows by itself 3 | 1, 3, 5; follows the servers there (CLU §4.4) |
 | `Log:AppendTimeout` | `PT30S` | PT1S–PT90S (below the 2 min duplicate window) |
 | `Log:AllowInsecureRemote` | `false` | `true` allows a NATS server off loopback without TLS (§13); development and tests only |
 | `Ingest:PartitionQueueCapacity` | 10000 | 100–1,000,000 |
