@@ -368,6 +368,7 @@ public sealed class VerificationAndGroupTests : IAsyncDisposable
         var completed = await Eventually.UntilAsync(() => Completed(group.Id) is { Count: 1 } c ? c : null, ct: Ct);
         completed[0].Counters.ShouldBe(new CommandGroupCounters(3, 2, 1, 0, 1, 1, 0, 0));
         _h.Service.GetGroup(group.Id).Value.CompletedAt.ShouldNotBeNull();
+        await Eventually.UntilAsync(() => _h.Logs.WithEventId(2430).Any(), because: "logged once the record is in the log", ct: Ct);
         _h.Logs.WithEventId(2430).ShouldHaveSingleItem();
     }
 
