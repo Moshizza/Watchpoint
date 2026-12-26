@@ -33,6 +33,11 @@
       "family": "zone",
       "key": "public",
       "name": "Public area"
+    },
+    {
+      "family": "state",
+      "key": "new",
+      "name": "New"
     }
   ],
   "users": [

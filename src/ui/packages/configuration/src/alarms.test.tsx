@@ -452,6 +452,37 @@ describe('alarm rule editor', () => {
     expect(lastEntry(h).content['actions']).toEqual([notify({ recipients: [{ user: 'u1' }, { roster: 'd1' }] })]);
   });
 
+  it('UIF-U-173 a roster is told all at once or one after the other', async () => {
+    const notify = (parameters: Record<string, unknown>) => ({ on: 'raised', kind: 'notify', parameters });
+    const h = await renderAlarms({
+      initialEntries: ['/config/alarm-rules/r1'],
+      draft: draftOf(),
+      rules: [
+        rule('r1', 'Door unlocked', {
+          actions: [notify({ recipients: [{ user: 'u1' }, { step: '00:10:00', roster: 'd1' }] })],
+        } as never),
+      ],
+      routes: people,
+    });
+    const step = await screen.findByTestId('step-d1');
+    const minutes = within(step).getByRole<HTMLInputElement>('spinbutton');
+    expect(minutes.value).toBe('10');
+    const user = userEvent.setup();
+    await user.clear(minutes);
+    await user.type(minutes, '90');
+    await user.click(save());
+    await waitFor(() => {
+      expect(lastEntry(h).content['actions']).toEqual([
+        notify({ recipients: [{ user: 'u1' }, { roster: 'd1', step: '01:30:00' }] }),
+      ]);
+    });
+    await user.selectOptions(within(step).getByRole('combobox'), 'all');
+    await user.click(save());
+    await waitFor(() => {
+      expect(lastEntry(h).content['actions']).toEqual([notify({ recipients: [{ user: 'u1' }, { roster: 'd1' }] })]);
+    });
+  });
+
   it('UIF-U-152 a recipient that cannot be read is shown and can be taken away; nothing chosen is left out', async () => {
     const notify = (parameters: Record<string, unknown>) => ({ on: 'raised', kind: 'notify', parameters });
     const h = await renderAlarms({

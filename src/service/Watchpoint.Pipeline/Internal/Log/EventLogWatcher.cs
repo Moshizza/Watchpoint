@@ -17,7 +17,8 @@ internal sealed class EventLogWatcher(
     PipelineOptions options,
     TimeProvider time,
     ILogger<EventLogWatcher> logger,
-    ILogReplacedReport? report = null) : IEventLogIdentity, IAsyncDisposable
+    ILogReplacedReport? report = null,
+    IEventLogMoves? moves = null) : IEventLogIdentity, IAsyncDisposable
 {
     /// <summary>How often the streams are looked at.</summary>
     internal static readonly TimeSpan Interval = TimeSpan.FromSeconds(2);
@@ -171,15 +172,15 @@ internal sealed class EventLogWatcher(
             return;
         }
 
-        var replaced = await IsReplacedAsync(name, state, row, seen, ct).ConfigureAwait(false);
+        var (replaced, moved) = await CompareAsync(name, state, row, seen, ct).ConfigureAwait(false);
         if (replaced)
         {
             // A former leader of a cluster has less for a moment, and is no other log: this answer must be the one of the majority.
             state = await broker.GetConfirmedStateAsync(name, ct).ConfigureAwait(false);
-            replaced = await IsReplacedAsync(name, state, row, seen, ct).ConfigureAwait(false);
+            (replaced, moved) = await CompareAsync(name, state, row, seen, ct).ConfigureAwait(false);
         }
 
-        if (!replaced && state.LastSequence <= row.Sequence)
+        if (!replaced && !moved && state.LastSequence <= row.Sequence)
         {
             return;
         }
@@ -188,6 +189,9 @@ internal sealed class EventLogWatcher(
         var next = row with
         {
             Created = state.Created.UtcTicks,
+
+            // Positions keep the time they were stored with.
+            KnownAs = replaced ? null : moved ? row.KnownAs ?? row.Created : row.KnownAs,
             Sequence = state.LastSequence,
             RecordId = newest?.MessageId,
             RecordTime = newest?.Time,
@@ -266,10 +270,15 @@ internal sealed class EventLogWatcher(
         return low;
     }
 
-    private async ValueTask<bool> IsReplacedAsync(string name, BrokerStreamState state, EventLogIdentity row, LogAnchor? seen, CancellationToken ct) =>
-        row.Created != state.Created.UtcTicks
-        || await LacksAsync(name, state, row.Sequence, row.RecordId, ct).ConfigureAwait(false)
-        || (seen is { } anchor && await LacksAsync(name, state, anchor.Sequence, anchor.RecordId.ToString("D"), ct).ConfigureAwait(false));
+    private async ValueTask<(bool Replaced, bool Moved)> CompareAsync(
+        string name, BrokerStreamState state, EventLogIdentity row, LogAnchor? seen, CancellationToken ct)
+    {
+        var now = state.Created.UtcTicks;
+        var moved = row.Created != now && moves?.IsSameStream(name, row.Created, now) == true;
+        return ((row.Created != now && !moved)
+            || await LacksAsync(name, state, row.Sequence, row.RecordId, ct).ConfigureAwait(false)
+            || (seen is { } anchor && await LacksAsync(name, state, anchor.Sequence, anchor.RecordId.ToString("D"), ct).ConfigureAwait(false)), moved);
+    }
 
     /// <summary>Whether the stream lacks a record that was in it, other than by retention. A hole proves nothing by itself.</summary>
     private async ValueTask<bool> LacksAsync(string name, BrokerStreamState state, long sequence, string? recordId, CancellationToken ct)
@@ -298,7 +307,7 @@ internal sealed class EventLogWatcher(
             PipelineLog.LogReplaced(logger, row.Stream, row.Generation, r.NewestHad, r.NewestNow);
         }
 
-        watched.Created = row.Created;
+        watched.Created = row.KnownAs ?? row.Created;
         watched.ReplacedAt = row.Replaced?.At.UtcTicks ?? 0;
         watched.ResumeFrom = row.Replaced?.ResumeFrom ?? 1;
         watched.Generation = row.Generation;

@@ -329,7 +329,21 @@ internal sealed class ObservationLanes : IAsyncDisposable
         }
 
         var request = ForwardedObservations.WriteRequest(lane.Id, number, lane.Connection, items[0].Token, after, bodies);
-        var answer = ForwardedObservations.ReadAnswer(await _transport.RequestAsync(lane.Partition, request, RequestTimeout, _stop.Token).ConfigureAwait(false));
+        var asked = _transport.RequestAsync(lane.Partition, request, RequestTimeout, _stop.Token);
+        while (!asked.IsCompleted)
+        {
+            // The partition moved here meanwhile: its former owner may have stopped listening with the request on its way. What it did is in the log.
+            var moved = Volatile.Read(ref _moved[lane.Partition]).Task;
+            if (_ownership.OwnsPartition(lane.Partition))
+            {
+                _ = asked.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+                throw new TimeoutException("The partition moved here.");
+            }
+
+            await Task.WhenAny(asked, moved).ConfigureAwait(false);
+        }
+
+        var answer = ForwardedObservations.ReadAnswer(await asked.ConfigureAwait(false));
         if (!answer.Here)
         {
             return null;

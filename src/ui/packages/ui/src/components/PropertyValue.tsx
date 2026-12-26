@@ -8,10 +8,19 @@ export interface PropertyValueProps {
   unit?: string;
   isStale?: boolean;
   lastSeen?: Date | string;
+  /** The zone `lastSeen` is shown in; the browser's by default. */
+  timeZone?: string;
   className?: string;
 }
 
-export function PropertyValue({ value, unit, isStale = false, lastSeen, className }: PropertyValueProps): ReactNode {
+export function PropertyValue({
+  value,
+  unit,
+  isStale = false,
+  lastSeen,
+  timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
+  className,
+}: PropertyValueProps): ReactNode {
   const t = useT('app');
   const { culture } = useCulture();
 
@@ -19,7 +28,7 @@ export function PropertyValue({ value, unit, isStale = false, lastSeen, classNam
   const staleText = t('property.stale');
   const lastSeenText = lastSeen
     ? t('property.lastSeen', {
-        time: formatDateTime(lastSeen, { culture, timeZone: 'UTC', style: 'short' }),
+        time: formatDateTime(lastSeen, { culture, timeZone, style: 'short' }),
       })
     : '';
 

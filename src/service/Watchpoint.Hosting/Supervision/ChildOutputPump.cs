@@ -26,12 +26,14 @@ internal sealed class ChildOutputPump : IDisposable
     private readonly CancellationTokenSource _abort = new();
     private readonly Lock _gate = new();
     private readonly List<(string Contains, TaskCompletionSource<bool> Seen)> _waiters = [];
+    private readonly Func<string, string>? _filter;
     private long _dropped;
     private Task _readers = Task.CompletedTask;
     private Task _writer = Task.CompletedTask;
 
-    public ChildOutputPump(string child, ILogger childLogger, ILogger hostLogger, LogLevel stderrLevel, int capacity)
+    public ChildOutputPump(string child, ILogger childLogger, ILogger hostLogger, LogLevel stderrLevel, int capacity, Func<string, string>? filter = null)
     {
+        _filter = filter;
         _child = child;
         _childLogger = childLogger;
         _hostLogger = hostLogger;
@@ -190,7 +192,7 @@ internal sealed class ChildOutputPump : IDisposable
         {
             try
             {
-                HostingLog.LogChildOutput(_childLogger, isError ? _stderrLevel : LogLevel.Information, _child, text);
+                HostingLog.LogChildOutput(_childLogger, isError ? _stderrLevel : LogLevel.Information, _child, _filter is null ? text : _filter(text));
                 ReportDropped();
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)

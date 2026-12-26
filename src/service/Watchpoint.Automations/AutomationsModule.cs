@@ -50,6 +50,7 @@ public static class AutomationsModule
         services.AddSingleton<TriggerPositions>();
         services.AddSingleton<ISnapshotParticipant>(sp => sp.GetRequiredService<TriggerPositions>());
         services.AddSingleton<Func<ICommandService>>(sp => sp.GetRequiredService<ICommandService>);
+        services.AddSingleton<Func<IAutomationEffects>>(sp => sp.GetRequiredService<IAutomationEffects>);
         services.AddSingleton<IPartitionSubscriber, AutomationSubscriber>();
 
         // The engine (AUT §7): on the node that holds the lease; the runs are known on every node.
@@ -68,6 +69,7 @@ public static class AutomationsModule
 
         // Starts by hand and the end of runs (AUT §7.6), on every node.
         services.AddSingleton<AutomationControl>();
+        services.AddSingleton<OperatorQuestions>();
         return services;
     }
 

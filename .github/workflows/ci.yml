@@ -125,6 +125,15 @@ jobs:
       - name: Pinned nats-server
         run: tools/ci/fetch-nats-server.sh linux-amd64.tar.gz ci-output/nats
 
+      - name: Cache go2rtc
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ci-output/media/archives
+          key: go2rtc-${{ runner.os }}-${{ hashFiles('deploy/versions.env') }}
+
+      - name: Pinned go2rtc
+        run: tools/ci/fetch-media.sh linux-amd64 ci-output/media gateway
+
       # The test projects hold many copies of the same assemblies: a long compression window stores each once.
       - name: Pack
         run: |
@@ -284,7 +293,8 @@ jobs:
     name: Licensing portal
     needs: changes
     if: ${{ needs.changes.outputs.portal == 'true' }}
-    runs-on: ubuntu-latest
+    # By name: the library of SoftHSM must fit the Ubuntu of the portal's images (LPT §7).
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
       SOLUTION: src/portal/Portal.slnx
@@ -301,6 +311,13 @@ jobs:
           path: ${{ env.NUGET_PACKAGES }}
           key: nuget-portal-${{ runner.os }}-${{ hashFiles('src/portal/**/packages.lock.json', 'tests/portal/**/packages.lock.json') }}
           restore-keys: nuget-portal-${{ runner.os }}-
+
+      # A hardware token in software, for the test of the signer (LPT-U-046).
+      - name: SoftHSM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends softhsm2
+          dpkg-query --show softhsm2
 
       - name: Restore
         run: dotnet restore "$SOLUTION"
@@ -358,12 +375,13 @@ jobs:
         with:
           fetch-depth: 0
 
-      # gitleaks CLI (MIT) from its official image; scans the full history.
+      # gitleaks CLI (MIT) from its official image; scans the full history of the checked-out commit. By default it reads every branch,
+      # and the checkout fetches them all: a finding on one branch would then fail the pull requests of all others.
       - name: gitleaks
         run: >
           docker run --rm -v "$PWD:/repo" -w /repo
           ghcr.io/gitleaks/gitleaks:v8.30.1
-          git --redact --verbose --exit-code 1 --config .gitleaks.toml /repo
+          git --redact --verbose --exit-code 1 --config .gitleaks.toml --log-opts="--full-history HEAD" /repo
 
   semgrep:
     name: Static analysis (Semgrep CE)

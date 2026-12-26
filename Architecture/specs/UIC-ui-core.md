@@ -225,6 +225,7 @@ CSS variables (light, dark — default for control rooms — and high-contrast t
 |---|---|
 | Surfaces | `--wp-bg`, `--wp-surface`, `--wp-surface-raised`, `--wp-border` |
 | Text | `--wp-text`, `--wp-text-muted`, `--wp-text-inverse` |
+| Accent | `--wp-accent`, `--wp-accent-fg`: links, primary buttons, focus rings and outlines (text contrast ≥ 4.5:1 on every surface, checked by test) |
 | States | `--wp-state-alarm`, `-fault`, `-warning`, `-normal-active`, `-normal`, `-maintenance`, `-disabled`, `-offline`, `-unknown` (each with `-bg` and `-fg` variants, contrast ≥ 4.5:1 checked by test) |
 | Priority bands (M2) | `--wp-prio-critical`, `-high`, `-medium`, `-low`, `-info` |
 | Spacing, radius, font sizes | Tailwind scale; fonts Noto Sans / Noto Sans Arabic bundled (OFL) |

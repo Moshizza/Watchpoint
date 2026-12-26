@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Watchpoint.Portal.Contracts</RootNamespace>
+    <Description>What the licensing portal and its signer say to each other (spec LPT §7).</Description>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.Net.Client" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Protobuf Include="signer.proto" GrpcServices="Both" Access="Internal" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Watchpoint.Portal" />
+    <InternalsVisibleTo Include="Watchpoint.Portal.Signer" />
+    <InternalsVisibleTo Include="Watchpoint.Portal.Tests" />
+  </ItemGroup>
+
+</Project>

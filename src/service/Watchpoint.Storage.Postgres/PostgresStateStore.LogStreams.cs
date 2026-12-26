@@ -11,7 +11,7 @@ internal sealed partial class PostgresStateStore : IEventLogIdentityStore
     {
         await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var command = new NpgsqlCommand(
-            "SELECT generation, created, sequence, record_id, record_time, replaced_at, newest_had, newest_now, acknowledged_at, acknowledged_by, resume_from "
+            "SELECT generation, created, sequence, record_id, record_time, replaced_at, newest_had, newest_now, acknowledged_at, acknowledged_by, resume_from, known_as "
             + "FROM wp_state.log_streams WHERE stream = @stream",
             connection);
         command.Parameters.AddWithValue("stream", stream);
@@ -26,7 +26,8 @@ internal sealed partial class PostgresStateStore : IEventLogIdentityStore
             ? new EventLogReplacement(at, Time(6), Time(7), Time(8), reader.IsDBNull(9) ? null : reader.GetString(9), reader.IsDBNull(10) ? 1 : reader.GetInt64(10))
             : null;
         return new EventLogIdentity(
-            stream, reader.GetInt32(0), reader.GetInt64(1), reader.GetInt64(2), reader.IsDBNull(3) ? null : reader.GetString(3), Time(4), replaced);
+            stream, reader.GetInt32(0), reader.GetInt64(1), reader.GetInt64(2), reader.IsDBNull(3) ? null : reader.GetString(3), Time(4), replaced,
+            reader.IsDBNull(11) ? null : reader.GetInt64(11));
     }
 
     async Task<bool> IEventLogIdentityStore.TryWriteAsync(EventLogIdentity row, int? expectedGeneration, CancellationToken ct)
@@ -34,10 +35,10 @@ internal sealed partial class PostgresStateStore : IEventLogIdentityStore
         await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var command = new NpgsqlCommand(
             expectedGeneration is null
-                ? "INSERT INTO wp_state.log_streams (stream, generation, created, sequence, record_id, record_time, replaced_at, newest_had, newest_now, acknowledged_at, acknowledged_by, resume_from) "
-                    + "VALUES (@stream, @generation, @created, @sequence, @record, @time, @at, @had, @now, @ackAt, @ackBy, @resume) ON CONFLICT (stream) DO NOTHING"
+                ? "INSERT INTO wp_state.log_streams (stream, generation, created, sequence, record_id, record_time, replaced_at, newest_had, newest_now, acknowledged_at, acknowledged_by, resume_from, known_as) "
+                    + "VALUES (@stream, @generation, @created, @sequence, @record, @time, @at, @had, @now, @ackAt, @ackBy, @resume, @knownAs) ON CONFLICT (stream) DO NOTHING"
                 : "UPDATE wp_state.log_streams SET generation = @generation, created = @created, sequence = @sequence, record_id = @record, record_time = @time, "
-                    + "replaced_at = @at, newest_had = @had, newest_now = @now, resume_from = @resume, "
+                    + "replaced_at = @at, newest_had = @had, newest_now = @now, resume_from = @resume, known_as = @knownAs, "
                     // Within a generation an acknowledgement given meanwhile stays.
                     + "acknowledged_at = CASE WHEN generation = @generation THEN acknowledged_at ELSE @ackAt END, "
                     + "acknowledged_by = CASE WHEN generation = @generation THEN acknowledged_by ELSE @ackBy END "
@@ -56,6 +57,7 @@ internal sealed partial class PostgresStateStore : IEventLogIdentityStore
         Add("ackAt", NpgsqlDbType.TimestampTz, row.Replaced?.AcknowledgedAt?.UtcDateTime);
         Add("ackBy", NpgsqlDbType.Text, row.Replaced?.AcknowledgedBy);
         Add("resume", NpgsqlDbType.Bigint, row.Replaced?.ResumeFrom);
+        Add("knownAs", NpgsqlDbType.Bigint, row.KnownAs);
         if (expectedGeneration is { } expected)
         {
             Add("expected", NpgsqlDbType.Integer, expected);

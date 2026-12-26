@@ -30,6 +30,8 @@ internal static class ExternalSignInEndpoints
         providers.MapGet("/", ListProvidersAsync).RequirePermission(AuthEndpoints.UsersView).WithName("IdentityProviders_List").WithSummary("LDAP and OIDC providers");
         providers.MapGet("/{id:guid}", GetProviderAsync).RequirePermission(AuthEndpoints.UsersView).WithName("IdentityProviders_Get").WithSummary("One provider");
         providers.MapPost("/", CreateProviderAsync).RequirePermission(UsersEdit).WithName("IdentityProviders_Create").WithSummary("Create a provider (administrators)");
+        providers.MapPost("/test", TestProviderAsync).RequirePermission(UsersEdit).Heavy().WithName("IdentityProviders_Test")
+            .WithSummary("Test the settings of a provider, saved or not (administrators, audited); with id and without secret the stored one is used");
         providers.MapPut("/{id:guid}", UpdateProviderAsync).RequirePermission(UsersEdit).Versioned().WithName("IdentityProviders_Update")
             .WithSummary("Replace a provider; secret omitted keeps it, empty removes it");
         providers.MapDelete("/{id:guid}", DeleteProviderAsync).RequirePermission(UsersEdit).WithName("IdentityProviders_Delete").WithSummary("Delete a provider and its account links");
@@ -44,6 +46,8 @@ internal static class ExternalSignInEndpoints
         public IdentityProviderDraft Draft() => new(Name ?? string.Empty, Kind ?? (IdentityProviderKind)(-1), Enabled ?? true, Order ?? 0,
             Provisioning ?? ProvisioningMode.Jit, Mappings, Ldap, Oidc);
     }
+
+    internal sealed record ProviderTestBody(Guid? Id, ProviderBody? Provider, string? Login);
 
     private static async Task<IResult> ListOidcProvidersAsync(HttpContext http, [FromServices] IOidcSignIn oidc) =>
         ApiResults.Ok(await oidc.ListProvidersAsync(http.RequestAborted).ConfigureAwait(false));
@@ -107,6 +111,10 @@ internal static class ExternalSignInEndpoints
     private static async Task<IResult> UpdateProviderAsync(Guid id, ProviderBody body, HttpContext http, [FromServices] IIdentityProviderStore store) =>
         HttpResults.From(await store.UpdateAsync(id, body.Draft(), body.Secret, http.ExpectedVersion() ?? -1, Context(http), http.RequestAborted).ConfigureAwait(false),
             p => HttpResults.Versioned(p, p.Version));
+
+    private static async Task<IResult> TestProviderAsync(ProviderTestBody body, HttpContext http, [FromServices] IIdentityProviderTester tester) => body.Provider is { } provider
+        ? HttpResults.From(await tester.TestAsync(body.Id, provider.Draft(), provider.Secret, body.Login, Context(http), http.RequestAborted).ConfigureAwait(false), ApiResults.Ok)
+        : HttpResults.Problem(CommonErrors.ValidationFailed([FieldError.Create("/provider", CommonErrorCodes.ValueRequired)]));
 
     private static async Task<IResult> DeleteProviderAsync(Guid id, HttpContext http, [FromServices] IIdentityProviderStore store) =>
         HttpResults.From(await store.DeleteAsync(id, Context(http), http.RequestAborted).ConfigureAwait(false));

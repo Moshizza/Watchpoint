@@ -33,6 +33,12 @@ internal enum AlarmActionVerb
 
     /// <summary>Answer a step of the procedure.</summary>
     AnswerStep,
+
+    /// <summary>Acknowledge when nobody has, and close.</summary>
+    Finish,
+
+    /// <summary>Change the priority.</summary>
+    SetPriority,
 }
 
 /// <summary>
@@ -61,6 +67,9 @@ internal sealed record AlarmAction(AlarmActionVerb Kind, IReadOnlyList<AlarmId> 
 
     /// <summary>Gets a value indicating whether the actor may close without the report the rule requires.</summary>
     public bool MayCloseWithoutReport { get; init; }
+
+    /// <summary>Gets the new priority.</summary>
+    public int? Priority { get; init; }
 
     /// <summary>Gets the step of the procedure.</summary>
     public string? Step { get; init; }
@@ -117,7 +126,7 @@ internal sealed class AlarmActionHandler(AlarmRuntime runtime, AlarmActionRights
 
             runtime.Publish(context, transitions, operation: operation.Id);
             errors.Add(null);
-            if (systemLog is not null && transitions[0].Alarm.Source.Device is null)
+            if (systemLog is not null && transitions.Count > 0 && transitions[0].Alarm.Source.Device is null)
             {
                 written.Add(systemLog.WhenWrittenAsync(record));
             }
@@ -159,6 +168,8 @@ internal sealed class AlarmActionHandler(AlarmRuntime runtime, AlarmActionRights
         AlarmActionVerb.Unshelve => alarms.Unshelve(id, action.Actor, now),
         AlarmActionVerb.Close => alarms.Close(id, action.Actor, action.Text, now, action.MayCloseWithoutReport),
         AlarmActionVerb.AnswerStep => alarms.AnswerProcedureStep(id, action.Actor, action.Step!, action.Answer!, now),
+        AlarmActionVerb.Finish => alarms.Finish(id, action.Actor, action.Text, now, action.MayCloseWithoutReport),
+        AlarmActionVerb.SetPriority => alarms.SetPriority(id, action.Actor, action.Priority!.Value, now),
         _ => throw new InvalidOperationException($"Unknown alarm action {action.Kind}."),
     };
 

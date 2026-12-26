@@ -1,9 +1,12 @@
 using System.Diagnostics;
 using System.Text;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integrations.Contracts;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
@@ -99,6 +102,47 @@ public sealed class IrtPipContractTests(PostgresContainerFixture postgres)
     }
 
     [Fact]
+    public async Task X_IRT_PIP_C_005_A_partition_without_an_owner_holds_up_only_its_own_devices()
+    {
+        var ownership = new TestWorkOwnership();
+        for (var p = 0; p < Partitioning.PartitionCount; p++)
+        {
+            ownership.Gain(p, 1);
+        }
+
+        await using var node = await ContractNode.StartAsync(postgres, nameof(X_IRT_PIP_C_005_A_partition_without_an_owner_holds_up_only_its_own_devices), Ct,
+            new ContractNodeOptions { Seed = false, After = services => services.AddSingleton<IWorkOwnership>(ownership) });
+        var connecting = ConnectAsync(node, doors: 40);
+        await Eventually.UntilAsync(() => ownership.Declared.Count > 0, TestTimeouts.Container, "the connection asks for a node", ct: Ct);
+        ownership.Gain(ownership.Declared.Single(), 1);
+        var (connection, context) = await connecting;
+        var devices = DevicesOf(node, connection);
+        await context.Sink.FlushAsync(Ct);
+        var stuck = Partitioning.Of(devices[ProbePackage.Door(0).NativeId]);
+        var others = Enumerable.Range(0, 40).Where(i => Partitioning.Of(devices[ProbePackage.Door(i).NativeId]) != stuck).ToArray();
+
+        // The owner of one partition is gone: nobody takes its observations until the partition is taken over.
+        ownership.Lose(stuck);
+        context.Sink.ReportEvent(ProbePackage.Door(0), Forced);
+        await Task.Delay(TimeSpan.FromMilliseconds(200), TimeProvider.System, Ct);
+        foreach (var i in others)
+        {
+            context.Sink.ReportEvent(ProbePackage.Door(i), Forced);
+        }
+
+        var reported = Stopwatch.StartNew();
+        await Eventually.UntilAsync(async () => (await EventDevicesAsync(node)).Count == others.Length, TimeSpan.FromSeconds(5), "the events of the other partitions", TimeSpan.FromMilliseconds(50), Ct);
+        reported.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(1));
+        await context.Sink.FlushAsync(Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        var first = context.Sink.FlushAsync([ProbePackage.Door(0)], Ct).AsTask();
+        first.IsCompleted.ShouldBeFalse("its event is not in the log");
+
+        ownership.Gain(stuck, 2);
+        await first.WaitAsync(TestTimeouts.Container, Ct);
+        (await EventDevicesAsync(node)).ShouldBe([.. others.Append(0).Select(i => devices[ProbePackage.Door(i).NativeId])], ignoreOrder: true, "each event once");
+    }
+
+    [Fact]
     public async Task X_IRT_PIP_C_004_No_event_up_to_the_persisted_cursor_is_lost_in_a_crash()
     {
         await using var node = await StartAsync(nameof(X_IRT_PIP_C_004_No_event_up_to_the_persisted_cursor_is_lost_in_a_crash));
@@ -164,6 +208,9 @@ public sealed class IrtPipContractTests(PostgresContainerFixture postgres)
 
     private static async Task<HashSet<DateTimeOffset>> EventTimesAsync(ContractNode node) =>
         [.. (await node.ReadLogAsync(Ct)).Where(r => r.Envelope.Kind == RecordKinds.Event).Select(r => r.Envelope.Src!.Value)];
+
+    private static async Task<List<DeviceId>> EventDevicesAsync(ContractNode node) =>
+        [.. (await node.ReadLogAsync(Ct)).Where(r => r.Envelope.Kind == RecordKinds.Event && r.Envelope.Dev is not null).Select(r => r.Envelope.Dev!.Value)];
 
     /// <summary>Holds every ingest call while closed: a stalled pipeline.</summary>
     private sealed class IngestGate

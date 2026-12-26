@@ -506,7 +506,6 @@ function ActionItem(props: {
         <fieldset disabled={props.disabled} data-testid={`action-${props.index}-form`}>
           <NotifyForm
             parameters={action.parameters}
-            groups={props.groups}
             onChange={(parameters) => {
               props.onChange({ ...action, parameters });
             }}

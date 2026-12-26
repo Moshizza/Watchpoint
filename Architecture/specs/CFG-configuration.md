@@ -137,7 +137,7 @@ in the draft and for the **publisher** in the publish transaction. Permissions `
 - A local account that a publish creates, or that a rollback brings back (same id), has **no password** and cannot sign in until an administrator
   sets one; the draft lists each as the warning `identity.user.no_password` (`login`).
 - `identity.provider` is `{ name, kind, enabled, order, provisioning, mappings, ldap | oidc, hasSecret }`; `hasSecret` is read-only. A new secret is
-  sent as `secret: { "$secret": … }` (§6.3) and moved to IDN's own vault secret; none keeps the one in use; settings that need none remove it.
+  sent as `secret: { "$secret": … }` (§6.3) and moved to IDN's own vault secret; none keeps the one in use, for the same target (IDN §8.1); settings that need none remove it.
   Mappings refer to `identity.user` (template) and `rights.userGroup`. Disabling or deleting a provider warns with the number of accounts that
   sign in through it (`identity.provider.users_affected`, `count`). Undoing a deletion needs the secret again (`/secret`, `common.value.required`);
   undoing a change of the secret alone does not bring the old one back.

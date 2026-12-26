@@ -166,6 +166,8 @@ delivered, and the user is told: `quietCalendarMissing` is true in `GET /me/noti
   changing it in the profile makes it unverified again.
 - Contacts: audit records name the contact and list its personal fields as redacted (never their
   values); privacy erasure deletes the contact and blanks address, label and bodies of its messages.
+- A contact needs an e-mail address or a phone number (`notifications.contact.invalid`, reason `no_address`). One that rosters name cannot be deleted:
+  `notifications.contact.in_use`, whose `reason` has the names of these rosters (T5.05b).
 
 ## 6. Templates (T5.04)
 
@@ -390,6 +392,8 @@ A roster says who is told of an alarm at a given time, and who when nobody of th
   those switched off). NOT asks ALM for the `Notify` actions, in force or as the draft leaves them (`IAlarmNotifyActions`).
 - The calendars of a roster are reported to SCH (§7.1): a calendar in use is not deleted.
 - `GET /api/v1/rosters/{id}/on-duty?at=`: `onDuty` and `fallback` with `kind`, `id`, `name`, `reachable`, and `usesFallback`.
+- `GET /api/v1/rosters/{id}/plan?from=&to=` (days, both included, at most 62; T5.05b): the same for every day in the time zone of the roster: `timeZone`, `fallback` and
+  `days[]` with `date` and `spans[]` (`from`, `to`, `onDuty`, `usesFallback`). The spans of a day have no hole; a new one begins where the people on duty change.
 - The audit has the ids of users, groups and contacts, never an ad-hoc address.
 
 ## 11. Flood summaries and quotas (T5.05)

@@ -85,7 +85,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     /// <summary>Gets a rule in force.</summary>
     /// <param name="id">The rule.</param>
     /// <returns>The rule, or <see langword="null"/>.</returns>
-    public AlarmRule? Rule(AlarmRuleId id) => rules.Index.Rules.FirstOrDefault(r => r.Rule.Id == id)?.Rule;
+    public AlarmRule? Rule(AlarmRuleId id) => rules.Index.Rules.FirstOrDefault(r => r.Rule.Id == id)?.Rule ?? Rules.AutomationRules.Find(id);
 
     /// <summary>
     /// Emits the records of transitions, tells the listeners and queues the actions they trigger (not during a recovery replay). Notifications are

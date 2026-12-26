@@ -145,6 +145,54 @@ export function createItemNodes(options: StageOptions, pictures: PictureNodes) {
     }
   };
 
+  /** One invisible shape that is picked, instead of every shape of the drawing. */
+  const hitArea = (item: DrawItem) => {
+    const { x, y, rotation, scale } = item.placement;
+    const node = new Konva.Group({ x, y, rotation, scaleX: scale, scaleY: scale, name: `hit-${item.id}` });
+    const [first] = item.shapes;
+    const clear = 'rgba(0,0,0,0)';
+    const area =
+      first?.draw === 'symbol'
+        ? new Konva.Circle({ radius: first.size / 2 + 3, fill: clear })
+        : first?.draw === 'line'
+          ? new Konva.Line({ points: first.points.flat(), closed: true, fill: clear })
+          : new Konva.Rect(
+              first?.draw === 'rect' || first?.draw === 'text'
+                ? set({
+                    x: first.x,
+                    y: first.y,
+                    width: first.draw === 'rect' ? first.w : (first.width ?? 100),
+                    height: first.draw === 'rect' ? first.h : first.size * 1.4,
+                    fill: clear,
+                  })
+                : { width: 32, height: 32, fill: clear },
+            );
+    area.name('hit');
+    node.add(area);
+    node.on('click tap', (event) => {
+      // Not the other mouse buttons: the right one is the context menu's.
+      if (!('button' in event.evt) || event.evt.button === 0) {
+        options.onActivate?.(item, false);
+      }
+    });
+    node.on('dblclick dbltap', () => {
+      options.onActivate?.(item, true);
+    });
+    node.on('mouseenter', () => {
+      const stage = node.getStage();
+      if (stage !== null) {
+        stage.container().style.cursor = 'pointer';
+      }
+    });
+    node.on('mouseleave', () => {
+      const stage = node.getStage();
+      if (stage !== null) {
+        stage.container().style.cursor = '';
+      }
+    });
+    return node;
+  };
+
   const itemNode = (item: DrawItem) => {
     const { x, y, rotation, scale } = item.placement;
     const node = new Konva.Group({ id: item.id, x, y, rotation, scaleX: scale, scaleY: scale });
@@ -170,7 +218,7 @@ export function createItemNodes(options: StageOptions, pictures: PictureNodes) {
         ),
       );
     }
-    return { item, node, label };
+    return { item, node, label, hit: item.action === undefined ? undefined : hitArea(item) };
   };
 
   return itemNode;
