@@ -385,8 +385,9 @@ Settings (`wp_historyconfig.settings`, published as `history.settings`, CFG §4;
 
 TimescaleDB: `add_retention_policy(table, INTERVAL)`, replaced only when the limit changed (removing a
 policy stops its running job and erases its run statistics) and one node at a time (advisory lock; no
-wait for a lock is longer than 2 s). A
-failed pass is retried with back-off (1 s to 60 s), not at the next interval. Without TimescaleDB:
+wait for a lock is longer than 2 s). With a new limit, what is too old goes at once, in the transaction that sets it: the job of a policy starts when
+TimescaleDB has a background worker free, which can take minutes on a busy server. What cannot be dropped then (a lock, a dependent object) is left to the
+job. A failed pass is retried with back-off (1 s to 60 s), not at the next interval. Without TimescaleDB:
 `RetentionManager` drops monthly partitions entirely older than retention and creates future
 partitions, on a fixed daily interval (`History:RetentionInterval` is not in `appsettings`, only
 test-overridable; it does not pin to a time of day).

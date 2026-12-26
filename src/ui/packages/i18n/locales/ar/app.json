@@ -1391,6 +1391,8 @@
       "startWait": "بدء المؤقت",
       "photo": "صورة",
       "photoAttached": "تم إرفاق الصورة",
+      "photoSending": "جارٍ إرسال الصورة…",
+      "photoRefused": "لم تُرسل: الصورة ملف PNG أو JPEG حتى {max} ميغابايت.",
       "falseAlarm": "إنذار كاذب"
     },
     "sound": {

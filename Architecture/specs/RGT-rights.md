@@ -297,17 +297,20 @@ public sealed record CopyOperation(Guid Id, CopyRequest Request, UserId Actor, D
     IReadOnlyList<FieldWriteFailure>? FieldFailures = null /* §8.1 step 7 */);
 public sealed record FieldWriteFailure(string Kind /* user | group */, Guid Id, string Code);
 
-// Used by IDN directory sync (group → template mapping): merges the template's grants into the user, source DirectoryMapping,
-// written to the grant store directly (system change, no CFG version). Returns the number of grants added.
+// Used by IDN directory sync (group → template mapping): the user has the template's grants, source DirectoryMapping, and no
+// longer those of that source that the template does not give (all of them without a template; none while !groupsComplete).
+// A template user that was deleted gives nothing: the same, and rights.copy.source_unknown (IDN logs it, 2762, and the sign-in goes on).
+// Written to the grant store directly (system change, no CFG version). Returns the number of grants added and taken away.
 public interface IDirectoryRightsMapping
 {
-    Task<Result<int>> ApplyTemplateAsync(UserId user, UserId templateUser, Guid providerId, string groupDn, CancellationToken ct);
+    Task<Result<int>> ApplyTemplateAsync(UserId user, UserId? templateUser, Guid providerId, string groupDn, bool groupsComplete, CancellationToken ct);
 }
 ```
 
 IDN calls it through its hook `IDirectoryMappingTarget` (IDN §8 step 4), implemented by RGT's `DirectoryMappingTarget`:
 the template of the first matching mapping through `ApplyTemplateAsync`, then the mapped user groups (members added and
-removed as a system change, no actor check; a group deleted since is skipped and reported as `rights.group.not_found`).
+removed as a system change, no actor check; a group to add that was deleted since is skipped and reported as
+`rights.group.not_found`).
 
 Skip reasons of a target: `rights.copy.target_unknown`, `rights.copy.target_is_source`,
 `rights.self_change_forbidden` (the actor), `rights.copy.target_administrator` (with `skipAdministrators`, and always when the

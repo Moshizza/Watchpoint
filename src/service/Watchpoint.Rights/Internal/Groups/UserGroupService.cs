@@ -145,7 +145,12 @@ internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEv
             var (id, member) = change;
             if (!_groups.TryGetValue(id, out var group))
             {
-                missing.Add(id);
+                // Out of a group that is gone: nothing to do.
+                if (member)
+                {
+                    missing.Add(id);
+                }
+
                 changes.Dequeue();
                 continue;
             }

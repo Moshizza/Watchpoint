@@ -13,6 +13,8 @@ export interface Desktop {
   /** Adds a site profile from the profiles page; the window then loads the node UI (DSK §4). */
   addSite(url: string): Promise<void>;
   signIn(login: string, password: string): Promise<void>;
+  /** The first step of a sign-in that asks for more after the password (IDN §10). */
+  enterPassword(login: string, password: string): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -43,11 +45,17 @@ export async function launchDesktop(
     env,
   });
   const page = await app.firstWindow();
+  const enterPassword = async (login: string, password: string) => {
+    await page.getByLabel('Login').fill(login);
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+  };
 
   return {
     app,
     page,
     userData,
+    enterPassword,
     async addSite(url: string) {
       await expect(page.getByText('No site yet.')).toBeVisible();
       await page.getByLabel('Node address').fill(url);
@@ -60,9 +68,7 @@ export async function launchDesktop(
       // A sign-in can fail with an internal error while the user directory is read synchronously (#272): try again,
       // a few times, when the page shows an error instead of leaving the sign-in form.
       for (let attempt = 1; ; attempt++) {
-        await page.getByLabel('Login').fill(login);
-        await page.getByLabel('Password', { exact: true }).fill(password);
-        await page.getByRole('button', { name: 'Sign in' }).click();
+        await enterPassword(login, password);
         const error = page.getByRole('alert').filter({ hasText: /\S/ });
         const outcome = await Promise.race([
           heading.waitFor({ state: 'hidden', timeout: 15_000 }).then(() => 'signed' as const),
