@@ -57,6 +57,8 @@
     <Compile Include="../Watchpoint.IntegrationTests/Integrations/RemoteHostProcess.cs" Link="Shared/RemoteHostProcess.cs" />
     <Compile Include="../Watchpoint.IntegrationTests/Cluster/NatsTestCluster.cs" Link="Shared/NatsTestCluster.cs" />
     <Compile Include="../Watchpoint.IntegrationTests/Cluster/CuttableLink.cs" Link="Shared/CuttableLink.cs" />
+    <Compile Include="../Watchpoint.IntegrationTests/Video/Go2rtcBinary.cs" Link="Shared/Go2rtcBinary.cs" />
+    <Compile Include="../Watchpoint.IntegrationTests/Video/MediaClient.cs" Link="Shared/MediaClient.cs" />
   </ItemGroup>
 
   <!-- The node starts isolated hosts from integration-host/ (IHO §3). -->

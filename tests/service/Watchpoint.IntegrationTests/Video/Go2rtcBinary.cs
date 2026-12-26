@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using Watchpoint.IntegrationTests.Api;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.Video;
@@ -23,7 +22,7 @@ internal static class Go2rtcBinary
             return;
         }
 
-        var pins = (await File.ReadAllLinesAsync(Path.Combine(ApiNodeFixture.RepositoryRoot(), "deploy", "versions.env"), ct))
+        var pins = (await File.ReadAllLinesAsync(Pins(), ct))
             .Where(l => l.StartsWith("GO2RTC_", StringComparison.Ordinal)).Select(l => l.Split('=', 2)).ToDictionary(l => l[0], l => l[1].Trim());
         var (version, sha256) = (pins["GO2RTC_VERSION"], pins[arm ? "GO2RTC_SHA256_LINUX_ARM64" : "GO2RTC_SHA256_LINUX_AMD64"]);
         var asset = arm ? "go2rtc_linux_arm64" : "go2rtc_linux_amd64";
@@ -51,6 +50,20 @@ internal static class Go2rtcBinary
         using var install = System.Diagnostics.Process.Start("install", ["-m", "0755", cached, Path.Combine(binariesFolder, "go2rtc")]);
         await install.WaitForExitAsync(ct);
         Assert.Equal(0, install.ExitCode);
+    }
+
+    /// <summary>Looked for from here on up: other test projects have this file too.</summary>
+    private static string Pins()
+    {
+        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
+        {
+            if (Path.Combine(folder.FullName, "deploy", "versions.env") is var file && File.Exists(file))
+            {
+                return file;
+            }
+        }
+
+        throw new InvalidOperationException("deploy/versions.env is not above " + AppContext.BaseDirectory);
     }
 
     private static async Task<byte[]> DownloadAsync(Uri url, CancellationToken ct)
