@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
+using Npgsql;
 using Watchpoint.Portal.Accounts;
 using Watchpoint.Portal.Notifications;
 using Watchpoint.Portal.SignIn;
@@ -27,10 +28,12 @@ internal sealed class PortalHarness : IAsyncDisposable
     public const string Password = "correct horse battery";
     private readonly DirectoryInfo _keys = Directory.CreateTempSubdirectory("wp-portal-");
     private readonly WebApplication _app;
+    private readonly string _portal;
 
     private PortalHarness(string owner, string portal, Dictionary<string, string?> settings, Action<IServiceCollection>? services)
     {
         Owner = owner;
+        _portal = portal;
         _app = PortalApp.Build([], builder =>
         {
             builder.WebHost.UseTestServer();
@@ -142,6 +145,11 @@ internal sealed class PortalHarness : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _app.DisposeAsync();
+        await using (var connection = new NpgsqlConnection(_portal))
+        {
+            NpgsqlConnection.ClearPool(connection); // the server has a hundred for all tests
+        }
+
         _keys.Delete(recursive: true);
     }
 }
@@ -242,7 +250,7 @@ internal sealed class MailBox : IMailSender
 
     public int Count => _mails.Count;
 
-    private Mail Take() => _mails.TryTake(out var mail, 10_000, PortalHarness.Ct) ? mail : throw new InvalidOperationException("No e-mail came.");
+    public Mail Take() => _mails.TryTake(out var mail, 10_000, PortalHarness.Ct) ? mail : throw new InvalidOperationException("No e-mail came.");
 
     /// <summary>Waits for the next e-mail and returns it with the user and the token of its link.</summary>
     public (Mail Mail, Guid UserId, string Token) Next()

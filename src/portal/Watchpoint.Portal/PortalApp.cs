@@ -11,8 +11,10 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Serilog;
 using Serilog.Events;
+using Watchpoint.Licensing.Format;
 using Watchpoint.Portal.Accounts;
 using Watchpoint.Portal.CheckIn;
+using Watchpoint.Portal.Issuance;
 using Watchpoint.Portal.Notifications;
 using Watchpoint.Portal.Orders;
 using Watchpoint.Portal.Requests;
@@ -103,6 +105,9 @@ internal static class PortalApp
         services.AddScoped<RequestChecks>();
         services.AddScoped<ReviewService>();
         services.AddScoped<CheckInService>();
+        services.AddScoped<IssueService>();
+        services.AddSingleton<SignerClient>();
+        services.TryAddSingleton(new ProductReader(LicenceDocument.Parse));
         services.TryAddSingleton<IMailSender, SmtpMailSender>();
         services.AddSingleton<MailQueue>();
         services.AddHostedService(provider => provider.GetRequiredService<MailQueue>());
@@ -200,6 +205,7 @@ internal static class PortalApp
         app.MapOrders();
         app.MapSites();
         app.MapReview();
+        app.MapLicences();
     }
 
     // Every change made with the browser's cookies needs the token that only the portal's own pages can read. A service account has none,

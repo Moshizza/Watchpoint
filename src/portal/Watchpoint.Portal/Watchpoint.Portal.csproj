@@ -17,6 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../Watchpoint.Portal.Contracts/Watchpoint.Portal.Contracts.csproj" />
     <ProjectReference Include="../../service/Watchpoint.Licensing.Format/Watchpoint.Licensing.Format.csproj" />
   </ItemGroup>
 
