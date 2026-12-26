@@ -307,6 +307,9 @@ public static class Program
         builder.Services.AddSingleton(sp => sp.GetRequiredService<NatsProcessSpecFactory>().Endpoint());
         if (settings.Nats.Mode == NatsMode.Bundled)
         {
+            builder.Services.AddSingleton<FirstNodeConversion>();
+            builder.Services.AddSingleton<IFirstNodeStatus>(sp => sp.GetRequiredService<FirstNodeConversion>());
+            builder.Services.AddSingleton<Watchpoint.Pipeline.Contracts.IEventLogMoves>(sp => sp.GetRequiredService<FirstNodeConversion>());
             builder.Services.AddStartupTask<BundledNatsStartupTask>();
         }
 

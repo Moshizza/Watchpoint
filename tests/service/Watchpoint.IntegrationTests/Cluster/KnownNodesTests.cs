@@ -59,7 +59,9 @@ public sealed class KnownNodesTests : IAsyncDisposable
         }
 
         await AnsweringAsync(a, a, b, c);
-        (await a.Peers.CountServersAsync(Ct)).ShouldBe(3);
+
+        // A cluster forms with two servers, and counts the third one a moment later.
+        await Eventually.UntilAsync(async () => await a.Peers.CountServersAsync(Ct) == 3, TimeSpan.FromSeconds(30), "three count at first", ct: Ct);
         await using var client = new NatsConnection(NatsOpts.Default with { Url = a.Factory.Endpoint().Url, AuthOpts = NatsClientCheck.AuthOf(a.Factory.Endpoint()) });
         var js = new NatsJSContext(client);
         await js.CreateStreamAsync(new StreamConfig("KEPT", ["kept.>"]) { NumReplicas = 3 }, Ct);

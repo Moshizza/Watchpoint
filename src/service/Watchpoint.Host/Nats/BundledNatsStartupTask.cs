@@ -5,11 +5,12 @@ namespace Watchpoint.Host.Nats;
 
 /// <summary>
 /// Starts the bundled NATS server (spec HST §7.4, <c>Nats:Mode = Bundled</c>) before any module needs it: version
-/// check, generated configuration, supervised start, then a real client connection.
+/// check, the event log of the first node of a cluster (CLU §4.3), generated configuration, supervised start, then a real client connection.
 /// </summary>
 public sealed partial class BundledNatsStartupTask(
     ISupervisor supervisor,
     NatsProcessSpecFactory factory,
+    FirstNodeConversion firstNode,
     TimeProvider timeProvider,
     ILogger<BundledNatsStartupTask> logger) : IStartupTask
 {
@@ -28,6 +29,7 @@ public sealed partial class BundledNatsStartupTask(
     public async Task ExecuteAsync(CancellationToken ct)
     {
         var version = await factory.ReadVersionAsync(timeProvider, ct).ConfigureAwait(false);
+        await firstNode.RunAsync(ct).ConfigureAwait(false);
         var handle = await supervisor.StartAsync(factory.Create(), ct).ConfigureAwait(false);
         if (handle.State != SupervisedProcessState.Running)
         {
@@ -36,7 +38,8 @@ public sealed partial class BundledNatsStartupTask(
         }
 
         var endpoint = factory.Endpoint();
-        await NatsClientCheck.WaitUntilUsableAsync(endpoint, _clientTimeout, timeProvider, ct).ConfigureAwait(false);
+        await firstNode.HelpToStartAsync(NatsClientCheck.WaitUntilUsableAsync(endpoint, _clientTimeout, timeProvider, ct), ct).ConfigureAwait(false);
+        await firstNode.ForgetOldLogAsync(ct).ConfigureAwait(false);
         LogBundledNatsReady(logger, version, endpoint.Url, handle.Pid ?? 0);
     }
 
