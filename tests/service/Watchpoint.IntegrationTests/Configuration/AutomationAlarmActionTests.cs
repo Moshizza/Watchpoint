@@ -42,7 +42,8 @@ public sealed partial class ModuleConfigIntegrationTests
             ("automations.automation", called, EntryOperation.Create, Document("locked", """{"kind":"called","parameters":[{"name":"text","type":"string","required":true}]}""", "by {{trigger.caller}}")),
             ("automations.automation", manual, EntryOperation.Create, Document("by-hand", """{"kind":"manual"}""", "done")));
 
-        using var http = new HttpClient { BaseAddress = node.BaseAddress }.WithToken(((SignInOutcome.Signed)(await SignInAsync(node, "engineer")).Value).Tokens.AccessToken);
+        // Rules and procedures are changed from the desktop only (API §5.3).
+        using var http = new HttpClient { BaseAddress = node.BaseAddress }.WithToken(((SignInOutcome.Signed)(await SignInAsync(node, "engineer", ClientKind.Desktop)).Value).Tokens.AccessToken);
         async Task<(HttpStatusCode Status, string Body)> SaveAsync(string path, object document)
         {
             var response = await http.PostAsJsonAsync(path, document, ApiJson.Options, Ct);

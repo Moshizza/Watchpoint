@@ -9953,7 +9953,7 @@
         "tags": [
           "Configuration"
         ],
-        "summary": "Per-entry diff against live (CFG §7.4)",
+        "summary": "Per-entry diff against live (CFG §7.4), with the names of the objects by id (CFG §7.5)",
         "operationId": "Drafts_Diff",
         "parameters": [
           {

@@ -868,8 +868,8 @@ public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixtur
         return editor;
     }
 
-    private static Task<Result<SignInOutcome>> SignInAsync(ConnectionNode node, string login) => node.Services.GetRequiredService<IAuthenticationService>()
-        .SignInLocalAsync(new SignInRequest(login, UserPassword, new ClientContext(ClientKind.Web, login)), Ct);
+    private static Task<Result<SignInOutcome>> SignInAsync(ConnectionNode node, string login, ClientKind client = ClientKind.Web) => node.Services.GetRequiredService<IAuthenticationService>()
+        .SignInLocalAsync(new SignInRequest(login, UserPassword, new ClientContext(client, login)), Ct);
 
     private static async Task<string> ReadSecretAsync(ConnectionNode node, IdentityProvider provider) =>
         (await node.Services.GetRequiredService<Watchpoint.Identity.Internal.Providers.IdentityProviderStore>().UseSecretAsync(provider, "test", s => s, Ct)).Value;
