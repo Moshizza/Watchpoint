@@ -1,7 +1,8 @@
 /**
  * SYN-E-002 — web page widgets in the desktop shell (spec SYN §4, DSK §6): a listed page is shown and can reach nothing
  * of the shell; it cannot leave its frame, open a window or another program; a redirect to an address that is not listed
- * and a certificate the machine does not trust show nothing.
+ * and a certificate the machine does not trust show nothing. A web link opens outside only after the question, one that
+ * is not listed opens nothing, and the copied link of a device leads back to it.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
@@ -116,6 +117,17 @@ test('SYN-E-002 web page widgets in the shell', async () => {
     w: 240,
     h: 160,
   });
+  await expect.poll(() => admin.connectionState('Simulator'), { timeout: 30_000 }).toBe('connected');
+  const door = await admin.device('door-0001');
+  const link = (name: string, url: string, x: number) => ({
+    id: crypto.randomUUID(),
+    type: 'link',
+    layer,
+    target: { url },
+    label: { en: name },
+    x,
+    y: 240,
+  });
   const created = await admin.raw('POST', '/api/v1/drafts', { body: { name: 'Web plan' } });
   const draft = ((await created.json()) as { id: string }).id;
   const written = await admin.raw('PUT', `/api/v1/drafts/${draft}/entries`, {
@@ -128,9 +140,16 @@ test('SYN-E-002 web page widgets in the shell', async () => {
         id,
         kind: 'plan',
         name: { en: 'Web plan' },
-        canvas: { width: 900, height: 300 },
+        canvas: { width: 900, height: 320 },
         layers: [{ id: layer, name: { en: 'Pages' } }],
-        elements: [widget(`${listed}/ok`, 20), widget(`${listed}/redirect`, 320), widget(`${untrusted}/unknown`, 620)],
+        elements: [
+          widget(`${listed}/ok`, 20),
+          widget(`${listed}/redirect`, 320),
+          widget(`${untrusted}/unknown`, 620),
+          link('Manual', `${listed}/manual`, 20),
+          link('Old manual', `${listed}/old`, 320),
+          { id: crypto.randomUUID(), type: 'device', layer, device: door.id, x: 620, y: 240 },
+        ],
       },
     },
   });
@@ -152,6 +171,12 @@ test('SYN-E-002 web page widgets in the shell', async () => {
       return Promise.resolve();
     };
   });
+  // As after a change of the list: the second link was listed when the plan was published and is not any more.
+  await app
+    .context()
+    .route('**/api/v1/synoptics/web-addresses', (route) =>
+      route.fulfill({ json: { items: [listed, untrusted], links: [`${listed}/manual`] } }),
+    );
   await desktop.addSite(node.url);
   await desktop.signIn(adminLogin, adminPassword);
   await shell.getByRole('button', { name: 'Synoptics' }).click();
@@ -174,5 +199,40 @@ test('SYN-E-002 web page widgets in the shell', async () => {
   expect(asked.filter((a) => a.startsWith('5444'))).toEqual([]);
   expect(asked.filter((a) => a.includes('127.0.0.1'))).toEqual([]);
   expect(shell.url()).toBe(address);
-  expect(await app.evaluate(() => (globalThis as { asks?: string[] }).asks)).toEqual([]);
+  const asks = () => app.evaluate(() => (globalThis as { asks?: string[] }).asks ?? []);
+  expect(await asks()).toEqual([]);
+
+  // A link that is not listed says so and opens nothing.
+  const list = shell.getByRole('navigation', { name: 'On this plan' });
+  await list.getByRole('button', { name: 'Old manual' }).click();
+  await expect(shell.getByText('This address is not allowed here.')).toBeVisible();
+  expect(await asks()).toEqual([]);
+  // A listed one: the shell asks first, and only a yes opens the browser.
+  await list.getByRole('button', { name: 'Manual', exact: true }).click();
+  await expect.poll(asks).toEqual(['dialog']);
+  await app.evaluate(({ dialog }) => {
+    dialog.showMessageBox = (() => {
+      (globalThis as { asks?: string[] }).asks?.push('dialog');
+      return Promise.resolve({ response: 0, checkboxChecked: false });
+    }) as typeof dialog.showMessageBox;
+  });
+  await list.getByRole('button', { name: 'Manual', exact: true }).click();
+  await expect.poll(asks).toEqual(['dialog', 'dialog', `${listed}/manual`]);
+  expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
+
+  // The copied link of the door leads back to the plan, on the door.
+  await list.getByRole('button', { name: 'Door 0001' }).click({ button: 'right' });
+  await shell.getByRole('menuitem', { name: 'Copy link' }).click();
+  const copied = () => app.evaluate(({ clipboard }) => clipboard.readText());
+  await expect.poll(copied).toContain(`/synoptics/${id}?focus=${door.id}`);
+  const pasted = await copied();
+  expect(pasted).not.toContain('profile=');
+  await shell.getByRole('button', { name: 'Synoptics' }).click();
+  await expect(shell.getByRole('link', { name: 'Web plan' })).toBeVisible();
+  // Opened the way a window of this machine opens an address: with its own profile.
+  const opened = new URL(pasted);
+  opened.search = new URL(shell.url()).search;
+  await shell.goto(opened.toString());
+  await shell.reload();
+  await expect(shell.getByRole('heading', { name: 'Web plan' })).toBeVisible();
 });

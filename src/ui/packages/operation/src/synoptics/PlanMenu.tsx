@@ -9,11 +9,12 @@ import { useAlarmText } from '../alarms/text.ts';
 import { useOperation } from '../app/context.tsx';
 import { within } from './keyboard.ts';
 
-/** The address of a route of this application, as another person would open it. */
+/**
+ * The address of a route of this application: the route after `#`, where it is read at a start. Without the query,
+ * which names a profile of this machine.
+ */
 function linkTo(route: string): string {
-  const [page = ''] = window.location.href.split('#');
-  // Without the query: it names a profile of this machine.
-  return window.location.hash === '' ? `${window.location.origin}${route}` : `${page.split('?')[0] ?? page}#${route}`;
+  return `${window.location.origin}${window.location.pathname}#${route}`;
 }
 
 export interface MenuAt {
