@@ -44,6 +44,7 @@
     <Project Path="Watchpoint.Scheduling/Watchpoint.Scheduling.csproj" />
     <Project Path="Watchpoint.Scripting/Watchpoint.Scripting.csproj" />
     <Project Path="Watchpoint.ScriptHost/Watchpoint.ScriptHost.csproj" />
+    <Project Path="Watchpoint.Ctl/Watchpoint.Ctl.csproj" />
     <Project Path="Watchpoint.Secrets/Watchpoint.Secrets.csproj" />
     <Project Path="Watchpoint.State/Watchpoint.State.csproj" />
     <Project Path="Watchpoint.Storage.Postgres/Watchpoint.Storage.Postgres.csproj" />

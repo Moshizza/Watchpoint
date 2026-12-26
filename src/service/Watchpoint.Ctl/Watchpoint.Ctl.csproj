@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>wpctl</AssemblyName>
+    <RootNamespace>Watchpoint.Ctl</RootNamespace>
+    <Description>wpctl: the command-line tool of a Watchpoint node (spec DEP §10); so far it lets a node join a cluster (CLU §4.5).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Watchpoint.Ctl.Tests" />
+    <InternalsVisibleTo Include="Watchpoint.IntegrationTests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Watchpoint.Cluster/Watchpoint.Cluster.csproj" />
+    <ProjectReference Include="../Watchpoint.Hosting/Watchpoint.Hosting.csproj" />
+    <ProjectReference Include="../Watchpoint.Secrets/Watchpoint.Secrets.csproj" />
+    <ProjectReference Include="../Watchpoint.Storage/Watchpoint.Storage.csproj" />
+    <ProjectReference Include="../Watchpoint.Storage.Postgres/Watchpoint.Storage.Postgres.csproj" />
+  </ItemGroup>
+
+</Project>

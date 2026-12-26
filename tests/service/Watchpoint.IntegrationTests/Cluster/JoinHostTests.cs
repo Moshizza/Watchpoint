@@ -1,0 +1,204 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
+using Shouldly;
+using Watchpoint.Ctl;
+using Watchpoint.IntegrationTests.Host;
+using Watchpoint.Secrets.Contracts;
+using Watchpoint.Secrets.Internal;
+using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Net;
+using Xunit;
+
+namespace Watchpoint.IntegrationTests.Cluster;
+
+/// <summary>A new node joins with <c>wpctl</c> and a token (spec CLU §4.1, §4.5): two whole hosts, PostgreSQL, real event log servers.</summary>
+[Trait("layer", "I")]
+[Trait("spec", "CLU")]
+[Collection(SerialHostProcesses.Name)]
+public sealed class JoinHostTests(PostgresContainerFixture postgres)
+{
+    private const string Password = "Dev-Watchpoint-1!";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task CLU_I_003_A_node_joins_with_a_token_and_its_certificates_and_secrets_work()
+    {
+        // A database on localhost is another one on another machine: no token for it.
+        var address = NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up).SelectMany(n => n.GetIPProperties().UnicastAddresses)
+            .Select(a => a.Address).First(a => a.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(a)).ToString();
+        await using var db = await postgres.CreateDatabaseAsync(nameof(JoinHostTests), Ct);
+        var database = new NpgsqlConnectionStringBuilder(db.ConnectionString);
+        var (a, b) = (HostProcess.NewDataDirectory("i003a"), HostProcess.NewDataDirectory("i003b"));
+        try
+        {
+            foreach (var data in new[] { a, b })
+            {
+                Directory.CreateDirectory(Path.Combine(data, "bin"));
+                File.Copy(await NatsServerBinary.GetAsync(Ct), Path.Combine(data, "bin", NatsServerBinary.FileName));
+            }
+
+            // As after the set-up of a site: the password is a secret of the node, not a setting.
+            var options = new SecretsOptions { DataDirectory = a, MasterKeyProvider = FileMasterKeyProvider.ProviderName };
+            new BootstrapSecretStore(options, new MasterKeyAccessor(options, _ => null, NullLogger<MasterKeyAccessor>.Instance), NullLogger<BootstrapSecretStore>.Instance)
+                .Write("database.default", Encoding.UTF8.GetBytes(database.Password!)).IsSuccess.ShouldBeTrue();
+            await File.WriteAllTextAsync(Path.Combine(a, "seed.json"), $$"""
+                { "site": { "name": "Site", "timeZone": "Europe/Paris" }, "locations": [ { "key": "hq", "name": "HQ", "kind": "site" } ], "users": [ { "login": "admin", "password": "{{Password}}", "administrator": true } ] }
+                """, Ct);
+            var ports = Enumerable.Range(0, 4).Select(_ => TestPorts.Free()).ToArray();
+            var section = HostProcess.DatabaseSection(db.ConnectionString);
+            var server = section["Databases"]!["default"]!.AsObject();
+            server.Remove("PasswordDev");
+            server["Host"] = address;
+            await using var first = HostProcess.Start("node-a", new Dictionary<string, JsonNode>
+            {
+                ["Database"] = section,
+                ["Http"] = new JsonObject { ["Urls"] = new JsonArray($"https://127.0.0.1:{TestPorts.Free()}") },
+                ["Nats"] = new JsonObject { ["Mode"] = "Bundled", ["Port"] = ports[0], ["ClusterPort"] = ports[1] },
+                ["Log"] = new JsonObject { ["MaxBytes"] = "1GB" },
+                ["Cluster"] = new JsonObject { ["Enabled"] = true },
+                ["Dev"] = new JsonObject { ["SeedFile"] = Path.Combine(a, "seed.json") },
+                ["Identity"] = new JsonObject { ["Mfa"] = new JsonObject { ["RequireFor"] = "none" } },
+            }, null, a);
+            await ReadyAsync(first);
+            using var admin = await SignInAsync(first);
+            var token = await TokenAsync(admin);
+
+            // The new node: installed, configured for this machine, never started.
+            await File.WriteAllTextAsync(Path.Combine(b, "watchpoint.json"), new JsonObject
+            {
+                ["node"] = new JsonObject { ["Environment"] = "Development", ["Name"] = "node-b" },
+                ["Http"] = new JsonObject { ["Urls"] = new JsonArray($"https://127.0.0.1:{TestPorts.Free()}"), ["DesktopSignIn"] = new JsonObject { ["Port"] = TestPorts.Free() } },
+                ["Management"] = new JsonObject { ["Urls"] = new JsonArray($"http://127.0.0.1:{TestPorts.Free()}") },
+                ["Paths"] = new JsonObject { ["Data"] = b, ["Logs"] = Path.Combine(b, "logs"), ["Packages"] = Path.Combine(b, "packages"), ["Binaries"] = Path.Combine(b, "bin") },
+                ["Nats"] = new JsonObject { ["Port"] = ports[2], ["ClusterPort"] = ports[3], ["ServerName"] = "mine" },
+                ["Log"] = new JsonObject { ["MaxBytes"] = "1GB" },
+                ["Identity"] = new JsonObject { ["Mfa"] = new JsonObject { ["RequireFor"] = "none" } },
+            }.ToJsonString(), Ct);
+            var url = $"https://127.0.0.1:{first.MainPort}";
+
+            // Two servers without a witness: only when somebody says so, and the token is not lost by the question.
+            var refused = await JoinAsync(b, token, url);
+            (refused.Code, Directory.Exists(Path.Combine(b, "join.pending")), Directory.Exists(Path.Combine(b, "secrets"))).ShouldBe((1, false, false), refused.Text);
+            refused.Text.ShouldContain("--without-witness");
+            var joined = await JoinAsync(b, token, url, "--without-witness");
+            joined.Code.ShouldBe(0, joined.Text);
+            joined.Text.ShouldNotContain(token.Split('.')[1]);
+            Directory.Exists(Path.Combine(b, "join.pending")).ShouldBeFalse();
+            (await JoinAsync(b, token, url, "--without-witness")).Text.ShouldContain("a site of its own");
+
+            // The secrets are those of the cluster, sealed: no key of a certificate is a plain file.
+            (await File.ReadAllBytesAsync(Path.Combine(b, "secrets", "master.key"), Ct)).ShouldBe(await File.ReadAllBytesAsync(Path.Combine(a, "secrets", "master.key"), Ct));
+            Directory.GetFiles(b, "*", SearchOption.AllDirectories).Where(f => !f.Contains("nats-server", StringComparison.Ordinal))
+                .ShouldAllBe(f => !File.ReadAllText(f).Contains("PRIVATE KEY", StringComparison.Ordinal));
+
+            await using (var second = HostProcess.StartAsIs(b))
+            {
+                await ReadyAsync(second);
+                await Eventually.UntilAsync(async () => await StatesAsync(admin) is ["active", "active"], TimeSpan.FromSeconds(30), "two members", ct: Ct);
+
+                // Its server certificate is of the site CA, and the administrator of the site signs in here too.
+                using var ca = X509CertificateLoader.LoadCertificateFromFile(Path.Combine(a, "certs", "site-ca.crt"));
+                using var there = await SignInAsync(second, ca);
+                (await StatesAsync(there)).ShouldBe(["active", "active"]);
+
+                // Their event log servers are one cluster: the new node sees the work of the first one, through its own server (work moves to it with T9.03).
+                var partitions = await PartitionOwnersAsync(there);
+                partitions.Count.ShouldBe(64);
+                partitions.ShouldBe(await PartitionOwnersAsync(admin));
+                second.RequestStop();
+                await second.WaitForExitAsync(Ct);
+            }
+        }
+        finally
+        {
+            Directory.Delete(a, recursive: true);
+            Directory.Delete(b, recursive: true);
+        }
+    }
+
+    private static async Task<(int Code, string Text)> JoinAsync(string data, string token, string url, params string[] more)
+    {
+        using var text = new StringWriter();
+        var code = await CtlApp.RunAsync(["cluster", "join", url, "--config", Path.Combine(data, "watchpoint.json"), .. more], new CtlConsole(text, text, _ => token), Ct);
+        return (code, text.ToString());
+    }
+
+    private static async Task<List<string>> PartitionOwnersAsync(HttpClient client) =>
+        [.. JsonNode.Parse(await client.GetStringAsync("api/v1/cluster/leases?prefix=partition.", Ct))!["items"]!.AsArray().Select(l => l!["key"] + " " + l["owner"]).Order(StringComparer.Ordinal)];
+
+    private static async Task<List<string>> StatesAsync(HttpClient client) =>
+        [.. JsonNode.Parse(await client.GetStringAsync("api/v1/cluster", Ct))!["members"]!.AsArray().Select(m => m!["state"]!.GetValue<string>())];
+
+    private static async Task<string> TokenAsync(HttpClient admin)
+    {
+        var proof = JsonNode.Parse(await (await admin.PostAsJsonAsync("api/v1/auth/step-up", new { password = Password }, Ct)).Content.ReadAsStringAsync(Ct))!["stepUpToken"]!.GetValue<string>();
+        using var created = await admin.PostAsJsonAsync("api/v1/cluster/join-tokens", new { stepUpToken = proof }, Ct);
+        var body = await created.Content.ReadAsStringAsync(Ct);
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, body);
+        return JsonNode.Parse(body)!["token"]!.GetValue<string>();
+    }
+
+    private static async Task<HttpClient> SignInAsync(HostProcess host, X509Certificate2? ca = null)
+    {
+        var client = Client(host, ca);
+        using var answer = await client.PostAsJsonAsync("api/v1/auth/sign-in", new { login = "admin", password = Password, clientKind = "desktop", clientInstanceId = "desktop-i003" }, Ct);
+        var body = await answer.Content.ReadAsStringAsync(Ct);
+        answer.StatusCode.ShouldBe(HttpStatusCode.OK, body);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", JsonNode.Parse(body)!["accessToken"]!.GetValue<string>());
+        return client;
+    }
+
+    private static HttpClient Client(HostProcess host, X509Certificate2? ca)
+    {
+        var handler = new HttpClientHandler
+        {
+            ServerCertificateCustomValidationCallback = (_, certificate, _, _) =>
+            {
+                if (ca is null)
+                {
+                    return true;
+                }
+
+                using var chain = new X509Chain();
+                chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+                chain.ChainPolicy.CustomTrustStore.Add(ca);
+                chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+                return chain.Build(certificate!);
+            },
+        };
+        return new HttpClient(handler) { BaseAddress = new Uri($"https://127.0.0.1:{host.MainPort}/") };
+    }
+
+    private static async Task ReadyAsync(HostProcess host)
+    {
+        using var client = Client(host, null);
+        await Eventually.UntilAsync(
+            async () =>
+            {
+                host.HasExited.ShouldBeFalse(host.StoppedDescription());
+                try
+                {
+                    using var response = await client.GetAsync("health/ready", Ct);
+                    return response.StatusCode == HttpStatusCode.OK;
+                }
+                catch (HttpRequestException)
+                {
+                    return false;
+                }
+            },
+            TimeSpan.FromSeconds(60),
+            "ready",
+            ct: Ct);
+    }
+}
