@@ -52,14 +52,18 @@ Watchpoint.Registry/
 All entities are immutable records in the contract; the writer produces new versions.
 
 ```csharp
-public sealed record Site(SiteId Id, LocalizedName Name, string TimeZone /* IANA */, long Version);
+public sealed record Site(SiteId Id, LocalizedName Name, string TimeZone /* IANA */, long Version)
+{ public string? Address { get; init; } public GeoPoint? Coordinates { get; init; } }   // T1.26
 
 public enum LocationKind { Organisation, Site, Building, Floor, Room, Zone, Outdoor, Other }
 
 public sealed record Location(LocationId Id, LocationId? ParentId, LocalizedName Name, LocationKind Kind,
     string Path /* "/<id>/<id>/" from root, ids lowercase */, int Depth, string? TimeZone /* override */,
-    GeoPoint? Geo, string? Notes, int SortOrder, long Version)
-{ public IReadOnlyDictionary<CustomFieldId, WpValue>? CustomFields { get; init; } }   // T3.12e; null in UpsertLocation leaves them as they are
+    string? Address, string? Notes, int SortOrder, long Version)
+{   // CustomFields: T3.12e; null in UpsertLocation leaves them as they are. Coordinates: T1.26, the location's own
+    public IReadOnlyDictionary<CustomFieldId, WpValue>? CustomFields { get; init; }
+    public GeoPoint? Coordinates { get; init; }
+}
 
 public sealed record TagFamily(TagFamilyId Id, LocalizedName Name, bool Exclusive /* one tag per object */, long Version);
 public sealed record Tag(TagId Id, string Key /* ^[a-z0-9][a-z0-9-]{0,63}$, unique */, LocalizedName Name,
@@ -90,6 +94,10 @@ public sealed record CustomFieldDefinition(CustomFieldId Id, CustomFieldTarget T
     LocalizedName Label, CustomFieldKind Kind, bool Required, IReadOnlyList<string> Options /* Enum only */, long Version);
 public enum CustomFieldKind { String, Int, Decimal, Bool, Date, Enum }
 ```
+
+**Coordinates (T1.26).** Latitude and longitude of the site and of a location, both or none, in the bounds of a device's geometry, without an altitude. The point
+of a place is its own; without, that of the nearest location around it that has one; without any, that of the site; else there is none. A deleted or cleared
+point changes nothing in what was published with a copy of it (AUT §6). The address stays text: nothing looks it up.
 
 **Custom fields** (T3.12b; locations T3.12e). Definitions are for the whole site, not per device type; devices and locations carry values, nothing
 carries those of the target `Server` yet. Values are kept by definition id, so a key can be
@@ -435,6 +443,7 @@ them in a transaction of their own (CFG §4): `FindAsync`, and `TakeAsync`, whic
 | `registry.server.not_empty` | Conflict | `devices` | §6 |
 | `registry.link.invalid` | Validation | `reason` (`sourceNotFound`, `targetNotFound`, `duplicate`, `selfLink`) | R9 |
 | `registry.custom_field.in_use` | Conflict | `key`, `target` (`device`, `location`), `count` | §6 step 9 |
+| `registry.site.time_zone_moves` | (warning) | `from`, `to` | in drafts (CFG §4) |
 | `registry.custom_field.values_deleted` | (warning) | `key`, `target`, `count` | §6 step 9, in drafts (CFG §4) |
 | `registry.batch.too_large` | Validation | `max` (change count, T1.07c) and `bytes` (record size, T1.09c) | §6 |
 | `registry.discovered.not_found` | NotFound | `nativeId` | §8, in drafts (CFG §4) |
@@ -461,8 +470,8 @@ published by PIP (§5.5); a log outage or a node stop cannot lose it.
 
 | Table | Columns (type) | Keys and indexes |
 |---|---|---|
-| `sites` | id uuid, name jsonb, time_zone text, row_version bigint, created_at, updated_at | PK id |
-| `locations` | id uuid, parent_id uuid null, name jsonb, kind text, path text, depth smallint, time_zone text null, geo_lat double null, geo_lon double null, notes text null, custom_fields jsonb null (by definition id; T3.12e), sort_order int, row_version, created_at, updated_at | PK id; FK parent_id → locations; index path (text_pattern_ops); unique (parent_id, name_key) where name_key = normalised default name |
+| `sites` | id uuid, name jsonb, time_zone text, address text null, geo_lat double null, geo_lon double null, row_version bigint, created_at, updated_at | PK id |
+| `locations` | id uuid, parent_id uuid null, name jsonb, kind text, path text, depth smallint, time_zone text null, address text null, geo_lat double null, geo_lon double null, notes text null, custom_fields jsonb null (by definition id; T3.12e), sort_order int, row_version, created_at, updated_at | PK id; FK parent_id → locations; index path (text_pattern_ops); unique (parent_id, name_key) where name_key = normalised default name |
 | `tag_families` | id, name jsonb, exclusive bool, row_version, … | PK id |
 | `tags` | id, key text, name jsonb, family_id uuid null, color text null, row_version, … | PK id; unique key; FK family_id |
 | `servers` | id, type_id text, type_version text, connection_id uuid, parent_id uuid null, native_id text null, name jsonb null, vendor_name text, location_id uuid, attributes jsonb, enabled bool, orphaned bool, row_version, … | PK id; unique (connection_id, native_id); FK parent_id, location_id |

@@ -140,6 +140,15 @@ public sealed class RegistryFieldRulesTests
         }
     }
 
+    [Fact]
+    public async Task CFG_U_144_Another_time_zone_of_the_site_says_what_it_moves()
+    {
+        var live = _registry.Site.DefaultTimezone;
+        (await CheckAsync(Entry("registry.site", 1, """{"name":{"default":"X"},"timeZone":"Asia/Tokyo"}"""))).ShouldBe(["(warning) /timeZone registry.site.time_zone_moves"]);
+        (await CheckAsync(Entry("registry.site", 1, $$"""{"name":{"default":"X"},"timeZone":"{{live}}"}"""))).ShouldBeEmpty();
+        (await CheckAsync(Entry("registry.site", 1, """{"name":{"default":"X"}}"""))).ShouldBeEmpty();
+    }
+
     private sealed class View(IReadOnlyCollection<DraftEntry> entries) : IDraftView
     {
         public IReadOnlyCollection<DraftEntry> Entries => entries;

@@ -37,7 +37,7 @@ internal sealed class RegistryFieldRules(IRegistryReader registry)
             DeviceType when entry.Content is { ValueKind: JsonValueKind.Object } content => [.. Device(entry.Ref.Id, JsonObject.Create(content)!, Of(draft))],
             LocationType when entry.Content is { ValueKind: JsonValueKind.Object } content => [.. Coordinates(JsonObject.Create(content)!), .. Values(CustomFieldTarget.Location,
                 JsonObject.Create(content)!, registry.GetLocation(LocationId.From(entry.Ref.Id)).TryGetValue(out var location, out _) ? location.CustomFields : null, Of(draft))],
-            SiteType when entry.Content is { ValueKind: JsonValueKind.Object } content => [.. Coordinates(JsonObject.Create(content)!)],
+            SiteType when entry.Content is { ValueKind: JsonValueKind.Object } content => [.. Site(JsonObject.Create(content)!)],
             CustomFieldType => [.. Definition(entry, Of(draft))],
             _ => [],
         };
@@ -48,6 +48,21 @@ internal sealed class RegistryFieldRules(IRegistryReader registry)
         RegistryDocuments.Definitions(registry, d.Entries),
         [.. d.Entries.Where(e => e.Ref.Type == CustomFieldType && e.Operation == EntryOperation.Delete).Select(e => CustomFieldId.From(e.Ref.Id))],
         d.Entries.Where(e => e.Ref.Type is DeviceType or LocationType).ToDictionary(e => (e.Ref.Type == LocationType ? CustomFieldTarget.Location : CustomFieldTarget.Device, e.Ref.Id))));
+
+    private IEnumerable<Problem> Site(JsonObject document)
+    {
+        var live = registry.Site.DefaultTimezone;
+        if (document["timeZone"] is JsonValue given && given.TryGetValue(out string? zone) && zone != live)
+        {
+            // Whoever publishes has to have read it: more than this document changes.
+            yield return new Problem(ProblemSeverity.Warning, RegistryErrors.SiteTimeZoneMoves, Args.Of(("from", live), ("to", zone)), null, "/timeZone", []);
+        }
+
+        foreach (var problem in Coordinates(document))
+        {
+            yield return problem;
+        }
+    }
 
     private static IEnumerable<Problem> Coordinates(JsonObject document) =>
         Geometry(document, "coordinates") is { } point ? CustomFieldRules.CheckGeometry(point, "/coordinates").Select(Problem) : [];

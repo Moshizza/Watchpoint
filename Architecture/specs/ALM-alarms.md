@@ -588,6 +588,8 @@ of each `alarm.*` record, with its time and detail as in a replay, and the live 
 - Time-dependent conditions (`now`, calendars, `changedAgo`, `quality`) of `OnState` rules are re-evaluated on ticks (the
   pairs are watched), within the tick budget, round-robin; those that read the registry once after each change of it. The
   same goes for the end condition of an open event alarm (T2.08c). A device is watched from its first property or health record on.
+- The time zone of an expression (`now.hour()`) is that of the site at that moment, read at each evaluation: a new one counts from the next tick on, on
+  every node (T1.26).
 - Rules are skipped on devices in maintenance (REG) unless `AlarmRule.EvaluateInMaintenance` (default
   false). Health rules ignore devices whose server is unavailable (STA): the server's own health alarm
   covers them (no flood).

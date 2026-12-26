@@ -206,6 +206,8 @@ internal sealed class Harness
 
     public FakeCalendars Calendars { get; } = new();
 
+    public SiteTimeZone Zone { get; set; } = SiteTimeZone.FromIana("UTC").Value;
+
     public RuleCompiler Compiler { get; }
 
     public OverrideResolver Overrides { get; }
@@ -221,7 +223,7 @@ internal sealed class Harness
     public RuleEvaluator NewEvaluator() => NewEvaluator(5000);
 
     public RuleEvaluator NewEvaluator(int tickBudget, int maxKeysPerRule = RuleEvaluator.DefaultMaxKeysPerRule) =>
-        new(() => _index, Scope, Overrides, Facts, DeviceSource ?? Devices, Calendars, SiteTimeZone.FromIana("UTC").Value, tickBudget, (r, c) => Errors.Add((r, c)),
+        new(() => _index, Scope, Overrides, Facts, DeviceSource ?? Devices, Calendars, () => Zone, tickBudget, (r, c) => Errors.Add((r, c)),
             (r, n) => Evictions.Add((r, n)), maxKeysPerRule);
 
     public void UseEvaluator(RuleEvaluator evaluator) => Evaluator = evaluator;
