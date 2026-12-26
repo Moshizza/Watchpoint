@@ -25,7 +25,7 @@ internal sealed class PictureService(VideoRights rights, ICameras cameras, IConn
     private const int MaxText = 500;
     private static readonly TimeSpan _longestMark = TimeSpan.FromHours(2);
 
-    /// <summary>How late a recorder may be, and how often it is asked. Short: the actions of alarms share their workers with commands.</summary>
+    /// <summary>How late a recorder may be, and how often it is asked.</summary>
     private static readonly TimeSpan _recorderDelay = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan _askAgain = TimeSpan.FromSeconds(2);
 

@@ -270,8 +270,7 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
 
 **Alarm actions** `Snapshot` and `Bookmark` (ALM §14): with the rights of the identity of the alarm actions, on every camera named or linked. The picture refers to the alarm and goes with it
 (ALM §7.5); it has no retention of its own and does not count for the limit. The clock behind the time of an alarm can be ahead: its bookmark is never later than now. A recorder
-writes a little later than now: when it says that it has no recording of an alarm less than 10 s old, it is asked again every 2 s until then. Not longer, because these actions share their
-workers with the commands of alarms (PIP §9).
+writes a little later than now: when it says that it has no recording of an alarm less than 10 s old, it is asked again every 2 s until then.
 
 **Exports**: the recordings of 1 to 16 cameras of one system in one file, made in the background.
 - **Rights**: `video.export`, and `video.playback` with the look back, for every camera. The grant of `video.export` can ask for a reason and for a step-up proof (RGT §5); they are taken together
