@@ -53,13 +53,14 @@ internal sealed class PictureService(VideoRights rights, ICameras cameras, IConn
 
         var note = JsonSerializer.SerializeToElement(new PictureNote(camera.Value, cameras.NameOf(camera) ?? string.Empty, alarm is null ? requester.User.Value : null, at is not null, alarm?.Value),
             PictureJson.Default.PictureNote);
-        if (!(await channel.StoreAsync(found.Connection, VideoCalls.Picture(found.Handle.Key, at), note, ct).ConfigureAwait(false)).TryGetValue(out var id, out error))
+
+        // To its end, whoever leaves meanwhile: another node may have stored the picture already, and then the trail must say so.
+        if (!(await channel.StoreAsync(found.Connection, VideoCalls.Picture(found.Handle.Key, at), note, CancellationToken.None).ConfigureAwait(false)).TryGetValue(out var id, out error))
         {
             // Why a file was not taken (no space, not a picture) is for the person; it says nothing about the connector.
             return error.Code.Value.StartsWith("files.", StringComparison.Ordinal) ? error : cameras.Shown(camera, error);
         }
 
-        var stored = await files.GetInfoAsync(id, ct).ConfigureAwait(false);
         if (alarm is null)
         {
             // The timeline of the alarm says what its actions did.
@@ -67,13 +68,19 @@ internal sealed class PictureService(VideoRights rights, ICameras cameras, IConn
                 .ConfigureAwait(false);
         }
 
-        return stored;
+        return await files.GetInfoAsync(id, ct).ConfigureAwait(false);
     }
 
     public async Task<Result> MarkAsync(DeviceId camera, DateTimeOffset at, TimeSpan? duration, string text, VideoRequester requester, AlarmId? alarm, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(requester);
         ArgumentNullException.ThrowIfNull(text);
+        if (alarm is not null && time.GetUtcNow() is var now && at > now)
+        {
+            // The clock of a device, or of another node, is a little ahead.
+            at = now;
+        }
+
         if (!rights.CheckPlayback(camera, requester, at).TryGetValue(out _, out var error))
         {
             return error;

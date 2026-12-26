@@ -263,12 +263,12 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
   `Video:SnapshotRetention` (90 days). At most 10 of a person from one camera in a minute (`video.snapshot.limit_reached`).
 - **Who opens it** needs the right **now**: `video.live` for one that was taken live, `video.playback` with the look back for one from a recording. That an alarm is visible does not
   open its picture. Nobody uploads or deletes them.
-- Audit `video.snapshotTaken` (file, time); FIL audits the download.
+- Audit `video.snapshotTaken` (file, time), written as soon as the picture is stored: whoever leaves meanwhile does not end that. FIL audits the download.
 
 **Bookmarks**: `POST …/bookmarks { at, text, duration? }` needs `video.playback` with the look back; 1 to 500 characters, 2 h at most, not in the future. Audit `video.bookmarkCreated`.
 
 **Alarm actions** `Snapshot` and `Bookmark` (ALM §14): with the rights of the identity of the alarm actions, on every camera named or linked. The picture refers to the alarm and goes with it
-(ALM §7.5); it has no retention of its own and does not count for the limit.
+(ALM §7.5); it has no retention of its own and does not count for the limit. The clock behind the time of an alarm can be ahead: its bookmark is never later than now.
 
 - Export: `video.export` permission; request (cameras, range ≤ `Video:MaxExportDuration` 2 h,
   format from capabilities, optional password) → job; status polled from the provider; when

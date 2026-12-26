@@ -128,6 +128,17 @@ public sealed class PictureTests
         _audit.Records.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task VID_U_110_A_picture_that_was_stored_is_in_the_audit_trail_also_when_the_person_left_meanwhile()
+    {
+        using var gone = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        _cameras.Provider.Before = _ => gone.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => _service.TakeAsync(VideoHarness.Camera, null, VideoHarness.Alice, null, gone.Token));
+
+        var file = _files.All.Values.ShouldHaveSingleItem();
+        _audit.Records.ShouldHaveSingleItem().Details!.Value.GetProperty("file").GetString().ShouldBe(file.Id.Value.ToString("D"));
+    }
+
     [Theory]
     [InlineData("a/b:c\"<d>|?*", "abcd")]
     [InlineData("..", "camera")]
@@ -157,6 +168,16 @@ public sealed class PictureTests
         _cameras.Provider.Refusal = VideoProviderErrors.UnsupportedError("bookmarks");
         (await MarkAsync(_now)).ShouldBe(VideoProviderErrors.Unsupported);
         _audit.Records.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task VID_U_111_The_bookmark_of_an_alarm_whose_clock_is_ahead_is_set_now()
+    {
+        (await _service.MarkAsync(VideoHarness.Camera, _now.AddSeconds(3), null, "Door forced", VideoHarness.Alice, AlarmId.New(), Ct)).IsSuccess.ShouldBeTrue();
+        _cameras.Provider.Calls[^1].ShouldStartWith($"bookmark {_now:O} ");
+        (await _service.MarkAsync(VideoHarness.Camera, _now.AddSeconds(-3), null, "Door forced", VideoHarness.Alice, AlarmId.New(), Ct)).IsSuccess.ShouldBeTrue();
+        _cameras.Provider.Calls[^1].ShouldStartWith($"bookmark {_now.AddSeconds(-3):O} ");
+        (await _service.MarkAsync(VideoHarness.Camera, _now.AddSeconds(3), null, "Door forced", VideoHarness.Alice, null, Ct)).Error.Code.Value.ShouldBe("common.validation.failed", "a person chose the time");
     }
 
     private Task<Result<FileInfo>> TakeAsync(DateTimeOffset? at = null) => _service.TakeAsync(VideoHarness.Camera, at, VideoHarness.Alice, null, Ct);
@@ -241,7 +262,11 @@ internal sealed class FakePictureFiles : IFileStore
             file.Retention is { } kept ? Time.GetUtcNow() + kept : null, file.Metadata ?? new Dictionary<string, string>(), FileState.Available);
     }
 
-    public Task<Result<FileInfo>> GetInfoAsync(FileId id, CancellationToken ct) => Task.FromResult<Result<FileInfo>>(All[id]);
+    public Task<Result<FileInfo>> GetInfoAsync(FileId id, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return Task.FromResult<Result<FileInfo>>(All[id]);
+    }
 
     public Task<Result<FileContent>> OpenAsync(FileId id, ByteRange? range, CancellationToken ct) => throw new NotSupportedException();
 
