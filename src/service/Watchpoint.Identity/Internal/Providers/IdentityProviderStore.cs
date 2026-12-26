@@ -140,6 +140,12 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
             fields.Add(FieldError.Create("/kind", CommonErrorCodes.ValueNotAllowed));
         }
 
+        // The stored secret stays with its servers and its account: others ask for it again (spec IDN §8.1).
+        if (secret is null && entity.SecretId is not null && !SameTarget(ToModel(entity), draft))
+        {
+            secret = string.Empty;
+        }
+
         var willHaveSecret = secret is null ? entity.SecretId is not null : secret.Length > 0;
         fields.AddRange(Validate(draft, willHaveSecret, IsTemplate));
         if (fields.Count > 0)
@@ -244,11 +250,25 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
         }
     }
 
+    /// <summary>
+    /// Whether a stored secret goes where it was stored for (spec IDN §8.1): the same servers or fewer, the same account and no other way of
+    /// protecting the connection.
+    /// </summary>
+    internal static bool SameTarget(IdentityProvider saved, IdentityProviderDraft draft) => (saved.Ldap, draft.Ldap, saved.Oidc, draft.Oidc) switch
+    {
+        ({ } a, { } b, _, _) => (b.Servers ?? []).All(s => a.Servers.Contains(s, StringComparer.OrdinalIgnoreCase)) && a.Tls == b.Tls && a.AllowInsecure == b.AllowInsecure
+            && Same(a.CaCertificatePem, b.CaCertificatePem) && Same(a.CertificatePin, b.CertificatePin) && Same(a.BindDn, b.BindDn),
+        (_, _, { } a, { } b) => Same(a.Issuer, b.Issuer) && Same(a.ClientId, b.ClientId) && a.AllowInsecureHttp == b.AllowInsecureHttp,
+        _ => false,
+    };
+
+    private static bool Same(string? a, string? b) => string.Equals(a?.Trim() ?? string.Empty, b?.Trim() ?? string.Empty, StringComparison.Ordinal);
+
     internal static Error ProviderSecretUnavailable() => Error.Unavailable("identity.provider.secret_unavailable");
 
     internal static SecretOwner Owner(Guid providerId) => new(Mfa.MfaService.ModuleOwner, providerId);
 
-    private Error? RequireAdministrator(ChangeContext ctx)
+    internal Error? RequireAdministrator(ChangeContext ctx)
     {
         // Providers decide who may sign in and which rights directory users receive: administrators only (or the system).
         if (ctx.Actor is { } actor && (!_users.Get(actor).TryGetValue(out var user, out _) || !user.Enabled || !user.Administrator))

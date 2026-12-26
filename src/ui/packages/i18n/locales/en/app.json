@@ -90,6 +90,8 @@
         "mfaReset": "MFA reset",
         "breakGlassUsed": "Break-glass account used",
         "tokenTheftDetected": "Token theft detected",
+        "providerChanged": "Directory or sign-on provider changed",
+        "providerTested": "Directory or sign-on provider tested",
         "userCreated": "User created",
         "userUpdated": "User updated",
         "userDisabled": "User disabled",
@@ -1369,6 +1371,7 @@
       "procedures": "Procedures",
       "calendars": "Calendars",
       "users": "Users",
+      "directories": "Directories",
       "groups": "User groups",
       "rightsCopy": "Rights copy",
       "sessions": "Sessions",
@@ -1882,6 +1885,128 @@
           "permission": "is another permission",
           "scope": "does not cover this device",
           "schedule": "is outside its calendar"
+        }
+      },
+      "directories": {
+        "saved": "Saved.",
+        "newLdap": "New directory (LDAP)",
+        "newOidc": "New single sign-on (OpenID Connect)",
+        "none": "There is no directory: people sign in with the accounts of this site.",
+        "name": "Name",
+        "kind": "Kind",
+        "address": "Address",
+        "enabled": "In use",
+        "yes": "Yes",
+        "no": "No",
+        "kinds": {
+          "ldap": "Directory (LDAP)",
+          "oidc": "Single sign-on (OpenID Connect)"
+        },
+        "general": "General",
+        "enabledHint": "In use: people can sign in with it",
+        "jit": "Create the account when a person signs in for the first time",
+        "order": "Order",
+        "orderHint": "Directories are asked in this order, the lowest number first.",
+        "deleteTitle": "Delete this directory?",
+        "deleteText": "People who sign in with “{name}” can no longer do so. Their accounts stay.",
+        "secrets": {
+          "ldap": "Password of the service account",
+          "oidc": "Client secret",
+          "stored": "A secret is stored. Leave this empty to keep it; it is asked for again when the address, the account or the encryption changes."
+        },
+        "ldap": {
+          "connection": "Connection",
+          "servers": "Servers",
+          "serversHint": "One address per line, for example ldaps://dc1.example.org:636. The next one is asked when one does not answer.",
+          "tls": "Encryption",
+          "tlsModes": {
+            "ldaps": "TLS from the start (ldaps)",
+            "startTls": "StartTLS (ldap)",
+            "none": "None"
+          },
+          "allowInsecure": "Allow it without encryption: passwords can be read on the network",
+          "ca": "Certificate of the authority (PEM)",
+          "caHint": "Empty: the authorities this server trusts.",
+          "pin": "Pin of the server certificate",
+          "pinHint": "Optional: SHA-256 of its public key, in Base64.",
+          "bindDn": "Service account",
+          "bindDnHint": "The account that searches the directory, for example CN=watchpoint,OU=Services,DC=example,DC=org.",
+          "people": "People and groups",
+          "fillFor": "Usual values for:",
+          "presets": {
+            "activeDirectory": "Active Directory",
+            "openLdap": "OpenLDAP"
+          },
+          "userSearchBase": "Where to look for people",
+          "userSearchBaseHint": "For example OU=Users,DC=example,DC=org.",
+          "userFilter": "Filter for a person",
+          "userFilterHint": "{placeholder} stands for the login that was typed.",
+          "groupMembership": "How to find the groups of a person",
+          "memberships": {
+            "memberOf": "From the person's entry (memberOf)",
+            "nestedMemberOf": "With groups in groups (Active Directory)",
+            "groupSearch": "Search the groups"
+          },
+          "groupSearchBase": "Where to look for groups",
+          "groupFilter": "Filter for the groups of a person",
+          "groupFilterHint": "{placeholder} stands for the person's entry.",
+          "attributes": "Attributes to read",
+          "uniqueId": "Identifier that never changes"
+        },
+        "oidc": {
+          "connection": "Connection",
+          "issuer": "Address of the provider (issuer)",
+          "issuerHint": "For example https://login.example.org/realms/main.",
+          "clientId": "Client identifier",
+          "confidentialClient": "The client has a secret",
+          "callbackUrl": "Return address",
+          "callbackUrlHint": "Enter it at the provider: the address of this server followed by {path}. Empty: the address people use.",
+          "people": "People and groups",
+          "groups": "Claim with the groups",
+          "groupsHint": "Empty: groups are not used.",
+          "claims": "What to read of a person",
+          "scopes": "Scopes",
+          "scopesHint": "Empty: openid profile email.",
+          "loginHint": "Claims for the login, separated by spaces; the first one that is there counts."
+        },
+        "mapping": {
+          "title": "Groups",
+          "explanation": "A person who is in the group gets the rights of the template and is put into the user groups.",
+          "groupDn": "Group in the directory (DN)",
+          "groupClaim": "Group of the provider",
+          "noTemplate": "(no template)",
+          "add": "Add a group",
+          "removeNamed": "Remove the group {group}"
+        },
+        "test": {
+          "title": "Test the settings",
+          "login": "Look for a person (login, optional)",
+          "run": "Test the connection",
+          "passed": "The test passed.",
+          "failed": "The test failed.",
+          "groups": "Groups ({count})",
+          "mappings": "Groups above that match",
+          "noMapping": "None",
+          "steps": {
+            "connect": "Connection and certificate",
+            "account": "Service account",
+            "users": "Search for people",
+            "person": "The person",
+            "discovery": "Description of the provider",
+            "keys": "Signing keys",
+            "client": "Client (shows only when somebody signs in)"
+          },
+          "reasons": {
+            "unreachable": "The server cannot be reached.",
+            "timeout": "The server did not answer in time.",
+            "certificate": "The certificate of the server is not trusted.",
+            "refused": "The server refused the request.",
+            "credentials": "The account or its password is wrong.",
+            "baseUnknown": "The place to search in does not exist.",
+            "notFound": "Nobody was found with this login.",
+            "ambiguous": "Several people were found with this login.",
+            "invalidAnswer": "The answer is not that of this provider."
+          }
         }
       },
       "groups": {

@@ -65,7 +65,7 @@ packages/configuration/src/
 | Locations and tags | `/config/locations`, `/config/tags` | `config.registry.view` |
 | Alarms | `/config/alarm-rules`, `/config/procedures` | `config.alarms.view` |
 | Calendars | `/config/calendars` | `config.calendars.edit` |
-| Users and rights | `/config/users`, `/config/groups`, `/config/rights-copy` | `config.users.view` / `config.rights.view` |
+| Users and rights | `/config/users`, `/config/groups`, `/config/directories`, `/config/rights-copy` | `config.users.view` / `config.rights.view` |
 | Sessions | `/config/sessions` | `admin.sessions.view` |
 | Workstations | `/config/workstations` | `admin.workstations.view` |
 | Maintenance | dialog from top bar | `config.maintenance` |
@@ -397,6 +397,22 @@ server's problems on the fields, even when there are errors) or as quick edits.
      undo and re-apply (re-apply opens step 5 with a new preview).
 - **CompareUsers**: two user pickers, side-by-side grouped by family: only in A, only in B,
   different, identical (collapsed).
+
+### 10.1 Directories (T3.07)
+
+`/config/directories` (`config.users.view`): the directories (LDAP) and sign-on providers (OpenID Connect) of IDN §8 and §9, with kind, address
+and whether they are in use. The editor changes them for administrators with `config.users.edit`; everybody else reads. It saves at once through
+`/identity-providers`, like the groups, not through a draft.
+
+- The fields follow the kind, the encryption and the way groups are found; "usual values" fill the filters for Active Directory or OpenLDAP.
+  Attributes and claims are folded away with their defaults. What the server refuses is said at its field, and the first
+  one gets the focus.
+- The secret is only written: the form says that one is stored, sends none when nothing is typed, and an empty one when a client becomes public.
+- When somebody else saved meanwhile, the form with unsaved text stays as it is, says so and asks: their version with the changes made here, or
+  their version alone. Without unsaved text it shows the new version.
+- Mappings: the group, a template from a list, user groups to tick.
+- **Test the connection** sends the form as it is (IDN §8.1), saved or not, with a login to look for if one is typed. The answer lists each step on
+  each server in plain words, and what a sign-in would read of the person; it goes away as soon as the form changes.
 
 ## 11. System pages (T3.14)
 

@@ -120,18 +120,7 @@ internal sealed class LdapAuthenticator
             }
 
             var attributes = settings.EffectiveAttributes;
-            var wanted = new List<string> { attributes.DisplayName, attributes.Email, attributes.Phone, attributes.Language };
-            if (attributes.UniqueId is not null)
-            {
-                wanted.Add(attributes.UniqueId);
-            }
-
-            if (settings.GroupMembership == LdapGroupMembership.MemberOf)
-            {
-                wanted.Add("memberOf");
-            }
-
-            var search = await connection.SearchAsync(settings.UserSearchBase, LdapScope.Subtree, UserFilter(settings, login), wanted, 2, ct).ConfigureAwait(false);
+            var search = await connection.SearchAsync(settings.UserSearchBase, LdapScope.Subtree, UserFilter(settings, login), Wanted(settings), 2, ct).ConfigureAwait(false);
             if (search.ResultCode is not (LdapResultCodes.Success or LdapResultCodes.SizeLimitExceeded))
             {
                 Refused(provider, "user search", search.ResultCode);
@@ -150,20 +139,10 @@ internal sealed class LdapAuthenticator
             }
 
             var entry = search.Entries[0];
-            IReadOnlyList<string> groups;
-            if (GroupFilter(settings, entry.Dn) is { } groupFilter)
+            var (groupCode, groups) = await GroupsAsync(connection, settings, entry, ct).ConfigureAwait(false);
+            if (groupCode is not (LdapResultCodes.Success or LdapResultCodes.SizeLimitExceeded))
             {
-                var groupSearch = await connection.SearchAsync(settings.GroupSearchBase!, LdapScope.Subtree, groupFilter, ["1.1"], MaxGroups, ct).ConfigureAwait(false);
-                if (groupSearch.ResultCode is not (LdapResultCodes.Success or LdapResultCodes.SizeLimitExceeded))
-                {
-                    Refused(provider, "group search", groupSearch.ResultCode);
-                }
-
-                groups = groupSearch.Entries.Select(e => e.Dn).ToList();
-            }
-            else
-            {
-                groups = entry.Strings("memberOf");
+                Refused(provider, "group search", groupCode);
             }
 
             // The password check: bind as the user (the service account's rights are dropped with it).
@@ -182,6 +161,36 @@ internal sealed class LdapAuthenticator
                 entry.First(attributes.Language),
                 groups));
         }
+    }
+
+    /// <summary>The attributes a sign-in reads of a user.</summary>
+    internal static List<string> Wanted(LdapProviderSettings settings)
+    {
+        var attributes = settings.EffectiveAttributes;
+        var wanted = new List<string> { attributes.DisplayName, attributes.Email, attributes.Phone, attributes.Language };
+        if (attributes.UniqueId is not null)
+        {
+            wanted.Add(attributes.UniqueId);
+        }
+
+        if (settings.GroupMembership == LdapGroupMembership.MemberOf)
+        {
+            wanted.Add("memberOf");
+        }
+
+        return wanted;
+    }
+
+    /// <summary>The DNs of the groups of a user, and the result code of the search for them.</summary>
+    internal static async Task<(int Code, IReadOnlyList<string> Groups)> GroupsAsync(ILdapConnection connection, LdapProviderSettings settings, LdapEntry user, CancellationToken ct)
+    {
+        if (GroupFilter(settings, user.Dn) is not { } filter)
+        {
+            return (LdapResultCodes.Success, user.Strings("memberOf"));
+        }
+
+        var search = await connection.SearchAsync(settings.GroupSearchBase!, LdapScope.Subtree, filter, ["1.1"], MaxGroups, ct).ConfigureAwait(false);
+        return (search.ResultCode, [.. search.Entries.Select(e => e.Dn)]);
     }
 
     // objectGUID is 16 raw bytes; entryUUID is text; without either the DN is the id.

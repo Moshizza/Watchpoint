@@ -90,6 +90,8 @@
         "mfaReset": "Authentification multifacteur réinitialisée",
         "breakGlassUsed": "Compte de secours utilisé",
         "tokenTheftDetected": "Vol de jeton détecté",
+        "providerChanged": "Annuaire ou fournisseur de connexion modifié",
+        "providerTested": "Annuaire ou fournisseur de connexion testé",
         "userCreated": "Utilisateur créé",
         "userUpdated": "Utilisateur modifié",
         "userDisabled": "Utilisateur désactivé",
@@ -1369,6 +1371,7 @@
       "procedures": "Procédures",
       "calendars": "Calendriers",
       "users": "Utilisateurs",
+      "directories": "Annuaires",
       "groups": "Groupes d'utilisateurs",
       "rightsCopy": "Copie de droits",
       "sessions": "Sessions",
@@ -1882,6 +1885,128 @@
           "permission": "concerne une autre permission",
           "scope": "ne couvre pas cet équipement",
           "schedule": "est hors de son calendrier"
+        }
+      },
+      "directories": {
+        "saved": "Enregistré.",
+        "newLdap": "Nouvel annuaire (LDAP)",
+        "newOidc": "Nouvelle authentification unique (OpenID Connect)",
+        "none": "Il n’y a pas d’annuaire : les personnes se connectent avec les comptes de ce site.",
+        "name": "Nom",
+        "kind": "Type",
+        "address": "Adresse",
+        "enabled": "Utilisé",
+        "yes": "Oui",
+        "no": "Non",
+        "kinds": {
+          "ldap": "Annuaire (LDAP)",
+          "oidc": "Authentification unique (OpenID Connect)"
+        },
+        "general": "Général",
+        "enabledHint": "Utilisé : les personnes peuvent se connecter avec",
+        "jit": "Créer le compte à la première connexion d’une personne",
+        "order": "Ordre",
+        "orderHint": "Les annuaires sont interrogés dans cet ordre, le plus petit nombre d’abord.",
+        "deleteTitle": "Supprimer cet annuaire ?",
+        "deleteText": "Les personnes qui se connectent avec « {name} » ne le pourront plus. Leurs comptes restent.",
+        "secrets": {
+          "ldap": "Mot de passe du compte de service",
+          "oidc": "Secret du client",
+          "stored": "Un secret est enregistré. Laissez vide pour le garder ; il est redemandé quand l’adresse, le compte ou le chiffrement change."
+        },
+        "ldap": {
+          "connection": "Connexion",
+          "servers": "Serveurs",
+          "serversHint": "Une adresse par ligne, par exemple ldaps://dc1.example.org:636. Le suivant est interrogé quand un serveur ne répond pas.",
+          "tls": "Chiffrement",
+          "tlsModes": {
+            "ldaps": "TLS dès le début (ldaps)",
+            "startTls": "StartTLS (ldap)",
+            "none": "Aucun"
+          },
+          "allowInsecure": "Autoriser sans chiffrement : les mots de passe peuvent être lus sur le réseau",
+          "ca": "Certificat de l’autorité (PEM)",
+          "caHint": "Vide : les autorités auxquelles ce serveur fait confiance.",
+          "pin": "Empreinte du certificat du serveur",
+          "pinHint": "Facultatif : SHA-256 de sa clé publique, en Base64.",
+          "bindDn": "Compte de service",
+          "bindDnHint": "Le compte qui cherche dans l’annuaire, par exemple CN=watchpoint,OU=Services,DC=example,DC=org.",
+          "people": "Personnes et groupes",
+          "fillFor": "Valeurs habituelles pour :",
+          "presets": {
+            "activeDirectory": "Active Directory",
+            "openLdap": "OpenLDAP"
+          },
+          "userSearchBase": "Où chercher les personnes",
+          "userSearchBaseHint": "Par exemple OU=Users,DC=example,DC=org.",
+          "userFilter": "Filtre pour une personne",
+          "userFilterHint": "{placeholder} représente l’identifiant saisi.",
+          "groupMembership": "Comment trouver les groupes d’une personne",
+          "memberships": {
+            "memberOf": "Dans la fiche de la personne (memberOf)",
+            "nestedMemberOf": "Avec les groupes dans les groupes (Active Directory)",
+            "groupSearch": "Chercher les groupes"
+          },
+          "groupSearchBase": "Où chercher les groupes",
+          "groupFilter": "Filtre pour les groupes d’une personne",
+          "groupFilterHint": "{placeholder} représente la fiche de la personne.",
+          "attributes": "Attributs à lire",
+          "uniqueId": "Identifiant qui ne change jamais"
+        },
+        "oidc": {
+          "connection": "Connexion",
+          "issuer": "Adresse du fournisseur (issuer)",
+          "issuerHint": "Par exemple https://login.example.org/realms/main.",
+          "clientId": "Identifiant du client",
+          "confidentialClient": "Le client a un secret",
+          "callbackUrl": "Adresse de retour",
+          "callbackUrlHint": "À saisir chez le fournisseur : l’adresse de ce serveur suivie de {path}. Vide : l’adresse que les personnes utilisent.",
+          "people": "Personnes et groupes",
+          "groups": "Champ (claim) des groupes",
+          "groupsHint": "Vide : les groupes ne sont pas utilisés.",
+          "claims": "Ce qui est lu d’une personne",
+          "scopes": "Portées (scopes)",
+          "scopesHint": "Vide : openid profile email.",
+          "loginHint": "Champs pour l’identifiant, séparés par des espaces ; le premier présent compte."
+        },
+        "mapping": {
+          "title": "Groupes",
+          "explanation": "Une personne qui est dans le groupe reçoit les droits du modèle et entre dans les groupes d’utilisateurs.",
+          "groupDn": "Groupe dans l’annuaire (DN)",
+          "groupClaim": "Groupe du fournisseur",
+          "noTemplate": "(aucun modèle)",
+          "add": "Ajouter un groupe",
+          "removeNamed": "Retirer le groupe {group}"
+        },
+        "test": {
+          "title": "Tester les réglages",
+          "login": "Chercher une personne (identifiant, facultatif)",
+          "run": "Tester la connexion",
+          "passed": "Le test a réussi.",
+          "failed": "Le test a échoué.",
+          "groups": "Groupes ({count})",
+          "mappings": "Groupes ci-dessus qui correspondent",
+          "noMapping": "Aucun",
+          "steps": {
+            "connect": "Connexion et certificat",
+            "account": "Compte de service",
+            "users": "Recherche des personnes",
+            "person": "La personne",
+            "discovery": "Description du fournisseur",
+            "keys": "Clés de signature",
+            "client": "Client (visible seulement quand quelqu’un se connecte)"
+          },
+          "reasons": {
+            "unreachable": "Le serveur est injoignable.",
+            "timeout": "Le serveur n’a pas répondu à temps.",
+            "certificate": "Le certificat du serveur n’est pas reconnu.",
+            "refused": "Le serveur a refusé la demande.",
+            "credentials": "Le compte ou son mot de passe est faux.",
+            "baseUnknown": "L’endroit où chercher n’existe pas.",
+            "notFound": "Personne n’a été trouvé avec cet identifiant.",
+            "ambiguous": "Plusieurs personnes ont été trouvées avec cet identifiant.",
+            "invalidAnswer": "La réponse n’est pas celle de ce fournisseur."
+          }
         }
       },
       "groups": {

@@ -247,6 +247,9 @@ public sealed class IdentityConfigurationTests : IDisposable
         (created.HasSecret, created.Version).ShouldBe((true, 1));
         Secret(id).ShouldBe("first-secret");
 
+        // It stays with the address and the client it was stored for (§8.1).
+        (await FieldsAsync(new IdentityChange.SaveProvider(id, confidential with { Oidc = confidential.Oidc! with { ClientId = "another" } }, false, 1))).ShouldBe(["/secret:common.value.required"]);
+
         // Kept when none comes, exchanged when one does; a refused or rolled back publish leaves the one in use.
         var kept = (await PublishAsync(admin, new IdentityChange.SaveProvider(id, confidential with { Name = "Renamed" }, false, 1))).Value.Providers[id];
         Secret(id).ShouldBe("first-secret");
