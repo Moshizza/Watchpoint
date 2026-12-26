@@ -204,6 +204,7 @@ public sealed record AlarmTimelineEntry(DateTimeOffset Time, Guid RecordId, stri
 /// <param name="VisibleRules">What the caller may see: only alarms of these rules; empty means nothing.</param>
 /// <param name="HiddenRules">What the caller may see: no alarm of these rules.</param>
 /// <param name="Reader">The user the cursors belong to: a cursor of another user or of another query is <c>common.cursor.invalid</c>; <see langword="null"/> does not bind them.</param>
+/// <param name="Parts">What the caller may see, besides <paramref name="Scope"/>: a row is visible when one part covers it; empty means nothing, <see langword="null"/> no restriction.</param>
 public sealed record AlarmHistoryQuery(
     DateTimeOffset From,
     DateTimeOffset To,
@@ -220,7 +221,14 @@ public sealed record AlarmHistoryQuery(
     int? MaxPriority = null,
     IReadOnlyList<Guid>? VisibleRules = null,
     IReadOnlyList<Guid>? HiddenRules = null,
-    UserId? Reader = null);
+    UserId? Reader = null,
+    IReadOnlyList<HistoryPart>? Parts = null);
+
+/// <summary>A part of what the caller may see: rows in a scope with a final priority of a range.</summary>
+/// <param name="Scope">The scope; <see langword="null"/> for every row.</param>
+/// <param name="MinPriority">The most urgent priority, or <see langword="null"/>.</param>
+/// <param name="MaxPriority">The least urgent priority, or <see langword="null"/>.</param>
+public sealed record HistoryPart(HistoryScope? Scope, int? MinPriority = null, int? MaxPriority = null);
 
 /// <summary>An alarm in history.</summary>
 /// <param name="Id">The alarm.</param>

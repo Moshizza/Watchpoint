@@ -544,6 +544,24 @@
           "label": "اختبار الأتمتة على أجهزة حقيقية",
           "description": "السماح لاختبار الأتمتة بإرسال أوامر إلى أجهزة اختبار مختارة."
         }
+      },
+      "video": {
+        "live": {
+          "label": "مشاهدة الفيديو المباشر",
+          "description": "مشاهدة الصورة المباشرة للكاميرات والتقاط الصور."
+        },
+        "playback": {
+          "label": "مشاهدة التسجيلات",
+          "description": "تشغيل الفيديو المسجل ووضع إشارات مرجعية (مع إمكانية تحديد المدة السابقة المسموح بها)."
+        },
+        "ptz": {
+          "label": "تحريك الكاميرات",
+          "description": "تدوير الكاميرات وتقريب الصورة والانتقال إلى الأوضاع المحفوظة."
+        },
+        "export": {
+          "label": "تصدير الفيديو",
+          "description": "إخراج الفيديو المسجل من النظام."
+        }
       }
     },
     "family": {
@@ -552,7 +570,8 @@
         "commands": "الأوامر",
         "devices": "الأجهزة",
         "workspace": "مساحة العمل",
-        "automations": "الأتمتة"
+        "automations": "الأتمتة",
+        "video": "الفيديو"
       },
       "configuration": "الإعداد",
       "administration": "الإدارة",
@@ -800,6 +819,9 @@
       },
       "quotaReached": {
         "title": "بلغت حصة إرسال حدّها"
+      },
+      "modemFault": {
+        "title": "مودم GSM لا يستطيع الإرسال"
       }
     }
   },
@@ -1159,6 +1181,13 @@
       "save": "حفظ عامل التصفية",
       "delete": "حذف عامل التصفية المحفوظ"
     },
+    "refused": {
+      "actions": "ليس لديك صلاحية تنفيذ هذه الإجراءات على هذا الإنذار: {actions}.",
+      "acknowledge": "ليس لديك صلاحية إقرار هذا الإنذار.",
+      "acknowledgeAny": "ليس لديك صلاحية إقرار أي من هذه الإنذارات.",
+      "comment": "ليس لديك صلاحية التعليق على هذا الإنذار.",
+      "steps": "ليس لديك صلاحية الإجابة عن خطوات هذا الإنذار."
+    },
     "actions": {
       "acknowledge": "إقرار",
       "acknowledgeSelected": "إقرار المحدد ({count})",
@@ -1421,6 +1450,7 @@
       "awaitingApproval": "أُرسلت للموافقة.",
       "scheduled": "جُدول النشر.",
       "failed": "فشل النشر.",
+      "merge": "ضمّ التغييرات الأخرى",
       "stepUp": "يتطلب نشر هذه المسودة تسجيل الدخول مرة أخرى."
     },
     "approval": {
@@ -1648,7 +1678,7 @@
         "moveTitle": "نقل الموقع",
         "moveText": "نقل {name} تحت {target}؟ يحتوي على {sublocations, plural, =0 {لا مواقع فرعية} one {موقع فرعي واحد} other {# مواقع فرعية}} و{more, select, more {أكثر من {devices, number} جهاز} other {{devices, plural, one {جهاز واحد} other {# أجهزة}}}}.",
         "moveConfirm": "نقل",
-        "notEmpty": "{name} ليس فارغًا ({children, plural, one {موقع فرعي واحد} other {# مواقع فرعية}}، {devices, plural, one {جهاز واحد} other {# أجهزة}}): لا يمكن حذفه.",
+        "notEmpty": "{name} ليس فارغًا ({children, plural, one {موقع فرعي واحد} other {# مواقع فرعية}}، {more, select, more {أكثر من {devices, number} جهاز} other {{devices, plural, one {جهاز واحد} other {# أجهزة}}}}): لا يمكن حذفه.",
         "moveContents": "نقل المحتوى إلى الأصل",
         "address": "العنوان"
       },
@@ -2565,6 +2595,8 @@
         "remove": "إزالة"
       },
       "cel": {
+        "didYouMean": "هل تقصد {suggestion}؟",
+        "use": "استخدم {suggestion}",
         "loading": "جارٍ تحميل المحرر…",
         "testDevice": "الاختبار على جهاز",
         "pickDevice": "اختر جهازًا",
@@ -3387,7 +3419,8 @@
       "notificationsUnreached": "رسائل الإنذارات التي لم تصل إلى أحد",
       "notificationsAlarms": "قراءة الإنذارات المطلوب الإبلاغ عنها",
       "notificationsRosters": "الجهة البديلة في جداول المناوبة",
-      "notificationsQuotas": "حصص الإرسال"
+      "notificationsQuotas": "حصص الإرسال",
+      "notificationsModem": "مودم الرسائل القصيرة"
     },
     "messages": {
       "auditChainBroken": "سلسلة التدقيق منقطعة: ربما عُدّلت بعض السجلات.",
@@ -3439,7 +3472,9 @@
       "rosterWithoutFallback": "لا يمكن تسليم أي رسالة إنذار عندما لا يكون أحد مناوبًا: لا تملك الجهة البديلة في {rosters} عنوانًا صالحًا للاستخدام.",
       "notificationsQuotaRefused": "{count, plural, zero {# رسالة حرجة} one {رسالة حرجة واحدة} two {رسالتان حرجتان} few {# رسائل حرجة} many {# رسالة حرجة} other {# رسالة حرجة}} لم تُرسل خلال آخر 24 ساعة: استُنفدت حصة اليوم. زِد الحصة أو اسمح للرسائل الحرجة بتجاوزها.",
       "notificationsQuotaExceeded": "أُرسلت عبر {channels} رسائل أكثر من حصة اليوم، لأن الرسائل الحرجة يُسمح لها بتجاوزها.",
-      "notificationsQuotaWaiting": "{count, plural, zero {# رسالة تنتظر} one {رسالة واحدة تنتظر} two {رسالتان تنتظران} few {# رسائل تنتظر} many {# رسالة تنتظر} other {# رسالة تنتظر}} توفّر مكان في حصة إرسال."
+      "notificationsQuotaWaiting": "{count, plural, zero {# رسالة تنتظر} one {رسالة واحدة تنتظر} two {رسالتان تنتظران} few {# رسائل تنتظر} many {# رسالة تنتظر} other {# رسالة تنتظر}} توفّر مكان في حصة إرسال.",
+      "notificationsModem": "مودم الرسائل القصيرة {channel} لا يستطيع الإرسال: {status, select, unreachable {تعذر فتح منفذه أو عنوانه} silent {لا يجيب} noSim {لا توجد فيه بطاقة SIM} pinMissing {تطلب بطاقة SIM رمز PIN} pinRefused {رُفض رمز PIN؛ لن يُجرَّب مجددًا حتى يُدخل رمز جديد} blocked {بطاقة SIM محظورة} noNetwork {لا يجد شبكة هاتف محمول} nodeAway {الخادم المتصل به غائب} other {{status}}}. تُرسل الرسائل الحرجة عبر قناة أخرى للشخص.",
+      "notificationsModemWeak": "إشارة مودم الرسائل القصيرة {channel} ضعيفة ({signal} %)."
     },
     "recommendations": {
       "pipeline": {
