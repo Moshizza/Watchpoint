@@ -13,6 +13,7 @@ using Watchpoint.Configuration.Contracts;
 using Watchpoint.Host.Modules;
 using Watchpoint.IntegrationTests.Integrations;
 using Watchpoint.IntegrationTests.Testing;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Scheduling;
 using Watchpoint.Testing.Containers;
@@ -39,6 +40,7 @@ public sealed class ConfigurationApiIntegrationTests(PostgresContainerFixture po
             [new ConfigurationModule()], new Dictionary<string, string?>(), services =>
             {
                 services.TryAddSingleton<IConfigurationAuthorizer, AllowAll>();
+                services.AddSingleton<IUserNames, OnlyAlice>(); // from the module IDN on a real node
                 services.AddScheduling();
             }, null), Ct);
         node.Services.GetServices<ILiveTopic>().Select(t => t.Name).ShouldContain("drafts");
@@ -71,6 +73,10 @@ public sealed class ConfigurationApiIntegrationTests(PostgresContainerFixture po
 
         var versions = await http.GetFromJsonAsync<JsonElement>("/api/v1/config/versions", ApiJson.Options, Ct);
         versions.GetProperty("items")[0].GetProperty("version").GetInt64().ShouldBe(number);
+        versions.GetProperty("items")[0].GetProperty("authorName").GetString().ShouldBe("Alice");
+        var held = await http.PostAsync(new Uri($"/api/v1/config/locks/registry.location/{lobby}", UriKind.Relative), null, Ct);
+        held.StatusCode.ShouldBe(HttpStatusCode.OK, await held.Content.ReadAsStringAsync(Ct));
+        (await held.Content.ReadFromJsonAsync<JsonElement>(ApiJson.Options, Ct)).GetProperty("userName").GetString().ShouldBe("Alice");
 
         var undo = await http.PostAsJsonAsync($"/api/v1/config/versions/{number}/rollback", new { }, ApiJson.Options, Ct);
         undo.StatusCode.ShouldBe(HttpStatusCode.Created);
@@ -91,6 +97,11 @@ public sealed class ConfigurationApiIntegrationTests(PostgresContainerFixture po
         };
         request.Headers.IfMatch.Add(new EntityTagHeaderValue("\"" + version.ToString(CultureInfo.InvariantCulture) + "\""));
         return http.SendAsync(request, Ct);
+    }
+
+    private sealed class OnlyAlice : IUserNames
+    {
+        public string? NameOf(UserId? user) => user == _alice ? "Alice" : null;
     }
 
     private sealed class AllowAll : IConfigurationAuthorizer

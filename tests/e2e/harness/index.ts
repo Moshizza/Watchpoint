@@ -6,6 +6,7 @@ export {
   type ConnectionSummary,
   type DeviceState,
   type DeviceSummary,
+  type Grant,
   type LocationSummary,
 } from './api.ts';
 export {
@@ -25,6 +26,7 @@ export {
   reportFailure,
   type Tone,
 } from './m2.ts';
+export { m3Password, newDraft, openConfiguration, openSection, prepareM3, publishDraft } from './m3.ts';
 export { launchDesktop, type Desktop } from './desktop.ts';
 export { locationAggregate, openDevice, openLocation, showDevice } from './explorer.ts';
 export { untranslatedKeys } from './i18n.ts';

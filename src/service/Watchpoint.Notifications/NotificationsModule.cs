@@ -84,7 +84,7 @@ public static class NotificationsModule
             sp.GetRequiredService<ILogger<RosterCalls>>(), sp.GetService<IAlarmQuery>(), sp.GetRequiredService<NotificationsReady>()));
         services.AddHostedService(sp => sp.GetRequiredService<RosterCalls>());
         services.TryAddSingleton(sp => new SubscriptionMatcher(Ancestors(sp.GetService<IRegistryReader>())));
-        services.TryAddSingleton(sp => new AlarmVisibility(sp.GetRequiredService<IRightsEvaluator>(), sp.GetService<IAlarmViewerDirectory>()));
+        services.TryAddSingleton(sp => new AlarmVisibility(sp.GetRequiredService<IRightsEvaluator>()));
         services.TryAddSingleton(sp => new QuietHours(sp.GetService<IQuietHoursCalendar>()));
         services.TryAddSingleton(sp =>
         {

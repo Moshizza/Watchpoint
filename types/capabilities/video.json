@@ -1,0 +1,37 @@
+{
+  "$schema": "https://schemas.watchpoint.dev/capability/1.json",
+  "id": "video",
+  "version": "1.0.0",
+  "properties": [
+    {
+      "id": "streaming",
+      "valueType": "enum",
+      "enumValues": [
+        {
+          "code": "available",
+          "severity": "normal"
+        },
+        {
+          "code": "failed",
+          "severity": "fault"
+        },
+        {
+          "code": "unknown",
+          "severity": "unknown"
+        }
+      ],
+      "history": {
+        "mode": "everyChange"
+      }
+    },
+    {
+      "id": "recording",
+      "valueType": "boolean",
+      "history": {
+        "mode": "everyChange"
+      }
+    }
+  ],
+  "commands": [],
+  "events": []
+}

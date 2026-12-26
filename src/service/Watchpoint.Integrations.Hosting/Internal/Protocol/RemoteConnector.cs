@@ -36,6 +36,9 @@ internal static class RequestTimeouts
     /// <summary>Longer than the node's own limit of a diagnostic action (90 s), which decides first.</summary>
     public static readonly TimeSpan RunDiagnostic = TimeSpan.FromSeconds(100);
 
+    /// <summary>Longer than the node's own limit of a video call (15 s), which decides first.</summary>
+    public static readonly TimeSpan Video = TimeSpan.FromSeconds(20);
+
     /// <summary>Margin after a command's deadline (cancellation is sent at the deadline).</summary>
     public static readonly TimeSpan CommandMargin = TimeSpan.FromSeconds(5);
 
@@ -50,6 +53,7 @@ internal static class RequestTimeouts
         Request.KindOneofCase.Describe or Request.KindOneofCase.Discover => Describe,
         Request.KindOneofCase.Test => Test,
         Request.KindOneofCase.RunDiagnostic => RunDiagnostic,
+        Request.KindOneofCase.Video => Video,
         _ => Refresh,
     };
 }
@@ -59,7 +63,7 @@ internal static class RequestTimeouts
 /// forwards the connector calls as host requests, and serves the host's context traffic with the node services of the
 /// context it was initialized with (sink, device map, store, secrets, health, metrics, logging).
 /// </summary>
-internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost host, HostingOptions options, TimeProvider time, ILogger logger)
+internal sealed partial class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost host, HostingOptions options, TimeProvider time, ILogger logger)
     : IConnector, ICommandExecutor, IBatchCommandExecutor, IStateRefresh, IEventCatchUp, IDiagnostics, IDiscovery, ILookup, ITimeSync, IReportedFeatures, IHostedInstance
 {
     private IReadOnlySet<string> _features = new HashSet<string>(StringComparer.Ordinal);
