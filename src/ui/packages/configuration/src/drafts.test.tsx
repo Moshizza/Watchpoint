@@ -701,7 +701,7 @@ describe('drafts', () => {
     expect(await screen.findByTestId('diff-view')).toBeTruthy();
   });
 
-  it('UIF-U-167 versions and conflicts show the fields of the editor and the names of objects', async () => {
+  it('UIF-U-193 versions and conflicts show the fields of the editor and the names of objects', async () => {
     const user = userEvent.setup();
     const names = {
       d1: { name: 'Back door', deleted: false },
