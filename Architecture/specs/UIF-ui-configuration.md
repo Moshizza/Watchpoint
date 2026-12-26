@@ -402,6 +402,8 @@ and whether they are in use. The editor changes them for administrators with `co
   Attributes and claims are folded away with their defaults. What the server refuses is said at its field, and the first
   one gets the focus.
 - The secret is only written: the form says that one is stored, sends none when nothing is typed, and an empty one when a client becomes public.
+- When somebody else saved meanwhile, the form with unsaved text stays as it is, says so and asks: their version with the changes made here, or
+  their version alone. Without unsaved text it shows the new version.
 - Mappings: the group, a template from a list, user groups to tick.
 - **Test the connection** sends the form as it is (IDN §8.1), saved or not, with a login to look for if one is typed. The answer lists each step on
   each server in plain words, and what a sign-in would read of the person; it goes away as soon as the form changes.

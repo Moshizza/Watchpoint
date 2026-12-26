@@ -651,31 +651,52 @@ export function DirectoryEditor() {
       </ConfigPage>
     );
   }
-  // Another version from the server is another form: what was typed was for the one before.
-  const current = `${id}/${String(provider.data?.version ?? 0)}`;
   return (
     <ProviderForm
-      key={current}
-      saved={saved === current}
-      onSaved={(record) => {
-        setSaved(`${record.id}/${String(record.version)}`);
-      }}
-      id={creating === undefined ? id : undefined}
-      stored={provider.data ?? newProvider(creating ?? 'ldap')}
-      hasSecret={provider.data?.hasSecret ?? false}
-      version={provider.data?.version ?? 0}
+      key={id}
+      kind={creating ?? provider.data?.kind ?? 'ldap'}
+      latest={provider.data}
+      created={saved === id}
+      onCreated={setSaved}
     />
   );
 }
 
+/** The settings of a provider, without what the server adds to them. */
+const fieldsOf = (stored: ProviderFields): ProviderFields => ({
+  name: stored.name,
+  kind: stored.kind,
+  enabled: stored.enabled,
+  order: stored.order,
+  provisioning: stored.provisioning,
+  mappings: stored.mappings,
+  ldap: stored.ldap === null ? null : { ...newLdap(), ...stored.ldap },
+  oidc: stored.oidc,
+});
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** `theirs` with what was changed in `mine` since `base`, field by field. */
+function merge<T extends object>(base: T, mine: T, theirs: T): T {
+  const changed = (Object.keys(mine) as (keyof T)[]).filter((key) => !same(mine[key], base[key]));
+  return { ...theirs, ...Object.fromEntries(changed.map((key) => [key, mine[key]])) };
+}
+
+function mergeProvider(base: ProviderFields, mine: ProviderFields, theirs: ProviderFields): ProviderFields {
+  return {
+    ...merge(base, mine, theirs),
+    ldap: base.ldap && mine.ldap && theirs.ldap ? merge(base.ldap, mine.ldap, theirs.ldap) : theirs.ldap,
+    oidc: base.oidc && mine.oidc && theirs.oidc ? merge(base.oidc, mine.oidc, theirs.oidc) : theirs.oidc,
+  };
+}
+
 function ProviderForm(props: {
-  id: string | undefined;
-  stored: ProviderFields;
-  hasSecret: boolean;
-  version: number;
-  /** Whether this version is what the person just saved. */
-  saved: boolean;
-  onSaved(record: ProviderRecord): void;
+  kind: ProviderFields['kind'];
+  /** The provider as the server has it now; undefined for a new one. */
+  latest: ProviderRecord | undefined;
+  /** Whether it was created here a moment ago. */
+  created: boolean;
+  onCreated(id: string): void;
 }) {
   const t = useT('app');
   const api = useProvidersApi();
@@ -683,30 +704,51 @@ function ProviderForm(props: {
   const { navigate } = useTabs();
   const codeText = useCodeText();
   const editable = useMayEdit();
-  const { id, stored } = props;
-  const [fields, setFields] = useState<ProviderFields>({
-    name: stored.name,
-    kind: stored.kind,
-    enabled: stored.enabled,
-    order: stored.order,
-    provisioning: stored.provisioning,
-    mappings: stored.mappings,
-    ldap: stored.ldap === null ? null : { ...newLdap(), ...stored.ldap },
-    oidc: stored.oidc,
-  });
+  const { latest } = props;
+  // What the form started from. Another version of the server replaces it only while nothing was typed.
+  const [base, setBase] = useState(latest);
+  const stored: ProviderFields = base ?? newProvider(props.kind);
+  const id = base?.id;
+  const [fields, setFields] = useState<ProviderFields>(() => fieldsOf(stored));
   const [secret, setSecret] = useState('');
   const [asking, setAsking] = useState(false);
   const [touched, setTouched] = useState(false);
+  const [saved, setSaved] = useState(props.created);
+  // Counts the times the form was filled again: what a field keeps of its own typing goes with it.
+  const [filled, setFilled] = useState(0);
+  const fill = (record: ProviderRecord, next: ProviderFields, keep: boolean) => {
+    setBase(record);
+    setFields(next);
+    setTouched(keep);
+    setFilled(filled + 1);
+    if (!keep) {
+      setSecret('');
+    }
+  };
+  const newer = latest !== undefined && base !== undefined && latest.version > base.version ? latest : undefined;
+  if (newer !== undefined && !touched) {
+    fill(newer, fieldsOf(newer), false);
+    setSaved(false);
+  }
   const form = useRef<HTMLDivElement>(null);
   const body = bodyOf(fields, secret);
   const save = useMutation({
-    mutationFn: () => (id === undefined ? api.create(body) : api.update(id, body, props.version)),
-    onSuccess: async (saved) => {
-      props.onSaved(saved);
-      await queryClient.invalidateQueries({ queryKey: providerKeys.list });
-      queryClient.setQueryData(providerKeys.one(saved.id), saved);
+    mutationFn: () => (id === undefined ? api.create(body) : api.update(id, body, base?.version ?? 0)),
+    onSuccess: async (record) => {
+      queryClient.setQueryData(providerKeys.one(record.id), record);
       if (id === undefined) {
-        navigate(`${pagePath}/${saved.id}`, { replace: true });
+        props.onCreated(record.id);
+        navigate(`${pagePath}/${record.id}`, { replace: true });
+      } else {
+        fill(record, fieldsOf(record), false);
+        setSaved(true);
+      }
+      await queryClient.invalidateQueries({ queryKey: providerKeys.list });
+    },
+    onError: async (error) => {
+      // Somebody else saved first: reading it again brings the question.
+      if (error instanceof ApiError && error.status === 412 && id !== undefined) {
+        await queryClient.invalidateQueries({ queryKey: providerKeys.one(id) });
       }
     },
   });
@@ -736,7 +778,7 @@ function ProviderForm(props: {
   const secretField = (
     <TextField
       label={t(`config.users.directories.secrets.${fields.kind}`)}
-      {...(props.hasSecret ? { hint: t('config.users.directories.secrets.stored') } : {})}
+      {...(base?.hasSecret === true ? { hint: t('config.users.directories.secrets.stored') } : {})}
       path="/secret"
       type="password"
       technical
@@ -773,7 +815,7 @@ function ProviderForm(props: {
             <button
               type="button"
               className={primaryButtonClass}
-              disabled={body.name === '' || save.isPending}
+              disabled={body.name === '' || save.isPending || newer !== undefined}
               onClick={() => {
                 save.mutate();
               }}
@@ -787,12 +829,37 @@ function ProviderForm(props: {
       <FormContext.Provider value={{ readOnly: !editable, errors }}>
         <div className="flex max-w-3xl flex-col gap-4" data-testid="directory-editor" ref={form}>
           {editable ? null : <p className="text-sm text-wp-text-muted">{t('config.users.adminOnly')}</p>}
-          {props.saved && !touched ? (
+          {newer !== undefined && touched ? (
+            <div role="alert" data-testid="conflict-prompt" className="flex flex-wrap items-center gap-2 text-sm">
+              <span>{t('config.editor.conflict')}</span>
+              <button
+                type="button"
+                className={buttonClass}
+                onClick={() => {
+                  save.reset();
+                  fill(newer, mergeProvider(fieldsOf(stored), fields, fieldsOf(newer)), true);
+                }}
+              >
+                {t('config.editor.merge')}
+              </button>
+              <button
+                type="button"
+                className={buttonClass}
+                onClick={() => {
+                  save.reset();
+                  fill(newer, fieldsOf(newer), false);
+                }}
+              >
+                {t('config.editor.reload')}
+              </button>
+            </div>
+          ) : null}
+          {saved && !touched ? (
             <p role="status" className="text-sm">
               {t('config.users.directories.saved')}
             </p>
           ) : null}
-          {save.error === null ? null : <PageError error={save.error} />}
+          {save.error === null || newer !== undefined ? null : <PageError error={save.error} />}
           {remove.error === null ? null : <PageError error={remove.error} />}
           <Part title={t('config.users.directories.general')}>
             <TextField
@@ -841,6 +908,7 @@ function ProviderForm(props: {
           )}
           {fields.oidc === null ? null : (
             <OidcFields
+              key={filled}
               value={fields.oidc}
               secret={secretField}
               onChange={(oidc) => {

@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { focusManager } from '@tanstack/react-query';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { page, problem, type Handler } from '@watchpoint/operation/testing';
 import { expectNoUntranslatedText } from '@watchpoint/testing';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { renderUsers } from './test-support/users.tsx';
 import { newLdap, newOidc, newProvider, type ProviderRecord, type ProviderTestResult } from './users/providersApi.ts';
 
@@ -47,6 +48,10 @@ async function render(entry: string, routes: Record<string, Handler> = {}, admin
     },
   });
 }
+
+afterEach(() => {
+  focusManager.setFocused(undefined);
+});
 
 describe('directories', () => {
   it('UIF-U-168 lists the providers; without the right of an administrator nothing can be changed', async () => {
@@ -156,6 +161,69 @@ describe('directories', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(puts).toHaveLength(2));
     expect(puts[1]).toMatchObject({ ifMatch: '"3"', body: { secret: '', oidc: { confidentialClient: false } } });
+  });
+
+  it('UIF-U-173 keeps what was typed when somebody else saved meanwhile, and asks', async () => {
+    const user = userEvent.setup();
+    let current = corp;
+    const puts: { body: Record<string, unknown>; ifMatch: string | null }[] = [];
+    await render('/config/directories/p1', {
+      [`GET ${path}/{id}`]: () => current,
+      [`PUT ${path}/{id}`]: ({ body, request }) => {
+        const ifMatch = request.headers.get('If-Match');
+        if (ifMatch !== `"${String(current.version)}"`) {
+          return problem(412, 'common.version.conflict');
+        }
+        puts.push({ body: body as Record<string, unknown>, ifMatch });
+        current = { ...current, ...(body as Partial<ProviderRecord>), version: current.version + 1 };
+        return current;
+      },
+    });
+    const field = (name: string) => screen.getAllByLabelText(name)[0] as HTMLInputElement;
+    const backToTheWindow = () => {
+      act(() => {
+        focusManager.setFocused(false);
+        focusManager.setFocused(true);
+      });
+    };
+    const others = (change: Partial<ProviderRecord>) => {
+      current = { ...current, ...change, version: current.version + 1 };
+    };
+    await screen.findByTestId('directory-editor');
+    const save = () => screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+
+    // Refused by the server: the form stays as it is.
+    others({ name: 'Head office', ldap: { ...newLdap(), ...corp.ldap, bindDn: 'CN=new,DC=corp' } });
+    await user.clear(field('Where to look for people'));
+    await user.type(field('Where to look for people'), 'OU=staff');
+    await user.click(save());
+    const prompt = await screen.findByTestId('conflict-prompt');
+    expect(prompt.textContent).toContain('Someone changed this object meanwhile.');
+    expect(field('Where to look for people').value).toBe('OU=staff');
+    expect(save().disabled).toBe(true);
+
+    // Their changes with mine on top.
+    await user.click(within(prompt).getByRole('button', { name: 'Reload and keep my changes' }));
+    expect(screen.queryByTestId('conflict-prompt')).toBeNull();
+    expect(field('Name').value).toBe('Head office');
+    await user.click(save());
+    await screen.findByText('Saved.');
+    expect(puts).toMatchObject([
+      { ifMatch: '"5"', body: { name: 'Head office', ldap: { bindDn: 'CN=new,DC=corp', userSearchBase: 'OU=staff' } } },
+    ]);
+
+    // Read again while something is typed, as when the window gets the focus; then theirs, without mine.
+    await user.type(field('Name'), ' 2');
+    others({ name: 'Main office' });
+    backToTheWindow();
+    await user.click(within(await screen.findByTestId('conflict-prompt')).getByRole('button', { name: 'Reload' }));
+    expect(field('Name').value).toBe('Main office');
+
+    // With nothing typed the newer one is simply shown.
+    others({ name: 'Third name' });
+    backToTheWindow();
+    await waitFor(() => expect(field('Name').value).toBe('Third name'));
+    expect(screen.queryByTestId('conflict-prompt')).toBeNull();
   });
 
   it('UIF-U-171 tests the settings of the form and shows each step in plain words', async () => {
