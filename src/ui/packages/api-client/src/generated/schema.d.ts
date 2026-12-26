@@ -5027,6 +5027,8 @@ export interface components {
             clientKinds?: null | string[];
             /** Format: double */
             maxLookbackSeconds?: null | number;
+            /** Format: int32 */
+            ptzPriority?: null | number;
         };
         ContactDocument: {
             name: string;

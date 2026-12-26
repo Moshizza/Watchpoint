@@ -3,6 +3,7 @@ using Shouldly;
 using Watchpoint.Integration.Abstractions;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Features;
+using Watchpoint.Integration.Abstractions.Features.Video;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Testing.Fakes;
 using Watchpoint.Integration.Testing.Logging;
@@ -928,6 +929,69 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
         context.Sink.Properties.Count.ShouldBeGreaterThan(0, "RefreshAsync must report properties for imported devices");
 
         await connector.StopAsync(CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Gets a camera the connector can move, and where it looks now according to the simulator, for INT-C-042; <see langword="null"/> when the connector moves
+    /// no camera.
+    /// </summary>
+    /// <param name="connector">The connector under test.</param>
+    /// <param name="sim">The simulator.</param>
+    /// <returns>The camera, and a value that changes while it moves.</returns>
+    protected virtual (DeviceHandle Camera, Func<object> Look)? MovingCamera(TConnector connector, IVendorSimulator sim) => null;
+
+    /// <summary>INT-C-042: a continuous move ends by itself after its limit, although nobody says anything more (VID §5, §7).</summary>
+    [Fact]
+    public virtual async Task INT_C_042_A_continuous_move_ends_at_its_limit_without_another_word()
+    {
+        if (connectorIsNot<IVideoProvider>())
+        {
+            Assert.Skip("The connector has no cameras");
+            return;
+        }
+
+        var ct = TestContext.Current.CancellationToken;
+        await using var sim = CreateSimulator();
+        await sim.StartAsync(ct);
+        var time = TestTime.CreateProvider();
+        await using var connector = CreateConnector();
+        using var context = new TestConnectorContext(CreateSettings(sim), time, CreateSecrets(sim));
+        await connector.InitializeAsync(context, ct);
+        await connector.StartAsync(ct);
+        if (MovingCamera(connector, sim) is not { } moving)
+        {
+            Assert.Skip("The connector moves no camera");
+            return;
+        }
+
+        var provider = (IVideoProvider)connector;
+        (await provider.GetCapabilitiesAsync(moving.Camera, ct)).Value.Ptz.HasFlag(PtzFeatures.ContinuousMove).ShouldBeTrue("the camera can move");
+        var before = moving.Look();
+        (await provider.PtzAsync(moving.Camera, new PtzOperation.ContinuousMove(0.5, 0, 0, TimeSpan.FromSeconds(1)), ct)).IsSuccess.ShouldBeTrue();
+        time.Advance(TimeSpan.FromMilliseconds(500));
+        await UntilAsync(() => !moving.Look().Equals(before), "the camera moves");
+
+        time.Advance(TimeSpan.FromSeconds(1));
+        var still = moving.Look();
+        for (var i = 0; i < 5; i++)
+        {
+            time.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(TimeSpan.FromMilliseconds(20), TimeProvider.System, ct);
+        }
+
+        moving.Look().ShouldBe(still, "it stands still after the limit");
+        await connector.StopAsync(CancellationToken.None);
+
+        async Task UntilAsync(Func<bool> condition, string because)
+        {
+            var started = TimeProvider.System.GetTimestamp();
+            while (!condition() && TimeProvider.System.GetElapsedTime(started) < TimeSpan.FromSeconds(5))
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(20), TimeProvider.System, ct);
+            }
+
+            condition().ShouldBeTrue(because);
+        }
     }
 
     /// <summary>

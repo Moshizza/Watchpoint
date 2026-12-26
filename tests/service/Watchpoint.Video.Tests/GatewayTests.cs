@@ -83,9 +83,11 @@ public sealed class GatewayTests : IDisposable
     [InlineData(8555, 60, 32, "user@host", "WebRtcCandidates")]
     [InlineData(8555, 60, 32, "host/path", "WebRtcCandidates")]
     [InlineData(8555, 60, 32, "[2001:db8::1]:8555", null)]
-    public void VID_U_001_Settings_are_checked(int port, int idle, int streams, string? candidate, string? wrong)
+    [InlineData(8555, 60, 32, null, "PtzHoldTime", 0)]
+    [InlineData(8555, 60, 32, null, "PtzHoldTime", 601)]
+    public void VID_U_001_Settings_are_checked(int port, int idle, int streams, string? candidate, string? wrong, int hold = 30)
     {
-        var problem = new VideoSettings { WebRtcPort = port, StreamIdleTimeout = TimeSpan.FromSeconds(idle), MaxStreamsPerUser = streams, WebRtcCandidates = candidate is null ? [] : [candidate] }.Problem();
+        var problem = new VideoSettings { PtzHoldTime = TimeSpan.FromSeconds(hold), WebRtcPort = port, StreamIdleTimeout = TimeSpan.FromSeconds(idle), MaxStreamsPerUser = streams, WebRtcCandidates = candidate is null ? [] : [candidate] }.Problem();
 
         if (wrong is null)
         {

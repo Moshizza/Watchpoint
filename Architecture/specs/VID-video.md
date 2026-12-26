@@ -188,17 +188,24 @@ node); 429-like `video.limit.reached`.
 
 ## 7. PTZ arbiter (T6.05)
 
-- PTZ requests (`POST /api/v1/video/cameras/{id}/ptz`, or WebSocket channel
-  `/video/v1/ptz?ticket=` for continuous moves at up to 10 messages/s) need `video.ptz`.
-- **Arbitration** per camera: a user takes the PTZ lock on first move; the lock lasts while
-  moves continue + `Video:PtzHoldTime` (default 30 s idle). Another user's request: allowed if
-  their **PTZ priority** is higher (priority = user setting 1–10, default 5; per-camera override;
-  automations/alarm actions priority 8), otherwise refused with `video.ptz.locked { by, until }`
-  shown in the UI. Equal priority → first holder keeps it.
-- Continuous moves are auto-stopped if no update arrives within 1 s (dead-man), protecting
-  against lost connections.
-- Presets/home also available as CMD commands (alarm actions, automations) and respect the lock
-  (automation priority).
+**One lock for each camera of the site**, in memory on the node that runs the connection of the camera (`IPtzChannel`, IRT §7.8). A node that is asked for a camera of
+another node checks the right (`video.ptz`, §6) and passes the operation on with who asks and their priority. Moves by hand and the commands `ptz.gotoPreset` and
+`ptz.home` (CMD: people, automations, scripts, alarm actions) pass the same lock; there is no other way to move a camera.
+
+- **Who has it.** Whoever moves the camera first has it until they have not moved it for `Video:PtzHoldTime` (default 30 s), or let go. Somebody with a **higher**
+  priority takes it. An equal one does not: `video.ptz.locked { by, until }`. The same person does from another session.
+- **Priority** 1–10. A person: `ptzPriority` of their grants of `video.ptz` for this camera, the highest of several, 5 without one (RGT §3). Who may only send commands
+  to the camera counts as 1: they move it when nobody has it. Automations, scripts and alarm actions 8; an automation for the safety of life (`lifeSafety`) 10. A person
+  gets 9 or 10 only on purpose, and only from somebody who has it (RGT §10).
+- **A continuous move ends 1 s after the last word**, whoever fell silent: the client, its connection or its node. The clock runs on the node that has the lock; the stop
+  is an operation of its own (log 1909 when the camera does not take it). The same limit goes to the connector (§5, `ContinuousMove.Limit`, INT-C-042), so the
+  camera also stops when that node or its connection fails.
+- **The connection moves to another node**: its locks and clocks are gone, the camera stops by the limit in the connector, and the next node starts without a holder and
+  sends nothing until somebody asks. A question carries the lease of the connection (CLU §5); a node with another lease refuses.
+- An operation that was overtaken on its way (each has a number for its source) is left out: a move that arrives after the stop does not start the camera again.
+- **Audit**, on the node with the lock: `video.ptzTaken` for each new holder (with who lost it) and `video.ptzRefused` once for each person who was refused while the
+  same holder had the camera; not one for each move. When the audit cannot take the record (its queue is full and its file cannot be written), that is an error in the
+  log (1910) and what was done stays done: the caller hears what became of the move.
 
 ## 8. Video UI (T6.06)
 
@@ -281,7 +288,6 @@ Errors: `video.camera.no_provider`, `video.camera.offline`, `video.capability.un
 | 3313 | Warning | Streams could not be tidied: {Error} |
 | 3314 | Warning | The media gateway did not confirm the end of a stream of camera {Camera}; it is watched |
 | 3315 | Error | The watch over the media gateway failed and goes on: {Error} |
-| 3320 | Information | PTZ lock on {Camera} taken by {User} (priority {Priority}) |
 | 3330 | Information | Export {ExportId} for {Cameras} cameras ready ({Bytes} bytes) |
 
 Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.viewers` (gauge),

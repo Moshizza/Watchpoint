@@ -2,7 +2,9 @@ using System.Buffers.Binary;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Integration.Abstractions.Features.Video;
+using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Internal.Ptz;
 using Watchpoint.Integrations.Loading.Video;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
@@ -13,11 +15,11 @@ using Watchpoint.Secrets.Contracts;
 namespace Watchpoint.Integrations.Internal.Connections;
 
 /// <summary>
-/// The video calls of every connection of the cluster (spec IRT §7.7, VID §5): here when this node runs the connection, else a question to the node that
+/// The video calls and the moves of cameras of every connection of the cluster (spec IRT §7.7, VID §5, §7): here when this node runs the connection, else a question to the node that
 /// does. The answer can hold the password of a camera, so both are sealed: a listener on the event log servers reads nothing, and nobody but a node can ask.
 /// </summary>
 internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership ownership, INodeCalls calls, INodeSeal seal, TimeProvider time, ILogger<NodeVideoChannel> logger)
-    : BackgroundService, IConnectionVideoChannel
+    : BackgroundService, IConnectionVideoChannel, IPtzChannel
 {
     public const string Topic = "video";
 
@@ -27,7 +29,11 @@ internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership o
     /// <summary>The owner says no by itself after <see cref="IConnectionVideoChannel.Timeout"/>; that answer is waited for.</summary>
     private static readonly TimeSpan _patience = IConnectionVideoChannel.Timeout + _skew;
     private static readonly TimeSpan _interval = TimeSpan.FromSeconds(5);
-    private const int Head = 8 + 16;
+
+    /// <summary>Time, one-time value, and what is asked: <see cref="Call"/> or <see cref="Move"/>.</summary>
+    private const int Head = 8 + 16 + 1;
+    private const byte Call = 0;
+    private const byte Move = 1;
 
     private readonly Dictionary<ConnectionId, Listener> _listening = [];
     /// <summary>The questions of the last seconds: none is answered twice.</summary>
@@ -36,16 +42,50 @@ internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership o
 
     public async Task<Result<VideoMessage>> CallAsync(ConnectionId connection, VideoMessage request, CancellationToken ct)
     {
-        if (!ownership.IsClustered || ownership.OwnsConnection(connection) || local.Runtime(connection) is null)
+        if (IsHere(connection))
         {
             return await local.CallAsync(connection, request, ct).ConfigureAwait(false);
         }
 
+        return (await AskAsync(connection, Call, request.Json, ct).ConfigureAwait(false)).TryGetValue(out var answer, out var error) ? new VideoMessage(answer, default) : error;
+    }
+
+    public async Task<Result> MoveAsync(ConnectionId connection, DeviceKey camera, PtzOperation operation, PtzCaller caller, CancellationToken ct)
+    {
+        var lease = ownership.ConnectionFence(connection);
+        return IsHere(connection)
+            ? await local.MoveAsync(connection, camera, operation, caller, lease, ct).ConfigureAwait(false)
+            : (await AskPtzAsync(connection, PtzQuestion.Move(camera, operation, caller, lease), ct).ConfigureAwait(false)).TryGetValue(out _, out var error) ? Result.Success() : error;
+    }
+
+    public async Task<Result> LetGoAsync(ConnectionId connection, DeviceKey camera, PtzCaller caller, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        if (!IsHere(connection))
+        {
+            return (await AskPtzAsync(connection, new PtzQuestion(PtzAct.LetGo, camera, caller), ct).ConfigureAwait(false)).TryGetValue(out _, out var error) ? Result.Success() : error;
+        }
+
+        await local.LetGoAsync(connection, camera, caller.Id).ConfigureAwait(false);
+        return Result.Success();
+    }
+
+    public async Task<Result<PtzState>> GetStateAsync(ConnectionId connection, DeviceKey camera, CancellationToken ct) =>
+        IsHere(connection) ? local.CameraState(connection, camera) : await AskPtzAsync(connection, new PtzQuestion(PtzAct.State, camera), ct).ConfigureAwait(false);
+
+    private bool IsHere(ConnectionId connection) => !ownership.IsClustered || ownership.OwnsConnection(connection) || local.Runtime(connection) is null;
+
+    private async Task<Result<PtzState>> AskPtzAsync(ConnectionId connection, PtzQuestion question, CancellationToken ct) =>
+        (await AskAsync(connection, Move, question.Write(), ct).ConfigureAwait(false)).TryGetValue(out var answer, out var error) ? PtzAnswer.Read(answer) : error;
+
+    private async Task<Result<byte[]>> AskAsync(ConnectionId connection, byte what, ReadOnlyMemory<byte> body, CancellationToken ct)
+    {
         var id = Guid.NewGuid();
-        var question = new byte[Head + request.Json.Length];
+        var question = new byte[Head + body.Length];
         BinaryPrimitives.WriteInt64BigEndian(question, time.GetUtcNow().UtcTicks);
         id.TryWriteBytes(question.AsSpan(8));
-        request.Json.Span.CopyTo(question.AsSpan(Head));
+        question[Head - 1] = what;
+        body.Span.CopyTo(question.AsSpan(Head));
         var asked = await calls.CallAsync(Topic, connection.Value, seal.Seal(Question(connection), question), _patience, ct).ConfigureAwait(false);
         if (!asked.TryGetValue(out var answer, out var error))
         {
@@ -60,7 +100,7 @@ internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership o
 
         using (opened)
         {
-            return new VideoMessage(opened.Use(bytes => bytes.ToArray()), default);
+            return opened.Use(bytes => bytes.ToArray());
         }
     }
 
@@ -168,7 +208,13 @@ internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership o
             return [];
         }
 
-        var answered = await local.CallAsync(connection, new VideoMessage(question.AsMemory(Head), default), CancellationToken.None).ConfigureAwait(false);
+        var body = question.AsMemory(Head);
+        if (question[Head - 1] == Move)
+        {
+            return seal.Seal(Answer(connection, new Guid(question.AsSpan(8, 16))), await MoveHereAsync(connection, PtzQuestion.Read(body.Span)).ConfigureAwait(false));
+        }
+
+        var answered = await local.CallAsync(connection, new VideoMessage(body, default), CancellationToken.None).ConfigureAwait(false);
         var answer = answered.TryGetValue(out var message, out var refused) ? message : VideoCalls.Refuse(refused);
         if (answer.Data.Length > 0 || answer.Json.Length > INodeCalls.MaxMessageBytes / 2)
         {
@@ -177,6 +223,22 @@ internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership o
         }
 
         return seal.Seal(Answer(connection, new Guid(question.AsSpan(8, 16))), answer.Json.Span);
+    }
+
+    /// <summary>Moves a camera for another node, with the lease that node knows: this one may have lost the connection since.</summary>
+    private async Task<byte[]> MoveHereAsync(ConnectionId connection, PtzQuestion question)
+    {
+        switch (question.Act)
+        {
+            case PtzAct.Move:
+                var moved = await local.MoveAsync(connection, question.Camera, question.Operation, question.TheCaller, question.Lease, CancellationToken.None).ConfigureAwait(false);
+                return moved.IsSuccess ? PtzAnswer.Write(PtzState.Free) : PtzAnswer.Write(moved.Error);
+            case PtzAct.LetGo:
+                await local.LetGoAsync(connection, question.Camera, question.TheCaller.Id).ConfigureAwait(false);
+                return PtzAnswer.Write(PtzState.Free);
+            default:
+                return PtzAnswer.Write(local.CameraState(connection, question.Camera));
+        }
     }
 
     /// <summary>Whether a question is one of now that was not asked before: somebody who kept one cannot send it again.</summary>

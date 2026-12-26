@@ -20308,6 +20308,13 @@
               "number"
             ],
             "format": "double"
+          },
+          "ptzPriority": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },
