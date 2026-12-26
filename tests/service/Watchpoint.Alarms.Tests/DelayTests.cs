@@ -134,7 +134,7 @@ public sealed class DelayTests
     }
 
     [Fact]
-    public void ALM_U_261_Another_time_zone_of_the_site_re_evaluates_the_rules_that_ask_for_the_hour()
+    public void ALM_U_262_Another_time_zone_of_the_site_re_evaluates_the_rules_that_ask_for_the_hour()
     {
         var h = new Harness();
         var rule = h.Load(Harness.Rule(new RuleTrigger.OnState("device.doorPosition.position == \"heldOpen\" && now.hour() == 11")));
