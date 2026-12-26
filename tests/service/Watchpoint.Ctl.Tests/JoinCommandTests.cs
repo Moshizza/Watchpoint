@@ -1,3 +1,7 @@
+using System.Diagnostics;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Shouldly;
@@ -107,6 +111,8 @@ public sealed class JoinCommandTests : IDisposable
     [InlineData(1)]
     [InlineData(2)]
     [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
     public async Task CLU_U_105_A_join_that_is_cut_off_while_it_is_put_in_place_is_finished(int done)
     {
         File.WriteAllText(Config, Settings());
@@ -141,7 +147,20 @@ public sealed class JoinCommandTests : IDisposable
             File.WriteAllText(Path.Combine(_data, "nats", "peers.json"), "half");
         }
 
-        if (done > 0)
+        if (done >= 4)
+        {
+            // Everything is in its place, and the folder is gone (5) or half gone (4): that is no join to finish any more.
+            pending.Finish(pending.Read()!);
+            if (done == 4)
+            {
+                Directory.CreateDirectory(Path.Combine(_data, "join.done"));
+                File.WriteAllText(Path.Combine(_data, "join.done", "plan.json"), "{}");
+            }
+
+            (await RunAsync("cluster", "join", "--continue", "--config", Config)).Text.ShouldContain("no join to continue");
+            (await RunAsync("cluster", "join", "https://127.0.0.1:1", "--config", Config)).Text.ShouldContain("a site of its own");
+        }
+        else if (done > 0)
         {
             // Another token does not help: what began is finished.
             (await RunAsync("cluster", "join", "https://127.0.0.1:1", "--config", Config)).Text.ShouldContain("--continue");
@@ -158,6 +177,105 @@ public sealed class JoinCommandTests : IDisposable
         File.ReadAllText(Path.Combine(_data, "certs", "file")).ShouldBe("certs");
         JsonSerializer.Deserialize<List<ClusterPeer>>(File.ReadAllText(Path.Combine(_data, "nats", "peers.json")), JsonSerializerOptions.Web).ShouldBe(Plan().Peers);
         JsonNode.Parse(File.ReadAllText(Config))!["Site"]!["Id"]!.GetValue<string>().ShouldBe(Plan().SiteId.ToString());
+    }
+
+    [Fact]
+    public void CLU_U_105_A_join_that_is_given_up_is_gone_in_one_step()
+    {
+        var pending = new PendingJoin(_data, Path.Combine(_data, "nats"), Config);
+        pending.Create();
+        pending.Write(Plan());
+        Directory.CreateDirectory(Path.Combine(_data, "join.done", "of-an-earlier-one"));
+        pending.Discard();
+        Directory.GetDirectories(_data).ShouldBeEmpty();
+        pending.Create();
+        pending.Read().ShouldBeNull();
+        Directory.GetFiles(pending.Folder).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void CLU_U_108_Root_gives_what_is_new_to_the_service_and_leaves_the_settings_to_their_owner()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() && Environment.IsPrivilegedProcess, "Only root can give files away.");
+        var elsewhere = Directory.CreateTempSubdirectory("wpctl-etc-").FullName;
+        try
+        {
+            var config = Path.Combine(elsewhere, "watchpoint.json");
+            File.WriteAllText(config, Settings());
+            Run("chown", "1234:1235", _data);
+            Run("chown", "2234:2235", config);
+            var pending = new PendingJoin(_data, Path.Combine(_data, "nats"), config);
+            pending.Create();
+            Directory.CreateDirectory(Path.Combine(pending.Folder, "secrets"));
+            File.WriteAllText(Path.Combine(pending.Folder, "secrets", "master.key"), "x");
+            pending.Finish(Plan());
+
+            foreach (var path in new[] { "secrets", "secrets/master.key", "nats", "nats/peers.json" })
+            {
+                Run("stat", "-c", "%u:%g", Path.Combine(_data, path)).ShouldBe("1234:1235", path);
+            }
+
+            Run("stat", "-c", "%u:%g", config).ShouldBe("2234:2235");
+        }
+        finally
+        {
+            Directory.Delete(elsewhere, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void CLU_U_109_On_Windows_nobody_else_can_read_the_secrets_whatever_the_folder_above_allows()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The rights of Windows.");
+        if (OperatingSystem.IsWindows())
+        {
+            var open = new DirectorySecurity();
+            open.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.WorldSid, null), FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            new DirectoryInfo(_data).SetAccessControl(open);
+            var pending = new PendingJoin(_data, Path.Combine(_data, "nats"), Config);
+            pending.Create();
+            Directory.CreateDirectory(Path.Combine(pending.Folder, "secrets"));
+            File.WriteAllText(Path.Combine(pending.Folder, "secrets", "master.key"), "x");
+            Check(pending.Folder);
+            Check(Path.Combine(pending.Folder, "secrets", "master.key"));
+            pending.Finish(Plan());
+            Check(Path.Combine(_data, "secrets"));
+            Check(Path.Combine(_data, "secrets", "master.key"));
+        }
+
+        [SupportedOSPlatform("windows")]
+        static void Check(string path)
+        {
+            FileSystemSecurity rights = Directory.Exists(path) ? new DirectoryInfo(path).GetAccessControl() : new FileInfo(path).GetAccessControl();
+            var found = new HashSet<SecurityIdentifier>();
+            foreach (FileSystemAccessRule rule in rights.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+            {
+                found.Add((SecurityIdentifier)rule.IdentityReference);
+            }
+
+            found.ShouldBe(WindowsRights.Accounts(), ignoreOrder: true, path);
+        }
+    }
+
+    [Fact]
+    public async Task CLU_U_110_A_provider_that_can_hold_no_key_is_told_before_the_token_is_read()
+    {
+        var settings = JsonNode.Parse(Settings())!;
+        settings["Secrets"] = new JsonObject { ["MasterKeyProvider"] = "environment" };
+        File.WriteAllText(Config, settings.ToJsonString());
+        var (code, text) = await RunAsync("cluster", "join", "https://127.0.0.1:1", "--config", Config);
+        code.ShouldBe(ExitCodes.Error);
+        text.ShouldContain("The token was not used");
+    }
+
+    private static string Run(string tool, params string[] args)
+    {
+        using var process = Process.Start(new ProcessStartInfo(tool, args) { RedirectStandardOutput = true, UseShellExecute = false })!;
+        var text = process.StandardOutput.ReadToEnd().Trim();
+        process.WaitForExit();
+        process.ExitCode.ShouldBe(0);
+        return text;
     }
 
     private static JoinPlan Plan() => new(

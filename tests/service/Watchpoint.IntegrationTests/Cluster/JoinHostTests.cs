@@ -140,7 +140,7 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
     }
 
     [Fact]
-    public async Task CLU_I_029_What_the_new_node_cannot_reach_is_said_and_nothing_is_put_in_its_place()
+    public async Task CLU_I_031_What_the_new_node_cannot_reach_is_said_and_nothing_is_put_in_its_place()
     {
         await using var db = await postgres.CreateDatabaseAsync(nameof(JoinHostTests), Ct);
         var connection = new NpgsqlConnectionStringBuilder(db.ConnectionString);
