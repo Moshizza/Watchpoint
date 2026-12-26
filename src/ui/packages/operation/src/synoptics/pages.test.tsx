@@ -400,3 +400,74 @@ describe('keyboard and search', () => {
     app.unmount();
   });
 });
+
+describe('show on plan', () => {
+  const location = (id: string, parentId: string | null, name: string) => ({
+    id,
+    parentId,
+    name: { default: name, translations: {} },
+    kind: 'floor',
+  });
+  const places = {
+    'GET /api/v1/locations': () => ({
+      items: [location('site', null, 'Site'), location('floor', 'site', 'First floor')],
+      nextCursor: null,
+    }),
+  };
+  const announce = async (app: Awaited<ReturnType<typeof open>>, id: string) => {
+    await waitFor(() => expect(app.live.subscriptions.get('synoptics')?.filter).toEqual({ ids: [id] }));
+    act(() => app.live.emitSnapshot('synoptics', [{ id, version: 1, view: 'a', removed: false }], 1));
+  };
+
+  it('SYN-U-048 goes from "show on plan" to the plan of the deepest place, with the device in its link', async () => {
+    const app = await open('/synoptics/show/d1', {
+      ...places,
+      'GET /api/v1/devices/{id}': () => ({
+        id: 'd1',
+        type: { id: 'ac.door', version: '1.0.0' },
+        displayName: 'Door 1',
+        vendorName: 'x',
+        locationId: 'floor',
+      }),
+      'GET /api/v1/synoptics/for-device/{id}': () => ({
+        items: [
+          { id: 'p-site', location: 'site' },
+          { id: 'p1', location: 'floor' },
+        ],
+        nextCursor: null,
+      }),
+    });
+    await announce(app, 'p1');
+    expect(await screen.findByRole('navigation', { name: 'On this plan' })).toBeDefined();
+    app.unmount();
+  });
+
+  it('SYN-U-048 says so when a linked device is not on the plan', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const app = await open('/synoptics/p1?focus=elsewhere');
+    await announce(app, 'p1');
+    expect(await screen.findByText('The device is not on this plan.')).toBeDefined();
+    width.mockRestore();
+    height.mockRestore();
+    app.unmount();
+  });
+
+  it('SYN-U-047 shows the places above the plan, each a way to its plan', async () => {
+    const asked: string[] = [];
+    const app = await open('/synoptics/p1', {
+      ...places,
+      'GET /api/v1/synoptics/{id}': () => ({ version: 1, document: { ...document('Plan'), location: 'floor' } }),
+      'GET /api/v1/synoptics/for-location/{id}': ({ request }) => {
+        asked.push(new URL(request.url).pathname);
+        return { items: [] };
+      },
+    });
+    await announce(app, 'p1');
+    const trail = await screen.findByRole('navigation', { name: 'Places above this plan' });
+    expect(within(trail).getByText('First floor').getAttribute('aria-current')).toBe('page');
+    fireEvent.click(within(trail).getByRole('button', { name: 'Site' }));
+    await waitFor(() => expect(asked).toEqual(['/api/v1/synoptics/for-location/site']));
+    app.unmount();
+  });
+});
