@@ -227,14 +227,25 @@ public sealed class StackTests(StackFixture stack) : IClassFixture<StackFixture>
     }
 
     [Fact]
-    public async Task LPT_I_011_The_pages_in_a_browser_from_the_invitation_to_the_second_factor()
+    public async Task LPT_I_011_The_pages_in_a_browser()
     {
         var organisation = await stack.Portal.AddOrganisationAsync(OrganisationKind.Customer, requireSecondFactor: true);
         var administrator = await stack.Portal.AddUserAsync(organisation, Roles.CustomerAdmin);
-        var output = await stack.BrowserAsync(administrator.Email!, PortalHarness.Password);
+        using var team = await stack.Portal.SignedInAsync(null, Roles.StaffLicensing);
+        var (licensed, id) = await SiteAsync(stack.Portal, organisation);
+        await ApproveAsync(team, id);
+        using var offline = new TestSite(stack.Portal);
+        var request = offline.Request(await AddOrderAsync(stack.Portal, organisation));
+
+        var (output, licence) = await stack.BrowserAsync(administrator.Email!, PortalHarness.Password, offline.File(request));
+
         TestContext.Current.TestOutputHelper!.WriteLine(output);
         output.ShouldMatch("[1-9][0-9]* passed");
         output.ShouldNotContain("skipped");
+        licence.ShouldBe((await licensed.AnswerAsync(id)).GetProperty("licence").GetString());
+        var view = await team.JsonAsync(HttpMethod.Get, $"requests/{request.RequestId}/review");
+        view.GetProperty("comments").EnumerateArray().Single().GetProperty("text").GetString().ShouldBe("The site has no connection.");
+        licensed.Dispose();
     }
 
     [Fact]

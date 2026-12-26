@@ -1,4 +1,5 @@
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { QrCode } from '@watchpoint/ui';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CustomerPages } from './customers/CustomerPages.tsx';
@@ -61,6 +62,11 @@ describe('sign-in', () => {
     await show(<CustomerPages />, fake);
     await press('Set up the second factor');
     expect(await screen.findByText('ABCD EFGH')).toBeTruthy();
+    const { container } = render(<QrCode value="otpauth://totp/x" title="" />);
+    const drawing = (root: ParentNode | null) => root?.querySelector('path:last-of-type')?.getAttribute('d');
+    const shown = screen.getByRole('img', { name: 'Code to scan with the authenticator app' });
+    expect(drawing(shown)).toBe(drawing(container));
+    expect(drawing(shown)?.length).toBeGreaterThan(100);
     expect(screen.getByRole('link', { name: 'Open in the app on this device' }).getAttribute('href')).toBe(
       'otpauth://totp/x',
     );

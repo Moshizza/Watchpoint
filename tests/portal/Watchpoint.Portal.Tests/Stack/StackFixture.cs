@@ -103,14 +103,18 @@ public sealed class StackFixture : IAsyncLifetime
 
     public Task<string> BashAsync(string command) => RunAsync("bash", "-c", "set -euo pipefail; " + command);
 
-    /// <summary>Runs the tests of the pages (src/portal/ui/browser) in a real browser against this stack.</summary>
-    public Task<string> BrowserAsync(string email, string password)
+    /// <summary>Runs the tests of the pages (src/portal/ui/browser) in a real browser against this stack, with a request file to upload; gives what the browser downloaded too.</summary>
+    public async Task<(string Output, string Licence)> BrowserAsync(string email, string password, string request)
     {
+        var files = _folder.CreateSubdirectory("browser").FullName;
+        await File.WriteAllTextAsync(Path.Combine(files, "request.wprq"), request, PortalHarness.Ct);
+        _environment["PORTAL_FILES"] = files;
         _environment["PORTAL_ADDRESS"] = PortalHarness.Address;
         _environment["PORTAL_BROWSER_PORT"] = $"{WebPort}";
         _environment["PORTAL_EMAIL"] = email;
         _environment["PORTAL_PASSWORD"] = password;
-        return BashAsync($"cd '{Path.Combine(_root, "src", "portal", "ui")}' && pnpm exec playwright test --config browser/playwright.config.ts 2>&1");
+        var output = await BashAsync($"cd '{Path.Combine(_root, "src", "portal", "ui")}' && pnpm exec playwright test --config browser/playwright.config.ts 2>&1");
+        return (output, await File.ReadAllTextAsync(Path.Combine(files, "licence.wplic"), PortalHarness.Ct));
     }
 
     /// <summary>The text of the first e-mail to an address.</summary>

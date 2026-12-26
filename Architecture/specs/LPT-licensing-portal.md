@@ -96,7 +96,7 @@ elsewhere is refused without that reason (`portal.user.not_created`).
   codes (one use each). Somebody who must have one and has none sets it up before the first sign-in ends. An administrator can reset it: that
   ends the password too, and the person starts again with a link by e-mail, so the old password alone never sets up a new one.
   When an organisation starts to ask for it, the open sessions of its people who have none end.
-  The person types the key into the app or opens it there with a link.
+  The person scans a QR code, which the page draws itself, types the key into the app or opens it there with a link.
   Passkeys (WebAuthn) are not in the first version; they come together with those of the product (issue #694).
 - **Staff**: only with the company's OpenID Connect provider (code flow with PKCE). The provider must say in `amr` that it checked a
   second factor. The first visit makes an account without a role; a `staff.admin` gives the roles. While there is no `staff.admin`, the
@@ -218,11 +218,11 @@ is over; the site sends a new one.
 
 | Method and path (`/api/v1`) | Permission | Description |
 |---|---|---|
-| `GET requests` | `ReadRequests` | 100 a page in the order of arrival; `status`, `installation`, `after` = last id |
+| `GET requests` | `ReadRequests` | 100 a page in the order of arrival, or with `newest=true` the newest first; `status`, `installation`, `after` = last id |
 | `GET requests/{id}/review` | `ReadRequests` | The request and the thread; for the staff also who works on it, the checks and the lines |
 | `POST requests/{id}/comments` | `CreateRequests` or `ReviewRequests` | `{ text, internal }` |
 | `POST requests/{id}/assign`, `…/approve`, `…/reject`, `…/correction` | `ReviewRequests` | `{ revision }` with `lines`, `type` and `registerNewKey`, or `message` |
-| `GET installations` | `ReadSites` | 100 a page, `after` = last id; for the staff with the number of open flags |
+| `GET installations`, `GET installations/{id}` | `ReadSites` | 100 a page, `after` = last id; each with its newest licence (edition, model, end, quotas, taken back or not), for the staff with the number of open flags |
 | `PUT installations/{id}/duplicate` | `ReviewRequests` | `{ duplicate, remark }` |
 | `GET flags`, `POST flags/{id}/close` | `ReviewRequests` | The open flags with their reason; `{ remark }` |
 
@@ -328,9 +328,11 @@ and the portal hands the file out no more. A site that never checks in is not re
 
 ### 9.2 Areas
 
-- **Customer/partner area**: sites list (status, licence expiry, SUP/subscription end, last
-  check-in), site page (licences history with download, requests with statuses and comments,
-  upload `.wprq`), orders (partners), notifications settings, language en/fr/ar (RTL).
+- **Customer/partner area**: sites list (state of the licence, its end or that of the support, last
+  check-in), site page (licence with its quotas, all licences with download, requests), requests with states, the message of the
+  team and comments, upload `.wprq`, orders (partners; of a code only its last characters), notifications settings, language en/fr/ar (RTL).
+  A licence "ends soon" from 90 days before, and its last day (UTC) still counts. A perpetual one stays valid when its support ends.
+  A licence that was taken back has no download. A customer sees no orders and, as it has only its own sites, no names of customers.
 - **Licensing team area**: review queue (filters, assignment, SLA timers), request page
   (request vs order comparison table, anomaly flags, footprint matches with previous licence
   "4/5 components", licence draft diff, approve/reject/needs correction with message, second

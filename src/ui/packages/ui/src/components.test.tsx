@@ -16,6 +16,7 @@ import {
   PropertyValue,
   SchemaForm,
   type SortingState,
+  QrCode,
   StateBadge,
   StateDot,
   VirtualTree,
@@ -287,6 +288,15 @@ describe('UI M1 components unit tests', () => {
     const treeRTL = screen.getByTestId('virtual-tree');
     fireEvent.keyDown(treeRTL, { key: 'ArrowLeft' });
     expect(expandedRTL).toBe(true);
+  });
+
+  it('UIC-U-075 QrCode has a name, and no style that a strict content policy would refuse', () => {
+    const title = 'Scan me';
+    const { container } = render(<QrCode value="otpauth://totp/x" title={title} testId="code" />);
+    expect(screen.getByRole('img', { name: title })).toBe(screen.getByTestId('code'));
+    expect(container.querySelectorAll('style, [style]')).toHaveLength(0);
+    const other = render(<QrCode value="otpauth://totp/y" title={title} />).container;
+    expect(other.innerHTML).not.toBe(container.innerHTML);
   });
 
   it('UIC-U-049 StateBadge shows icon and text, not colour only', () => {

@@ -95,7 +95,7 @@ export interface OperationPlatform {
 | Step | Behaviour |
 |---|---|
 | Code (`mfa`) | One field for the six digits of the authenticator app (`one-time-code`, blanks ignored, Enter); *Use a recovery code* changes it. The server does not say whether a code is wrong or the step is over, so the page counts: a wrong code is asked again; after five, or 5 minutes, the form comes back without the password and says why |
-| Set-up (`mfaEnrolment`) | QR code (drawn on the machine, `qrcode.react`) and the key as text, then a code of the app. One secret for each sign-in: the page asks for it once |
+| Set-up (`mfaEnrolment`) | QR code (`QrCode` of `ui`, drawn on the machine) and the key as text, then a code of the app. One secret for each sign-in: the page asks for it once |
 | Recovery codes | After the first right code, shown once, with *Save as a text file*; *Continue* only when "I have kept these codes" is ticked. The session exists already |
 | Lost device | The page names the two ways: a recovery code, or an administrator (*Reset MFA*, UIF §10); the set-up comes at the next sign-in. For the last administrator: break-glass (IDN §11) |
 
