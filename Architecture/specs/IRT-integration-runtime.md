@@ -879,6 +879,7 @@ Live stream topic `connections` (API §8): status changes.
 | 1907 (T6.05) | Warning | This node cannot take the video questions of the other nodes; trying again: {Error} |
 | 1908 (T6.05) | Information | Camera {Camera} of connection {ConnectionId} is moved by {Actor} (priority {Priority}) |
 | 1909 (T6.05) | Warning | Camera {Camera} of connection {ConnectionId} did not take the stop of a move nobody continued; the limit of the move holds in the connector: {Error} |
+| 1910 (T6.05) | Error | {Action} of camera {Camera} of connection {ConnectionId} by {Actor} is not in the audit trail: {Error} |
 | 1900 (T9.02s) | Warning | The packages of the other nodes could not be read; this node keeps what it has |
 | 1901 (T9.02s) | Warning | Package {PackageId} {Version} could not be fetched; trying again |
 | 1902 (T9.02s) | Information | Package {PackageId} {Version} fetched from the store |
