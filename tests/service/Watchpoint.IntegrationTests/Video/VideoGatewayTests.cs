@@ -98,15 +98,17 @@ public sealed class VideoGatewayTests(VideoNodeFixture node) : IClassFixture<Vid
         using var admin = node.Client(node.AdminToken);
         using var viewer = await ConnectAsync(await TicketAsync(admin));
         await PlayAsync(viewer);
-        var pid = int.Parse((await File.ReadAllLinesAsync(Path.Combine(node.DataDirectory, "run", "go2rtc.pid"), Ct))[0], CultureInfo.InvariantCulture);
+        var pid = await ProcessIdAsync();
 
-        using (var gateway = Process.GetProcessById(pid))
+        using (var gateway = Process.GetProcessById(pid!.Value))
         {
             gateway.Kill();
         }
 
         (await EndAsync(viewer)).ShouldBe("gatewayLost");
-        await ApiNodeFixture.PollAsync(async () => (await VideoNodeFixture.PostAsync(admin, $"api/v1/video/cameras/{node.Cameras[0]}/live", Ct)).Status == HttpStatusCode.OK
+
+        // Another process first: until the node has noticed the end, it still calls the old one up.
+        await ApiNodeFixture.PollAsync(async () => await ProcessIdAsync() is { } next && next != pid
             && (await VideoNodeFixture.GatewayAsync(admin, Ct))!["up"]!.GetValue<bool>(), TestTimeouts.Container, "the gateway is there again", Ct);
         using var second = await ConnectAsync(await TicketAsync(admin));
         (await PlayAsync(second)).ShouldBeGreaterThan(10_000);
@@ -243,6 +245,13 @@ public sealed class VideoGatewayTests(VideoNodeFixture node) : IClassFixture<Vid
 
     private string ConfigurationFile =>
         Directory.EnumerateFiles(Path.Combine(node.DataDirectory, "video"), "go2rtc.json").Single();
+
+    /// <summary>The process of the gateway; <see langword="null"/> while there is none.</summary>
+    private async Task<int?> ProcessIdAsync()
+    {
+        var file = Path.Combine(node.DataDirectory, "run", "go2rtc.pid");
+        return File.Exists(file) && int.TryParse((await File.ReadAllLinesAsync(file, Ct)).FirstOrDefault(), CultureInfo.InvariantCulture, out var id) ? id : null;
+    }
 
     private static object Grant(string permission) => new { permission, scope = new { everything = true } };
 
