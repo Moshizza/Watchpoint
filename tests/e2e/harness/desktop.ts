@@ -21,7 +21,13 @@ export interface Desktop {
  * profile store: a fresh `--user-data-dir` per launch, `--new-instance` so runs never meet a running shell.
  * Unpackaged = development build, so `http://localhost` sites are allowed (DSK §8).
  */
-export async function launchDesktop(options: { language?: string } = {}): Promise<Desktop> {
+export async function launchDesktop(
+  options: {
+    language?: string;
+    /** More switches of Chromium, for a scenario that needs a certificate of its own to be trusted. */
+    args?: readonly string[];
+  } = {},
+): Promise<Desktop> {
   const userData = await mkdtemp(join(tmpdir(), 'wp-desktop-'));
   const language = options.language ?? 'en_US.UTF-8';
   const env = { ...process.env, LANG: language, LC_ALL: language } as Record<string, string>;
@@ -31,6 +37,7 @@ export async function launchDesktop(options: { language?: string } = {}): Promis
       desktopShell,
       `--user-data-dir=${userData}`,
       '--new-instance',
+      ...(options.args ?? []),
       ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
     ],
     env,

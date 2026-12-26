@@ -61,7 +61,7 @@ Watchpoint.Notifications/
 
 ```csharp
 public sealed record NotificationRequest(
-    NotificationKind Kind,                         // alarm.raised, alarm.escalated, alarm.acknowledged, alarm.resolved, alarm.closed, alarm.reminder, maintenance.started|reminder|ended, report.ready|failed|stopped, system.event, custom, contact.verification
+    NotificationKind Kind,                         // alarm.raised, alarm.escalated, alarm.acknowledged, alarm.resolved, alarm.closed, alarm.reminder, maintenance.started|reminder|ended, report.ready|failed|stopped, licence.answered|due, system.event, custom, contact.verification
     IReadOnlyList<RecipientRef> Recipients,        // may be empty when only subscriptions apply
     IReadOnlyList<ChannelKind>? Channels,          // null = each recipient's preferred channels for this kind
     string? TemplateKey,                           // null = default template for the kind
@@ -93,12 +93,12 @@ public interface INotificationService
 Router algorithm:
 
 1. Deduplicate (`Id`, for ever; `DeduplicationKey`, 10 min window).
-2. **Maintenance policy** (MNT; the mode recorded with the alarm when the request has one): `Suppress` → only kinds `maintenance.*`, `system.*` and
+2. **Maintenance policy** (MNT; the mode recorded with the alarm when the request has one): `Suppress` → only kinds `maintenance.*`, `system.*`, `licence.*` and
    `contact.verification` pass;
    `CriticalOnly` → alarm kinds pass only if priority Critical.
 3. Expand recipients: groups → members; rosters → who is on duty now, or the fallback (§10); users →
    only enabled, non-template users; add **subscriptions** matching the request (§4.1), except for
-   `report.*` and `contact.verification`, which are for their recipients alone.
+   `report.*`, `licence.*` and `contact.verification`, which are for their recipients alone.
 4. **Visibility check** for alarm kinds: a user receives an alarm notification only if RGT
    `alarms.view` allows the alarm source and priority (same rule as the console — notifications
    never leak alarms a user could not see). External contacts and rosters' contacts have no
@@ -145,7 +145,7 @@ step 4).
 
 Per user: calendar key (SCH) during which only `Critical` priority is delivered (others are
 **dropped**, or **delayed** to the end of the quiet period if the user chose "deliver later";
-default drop for alarm kinds, delay for report kinds).
+default drop for alarm kinds, delay for report and licence kinds).
 
 The calendar must exist (`400`, field `/quietCalendar`, `notifications.calendar.unknown`). Only the user can change these settings, so they do
 not keep a calendar from being deleted: who deletes it is warned with the number of users (SCH §7.1). The quiet hours then count as **none**, everything is

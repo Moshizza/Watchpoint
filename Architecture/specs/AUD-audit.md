@@ -97,7 +97,7 @@ request context use `AuditActor.System("scheduler")`.
 | Module | Actions |
 |---|---|
 | identity | `signedIn`, `signInFailed`, `signedOut`, `sessionRevoked`, `accountLocked`, `accountUnlocked`, `passwordChanged`, `passwordReset`, `mfaEnrolled`, `mfaReset`, `breakGlassUsed`, `tokenTheftDetected`, `userCreated`, `userUpdated`, `userDisabled`, `userDeleted` |
-| config | `published`, `rolledBack`, `approvalRequested`, `approved`, `rejected`, `lockBroken`, `imported`, `exported`, `changedDirectly` (written since T3.02g, CFG §7.1) |
+| config | `published`, `rolledBack`, `approvalRequested`, `approved`, `rejected`, `lockBroken`, `imported`, `exported`, `changedDirectly` (written since T3.02g, CFG §7.1), `changeRefused` (a change asked by a web, mobile or API client, API §5.3; T3.15) |
 | rights | `grantsChanged`, `copyApplied`, `copyUndone`, `groupChanged`, `escalationDenied` |
 | commands | `requested`, `rejected`, `approved`, `cancelled` (CMD §6.1; results stay in HIS) |
 | automations | `started`, `cancelled`, `held`, `resumed` (AUT §7.6; by hand only, without the values) |
@@ -192,8 +192,10 @@ public sealed record AuditEntry(long Id, string ChainId, long Sequence, DateTime
 
 Range limit 366 days per query (`audit.query.range_too_large`; an empty or inverted range gives the same error). Keyset
 paging on `(occurred_at, id)`; the cursor is opaque. `Text` matches the reason and the object types (labels are not stored).
-Object labels and `ActionLabel` come from `IAuditLabelResolver` (default: no object labels, the action value as label; the
-modules that own the objects supply real resolvers).
+Object labels and `ActionLabel` come from `IAuditLabelResolver` (default: no object labels, the action value as label). It is asked
+once for a page, with the reader (`AuditQuery.Reader`: user and language; without one there are no labels). The host answers with the
+names of the configuration objects (CFG §7.5): only of objects the reader may see, and the last name of one that is gone, with
+`deleted: true`.
 
 ## 8. Data (`wp_audit`)
 
@@ -215,7 +217,7 @@ modules that own the objects supply real resolvers).
 |---|---|---|
 | `GET /api/v1/audit?from=&to=&actor=&action=&objectType=&objectId=&outcome=&minSeverity=&correlationId=&text=&limit=&cursor=` | `admin.audit.view` | Query |
 | `GET /api/v1/audit/{id}` | `admin.audit.view` | One entry with details |
-| `GET /api/v1/audit/export?…&format=csv` (`sort=asc|desc` on both lists) | `admin.audit.view` | Streamed CSV (PDF via RPT, M5); itself audited (`audit.exported`) |
+| `GET /api/v1/audit/export?…&format=csv` (`sort=asc|desc` on both lists) | `admin.audit.view` | Streamed CSV (PDF via RPT, M5); `objects` has the types and ids, `objectNames` beside it the names the reader may see; itself audited (`audit.exported`) |
 | `GET /api/v1/audit/verification` | `admin.audit.view` | Latest reports per chain |
 | `POST /api/v1/audit/verification` | `admin.audit.view` | `{ chainId?, from?, to? }` → job (JobRef) |
 

@@ -1070,6 +1070,15 @@
     "automation": {
       "not_found": "This automation does not exist, or you may not see it."
     },
+    "call": {
+      "not_called": "“{automation}” is not started by other automations: its trigger must be “called”.",
+      "disabled": "“{automation}” is off: the step will fail until it is switched on.",
+      "circle": "These automations would start each other in a circle: {automations}.",
+      "too_deep": "At most {max} automations can start each other in a row: {automations}.",
+      "breaks_caller": "These automations start this one, and what they give would no longer fit: {automations}. Change them in the same draft.",
+      "parameters": "What the step gives no longer fits the automation it starts.",
+      "failed": "The automation that was started did not succeed."
+    },
     "trigger": {
       "event_unknown": "No device of the chosen scope reports the event {kind}.",
       "scope_empty": "Choose which devices can start the automation.",

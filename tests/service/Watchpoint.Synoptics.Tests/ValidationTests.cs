@@ -149,7 +149,6 @@ public sealed class ValidationTests : IDisposable
     [Theory]
     [InlineData("https://intranet.example/wiki", true)]
     [InlineData("https://intranet.example/wiki/doors?id=1", true)]
-    [InlineData("http://cam.example:8080/live", true)]
     [InlineData("https://intranet.example/wikipedia", false)]
     [InlineData("https://intranet.example/wiki/../admin", false)]
     [InlineData("https://intranet.example.evil.test/wiki", false)]
@@ -168,6 +167,15 @@ public sealed class ValidationTests : IDisposable
             var errors = Errors(await _h.ProblemsAsync(plan)).ToList();
             errors.ShouldBe(allowed ? [] : [SynopticErrors.UrlNotAllowed]);
         }
+    }
+
+    [Fact]
+    public async Task SYN_U_184_A_web_page_is_https_only_a_link_need_not_be()
+    {
+        const string Camera = "http://cam.example:8080/live";
+
+        Errors(await _h.ProblemsAsync(Plan(Element("link", 1, ("target", new JsonObject { ["url"] = Camera }))))).ShouldBeEmpty();
+        Errors(await _h.ProblemsAsync(Plan(Element("widget", 1, ("widget", "webPage"), ("url", Camera))))).ShouldBe([SynopticErrors.UrlNotAllowed]);
     }
 
     [Theory]

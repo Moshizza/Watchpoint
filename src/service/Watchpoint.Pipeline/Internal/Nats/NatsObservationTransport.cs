@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using NATS.Client.Core;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Pipeline.Internal.Ingest;
 using Watchpoint.Pipeline.Internal.Log;
 
@@ -17,9 +19,51 @@ internal sealed class NatsOperationTransport(NatsConnectionProvider connections,
 /// <summary>
 /// Requests between nodes over NATS (spec PIP §8.1, §8.3), on a connection of their own, so that they never queue behind the log.
 /// </summary>
-internal abstract class NatsPartitionRequests(NatsConnectionProvider connections, Func<int, string> subject, ILogger logger) : IPartitionRequests
+internal abstract class NatsPartitionRequests(NatsConnectionProvider connections, Func<int, string> subject, ILogger logger) : NatsRequests(connections, logger), IPartitionRequests
 {
-    public async Task<byte[]> RequestAsync(int partition, ReadOnlyMemory<byte> request, TimeSpan timeout, CancellationToken ct)
+    public Task<byte[]> RequestAsync(int partition, ReadOnlyMemory<byte> request, TimeSpan timeout, CancellationToken ct) => RequestAsync(subject(partition), request, timeout, ct);
+
+    public Task<IAsyncDisposable> ListenAsync(int partition, Func<ReadOnlyMemory<byte>, Task<byte[]>> handler, CancellationToken ct) => ListenAsync(subject(partition), handler, ct);
+}
+
+/// <summary>Questions to the one node that listens on a subject (spec PIP §8.4).</summary>
+internal sealed class NatsNodeCalls(NatsConnectionProvider connections, PipelineOptions options, ILogger<NatsNodeCalls> logger) : NatsRequests(connections, logger), INodeCalls
+{
+    private readonly LogNaming _naming = new(options);
+
+    public async Task<Result<byte[]>> CallAsync(string topic, Guid key, ReadOnlyMemory<byte> request, TimeSpan timeout, CancellationToken ct)
+    {
+        try
+        {
+            return await RequestAsync(_naming.CallSubject(topic, key), request, timeout, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is NoOwnerException or RequestTooLargeException)
+        {
+            return PipelineErrors.OperationNotTaken();
+        }
+        catch (TimeoutException)
+        {
+            return PipelineErrors.OperationNotConfirmed();
+        }
+    }
+
+    public async Task<IAsyncDisposable> ListenAsync(string topic, Guid key, Func<ReadOnlyMemory<byte>, Task<byte[]>> handler, CancellationToken ct)
+    {
+        try
+        {
+            return await ListenAsync(_naming.CallSubject(topic, key), handler, ct).ConfigureAwait(false);
+        }
+        catch (NatsException ex)
+        {
+            throw new PipelineException(PipelineErrors.LogUnavailable(ex.Message), ex);
+        }
+    }
+}
+
+/// <summary>A question on a subject and its answer.</summary>
+internal abstract class NatsRequests(NatsConnectionProvider connections, ILogger logger)
+{
+    protected async Task<byte[]> RequestAsync(string subject, ReadOnlyMemory<byte> request, TimeSpan timeout, CancellationToken ct)
     {
         // The timeout covers the sending too: without a connection the request waits for one.
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -27,7 +71,7 @@ internal abstract class NatsPartitionRequests(NatsConnectionProvider connections
         try
         {
             var reply = await connections.Ingest.RequestAsync<ReadOnlyMemory<byte>, byte[]>(
-                subject(partition), request, replyOpts: new NatsSubOpts { Timeout = timeout }, cancellationToken: limit.Token).ConfigureAwait(false);
+                subject, request, replyOpts: new NatsSubOpts { Timeout = timeout }, cancellationToken: limit.Token).ConfigureAwait(false);
             return reply.Data ?? [];
         }
         catch (NatsNoRespondersException ex)
@@ -44,9 +88,9 @@ internal abstract class NatsPartitionRequests(NatsConnectionProvider connections
         }
     }
 
-    public async Task<IAsyncDisposable> ListenAsync(int partition, Func<ReadOnlyMemory<byte>, Task<byte[]>> handler, CancellationToken ct)
+    protected async Task<IAsyncDisposable> ListenAsync(string subject, Func<ReadOnlyMemory<byte>, Task<byte[]>> handler, CancellationToken ct)
     {
-        var subscription = await connections.Ingest.SubscribeCoreAsync<byte[]>(subject(partition), cancellationToken: ct).ConfigureAwait(false);
+        var subscription = await connections.Ingest.SubscribeCoreAsync<byte[]>(subject, cancellationToken: ct).ConfigureAwait(false);
         return new Listener(subscription, handler, logger);
     }
 

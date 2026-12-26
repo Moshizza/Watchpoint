@@ -69,7 +69,7 @@ Idempotency records use the configuration store (`ApiStorage.AddApiStorage`, sch
 | 6 | Rate limiting | §4.2 — runs **after** rows 7–8 (as built, T1.19): the authenticated partition key is the session |
 | 7 | Authentication | JWT bearer (`Authorization: Bearer`), or `access_token` query parameter **only** for `/hub/v1` negotiate/connect; validation by IDN (§6.2 of IDN), session revocation check |
 | 8 | Session touch | `ISessionRegistry.Touch` for authenticated requests |
-| 9 | Endpoint filters | Permission, client kind, idempotency, ETag (per endpoint conventions); before them a body-limit check (§4.1: a declared `Content-Length` over the endpoint's limit → 413 `api.request.too_large`), then the write gate: while an `IApiWriteGate` registered by a module answers an error (CLU: `cluster.no_quorum` on an isolated node, T9.01), mutating requests under `/api/` except `/api/v1/auth/` and `.OperationRead()` answer that error and every response carries `Wp-Read-Only: <code>` (the clients' banner). A gate with `OperationReadsOnly` (`identity.sessions.unconfirmed`, IDN §6.2; `rights.unconfirmed`, RGT §11.1) leaves signed-in users only `.OperationRead()` endpoints, anonymous reads and sign-out, and refuses refresh and what is open to all but answers to a right of its own (`.CarriesOwnRight()`: file contents, FIL §6.1) |
+| 9 | Endpoint filters | Permission, client kind, idempotency, ETag (per endpoint conventions); the client kind of a configuration endpoint before the body is read (§5.3); before them a body-limit check (§4.1: a declared `Content-Length` over the endpoint's limit → 413 `api.request.too_large`), then the write gate: while an `IApiWriteGate` registered by a module answers an error (CLU: `cluster.no_quorum` on an isolated node, T9.01), mutating requests under `/api/` except `/api/v1/auth/` and `.OperationRead()` answer that error and every response carries `Wp-Read-Only: <code>` (the clients' banner). A gate with `OperationReadsOnly` (`identity.sessions.unconfirmed`, IDN §6.2; `rights.unconfirmed`, RGT §11.1) leaves signed-in users only `.OperationRead()` endpoints, anonymous reads and sign-out, and refuses refresh and what is open to all but answers to a right of its own (`.CarriesOwnRight()`: file contents, FIL §6.1) |
 | 10 | CORS | No CORS policy (same origin only); the web client is served by the node |
 
 ### 4.1 Limits
@@ -155,8 +155,10 @@ public interface ICurrentUser
 ### 5.3 Client kind rule for configuration
 
 `ConfigurationEndpoint()` returns 403 `api.client_kind.not_allowed` (args `required: desktop`)
-when the token's `ck` is not `desktop`. This enforces "no configuration from the web or mobile
-clients" on the server, independent of UI bundles.
+when the token's `ck` is not `desktop`, before the body is read. Every POST, PUT, PATCH and DELETE with a `config.*` permission has the mark (API-I-027). This enforces "no configuration from the web or mobile
+clients" on the server, independent of UI bundles. A refused change (POST, PUT, PATCH, DELETE) goes to the audit as
+`config.changeRefused` (Denied, Sensitive; method and route), through the hook `IRefusedRequestAudit` that AUD implements;
+a refused read does not.
 
 ### 5.4 Results to HTTP
 

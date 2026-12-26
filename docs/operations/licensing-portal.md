@@ -9,7 +9,7 @@ You need one Linux machine with Docker (Compose 2.24 or later), a name with a TL
 company's sign-in provider (OpenID Connect, with a second factor), and an HSM or hardware token that can do Ed25519
 (list: licensing portal specification §7).
 
-1. Build the images with `build.sh <tag>`, and copy `compose.yaml` into a folder on the machine that only the administrator may read.
+1. Build the images with `build.sh <tag>` (needs the .NET SDK, Node, pnpm and Docker, in the versions of the repository), and copy `compose.yaml` into a folder on the machine that only the administrator may read.
 2. Run `prepare.sh <that folder>`. It makes the folder `secrets` with the passwords of the database and the certificates with which portal and
    signer know each other. They are valid for three years.
 3. Write into `secrets` what only you know: `token-pin`, `sign-in-secret` (the client secret of the provider) and `mail-password`.

@@ -235,4 +235,10 @@ internal static partial class IntegrationLog
 
     [LoggerMessage(EventId = 1905, Level = LogLevel.Warning, Message = "The file of package {PackageId} {Version} was missing and is put back: {Path}")]
     public static partial void PackageRestored(ILogger logger, string packageId, string version, string path);
+
+    [LoggerMessage(EventId = 1906, Level = LogLevel.Warning, Message = "A video message about connection {ConnectionId} between nodes was refused: it is old, or not from a node of this cluster")]
+    public static partial void VideoMessageRefused(ILogger logger, Guid connectionId);
+
+    [LoggerMessage(EventId = 1907, Level = LogLevel.Warning, Message = "This node cannot take the video questions of the other nodes; trying again: {Error}")]
+    public static partial void VideoNotListening(ILogger logger, string error);
 }
