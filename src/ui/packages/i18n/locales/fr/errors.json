@@ -1252,6 +1252,15 @@
       "too_large": "L'image est trop grande.",
       "limit_reached": "Vous avez pris {max, number} photos de cette caméra en une minute, c'est la limite. Attendez un instant."
     },
+    "export": {
+      "limit_reached": "Vous avez {max, number} exports en cours ou en attente, c'est la limite. Attendez-en un ou annulez-en un.",
+      "not_found": "Cet export n'existe pas.",
+      "several_systems": "Les caméras appartiennent à plusieurs systèmes vidéo. Exportez-les séparément.",
+      "too_long": "La période est trop longue : {minutes, number} minutes au plus.",
+      "failed": "Le système vidéo n'a pas produit de fichier, ou il n'a pas pu être récupéré.",
+      "right_lost": "L'export a été arrêté car le droit nécessaire a été retiré.",
+      "interrupted": "L'export a été interrompu à son démarrage. Demandez-le de nouveau."
+    },
     "ticket": {
       "invalid": "Ce lien vers la vidéo a déjà été utilisé ou n'est pas valide. Rouvrez la caméra.",
       "expired": "Ce lien vers la vidéo est trop ancien. Rouvrez la caméra."

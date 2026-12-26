@@ -38,7 +38,7 @@ internal static class CatalogueV1
         foreach (var code in new[] { "video.live", "video.playback", "video.ptz", "video.export" })
         {
             yield return Def(code, "operation.video", "video", PermissionScopeKind.Devices,
-                code switch { "video.playback" => [ConstraintKind.MaxLookback], "video.ptz" => [ConstraintKind.PtzPriority], _ => null }, sensitive: code == "video.export");
+                code switch { "video.playback" => [ConstraintKind.MaxLookback], "video.ptz" => [ConstraintKind.PtzPriority], "video.export" => [ConstraintKind.RequireReason, ConstraintKind.RequireStepUp], _ => null }, sensitive: code == "video.export");
         }
 
         foreach (var code in new[] { "automations.view", "automations.run", "automations.control" })

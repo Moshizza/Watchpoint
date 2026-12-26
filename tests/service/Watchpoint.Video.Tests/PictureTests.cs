@@ -83,8 +83,8 @@ public sealed class PictureTests
         var live = (await TakeAsync()).Value;
         var recorded = (await TakeAsync(_now.AddHours(-1))).Value;
         var ofAlarm = (await _service.TakeAsync(VideoHarness.Camera, null, VideoHarness.Alice, AlarmId.New(), Ct)).Value;
-        async Task<(bool, bool, bool)> OpensAsync() => (await policy.CanReadAsync(live, [], new Reader(), Ct), await policy.CanReadAsync(recorded, [], new Reader(), Ct),
-            await policy.CanReadAsync(ofAlarm, _files.References, new Reader(), Ct));
+        async Task<(bool, bool, bool)> OpensAsync() => (await policy.CanReadAsync(live, [], new Person(VideoHarness.Alice.User), Ct), await policy.CanReadAsync(recorded, [], new Person(VideoHarness.Alice.User), Ct),
+            await policy.CanReadAsync(ofAlarm, _files.References, new Person(VideoHarness.Alice.User), Ct));
 
         (await OpensAsync()).ShouldBe((true, true, true));
         _grants.Denied["video.live"] = "common.forbidden";
@@ -93,9 +93,9 @@ public sealed class PictureTests
         _grants.Limits = new GrantConstraints(MaxLookback: TimeSpan.FromHours(2));
         _time.Advance(TimeSpan.FromHours(2));
         (await OpensAsync()).ShouldBe((true, false, true));
-        (await policy.CanReadAsync(live with { Metadata = new Dictionary<string, string>() }, [], new Reader(), Ct)).ShouldBeFalse();
-        (await policy.CanUploadAsync(null, new Reader(), Ct)).ShouldBeFalse();
-        (await policy.CanDeleteAsync(live, [], new Reader(), Ct)).ShouldBeFalse();
+        (await policy.CanReadAsync(live with { Metadata = new Dictionary<string, string>() }, [], new Person(VideoHarness.Alice.User), Ct)).ShouldBeFalse();
+        (await policy.CanUploadAsync(null, new Person(VideoHarness.Alice.User), Ct)).ShouldBeFalse();
+        (await policy.CanDeleteAsync(live, [], new Person(VideoHarness.Alice.User), Ct)).ShouldBeFalse();
     }
 
     [Fact]
@@ -249,25 +249,26 @@ public sealed class PictureTests
             return true;
         }
     }
+}
 
-    private sealed class Reader : ICurrentUser
-    {
-        public bool IsAuthenticated => true;
+/// <summary>Somebody who opens a file.</summary>
+internal sealed class Person(UserId user) : ICurrentUser
+{
+    public bool IsAuthenticated => true;
 
-        public UserId UserId => VideoHarness.Alice.User;
+    public UserId UserId => user;
 
-        public SessionId SessionId => VideoHarness.Alice.Session;
+    public SessionId SessionId => VideoHarness.Alice.Session;
 
-        public ClientKind ClientKind => ClientKind.Desktop;
+    public ClientKind ClientKind => ClientKind.Desktop;
 
-        public bool IsAdministrator => false;
+    public bool IsAdministrator => false;
 
-        public string Language => "en";
+    public string Language => "en";
 
-        public ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct) => throw new NotSupportedException();
+    public ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct) => throw new NotSupportedException();
 
-        public ValueTask<Watchpoint.Api.Contracts.IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) => throw new NotSupportedException();
-    }
+    public ValueTask<Watchpoint.Api.Contracts.IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) => throw new NotSupportedException();
 }
 
 /// <summary>The files of the site, in memory.</summary>
@@ -280,6 +281,9 @@ internal sealed class FakePictureFiles : IFileStore
     public List<FileRef> References { get; } = [];
 
     public Error? Refusal { get; set; }
+
+    /// <summary>Gets or sets what happens while a file is stored.</summary>
+    public Action? Stored { get; set; }
 
     public async Task<Result<FileInfo>> PutAsync(NewFile file, Stream content, CancellationToken ct)
     {
@@ -296,8 +300,9 @@ internal sealed class FakePictureFiles : IFileStore
             References.Add(reference with { File = id });
         }
 
+        Stored?.Invoke();
         var category = new FileCategory(file.Category, "video", 1, new HashSet<string>());
-        return All[id] = new FileInfo(id, file.Name, file.ContentType!, copy.Length, new string('0', 64), category, file.CreatedBy, file.CreatedByModule, Time.GetUtcNow(),
+        return All[id] = new FileInfo(id, file.Name, file.ContentType!, copy.Length, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(copy.ToArray())), category, file.CreatedBy, file.CreatedByModule, Time.GetUtcNow(),
             file.Retention is { } kept ? Time.GetUtcNow() + kept : null, file.Metadata ?? new Dictionary<string, string>(), FileState.Available);
     }
 
@@ -309,7 +314,11 @@ internal sealed class FakePictureFiles : IFileStore
 
     public Task<Result<FileContent>> OpenAsync(FileId id, ByteRange? range, CancellationToken ct) => throw new NotSupportedException();
 
-    public Task<Result> DeleteAsync(FileId id, string reason, CancellationToken ct) => throw new NotSupportedException();
+    public Task<Result> DeleteAsync(FileId id, string reason, CancellationToken ct)
+    {
+        All.Remove(id);
+        return Task.FromResult(Result.Success());
+    }
 
     public Task<Result<FileInfo>> CopyAsync(FileId id, string targetCategory, string? newName, CancellationToken ct) => throw new NotSupportedException();
 
