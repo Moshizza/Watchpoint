@@ -57,6 +57,11 @@ internal static class LogReplay
                     next = delivery.Sequence + 1;
                     failingSince = null;
                     delay = options.RetryDelayMin;
+                    if (LogNaming.IsMark(delivery.Subject))
+                    {
+                        continue;
+                    }
+
                     if (LogMessageCodec.Decode(delivery, out var reason) is { } record)
                     {
                         yield return record;

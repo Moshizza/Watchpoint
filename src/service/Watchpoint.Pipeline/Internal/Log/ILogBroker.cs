@@ -29,11 +29,17 @@ internal interface ILogBroker
     ValueTask<BrokerStreamState> GetStateAsync(string stream, CancellationToken ct);
 
     /// <summary>
-    /// The same, and everything that was acknowledged before the call is in it. In a cluster this takes up to about a second: the leader must
-    /// have heard from the majority after it answered.
+    /// The same, and everything that was acknowledged before the call is in it. In a cluster the leader must have heard from the majority after it
+    /// answered: at once while the stream is written, up to about a second when it is quiet.
     /// </summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="mark">
+    /// Only for a recovery, for which nobody serves meanwhile: when nobody was heard after 50 ms, one mark is written to the stream for all who
+    /// wait, and its confirmation is the end.
+    /// </param>
+    /// <param name="ct">The cancellation token.</param>
     /// <exception cref="BrokerUnavailableException">The broker did not answer.</exception>
-    ValueTask<BrokerStreamState> GetConfirmedStateAsync(string stream, CancellationToken ct);
+    ValueTask<BrokerStreamState> GetConfirmedStateAsync(string stream, bool mark, CancellationToken ct);
 
     /// <summary>Returns the message at a sequence, or <see langword="null"/> when the stream holds none there.</summary>
     /// <exception cref="BrokerUnavailableException">The broker did not answer.</exception>
@@ -54,9 +60,12 @@ internal interface ILogBroker
     IAsyncEnumerable<BrokerDelivery> ReadAsync(
         string stream, IReadOnlyList<string> filters, long fromSequence, long toSequence, CancellationToken ct);
 
-    /// <summary>The first message stored at or after a time; <see langword="null"/> when there is none.</summary>
+    /// <summary>
+    /// The first message stored at or after a time, and not after <paramref name="toSequence"/> (<see langword="null"/>: the end, which is confirmed here);
+    /// <see langword="null"/> when there is none.
+    /// </summary>
     /// <exception cref="BrokerUnavailableException">The broker cannot be reached, or the server that searched is behind.</exception>
-    ValueTask<long?> FindSequenceAsync(string stream, IReadOnlyList<string> filters, DateTimeOffset from, CancellationToken ct);
+    ValueTask<long?> FindSequenceAsync(string stream, IReadOnlyList<string> filters, DateTimeOffset from, long? toSequence, CancellationToken ct);
 
     /// <summary>
     /// Creates or updates a durable consumer and rewinds it to its last acknowledged message, so that messages delivered

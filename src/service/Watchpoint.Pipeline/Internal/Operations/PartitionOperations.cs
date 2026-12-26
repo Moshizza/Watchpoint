@@ -299,17 +299,17 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
     {
         var from = _time.GetUtcNow() - _readBack;
 
-        // What belongs to no device, such as a system alarm, is in the system stream. Both at once: the caller waits, and in a cluster
-        // whose log is quiet each reading takes up to about a second to prove its end (spec PIP §5.4).
+        // What belongs to no device, such as a system alarm, is in the system stream. Both at once: the caller waits.
         var read = await Task.WhenAll(ReadIdsAsync(LogStream.Log, partition), ReadIdsAsync(LogStream.Sys, null)).ConfigureAwait(false);
         return read.SelectMany(static ids => ids).ToHashSet();
 
         async Task<List<Guid>> ReadIdsAsync(LogStream stream, int? of)
         {
             var ids = new List<Guid>();
-            if (await _reader.FindSequenceAsync(stream, of, from, ct).ConfigureAwait(false) is { } first)
+            var end = await _reader.GetRecoverySequenceAsync(stream, ct).ConfigureAwait(false);
+            if (await _reader.FindSequenceAsync(stream, of, from, end, ct).ConfigureAwait(false) is { } first)
             {
-                var records = of is { } p ? _reader.ReadPartitionAsync(p, first, ct) : _reader.ReadGlobalAsync(stream, first, ct);
+                var records = of is { } p ? _reader.ReadPartitionsAsync(new HashSet<int> { p }, first, end, ct) : _reader.ReadGlobalAsync(stream, first, end, ct);
                 await foreach (var record in records.ConfigureAwait(false))
                 {
                     ids.Add(record.Envelope.Id);

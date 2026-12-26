@@ -267,7 +267,7 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
     public ValueTask<BrokerStreamState> GetStateAsync(string stream, CancellationToken ct) =>
         FormerLeaderEnd is { } end ? OfFormerLeaderAsync(stream, end) : StateAsync(stream);
 
-    public ValueTask<BrokerStreamState> GetConfirmedStateAsync(string stream, CancellationToken ct)
+    public ValueTask<BrokerStreamState> GetConfirmedStateAsync(string stream, bool mark, CancellationToken ct)
     {
         Confirmations++;
         return StateAsync(stream);
@@ -297,7 +297,7 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
         }
     }
 
-    public ValueTask<long?> FindSequenceAsync(string stream, IReadOnlyList<string> filters, DateTimeOffset from, CancellationToken ct)
+    public ValueTask<long?> FindSequenceAsync(string stream, IReadOnlyList<string> filters, DateTimeOffset from, long? toSequence, CancellationToken ct)
     {
         lock (_gate)
         {
@@ -308,7 +308,7 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
             }
 
             return ValueTask.FromResult(_streams.TryGetValue(stream, out var s)
-                ? s.Messages.FirstOrDefault(m => m.Time >= from && filters.Any(f => LogNaming.Matches(f, m.Subject)))?.Sequence
+                ? s.Messages.FirstOrDefault(m => m.Time >= from && m.Sequence <= (toSequence ?? long.MaxValue) && !LogNaming.IsMark(m.Subject) && filters.Any(f => LogNaming.Matches(f, m.Subject)))?.Sequence
                 : null);
         }
     }

@@ -372,7 +372,8 @@ internal sealed class PartitionFollower : IAsyncDisposable
             return;
         }
 
-        var end = await _services.Reader.GetLastSequenceAsync(_stop.Token).ConfigureAwait(false);
+        // Only after a change of the ownership, which waits for it.
+        var end = await _services.Reader.GetRecoverySequenceAsync(LogStream.Log, _stop.Token).ConfigureAwait(false);
         _position ??= end;
         var partitions = _behind.ToHashSet();
         if (partitions.Count == 0)

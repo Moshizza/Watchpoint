@@ -140,7 +140,7 @@ public sealed class ClusterReplayTests
             var end = sequences[^1] + 1;
             await Task.WhenAll(
             [
-                .. Enumerable.Range(0, 8).Select(_ => AskAsync("end", async () => (await broker.GetConfirmedStateAsync(stream, Ct)).LastSequence, end)),
+                .. Enumerable.Range(0, 8).Select(i => AskAsync("end", async () => (await broker.GetConfirmedStateAsync(stream, i % 2 == 0, Ct)).LastSequence, end)),
                 AskAsync("replay", async () => await node.Reader.ReadPartitionAsync(partition, sequences[0], Ct).CountAsync(Ct), Records),
                 AskAsync("replay of the rest", async () => await node.Reader.ReadPartitionAsync(partition, sequences[^10], Ct).CountAsync(Ct), 10),
                 AskAsync("search", async () => await node.Reader.FindSequenceAsync(LogStream.Log, partition, from, Ct), sequences[0]),
@@ -208,20 +208,88 @@ public sealed class ClusterReplayTests
 
         await nats.PurgeAsync(Stream, "holes.gone", Ct);
 
-        (await broker.GetConfirmedStateAsync(Stream, Ct)).LastSequence.ShouldBe(20, "the numbers stay");
+        (await broker.GetConfirmedStateAsync(Stream, false, Ct)).LastSequence.ShouldBe(20, "the numbers stay");
         (await CountAsync("holes.kept", 1)).ShouldBe(10);
         (await CountAsync("holes.gone", 1)).ShouldBe(0);
         (await CountAsync("holes.kept", 11)).ShouldBe(0);
-        (await broker.FindSequenceAsync(Stream, ["holes.kept"], from, Ct)).ShouldBe(1);
-        (await broker.FindSequenceAsync(Stream, ["holes.gone"], from, Ct)).ShouldBeNull();
+        (await broker.FindSequenceAsync(Stream, ["holes.kept"], from, null, Ct)).ShouldBe(1);
+        (await broker.FindSequenceAsync(Stream, ["holes.gone"], from, null, Ct)).ShouldBeNull();
         (await broker.GetMessageAsync(Stream, 20, Ct)).ShouldBeNull();
         (await broker.GetNextMessageAsync(Stream, 11, Ct)).ShouldBeNull();
 
         await nats.PurgeAsync(Stream, ">", Ct);
         (await CountAsync("holes.kept", 1)).ShouldBe(0);
-        (await broker.FindSequenceAsync(Stream, ["holes.kept"], from, Ct)).ShouldBeNull();
+        (await broker.FindSequenceAsync(Stream, ["holes.kept"], from, null, Ct)).ShouldBeNull();
         (await broker.GetNextMessageAsync(Stream, 1, Ct)).ShouldBeNull();
 
         async Task<int> CountAsync(string filter, long first) => await broker.ReadAsync(Stream, [filter], first, 20, Ct).CountAsync(Ct);
+    }
+
+    /// <summary>
+    /// A recovery does not wait for a quiet stream: one mark serves all who ask at the same time, no reader sees it, and a log in use gets none.
+    /// The other questions never write one.
+    /// </summary>
+    [Fact]
+    public async Task PIP_I_034_A_recovery_proves_the_end_of_a_quiet_log_with_one_mark()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(3, Ct);
+        await using var node = await PipelineNode.StartAsync(
+            nats.Urls,
+            new PipelineOptions { Replicas = 3, MaxBytes = 64 * Mb, GlobalMaxBytes = 16 * Mb, MinStreamBytes = 8 * Mb, AllowInsecureRemote = true },
+            Ct);
+        var statistics = (ILogBrokerStatistics)node.Services.GetRequiredService<ILogBroker>();
+        var stream = node.StreamName(LogStream.Log);
+        var device = PipelineNode.DeviceIn(5);
+        var sequences = await node.Writer.AppendAsync([.. Enumerable.Range(0, 100).Select(n => node.Envelope(device, n))], Ct);
+        var last = sequences[^1];
+        var from = DateTimeOffset.UtcNow.AddMinutes(-1);
+
+        await QuietAsync();
+        var waited = await MeasureAsync(async () => (await node.Reader.GetLastSequenceAsync(Ct)).ShouldBe(sequences[^1]));
+        (await MarksAsync()).ShouldBe(0, "this question can be asked again and again");
+
+        await QuietAsync();
+        var ends = Array.Empty<long>();
+        var marked = await MeasureAsync(async () => ends = await Task.WhenAll(Enumerable.Range(0, 64).Select(_ => node.Reader.GetRecoverySequenceAsync(LogStream.Log, Ct).AsTask())));
+        var marks = await MarksAsync();
+        marks.ShouldBeInRange(1, 3, "one for all who wait at that moment; who comes while it is written shares the next");
+        // The confirmation of a mark is a contact too: who asks the second time after it needs none, and its first answer is the end.
+        ends.ShouldAllBe(end => end >= last && end <= last + marks);
+        ends.ShouldContain(last + 1);
+
+        var replayed = await node.Reader.ReadPartitionsAsync(Enumerable.Range(0, 64).ToHashSet(), 1, ends.Max(), Ct).CountAsync(Ct);
+        replayed.ShouldBe(100);
+        (await node.Reader.FindSequenceAsync(LogStream.Log, null, from, ends.Max(), Ct)).ShouldBe(sequences[0]);
+        (await node.Reader.FindSequenceAsync(LogStream.Log, 6, from, ends.Max(), Ct)).ShouldBeNull();
+
+        // In use: the leader hears from the others all the time.
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var writing = Task.Run(async () =>
+        {
+            for (var n = 1_000; !stop.IsCancellationRequested; n++)
+            {
+                await node.Writer.AppendAsync([node.Envelope(device, n)], Ct);
+            }
+        }, Ct);
+        await Task.Delay(TimeSpan.FromMilliseconds(500), TimeProvider.System, Ct);
+        var before = await MarksAsync();
+        var busy = await MeasureAsync(async () => await node.Reader.GetRecoverySequenceAsync(LogStream.Log, Ct));
+        (await MarksAsync()).ShouldBe(before);
+        await stop.CancelAsync();
+        await writing;
+
+        TestContext.Current.SendDiagnosticMessage(
+            $"PIP-I-034: end of a quiet log {waited.TotalMilliseconds:0} ms, for 64 at once in a recovery {marked.TotalMilliseconds:0} ms ({marks} marks), of a log in use {busy.TotalMilliseconds:0} ms.");
+
+        async Task<long> MarksAsync() => (await statistics.ReadStatisticsAsync(stream, [], Ct)).StreamMarks;
+
+        static Task QuietAsync() => Task.Delay(TimeSpan.FromSeconds(2.5), TimeProvider.System, Ct);
+
+        static async Task<TimeSpan> MeasureAsync(Func<Task> ask)
+        {
+            var started = TimeProvider.System.GetTimestamp();
+            await ask();
+            return TimeProvider.System.GetElapsedTime(started);
+        }
     }
 }

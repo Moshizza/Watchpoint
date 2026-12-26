@@ -652,7 +652,7 @@ internal sealed class StateRecovery : IStateLifecycle
 
         try
         {
-            return await _log.GetEndAsync(stream, ct).ConfigureAwait(false);
+            return await _log.GetRecoveryEndAsync(stream, ct).ConfigureAwait(false);
         }
         catch (PipelineException ex)
         {

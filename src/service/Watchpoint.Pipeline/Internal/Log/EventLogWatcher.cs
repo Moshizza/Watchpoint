@@ -176,7 +176,7 @@ internal sealed class EventLogWatcher(
         if (replaced)
         {
             // A former leader of a cluster has less for a moment, and is no other log: this answer must be the one of the majority.
-            state = await broker.GetConfirmedStateAsync(name, ct).ConfigureAwait(false);
+            state = await broker.GetConfirmedStateAsync(name, false, ct).ConfigureAwait(false);
             (replaced, moved) = await CompareAsync(name, state, row, seen, ct).ConfigureAwait(false);
         }
 

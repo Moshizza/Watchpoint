@@ -252,10 +252,13 @@ public interface IEventLogReader
     IAsyncEnumerable<LogRecord> ReadPartitionAsync(int partition, long fromSequence, CancellationToken ct);
     // Ordered replay (global sequence order) of several partitions with ONE consumer: used by recovery (§7.4).
     IAsyncEnumerable<LogRecord> ReadPartitionsAsync(IReadOnlySet<int> partitions, long fromSequence, CancellationToken ct);
-    // The same up to an end the caller already has from GetLastSequenceAsync (§5.4: a cluster proves an end once only).
+    // The same up to an end the caller already has from GetRecoverySequenceAsync (§5.4: a cluster proves an end once only); also
+    // ReadGlobalAsync and FindSequenceAsync.
     IAsyncEnumerable<LogRecord> ReadPartitionsAsync(IReadOnlySet<int> partitions, long fromSequence, long toSequence, CancellationToken ct);
     IAsyncEnumerable<LogRecord> ReadGlobalAsync(LogStream stream, long fromSequence, CancellationToken ct);
     ValueTask<long> GetLastSequenceAsync(CancellationToken ct);
+    // The end for a recovery only: does not wait for a quiet stream of a cluster, which gets a mark instead. Also GetRecoveryEndAsync.
+    ValueTask<long> GetRecoverySequenceAsync(LogStream stream, CancellationToken ct);
     ValueTask<long> GetFirstAvailableSequenceAsync(CancellationToken ct);   // after retention
 }
 
@@ -345,7 +348,8 @@ Replay of a partition uses an **ordered consumer** with filter `wp.log.<pp>.>` a
 `wp.log.>` when all 64 partitions are requested, otherwise one filter per partition.
 A replay covers the sequences up to the last one present when it started. **It ends without an error only when it is complete.**
 JetStream saying that nothing is pending is only the view of the server the consumer runs on; in a cluster that one may have just come
-back and still be catching up, and a single question may be answered by a former leader (#419). So in a cluster (`Log:Replicas` > 1):
+back and still be catching up, and a single question may be answered by a former leader (#419). So for a stream with copies on other
+servers (the stream itself says so, their number grows with the cluster):
 
 - **The reading proves its end itself.** A server has a stream without gaps up to some point. When nothing is pending before the last
   sequence, the rest is read again with the subject of the last message there is as one more filter: a server that delivers that
@@ -360,9 +364,23 @@ back and still be catching up, and a single question may be answered by a former
   (§5.6) that finds nothing is confirmed in the same way before it counts.
 - **A follower** looks at the end again and again; it asks once, and reads up to there with the same proof.
 
-A log in use confirms at once (50 ms), a quiet one needs the second. So what a person waits for asks once: the recovery of partitions (§7.4)
-replays up to the end it has confirmed, the first available sequence is a lower bound and needs no proof, and the first operation of a
-new owner (§8.3) reads its two streams at the same time. With one replica nothing of this is asked. After a
+- **A recovery does not wait for a quiet stream: it writes a mark** (`GetRecoverySequenceAsync`, `GetRecoveryEndAsync`). When the leader has
+  heard from nobody 50 ms after its first answer, or it is not the leader any more, one empty message goes to `wp.<stream>._end`. The majority confirms
+  it as every record, so its number is an end, and everything acknowledged before the question is in front of it. Without a confirmation there is no
+  end: the recovery waits and asks again. One mark serves all who wait at that moment on a node; who asks while it is written shares the next.
+
+Only what nobody can work without asks in this way: the recovery of partitions and of the state (§7.4), the follower after a change of the owner
+(§7.5), a worker that looks for its records after a failed append (§7.3) and the first operation of a new owner (§8.3). Every other question
+(followers, live lists, the watcher, automations) waits up to the second, because it comes again and again. A recovery asks once and replays up to
+that end; the first available sequence is a lower bound and needs no proof. Measured with three servers: an end takes about 55 ms in a log in use;
+in a quiet one up to 1 s (1.8 s highest) without a mark and about 70 ms with one. With one server nothing of this is asked and no mark is written.
+
+**A mark is no record, and nothing is missing where it stands.** It has a sequence and stays until the retention takes it; it is never deleted, so the
+numbers have no gap. Its kind begins with an underscore, which no record's can. Everything that reads the streams goes through the replay, the durable consumer or
+the search of the broker, and these three step over it: no record, not "unknown" (1606), not lost. A durable consumer acknowledges it. The
+statistics count marks apart: they are in no rate and in no average size of a record.
+
+After a
 connection loss the replay resumes after the last record it yielded (no gap, no duplicate), and
 fails with `pipeline.log.unavailable` after `Log:AppendTimeout` without progress.
 Measured ([ADR-001](../decisions/ADR-001-nats-jetstream-event-log-and-leases.md)): whole-log
@@ -1130,6 +1148,7 @@ source `Watchpoint.Pipeline`.
 - Host wiring (HST §5.2): the `Registry` and `Pipeline` modules are in the host's module catalogue.
   Start-up tasks: `EventLogStreams` (Infrastructure, 20), `PipelineRecovery` (Recovery, 100),
   `PipelineWorkers` (Runtime, 0); shutdown task `PipelineDrain` (Runtime).
+- Only the service writes the streams, marks (§5.4) included: the servers accept its account alone, and no part of the API takes a subject.
 - Connections can only report for their own devices (step 2 in §7.1).
 - Envelope bodies may contain personal data (event payloads): log retention is bounded (≤ 30 days,
   `DenyDelete`/`DenyPurge` keep records until then, so a privacy purge completes only when the window

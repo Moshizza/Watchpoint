@@ -39,6 +39,15 @@ internal sealed class EventLogReader(
             ? ReadAsync(stream, [_naming.StreamSubjects(stream)], fromSequence, ct)
             : throw new ArgumentOutOfRangeException(nameof(stream), stream, "ReadGlobalAsync reads WP_CFG, WP_SYS or WP_AUT only.");
 
+    public IAsyncEnumerable<LogRecord> ReadGlobalAsync(LogStream stream, long fromSequence, long toSequence, CancellationToken ct) =>
+        stream is LogStream.Cfg or LogStream.Sys or LogStream.Aut
+            ? LogReplay.ReadAsync(
+                broker, _naming.StreamName(stream), [_naming.StreamSubjects(stream)], fromSequence, toSequence, options, timeProvider, logger, ct)
+            : throw new ArgumentOutOfRangeException(nameof(stream), stream, "ReadGlobalAsync reads WP_CFG, WP_SYS or WP_AUT only.");
+
+    public async ValueTask<long> GetRecoverySequenceAsync(LogStream stream, CancellationToken ct) =>
+        (await StateAsync(stream, ct, recovery: true).ConfigureAwait(false)).LastSequence;
+
     public async ValueTask<long> GetLastSequenceAsync(CancellationToken ct) =>
         (await StateAsync(LogStream.Log, ct).ConfigureAwait(false)).LastSequence;
 
@@ -50,23 +59,33 @@ internal sealed class EventLogReader(
         return state.Messages > 0 ? state.FirstSequence : state.LastSequence + 1;
     }
 
-    public async ValueTask<LogStreamEnd?> GetEndAsync(LogStream stream, CancellationToken ct)
+    public ValueTask<LogStreamEnd?> GetEndAsync(LogStream stream, CancellationToken ct) => EndAsync(stream, recovery: false, ct);
+
+    public ValueTask<LogStreamEnd?> GetRecoveryEndAsync(LogStream stream, CancellationToken ct) => EndAsync(stream, recovery: true, ct);
+
+    private async ValueTask<LogStreamEnd?> EndAsync(LogStream stream, bool recovery, CancellationToken ct)
     {
         // One rule with the running node (spec PIP §5.6, STA §8.4): the stream is looked at now, also for a restore of the server's files.
         var generation = identity is null ? 0 : await identity.CheckAsync(stream, null, ct).ConfigureAwait(false);
-        var state = await StateAsync(stream, ct).ConfigureAwait(false);
+        var state = await StateAsync(stream, ct, recovery).ConfigureAwait(false);
         return new LogStreamEnd(identity?.Stream(stream) ?? (state.Created.UtcTicks + generation), state.LastSequence) { ResumeFrom = identity?.ResumeFrom(stream) ?? 1 };
     }
 
-    public ValueTask<long?> FindSequenceAsync(LogStream stream, int? partition, DateTimeOffset from, CancellationToken ct)
+    public ValueTask<long?> FindSequenceAsync(LogStream stream, int? partition, DateTimeOffset from, CancellationToken ct) =>
+        FindAsync(stream, partition, from, null, ct);
+
+    public ValueTask<long?> FindSequenceAsync(LogStream stream, int? partition, DateTimeOffset from, long toSequence, CancellationToken ct) =>
+        FindAsync(stream, partition, from, toSequence, ct);
+
+    private ValueTask<long?> FindAsync(LogStream stream, int? partition, DateTimeOffset from, long? toSequence, CancellationToken ct)
     {
         var name = _naming.StreamName(stream);
         var filter = partition is { } p ? _naming.PartitionFilter(p) : _naming.StreamSubjects(stream);
-        return BrokerRetry.RunAsync(token => broker.FindSequenceAsync(name, [filter], from, token), options, timeProvider, logger, ct);
+        return BrokerRetry.RunAsync(token => broker.FindSequenceAsync(name, [filter], from, toSequence, token), options, timeProvider, logger, ct);
     }
 
-    private ValueTask<BrokerStreamState> StateAsync(LogStream stream, CancellationToken ct) =>
-        BrokerRetry.RunAsync(token => broker.GetConfirmedStateAsync(_naming.StreamName(stream), token), options, timeProvider, logger, ct);
+    private ValueTask<BrokerStreamState> StateAsync(LogStream stream, CancellationToken ct, bool recovery = false) =>
+        BrokerRetry.RunAsync(token => broker.GetConfirmedStateAsync(_naming.StreamName(stream), recovery, token), options, timeProvider, logger, ct);
 
     private async IAsyncEnumerable<LogRecord> ReadAsync(
         LogStream stream, IReadOnlyList<string> filters, long fromSequence, [EnumeratorCancellation] CancellationToken ct)
