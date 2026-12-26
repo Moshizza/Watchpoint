@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Watchpoint.Portal.Accounts;
 using Watchpoint.Portal.Audit;
 using Watchpoint.Portal.CheckIn;
+using Watchpoint.Portal.Issuance;
 using Watchpoint.Portal.Orders;
 using Watchpoint.Portal.Requests;
 using Watchpoint.Portal.Review;
@@ -40,6 +41,8 @@ internal sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
     public DbSet<SiteFlag> Flags => Set<SiteFlag>();
 
     public DbSet<IssuedLicence> Licences => Set<IssuedLicence>();
+
+    public DbSet<LicenceDraft> LicenceDrafts => Set<LicenceDraft>();
 
     public DbSet<LicenceRequest> Requests => Set<LicenceRequest>();
 
@@ -179,6 +182,7 @@ internal sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
             request.ToTable("requests");
             request.Property(r => r.Kind).HasConversion<string>().HasMaxLength(20);
             request.Property(r => r.Status).HasConversion<string>().HasMaxLength(20);
+            request.Property(r => r.LicenceType).HasConversion<string>().HasMaxLength(20);
             request.Property(r => r.Message).HasMaxLength(2000);
             request.Property(r => r.Revision).IsConcurrencyToken();
             request.HasOne<Installation>().WithMany().HasForeignKey(r => r.InstallationId).OnDelete(DeleteBehavior.Restrict);
@@ -216,7 +220,17 @@ internal sealed class PortalDbContext(DbContextOptions<PortalDbContext> options)
             licence.HasKey(l => new { l.LicenceId, l.Version });
             licence.Property(l => l.LicenceId).HasMaxLength(100);
             licence.HasOne<Installation>().WithMany().HasForeignKey(l => l.InstallationId).OnDelete(DeleteBehavior.Restrict);
+            licence.HasIndex(l => l.RequestId).IsUnique();
             licence.HasOne<LicenceRequest>().WithMany().HasForeignKey(l => l.RequestId).OnDelete(DeleteBehavior.Restrict);
+        });
+        builder.Entity<LicenceDraft>(draft =>
+        {
+            draft.ToTable("licence_drafts");
+            draft.HasKey(d => d.RequestId);
+            draft.Property(d => d.LicenceId).HasMaxLength(100);
+            draft.HasOne<LicenceRequest>().WithOne().HasForeignKey<LicenceDraft>(d => d.RequestId).OnDelete(DeleteBehavior.Restrict);
+            draft.HasOne<Installation>().WithMany().HasForeignKey(d => d.InstallationId).OnDelete(DeleteBehavior.Restrict);
+            draft.HasIndex(d => new { d.LicenceId, d.Version }).IsUnique();
         });
         builder.Entity<CheckInEntry>(checkIn =>
         {

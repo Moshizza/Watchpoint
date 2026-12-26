@@ -3,6 +3,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
@@ -11,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../../src/portal/Watchpoint.Portal/Watchpoint.Portal.csproj" />
+    <ProjectReference Include="../../../src/portal/Watchpoint.Portal.Signer/Watchpoint.Portal.Signer.csproj" />
   </ItemGroup>
 
   <ItemGroup>
