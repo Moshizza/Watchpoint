@@ -152,7 +152,7 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
     /// <returns>The permissions, on the device of the trigger.</returns>
     public static IReadOnlyList<PermissionCode> ViewPermissions(Trigger trigger) => trigger switch
     {
-        Trigger.Manual => [],
+        { HasDevice: false } => [],
         Trigger.Alarm => [_view, _viewAlarms],
         _ => [_view],
     };
