@@ -1346,8 +1346,23 @@
       "label": "Ajouter un commentaire",
       "send": "Envoyer",
       "length": "{count} / {max}",
-      "tooLong": "{max} caractères au maximum",
-      "photo": "Joindre une photo"
+      "tooLong": "{max} caractères au maximum"
+    },
+    "files": {
+      "title": "Fichiers",
+      "attach": "Joindre des fichiers",
+      "refused": "Non joints : {names}. Vous pouvez joindre des photos (PNG, JPEG) et des fichiers PDF de {max} Mo au plus.",
+      "tooMany": "Un commentaire peut avoir au plus {max} fichiers joints.",
+      "needsText": "Écrivez un commentaire pour envoyer les fichiers.",
+      "sending": "Envoi du fichier {n} sur {count}…",
+      "removeName": "Retirer {name}",
+      "show": "Afficher",
+      "hide": "Masquer",
+      "save": "Enregistrer",
+      "showName": "Afficher {name}",
+      "hideName": "Masquer {name}",
+      "saveName": "Enregistrer {name}",
+      "gone": "Ce fichier n'existe plus."
     },
     "procedure": {
       "title": "Procédure",
@@ -1569,7 +1584,9 @@
       "leaveText": "Vos modifications non enregistrées seront perdues.",
       "leave": "Quitter",
       "confirmNeeded": "Cette modification ne peut être publiée qu’après confirmation de votre identité. Enregistrez-la dans un brouillon, puis publiez-le.",
-      "saveInNewDraft": "Enregistrer dans un nouveau brouillon"
+      "saveInNewDraft": "Enregistrer dans un nouveau brouillon",
+      "deletedInDraft": "Supprimé dans le brouillon. Il disparaîtra à la publication du brouillon.",
+      "keep": "Conserver"
     },
     "problems": {
       "title": "Problèmes",
@@ -2308,6 +2325,7 @@
         "sensitive": "Sensible",
         "critical": "Critique"
       },
+      "deletedObject": "{name} (supprimé)",
       "detail": {
         "title": "Entrée d’audit",
         "actor": "Acteur",
@@ -3308,6 +3326,18 @@
         "trial": "Essai",
         "demo": "Démonstration"
       },
+      "units": {
+        "by": {
+          "class": "Classe",
+          "category": "Catégorie"
+        },
+        "devices": "Appareils",
+        "units": "Unités",
+        "full": "Complet (1 unité)",
+        "light": "Léger (0,1 unité)",
+        "free": "Gratuit",
+        "unknown": "Type inconnu"
+      },
       "quota": {
         "deviceUnits": "Unités d’appareils",
         "desktopSeats": "Postes de bureau",
@@ -3640,9 +3670,25 @@
           "friday": "ven.",
           "saturday": "sam.",
           "sunday": "dim."
-        },
-        "newInDraft": "Un nouveau planning se crée dans un brouillon. Choisissez-en ou créez-en un à gauche."
-      }
+        }
+      },
+      "contact": "Contact externe",
+      "contacts": {
+        "title": "Contacts externes",
+        "new": "Nouveau contact",
+        "none": "Il n’y a pas encore de contact. Un contact est quelqu’un sans compte qui reçoit des messages.",
+        "name": "Nom",
+        "email": "E-mail",
+        "phone": "Téléphone",
+        "phoneHint": "Avec l’indicatif du pays : +33612345678.",
+        "language": "Langue",
+        "languageHint": "Les messages qui lui sont envoyés sont rédigés dans cette langue.",
+        "usual": "Habituelle",
+        "timeZone": "Fuseau horaire",
+        "preferredChannels": "Envoyer par",
+        "notes": "Notes"
+      },
+      "newInDraft": "Un nouveau planning ou contact se crée dans un brouillon. Choisissez-en ou créez-en un à gauche."
     }
   },
   "jobs": {
@@ -4303,6 +4349,12 @@
     "newWindow": "Ouvrir dans une nouvelle fenêtre",
     "search": "Rechercher sur ce plan",
     "noMatch": "Aucun résultat",
+    "show": "Voir sur le plan",
+    "onNoPlan": "Aucun plan ne montre cet appareil.",
+    "notOnPlan": "L’appareil n’est pas sur ce plan.",
+    "places": "Lieux au-dessus de ce plan",
+    "follow": "Suivre les nouvelles alarmes critiques",
+    "newCritical": "Nouvelle alarme critique",
     "noPlanThere": "Aucun plan pour ce lieu.",
     "placeNotRead": "Le plan de ce lieu n’a pas pu être lu.",
     "elements": "Sur ce plan",

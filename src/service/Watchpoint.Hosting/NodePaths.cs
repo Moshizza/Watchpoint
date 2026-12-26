@@ -66,6 +66,9 @@ public sealed class NodePaths
         return new NodePaths(data, logs, packages, binaries, files);
     }
 
+    /// <summary>Gets the folder of a join of a cluster that is not finished (spec CLU §4.5): the node does not start while it exists.</summary>
+    public string PendingJoin => Path.Combine(Data, "join.pending");
+
     /// <summary>Ensures required folders exist with restricted permissions.</summary>
     public void EnsureDirectories()
     {

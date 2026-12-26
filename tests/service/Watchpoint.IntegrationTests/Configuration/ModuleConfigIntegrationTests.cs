@@ -594,6 +594,37 @@ public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixtur
     }
 
     [Fact]
+    public async Task CFG_I_030_The_audit_trail_names_the_objects_also_those_that_are_gone()
+    {
+        await using var node = await StartAsync("i030", new AuditModule(), new SchedulingModule());
+        var (kept, gone) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        const string Type = "scheduling.holidaySet";
+        await PublishAsync(node, (Type, kept, EntryOperation.Create, """{"name":{"default":"France","translations":{"fr":"Jours fériés"}},"days":[]}"""),
+            (Type, gone, EntryOperation.Create, """{"name":{"default":"Spain"},"days":[]}"""));
+        await PublishAsync(node, (Type, gone, EntryOperation.Update, """{"name":{"default":"Iberia"},"days":[]}"""));
+        await PublishAsync(node, (Type, gone, EntryOperation.Delete, null));
+
+        var now = DateTimeOffset.UtcNow;
+        var query = new Watchpoint.Audit.Contracts.AuditQuery(now.AddHours(-1), now.AddHours(1), ActionPrefixes: ["config.published"], Sort: Watchpoint.Audit.Contracts.SortDirection.Ascending)
+        {
+            Reader = new Watchpoint.Audit.Contracts.AuditReader(_alice.Value, "fr"),
+        };
+        IReadOnlyList<Watchpoint.Audit.Contracts.AuditEntry> records = [];
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TestTimeouts.Container);
+        using var poll = new PeriodicTimer(TestTimeouts.PollInterval, TimeProvider.System);
+        do
+        {
+            records = (await node.Services.GetRequiredService<Watchpoint.Audit.Contracts.IAuditQuery>().QueryAsync(query, new PageRequest(10), Ct)).Value.Items;
+        }
+        while (records.Count < 3 && await poll.WaitForNextTickAsync(timeout.Token));
+
+        records.Count.ShouldBe(3);
+        records[0].Objects.Select(o => (o.Id, o.Label, o.Deleted)).ShouldBe([(kept, "Jours fériés", false), (gone, "Iberia", true)], ignoreOrder: true);
+        records[2].Objects.Select(o => (o.Id, o.Label, o.Deleted)).ShouldBe([(gone, "Iberia", true)]);
+    }
+
+    [Fact]
     public async Task CFG_I_022_Every_node_has_in_force_what_another_one_changed()
     {
         await using var a = await StartAsync("i022", [], services => services.AddSingleton<IWorkOwnership, RightsIntegrationTests.Clustered>(),

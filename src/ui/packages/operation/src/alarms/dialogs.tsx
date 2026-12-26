@@ -1,7 +1,9 @@
 import { useApiQuery } from '@watchpoint/api-client/react';
 import { ConfirmDialog } from '@watchpoint/ui';
-import { useState } from 'react';
+import { X } from 'lucide-react';
+import { useRef, useState } from 'react';
 import type { Page } from '../shared/queries.ts';
+import { fileTypes, maxFileBytes, maxFiles, refusalOf } from './files.tsx';
 import { useAlarmText } from './text.ts';
 
 interface Named {
@@ -225,22 +227,59 @@ export function CloseDialog(props: {
 /** Comment length limit of the API (`alarms.comment.length`). */
 export const maxComment = 2000;
 
-export function CommentBox(props: { allowed: boolean; pending: boolean; onSend(text: string): Promise<boolean> }) {
-  const { t } = useAlarmText();
+export function CommentBox(props: {
+  allowed: boolean;
+  pending: boolean;
+  /** Sends the files, then the comment; `onFile` says which file is on its way. */
+  onSend(text: string, files: readonly File[], onFile: (n: number) => void): Promise<boolean>;
+}) {
+  const { t, culture } = useAlarmText();
   const [text, setText] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
+  const [refused, setRefused] = useState<string>();
+  const [sending, setSending] = useState<number>();
+  const picker = useRef<HTMLInputElement>(null);
   const tooLong = text.length > maxComment;
+  const busy = props.pending || sending !== undefined;
+
+  const add = (chosen: readonly File[]) => {
+    const good = chosen.filter((file) => refusalOf(file) === undefined);
+    const bad = chosen.filter((file) => refusalOf(file) !== undefined).map((file) => file.name);
+    const all = [...files, ...good];
+    setFiles(all.slice(0, maxFiles));
+    setRefused(
+      bad.length > 0
+        ? t('alarms.files.refused', {
+            names: new Intl.ListFormat(culture).format(bad),
+            max: maxFileBytes / 1024 / 1024,
+          })
+        : all.length > maxFiles
+          ? t('alarms.files.tooMany', { max: maxFiles })
+          : undefined,
+    );
+  };
+
+  const send = async () => {
+    setSending(0);
+    try {
+      if (await props.onSend(text.trim(), files, setSending)) {
+        setText('');
+        setFiles([]);
+        setRefused(undefined);
+      }
+    } finally {
+      setSending(undefined);
+    }
+  };
+
   return (
     <form
       className="flex flex-col gap-1 text-sm"
       aria-label={t('alarms.comment.label')}
       onSubmit={(e) => {
         e.preventDefault();
-        if (text.trim() !== '' && !tooLong) {
-          void props.onSend(text.trim()).then((ok) => {
-            if (ok) {
-              setText('');
-            }
-          });
+        if (text.trim() !== '' && !tooLong && !busy) {
+          void send();
         }
       }}
     >
@@ -250,6 +289,7 @@ export function CommentBox(props: { allowed: boolean; pending: boolean; onSend(t
           data-testid="comment-text"
           aria-invalid={tooLong}
           disabled={!props.allowed}
+          readOnly={busy}
           aria-describedby={props.allowed ? 'alarm-comment-length' : 'alarm-comment-refused'}
           className="min-h-16 rounded border border-wp-border px-1"
           value={text}
@@ -261,6 +301,38 @@ export function CommentBox(props: { allowed: boolean; pending: boolean; onSend(t
           {t('alarms.refused.comment')}
         </span>
       )}
+      {files.length === 0 ? null : (
+        <ul aria-label={t('alarms.files.title')} data-testid="comment-files" className="flex flex-col gap-1">
+          {files.map((file, index) => (
+            <li key={`${index}-${file.name}`} className="flex items-center gap-1">
+              <bdi>{file.name}</bdi>
+              <button
+                type="button"
+                aria-label={t('alarms.files.removeName', { name: file.name })}
+                data-testid="comment-file-remove"
+                className="rounded p-0.5 hover:bg-wp-surface-raised"
+                disabled={busy}
+                onClick={() => setFiles(files.filter((f) => f !== file))}
+              >
+                <X className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {files.length > 0 && text.trim() === '' ? (
+        <span data-testid="comment-needs-text" className="text-xs text-wp-text-muted">
+          {t('alarms.files.needsText')}
+        </span>
+      ) : null}
+      {refused === undefined ? null : (
+        <span role="alert" data-testid="comment-files-refused" className="text-xs text-wp-state-alarm">
+          {refused}
+        </span>
+      )}
+      <span role="status" data-testid="comment-sending" className="text-xs text-wp-text-muted">
+        {sending === undefined || sending === 0 ? '' : t('alarms.files.sending', { n: sending, count: files.length })}
+      </span>
       <div className="flex items-center justify-between gap-2">
         <span
           id="alarm-comment-length"
@@ -272,19 +344,34 @@ export function CommentBox(props: { allowed: boolean; pending: boolean; onSend(t
             : t('alarms.comment.length', { count: text.length, max: maxComment })}
         </span>
         <span className="flex gap-1">
+          <input
+            ref={picker}
+            type="file"
+            multiple
+            hidden
+            accept={fileTypes.join(',')}
+            aria-label={t('alarms.files.attach')}
+            data-testid="comment-file-picker"
+            onChange={(e) => {
+              add([...(e.target.files ?? [])]);
+              // The same file can be chosen again after it was removed.
+              e.target.value = '';
+            }}
+          />
           <button
             type="button"
-            disabled
-            title={t('alarms.comment.photo')}
-            className="rounded border border-wp-border px-2 opacity-50"
+            data-testid="comment-attach"
+            disabled={!props.allowed || busy || files.length >= maxFiles}
+            className="rounded border border-wp-border px-2 disabled:cursor-not-allowed disabled:opacity-50"
+            onClick={() => picker.current?.click()}
           >
-            {t('alarms.comment.photo')}
+            {t('alarms.files.attach')}
           </button>
           <button
             type="submit"
             data-testid="comment-send"
-            disabled={!props.allowed || text.trim() === '' || tooLong || props.pending}
-            className="rounded border border-wp-border px-2"
+            disabled={!props.allowed || text.trim() === '' || tooLong || busy}
+            className="rounded border border-wp-border px-2 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {t('alarms.comment.send')}
           </button>

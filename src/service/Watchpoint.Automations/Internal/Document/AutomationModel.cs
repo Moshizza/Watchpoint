@@ -128,14 +128,63 @@ internal abstract record Trigger
 
     /// <summary>Somebody starts it.</summary>
     /// <param name="Parameters">What they give.</param>
-    internal sealed record Manual(IReadOnlyList<Parameter> Parameters) : Trigger;
+    internal sealed record Manual(IReadOnlyList<Parameter> Parameters) : Trigger
+    {
+        /// <inheritdoc />
+        public override IReadOnlyList<Parameter> Given => Parameters;
+    }
+
+    /// <summary>Another automation starts it.</summary>
+    /// <param name="Parameters">What it gives.</param>
+    internal sealed record Called(IReadOnlyList<Parameter> Parameters) : Trigger
+    {
+        /// <inheritdoc />
+        public override IReadOnlyList<Parameter> Given => Parameters;
+    }
+
+    /// <summary>A time comes.</summary>
+    /// <param name="When">The times.</param>
+    internal sealed record Schedule(AutomationTimes When) : Trigger;
+
+    /// <summary>Maintenance starts or ends.</summary>
+    /// <param name="Changes">Which of the two.</param>
+    internal sealed record Maintenance(IReadOnlyList<MaintenanceEdge> Changes) : Trigger;
+
+    /// <summary>Gets a value indicating whether a device is behind the start.</summary>
+    public bool HasDevice => this is not (Manual or Called or Schedule or Maintenance);
+
+    /// <summary>Gets what whoever starts it gives.</summary>
+    public virtual IReadOnlyList<Parameter> Given => [];
 }
 
-/// <summary>A value given when an automation is started by hand.</summary>
+/// <summary>A value given when an automation is started by hand or by another one.</summary>
 /// <param name="Name">The name.</param>
 /// <param name="Type">The type.</param>
 /// <param name="Required">Whether it must be given.</param>
 internal sealed record Parameter(string Name, ExprType Type, bool Required);
+
+/// <summary>What a step that starts another automation waits for.</summary>
+internal enum CallAwait
+{
+    /// <summary>That it runs, or waits for its turn.</summary>
+    Started,
+
+    /// <summary>Its end.</summary>
+    Finished,
+}
+
+/// <summary>What times an automation starts at.</summary>
+internal enum ScheduleKind
+{
+    /// <summary>Those of a cron expression.</summary>
+    Cron,
+
+    /// <summary>The start or end of the periods of a calendar.</summary>
+    Calendar,
+
+    /// <summary>Sunrise or sunset.</summary>
+    Sun,
+}
 
 /// <summary>The changes of an alarm an automation can start with.</summary>
 internal enum AlarmChange
@@ -255,6 +304,21 @@ internal abstract record Step(string Id, string Path)
     {
         /// <inheritdoc />
         public override IReadOnlyList<(string Field, TextTemplate? Text, bool IsId)> Texts => [("text", Text, false), ("deviceId", Device, true)];
+    }
+
+    /// <summary>Starts another automation.</summary>
+    /// <param name="Id">The step.</param>
+    /// <param name="Path">Its place.</param>
+    /// <param name="Automation">The automation.</param>
+    /// <param name="Parameters">What it is given; texts may hold placeholders.</param>
+    /// <param name="Waits">Whether the step waits for its end.</param>
+    /// <param name="Timeout">How long.</param>
+    /// <param name="ContinueOnFailure">Whether the flow goes on when it fails.</param>
+    internal sealed record StartAutomation(string Id, string Path, AutomationId Automation, JsonElement Parameters, bool Waits, TimeSpan Timeout, bool? ContinueOnFailure)
+        : Effect(Id, Path, ContinueOnFailure)
+    {
+        /// <inheritdoc />
+        public override IReadOnlyList<(string Field, TextTemplate? Text, bool IsId)> Texts => [];
     }
 
     /// <summary>Changes an alarm: its priority, a comment, or its end.</summary>

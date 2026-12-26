@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.watchpoint.dev/notification-models/licence.due/1.json",
+  "title": "Notification model: licence.due",
+  "description": "Placeholder data of the templates of this kind (spec NOT \u00a76.2). site, link and recipient are added by the router.",
+  "type": "object",
+  "properties": {
+    "licence": {
+      "type": "object",
+      "properties": {
+        "ending": {
+          "type": "boolean"
+        },
+        "trialEnding": {
+          "type": "boolean"
+        },
+        "grace": {
+          "type": "boolean"
+        },
+        "restricted": {
+          "type": "boolean"
+        },
+        "until": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "problem": {
+          "type": "object",
+          "properties": {
+            "termExpired": {
+              "type": "boolean"
+            },
+            "temporaryOveruse": {
+              "type": "boolean"
+            },
+            "onlineValidationOverdue": {
+              "type": "boolean"
+            },
+            "footprintMismatch": {
+              "type": "boolean"
+            },
+            "nodeNotLicensed": {
+              "type": "boolean"
+            },
+            "missing": {
+              "type": "boolean"
+            },
+            "tampered": {
+              "type": "boolean"
+            },
+            "clockRollback": {
+              "type": "boolean"
+            },
+            "unverifiable": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "site": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "link": {
+      "type": "object",
+      "properties": {
+        "web": {
+          "type": "string"
+        },
+        "mobile": {
+          "type": "string"
+        }
+      }
+    },
+    "recipient": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "personal": true
+        }
+      }
+    }
+  }
+}

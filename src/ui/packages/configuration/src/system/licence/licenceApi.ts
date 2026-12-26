@@ -22,11 +22,20 @@ export interface LicenceStatus {
     validUntil: string | null;
     nodeMatches: { nodeId: string; matchedCount: number }[];
   } | null;
-  usage: (Record<UsageName, number> & { features: string[] }) | null;
+  usage:
+    | (Record<UsageName, number> & { features: string[]; unitsByClass: UnitShare[]; unitsByCategory: UnitShare[] })
+    | null;
   quotas: Partial<Record<UsageName, number | null>> | null;
   licensedFeatures: string[] | null;
   /** Node id to name, for the nodes this site knows. */
   nodeNames: Record<string, string> | null;
+}
+
+/** A part of the device units: a licence class or a category. */
+export interface UnitShare {
+  name: string;
+  devices: number;
+  units: number;
 }
 
 export const usageNames = ['deviceUnits', 'desktopSeats', 'webSeats', 'mobileUsers', 'nodes', 'remoteHosts'] as const;

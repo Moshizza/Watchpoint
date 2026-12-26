@@ -62,14 +62,14 @@ public sealed class FlowTests : IDisposable
     [Fact]
     public void AUT_U_003_What_this_version_does_not_run_is_refused_and_told_apart_from_what_does_not_exist()
     {
-        foreach (var kind in new[] { "schedule", "webhook", "called", "maintenance" })
+        foreach (var kind in new[] { "webhook" })
         {
             Problems(d => d["trigger"] = Json($$"""{"kind":"{{kind}}"}""")).ShouldBe(["aut.block.not_available /trigger/kind"]);
         }
 
         foreach (var type in new[]
         {
-            "showOnScreens", "setVirtual", "startAutomation", "callScript", "http", "bookmark", "snapshot",
+            "showOnScreens", "setVirtual", "callScript", "http", "bookmark", "snapshot",
         })
         {
             Problems(d => d["nodes"]!.AsArray().Add(Json($$"""{"id":"extra","type":"{{type}}"}"""))).ShouldBe(["aut.block.not_available /nodes/4/type"], type);

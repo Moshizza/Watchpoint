@@ -42,6 +42,9 @@ internal sealed class PeerDirectory(IClusterKv nodes, IClusterPeers? link, Clust
     /// <inheritdoc />
     public IReadOnlyList<RemovedNode> Unacknowledged => [.. Removed.Where(n => n.AcknowledgedAt is null)];
 
+    /// <summary>Gets a value indicating whether the server of this node can let in another one: it checks keys, and its log is the one of a cluster (CLU §4.3).</summary>
+    public bool CanLetIn => link is null || link.Self is not null;
+
     /// <summary>Gets the nodes to let in: those of before and of the bucket, without the removed ones.</summary>
     public IReadOnlyList<ClusterPeer> Peers
     {

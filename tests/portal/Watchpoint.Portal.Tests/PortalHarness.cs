@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
+using Npgsql;
 using Watchpoint.Portal.Accounts;
 using Watchpoint.Portal.Notifications;
 using Watchpoint.Portal.SignIn;
@@ -27,11 +28,14 @@ internal sealed class PortalHarness : IAsyncDisposable
     public const string Password = "correct horse battery";
     private readonly DirectoryInfo _keys = Directory.CreateTempSubdirectory("wp-portal-");
     private readonly WebApplication _app;
+    private readonly string _portal;
+    private Func<HttpMessageHandler>? _outside;
 
-    private PortalHarness(string owner, string portal, Dictionary<string, string?> settings, Action<IServiceCollection>? services)
+    private PortalHarness(string owner, string portal, Dictionary<string, string?> settings, Action<IServiceCollection>? services, string? pages = null)
     {
         Owner = owner;
-        _app = PortalApp.Build([], builder =>
+        _portal = portal;
+        _app = PortalApp.Build(pages is null ? [] : ["--webroot", pages], builder =>
         {
             builder.WebHost.UseTestServer();
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -62,16 +66,22 @@ internal sealed class PortalHarness : IAsyncDisposable
 
     public static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public static async Task<PortalHarness> StartAsync(PortalDatabase database, Dictionary<string, string?>? settings = null, Action<IServiceCollection>? services = null)
+    public static async Task<PortalHarness> StartAsync(PortalDatabase database, Dictionary<string, string?>? settings = null, Action<IServiceCollection>? services = null, string? pages = null)
     {
         var (owner, portal) = await database.CreateAsync(Ct);
-        var harness = new PortalHarness(owner, portal, settings ?? [], services);
+        var harness = new PortalHarness(owner, portal, settings ?? [], services, pages);
         await DatabaseSetup.VerifyAsync(harness.Services, Ct);
         await harness._app.StartAsync(Ct);
         return harness;
     }
 
-    public HttpMessageHandler Server => _app.GetTestServer().CreateHandler();
+    /// <summary>
+    /// For a portal that runs somewhere else: requests go there, and what a test prepares goes into its database. The one in memory does
+    /// not start.
+    /// </summary>
+    public static PortalHarness Outside(string owner, string portal, Func<HttpMessageHandler> server) => new(owner, portal, [], null) { _outside = server };
+
+    public HttpMessageHandler Server => _outside?.Invoke() ?? _app.GetTestServer().CreateHandler();
 
     public Browser Browser() => new(Server);
 
@@ -142,6 +152,11 @@ internal sealed class PortalHarness : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _app.DisposeAsync();
+        await using (var connection = new NpgsqlConnection(_portal))
+        {
+            NpgsqlConnection.ClearPool(connection); // the server has a hundred for all tests
+        }
+
         _keys.Delete(recursive: true);
     }
 }
@@ -242,7 +257,7 @@ internal sealed class MailBox : IMailSender
 
     public int Count => _mails.Count;
 
-    private Mail Take() => _mails.TryTake(out var mail, 10_000, PortalHarness.Ct) ? mail : throw new InvalidOperationException("No e-mail came.");
+    public Mail Take() => _mails.TryTake(out var mail, 10_000, PortalHarness.Ct) ? mail : throw new InvalidOperationException("No e-mail came.");
 
     /// <summary>Waits for the next e-mail and returns it with the user and the token of its link.</summary>
     public (Mail Mail, Guid UserId, string Token) Next()

@@ -7,6 +7,7 @@ using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Watchpoint.Portal.Accounts;
 using Watchpoint.Portal.Audit;
 using Watchpoint.Portal.Storage;
+using Watchpoint.Portal.Web;
 
 namespace Watchpoint.Portal.SignIn;
 
@@ -20,7 +21,7 @@ internal sealed partial class StaffSignIn(
     public const string Name = "Staff";
 
     /// <summary>Where the browser goes when the sign-in was refused; the page tells the person to ask an administrator.</summary>
-    public const string RefusedPage = "/sign-in?refused=staff";
+    public const string RefusedPage = Pages.Staff + "/sign-in?refused=1";
 
     public static void Configure(OpenIdConnectOptions options, StaffSignInOptions settings)
     {
@@ -67,7 +68,7 @@ internal sealed partial class StaffSignIn(
             {
                 await MakeFirstAdministratorAsync(user, subject, ct);
                 await signIn.CompleteAsync(context.HttpContext, user, ct);
-                target = "/";
+                target = Pages.Staff;
             }
 
             await transaction.CommitAsync(ct);

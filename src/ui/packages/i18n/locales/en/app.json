@@ -1346,8 +1346,23 @@
       "label": "Add a comment",
       "send": "Send",
       "length": "{count} / {max}",
-      "tooLong": "At most {max} characters",
-      "photo": "Attach photo"
+      "tooLong": "At most {max} characters"
+    },
+    "files": {
+      "title": "Files",
+      "attach": "Attach files",
+      "refused": "Not attached: {names}. Photos (PNG, JPEG) and PDF files up to {max} MB can be attached.",
+      "tooMany": "At most {max} files can be attached to a comment.",
+      "needsText": "Write a comment to send the files.",
+      "sending": "Sending file {n} of {count}…",
+      "removeName": "Remove {name}",
+      "show": "Show",
+      "hide": "Hide",
+      "save": "Save",
+      "showName": "Show {name}",
+      "hideName": "Hide {name}",
+      "saveName": "Save {name}",
+      "gone": "This file is no longer there."
     },
     "procedure": {
       "title": "Procedure",
@@ -1569,7 +1584,9 @@
       "leaveText": "Your unsaved changes are lost.",
       "leave": "Leave",
       "confirmNeeded": "This change can only be published after you confirm your identity. Save it in a draft, then publish the draft.",
-      "saveInNewDraft": "Save in a new draft"
+      "saveInNewDraft": "Save in a new draft",
+      "deletedInDraft": "Deleted in the draft. It is gone when the draft is published.",
+      "keep": "Keep it"
     },
     "problems": {
       "title": "Problems",
@@ -2308,6 +2325,7 @@
         "sensitive": "Sensitive",
         "critical": "Critical"
       },
+      "deletedObject": "{name} (deleted)",
       "detail": {
         "title": "Audit entry",
         "actor": "Actor",
@@ -3308,6 +3326,18 @@
         "trial": "Trial",
         "demo": "Demonstration"
       },
+      "units": {
+        "by": {
+          "class": "Class",
+          "category": "Category"
+        },
+        "devices": "Devices",
+        "units": "Units",
+        "full": "Full (1 unit)",
+        "light": "Light (0.1 unit)",
+        "free": "Free",
+        "unknown": "Unknown type"
+      },
       "quota": {
         "deviceUnits": "Device units",
         "desktopSeats": "Desktop seats",
@@ -3640,9 +3670,25 @@
           "friday": "Fri",
           "saturday": "Sat",
           "sunday": "Sun"
-        },
-        "newInDraft": "A new roster is made in a draft. Choose or make one on the left."
-      }
+        }
+      },
+      "contact": "External contact",
+      "contacts": {
+        "title": "External contacts",
+        "new": "New contact",
+        "none": "There is no contact yet. A contact is somebody without an account who gets messages.",
+        "name": "Name",
+        "email": "E-mail",
+        "phone": "Phone",
+        "phoneHint": "With the country code: +33612345678.",
+        "language": "Language",
+        "languageHint": "Messages to them are written in it.",
+        "usual": "Usual",
+        "timeZone": "Time zone",
+        "preferredChannels": "Send by",
+        "notes": "Notes"
+      },
+      "newInDraft": "A new roster or contact is made in a draft. Choose or make one on the left."
     }
   },
   "jobs": {
@@ -4303,6 +4349,12 @@
     "newWindow": "Open in a new window",
     "search": "Search this plan",
     "noMatch": "Nothing found",
+    "show": "Show on plan",
+    "onNoPlan": "No plan shows this device.",
+    "notOnPlan": "The device is not on this plan.",
+    "places": "Places above this plan",
+    "follow": "Follow new critical alarms",
+    "newCritical": "New critical alarm",
     "noPlanThere": "There is no plan for this place.",
     "placeNotRead": "The plan of this place could not be read.",
     "elements": "On this plan",
