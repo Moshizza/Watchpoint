@@ -1067,7 +1067,8 @@
     "trigger": {
       "event_unknown": "Aucun équipement du périmètre choisi ne signale l'événement {kind}.",
       "scope_empty": "Choisissez quels équipements peuvent démarrer l'automatisation.",
-      "no_property": "Citez au moins une propriété de l'équipement : seul un changement de propriété peut démarrer l'automatisation."
+      "no_property": "Citez au moins une propriété de l'équipement : seul un changement de propriété peut démarrer l'automatisation.",
+      "never": "Ce moment n'arrive jamais. Vérifiez le jour et le mois, ou le lieu du lever ou du coucher du soleil."
     },
     "flow": {
       "too_deep": "Des étapes peuvent en contenir d'autres sur {max} niveaux au plus.",

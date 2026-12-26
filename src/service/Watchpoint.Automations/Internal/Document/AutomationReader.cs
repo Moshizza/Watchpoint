@@ -19,10 +19,13 @@ internal static partial class AutomationReader
     /// <summary>The oldest start that runs, unless the document says otherwise.</summary>
     public static readonly TimeSpan DefaultStartAge = TimeSpan.FromSeconds(60);
 
-    private static readonly TimeSpan _maxStartAge = TimeSpan.FromMinutes(15);
+    /// <summary>The oldest start a document can let run.</summary>
+    public static readonly TimeSpan LongestStartAge = TimeSpan.FromMinutes(15);
+
+    private static readonly TimeSpan _maxSunOffset = TimeSpan.FromHours(12);
 
     /// <summary>The triggers of the specification this version does not run.</summary>
-    private static readonly HashSet<string> _laterTriggers = new(["schedule", "webhook", "called", "maintenance"], StringComparer.Ordinal);
+    private static readonly HashSet<string> _laterTriggers = new(["webhook", "called"], StringComparer.Ordinal);
 
     /// <summary>The steps of the specification this version does not run.</summary>
     private static readonly HashSet<string> _laterSteps = new(
@@ -92,7 +95,7 @@ internal static partial class AutomationReader
         var limits = new Limits(
             f.Duration("maxDuration", _defaultLimits.MaxDuration, TimeSpan.FromSeconds(1), TimeSpan.FromDays(7)),
             f.Number("maxSteps", _defaultLimits.MaxSteps, 1, 10_000),
-            f.Duration("maxStartAge", _defaultLimits.MaxStartAge, TimeSpan.FromSeconds(1), _maxStartAge),
+            f.Duration("maxStartAge", _defaultLimits.MaxStartAge, TimeSpan.FromSeconds(1), LongestStartAge),
             f.Number("maxStartsPerMinute", _defaultLimits.MaxStartsPerMinute, 1, 600));
         f.Done();
         return limits;
@@ -208,13 +211,40 @@ internal static partial class AutomationReader
             case "manual":
                 trigger = new Trigger.Manual(Parameters(f));
                 break;
+            case "schedule":
+                trigger = Times(f) is { } times ? new Trigger.Schedule(times) : null;
+                break;
+            case "maintenance":
+                trigger = f.Words<MaintenanceEdge>("changes") is { } changes ? new Trigger.Maintenance(changes) : null;
+                break;
             default:
-                Unknown(f, "kind", kind, _laterTriggers, ["event", "property", "alarm", "commandResult", "manual"]);
+                Unknown(f, "kind", kind, _laterTriggers, ["event", "property", "alarm", "commandResult", "schedule", "maintenance", "manual"]);
                 return null;
         }
 
         f.Done();
         return trigger;
+    }
+
+    private static AutomationTimes? Times(Fields f)
+    {
+        switch (f.Word<ScheduleKind>("when"))
+        {
+            case ScheduleKind.Cron:
+                return f.Text("cron", required: true) is { } expression ? new AutomationTimes.Cron(expression) : null;
+            case ScheduleKind.Calendar:
+                var calendar = f.Text("calendar", required: true);
+                var edge = f.Word<PeriodSide>("edge");
+                return calendar is null || edge is null ? null : new AutomationTimes.Calendar(calendar, edge.Value);
+            case ScheduleKind.Sun:
+                var sun = f.Word<SunSide>("event");
+                var offset = f.Duration("offset", TimeSpan.Zero, -_maxSunOffset, _maxSunOffset);
+                var latitude = f.Real("latitude", -90, 90);
+                var longitude = f.Real("longitude", -180, 180);
+                return sun is null || latitude is null || longitude is null ? null : new AutomationTimes.Sun(sun.Value, offset, latitude.Value, longitude.Value);
+            default:
+                return null;
+        }
     }
 
     private static List<Parameter> Parameters(Fields parent)

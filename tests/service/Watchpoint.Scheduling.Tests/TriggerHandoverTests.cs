@@ -3,6 +3,7 @@ using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Time;
+using Watchpoint.Kernel.Values;
 using Watchpoint.Scheduling.Internal;
 using Watchpoint.Testing.Async;
 using Xunit;
@@ -196,6 +197,70 @@ public sealed class TriggerHandoverTests : IDisposable
         var asked = owner.Asked;
         _time.Advance(TimeSpan.FromMinutes(5));
         owner.Asked.ShouldBe(asked);
+    }
+
+    [Fact]
+    public void SCH_U_045_FireLast_fires_the_last_one_missed_and_says_how_many_were_left_out()
+    {
+        var hourly = new TriggerSpec.Cron("30 * * * *", "UTC");
+        var first = Node();
+        Register(first, hourly, MissedPolicy.FireLast);
+        first.Dispose();
+        _time.Advance(new TimeSpan(3, 31, 0));
+
+        var second = Node();
+        Register(second, hourly, MissedPolicy.FireLast);
+
+        var last = new TriggerFired("owner", "key", new(2026, 1, 5, 11, 30, 0, TimeSpan.Zero), _start + new TimeSpan(3, 31, 0), true, 3, new(2026, 1, 5, 8, 30, 0, TimeSpan.Zero));
+        _fired.ShouldHaveSingleItem().ShouldBe(last, "a minute old: the three before it are the ones nobody needs any more");
+        Register(Node(), hourly, MissedPolicy.FireLast);
+        _fired.Count.ShouldBe(1, "handled: the next restart knows");
+
+        // The machine stands still for two hours, and the node goes on as if nothing had been.
+        second.ProcessDue(new(2026, 1, 5, 13, 31, 0, TimeSpan.Zero));
+        (_fired[^1].ScheduledAt.Hour, _fired[^1].LeftOut, _fired.Count).ShouldBe((13, 1, 2));
+
+        // Every minute for a year: it does not take a year.
+        var minutes = new TriggerSpec.Cron("* * * * *", "UTC");
+        _nodes.ForEach(n => n.Dispose());
+        _time.Advance(TimeSpan.FromDays(365));
+        Register(Node(), minutes, MissedPolicy.FireLast);
+        _fired[^1].ScheduledAt.ShouldBe(_time.GetUtcNow());
+        _fired[^1].LeftOut.ShouldBeGreaterThanOrEqualTo(10_000);
+    }
+
+    [Fact]
+    public void SCH_U_046_The_sun_of_a_point_also_when_the_offset_leads_over_midnight()
+    {
+        // Casablanca, 5 January 2026: the sun sets at 17:36 UTC.
+        var node = Node();
+        var casablanca = new GeoPoint(33.5731, -7.5898, null);
+        node.Register("owner", "sunset", new TriggerSpec.Sun(SunEvent.Sunset, TimeSpan.Zero, null, casablanca), MissedPolicy.Skip, (_, _) => ValueTask.CompletedTask);
+        node.NextFire("owner", "sunset")!.Value.ShouldBe(new DateTimeOffset(2026, 1, 5, 17, 36, 0, TimeSpan.Zero), TimeSpan.FromMinutes(1));
+
+        // Eight hours later it is past midnight: at 0:30 that of the day before is still to come.
+        _time.Advance(new TimeSpan(16, 30, 0));
+        node.Register("owner", "night", new TriggerSpec.Sun(SunEvent.Sunset, TimeSpan.FromHours(8), null, casablanca), MissedPolicy.Skip, (_, _) => ValueTask.CompletedTask);
+        node.NextFire("owner", "night")!.Value.ShouldBe(new DateTimeOffset(2026, 1, 6, 1, 36, 0, TimeSpan.Zero), TimeSpan.FromMinutes(2));
+    }
+
+    [Theory]
+    [InlineData("0 18 * * 1-5", true, true)]
+    [InlineData("0 0 29 2 *", true, true)]
+    [InlineData("0 0 30 2 *", true, false)]
+    [InlineData("0 0 18 * * 1-5", false, false)]
+    [InlineData("@daily", false, false)]
+    [InlineData("61 * * * *", false, false)]
+    public void SCH_U_047_A_cron_expression_that_can_be_read_and_one_that_ever_fires(string expression, bool cron, bool fires)
+    {
+        TimeTriggerService.IsCron(expression).ShouldBe(cron);
+        if (cron)
+        {
+            TimeTriggerService.EverFires(new TriggerSpec.Cron(expression, null)).ShouldBe(fires);
+        }
+
+        TimeTriggerService.EverFires(new TriggerSpec.Sun(SunEvent.Sunrise, TimeSpan.Zero, null, new GeoPoint(69.6, 18.9, null))).ShouldBeTrue("for a part of the year");
+        TimeTriggerService.EverFires(new TriggerSpec.Sun(SunEvent.Sunrise, TimeSpan.Zero, null, new GeoPoint(90, 0, null))).ShouldBeFalse();
     }
 
     private TimeTriggerService Node(bool active = true)

@@ -1067,7 +1067,8 @@
     "trigger": {
       "event_unknown": "No device of the chosen scope reports the event {kind}.",
       "scope_empty": "Choose which devices can start the automation.",
-      "no_property": "Name at least one property of the device: only a change of a property can start the automation."
+      "no_property": "Name at least one property of the device: only a change of a property can start the automation.",
+      "never": "This time never comes. Check the day and the month, or the place of the sunrise or sunset."
     },
     "flow": {
       "too_deep": "Steps can hold others at most {max} levels deep.",

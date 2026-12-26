@@ -129,6 +129,17 @@ internal abstract record Trigger
     /// <summary>Somebody starts it.</summary>
     /// <param name="Parameters">What they give.</param>
     internal sealed record Manual(IReadOnlyList<Parameter> Parameters) : Trigger;
+
+    /// <summary>A time comes.</summary>
+    /// <param name="When">The times.</param>
+    internal sealed record Schedule(AutomationTimes When) : Trigger;
+
+    /// <summary>Maintenance starts or ends.</summary>
+    /// <param name="Changes">Which of the two.</param>
+    internal sealed record Maintenance(IReadOnlyList<MaintenanceEdge> Changes) : Trigger;
+
+    /// <summary>Gets a value indicating whether a device is behind the start.</summary>
+    public bool HasDevice => this is not (Manual or Schedule or Maintenance);
 }
 
 /// <summary>A value given when an automation is started by hand.</summary>
@@ -136,6 +147,19 @@ internal abstract record Trigger
 /// <param name="Type">The type.</param>
 /// <param name="Required">Whether it must be given.</param>
 internal sealed record Parameter(string Name, ExprType Type, bool Required);
+
+/// <summary>What times an automation starts at.</summary>
+internal enum ScheduleKind
+{
+    /// <summary>Those of a cron expression.</summary>
+    Cron,
+
+    /// <summary>The start or end of the periods of a calendar.</summary>
+    Calendar,
+
+    /// <summary>Sunrise or sunset.</summary>
+    Sun,
+}
 
 /// <summary>The changes of an alarm an automation can start with.</summary>
 internal enum AlarmChange

@@ -230,9 +230,19 @@ internal static class AutomationRecords
     public static AutomationRunId RunOf(AutomationId automation, LogEnvelope record)
     {
         ArgumentNullException.ThrowIfNull(record);
-        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{automation.Value:N}|{record.Id:N}"));
+        return RunOf(automation, record.Id.ToString("N"), record.Ts);
+    }
+
+    /// <summary>The run a reason starts that is no record: made from the reason, its time and the automation, for the same purpose.</summary>
+    /// <param name="automation">The automation.</param>
+    /// <param name="reason">The reason; of the same automation, two reasons at the same time are different texts.</param>
+    /// <param name="at">When.</param>
+    /// <returns>The run.</returns>
+    public static AutomationRunId RunOf(AutomationId automation, string reason, DateTimeOffset at)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"{automation.Value:N}|{reason}"));
         var bytes = new byte[16];
-        var ms = record.Ts.ToUnixTimeMilliseconds();
+        var ms = at.ToUnixTimeMilliseconds();
         for (var i = 0; i < 6; i++)
         {
             bytes[i] = (byte)(ms >> (8 * (5 - i)));

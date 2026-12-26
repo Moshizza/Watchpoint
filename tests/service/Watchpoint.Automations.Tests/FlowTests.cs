@@ -62,7 +62,7 @@ public sealed class FlowTests : IDisposable
     [Fact]
     public void AUT_U_003_What_this_version_does_not_run_is_refused_and_told_apart_from_what_does_not_exist()
     {
-        foreach (var kind in new[] { "schedule", "webhook", "called", "maintenance" })
+        foreach (var kind in new[] { "webhook", "called" })
         {
             Problems(d => d["trigger"] = Json($$"""{"kind":"{{kind}}"}""")).ShouldBe(["aut.block.not_available /trigger/kind"]);
         }
