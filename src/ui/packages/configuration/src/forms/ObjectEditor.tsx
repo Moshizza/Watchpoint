@@ -1,7 +1,7 @@
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
-import { TabLink, useTabs } from '@watchpoint/operation';
+import { TabLink } from '@watchpoint/operation';
 import { ConfirmDialog, SchemaForm, type JSONSchemaProperty } from '@watchpoint/ui';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FieldDiff } from '../drafts/DiffView.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
@@ -12,6 +12,7 @@ import type { ConfigObjectType, ObjectSchema } from '../shared/objectTypes.ts';
 import { fieldIdOf, useCodeText } from '../shared/problems.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { useDraftObject, useObjectSave, useSaveInNewDraft } from './useDraftObject.ts';
+import { useLeaveGuard } from './useLeaveGuard.tsx';
 import { useSoftLock } from './useSoftLock.ts';
 import { mergeProblems, validateClient } from './validation.ts';
 
@@ -105,7 +106,6 @@ export function ObjectEditor(props: {
   const { objectType, id } = props;
   const ref = useMemo(() => ({ type: objectType.type, id }), [objectType.type, id]);
   const { draft, draftId, focus } = useDrafts();
-  const { setLeaveGuard } = useTabs();
   const loaded = useDraftObject(objectType.type, id, { enabled: props.isNew !== true });
   const save = useObjectSave(objectType.type, id);
   const saveInNewDraft = useSaveInNewDraft(objectType.type, id);
@@ -122,15 +122,11 @@ export function ObjectEditor(props: {
   // What someone else changed since this document was loaded, while that is in the way of a save.
   const [theirs, setTheirs] = useState<readonly DiffChange[]>([]);
   const [error, setError] = useState<unknown>(undefined);
-  const [leaving, setLeaving] = useState<(() => void) | undefined>(undefined);
   const [takingOver, setTakingOver] = useState(false);
   const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
   const dirty = !same(value, baseline);
-  const dirtyRef = useRef(dirty);
-  useEffect(() => {
-    dirtyRef.current = dirty;
-  });
+  const leaveQuestion = useLeaveGuard(dirty);
 
   // A newly loaded document replaces the form unless the user has unsaved changes to the same object. While rendering, not
   // in an effect: an effect runs some time after the form is open, and would replace what was typed until then.
@@ -152,31 +148,6 @@ export function ObjectEditor(props: {
     }
     setShown({ id, draftId, data });
   }
-
-  // Unsaved changes guard: leaving the page asks first (UIF §6).
-  useEffect(
-    () =>
-      setLeaveGuard((proceed) => {
-        if (!dirtyRef.current) {
-          return true;
-        }
-        setLeaving(() => proceed);
-        return false;
-      }),
-    [setLeaveGuard],
-  );
-  useEffect(() => {
-    if (!dirty) {
-      return undefined;
-    }
-    const warn = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-    };
-    window.addEventListener('beforeunload', warn);
-    return () => {
-      window.removeEventListener('beforeunload', warn);
-    };
-  }, [dirty]);
 
   const schema = objectType.schema;
   const draftProblems = useMemo(
@@ -435,24 +406,7 @@ export function ObjectEditor(props: {
         ))}
         {props.children?.(parts)}
       </fieldset>
-      <ConfirmDialog
-        open={leaving !== undefined}
-        onOpenChange={(open) => {
-          if (!open) {
-            setLeaving(undefined);
-          }
-        }}
-        onConfirm={() => {
-          const proceed = leaving;
-          setLeaving(undefined);
-          dirtyRef.current = false;
-          proceed?.();
-        }}
-        title={t('config.editor.leaveTitle')}
-        description={t('config.editor.leaveText')}
-        confirmLabel={t('config.editor.leave')}
-        isDestructive
-      />
+      {leaveQuestion}
       <ConfirmDialog
         open={takingOver}
         onOpenChange={setTakingOver}

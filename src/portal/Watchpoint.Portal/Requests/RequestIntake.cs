@@ -4,6 +4,7 @@ using Watchpoint.Licensing.Format;
 using Watchpoint.Portal.Accounts;
 using Watchpoint.Portal.Audit;
 using Watchpoint.Portal.Orders;
+using Watchpoint.Portal.Review;
 using Watchpoint.Portal.Sites;
 using Watchpoint.Portal.Storage;
 using Watchpoint.Portal.Web;
@@ -94,6 +95,8 @@ internal sealed partial class RequestIntake(PortalDbContext db, OrderService ord
             ReceivedAt = now,
             UploadedBy = uploader?.UserId,
         });
+        db.RequestHardware.AddRange(request.Nodes.SelectMany(node => node.Footprint.Components.Where(c => c.Value is not null)
+            .Select(c => new RequestHardware { RequestId = request.RequestId, NodeId = node.NodeId, Component = c.Key, Hash = c.Value! })));
         db.Record(now, uploader?.UserId, "request.received", request.RequestId, customer, new { kind = request.Kind.ToString(), otherKey });
         try
         {
