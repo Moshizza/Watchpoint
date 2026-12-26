@@ -647,3 +647,46 @@ describe('list widgets on a plan', () => {
     app.unmount();
   });
 });
+
+describe('the rest of a plan', () => {
+  it('SYN-U-041 asks which devices a group button stands for and says how many', async () => {
+    const asked: string[] = [];
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/synoptics/{id}': () => ({
+        version: 1,
+        document: {
+          ...document('Group'),
+          elements: [
+            {
+              id: 'g',
+              layer: 'l',
+              type: 'commandButton',
+              command: 'lockable.lock',
+              group: { types: ['ac.door'], location: 'loc-1' },
+              label: { en: 'Lock all' },
+            },
+          ],
+        },
+      }),
+      'GET /api/v1/devices': ({ request }) => {
+        asked.push(new URL(request.url).search);
+        return {
+          items: [
+            { id: 'd1', displayName: 'Door 1' },
+            { id: 'd2', displayName: 'Door 2' },
+          ],
+          nextCursor: null,
+        };
+      },
+      'GET /api/v1/devices/{id}/commands': () => [],
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Lock all' }));
+    const card = await screen.findByRole('dialog', { name: 'Element details' });
+    expect(await within(card).findByTestId('bulk-commands')).toBeDefined();
+    expect(within(card).getByTestId('bulk-commands').getAttribute('aria-label')).toMatch(/2/);
+    expect(asked.some((q) => q.includes('type=ac.door') && q.includes('location=loc-1'))).toBe(true);
+    app.unmount();
+  });
+});

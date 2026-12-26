@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { useApiClient } from '@watchpoint/api-client/react';
+import { useApiClient, useApiQuery } from '@watchpoint/api-client/react';
 import { useCulture, useT } from '@watchpoint/i18n';
 import {
   DeviceStateProvider,
@@ -35,6 +35,7 @@ import { PlanPopover } from './PlanPopover.tsx';
 import { useOperation } from '../app/context.tsx';
 import { Breadcrumbs } from './Breadcrumbs.tsx';
 import { FollowAlarms } from './FollowAlarms.tsx';
+import { mayOpen } from './widgets.ts';
 import { Widgets } from './Widgets.tsx';
 import { useTrends } from './trends.ts';
 import { place, trendsIn, wantedIn, type Wanted } from './visible.ts';
@@ -244,11 +245,21 @@ function PlanView({ plan }: { plan: Plan }) {
   );
   const onView = useRef<() => void>(() => undefined);
   const activate = useRef<(item: DrawItem, double: boolean) => void>(() => undefined);
-  const [shownCard, setShownCard] = useState<Extract<Action, { kind: 'device' | 'command' }>>();
-  const [placeAnswer, setPlaceAnswer] = useState<'synoptics.noPlanThere' | 'synoptics.placeNotRead'>();
+  const [shownCard, setShownCard] = useState<Extract<Action, { kind: 'device' | 'command' | 'group' }>>();
+  const [placeAnswer, setPlaceAnswer] = useState<
+    'synoptics.noPlanThere' | 'synoptics.placeNotRead' | 'synoptics.webNotAllowed'
+  >();
   /** Counts the clicks: an answer that comes after another one is not acted on. */
   const clicks = useRef(0);
   const { navigate } = useTabs();
+  // Read before a click: a window opens only in the click itself.
+  const listedLinks = useApiQuery<{ links: string[] }>('/api/v1/synoptics/web-addresses', undefined, {
+    enabled: items.some((i) => i.action?.kind === 'web'),
+  });
+  const addresses = useRef<readonly string[]>([]);
+  useEffect(() => {
+    addresses.current = listedLinks.data?.links ?? [];
+  }, [listedLinks.data]);
   const [menu, setMenu] = useState<MenuAt>();
   const [searching, setSearching] = useState(false);
   const { extensions } = useOperation();
@@ -342,7 +353,14 @@ function PlanView({ plan }: { plan: Plan }) {
       setPlaceAnswer(undefined);
       if (action.kind === 'device' && (double || action.open === 'page')) {
         navigate(`/devices/${action.device}`);
-      } else if (action.kind === 'device' || action.kind === 'command') {
+      } else if (action.kind === 'web') {
+        // Opened outside, without a way back to us; the shell asks before it hands an address to the browser.
+        if (mayOpen(action.url, addresses.current)) {
+          window.open(action.url, '_blank', 'noopener,noreferrer');
+        } else {
+          setPlaceAnswer('synoptics.webNotAllowed');
+        }
+      } else if (action.kind === 'device' || action.kind === 'command' || action.kind === 'group') {
         setShownCard(action);
       } else if (action.kind === 'plan') {
         navigate(`/synoptics/${action.plan}`);
@@ -370,7 +388,7 @@ function PlanView({ plan }: { plan: Plan }) {
     [wanted.locations, items],
   );
   const aggregates = useAggregates(scopes);
-  const { trends, show: showTrends } = useTrends(items, devices, !stale);
+  const { trends, ranges, show: showTrends } = useTrends(items, devices, !stale);
   const evaluatorFor = useExpressions(items, devices);
   const looks = useMemo(
     () =>
@@ -564,6 +582,7 @@ function PlanView({ plan }: { plan: Plan }) {
       <div ref={frame} className="relative flex min-h-0 flex-1 gap-2">
         {menu === undefined ? null : (
           <PlanMenu
+            plan={plan.id}
             at={menu}
             onClose={() => {
               setMenu(undefined);
@@ -589,6 +608,8 @@ function PlanView({ plan }: { plan: Plan }) {
           />
           <Widgets
             items={items}
+            trends={stale ? new Map() : trends}
+            ranges={ranges}
             stage={stage}
             counts={stale ? new Map() : new Map([...aggregates.values()].map((c) => [c.scopeId, c]))}
           />

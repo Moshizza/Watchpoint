@@ -23,6 +23,8 @@ type Field =
   | 'en'
   | 'file'
   | 'filter'
+  | 'group'
+  | 'series'
   | 'fill'
   | 'fontSize'
   | 'fov'

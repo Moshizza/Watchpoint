@@ -8,6 +8,12 @@ import { useAlarmText } from '../alarms/text.ts';
 import { useOperation } from '../app/context.tsx';
 import { within } from './keyboard.ts';
 
+/** The address of a route of this application, as another person would open it. */
+function linkTo(route: string): string {
+  const [page = ''] = window.location.href.split('#');
+  return window.location.hash === '' ? `${window.location.origin}${route}` : `${page}#${route}`;
+}
+
 export interface MenuAt {
   readonly device: string;
   /** Pixels from the top left of the drawing and its list. */
@@ -16,7 +22,7 @@ export interface MenuAt {
 }
 
 /** The context menu of a device on a plan (spec SYN §7.3): right click, long press or the menu key. */
-export function PlanMenu({ at, onClose }: { at: MenuAt; onClose: () => void }) {
+export function PlanMenu({ plan, at, onClose }: { plan: string; at: MenuAt; onClose: () => void }) {
   const t = useT('app');
   const { platform, extensions } = useOperation();
   const menu = useRef<HTMLDivElement>(null);
@@ -59,6 +65,17 @@ export function PlanMenu({ at, onClose }: { at: MenuAt; onClose: () => void }) {
       {extensions.some((e) => e.id === 'alarms') ? (
         <Acknowledge device={at.device} className={entry} onClose={onClose} />
       ) : null}
+      <button
+        type="button"
+        role="menuitem"
+        className={entry}
+        onClick={() => {
+          void navigator.clipboard.writeText(linkTo(`/synoptics/${plan}?focus=${at.device}`));
+          onClose();
+        }}
+      >
+        {t('synoptics.copyLink')}
+      </button>
       {open === undefined ? null : (
         <button
           type="button"

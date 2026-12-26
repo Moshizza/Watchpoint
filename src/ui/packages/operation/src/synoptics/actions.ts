@@ -12,7 +12,25 @@ export type Action =
       readonly arguments: Readonly<Record<string, unknown>>;
       /** The element's own words for the confirmation; the command and device are named besides them. */
       readonly confirm: string;
-    };
+    }
+  | {
+      readonly kind: 'group';
+      readonly group: Group;
+      readonly command: string;
+      readonly arguments: Readonly<Record<string, unknown>>;
+      readonly confirm: string;
+    }
+  /** An address outside; opened only when the server lists it. */
+  | { readonly kind: 'web'; readonly url: string };
+
+/** The devices a group button commands: of these types, in this place and under it, with this tag. */
+export interface Group {
+  readonly location: string | undefined;
+  readonly types: readonly string[];
+  readonly tags: readonly string[];
+}
+
+const words = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
 
 /** `undefined` for an element that does nothing, also one whose target is not one this viewer opens. */
 export function actionOf(e: Fields, culture: string): Action | undefined {
@@ -31,22 +49,35 @@ export function actionOf(e: Fields, culture: string): Action | undefined {
       const target = isRecord(e.target) ? (e.target as Readonly<Record<string, unknown>>) : {};
       const plan = str(target['synoptic']);
       const location = str(target['location']);
+      const url = str(target['url']);
       return plan !== undefined
         ? { kind: 'plan', plan }
-        : location === undefined
-          ? undefined
-          : { kind: 'place', location };
+        : location !== undefined
+          ? { kind: 'place', location }
+          : url === undefined
+            ? undefined
+            : { kind: 'web', url };
     }
     case 'commandButton': {
       const command = str(e.command);
-      return device === undefined || command === undefined
+      if (command === undefined) {
+        return undefined;
+      }
+      const args = isRecord(e.arguments) ? (e.arguments as Readonly<Record<string, unknown>>) : {};
+      const confirm = pick(textOf(e.confirm), culture);
+      if (device !== undefined) {
+        return { kind: 'command', device, command, arguments: args, confirm };
+      }
+      const group = isRecord(e.group) ? (e.group as Readonly<Record<string, unknown>>) : {};
+      const types = words(group['types']);
+      return types.length === 0
         ? undefined
         : {
-            kind: 'command',
-            device,
+            kind: 'group',
+            group: { location: str(group['location']), types, tags: words(group['tags']) },
             command,
-            arguments: isRecord(e.arguments) ? (e.arguments as Readonly<Record<string, unknown>>) : {},
-            confirm: pick(textOf(e.confirm), culture),
+            arguments: args,
+            confirm,
           };
     }
     default:

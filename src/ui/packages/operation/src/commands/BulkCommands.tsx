@@ -28,12 +28,16 @@ export interface BulkTarget {
 export interface BulkCommandsProps {
   /** The multi-selection of the device list (UIO §5.2). */
   devices: readonly BulkTarget[];
+  /** Only this command, with what a button fixes (a plan's group button). */
+  only?: string;
+  preset?: Readonly<Record<string, unknown>>;
+  note?: string;
 }
 
 const availablePath = '/api/v1/devices/{id}/commands';
 
 /** Commands available on every selected device and batchable, sent as one group with a progress panel (UIO §10.1). */
-export function BulkCommands({ devices }: BulkCommandsProps) {
+export function BulkCommands({ devices, only, preset, note }: BulkCommandsProps) {
   const { t, errorText } = useOperationText();
   const problemText = useErrorText();
   const api = useApiClient();
@@ -59,7 +63,9 @@ export function BulkCommands({ devices }: BulkCommandsProps) {
   const refused = lists.find((q) => q.error !== null)?.error;
   const loaded = lists.every((q) => q.data !== undefined);
   // A few small lists: intersected on every render.
-  const common = loaded ? commonBatchableCommands(lists.map((q) => q.data ?? [])) : [];
+  const common = (loaded ? commonBatchableCommands(lists.map((q) => q.data ?? [])) : []).filter(
+    (c) => only === undefined || c.command === only,
+  );
   const target = t('commands.bulk.title', { count: devices.length });
 
   const run = (available: AvailableCommand, submission: CommandSubmission) => {
@@ -93,6 +99,7 @@ export function BulkCommands({ devices }: BulkCommandsProps) {
             available={available}
             target={target}
             disabled={send.isPending}
+            fixed={{ ...(preset === undefined ? {} : { preset }), ...(note === undefined ? {} : { note }) }}
             onSubmit={(submission) => run(available, submission)}
           />
         ))}
@@ -113,10 +120,11 @@ function BulkCommandButton(props: {
   available: AvailableCommand;
   target: string;
   disabled: boolean;
+  fixed: { preset?: Readonly<Record<string, unknown>>; note?: string };
   onSubmit: (submission: CommandSubmission) => void;
 }) {
   const { commandName } = useOperationText();
-  const prompt = useCommandPrompt(props.available, props.target, props.onSubmit);
+  const prompt = useCommandPrompt(props.available, props.target, props.onSubmit, props.fixed);
   return (
     <div className="flex flex-col gap-1">
       <button

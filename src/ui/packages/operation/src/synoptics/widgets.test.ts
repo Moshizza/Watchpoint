@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { mayShow, widgetOf } from './widgets.ts';
+import { mayOpen, mayShow, widgetOf } from './widgets.ts';
 
 describe('widgets', () => {
   it('SYN-U-049 knows the widgets drawn over the plan, with the filter of its lists', () => {
@@ -37,6 +37,21 @@ describe('widgets', () => {
     ]) {
       expect(mayShow(url, list, own), url).toBe(false);
     }
+  });
+
+  it('SYN-U-042 opens outside only an address at or below a listed one', () => {
+    const list = ['http://cam.example:8080/live'];
+    expect(mayOpen('http://cam.example:8080/live/1', list)).toBe(true);
+    for (const url of ['http://cam.example/live', 'http://cam.example:8080/livestream', 'javascript:alert(1)']) {
+      expect(mayOpen(url, list), url).toBe(false);
+    }
+  });
+
+  it('SYN-U-049 reads the lines of a chart, and draws none without any', () => {
+    expect(
+      widgetOf({ type: 'widget', widget: 'chart', series: [{ device: 'd', property: 'a.b' }, { device: 'e' }] }),
+    ).toEqual({ kind: 'chart', series: [{ device: 'd', property: 'a.b', label: 'a.b' }] });
+    expect(widgetOf({ type: 'widget', widget: 'chart', series: [] })).toBeUndefined();
   });
 
   it('SYN-U-051 puts a tile in the place of video', () => {

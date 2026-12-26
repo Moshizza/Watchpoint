@@ -18,7 +18,10 @@ import { toBadgeState } from '../shared/states.ts';
 import { TabLink } from '../shell/TabLink.tsx';
 import type { DrawItem } from './drawList.ts';
 import type { PlanStage } from './stage.ts';
-import { mayShow, type Widget } from './widgets.ts';
+import type { Trend } from './series.ts';
+import { mayShow, type Series, type Widget } from './widgets.ts';
+
+type Range = { readonly min: number; readonly max: number };
 
 /** The most alarms one list shows. */
 const listed = 20;
@@ -31,10 +34,13 @@ export function Widgets(props: {
   items: readonly DrawItem[];
   stage: PlanStage | undefined;
   counts: ReadonlyMap<string, AggregateCounts>;
+  trends: ReadonlyMap<string, Trend>;
+  ranges: ReadonlyMap<string, Range>;
 }) {
   const layer = useRef<HTMLDivElement>(null);
   const widgets = useMemo(() => props.items.filter((i) => i.widget !== undefined), [props.items]);
   const stage = widgets.length === 0 ? undefined : props.stage;
+  const t = useT('app');
   useEffect(
     () =>
       stage?.follow((view) => {
@@ -68,7 +74,16 @@ export function Widgets(props: {
                 transform: `scale(${String(item.placement.scale)})`,
               }}
             >
-              <One widget={item.widget} label={item.label} counts={props.counts} />
+              {item.widget.kind === 'chart' ? (
+                <Chart
+                  title={item.label || t('synoptics.widget.chart')}
+                  series={item.widget.series}
+                  lines={item.widget.series.map((_, i) => props.trends.get(`${item.id}/${String(i)}`))}
+                  range={props.ranges.get(item.id)}
+                />
+              ) : (
+                <One widget={item.widget} label={item.label} counts={props.counts} />
+              )}
             </div>
           );
         })}
@@ -77,7 +92,11 @@ export function Widgets(props: {
   );
 }
 
-function One(props: { widget: Widget; label: string; counts: ReadonlyMap<string, AggregateCounts> }) {
+function One(props: {
+  widget: Exclude<Widget, { kind: 'chart' }>;
+  label: string;
+  counts: ReadonlyMap<string, AggregateCounts>;
+}) {
   const t = useT('app');
   const { extensions } = useOperation();
   const { dir } = useCulture();
@@ -262,5 +281,58 @@ function Events({ devices, locations }: { devices: readonly string[]; locations:
         </li>
       ))}
     </ul>
+  );
+}
+
+/** The colours of the lines, in order; each line is also named beside its colour. */
+const strokes = ['var(--wp-accent)', 'var(--wp-state-normal)', 'var(--wp-state-warning)', 'var(--wp-state-fault)'];
+
+/** The last day of several values on one scale; a gap stays a gap. */
+function Chart(props: {
+  title: string;
+  series: readonly Series[];
+  lines: readonly (Trend | undefined)[];
+  range: Range | undefined;
+}) {
+  const { culture, dir } = useCulture();
+  const number = new Intl.NumberFormat(culture, { maximumFractionDigits: 2 });
+  return (
+    <section dir={dir} aria-label={props.title} className="flex h-full flex-col">
+      <p className="flex justify-between text-wp-text-muted">
+        <span>{props.title}</span>
+        {props.range === undefined ? null : (
+          <span dir="ltr">
+            {number.format(props.range.min)} – {number.format(props.range.max)}
+          </span>
+        )}
+      </p>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="min-h-0 flex-1" aria-hidden="true">
+        {props.lines.map((line, i) =>
+          (line ?? []).map((run) => {
+            const points = run.map(([x, y]) => `${String(x * 100)},${String(98 - y * 96)}`);
+            return (
+              <polyline
+                key={`${String(i)}-${points[0] ?? ''}`}
+                // A value on its own is a short stroke, so that it is seen.
+                points={points.length > 1 ? points.join(' ') : `${points[0] ?? ''} ${points[0] ?? ''}`}
+                fill="none"
+                stroke={strokes[i % strokes.length]}
+                strokeWidth={2}
+                strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
+              />
+            );
+          }),
+        )}
+      </svg>
+      <ul className="flex flex-wrap gap-x-3">
+        {props.series.map((line, i) => (
+          <li key={`${line.device} ${line.property}`} className="flex items-center gap-1">
+            <span aria-hidden="true" className="h-1 w-3" style={{ background: strokes[i % strokes.length] }} />
+            {line.label}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

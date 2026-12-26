@@ -13,7 +13,10 @@ describe('what a click does', () => {
   it('SYN-U-042 leads from a zone or link to a plan or place, and nowhere for a target it does not open', () => {
     expect(actionOf({ type: 'zone', location: 'l' }, 'en')).toEqual({ kind: 'place', location: 'l' });
     expect(actionOf({ type: 'link', target: { synoptic: 'p' } }, 'en')).toEqual({ kind: 'plan', plan: 'p' });
-    expect(actionOf({ type: 'link', target: { url: 'https://example.org' } }, 'en')).toBeUndefined();
+    expect(actionOf({ type: 'link', target: { url: 'https://example.org' } }, 'en')).toEqual({
+      kind: 'web',
+      url: 'https://example.org',
+    });
     expect(actionOf({ type: 'zone', devices: ['d'] }, 'en')).toBeUndefined();
   });
 
