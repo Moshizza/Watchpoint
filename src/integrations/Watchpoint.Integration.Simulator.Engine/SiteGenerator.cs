@@ -2,6 +2,9 @@ namespace Watchpoint.Integration.Simulator.Engine;
 
 public static class SiteGenerator
 {
+    /// <summary>The most cameras a site can have.</summary>
+    public const int MaxCameras = 200;
+
     public static (int doors, int readersPerDoor, int areas, int zonesPerArea, int inputs, int outputs, int analogs)
         ResolveCounts(SimulatorSettings settings)
     {
@@ -178,6 +181,20 @@ public static class SiteGenerator
                     ["hysteresis"] = 0.5,
                 },
                 UnsupportedOptionalCapabilities: [],
+                Links: []));
+        }
+
+        for (int i = 1; i <= settings.Cameras; i++)
+        {
+            devices.Add(new SimDevice(
+                NativeId: $"cam-{i:D4}",
+                ServerNativeId: "sim-root",
+                ParentNativeId: null,
+                TypeId: "video.camera",
+                TypeVersion: "1.0",
+                VendorName: $"Camera {i:D4}",
+                VendorAttributes: new Dictionary<string, object?>(),
+                UnsupportedOptionalCapabilities: Video.CameraFeatures.CanMove($"cam-{i:D4}") ? ["tamper"] : ["ptz", "tamper"],
                 Links: []));
         }
 
