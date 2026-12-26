@@ -1644,7 +1644,8 @@
         "location": "Emplacement",
         "tag": "Étiquette",
         "link": "Lien",
-        "customField": "Champ personnalisé"
+        "customField": "Champ personnalisé",
+        "site": "Site"
       },
       "columns": {
         "name": "Nom",
@@ -1693,7 +1694,8 @@
         "no": "Non",
         "azimuth": "Direction (degrés depuis le nord)",
         "fieldOfView": "Champ de vision (degrés)",
-        "range": "Portée (mètres)"
+        "range": "Portée (mètres)",
+        "coordinates": "Coordonnées"
       },
       "links": {
         "title": "Liens",
@@ -1756,7 +1758,15 @@
         "moveConfirm": "Déplacer",
         "notEmpty": "{name} n'est pas vide ({children, plural, one {# sous-emplacement} other {# sous-emplacements}}, {more, select, more {plus de {devices, number} équipements} other {{devices, plural, one {# équipement} other {# équipements}}}}) : impossible de le supprimer.",
         "moveContents": "Déplacer le contenu vers le parent",
-        "address": "Adresse"
+        "address": "Adresse",
+        "site": "Site : nom, fuseau horaire, coordonnées",
+        "point": {
+          "own": "Cet emplacement a ses propres coordonnées.",
+          "around": "Vide : les coordonnées de {name} comptent ({at}).",
+          "site": "Vide : les coordonnées du site comptent ({at}).",
+          "none": "Ni cet emplacement, ni un emplacement qui l’entoure, ni le site n’ont de coordonnées.",
+          "forAll": "Elles comptent pour tout emplacement sans coordonnées propres."
+        }
       },
       "tags": {
         "new": "Nouvelle étiquette",

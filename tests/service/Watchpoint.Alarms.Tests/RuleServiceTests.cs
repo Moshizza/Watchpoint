@@ -10,7 +10,6 @@ using Watchpoint.Alarms.Internal.Storage;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
-using Watchpoint.Kernel.Time;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Scheduling;
 using Xunit;
@@ -377,5 +376,5 @@ public sealed class RuleServiceTests : IDisposable
     private static List<AlarmRuleId> Raised(IEnumerable<AlarmRequest> requests) => [.. requests.OfType<AlarmRequest.Raise>().Select(r => r.Rule)];
 
     /// <summary>An evaluator over the rules in force, as the host builds it.</summary>
-    private RuleEvaluator Evaluator() => new(() => _set.Index, _h.Scope, _h.Overrides, _h.Facts, _h.Devices, _h.Calendars, SiteTimeZone.FromIana("UTC").Value);
+    private RuleEvaluator Evaluator() => new(() => _set.Index, _h.Scope, _h.Overrides, _h.Facts, _h.Devices, _h.Calendars, () => _h.Zone);
 }

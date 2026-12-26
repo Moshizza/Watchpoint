@@ -25,6 +25,7 @@ import { rosterObjectType } from '../notifications/rosters.ts';
 import { DeviceEditor } from '../registry/DeviceEditor.tsx';
 import { DevicesPage } from '../registry/DevicesGrid.tsx';
 import { LocationEditor, LocationsPage } from '../registry/LocationsEditor.tsx';
+import { SiteEditor } from '../registry/SiteEditor.tsx';
 import { registryObjectTypes } from '../registry/registryTypes.ts';
 import { CustomFieldEditor, CustomFieldsPage } from '../registry/CustomFieldsEditor.tsx';
 import { TagEditor, TagsPage } from '../registry/TagsEditor.tsx';
@@ -79,6 +80,7 @@ const builtSections: RouteObject[] = [
   { path: 'config/devices', element: <DevicesPage /> },
   { path: 'config/devices/:id', element: <DeviceEditor /> },
   { path: 'config/locations', element: <LocationsPage /> },
+  { path: 'config/locations/site', element: <SiteEditor /> },
   { path: 'config/locations/:id', element: <LocationEditor /> },
   { path: 'config/custom-fields', element: <CustomFieldsPage /> },
   { path: 'config/custom-fields/:id', element: <CustomFieldEditor /> },

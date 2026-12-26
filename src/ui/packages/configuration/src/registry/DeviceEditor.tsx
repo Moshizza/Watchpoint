@@ -176,7 +176,7 @@ export function DeviceEditor() {
                   />
                   <GeometryForm
                     parts={parts}
-                    device={record}
+                    live={record.geometry}
                     pending={pendingGeometry}
                     onPending={setPendingGeometry}
                   />

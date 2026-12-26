@@ -13,6 +13,7 @@ using Watchpoint.Commands.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Registry.Contracts;
 using Watchpoint.Scheduling.Contracts;
 using Watchpoint.State.Contracts;
 using Watchpoint.Storage.Contracts;

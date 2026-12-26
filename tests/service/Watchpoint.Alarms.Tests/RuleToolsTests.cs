@@ -3,7 +3,6 @@ using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Expressions.Contracts;
 using Watchpoint.Kernel.Ids;
-using Watchpoint.Kernel.Time;
 using Watchpoint.Kernel.Values;
 using Xunit;
 
@@ -16,7 +15,7 @@ public sealed class RuleToolsTests
 {
     private readonly Harness _h = new();
 
-    private RuleTools Tools() => new(_h.Facts, _h.Environment, _h.Compiler, _h.Devices, _h.Calendars, TimeProvider.System, SiteTimeZone.FromIana("UTC").Value);
+    private RuleTools Tools() => new(_h.Facts, _h.Environment, _h.Compiler, _h.Devices, _h.Calendars, TimeProvider.System, () => _h.Zone);
 
     [Fact]
     public void ALM_U_136_Scope_preview_counts_the_matching_devices_and_lists_the_first_50_by_name()
