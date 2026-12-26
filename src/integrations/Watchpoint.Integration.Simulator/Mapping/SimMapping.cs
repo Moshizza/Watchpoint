@@ -147,6 +147,7 @@ public static class SimMapping
             Failures: failures,
             Scenario: scenario,
             TimeZone: timeZone,
-            Token: token);
+            Token: token,
+            Cameras: element.TryGetProperty("cameras", out var cam) && cam.TryGetInt32(out var cameras) ? cameras : 0);
     }
 }

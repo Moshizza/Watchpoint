@@ -67,9 +67,9 @@ internal sealed class LiveConnections(LiveOptions options, LiveMetrics metrics) 
         }
     }
 
-    public void MaintenanceStarted()
+    public void MaintenanceStarted(Func<SessionId, bool> losesAccess)
     {
-        foreach (var connection in _connections.Values.Where(c => c.User.ClientKind != ClientKind.Api))
+        foreach (var connection in _connections.Values.Where(c => c.User.ClientKind != ClientKind.Api && losesAccess(c.User.SessionId)))
         {
             connection.Close("maintenance");
         }

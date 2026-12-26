@@ -164,9 +164,9 @@ Building C; default alarm rule templates; users `admin` (administrator), `config
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | `config1` opens Rights copy, source `tpl-operator-a`, target group `Night shift`, Replace, no translation | Preview: 3 targets, each +N grants, warning-free; `config1` itself not in targets |
+| 1 | `config1` opens Rights copy, source `tpl-operator-a`, target group `Night shift`, Replace, no translation | Preview: 3 targets, each +4 grants, warning-free; `config1` itself not in targets; nothing written yet |
 | 2 | Apply with reason | Operation in history; users grid shows drift badge "in sync" for op1…op3 |
-| 3 | `op1` signs in on desktop operation side | Navigator shows only Building A; device search for a Building B door returns nothing |
+| 3 | `op1` signs in on desktop operation side | Navigator shows Building A and no other building; device search for a Building B door returns nothing |
 | 4 | `op1` opens a Building A door with reason | Command succeeds (reason dialog required) |
 | 5 | `op1` calls `POST /commands` on a Building B door through the API | `403 common.forbidden` (device outside scope) |
 | 6 | Building B door forced (timeline) | No alarm shown to `op1`; `op4` sees it |
@@ -177,19 +177,19 @@ Building C; default alarm rule templates; users `admin` (administrator), `config
 | Step | Action | Expected |
 |---|---|---|
 | 1 | `op4` signed in, device list of Building B open with live values, alarm console open | Values update |
-| 2 | `config1` quick-edits `op4` grants: scope Building A only | Within 2 s `op4`'s Building B list empties (live resync), Building B alarms disappear from console, open Building B device tab shows "no longer available" |
-| 3 | `op4` REST call for a Building B device | `403` |
+| 2 | `config1` quick-edits `op4` grants: scope Building A only, first for the devices, then for the alarms | Each within 2 s: `op4`'s Building B list empties (live resync), Building B alarms disappear from console; the open Building B device tab shows "Device not found" |
+| 3 | `op4` REST call for a Building B device | `404 registry.device.not_found`: the answer does not say that the device exists (REG §11) |
 | 4 | `config1` restores grant | Building B reappears without sign-in |
 
 ### E-022 — Draft, plain-language validation, publish, rollback
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | `config1` creates draft "Night rules", edits forced-door rule priority to Critical and adds condition `prop("door.statee") == "open"` | Problem shown in plain language at the field ("Property 'door.statee' does not exist. Did you mean 'door.state'?") with Fix button |
-| 2 | Click Fix | Expression corrected; problems 0 |
-| 3 | Delete location Building C in the draft | Error "Building C still contains 24 devices" with fix "move contents to parent" |
-| 4 | Revert that entry, Publish with comment | Version v(n+1); rule effective: next forced door alarm is Critical |
-| 5 | Versions page → roll back v(n+1) → publish | Rule priority back to High; both versions in audit viewer with diffs |
+| 1 | `config1` creates draft "Night rules", edits forced-door rule priority to Critical and adds condition `device.doorPosition.positin == "forced"` | Problem shown in plain language at the field ("There is no property doorPosition.positin here. Did you mean doorPosition.position?") with a button "Use doorPosition.position" |
+| 2 | Click it | Expression corrected; problems 0; saved in the draft |
+| 3 | Delete location Building C | Refused before it enters the draft: "Building C is not empty (0 sub-locations, 24 devices)" with fix "move contents to parent" |
+| 4 | Publish with comment | Version v(n+1); rule effective: next forced door alarm is Critical |
+| 5 | Versions page → v(n+1) with its diff → roll back → publish | Rule priority back to High for the next alarm; both versions in the audit viewer with comment and version |
 
 ### E-023 — Soft lock, concurrent drafts and merge
 
@@ -197,31 +197,33 @@ Building C; default alarm rule templates; users `admin` (administrator), `config
 |---|---|---|
 | 1 | `config1` opens device door-0005 in draft D1 | Soft lock acquired |
 | 2 | `config2` opens door-0005 in draft D2 | Editor read-only: "being edited by config1 since …"; no take-over button (no `config.locks.break`) |
-| 3 | `config1` changes tags, saves into D1, closes the editor | Lock released; `config2`'s editor becomes editable after refresh prompt |
+| 3 | `config1` changes tags, saves into D1, closes the editor | Lock released; `config2`'s editor becomes editable by itself, with the changed document |
 | 4 | `config2` changes the name, saves into D2 | Entry with base version = live version |
-| 5 | `config1` publishes D1, then `config2` publishes D2 | D2 auto-merged (different fields); both changes live |
-| 6 | Both change the location in new drafts (sequentially, lock released between); `config1` publishes first, then `config2` | `config2` gets a conflict; ConflictResolver shows base/live/mine; picks mine; publish succeeds |
+| 5 | `config1` publishes D1, then `config2` publishes D2 | `config2` is told that others published first; "Take over the other changes" merges without a question (different fields); both changes live |
+| 6 | Both change the location in new drafts (sequentially, lock released between); `config1` publishes first, then `config2` | `config2` takes over the other changes; ConflictResolver shows base/live/mine; picks mine; publish succeeds |
 
 ### E-024 — Connection wizard with discovery and import
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | `config1` adds connection: type Simulator, settings (scenario campus-2, seed 9), Test | Test passes with steps listed |
-| 2 | Placement: default location Building C, auto-import off; discovery | Job progress then review tree with ~120 devices |
-| 3 | Select only subtree "Floor 1", set tag `new`, import | Devices created in the draft with Building C and tag `new`; publish |
+| 1 | `config1`, with a draft of their own, adds a connection: type Simulator, settings (12 doors, 40 inputs, 40 outputs, seed 9), Test | Test passes with steps listed |
+| 2 | Placement: default location Building C, auto-import off; discovery | Created and started at once; then the review tree with 118 devices |
+| 3 | Select only the subtree "Controller 01", set tag `new`, add to the draft, publish | 24 devices in the draft, none in the registry yet; after the publish they are in Building C |
 | 4 | Operation side (admin) | New devices live with states; others not imported |
-| 5 | Stop connection | Imported devices offline; connection status Stopped in details |
+| 5 | Stop connection | Connection status Stopped in details; imported devices unknown, marked "Server unavailable", with their last values as not current |
 
 ### E-025 — Site maintenance mode
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | `op4` on desktop operation and on web; `config1` opens Maintenance dialog (site, reason, end in 10 min, auto-end on) | Impact lists op4 sessions (2) to close, op4 locked out, config1/config2 keep access |
-| 2 | Confirm and start | `op4` desktop shows full-page message with initiator, reason, end; web session closed; `config1` sees banner |
-| 3 | `op4` tries to sign in on web | Refused with the same message |
+| 1 | `op4` on desktop operation and on web; `config1` opens Maintenance dialog (site, reason, auto-end on); `config2` is signed in | Impact lists op4 sessions (2) to close, op4 locked out, config1/config2 keep access (`config.maintenance`, MNT §5.1) |
+| 2 | Confirm and start | `op4` desktop shows full-page message with initiator, reason, end; web session closed; `config1` stays signed in and sees banner |
+| 3 | `op4` tries to sign in on web and at the desktop | Refused with the same message |
 | 4 | Door forced during maintenance | Alarm recorded (visible later in history), notification mode Continue |
-| 5 | Fake clock +10 min | Reminder at −5 min to `config1`; auto-end; `op4` desktop returns to sign-in automatically and signs in |
-| 6 | Audit viewer | `maintenance.started`, `maintenance.autoEnded` entries |
+| 5 | `config1` ends it from the banner (reminder and auto-end: MNT-U-013, MNT-U-014) | `op4` desktop returns to sign-in automatically and signs in |
+| 6 | Audit viewer | `maintenance.started`, `maintenance.ended` entries |
+
+The steps on the web run through the API as client `web`; with the web app from T6.08.
 
 ### E-026 — LDAP sign-in with group mapping
 

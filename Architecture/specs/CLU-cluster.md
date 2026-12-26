@@ -57,8 +57,8 @@ Watchpoint.Cluster/
 The host module (`Watchpoint.Host/Modules/ClusterModule.cs`, after PIP in the catalogue) calls `AddWatchpointCluster`;
 without `Cluster:Enabled` nothing is registered and the PIP defaults stay (`SingleNodeWorkOwnership`,
 `AlwaysHeldLeaseGate`: one node owns everything, M1). With it, `IWorkOwnership` and `ILeaseGate` are replaced,
-`IClusterLifecycle` starts in phase `Infrastructure` (order 30, after the event log streams) and stops there at
-shutdown, after the workers drained: ownership stops, held leases are released (the others take them at once
+`IClusterLifecycle` starts in phase `Infrastructure` (order 30, after the event log streams) and stops at
+shutdown in phase `Schema`, before the bundled event log server that it needs (T9.01c) and after the workers drained: ownership stops, held leases are released (the others take them at once
 instead of after expiry), the node writes `Left`. The cluster uses its own NATS connection to the local server
 (`IEventLogConnectionOptions`, PIP), so renewals never queue behind log traffic. The buckets are opened in the
 background until JetStream answers; until then every write fails and counts against the quorum.
@@ -179,6 +179,48 @@ the CA also signs the certificates of remote integration hosts, and one of these
 health warns (HLT §5) until somebody with `config.system.cluster` acknowledges it with a reason (`POST …/acknowledge-removal`, audit
 `cluster.removedNodeAcknowledged`). Changing the secrets is not automatic.
 
+### 4.3 The first node (T9.01c)
+
+A server that becomes a cluster member does not find the streams of a single server ("stream not found", nats-server 2.15.2). So the event log is copied
+once when a single node becomes the first one of a cluster. No command: `Cluster:Enabled` and a restart do it (bundled server, no `Nats:Routes`). In
+`BundledNatsStartupTask`, before the server starts (`FirstNodeConversion`):
+
+1. **Room**: the log is on the disk twice for a while. With less than its size + 10 % + 256 MB free, nothing is begun; log 1165 and health say how much is needed.
+2. A cluster of one is founded on other ports: JetStream needs two servers to form, so a helper server is there for a moment and leaves the majority again.
+   The lead goes to the server that stays first: a leader that removes itself can take the decision with it (measured).
+3. The old server runs beside the new one, and the snapshot of each stream goes straight into a restore: no file between, no client connected, the old store is
+   only read. All streams of the server, the buckets and `WP_AUT` too.
+4. Compared per stream: last number, no new hole, the front (only what is older than the stream keeps may be gone), and where each durable consumer is
+   (a cluster puts the consumers in place after it has answered that the restore is complete, so they are waited for).
+   **Once, 30 s after its start, a cluster server deletes consumers it knows no assignment of, those of a stream that is being restored too** ("Detected
+   orphaned durable consumer", measured with 5 and 20 GB). The small streams are copied well before that moment and a large one after it; when a consumer is
+   missing all the same, its stream is copied once more.
+5. Flushed to the disk; `<nats>/first-node.json` says `switching`; `store` → `store-single`, `store-new` → `store`; `peers.json` with the node itself; `done`.
+
+- **Cut off** (the power, or a service manager with a time limit): before `switching` the next start begins again, after it the next start finishes the
+  renames. This is settled at **every** start of the bundled server: when the node founds no cluster any more
+  (the setting was taken back, or routes were set), it goes back to the log of before and forgets the copy (1174), so no server starts in the middle of
+  the renames or writes into a log that is replaced later. A lock file lets one host at it. systemd is asked for more time every 5 s (`EXTEND_TIMEOUT_USEC`); a Windows service is already running then.
+- **It says how far it is**: log and console, every 5 s (1163).
+- **When it fails** the node goes on alone with the log it had (1166, health); the next start tries again.
+- **The old store** stays until a later start has found every stream with at least the last number copied. Its size is in health until then.
+- **The same log**: numbers, holes and positions stay, only the creation time of the streams changes. Positions stay valid (PIP §5.6).
+- **Time** (measured with the start of the host, 4 cores): 5 GB 1 min 36 s, 20 GB with 68 million records 3 min 42 s, 40 s of it the wait of step 3; the next start
+  alone 6 s.
+- **A member that starts alone** needs a route before JetStream begins. The first node has one to itself, and a helper server without JetStream runs until
+  JetStream answers (about a second). `peers.json` alone decides that the server is a member: without `Cluster:Enabled` it stays one, a single server would
+  not find the streams.
+
+### 4.4 Copies (T9.01c)
+
+`Log:Replicas` and `Cluster:Replicas` say how many copies there should be. Where the cluster grows by itself (bundled server, not `Nats:Routes` by hand) a
+stream or bucket has as many as there are servers for: 1 with one or two servers, 3 with three, 5 with five, up to the setting; without `Log:Replicas` up to 3.
+
+- One node (lease `event-log-copies`) looks every 30 s and raises what has fewer, the small ones first, until every one has them; a refusal is said once (1171).
+- The positions of the durable consumers get their copies after the stream has its own; until then a copy is not complete and does not count.
+- A server that leaves never lowers them. A smaller setting does, at the next start.
+- With one copy, health says so (`cluster.copies`): if this server fails, the event log stops.
+
 ## 5. Leases and fencing (T9.01)
 
 ```csharp
@@ -220,6 +262,10 @@ public interface ILeaseManager
   change); unless that one is acknowledged the lease keeps the deadline of its last acknowledged write, and the new expiry
   counts from before the first attempt. **Release**: one more delete with the
   revision read back if it is newer, then the lease is left to expire; the work stopped before the first delete.
+- **Release and renewal take turns** (T9.03, CLU-U-099): a release waits for a renewal of the same lease that is under way and uses its revision. Otherwise the delete
+  is refused, a replica that is behind shows the old revision, and the lease stays until it expires.
+- **A read never hides a release** (T9.03, CLU-U-069): what the watch showed as released is free, whatever an older read says. Such a read is neither
+  believed nor kept, and the acquire is an update with the revision of the release.
 - Every side effect that must not be duplicated carries the token. PIP, IRT and CMD see ownership only through the
   Kernel contract `IWorkOwnership` (K §6.1; CLU's `OwnershipService` implements it). CMD dispatch
   (`IConnectionCommandChannel.ExecuteAsync(…, fencingToken)` — IRT runs the command only when the connection is
@@ -262,7 +308,7 @@ start, because opening the buckets can take longer), so that the nodes starting 
 the free keys it is preferred for at once and the other free keys after `Cluster:TakeoverGrace` (4 s), so that a missing
 preferred node does not leave work unowned. When the preferred node has just appeared, that grace starts only after its
 settle delay, during which it may not acquire anything (T9.02e). A held lease stays
-where it is (no rebalancing before T9.03). A lease still recorded for this node but no longer held (dropped at
+where it is until it moves (§9, §10). A lease still recorded for this node but no longer held (dropped at
 isolation, or before a restart) is treated as free. Connections are leased only once the IRT connection manager
 declared them (`IWorkOwnership.DeclareConnections`); leases of connections no longer declared are released.
 
@@ -385,16 +431,30 @@ public interface IPlacementSource                                               
 - **Free leases** (`Internal/Placement/LeasePlacement`): in each round of the ownership loop a node counts the leases that are held for their owners, then gives out
   the free ones one after the other, the heaviest connection first, and acquires those that fall to itself. Every node comes to the same result; where two see
   something else for a moment, `TakeoverGrace` and the CAS decide (§6). Leases that are held stay where they are until the rebalance moves them.
-- Rebalance (every 5 min or on join/leave/drain): move only when a node's load exceeds the mean by
-  > 25 %, at most 2 moves per minute (moves cost a failover each), never during active alarm
-  floods (PIP backlog > threshold).
+- **Rebalance** (`Internal/Placement/Rebalancer`): the node that holds the singleton `cluster.rebalance` compares the loads every 5 min and as soon as a node joined, left
+  or changed. First it moves work that would run better elsewhere (the remote host is linked there, a pin, the platforms), then work of a node whose load exceeds the
+  mean by more than 25 %: the heaviest piece that leaves that node at least as loaded as the one that gets it, so that no move calls for the opposite one. At most 2 moves a
+  minute in the whole cluster (each stops its work for a moment), a piece that moved stays for 10 min (`Rest`), and nothing moves while work is free, a move is under way, or more than
+  5,000 observations wait on a node, and not before every active node is past its own settle delay (§6): until then it would not take what is given to it. Two equal nodes, one of which had all 64 partitions, end at 40 and 24.
+- **Moves** (`Internal/Placement/PlacementMoves`): one entry `moves` in the bucket `wp_placement` with the moves of the last 10 min `{ key, from, to, token, at }`, written with the
+  revision that was read. Of two nodes that decide at once one loses, and the limits, read from the same entry, hold also when the singleton changes hands. A move is about the
+  lease with that token and no later one, and is forgotten after 60 s.
 
 ## 10. Drain, rolling upgrade, client node lists (T9.03)
 
 - **Drain** (`POST /api/v1/cluster/nodes/{id}/drain`, `config.system.cluster`): node state
-  `Draining`; leases released one by one with handover (new owner acquires, then old stops —
-  zero-gap order: old stops consumption at a known sequence, releases, new starts from there);
+  `Draining`; leases released one by one with the handover below;
   when empty → `Drained` (ready for maintenance). `undrain` returns to `Active`.
+- **Handover** of a lease that moves (`OwnershipService`, T9.03): a lease has one holder, so the old node stops, releases, and the new one starts; there is a short pause, no overlap.
+  1. The owner sees its move and gives the work away only while the node named is `Active`. Modules register what finishes their work with `IWorkOwnership.OnHandover`.
+  2. A **partition** takes nothing more; what waits in its queue is processed and written while the lease still allows it (PIP); then the lease is released and the loss
+     announced. A **connection** is announced as lost first, so that no command is sent to it any more, then its connector stops (IRT), then the lease is released. A command that
+     was sent is settled as after a failover (CMD §8), never sent again blindly.
+  3. After 15 s, or when a module fails (logs 3532, 3533), the work is given away as it is, which is what a failure does.
+  4. The node named acquires as soon as its watch shows the release; the others wait `TakeoverGrace`, so a target that dies leaves the work to them.
+  Observations that arrive meanwhile wait for the next owner (PIP §8.1): none is lost or written twice (CLU-I-029).
+  **Measured** with three servers on one machine, 40 runs, 24 partitions given away at once under load: a partition has no owner for 0.2 s in the middle and 0.9 s at most; the
+  longest call of a sender that reports for all of them took 1.3 s.
 - **Rolling upgrade**: versions within the same minor (or N/N+1 minor) can coexist; schema
   migrations are backward compatible for one minor (expand/contract rule, STO); the newest node
   never takes singletons that require the new schema until all nodes report it (version gates in
@@ -442,7 +502,8 @@ module the two join endpoints answer `cluster.disabled`. Node changes, drain, mo
 |---|---|
 | `Cluster:LeaseTtl` / `RenewInterval` | 15 s / 2 s (ADR-001) |
 | `Cluster:QuorumLossTimeout` | 10 s (ADR-001: leader failover blocks KV writes up to 7.5 s) |
-| `Cluster:Rebalance:Interval` / `Threshold` / `MaxMovesPerMinute` | 5 min / 25 % / 2 |
+| `Cluster:Rebalance:Enabled` / `Interval` / `Threshold` / `MaxMovesPerMinute` | true / 5 min / 0.25 / 2 |
+| `Cluster:Rebalance:Rest` / `MaxBacklog` | 10 min / 5,000 observations |
 | `Cluster:MaxClockSkew` | 2 s |
 | `Cluster:Enabled` | false (single node, owns everything) |
 | `Cluster:HeartbeatInterval` / `UnreachableAfter` | 2 s / 10 s |
@@ -471,7 +532,10 @@ Errors: `cluster.disabled`, `cluster.no_quorum`, `cluster.join.token_invalid`, `
 | 3513 | Information | Lease {Key} released |
 | 3520 | Information | Failover of {Partitions} partitions and {Connections} connections completed in {ElapsedMs} ms |
 | 3521 | Warning | Stale fencing token {Token} rejected for {Key} |
-| 3530 | Information | Rebalance moved {Key} from {From} to {To} |
+| 3530 | Information | Rebalance moves {Key} from {From} to {To} |
+| 3531 | Information | Lease {Key} handed over after {ElapsedMs} ms |
+| 3532 | Warning | The work of {Key} did not finish within {Seconds} s; it is given away as after a failure |
+| 3533 | Warning | A module could not finish the work of {Key}; it is given away as after a failure |
 | 3540 | Error | Cluster loop {Loop} failed; restarting |
 | 3541 | Warning | The NATS connection of the cluster did not close cleanly: {Reason} |
 | 3550 | Information | Join token {Token} created by {User}, valid until {ExpiresAt} |

@@ -48,8 +48,11 @@ public interface IEventLogIdentityStore
 /// <param name="RecordId">The message id of that record.</param>
 /// <param name="RecordTime">When the log stored that record.</param>
 /// <param name="Replaced">The last replacement, if there was one.</param>
+/// <param name="KnownAs">
+/// The creation time positions in this stream were stored with, when the stream moved to another store since then: the same stream, with another creation time.
+/// </param>
 public sealed record EventLogIdentity(
-    string Stream, int Generation, long Created, long Sequence, string? RecordId, DateTimeOffset? RecordTime, EventLogReplacement? Replaced);
+    string Stream, int Generation, long Created, long Sequence, string? RecordId, DateTimeOffset? RecordTime, EventLogReplacement? Replaced, long? KnownAs = null);
 
 /// <summary>A replacement of a stream.</summary>
 /// <param name="At">When it was noticed.</param>

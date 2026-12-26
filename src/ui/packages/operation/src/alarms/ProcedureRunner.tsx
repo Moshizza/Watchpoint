@@ -52,7 +52,7 @@ function Choices({ step, answered, onAnswer }: StepProps) {
           type="button"
           aria-pressed={answered === choice.value}
           data-testid={`step-choice-${choice.value}`}
-          className={`rounded border px-2 py-0.5 text-sm ${answered === choice.value ? 'border-wp-primary bg-wp-surface-raised' : 'border-wp-border'}`}
+          className={`rounded border px-2 py-0.5 text-sm ${answered === choice.value ? 'border-wp-accent bg-wp-surface-raised' : 'border-wp-border'}`}
           onClick={() => onAnswer(choice.value)}
         >
           {text(choice.label)}

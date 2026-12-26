@@ -6,6 +6,7 @@ using SortDirection = Watchpoint.Audit.Contracts.SortDirection;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Audit.Internal;
 using Watchpoint.Identity.Contracts;
+using Watchpoint.IntegrationTests.Storage;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Storage.Contracts;
@@ -220,6 +221,41 @@ public sealed class AuditIntegrationTests(PostgresContainerFixture postgres) : I
         rows.Select(r => r.RecordId).OfType<Guid>().Order().ShouldBe(ids.Order());
         rows.Count(r => r.RecordId is null).ShouldBe(3);
         Directory.Exists(_fallback).ShouldBeFalse("nothing had to leave the queue");
+    }
+
+    [Fact]
+    public async Task AUD_I_008_Nodes_that_start_together_or_beside_a_writing_node_do_not_block_each_other()
+    {
+        await postgres.StartAsync(Ct);
+        await using var db = await postgres.CreateDatabaseAsync("aud_i_008", Ct);
+        await using var one = new StorageNode(db.ConnectionString);
+        await using var two = new StorageNode(db.ConnectionString);
+        var first = one.Provider.CreateAuditStore(one.Database);
+        var second = two.Provider.CreateAuditStore(two.Database);
+        await Task.WhenAll(first.EnsureSchemaAsync(Ct), second.EnsureSchemaAsync(Ct));
+
+        // The first node writes without a pause while the second starts again and again.
+        using var started = new CancellationTokenSource();
+        var writing = Task.Run(async () =>
+        {
+            var written = 0L;
+            while (!started.IsCancellationRequested)
+            {
+                var now = DateTimeOffset.UtcNow;
+                await first.AppendAsync([new AuditRow(0, "one", ++written, now, now, "test.written", 0, 0, "{}", null, "[]", [], null, null, null, [1], [2])], Ct);
+            }
+
+            return written;
+        }, Ct);
+        for (var i = 0; i < 30; i++)
+        {
+            await Task.WhenAll(second.EnsureSchemaAsync(Ct), second.EnsureSchemaAsync(Ct)).WaitAsync(TestTimeouts.Container, Ct);
+        }
+
+        await started.CancelAsync();
+        var count = await writing.WaitAsync(TestTimeouts.Container, Ct);
+        count.ShouldBeGreaterThan(30, "the writes went on");
+        (await first.GetHeadAsync("one", Ct))!.Sequence.ShouldBe(count);
     }
 
     private static AuditRecord AuditRecordOf(string action, AuditSeverity severity = AuditSeverity.Normal) =>

@@ -31,10 +31,10 @@ internal sealed record RaiseSpec(AlarmRule Rule, ProcedureId? Procedure = null, 
         {
             if (Rule.Display.TitleKey is not { } key)
             {
-                return Message.Of("alarms.title", ("name", Rule.Name.Default));
+                return Message.Of("alarms.title", ("name", Name));
             }
 
-            var args = new Dictionary<string, object?>(StringComparer.Ordinal) { ["name"] = Rule.Name.Default };
+            var args = new Dictionary<string, object?>(StringComparer.Ordinal) { ["name"] = Name };
             foreach (var name in Rule.Display.TitleArgs ?? [])
             {
                 args[name] = TitleArgs?.GetValueOrDefault(name);
@@ -43,6 +43,9 @@ internal sealed record RaiseSpec(AlarmRule Rule, ProcedureId? Procedure = null, 
             return new Message(key, args);
         }
     }
+
+    /// <summary>The name of the rule, or what the automation says that raised the alarm.</summary>
+    private string Name => TitleArgs?.GetValueOrDefault("name") ?? Rule.Name.Default;
 }
 
 /// <summary>
@@ -59,7 +62,7 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
     public static readonly TimeSpan DefaultMaxShelve = TimeSpan.FromHours(24);
 
     private volatile Version _current = new(ImmutableDictionary<AlarmId, Alarm>.Empty);
-    private readonly Dictionary<(AlarmRuleId, DeviceId?), List<AlarmId>> _open = [];
+    private readonly Dictionary<(AlarmRuleId, AlarmSource), List<AlarmId>> _open = [];
     private readonly HashSet<AlarmId> _changed = [];
     private readonly HashSet<AlarmId> _removed = [];
 
@@ -124,7 +127,7 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
             RuleId = AlarmRuleId.From(body.RuleId),
             RuleVersion = body.RuleVersion,
             RuleKey = body.RuleKey,
-            Source = new AlarmSource(body.SourceId is { } d ? DeviceId.From(d) : null),
+            Source = new AlarmSource(body.SourceId is { } d ? DeviceId.From(d) : null, Guid.TryParse(DetailText(body, "automation"), out var automation) ? AutomationId.From(automation) : null),
             Partition = partition,
             State = state,
             Priority = body.Priority,
@@ -228,7 +231,7 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
     public IReadOnlyList<AlarmTransition> Raise(RaiseSpec spec, AlarmSource source, int priority, DateTimeOffset at, Guid triggerRecord, AlarmId? alarmId = null)
     {
         var rule = spec.Rule;
-        var key = (rule.Id, source.Device);
+        var key = (rule.Id, source);
         if (rule.Lifecycle.Repeat == RepeatBehaviour.Counter && _open.TryGetValue(key, out var ids) && ids.Count > 0)
         {
             var existing = Alarms[ids[^1]];
@@ -268,6 +271,13 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
         return [Store(new AlarmTransition("alarm.raised", alarm, AlarmActor.System, at, detail))];
     }
 
+    /// <summary>Counts one more occurrence of an open alarm.</summary>
+    /// <param name="id">The alarm.</param>
+    /// <param name="at">When.</param>
+    /// <returns>The transition, or <see langword="null"/> when the alarm is not open.</returns>
+    public AlarmTransition? Occur(AlarmId id, DateTimeOffset at) => Open(id) is not { } alarm ? null
+        : Store(new AlarmTransition("alarm.occurred", alarm with { Count = alarm.Count + 1, LastOccurrenceAt = at }, AlarmActor.System, at));
+
     /// <summary>Applies a resolve request: the condition of the open alarms of (rule, source) ended.</summary>
     /// <param name="rule">The rule.</param>
     /// <param name="source">The source.</param>
@@ -276,7 +286,7 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
     public IReadOnlyList<AlarmTransition> Resolve(AlarmRuleId rule, AlarmSource source, DateTimeOffset at)
     {
         var result = new List<AlarmTransition>();
-        if (!_open.TryGetValue((rule, source.Device), out var ids))
+        if (!_open.TryGetValue((rule, source), out var ids))
         {
             return result;
         }
@@ -353,6 +363,12 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
             return NotFound(id);
         }
 
+        return RefusalToClose(alarm, report, mayCloseWithoutReport) is { } refusal ? refusal : Single(Close(alarm, actor, report, at));
+    }
+
+    /// <summary>Why an alarm cannot be closed as it is.</summary>
+    private Error? RefusalToClose(Alarm alarm, string? report, bool mayCloseWithoutReport)
+    {
         if (alarm.State == AlarmState.Acknowledged && alarm.ConditionActive)
         {
             if (!alarm.Policy.AllowCloseWhileActive)
@@ -375,7 +391,69 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
             return Error.Unprocessable(AlarmErrors.ProcedureIncomplete, ("steps", string.Join(",", missing)));
         }
 
-        return Single(Close(alarm, actor, report, at));
+        return null;
+    }
+
+    /// <summary>Closes an alarm that may still wait for somebody: it is acknowledged first, by the same actor (automations).</summary>
+    /// <param name="id">The alarm.</param>
+    /// <param name="actor">The actor.</param>
+    /// <param name="report">The report.</param>
+    /// <param name="at">When.</param>
+    /// <param name="mayCloseWithoutReport">Whether the actor may leave out the report.</param>
+    /// <returns>The transitions, none for a closed alarm; or the reason it is refused.</returns>
+    public Result<IReadOnlyList<AlarmTransition>> Finish(AlarmId id, AlarmActor actor, string? report, DateTimeOffset at, bool mayCloseWithoutReport = false)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        if (Find(id) is not { } alarm)
+        {
+            return NotFound(id);
+        }
+
+        if (!alarm.IsOpen)
+        {
+            return Array.Empty<AlarmTransition>();
+        }
+
+        if (alarm.State is not (AlarmState.Active or AlarmState.ActiveResolved))
+        {
+            return Close(id, actor, report, at, mayCloseWithoutReport);
+        }
+
+        var next = alarm with
+        {
+            State = alarm.State == AlarmState.Active ? AlarmState.Acknowledged : AlarmState.Resolved,
+            AcknowledgedAt = at,
+            AcknowledgedBy = actor.User,
+        };
+        if (RefusalToClose(next, report, mayCloseWithoutReport) is { } refusal)
+        {
+            return refusal;
+        }
+
+        return new[] { Store(new AlarmTransition("alarm.acknowledged", next, actor, at)), Close(next, actor, report, at) };
+    }
+
+    /// <summary>Changes the priority of an alarm.</summary>
+    /// <param name="id">The alarm.</param>
+    /// <param name="actor">The actor.</param>
+    /// <param name="priority">The priority.</param>
+    /// <param name="at">When.</param>
+    /// <returns>The transitions, none when it has the priority; or the reason it is refused.</returns>
+    public Result<IReadOnlyList<AlarmTransition>> SetPriority(AlarmId id, AlarmActor actor, int priority, DateTimeOffset at)
+    {
+        if (Open(id) is not { } alarm)
+        {
+            return NotFound(id);
+        }
+
+        if (priority is < 1 or > 1000)
+        {
+            return CommonErrors.ValidationFailed([CommonErrors.OutOfRangeAt("/priority", 1, 1000)]);
+        }
+
+        return alarm.Priority == priority ? Array.Empty<AlarmTransition>()
+            : Single(Store(new AlarmTransition("alarm.priorityChanged", alarm with { Priority = priority }, actor, at,
+                new Dictionary<string, object?> { ["from"] = alarm.Priority, ["to"] = priority })));
     }
 
     /// <summary>Adds a comment.</summary>
@@ -810,7 +888,7 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
         }
         else
         {
-            var key = (alarm.RuleId, alarm.Source.Device);
+            var key = (alarm.RuleId, alarm.Source);
             if (_open.TryGetValue(key, out var ids) && ids.Remove(alarm.Id) && ids.Count == 0)
             {
                 _open.Remove(key);
@@ -822,7 +900,7 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
 
     private void Index(Alarm alarm)
     {
-        var key = (alarm.RuleId, alarm.Source.Device);
+        var key = (alarm.RuleId, alarm.Source);
         if (!_open.TryGetValue(key, out var ids))
         {
             _open[key] = ids = [];

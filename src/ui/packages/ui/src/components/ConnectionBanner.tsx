@@ -7,10 +7,17 @@ export type ConnectionStatus = 'connected' | 'connecting' | 'reconnecting' | 'di
 export interface ConnectionBannerProps {
   status: ConnectionStatus;
   lastUpdateAt?: Date | string;
+  /** The zone `lastUpdateAt` is shown in; the browser's by default. */
+  timeZone?: string;
   className?: string;
 }
 
-export function ConnectionBanner({ status, lastUpdateAt, className }: ConnectionBannerProps) {
+export function ConnectionBanner({
+  status,
+  lastUpdateAt,
+  timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
+  className,
+}: ConnectionBannerProps) {
   const t = useT('app');
   const { culture } = useCulture();
 
@@ -19,7 +26,7 @@ export function ConnectionBanner({ status, lastUpdateAt, className }: Connection
   }
 
   const lastUpdateFormatted = lastUpdateAt
-    ? formatDateTime(lastUpdateAt, { culture, timeZone: 'UTC', style: 'short' })
+    ? formatDateTime(lastUpdateAt, { culture, timeZone, style: 'short' })
     : undefined;
 
   return (

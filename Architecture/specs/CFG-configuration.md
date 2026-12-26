@@ -137,7 +137,7 @@ in the draft and for the **publisher** in the publish transaction. Permissions `
 - A local account that a publish creates, or that a rollback brings back (same id), has **no password** and cannot sign in until an administrator
   sets one; the draft lists each as the warning `identity.user.no_password` (`login`).
 - `identity.provider` is `{ name, kind, enabled, order, provisioning, mappings, ldap | oidc, hasSecret }`; `hasSecret` is read-only. A new secret is
-  sent as `secret: { "$secret": … }` (§6.3) and moved to IDN's own vault secret; none keeps the one in use; settings that need none remove it.
+  sent as `secret: { "$secret": … }` (§6.3) and moved to IDN's own vault secret; none keeps the one in use, for the same target (IDN §8.1); settings that need none remove it.
   Mappings refer to `identity.user` (template) and `rights.userGroup`. Disabling or deleting a provider warns with the number of accounts that
   sign in through it (`identity.provider.users_affected`, `count`). Undoing a deletion needs the secret again (`/secret`, `common.value.required`);
   undoing a change of the secret alone does not bring the old one back.
@@ -367,7 +367,7 @@ Changes to a draft name the draft version the editor read in `If-Match` (`Versio
 | `GET /api/v1/config/settings` | `{ publishCommentRequired, approvalRequiredFor }`: what the publish dialog shows (UIF §5.4; T3.10) |
 | `GET /api/v1/config/versions` (paged; `type`, `objectId`, `from`, `to`) · `GET …/{version}` | Versions (caller views at least one type) · entries and diff of the objects the caller may view |
 | `POST …/{version}/rollback {restore?}` · `GET …/{version}/objects/{type}/{id}` | Rollback / restore draft (`201`) · document right after the version |
-| `GET`/`POST /api/v1/config/locks/{type}/{id}` · `POST …/locks/{lockId}/renew` · `DELETE …/locks/{lockId}` · `POST …/locks/{type}/{id}/break {reason}` | §9 (renew/release only by the holder; `204` when no lock) |
+| `GET`/`POST /api/v1/config/locks/{type}/{id}` · `POST …/locks/{lockId}/renew` · `DELETE …/locks/{lockId}` · `POST …/locks/{type}/{id}/break {reason}` | §9 (renew/release only by the holder; `204` when no lock); a lock names its holder (`userName`), as a version its author (`authorName`): who configures may not list the users |
 | `POST /api/v1/config/export` · `POST /api/v1/config/import {bundle, mode, dryRun, mapping, draftName}` | Bundle file · import report (§10.1) |
 | `GET`/`POST /api/v1/config/tables/{type}?format=csv|xlsx` (`culture`, `dryRun`) | Table file · table import of the request body (§10.2) |
 
@@ -526,8 +526,8 @@ with translated field labels from the object type's schema.
 - Endpoint `POST /api/v1/drafts/{id}/entries/{entryId}/rebase` → `{ merged, conflicts[] }`;
   `PUT …/entries` with the resolved content.
 - T3.02: `IDraftPublisher.RebaseEntryAsync(draft, actor, expectedVersion, entryId, resolved?)` is the service behind the
-  endpoint (API in T3.03/UIF). Base = the document published with the entry's base version (`version_entries`, unknown for
-  objects never published through CFG: then every difference conflicts). Objects merge by key; other values (arrays
+  endpoint (API in T3.03/UIF). Base = the document published with the entry's base version (`version_entries`); for an object not
+  published until then (an imported device), what the first publish after it replaced. Unknown when neither is there: then every difference conflicts. Objects merge by key; other values (arrays
   included) as a whole. Without conflict, or with `resolved`, the entry takes the result and `BaseVersion` = live version.
 - Publish, approval and scheduling go through `IDraftPublisher`: `PublishDraftAsync(draft, actor, expectedVersion, comment,
   publishAt?)` (publish permission of every type and edit permission of every entry, T3.02g; approval when `Configuration:ApprovalRequiredFor` lists a type →

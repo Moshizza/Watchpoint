@@ -38,6 +38,22 @@ public class TypeCatalogTests
     }
 
     [Fact]
+    public void VID_U_027_The_library_has_a_camera_with_optional_ptz()
+    {
+        var (catalog, _) = CreateCatalog();
+        var camera = catalog.List(new TypeQuery()).Single(t => t.Ref.Id.Value == "video.camera");
+        var type = catalog.Get(camera.Ref).Value;
+
+        type.Category.ShouldBe(Category.Video);
+        type.Capabilities.Where(c => !c.Value.Optional).Select(c => c.Key.Value).ShouldBe(["health", "video"], ignoreOrder: true);
+        type.Capabilities.Where(c => c.Value.Optional).Select(c => c.Key.Value).ShouldBe(["ptz", "tamper"], ignoreOrder: true);
+
+        // Presets go through commands, so that rights, automations and alarm actions work as for a door.
+        type.Commands[CommandPath.Parse("ptz.gotoPreset").Value].Risk.ShouldBe(Risk.Normal);
+        type.Commands.Keys.ShouldContain(CommandPath.Parse("ptz.home").Value);
+    }
+
+    [Fact]
     public void MOD_U_038_Command_and_event_paths_serialise_as_dictionary_keys()
     {
         var (catalog, _) = CreateCatalog();
@@ -1016,6 +1032,34 @@ public class TypeCatalogTests
         {
             afterTypes.ContainsKey(key).ShouldBeTrue(key);
         }
+    }
+
+    [Fact]
+    public async Task MOD_U_040_A_package_keeps_its_texts_when_another_is_registered_or_removed()
+    {
+        var (catalog, _) = CreateCatalog();
+        var version = SemVersion.Parse("1.0.0").Value;
+        var first = PackageId.FromTrusted("vendor.first");
+        var second = PackageId.FromTrusted("vendor.second");
+
+        static PackageTypeDocuments Texts(string json) => new(
+            [],
+            [],
+            new Dictionary<string, JsonDocument> { ["en"] = JsonDocument.Parse(json) },
+            new Dictionary<string, ReadOnlyMemory<byte>>());
+
+        string Bundle() => System.Text.Encoding.UTF8.GetString(catalog.Resources.GetTranslationBundle("en", out _).Span);
+
+        await catalog.RegisterPackageAsync(first, version, Texts("{\"packages\":{\"first\":\"Text of the first\"}}"), CancellationToken.None);
+        await catalog.RegisterPackageAsync(second, version, Texts("{\"packages\":{\"second\":\"Text of the second\"}}"), CancellationToken.None);
+
+        Bundle().ShouldContain("Text of the first");
+        Bundle().ShouldContain("Text of the second");
+
+        await catalog.UnregisterPackageAsync(second, version, CancellationToken.None);
+
+        Bundle().ShouldContain("Text of the first");
+        Bundle().ShouldNotContain("Text of the second");
     }
 
     private static PropertyDefinition CreateProperty(

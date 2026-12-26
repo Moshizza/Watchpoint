@@ -26,7 +26,8 @@ export function useErrorText(): (error: unknown) => ErrorText {
                 new Date(args['from']),
               )
             : args['from'];
-        const text = t(code, { ...args, ...(from === undefined ? {} : { from }) });
+        // Without an argument its text would show as it is written, with braces: a refusal of a whole document has no `reason`.
+        const text = t(code, { reason: '', ...args, ...(from === undefined ? {} : { from }) });
         return text.startsWith('⟦') ? code : text;
       };
       if (error instanceof ApiError) {

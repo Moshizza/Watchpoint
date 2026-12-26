@@ -16,9 +16,11 @@ using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Rights.Contracts;
 using Watchpoint.Testing.Logging;
 
 namespace Watchpoint.Automations.Tests;
@@ -164,6 +166,71 @@ internal sealed class FakeMaintenance : IAutomationMaintenance
     public HashSet<LocationId?> Paused { get; } = [];
 
     public bool Pauses(LocationId? place) => Paused.Contains(null) || (place is not null && Paused.Contains(place));
+}
+
+/// <summary>Alarms and messages, as the modules behind them take requests: the same one again has the same answer and does nothing.</summary>
+internal sealed class FakeEffects : IAutomationEffects
+{
+    private readonly HashSet<Guid> _done = [];
+
+    /// <summary>What was done, without repeats.</summary>
+    public List<object> Done { get; } = [];
+
+    /// <summary>The ids of all requests.</summary>
+    public List<Guid> Asked { get; } = [];
+
+    /// <summary>Gets or sets why a request is refused, if it is.</summary>
+    public Func<object, Error?> Refuses { get; set; } = _ => null;
+
+    /// <summary>Gets or sets a value indicating whether what is asked is done and the answer lost.</summary>
+    public bool LosesAnswers { get; set; }
+
+    public Task<Result<AlarmId>> RaiseAsync(AlarmToRaise alarm, CancellationToken ct) => Task.FromResult(Do(alarm.Id.Value, alarm) is { } error ? Result.Failure<AlarmId>(error) : alarm.CountedIn ?? alarm.Id);
+
+    public Task<Result> ChangeAsync(AlarmToChange change, CancellationToken ct) => Task.FromResult(Do(change.Request, change) is { } error ? Result.Failure(error) : Result.Success());
+
+    public Task<Result> SendAsync(MessageToSend message, CancellationToken ct) => Task.FromResult(Do(message.Id, message) is { } error ? Result.Failure(error) : Result.Success());
+
+    private Error? Do(Guid id, object what)
+    {
+        lock (_done)
+        {
+            Asked.Add(id);
+            if (Refuses(what) is { } refusal)
+            {
+                return refusal;
+            }
+
+            if (_done.Add(id))
+            {
+                Done.Add(what);
+            }
+
+            return LosesAnswers ? PipelineErrors.OperationNotConfirmed() : null;
+        }
+    }
+}
+
+/// <summary>User groups that exist for their members only.</summary>
+internal sealed class FakeGroups : IUserGroupService
+{
+    public Dictionary<Guid, List<UserId>> Members { get; } = [];
+
+    public Result<UserGroup> Get(UserGroupId id) => Members.TryGetValue(id.Value, out var members)
+        ? new UserGroup(id, LocalizedName.Of("group"), null, members, [], 1)
+        : Error.NotFound("rights.group.not_found");
+
+    public IReadOnlyList<UserGroup> List() => throw new NotSupportedException();
+
+    public Task<Result<UserGroup>> CreateAsync(LocalizedName name, string? description, IReadOnlyList<UserId> members, IReadOnlyList<UserId> managers, UserId actor, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    public Task<Result<UserGroup>> UpdateAsync(UserGroupId id, UserGroupUpdate update, long expectedVersion, UserId actor, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result> DeleteAsync(UserGroupId id, UserId actor, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result<IReadOnlyList<UserId>>> BulkAsync(UserGroupId id, GroupBulkAction action, DateTimeOffset? parameter, UserId actor, CancellationToken ct) =>
+        throw new NotSupportedException();
 }
 
 /// <summary>The stored snapshot, kept as text as the database does.</summary>
@@ -331,9 +398,10 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
         _catalog = new AutomationCatalog(h.Store, h.Compiler, _loggers.CreateLogger<AutomationCatalog>());
         Journal = new RunJournal(Store, log.Writer, log.Reader, log.Records, log.Identity, site.Snapshots, _time, _loggers.CreateLogger<RunJournal>());
         _engine = new AutomationEngine(Store, Journal, _catalog, h.Store, h.Identities, () => h.Commands, log.Consumers, log.Reader, log.Records, log.Identity, h.Calendars, new SiteZone(h.Registry), h.Devices,
-            options ?? new AutomationsOptions(), site.Maintenance, _metrics, this, _time, _loggers.CreateLogger<AutomationEngine>());
+            options ?? new AutomationsOptions(), site.Maintenance, _metrics, this, () => site.Effects, _time, _loggers.CreateLogger<AutomationEngine>());
         _history = new RunHistoryWriter(site.History, Store, _catalog, log.Consumers, log.Identity, log.Records, options ?? new AutomationsOptions(), _time, _loggers.CreateLogger<RunHistoryWriter>());
         Control = new AutomationControl(_catalog, Store, Journal, site.History, h.Identities, site.Proofs, h.Rights, new FakeNames(h.Users), _time, site.Audit);
+        Questions = new OperatorQuestions(Store, Journal, Control, h.Rights, site.Groups, new FakeNames(h.Users), _time);
     }
 
     public static async Task<EngineNode> CreateAsync(EngineSite site, AutomationsOptions? options = null, NodeLog? log = null)
@@ -353,6 +421,8 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
     public RunJournal Journal { get; }
 
     public AutomationControl Control { get; }
+
+    public OperatorQuestions Questions { get; }
 
     public Task TidyAsync() => _history.TidyAsync(Harness.Ct);
 
@@ -462,6 +532,10 @@ internal sealed class EngineSite : IDisposable
     public FakeAudit Audit { get; } = new();
 
     public FakeMaintenance Maintenance { get; } = new();
+
+    public FakeEffects Effects { get; } = new();
+
+    public FakeGroups Groups { get; } = new();
 
     /// <summary>Gets or sets what the devices do with a command; <see langword="null"/>: they do not answer.</summary>
     public string? Answer { get; set; } = CommandRecordKinds.Succeeded;
@@ -590,12 +664,15 @@ internal sealed class EngineSite : IDisposable
         }
     }
 
-    /// <summary>Lets time go by, in steps of a second.</summary>
-    public async Task PassAsync(TimeSpan time)
+    /// <summary>
+    /// Lets time go by, in steps of a second unless the test says otherwise: where one engine waits some seconds for another one, they must have the real time to
+    /// react in as well.
+    /// </summary>
+    public async Task PassAsync(TimeSpan time, TimeSpan? step = null)
     {
         for (var end = Harness.Time.GetUtcNow() + time; Harness.Time.GetUtcNow() < end;)
         {
-            await StepAsync(TimeSpan.FromSeconds(1));
+            await StepAsync(step ?? TimeSpan.FromSeconds(1));
         }
     }
 

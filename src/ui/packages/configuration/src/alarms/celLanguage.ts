@@ -207,6 +207,22 @@ export function celDiagnostics(
   return source.trim() === '' ? [] : compile(source, env, expected).diagnostics;
 }
 
+/** What an unknown name may be meant to be (EXP §6), each with the expression in which it takes the place of that name. */
+export function celFixes(source: string, diagnostic: Diagnostic): { suggestion: string; source: string }[] {
+  const { name, suggestions } = diagnostic.args;
+  if (typeof name !== 'string' || name === '' || typeof suggestions !== 'string' || suggestions === '') {
+    return [];
+  }
+  const at = source.slice(0, diagnostic.start + diagnostic.length).lastIndexOf(name);
+  if (at < diagnostic.start) {
+    return [];
+  }
+  return suggestions.split(', ').map((suggestion) => ({
+    suggestion,
+    source: source.slice(0, at) + suggestion + source.slice(at + name.length),
+  }));
+}
+
 /** Diagnostics as Monaco markers on a model (UIF-U-078). */
 export function celMarkers(
   monaco: MonacoApi,

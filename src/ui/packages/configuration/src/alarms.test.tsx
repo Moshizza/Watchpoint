@@ -289,6 +289,26 @@ describe('alarm rule editor', () => {
     expect(problems.children).toHaveLength(0);
   });
 
+  it('UIF-U-155 a mistyped name is said with what may be meant; the fix puts it into the expression', async () => {
+    const h = await renderAlarms({ initialEntries: ['/config/alarm-rules/r1'], draft: draftOf() });
+    const extra = await screen.findByTestId('extra-condition');
+    const code = await within(extra).findByRole('textbox', { name: 'Extra condition' });
+    await waitFor(() => {
+      expect(h.monaco.editors.some((editor) => editor.textarea === code)).toBe(true);
+    });
+    await formOpen(code);
+    fireEvent.input(code, { target: { value: 'device.lock.lockd == true && device.lock.locked' } });
+    const problems = within(extra).getByTestId('cel-problems');
+    await waitFor(() => {
+      expect(plain(problems.textContent)).toContain('There is no property lock.lockd here. Did you mean lock.locked?');
+    });
+    await userEvent.setup().click(within(problems).getByRole('button', { name: /Use .?lock\.locked/ }));
+    await waitFor(() => {
+      expect(code).toHaveProperty('value', 'device.lock.locked == true && device.lock.locked');
+    });
+    expect(problems.children).toHaveLength(0);
+  });
+
   it('UIF-U-079 test against device evaluates the expression on the server', async () => {
     const h = await renderAlarms({ initialEntries: ['/config/alarm-rules/r1'], draft: draftOf() });
     const trigger = await screen.findByTestId('trigger-editor');
@@ -430,6 +450,37 @@ describe('alarm rule editor', () => {
       expect(h.stored).toHaveLength(1);
     });
     expect(lastEntry(h).content['actions']).toEqual([notify({ recipients: [{ user: 'u1' }, { roster: 'd1' }] })]);
+  });
+
+  it('UIF-U-173 a roster is told all at once or one after the other', async () => {
+    const notify = (parameters: Record<string, unknown>) => ({ on: 'raised', kind: 'notify', parameters });
+    const h = await renderAlarms({
+      initialEntries: ['/config/alarm-rules/r1'],
+      draft: draftOf(),
+      rules: [
+        rule('r1', 'Door unlocked', {
+          actions: [notify({ recipients: [{ user: 'u1' }, { step: '00:10:00', roster: 'd1' }] })],
+        } as never),
+      ],
+      routes: people,
+    });
+    const step = await screen.findByTestId('step-d1');
+    const minutes = within(step).getByRole<HTMLInputElement>('spinbutton');
+    expect(minutes.value).toBe('10');
+    const user = userEvent.setup();
+    await user.clear(minutes);
+    await user.type(minutes, '90');
+    await user.click(save());
+    await waitFor(() => {
+      expect(lastEntry(h).content['actions']).toEqual([
+        notify({ recipients: [{ user: 'u1' }, { roster: 'd1', step: '01:30:00' }] }),
+      ]);
+    });
+    await user.selectOptions(within(step).getByRole('combobox'), 'all');
+    await user.click(save());
+    await waitFor(() => {
+      expect(lastEntry(h).content['actions']).toEqual([notify({ recipients: [{ user: 'u1' }, { roster: 'd1' }] })]);
+    });
   });
 
   it('UIF-U-152 a recipient that cannot be read is shown and can be taken away; nothing chosen is left out', async () => {

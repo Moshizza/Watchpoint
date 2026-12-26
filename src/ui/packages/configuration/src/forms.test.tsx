@@ -4,7 +4,7 @@ import { problem } from '@watchpoint/operation/testing';
 import { expectNoUntranslatedText } from '@watchpoint/testing';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { lockRenewMs } from './forms/useSoftLock.ts';
+import { lockRenewMs, lockWaitMs } from './forms/useSoftLock.ts';
 import { draftOf, editPermissions, entry, locationType, problemOf, renderConfig } from './test-support/fixtures.tsx';
 
 type Harness = Awaited<ReturnType<typeof renderConfig>>;
@@ -329,6 +329,118 @@ describe('object editor', () => {
     await waitFor(() => expect(screen.queryByTestId('lock-banner')).toBeNull());
     expect(breaks).toEqual([{ reason: 'Night shift' }]);
     expect((await nameInput()).closest('fieldset')?.disabled).toBe(false);
+  });
+
+  it('UIF-U-153 the editor of an object somebody else held becomes editable, with their changes, when they let go', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let holder: string | undefined = 'user-2';
+    let name = 'Lobby';
+    const lock = (user: string) => ({
+      id: `lock-of-${user}`,
+      ref: { type: locationType, id: 'l1' },
+      user,
+      userName: user === 'user-2' ? 'Robin' : null,
+      acquiredAt: '2026-12-17T09:00:00Z',
+      expiresAt: '2026-12-17T09:30:00Z',
+    });
+    const h = await renderConfig({
+      initialEntries: ['/config/locations/l1'],
+      routes: {
+        'GET /api/v1/locations/{id}': () => ({ content: { name }, version: 2 }),
+        'GET /api/v1/config/locks/{type}/{objectId}': () =>
+          holder === undefined ? new Response(null, { status: 204 }) : lock(holder),
+        // Also answers `…/locks/{lockId}/renew`, which has the same shape.
+        'POST /api/v1/config/locks/{type}/{objectId}': ({ params }) =>
+          params['objectId'] === 'renew'
+            ? problem(404, 'config.lock.not_found')
+            : holder === undefined || holder === 'user-1'
+              ? lock((holder = 'user-1'))
+              : problem(409, 'config.lock.held_by', { args: { user: holder, since: '2026-12-17T09:00:00Z' } }),
+      },
+    });
+    const locked = async () => (await editor()).querySelector('fieldset')?.disabled;
+    expect(plain((await screen.findByTestId('lock-banner')).textContent)).toContain('Being edited by Robin since');
+    act(() => {
+      vi.advanceTimersByTime(lockWaitMs);
+    });
+    await waitFor(() => expect(paths(h, 'GET').filter((path) => path.includes('/config/locks/'))).toHaveLength(2));
+    expect(await locked()).toBe(true);
+
+    name = 'Entrance';
+    holder = undefined;
+    act(() => {
+      vi.advanceTimersByTime(lockWaitMs);
+    });
+    await screen.findByDisplayValue('Entrance');
+    await waitFor(() => expect(screen.queryByTestId('lock-banner')).toBeNull());
+    expect(await locked()).toBe(false);
+
+    // Taken over by somebody else: the next renewal finds out.
+    holder = 'user-2';
+    act(() => {
+      vi.advanceTimersByTime(lockRenewMs);
+    });
+    await screen.findByTestId('lock-banner');
+    expect(await locked()).toBe(true);
+  });
+
+  it('UIF-U-157 typed text stays when the lock was lost, and what somebody else saved meanwhile is said, not undone', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    let holder: string | undefined;
+    let live = { content: { name: 'Lobby', kind: 'zone' }, version: 2 };
+    const saved: { body: unknown; ifMatch: string | null }[] = [];
+    const lock = (holding: string) => ({
+      id: `lock-of-${holding}`,
+      ref: { type: locationType, id: 'l1' },
+      user: holding,
+      userName: holding === 'user-2' ? 'Robin' : null,
+      acquiredAt: '2026-12-17T09:00:00Z',
+      expiresAt: '2026-12-17T09:30:00Z',
+    });
+    await renderConfig({
+      initialEntries: ['/config/locations/l1'],
+      routes: {
+        'GET /api/v1/locations/{id}': () => live,
+        'PATCH /api/v1/locations/{id}': ({ body, request }) => {
+          saved.push({ body, ifMatch: request.headers.get('If-Match') });
+          return live;
+        },
+        'GET /api/v1/config/locks/{type}/{objectId}': () =>
+          holder === undefined ? new Response(null, { status: 204 }) : lock(holder),
+        'POST /api/v1/config/locks/{type}/{objectId}': ({ params }) =>
+          params['objectId'] === 'renew'
+            ? problem(404, 'config.lock.not_found')
+            : holder === undefined || holder === 'user-1'
+              ? lock((holder = 'user-1'))
+              : problem(409, 'config.lock.held_by', { args: { user: holder, since: '2026-12-17T09:00:00Z' } }),
+      },
+    });
+    await user.type(await nameInput(), ' hall');
+
+    holder = 'user-2';
+    act(() => {
+      vi.advanceTimersByTime(lockRenewMs);
+    });
+    await screen.findByTestId('lock-banner');
+    live = { content: { name: 'Lobby', kind: 'room' }, version: 3 };
+    holder = undefined;
+    act(() => {
+      vi.advanceTimersByTime(lockWaitMs);
+    });
+
+    await screen.findByTestId('conflict-prompt');
+    await waitFor(() => expect(screen.queryByTestId('lock-banner')).toBeNull());
+    expect(screen.getByDisplayValue('Lobby hall')).toBeTruthy();
+    // Saving now would send the old kind with the new version.
+    expect(screen.getByRole('button', { name: 'Save' })).toHaveProperty('disabled', true);
+
+    await user.click(screen.getByRole('button', { name: 'Reload and keep my changes' }));
+    await waitFor(() => expect(screen.queryByTestId('conflict-prompt')).toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]?.ifMatch).toBe('"3"');
+    expect(saved[0]?.body).toMatchObject({ name: 'Lobby hall', kind: 'room' });
   });
 
   it('UIF-U-021 leaving with unsaved changes asks first', async () => {

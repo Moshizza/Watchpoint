@@ -232,6 +232,31 @@ describe('what is not current', () => {
 });
 
 describe('counts of a zone', () => {
+  it('SYN-U-182 a zone with something that is not seen does not look well, by its place or by its devices', () => {
+    const points = [
+      [0, 0],
+      [9, 0],
+      [9, 9],
+    ];
+    const drawn = items([
+      { type: 'zone', location: 'loc', points },
+      { type: 'zone', devices: ['seen', 'gone'], points },
+    ]);
+    const stateOf = (byState: Record<string, number>, overall: string) => {
+      const looks = looksOf(drawn, {
+        devices: new Map([['seen', toView({ overall, properties: {}, health: {} } as unknown as DeviceState)]]),
+        counts: new Map([['loc', { kind: 'location', scopeId: 'loc', total: 2, byState }]]),
+        connected: true,
+        culture: 'en',
+        counted: () => '',
+      });
+      return [looks.get('e0')?.state, looks.get('e1')?.state];
+    };
+    expect(stateOf({ normal: 1, unknown: 1 }, 'normal')).toEqual(['unknown', 'unknown']);
+    expect(stateOf({ normalActive: 1, unknown: 1 }, 'normalActive')).toEqual(['unknown', 'unknown']);
+    expect(stateOf({ warning: 1, unknown: 1 }, 'warning')).toEqual(['warning', 'warning']);
+  });
+
   it('SYN-U-167 gives each count of a zone its word', () => {
     const drawn = items([
       {
