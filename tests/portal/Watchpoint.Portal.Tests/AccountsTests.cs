@@ -34,7 +34,9 @@ public sealed class AccountsTests(PortalDatabase database)
             .Where(e => e.Metadata.GetMetadata<IAllowAnonymous>() is not null || !Enum.TryParse<Permission>(e.Metadata.GetMetadata<IAuthorizeData>()?.Policy, out _))
             .Select(e => e.RoutePattern.RawText!).ToList();
         open.ShouldAllBe(path => path.StartsWith("/api/v1/session", StringComparison.Ordinal) || path.StartsWith("/health/", StringComparison.Ordinal)
-            || path == "/api/v1/requests" || path == "/api/v1/requests/{id:guid}" || path == "/api/v1/checkin" || path == "/api/v1/time");
+            || path == "/api/v1/requests" || path == "/api/v1/requests/{id:guid}" || path == "/api/v1/checkin" || path == "/api/v1/time"
+            // The two pages, which hold nothing of anybody.
+            || path == "/staff" || path == "/staff/{**page}" || path == "/{**page}");
 
         using var nobody = portal.Browser();
         (await nobody.StatusAsync(HttpMethod.Get, "organisations")).ShouldBe(HttpStatusCode.Unauthorized);
@@ -77,6 +79,27 @@ public sealed class AccountsTests(PortalDatabase database)
         (await sales.StatusAsync(HttpMethod.Put, $"organisations/{partner.Id}/customers/{mine.Id}")).ShouldBe(HttpStatusCode.NoContent);
         (await browser.StatusAsync(HttpMethod.Get, $"organisations/{mine.Id}")).ShouldBe(HttpStatusCode.OK);
         (await portal.AuditAsync(mine.Id)).ShouldBe(["partner.customerRemoved", "partner.customerAdded"]);
+    }
+
+    [Fact]
+    public async Task LPT_U_117_One_account_is_shown_only_to_who_may_see_its_organisation()
+    {
+        await using var portal = await PortalHarness.StartAsync(database);
+        var bank = await portal.AddOrganisationAsync(OrganisationKind.Customer);
+        var partner = await portal.AddOrganisationAsync(OrganisationKind.Partner, false, bank);
+        var clerk = await portal.AddUserAsync(bank, Roles.CustomerUser);
+
+        using var administrator = await portal.SignedInAsync(bank, Roles.CustomerAdmin);
+        var shown = await administrator.JsonAsync(HttpMethod.Get, $"users/{clerk.Id}");
+        shown.GetProperty("email").GetString().ShouldBe(clerk.Email);
+        shown.GetProperty("organisationId").GetGuid().ShouldBe(bank.Id);
+
+        // Somebody else's, also a customer's for its partner, and one that does not exist are the same answer.
+        using var other = await portal.SignedInAsync(partner, Roles.PartnerAdmin);
+        (await other.RefusalAsync(HttpMethod.Get, $"users/{clerk.Id}")).ShouldBe((HttpStatusCode.NotFound, "portal.not_found"));
+        (await other.RefusalAsync(HttpMethod.Get, $"users/{Guid.NewGuid()}")).ShouldBe((HttpStatusCode.NotFound, "portal.not_found"));
+        using var user = await portal.SignedInAsync(bank, Roles.CustomerUser);
+        (await user.StatusAsync(HttpMethod.Get, $"users/{clerk.Id}")).ShouldBe(HttpStatusCode.Forbidden);
     }
 
     [Fact]

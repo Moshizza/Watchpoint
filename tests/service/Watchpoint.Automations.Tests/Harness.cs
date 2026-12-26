@@ -70,7 +70,7 @@ internal sealed class Harness : IDisposable
         var site = new SiteTypes(Registry, catalog);
         Compiler = new FlowCompiler(_library.GetRequiredService<IExpressionCompiler>(), site, _library.GetRequiredService<IValueValidator>(), new Times(null));
         Identities = new IdentityCheck(site, Users, Rights, Rights, Time);
-        Documents = new AutomationDocuments(Store, Compiler, Identities, Calendars);
+        Documents = new AutomationDocuments(Store, Compiler, Identities, Calendars, Starters);
         Uses = new AutomationCalendars(Store, Compiler);
         Records = _library.GetRequiredService<ILogRecordTypeRegistry>();
         AutomationRecords.Register(Records);
@@ -120,6 +120,8 @@ internal sealed class Harness : IDisposable
     public IdentityCheck Identities { get; }
 
     public AutomationDocuments Documents { get; }
+
+    public FakeStarters Starters { get; } = new();
 
     public AutomationCalendars Uses { get; }
 
@@ -230,11 +232,19 @@ internal static class ProblemText
     {
         foreach (var (name, value) in problem.Args)
         {
-            (value is null or string or int or long or double or decimal or bool or List<string>).ShouldBeTrue($"{problem.Code} {name}: {value?.GetType()}");
+            (value is null or string or int or long or double or decimal or bool or List<string> or List<object?>).ShouldBeTrue($"{problem.Code} {name}: {value?.GetType()}");
         }
 
         return problem;
     }
+}
+
+/// <summary>Rules and procedures that start automations.</summary>
+internal sealed class FakeStarters : IAutomationStarters
+{
+    public List<(AutomationId Automation, AutomationStarter Starter)> All { get; } = [];
+
+    public IReadOnlyList<AutomationStarter> StartersOf(AutomationId automation, IDraftView draft) => [.. All.Where(a => a.Automation == automation).Select(a => a.Starter)];
 }
 
 internal sealed class FakeStore : IAutomationStore

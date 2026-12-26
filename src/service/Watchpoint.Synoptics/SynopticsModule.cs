@@ -28,6 +28,7 @@ public static class SynopticsModule
         ArgumentNullException.ThrowIfNull(services);
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton(settings ?? new SynopticsSettings());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Watchpoint.Api.Contracts.IFrameSources, WebPageSources>());
         services.AddModuleStorage<SynopticsDbContext>(SynopticsDbContext.ModuleName, providers => providers.Add<SynopticsPostgresDbContext>("postgres"));
         services.TryAddSingleton<ISynopticStore, SynopticStore>();
         services.TryAddSingleton(_ => new DocumentMigrator());

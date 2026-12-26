@@ -125,6 +125,9 @@ internal sealed class AccountService(PortalDbContext db, UserManager<PortalUser>
             .Where(u => (organisationId == null || u.OrganisationId == organisationId) && (!staff || u.OrganisationId == null) && (after == null || u.Id > after))
             .OrderBy(u => u.Id).Take(PageSize).ToListAsync(ct)).Select(View)];
 
+    public async Task<Outcome<UserView>> UserAsync(Actor actor, Guid id, CancellationToken ct) =>
+        await db.UsersOf(actor).AsNoTracking().SingleOrDefaultAsync(u => u.Id == id, ct) is { } user ? View(user) : Problems.NotFound;
+
     /// <summary>Creates an account of a customer or partner and sends the invitation. Staff accounts come from the company's provider.</summary>
     public async Task<Outcome<UserView>> AddUserAsync(Actor actor, NewUser request, CancellationToken ct)
     {

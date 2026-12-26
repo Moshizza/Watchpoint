@@ -350,6 +350,18 @@ public sealed class JoinTests : IDisposable
         _audit.Records.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task CLU_U_113_No_other_node_joins_while_one_is_without_a_licence_for_longer_than_its_time()
+    {
+        var node = Member("node-2", NodeState.Standby) with { StandbyUntil = _clock.GetUtcNow().AddDays(1) };
+        _members.Add(node);
+        (await Join().CreateTokenAsync(Guid.CreateVersion7(), withoutWitness: true, Ct)).ShouldBeSuccess();
+        _clock.Advance(TimeSpan.FromDays(2));
+        var refused = await Join().CreateTokenAsync(Guid.CreateVersion7(), withoutWitness: true, Ct);
+        refused.ShouldFailWith(ClusterErrors.NotLicensedCode);
+        refused.Error.Args["node"].ShouldBe("node-2");
+    }
+
     private sealed class AloneLink : IClusterPeers
     {
         public ClusterPeer? Self => null;

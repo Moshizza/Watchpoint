@@ -5,6 +5,7 @@ using Watchpoint.Automations.Internal.Compile;
 using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Automations.Internal.Storage;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Scheduling.Contracts;
 
 namespace Watchpoint.Automations.Internal.Configuration;
@@ -14,7 +15,9 @@ namespace Watchpoint.Automations.Internal.Configuration;
 /// <param name="compiler">Checks the flow.</param>
 /// <param name="identities">Checks the rights.</param>
 /// <param name="calendars">Which calendars exist.</param>
-internal sealed class AutomationDocuments(IAutomationStore store, FlowCompiler compiler, IdentityCheck identities, ICalendarUsage calendars) : IConfigModuleDocuments
+/// <param name="starters">Who starts automations from other modules.</param>
+internal sealed class AutomationDocuments(IAutomationStore store, FlowCompiler compiler, IdentityCheck identities, ICalendarUsage calendars, IAutomationStarters? starters = null)
+    : IConfigModuleDocuments
 {
     /// <summary>The module.</summary>
     public const string ModuleName = "Automations";
@@ -76,19 +79,39 @@ internal sealed class AutomationDocuments(IAutomationStore store, FlowCompiler c
 
         if (compilation.Automation is { } automation)
         {
+            var others = await OthersAsync(automation, draft, ct).ConfigureAwait(false);
             problems.AddRange(identities.Check(automation, draft.Actor).Problems);
+            problems.AddRange(AutomationCalls.Check(compilation, others.Find));
+            problems.AddRange(identities.CheckCalls(automation, others.Find));
+            if (others.NamedBy(automation.Id).Where(c => others.Find(AutomationId.From(c.Id))!.Enabled && !AutomationCalls.Fits(Compile(c.Id, c.Content, draft), automation)).ToList() is { Count: > 0 } broken)
+            {
+                problems.Add(Fields.Error(AutomationErrors.CallBreaksCaller, "/trigger",
+                    ("automations", string.Join(", ", broken.Select(c => others.Find(AutomationId.From(c.Id))!.Name.Default).Order(StringComparer.Ordinal)))));
+            }
+
+            // A warning: whoever publishes may not be allowed to change the rules. Silence would show only when the alarm is there and nothing starts.
+            if (starters?.StartersOf(automation.Id, draft).Where(s => !AutomationCalls.Starts(automation, s.Parameters, s.ByHand)).Select(s => s.By).Distinct().ToList() is { Count: > 0 } lost)
+            {
+                problems.Add(ObjectsInUse.Problem(AutomationErrors.CallBreaksAlarms, automation.Enabled ? "/trigger" : "/enabled", lost) with { Severity = ProblemSeverity.Warning });
+            }
         }
 
         return problems;
     }
 
     /// <inheritdoc />
-    public ValueTask<bool> RequiresStepUpAsync(DraftEntry entry, IDraftView draft, CancellationToken ct)
+    public async ValueTask<bool> RequiresStepUpAsync(DraftEntry entry, IDraftView draft, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(draft);
-        return ValueTask.FromResult(entry.Operation != EntryOperation.Delete && entry.Content is { } content
-            && Compile(entry.Ref.Id, content, draft).Automation is { } automation && identities.Check(automation, draft.Actor).StepUp);
+        if (entry.Operation == EntryOperation.Delete || entry.Content is not { } content || Compile(entry.Ref.Id, content, draft).Automation is not { Enabled: true } automation)
+        {
+            return false;
+        }
+
+        // What it starts counts as what it does itself, also over several automations: else the proof could be gone around.
+        var others = await OthersAsync(automation, draft, ct).ConfigureAwait(false);
+        return AutomationCalls.WithCalled(automation, others.Find).Any(a => identities.Check(a, draft.Actor).StepUp);
     }
 
     /// <summary>Compiles a document.</summary>
@@ -106,6 +129,49 @@ internal sealed class AutomationDocuments(IAutomationStore store, FlowCompiler c
     /// <param name="key">The key.</param>
     /// <returns>The problem.</returns>
     public static Problem KeyDuplicate(string key) => Fields.Error(AutomationErrors.KeyDuplicate, "/key", ("key", key));
+
+    /// <summary>The automations as they will be after the draft.</summary>
+    private async Task<Others> OthersAsync(Automation own, IDraftView draft, CancellationToken ct)
+    {
+        Dictionary<Guid, JsonElement> documents = [];
+        foreach (var record in await store.ListAsync(ct).ConfigureAwait(false))
+        {
+            documents[record.Id] = Of(record).Content;
+        }
+
+        foreach (var entry in draft.Entries.Where(e => e.Ref.Type == Type))
+        {
+            documents.Remove(entry.Ref.Id);
+            if (entry.Operation != EntryOperation.Delete && entry.Content is { } content)
+            {
+                documents[entry.Ref.Id] = content;
+            }
+        }
+
+        return new Others(own, documents);
+    }
+
+    /// <summary>The other automations, each read when it is needed.</summary>
+    private sealed class Others(Automation own, Dictionary<Guid, JsonElement> documents)
+    {
+        private readonly Dictionary<Guid, Automation?> _read = new() { [own.Id.Value] = own };
+
+        public Automation? Find(AutomationId id)
+        {
+            if (!_read.TryGetValue(id.Value, out var automation))
+            {
+                _read[id.Value] = automation = documents.TryGetValue(id.Value, out var content) ? AutomationReader.Read(id.Value, content).Automation : null;
+            }
+
+            return automation;
+        }
+
+        /// <summary>Those that start an automation; most documents do not even hold its id.</summary>
+        public IEnumerable<(Guid Id, JsonElement Content)> NamedBy(AutomationId id) => documents
+            .Where(d => d.Key != id.Value && d.Value.GetRawText().Contains(id.Value.ToString("D"), StringComparison.OrdinalIgnoreCase)
+                && Find(AutomationId.From(d.Key)) is { } caller && AutomationCalls.CalledBy(caller).Contains(id))
+            .Select(d => (d.Key, d.Value));
+    }
 
     /// <summary>Whether another live automation keeps the key, or another one of the draft takes it.</summary>
     private async ValueTask<bool> KeyTakenAsync(Guid id, string key, IDraftView draft, CancellationToken ct)

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -107,6 +108,49 @@ public sealed class AuthTests
 
         using var desktop = host.ClientFor(admin: true, kind: ClientKind.Desktop);
         (await desktop.GetAsync("/api/v1/tests/desktop", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task API_U_106_A_configuration_change_from_another_client_is_given_to_the_audit()
+    {
+        var audit = new RecordingAudit();
+        await using var host = await ApiHost.StartAsync(app =>
+        {
+            MapGuarded(app);
+            app.MapPost("/api/v1/tests/{id}/change", (string id) => Results.Ok(id)).RequirePermission("operate.devices.view").ConfigurationEndpoint().WithName("Tests_Change");
+            app.MapPost("/api/v1/tests/body", (NeededBody body) => Results.Ok(body.Count)).RequirePermission("operate.devices.view").ConfigurationEndpoint().WithName("Tests_Body");
+        }, services: s => s.AddSingleton<IRefusedRequestAudit>(audit));
+
+        using var desktop = host.ClientFor(admin: true);
+        (await desktop.PostAsync("/api/v1/tests/7/change", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        audit.Records.ShouldBeEmpty();
+
+        // A read is refused without a record: nobody tried to change anything.
+        using var web = host.ClientFor(admin: true, kind: ClientKind.Web);
+        await ProblemOf(await web.GetAsync("/api/v1/tests/desktop", Ct), HttpStatusCode.Forbidden, "api.client_kind.not_allowed");
+        audit.Records.ShouldBeEmpty();
+
+        await ProblemOf(await web.PostAsync("/api/v1/tests/7/change", null, Ct), HttpStatusCode.Forbidden, "api.client_kind.not_allowed");
+        audit.Records.ShouldBe([(ClientKind.Web, "POST", "/api/v1/tests/{id}/change")]);
+
+        // Before the body is read: one that does not fit gets the same answer, and the same record.
+        await ProblemOf(await web.PostAsJsonAsync("/api/v1/tests/body", new { count = "seven" }, Ct), HttpStatusCode.Forbidden, "api.client_kind.not_allowed");
+        audit.Records.Last().ShouldBe((ClientKind.Web, "POST", "/api/v1/tests/body"));
+        audit.Records.Count.ShouldBe(2);
+        (await desktop.PostAsJsonAsync("/api/v1/tests/body", new { count = "seven" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
+    private sealed record NeededBody(int Count);
+
+    private sealed class RecordingAudit : IRefusedRequestAudit
+    {
+        public List<(ClientKind Kind, string Method, string Route)> Records { get; } = [];
+
+        public ValueTask ConfigurationRefusedAsync(ICurrentUser user, string method, string route, string? remoteAddress, CancellationToken ct)
+        {
+            Records.Add((user.ClientKind, method, route));
+            return ValueTask.CompletedTask;
+        }
     }
 
     [Fact]

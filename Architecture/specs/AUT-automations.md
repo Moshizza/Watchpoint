@@ -91,14 +91,14 @@ something out.
 
 | Category | Blocks (type) |
 |---|---|
-| Triggers | `event` (event path + scope + payload filters), `property` (device/scope + property + condition, edge `becomesTrue`), `alarm` (transition raised/acknowledged/resolved/closed/escalated; rule, priority range, scope), `commandResult` (command, outcome), `schedule` (`when`: `cron`, `calendar` with `edge`, or `sun` with `event`, `offset`, `latitude`, `longitude`; §6), `manual` (with typed parameters; from synoptic button, alarm procedure, menu), `called` (by script/automation, typed parameters and return), `webhook` (inbound, §6.4), `maintenance` (`changes`: started/ended; §6) |
+| Triggers | `event` (event path + scope + payload filters), `property` (device/scope + property + condition, edge `becomesTrue`), `alarm` (transition raised/acknowledged/resolved/closed/escalated; rule, priority range, scope), `commandResult` (command, outcome), `schedule` (`when`: `cron`, `calendar` with `edge`, or `sun` with `event`, `offset`, `latitude`, `longitude`; §6), `manual` (with typed parameters; from synoptic button, alarm procedure, menu), `called` (by another automation or an alarm, typed `parameters`; §7.8), `webhook` (inbound, §6.4), `maintenance` (`changes`: started/ended; §6) |
 | Conditions | `if` (`condition`: an expression, branches `then`/`else`; the groups of the editor are written as one expression), `switch` (`value`: an expression; `cases` with `branch` and `equals`; else `default`) |
-| Actions | `command` (`target` `deviceId` or `selector`; await `accepted|completed|verified`; outputs `succeeded`/`failed`/`total` counts), `raiseAlarm` (`text`, `priority`, `deviceId`; output `alarm`), `updateAlarm` (`alarm`, `priority`, `comment`), `comment` (`alarm`, `text`), `closeAlarm` (`alarm`, `report`), `notify` (`recipients`, `channels`, `subject`, `text`, `priority`): §7.7, `showOnScreens` (synoptic, cameras, popup message → workstations/user groups), `setVirtual` (virtual device property, SCR), `startAutomation` (fire-and-forget or await), `callScript` (function, typed args, result into variable), `bookmark`, `snapshot`, `setVariable` (`variable`, `value`: an expression). `http` is left out for now (decision T8.01) |
+| Actions | `command` (`target` `deviceId` or `selector`; await `accepted|completed|verified`; outputs `succeeded`/`failed`/`total` counts), `raiseAlarm` (`text`, `priority`, `deviceId`; output `alarm`), `updateAlarm` (`alarm`, `priority`, `comment`), `comment` (`alarm`, `text`), `closeAlarm` (`alarm`, `report`), `notify` (`recipients`, `channels`, `subject`, `text`, `priority`): §7.7, `showOnScreens` (synoptic, cameras, popup message → workstations/user groups), `setVirtual` (virtual device property, SCR), `startAutomation` (`automationId`, `parameters`, `await` `started|finished`, `timeout`; output `run`): §7.8, `callScript` (function, typed args, result into variable), `bookmark`, `snapshot`, `setVariable` (`variable`, `value`: an expression). `http` is left out for now (decision T8.01) |
 | Flow | `end` (`status` succeeded/failed, `message`), `wait` (`duration`, shorter than `maxDuration`), `waitUntil` (`condition` + `timeout` → branches `met`/`timeout`), `repeat` (`count` ≤ 100, `body`), `parallel` (`branches`, `join` all/any), `try` (`body` → branches `done`/`failed`); what they do: §7.1b |
 | Operator | `askOperator` (audience users/groups/workstations; kind confirm/choose/text; text localized; timeout + default; outputs `answer`, `answered`, `answeredBy`): §7.4 |
 
-**What runs today.** The triggers `event`, `property`, `alarm`, `commandResult`, `schedule`, `maintenance`, `manual` and the steps `command`, `raiseAlarm`, `updateAlarm`, `comment`,
-`closeAlarm`, `notify`, `askOperator`, `if`, `switch`, `setVariable`, `wait`, `waitUntil`, `repeat`, `parallel`, `try`, `end` can be published. Every other one of the table is refused with `aut.block.not_available`, so that nobody publishes
+**What runs today.** The triggers `event`, `property`, `alarm`, `commandResult`, `schedule`, `maintenance`, `manual`, `called` and the steps `command`, `raiseAlarm`, `updateAlarm`, `comment`,
+`closeAlarm`, `notify`, `askOperator`, `startAutomation`, `if`, `switch`, `setVariable`, `wait`, `waitUntil`, `repeat`, `parallel`, `try`, `end` can be published. Every other one of the table is refused with `aut.block.not_available`, so that nobody publishes
 a flow of which a part would silently not run.
 
 Expressions (EXP) and placeholders `{{…}}` name the same things; a placeholder is a name, never an expression. A text that is nothing but
@@ -106,10 +106,10 @@ one placeholder keeps the type of its value.
 
 | Name | Members |
 |---|---|
-| `trigger` | `time`; from a device `device`, `deviceName`, `type`, `location` (ids as text); `event`: `event`, `severity`, `payload.<field>`; `alarm`: `alarm`, `transition`, `rule`, `ruleKey`, `priority`; `commandResult`: `command`, `commandId`, `outcome`; `manual`: `user`, `parameters.<name>`; `schedule`: `edge` (`start`/`end`) of a calendar, `time` is the planned time; `maintenance`: `change` (`started`/`ended`), `period`, `wholeSite` |
+| `trigger` | `time`; from a device `device`, `deviceName`, `type`, `location` (ids as text); `event`: `event`, `severity`, `payload.<field>`; `alarm`: `alarm`, `transition`, `rule`, `ruleKey`, `priority`; `commandResult`: `command`, `commandId`, `outcome`; `manual`: `user`, `parameters.<name>`; `called`: `caller` (key of the automation or alarm rule), `callerRun`, `alarm` (when an alarm started it), `parameters.<name>`; `schedule`: `edge` (`start`/`end`) of a calendar, `time` is the planned time; `maintenance`: `change` (`started`/`ended`), `period`, `wholeSite` |
 | `vars` | The variables |
 | `steps.<id>` | `succeeded`, `failed`, `total` of a command step, `alarm` (id as text) of a `raiseAlarm` step, `answer`, `answered`, `answeredBy` of an `askOperator` step, that may have run **before** (not one of another branch) |
-| `device` | The device of the trigger as it is now, in expressions only; not with `manual`, `schedule`, `maintenance`. In the condition of a `property` trigger it is what is watched |
+| `device` | The device of the trigger as it is now, in expressions only; not with `manual`, `called`, `schedule`, `maintenance`. In the condition of a `property` trigger it is what is watched |
 
 `now`, `inSchedule("key")` and the functions of EXP §4.4 are there too. A member that does not exist is an error, not an empty value.
 
@@ -144,6 +144,26 @@ Every command is authorised again when it is sent (CMD §5). Publishing checks w
 | **Step-up** (CFG §7.1): publishing needs a fresh proof when a step can send a command of critical risk, when the right of the identity asks for it, or with `safety`. A placeholder in an argument counts as its most dangerous value | `identity.stepup.required` |
 
 An automation that is **not enabled** gets these as warnings and needs no proof: switching one off must never fail for want of a right.
+
+### 5.2 Automations that start each other
+
+Checked with the documents of all automations as they will be after the draft (`AutomationCalls`):
+
+| Check | Problem |
+|---|---|
+| The other one starts by a call | `aut.call.not_called` |
+| What the step gives is what the other one takes: required, known, of the type | `common.value.required`, `common.value.not_allowed`, `aut.expression.type` at `/parameters/<name>` |
+| The other one is on | `aut.call.disabled` (warning) |
+| **No circle**, directly or through others, and at most 5 in a row, as at the start (§7.2) | `aut.call.circle`, `aut.call.too_deep`, with the names in their order |
+| The identity has `automations.run` for the whole place of the other one | `aut.identity.missing_rights` |
+| An automation that others start still takes what they give; they can change in the same draft | `aut.call.breaks_caller` |
+| Alarm rules and procedures that start this one still can: it is on, is started in that way, and takes what they give. Asked through the host (`IAutomationStarters`), as they will be after the draft, rules that are off included | `aut.call.breaks_alarms` (warning, with `references`: who may not see alarm rules is told how many) |
+
+- An automation that another one starts is not deleted (reference).
+- `automations.run` is a right of the identity as every other: whoever publishes must hold it too, for the same place (`aut.identity.not_delegable`, §5.1). Nobody
+  reaches through an identity an automation they could not start themselves.
+- Automations give nothing back but whether they succeeded.
+- **A proof**: whoever publishes an automation, or starts it by hand, needs one when it, or anything it starts over any number of automations, needs one (§5.1).
 
 ## 6. Triggers (T8.01)
 
@@ -193,7 +213,7 @@ An automation that is **not enabled** gets these as warnings and needs no proof:
     1,000 characters.
   - `clientKey` (at most 64 characters): the same user, automation and key within 20 minutes is the same start, on every node. The first record of
     the log counts.
-- Called by a script or another automation: with those parts.
+- Called by another automation or an alarm: §7.8. By a script: with SCR.
 - **Webhook**: `POST /api/v1/automations/hooks/{hookId}` with HMAC-SHA256 signature header
   (`X-Watchpoint-Signature`, secret per hook in SEC) or shared token; body JSON validated
   against the hook's parameter schema; rate-limited 60/min per hook.
@@ -381,6 +401,19 @@ The steps go through `IAutomationEffects` (the host connects it to ALM and NOT) 
   that is cancelled raises none. The failures of one automation are one alarm while it is open.
 - **No circle.** The records of what a run does to alarms name the run, so an automation that starts from its own alarm is a loop like one through commands (§7.2).
 
+### 7.8 Starting another automation
+
+- `startAutomation` writes the request into `WP_AUT`, with the run as its cause: the rule against loops (§7.2) and all other rules of a start hold for it. The id of
+  the new run comes from the step, so the next engine finds it and starts none twice.
+- **`await: started`** (default): the step is done when the other one runs or has its place in the queue. **`finished`**: it waits for the end, `timeout` at most
+  (default 5 min, shorter than `maxDuration`). The other one is not ended with the step, nor with the run that started it.
+- The step fails with the reason why the other one did not start (§7.2), with `aut.call.failed` when it waited and the other one did not succeed, with
+  `aut.step.timed_out`, or with `aut.call.not_called`, `aut.call.parameters`, `aut.identity.missing_rights` when the other one is not what it was at the publish.
+- The other one acts as its own identity. Its run says which run started it (`callerRun`).
+- **From outside** (`IAutomationStarts`): the action of an alarm rule starts a `called` automation, as an identity with `automations.run`, with a reason that gives the
+  id of the run (ALM §14). The step of a procedure is a start by hand of a `manual` one (ALM §12).
+- An engine that takes a step over after 15 min and finds no run of it does not start one: the outcome is unknown.
+
 ## 8. Dry run (T8.01)
 
 `POST /api/v1/automations/{id}/test { triggerPayload | sampleRecordId, mode: dryRun | realOnTestDevices, testDevices? }`:
@@ -448,7 +481,7 @@ Health (HLT §5): `configuration.automations` is an error when an automation tha
 Live topic `automationRuns` (filter automation ids/status) and `automationTasks` (own).
 
 Problems of a document (§5): `aut.key.duplicate`, `aut.block.not_available`, `aut.trigger.event_unknown`,
-`aut.trigger.scope_empty`, `aut.trigger.no_property`, `aut.trigger.never`, `aut.flow.empty`, `aut.flow.too_deep`, `aut.flow.start_unclear`, `aut.flow.cycle`, `aut.flow.step_unknown`, `aut.flow.branch_twice`,
+`aut.trigger.scope_empty`, `aut.trigger.no_property`, `aut.trigger.never`, `aut.call.not_called`, `aut.call.disabled`, `aut.call.circle`, `aut.call.too_deep`, `aut.call.breaks_caller`, `aut.call.breaks_alarms`, `aut.call.parameters`, `aut.call.failed`, `aut.flow.empty`, `aut.flow.too_deep`, `aut.flow.start_unclear`, `aut.flow.cycle`, `aut.flow.step_unknown`, `aut.flow.branch_twice`,
 `aut.flow.branch_unknown`, `aut.expression.invalid`, `aut.expression.type`, `aut.placeholder.unknown`, `aut.calendar.unknown`,
 `aut.variable.unknown`, `aut.command.unsupported`, `aut.command.approval_required`, `aut.target.empty`, `aut.target.not_published`,
 `aut.identity.unusable`, `aut.identity.missing_rights`, `aut.identity.rights_by_calendar`, `aut.identity.priorities`, `aut.identity.not_delegable`,
