@@ -54,6 +54,11 @@ internal sealed class Viewer(string agent, TicketGrant grant, WebSocket client, 
 
     public void Dispose() => _sending.Dispose();
 
+    /// <summary>Tells the client that there is no stream.</summary>
+    /// <param name="reason">Why, one of <see cref="EndReasons"/>.</param>
+    /// <returns>A task that ends with the connection.</returns>
+    public Task RefuseAsync(string reason) => CloseClientAsync(reason, Task.CompletedTask);
+
     /// <summary>Serves the viewer until the stream ends.</summary>
     /// <param name="ct">The client is gone, or the node stops.</param>
     /// <returns>Why it ended.</returns>

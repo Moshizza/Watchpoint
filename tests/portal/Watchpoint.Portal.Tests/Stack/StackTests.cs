@@ -227,6 +227,17 @@ public sealed class StackTests(StackFixture stack) : IClassFixture<StackFixture>
     }
 
     [Fact]
+    public async Task LPT_I_011_The_pages_in_a_browser_from_the_invitation_to_the_second_factor()
+    {
+        var organisation = await stack.Portal.AddOrganisationAsync(OrganisationKind.Customer, requireSecondFactor: true);
+        var administrator = await stack.Portal.AddUserAsync(organisation, Roles.CustomerAdmin);
+        var output = await stack.BrowserAsync(administrator.Email!, PortalHarness.Password);
+        TestContext.Current.TestOutputHelper!.WriteLine(output);
+        output.ShouldMatch("[1-9][0-9]* passed");
+        output.ShouldNotContain("skipped");
+    }
+
+    [Fact]
     public async Task LPT_I_010_A_thousand_check_ins_in_a_minute()
     {
         const int Sites = 250;

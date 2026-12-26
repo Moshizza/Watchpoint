@@ -2,6 +2,7 @@ using System.Diagnostics.Metrics;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Lifecycle;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Pipeline.Contracts;
 
@@ -13,7 +14,8 @@ namespace Watchpoint.Alarms.Internal.Actions;
 /// <param name="Action">The action.</param>
 /// <param name="Index">The index of the action in <see cref="AlarmRule.Actions"/>.</param>
 /// <param name="At">When the transition happened.</param>
-internal sealed record AlarmActionRequest(Alarm Alarm, AlarmRule Rule, AlarmActionSpec Action, int Index, DateTimeOffset At);
+/// <param name="Cause">The run of an automation that made the transition.</param>
+internal sealed record AlarmActionRequest(Alarm Alarm, AlarmRule Rule, AlarmActionSpec Action, int Index, DateTimeOffset At, AutomationRunId? Cause = null);
 
 /// <summary>Runs the actions of one kind (spec ALM §14). Kinds without a handler (their module is not there yet) are ignored with a warning.</summary>
 internal interface IAlarmActionHandler
@@ -173,7 +175,7 @@ internal sealed class AlarmActionRunner
                 continue;
             }
 
-            var request = new AlarmActionRequest(transition.Alarm, rule, action, i, transition.At);
+            var request = new AlarmActionRequest(transition.Alarm, rule, action, i, transition.At, transition.Actor.Run);
             var partition = context.Partition;
             context.EnqueueSideEffect(new SideEffect(EffectId(transition, i), SideEffectClass.AlarmAction, "alarm." + AlarmMetrics.Camel(action.Kind.ToString()),
                 ct => RunAsync(handler, request, partition, recorder, ct), Timeout + TimeSpan.FromSeconds(5)));

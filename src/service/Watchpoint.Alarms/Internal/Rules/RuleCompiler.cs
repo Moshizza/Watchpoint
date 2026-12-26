@@ -217,8 +217,8 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
 
         for (var i = 0; i < rule.Actions.Count; i++)
         {
-            // A stored rule goes on raising alarms although its message was never read; it is refused when it is saved again.
-            if (Actions.AlarmActionParameters.Check(rule.Actions[i]) is { } invalid && !(stored && rule.Actions[i].Kind == AlarmActionKind.Notify))
+            // A stored rule goes on raising alarms although its message was never read, or its automation never started; it is refused when it is saved again.
+            if (Actions.AlarmActionParameters.Check(rule.Actions[i]) is { } invalid && !(stored && rule.Actions[i].Kind is (AlarmActionKind.Notify or AlarmActionKind.Automation)))
             {
                 problems.Add(Problem(AlarmErrors.RuleActionInvalid, $"/actions/{i}/parameters{invalid}"));
             }

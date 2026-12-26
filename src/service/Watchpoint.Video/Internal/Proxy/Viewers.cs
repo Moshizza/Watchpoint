@@ -91,6 +91,13 @@ internal sealed class Viewers
         var reason = EndReasons.GatewayLost;
         try
         {
+            if (!counted)
+            {
+                // It came too late, or the camera is gone meanwhile: nothing is shown, and nothing is said to be.
+                await viewer.RefuseAsync(reason).ConfigureAwait(false);
+                return;
+            }
+
             // Before the first picture, and without the record there is none.
             if (stream.Playback is { } playback)
             {

@@ -294,6 +294,10 @@ public sealed partial class ConnectionApiTests
 
         (await CodeAsync(await admin.PostAsJsonAsync(path, new { toVersion = "1.5.0" }, Ct))).ShouldBe((HttpStatusCode.Conflict, IntegrationErrors.UpgradeInProgress));
         (await admin.GetFromJsonAsync<JsonElement>($"/api/v1/connections/{id.Value:D}", Ct)).GetProperty("upgrading").GetBoolean().ShouldBeTrue();
+
+        // A cancel that comes before the upgrade has begun refuses it: there is nothing to roll back yet.
+        await h.SettledAsync();
+        ConnectionUpgradeTests.Phase(h, id).ShouldBe(UpgradePhase.Canary);
         (await admin.PostAsJsonAsync(path + "/cancel", new { }, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         await h.AdvanceUntilAsync(() => ConnectionUpgradeTests.Phase(h, id) == UpgradePhase.RolledBack, TimeSpan.FromSeconds(1), "the cancel rolls back");
 

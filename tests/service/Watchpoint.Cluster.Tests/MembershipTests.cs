@@ -2,6 +2,7 @@ using Shouldly;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Cluster.Internal.Membership;
 using Watchpoint.Cluster.Tests.Support;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Time;
 using Xunit;
@@ -42,6 +43,57 @@ public sealed class MembershipTests
         stored.SiteId.ShouldBe(cluster.SiteId);
         await cts.CancelAsync();
         await Should.ThrowAsync<OperationCanceledException>(loop);
+    }
+
+    [Fact]
+    public void CLU_U_107_The_clock_of_another_node_is_measured_by_its_youngest_heartbeats()
+    {
+        var clock = new TestClock();
+        var clocks = new PeerClocks(new ClusterSettings(), clock);
+        var peer = NodeId.New();
+        void Beat(double ahead, double late, NodeState state = NodeState.Active)
+        {
+            clock.Advance(TimeSpan.FromSeconds(2));
+            var now = clock.GetUtcNow();
+            clocks.Seen(new NodeInfo(peer, "b", new HashSet<NodeRole>(), state, "1", [], "linux", now.AddSeconds(ahead - late), NodeLoad.Empty), now);
+        }
+
+        double? Offset() => clocks.Offsets.SingleOrDefault()?.Offset.TotalSeconds;
+
+        // Old heartbeats at the start of the watch say nothing, slow moments neither.
+        Beat(ahead: 3, late: 1);
+        Beat(3, 0.9);
+        Beat(3, 0);
+        Beat(3, 1);
+        Offset().ShouldBeNull();
+        Beat(3, 1);
+        Offset()!.Value.ShouldBe(3, 0.001);
+        for (var i = 0; i < PeerClocks.Window; i++)
+        {
+            Beat(-4, i % 5);
+        }
+
+        Offset()!.Value.ShouldBe(-4, 0.001, "set back: measured anew");
+
+        // The same heartbeat again, after a cut, changes nothing.
+        var before = clock.GetUtcNow();
+        clock.Advance(TimeSpan.FromSeconds(5));
+        for (var i = 0; i < 20; i++)
+        {
+            clocks.Seen(new NodeInfo(peer, "b", new HashSet<NodeRole>(), NodeState.Active, "1", [], "linux", before.AddSeconds(-4 - ((PeerClocks.Window - 1) % 5)), NodeLoad.Empty), clock.GetUtcNow());
+        }
+
+        Offset()!.Value.ShouldBe(-4, 0.001);
+        clock.Advance(TimeSpan.FromSeconds(5));
+        Offset().ShouldBeNull("not seen for 10 s");
+        for (var i = 0; i < PeerClocks.Needed; i++)
+        {
+            Beat(0, 0);
+        }
+
+        Offset()!.Value.ShouldBe(0, 0.001);
+        Beat(0, 0, NodeState.Left);
+        Offset().ShouldBeNull();
     }
 
     [Fact]
