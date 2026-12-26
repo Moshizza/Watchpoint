@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { mayShow, widgetOf } from './widgets.ts';
 
 describe('widgets', () => {
-  it('SYN-U-049 knows the widgets drawn over the plan, and shows no list it could not filter', () => {
+  it('SYN-U-049 knows the widgets drawn over the plan, with the filter of its lists', () => {
     expect(widgetOf({ type: 'widget', widget: 'clock' })).toEqual({ kind: 'clock' });
     expect(widgetOf({ type: 'widget', widget: 'stateCounters', location: 'l' })).toEqual({
       kind: 'counters',
@@ -12,8 +12,13 @@ describe('widgets', () => {
     expect(widgetOf({ type: 'widget', widget: 'alarmList', filter: { devices: ['d'] } })).toEqual({
       kind: 'alarms',
       devices: ['d'],
+      locations: [],
     });
-    expect(widgetOf({ type: 'widget', widget: 'alarmList', filter: { locations: ['l'] } })).toBeUndefined();
+    expect(widgetOf({ type: 'widget', widget: 'eventList', filter: { locations: ['l'] } })).toEqual({
+      kind: 'events',
+      devices: [],
+      locations: ['l'],
+    });
     expect(widgetOf({ type: 'shape' })).toBeUndefined();
   });
 

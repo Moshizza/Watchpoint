@@ -1,13 +1,17 @@
-import { useApiQuery } from '@watchpoint/api-client/react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useApiClient, useApiQuery } from '@watchpoint/api-client/react';
 import { useCulture, useT } from '@watchpoint/i18n';
 import type { AggregateCounts } from '@watchpoint/live';
 import { StateBadge } from '@watchpoint/ui';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { useAlarms } from '../alarms/AlarmsContext.tsx';
 import { compareAlarms } from '../alarms/model.ts';
 import { useAlarmText } from '../alarms/text.ts';
 import { useOperation } from '../app/context.tsx';
+import { useLiveEvents } from '../events/hooks.ts';
+import { useEventTitle } from '../events/EventRow.tsx';
+import { useLiveStale } from '../shell/useLiveStatus.ts';
 import { toBadgeState } from '../shared/states.ts';
 import type { DrawItem } from './drawList.ts';
 import type { View } from './stage.ts';
@@ -61,7 +65,9 @@ function One(props: { widget: Widget; label: string; counts: ReadonlyMap<string,
     ) : widget.kind === 'counters' ? (
       <Counters counts={props.counts.get(widget.location)} />
     ) : widget.kind === 'alarms' && extensions.some((e) => e.id === 'alarms') ? (
-      <Alarms devices={widget.devices} />
+      <Alarms devices={widget.devices} locations={widget.locations} />
+    ) : widget.kind === 'events' ? (
+      <Events devices={widget.devices} locations={widget.locations} />
     ) : widget.kind === 'web' ? (
       <WebPage url={widget.url} title={props.label || t('synoptics.widget.web')} />
     ) : (
@@ -136,15 +142,34 @@ function Counters({ counts }: { counts: AggregateCounts | undefined }) {
   );
 }
 
-function Alarms({ devices }: { devices: readonly string[] }) {
+function Alarms({ devices, locations }: { devices: readonly string[]; locations: readonly string[] }) {
   const t = useT('app');
+  const api = useApiClient();
   const { live } = useAlarms();
   const { title } = useAlarmText();
-  if (!live.ready) {
+  const open = [...live.items.keys()].sort().join();
+  // Which alarms are in a place only the server knows: asked again when the open alarms change.
+  const there = useQuery({
+    queryKey: ['synoptic-alarms-in', locations, open],
+    queryFn: () =>
+      api.request(
+        'GET',
+        `/api/v1/alarms?${locations.map((id) => `location=${encodeURIComponent(id)}`).join('&')}`,
+      ) as Promise<readonly { id: string }[]>,
+    enabled: locations.length > 0 && live.ready,
+    placeholderData: keepPreviousData,
+    gcTime: 0,
+  });
+  if (there.error !== null && locations.length > 0) {
+    return <p role="status">{t('synoptics.notRead')}</p>;
+  }
+  if (!live.ready || (locations.length > 0 && there.data === undefined)) {
     return <p role="status">{t('synoptics.loading')}</p>;
   }
+  const within = locations.length === 0 ? undefined : new Set(there.data?.map((a) => a.id));
   const alarms = [...live.items.values()]
     .filter((a) => devices.length === 0 || (a.device !== null && devices.includes(a.device)))
+    .filter((a) => within === undefined || within.has(a.id))
     .sort(compareAlarms)
     .slice(0, listed);
   return alarms.length === 0 ? (
@@ -154,6 +179,39 @@ function Alarms({ devices }: { devices: readonly string[] }) {
       {alarms.map((alarm) => (
         <li key={alarm.id} className="truncate">
           {title(alarm)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The newest events of the places and devices named, live (topic `events`; the server says what may be seen). */
+function Events({ devices, locations }: { devices: readonly string[]; locations: readonly string[] }) {
+  const t = useT('app');
+  const { culture } = useCulture();
+  const title = useEventTitle();
+  const filter = useMemo(
+    () => ({
+      ...(devices.length === 0 ? {} : { entities: devices }),
+      ...(locations.length === 0 ? {} : { locationsSubtree: locations }),
+    }),
+    [devices, locations],
+  );
+  const { events, ready } = useLiveEvents(filter);
+  const stale = useLiveStale();
+  if (!ready || stale) {
+    return <p role="status">{t('synoptics.loading')}</p>;
+  }
+  return events.length === 0 ? (
+    <p className="text-wp-text-muted">{t('synoptics.noEvents')}</p>
+  ) : (
+    <ul>
+      {events.slice(0, listed).map((event) => (
+        <li key={event.id} className="truncate">
+          <time dateTime={event.sourceTime ?? event.receivedTime}>
+            {new Date(event.sourceTime ?? event.receivedTime).toLocaleTimeString(culture)}
+          </time>{' '}
+          {title(event)}
         </li>
       ))}
     </ul>

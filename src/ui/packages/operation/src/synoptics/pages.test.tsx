@@ -593,3 +593,52 @@ describe('widgets on a plan', () => {
     app.unmount();
   });
 });
+
+describe('list widgets on a plan', () => {
+  it('SYN-U-049 lists the alarms of a place as the server says them, and follows the events of the place', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const widget = (id: string, kind: string) => ({
+      id,
+      layer: 'l',
+      type: 'widget',
+      widget: kind,
+      filter: { locations: ['loc-1'] },
+    });
+    const app = await renderOperation({
+      routes: {
+        ...routes,
+        'GET /api/v1/site': () => ({ id: 's', name: { default: 'Main' }, defaultTimezone: 'UTC', version: 1 }),
+        'GET /api/v1/alarms': ({ request }) =>
+          new URL(request.url).searchParams.get('location') === 'loc-1' ? [{ id: 'in' }] : [],
+        'GET /api/v1/synoptics/{id}': () => ({
+          version: 1,
+          document: { ...document('Lists'), elements: [widget('a', 'alarmList'), widget('e', 'eventList')] },
+        }),
+      },
+      signedIn: true,
+      initialEntries: ['/synoptics/p1'],
+      extensions: [synopticsExtension, alarmsExtension],
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    await screen.findByRole('region', { name: 'Alarms' });
+    act(() =>
+      app.live.emitSnapshot(
+        'alarms',
+        [
+          alarm({ id: 'in', ruleKey: 'rule.inside', titleKey: '' }),
+          alarm({ id: 'out', ruleKey: 'rule.outside', titleKey: '' }),
+        ],
+        1,
+      ),
+    );
+    const list = screen.getByRole('region', { name: 'Alarms' });
+    expect(await within(list).findByText('rule.inside')).toBeDefined();
+    expect(within(list).queryByText('rule.outside')).toBeNull();
+    await waitFor(() => expect(app.live.subscriptions.get('events')?.filter).toEqual({ locationsSubtree: ['loc-1'] }));
+    width.mockRestore();
+    height.mockRestore();
+    app.unmount();
+  });
+});

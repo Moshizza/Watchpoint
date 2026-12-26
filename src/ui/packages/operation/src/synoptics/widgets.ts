@@ -4,10 +4,18 @@ import { isRecord, str, type Fields } from './document.ts';
 export type Widget =
   | { readonly kind: 'clock' }
   | { readonly kind: 'counters'; readonly location: string }
-  /** `devices` empty: every alarm the caller sees. */
-  | { readonly kind: 'alarms'; readonly devices: readonly string[] }
+  /** Both empty: everything the caller sees; both given: of those devices, in those places. */
+  | { readonly kind: 'alarms'; readonly devices: readonly string[]; readonly locations: readonly string[] }
+  | { readonly kind: 'events'; readonly devices: readonly string[]; readonly locations: readonly string[] }
   | { readonly kind: 'video' }
   | { readonly kind: 'web'; readonly url: string };
+
+const ids = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []);
+
+function filterOf(e: Fields) {
+  const filter = isRecord(e.filter) ? (e.filter as Readonly<Record<string, unknown>>) : {};
+  return { devices: ids(filter['devices']), locations: ids(filter['locations']) };
+}
 
 export function widgetOf(e: Fields): Widget | undefined {
   if (e.type !== 'widget') {
@@ -26,15 +34,10 @@ export function widgetOf(e: Fields): Widget | undefined {
       const location = str(e.location);
       return location === undefined ? undefined : { kind: 'counters', location };
     }
-    case 'alarmList': {
-      const filter = isRecord(e.filter) ? (e.filter as Readonly<Record<string, unknown>>) : {};
-      // A filter by place cannot be applied here yet: better no list than one that shows what it should not.
-      if (Array.isArray(filter['locations']) && filter['locations'].length > 0) {
-        return undefined;
-      }
-      const devices = Array.isArray(filter['devices']) ? filter['devices'] : [];
-      return { kind: 'alarms', devices: devices.filter((d): d is string => typeof d === 'string') };
-    }
+    case 'alarmList':
+      return { kind: 'alarms', ...filterOf(e) };
+    case 'eventList':
+      return { kind: 'events', ...filterOf(e) };
     default:
       return undefined;
   }
