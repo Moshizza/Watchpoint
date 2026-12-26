@@ -31,7 +31,12 @@ public sealed class LiveTests : AlarmRig
     private readonly Internal.Actions.AlarmPopupChannel _popups = new();
     private readonly FakeUserNames _names = new();
 
-    public LiveTests() => _topic = new AlarmsTopic(Runtime, Query, Bands, _notices, _popups, new Viewers(), names: _names);
+    public LiveTests()
+    {
+        _granted.Groups[_operators] = [_member];
+        _granted.GroupNames = (group, language) => group == _operators ? $"Operators ({language})" : null;
+        _topic = new AlarmsTopic(Runtime, Query, Bands, _notices, _popups, _granted, names: _names, rights: _rights);
+    }
 
     internal AlarmRuntime Runtime => _runtime;
 
@@ -58,13 +63,6 @@ public sealed class LiveTests : AlarmRig
 
             _sent.Enqueue((session, notice));
         }
-    }
-
-    private sealed class Viewers : IAlarmViewerDirectory
-    {
-        public AlarmViewer Viewer(UserId user) => new(user == _member ? new HashSet<UserGroupId> { _operators } : []);
-
-        public string? GroupName(UserGroupId group, string language) => group == _operators ? $"Operators ({language})" : null;
     }
 
     private sealed class User(SessionId session, IVisibleScope? scope = null, UserId? user = null, ChangingScope? changing = null) : ICurrentUser
@@ -137,6 +135,23 @@ public sealed class LiveTests : AlarmRig
     }
 
     [Fact]
+    public async Task ALM_U_239_An_alarm_says_whether_the_reader_may_acknowledge_it()
+    {
+        var rule = Load();
+        var (mine, other) = (Raise(rule, Ids.D1), Raise(rule, Ids.D2));
+        _granted.Grants = (user, permission, alarm) => new AlarmRight(user == _member && permission == AlarmPermissions.Acknowledge && alarm.Source.Device == Ids.D1);
+
+        var (subscription, sink) = await Subscribe("{}");
+        sink.Snapshot_.Where(a => a.MayAcknowledge).Select(a => a.Id).ShouldBe([mine.Id.Value]);
+
+        // The next change says it as it is then; what leaves the list says nothing.
+        _granted.Grants = (_, _, alarm) => new AlarmRight(alarm.Source.Device == Ids.D2);
+        (await _service.CommentAsync(other.Id, _op, "seen", null, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        await subscription.SettledAsync();
+        (sink.Deltas[^1].Id, sink.Deltas[^1].MayAcknowledge).ShouldBe((other.Id.Value, true));
+    }
+
+    [Fact]
     public async Task ALM_U_188_An_alarm_carries_the_names_of_who_acknowledged_and_owns_it()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -158,11 +173,13 @@ public sealed class LiveTests : AlarmRig
         (again.AcknowledgedByName, again.OwnerUser, again.OwnerUserName).ShouldBe(("Olga Renamed", _member.Value, null));
 
         // A group, in the reader's language; an unknown one has no name.
+        var unknown = UserGroupId.New();
+        _granted.Groups[unknown] = [_member];
         (await _service.TransferAsync(alarm.Id, _op, new AlarmOwner(null, _operators), null, ct)).IsSuccess.ShouldBeTrue();
         await subscription.SettledAsync();
         (sink.Deltas[^1].OwnerGroup, sink.Deltas[^1].OwnerGroupName).ShouldBe((_operators.Value, "Operators (en)"));
         _topic.Dto(_query.Get(alarm.Id).Value, "fr").OwnerGroupName.ShouldBe("Operators (fr)");
-        (await _service.TransferAsync(alarm.Id, _op, new AlarmOwner(null, UserGroupId.New()), null, ct)).IsSuccess.ShouldBeTrue();
+        (await _service.TransferAsync(alarm.Id, _op, new AlarmOwner(null, unknown), null, ct)).IsSuccess.ShouldBeTrue();
         _topic.Dto(_query.Get(alarm.Id).Value, "en").OwnerGroupName.ShouldBeNull();
     }
 

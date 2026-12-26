@@ -1,0 +1,234 @@
+import Konva from 'konva';
+import type { DrawItem } from './drawList.ts';
+import { lighten, set } from './konvaKit.ts';
+import type { LiveLook } from './looks.ts';
+import type { PictureNodes } from './pictureNodes.ts';
+import { symbolPath } from './pictures.ts';
+import type { StageOptions } from './stage.ts';
+
+interface Deps {
+  readonly options: StageOptions;
+  readonly pictures: PictureNodes;
+  readonly elements: Konva.Layer;
+  /** The items on the canvas now. */
+  readonly drawn: () => readonly { readonly item: DrawItem; readonly node: Konva.Group }[];
+  readonly isShown: (item: DrawItem, look: LiveLook | undefined) => boolean;
+}
+
+/** What the live data adds to the drawing of the items. */
+export function createStageLooks({ options, pictures, elements, drawn, isShown }: Deps) {
+  /** What an item shows now, and what was added to show it. */
+  interface Dressed {
+    added: Konva.Node[];
+    release: (() => void) | undefined;
+    /** Puts back what the look changed of the item's own drawing. */
+    restore: (() => void) | undefined;
+  }
+  const shown = new Map<string, Dressed & { key: string }>();
+  const blinking = new Set<Konva.Group>();
+  let looks: ReadonlyMap<string, LiveLook> = new Map();
+  // One animation for everything that blinks: 1 Hz, between full and faint.
+  const blink = new Konva.Animation((frame) => {
+    const faint = Math.floor((frame?.time ?? 0) / 500) % 2 === 1;
+    blinking.forEach((node) => node.opacity(faint ? 0.3 : 1));
+  }, elements);
+
+  const clear = (id: string) => {
+    const was = shown.get(id);
+    was?.restore?.();
+    was?.added.forEach((node) => node.destroy());
+    was?.release?.();
+    shown.delete(id);
+  };
+
+  const dress = (item: DrawItem, node: Konva.Group, look: LiveLook) => {
+    const colour = options.stateColour?.(look.state) ?? options.colour('muted');
+    const painted = (value: string | undefined) => (value === 'state' ? colour : value);
+    const added: Konva.Node[] = [];
+    let release: (() => void) | undefined;
+    const restores: (() => void)[] = [];
+    const still = look.blink && options.reducedMotion === true;
+    const symbol = item.shapes.find((s) => s.draw === 'symbol');
+    if (symbol !== undefined) {
+      const half = symbol.size / 2;
+      // The placeholder is not drawn under a symbol, once the symbol's picture is there.
+      const placeholder = node.getChildren().filter((child: Konva.Node) => child.getAttr('placeholder') === true);
+      restores.push(() => {
+        placeholder.forEach((child) => child.visible(true));
+      });
+      added.push(
+        new Konva.Circle({
+          radius: half + 3,
+          stroke: painted(look.stroke) ?? colour,
+          strokeWidth: still ? 6 : 3,
+          ...(look.state === 'unknown' ? { dash: [4, 3] } : {}),
+        }),
+      );
+      if (look.symbol !== undefined) {
+        const picture = pictures.hold(symbolPath(look.symbol, look.state), true);
+        release = picture.release;
+        const image = new Konva.Image({
+          x: -half,
+          y: -half,
+          width: symbol.size,
+          height: symbol.size,
+          image: undefined,
+        });
+        const current = pictures.drawing();
+        void picture.image.then((found) => {
+          if (current() && found !== undefined && image.getParent() !== null) {
+            image.image(found);
+            placeholder.forEach((child) => child.visible(false));
+            elements.batchDraw();
+          }
+        });
+        added.push(image);
+      }
+    } else if (item.type === 'zone' && item.shapes[0]?.draw === 'line') {
+      const points = item.shapes[0].points.flat();
+      added.push(
+        new Konva.Line(
+          set({
+            points,
+            closed: true,
+            fill: painted(look.fill) ?? (look.state === 'unknown' ? undefined : colour),
+            opacity: 0.3,
+          }),
+        ),
+      );
+      added.push(
+        new Konva.Line(
+          set({
+            points,
+            closed: true,
+            stroke: painted(look.stroke) ?? colour,
+            strokeWidth: still ? 6 : 2,
+            ...(look.state === 'unknown' ? { dash: [6, 4] } : {}),
+          }),
+        ),
+      );
+    } else {
+      const own = node.getChildren()[0];
+      if (own instanceof Konva.Shape) {
+        const before = {
+          fill: own.getAttr('fill') as unknown,
+          stroke: own.getAttr('stroke') as unknown,
+          dash: own.getAttr('dash') as unknown,
+        };
+        restores.push(() => {
+          own.setAttrs(before as Konva.ShapeConfig);
+        });
+        const fill = painted(look.fill);
+        const stroke = painted(look.stroke);
+        if (fill !== undefined) {
+          own.fill(fill);
+        }
+        if (stroke !== undefined) {
+          own.stroke(stroke);
+        }
+        // Without a current reading the box is dashed: seen without colour.
+        if (look.noReading) {
+          own.setAttr('dash', [4, 3]);
+        }
+      }
+    }
+    if (look.text !== undefined && look.text !== '') {
+      if (item.value === undefined) {
+        const [first] = item.shapes;
+        const at = first?.draw === 'line' ? first.points[0] : undefined;
+        added.push(
+          new Konva.Text({ x: (at?.[0] ?? 0) + 4, y: (at?.[1] ?? 0) + 4, text: look.text, fontSize: 16, fill: colour }),
+        );
+      } else {
+        const reading = node.findOne<Konva.Text>('Text');
+        if (reading !== undefined) {
+          const before = reading.text();
+          restores.push(() => {
+            reading.text(before);
+          });
+          reading.text(look.text);
+        }
+      }
+    }
+    const [frame] = item.shapes;
+    if (look.trend !== undefined && frame?.draw === 'rect') {
+      // Under the reading; a gap stays a gap, a value on its own is a dot.
+      const at = ([x, y]: readonly [number, number]) => [4 + x * (frame.w - 8), frame.h - 3 - y * (frame.h - 22)];
+      for (const run of look.trend) {
+        const points = run.flatMap(at);
+        added.push(
+          run.length > 1
+            ? new Konva.Line({ points, stroke: colour, strokeWidth: 1.5 })
+            : new Konva.Circle({ x: points[0] ?? 0, y: points[1] ?? 0, radius: 1.5, fill: colour }),
+        );
+      }
+    }
+    if (look.badge !== undefined) {
+      added.push(new Konva.Text(set({ x: 12, y: -24, text: look.badge, fontSize: 12, fill: options.colour('text') })));
+    }
+    added.forEach((child) => {
+      lighten(child as Konva.Shape);
+      node.add(child as Konva.Shape);
+    });
+    const restore = () => {
+      restores.forEach((undo) => {
+        undo();
+      });
+    };
+    return { added, release, restore };
+  };
+
+  const apply = (next: ReadonlyMap<string, LiveLook>) => {
+    looks = next;
+    let changed = 0;
+    for (const { item, node } of drawn()) {
+      const look = next.get(item.id);
+      const key = look === undefined ? '' : JSON.stringify(look);
+      if ((shown.get(item.id)?.key ?? '') === key) {
+        continue;
+      }
+      changed += 1;
+      clear(item.id);
+      blinking.delete(node);
+      node.opacity(1);
+      // Only what changed: the view did not move, the look may hide or show the item.
+      node.visible(isShown(item, look));
+      if (look !== undefined) {
+        try {
+          shown.set(item.id, { key, ...dress(item, node, look) });
+        } catch (cause) {
+          options.onBroken(item.id, cause);
+          shown.set(item.id, { key, added: [], release: undefined, restore: undefined });
+        }
+        if (look.blink && options.reducedMotion !== true) {
+          blinking.add(node);
+        }
+      }
+    }
+    if (blinking.size > 0 && !blink.isRunning()) {
+      blink.start();
+    } else if (blinking.size === 0 && blink.isRunning()) {
+      blink.stop();
+    }
+    if (changed > 0) {
+      elements.batchDraw();
+    }
+    return changed;
+  };
+
+  return {
+    apply,
+    of: (id: string) => looks.get(id),
+    /** For items drawn anew: what was added to the old ones goes. */
+    clear() {
+      [...shown.keys()].forEach(clear);
+      blinking.clear();
+    },
+    /** Shows the looks of before on the items drawn anew. */
+    again: () => apply(looks),
+    stop() {
+      blink.stop();
+      [...shown.keys()].forEach(clear);
+    },
+  };
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { bucketSeconds, returned, trendOf, type Sample } from './series.ts';
+import { bucketSeconds, replaced, returned, trendOf, type Sample } from './series.ts';
 
 const minute = 60_000;
 /** Ten minutes of window, one minute per bucket. */
@@ -40,6 +40,14 @@ describe('sparkline series', () => {
     expect(returned(left, new Set(), lines, 150_000)).toEqual([]);
     expect(returned(left, new Set(['d']), lines, 161_000)).toEqual(lines);
     expect(returned(left, new Set(['d']), lines, 999_000)).toEqual([]);
+  });
+
+  it('SYN-U-179 drops a request once every line in it has a newer answer', () => {
+    const first = { keys: ['a', 'b'], answered: true };
+    const again = (keys: string[], answered: boolean) => ({ keys, answered });
+    expect(replaced([first, again(['a'], true)])).toEqual([false, false]);
+    expect(replaced([first, again(['a', 'b'], false)])).toEqual([false, false]);
+    expect(replaced([first, again(['a'], true), again(['b'], true)])).toEqual([true, false, false]);
   });
 
   it('SYN-U-172 appends live values to what was fetched, the newest of a bucket counting, and drops what left the window', () => {

@@ -180,6 +180,87 @@ internal sealed partial class RightsEvaluator : IRightsEvaluator, IDisposable
         return entry.Scope!;
     }
 
+    public IReadOnlyList<PriorityScope> GetPriorityScopes(UserId user, PermissionCode permission, DateTimeOffset now)
+    {
+        var u = _users.Find(user);
+        if (u is null || !u.CanHoldRights(now))
+        {
+            return [];
+        }
+
+        if (u.Administrator)
+        {
+            return [new PriorityScope(null, true, null)];
+        }
+
+        var entry = GetEntry(user, permission, now);
+        return entry.PriorityScopes ??= BuildPriorityScopes(entry);
+    }
+
+    /// <summary>The devices of an entry by the range of the grants that cover them, combined as <see cref="Authorize"/> does.</summary>
+    private List<PriorityScope> BuildPriorityScopes(Entry entry)
+    {
+        var scope = entry.Scope!;
+        RightGrant[] active = [.. entry.Grants.Where((_, i) => entry.Active[i])];
+        PriorityRange? Hull(IEnumerable<RightGrant> grants) => grants.Select(g => g.Constraints).Aggregate(Combine).Priorities;
+
+        RightGrant[] everywhere = [.. active.Where(g => g.Scope.Everything)];
+        var site = everywhere.Length > 0 ? Hull(everywhere) : null;
+        if (active.Length == 0 || active.All(g => g.Constraints.Priorities is null))
+        {
+            return scope.Everything || everywhere.Length > 0 || scope.Bits!.Count > 0 ? [new PriorityScope(scope.Devices, everywhere.Length > 0, null)] : [];
+        }
+
+        // What the whole site has comes first; a device with a wider range of its own is in a second part. Being in both is no harm: one is enough.
+        List<PriorityScope> parts = [];
+        if (everywhere.Length > 0)
+        {
+            parts.Add(new PriorityScope(scope.Devices, true, site));
+        }
+
+        RightGrant[] placed = [.. active.Where(g => !g.Scope.Everything)];
+        if (placed.Length == 0 || (everywhere.Length > 0 && site is null))
+        {
+            return parts;
+        }
+
+        var index = scope.Index ?? Index();
+        Bits[] bits = [.. placed.Select(g => index.Resolve(g.Scope))];
+        var covered = new Bits(index.Count);
+        foreach (var b in bits)
+        {
+            covered.Or(b);
+        }
+
+        if (scope.Bits is { } visible)
+        {
+            covered.And(visible);
+        }
+
+        // Few grants cover a device, and the same ones cover many: the range is worked out once for each combination.
+        var byGrants = new Dictionary<string, (PriorityRange? Range, HashSet<DeviceId> Devices)>(StringComparer.Ordinal);
+        var here = new char[placed.Length];
+        foreach (var device in covered.Indexes())
+        {
+            for (var i = 0; i < placed.Length; i++)
+            {
+                here[i] = bits[i][device] ? '1' : '0';
+            }
+
+            var key = new string(here);
+            if (!byGrants.TryGetValue(key, out var group))
+            {
+                byGrants[key] = group = (Hull(everywhere.Concat(placed.Where((_, i) => here[i] == '1'))), []);
+            }
+
+            group.Devices.Add(index.DeviceAt(device));
+        }
+
+        parts.AddRange(byGrants.Values.GroupBy(g => g.Range).Where(g => everywhere.Length == 0 || g.Key != site)
+            .Select(g => new PriorityScope(g.SelectMany(x => x.Devices).ToHashSet(), false, g.Key)));
+        return parts;
+    }
+
     public IReadOnlyList<GrantExplanation> Explain(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -303,9 +384,20 @@ internal sealed partial class RightsEvaluator : IRightsEvaluator, IDisposable
             return cached;
         }
 
-        var entry = BuildEntry(user, permission, now);
-        _entries[key] = entry;
-        return entry;
+        // Worked out without the lock: what a change overtook is worked out again, or the change would stay without effect until the next one.
+        while (true)
+        {
+            var version = Interlocked.Read(ref _version);
+            var entry = BuildEntry(user, permission, now);
+            lock (_gate)
+            {
+                if (version == _version)
+                {
+                    _entries[key] = entry;
+                    return entry;
+                }
+            }
+        }
     }
 
     private Entry BuildEntry(UserId user, PermissionCode permission, DateTimeOffset now)
@@ -348,7 +440,10 @@ internal sealed partial class RightsEvaluator : IRightsEvaluator, IDisposable
         var entry = new Entry(grants, active, now, until, string.Empty);
         var scope = BuildScope(entry);
         entry.Scope = scope;
-        var constraints = string.Join('~', grants.Where((_, i) => active[i]).Select(GrantIdentity.Canonical).Order(StringComparer.Ordinal));
+        // Where a range of priorities counts is part of the rights: a device that moves from one grant to another changes them.
+        var constraints = string.Join('~', grants.Where((_, i) => active[i])
+            .Select(g => GrantIdentity.Canonical(g) + (g.Constraints.Priorities is null || g.Scope.Everything ? string.Empty : "@" + Index().Resolve(g.Scope).Hash().ToString("x", System.Globalization.CultureInfo.InvariantCulture)))
+            .Order(StringComparer.Ordinal));
         entry.Fingerprint = string.Create(System.Globalization.CultureInfo.InvariantCulture,
             $"{(scope.Everything ? "all" : scope.Bits!.Hash().ToString("x", System.Globalization.CultureInfo.InvariantCulture))}:{scope.Locations?.Count}:{constraints}");
         return entry;
@@ -413,11 +508,7 @@ internal sealed partial class RightsEvaluator : IRightsEvaluator, IDisposable
             Interlocked.Increment(ref _version);
             foreach (var key in _entries.Keys.Where(affected).ToArray())
             {
-                if (!_entries.TryRemove(key, out var old))
-                {
-                    continue;
-                }
-
+                var old = _entries[key];
                 var fresh = BuildEntry(key.User, PermissionCode.FromTrusted(key.Code), now);
                 _entries[key] = fresh;
                 if (!string.Equals(old.Fingerprint, fresh.Fingerprint, StringComparison.Ordinal))
@@ -480,6 +571,7 @@ internal sealed partial class RightsEvaluator : IRightsEvaluator, IDisposable
 
         public VisibleScope? Scope { get; set; }
 
+        public IReadOnlyList<PriorityScope>? PriorityScopes { get; set; }
     }
 
     private static class RightsDenial

@@ -36,8 +36,8 @@ internal enum AlarmActionVerb
 }
 
 /// <summary>
-/// An action on alarms of one partition, on its way to the node that runs the partition. That node asked nobody for rights: what the actor may
-/// do was checked where they are signed in, and the limits that depend on it are in here.
+/// An action on alarms of one partition, on its way to the node that runs the partition. The limits in here are those of the rights where the
+/// actor is signed in; that node asks for the rights again, and the stricter answer counts.
 /// </summary>
 /// <param name="Kind">The action.</param>
 /// <param name="Alarms">The alarms.</param>
@@ -73,11 +73,12 @@ internal sealed record AlarmAction(AlarmActionVerb Kind, IReadOnlyList<AlarmId> 
 /// <param name="Errors">The entries, in the order of the request.</param>
 internal sealed record AlarmActionOutcome(IReadOnlyList<OperationError?> Errors);
 
-/// <summary>Runs the actions of people on the worker of the alarms' partition (spec ALM §7.3, PIP §8.3): it checks the state, not the rights.</summary>
+/// <summary>Runs the actions of people on the worker of the alarms' partition (spec ALM §7.3, PIP §8.3): it checks the rights as they are now, then the state.</summary>
 /// <param name="runtime">The alarms.</param>
+/// <param name="rights">The rights of the actor.</param>
 /// <param name="time">The clock.</param>
 /// <param name="systemLog">Where the records of system alarms go.</param>
-internal sealed class AlarmActionHandler(AlarmRuntime runtime, TimeProvider time, ISystemAlarmLog? systemLog = null) : IPartitionOperationHandler
+internal sealed class AlarmActionHandler(AlarmRuntime runtime, AlarmActionRights rights, TimeProvider time, ISystemAlarmLog? systemLog = null) : IPartitionOperationHandler
 {
     /// <summary>The name of the operation.</summary>
     public const string OperationName = "alarms.action";
@@ -107,7 +108,8 @@ internal sealed class AlarmActionHandler(AlarmRuntime runtime, TimeProvider time
                 continue;
             }
 
-            if (!Apply(lifecycle, action, id, time.GetUtcNow()).TryGetValue(out var transitions, out var error))
+            if (!Allowed(action, id).TryGetValue(out var allowed, out var error)
+                || !Apply(lifecycle, allowed, id, time.GetUtcNow()).TryGetValue(out var transitions, out error))
             {
                 errors.Add(OperationError.From(error));
                 continue;
@@ -124,6 +126,28 @@ internal sealed class AlarmActionHandler(AlarmRuntime runtime, TimeProvider time
         return new PartitionOperationAnswer(
             JsonSerializer.SerializeToUtf8Bytes(new AlarmActionOutcome(errors), AlarmJson.Info<AlarmActionOutcome>()), written.Count == 0 ? null : AllAsync(written));
     }
+
+    /// <summary>The action within the rights of now; an alarm that is gone is left to the lifecycle to refuse.</summary>
+    private Result<AlarmAction> Allowed(AlarmAction action, AlarmId id)
+    {
+        if (runtime.Find(id) is not { } alarm)
+        {
+            return action;
+        }
+
+        if (!rights.Check(action, alarm).TryGetValue(out var now, out var error))
+        {
+            return error;
+        }
+
+        return now with
+        {
+            MaxShelve = Shorter(action.MaxShelve, now.MaxShelve),
+            MayCloseWithoutReport = action.MayCloseWithoutReport && now.MayCloseWithoutReport,
+        };
+    }
+
+    private static TimeSpan? Shorter(TimeSpan? a, TimeSpan? b) => a is null || b < a ? b : a;
 
     private static Result<IReadOnlyList<AlarmTransition>> Apply(AlarmLifecycle alarms, AlarmAction action, AlarmId id, DateTimeOffset now) => action.Kind switch
     {

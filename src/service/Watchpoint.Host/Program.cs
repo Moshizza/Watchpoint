@@ -524,8 +524,9 @@ public static class Program
     /// Composes every module as the host does (Development, nothing started, no database or NATS contacted) and maps their
     /// endpoints: for the OpenAPI export (<c>tools/export-openapi</c>, API §5.7) and the endpoint convention tests.
     /// </summary>
+    /// <param name="inspect">Gets what the modules registered, before the application is built.</param>
     /// <returns>The application, not started; the caller disposes it.</returns>
-    public static WebApplication ComposeForInspection()
+    public static WebApplication ComposeForInspection(Action<IServiceCollection>? inspect = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -552,6 +553,7 @@ public static class Program
             module.ConfigureServices(builder.Services, context);
         }
 
+        inspect?.Invoke(builder.Services);
         var app = builder.Build();
         foreach (var module in ModuleCatalog.All)
         {

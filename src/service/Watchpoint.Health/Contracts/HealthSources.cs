@@ -381,7 +381,15 @@ public interface IBackupHealthSource
 /// <param name="Latest">When the latest was, or null.</param>
 /// <param name="RostersWithoutFallback">The names of the on-call rosters whose fallback reaches nobody any more.</param>
 /// <param name="Quotas">How the quotas are used, or null when it is not known.</param>
-public sealed record NotificationSample(int Unreached, DateTimeOffset? Latest, IReadOnlyList<string> RostersWithoutFallback, NotificationQuotaSample? Quotas = null);
+/// <param name="Modems">The GSM modems, or null when it is not known.</param>
+public sealed record NotificationSample(int Unreached, DateTimeOffset? Latest, IReadOnlyList<string> RostersWithoutFallback, NotificationQuotaSample? Quotas = null,
+    IReadOnlyList<NotificationModemSample>? Modems = null);
+
+/// <summary>A GSM modem that sends SMS (NOT §9.2).</summary>
+/// <param name="Channel">Its channel.</param>
+/// <param name="Status"><c>ready</c>, or what is wrong.</param>
+/// <param name="Signal">The signal in percent, when it is known.</param>
+public sealed record NotificationModemSample(string Channel, string Status, int? Signal);
 
 /// <summary>How the quotas of the notification channels are used (NOT §11).</summary>
 /// <param name="Waiting">Messages that wait for room.</param>

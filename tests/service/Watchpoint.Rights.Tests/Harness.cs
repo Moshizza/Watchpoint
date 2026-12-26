@@ -177,8 +177,16 @@ internal sealed class FakeCalendars : IRightsCalendars
 
     public bool Exists(string calendarKey) => _hours.ContainsKey(calendarKey);
 
-    public bool IsActive(string calendarKey, DateTimeOffset instant) =>
-        _hours.TryGetValue(calendarKey, out var h) && instant.Hour >= h.From && instant.Hour < h.To;
+    /// <summary>Runs once when a calendar is asked: in the middle of working out somebody's rights.</summary>
+    public Action? WhenAsked { get; set; }
+
+    public bool IsActive(string calendarKey, DateTimeOffset instant)
+    {
+        var asked = WhenAsked;
+        WhenAsked = null;
+        asked?.Invoke();
+        return _hours.TryGetValue(calendarKey, out var h) && instant.Hour >= h.From && instant.Hour < h.To;
+    }
 
     public DateTimeOffset? NextTransition(string calendarKey, DateTimeOffset after)
     {

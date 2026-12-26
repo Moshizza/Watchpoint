@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using Shouldly;
-using Watchpoint.Alarms.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Maintenance.Contracts;
@@ -8,6 +7,7 @@ using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Subscriptions;
 using Watchpoint.Notifications.Internal;
 using Watchpoint.Notifications.Internal.Storage;
+using Watchpoint.Rights.Contracts;
 using Xunit;
 using static Watchpoint.Notifications.Tests.NotificationsHarness;
 
@@ -98,7 +98,7 @@ public sealed class RoutingTests : IDisposable
         var lowOnly = await _h.VerifiedUserAsync("Low");
         _h.Rights.Scopes[seesDevice] = [device];
         _h.Rights.Scopes[otherScope] = [DeviceId.New()];
-        _h.Viewers.Viewers[lowOnly] = new AlarmViewer(new HashSet<UserGroupId>(), MinPriority: 300, MaxPriority: 1000);
+        _h.Rights.Priorities[lowOnly] = new PriorityRange(300, 1000);
 
         var context = new NotificationContext(Guid.NewGuid(), new NotificationIssuer("Alarms"), AlarmId.New(), device, AlarmPriority: 50);
         var group = _h.Groups.Add(seesAll, seesDevice, otherScope, lowOnly);

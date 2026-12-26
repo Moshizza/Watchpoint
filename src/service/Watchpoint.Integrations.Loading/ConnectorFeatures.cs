@@ -1,6 +1,7 @@
 using System.Collections.Frozen;
 using Watchpoint.Integration.Abstractions;
 using Watchpoint.Integration.Abstractions.Features;
+using Watchpoint.Integration.Abstractions.Features.Video;
 using Watchpoint.Integration.Sdk;
 
 namespace Watchpoint.Integrations.Loading;
@@ -18,7 +19,7 @@ public static class ConnectorFeatures
     public static IReadOnlyList<string> All { get; } =
     [
         nameof(ICommandExecutor), nameof(IBatchCommandExecutor), nameof(IStateRefresh), nameof(IEventCatchUp), nameof(IDiagnostics),
-        nameof(IDiscovery), nameof(ILookup), nameof(ITimeSync), nameof(IServerLocator), ConnectorBaseMarker,
+        nameof(IDiscovery), nameof(ILookup), nameof(ITimeSync), nameof(IServerLocator), nameof(IVideoProvider), ConnectorBaseMarker,
     ];
 
     /// <summary>The features of a connector instance.</summary>
@@ -37,6 +38,7 @@ public static class ConnectorFeatures
         Add<ILookup>();
         Add<ITimeSync>();
         Add<IServerLocator>();
+        Add<IVideoProvider>();
         if (connector is ConnectorBase)
         {
             features.Add(ConnectorBaseMarker);

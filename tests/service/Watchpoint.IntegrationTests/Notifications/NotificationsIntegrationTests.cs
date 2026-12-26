@@ -10,11 +10,13 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Internal;
 using Watchpoint.Notifications.Internal.Channels;
+using Watchpoint.Notifications.Internal.Channels.Sms.Modem;
 using Watchpoint.Notifications.Internal.Channels.Webhook;
 using Watchpoint.Notifications.Internal.Outbox;
 using Watchpoint.Notifications.Internal.Rosters;
 using Watchpoint.Notifications.Internal.Storage;
 using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Sms;
 using Watchpoint.Testing.Time;
 using Xunit;
 
@@ -336,6 +338,50 @@ public sealed class NotificationsIntegrationTests(PostgresContainerFixture postg
         var rows = await RowsAsync(two);
         rows.Count(m => m.Channel == (short)ChannelKind.Sms && m.Status == (short)MessageStatus.Failed).ShouldBe(10);
         rows.Where(m => m.Channel == (short)ChannelKind.Email).Select(m => m.AlarmId).ShouldBe(messages.Select(m => m.AlarmId), ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task NOT_I_015_One_modem_for_two_nodes()
+    {
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        var modem = await Own(new FakeModem { Pin = "1234" });
+        var db = await DatabaseAsync(nameof(NOT_I_015_One_modem_for_two_nodes));
+        var vault = new MemoryVault();
+        var one = await Own(await NotificationsNode.StartAsync(db, clock, Ct, vault: vault));
+        await one.Config.SaveChannelAsync(Guid.CreateVersion7(), new ChannelDocument("modem", ChannelKind.Sms,
+            Sms: new SmsSettings("modem", Secret: vault.Add("1234"), Modem: new ModemSettings(Host: "127.0.0.1", TcpPort: modem.Port))), Ct);
+        var two = await Own(await NotificationsNode.StartAsync(db, clock, Ct, vault: vault));
+        var nodes = new[] { one, two };
+        async Task RoundAsync(int first)
+        {
+            for (var i = first; i < first + 10; i++)
+            {
+                await one.Notifications.SendAsync(Alarm([new RecipientRef.Address(ChannelKind.Sms, "+2126000000" + i)], AlarmId.New()), Ct);
+            }
+
+            await Task.WhenAll(nodes.Concat(nodes).Select(n => Task.Run(async () =>
+            {
+                await n.Modems.RunOnceAsync(Ct);
+                await n.Worker.RunOnceAsync("modem", Ct);
+            }, Ct)));
+        }
+
+        await RoundAsync(10);
+        modem.Messages().Select(m => m.To).Distinct().Count().ShouldBe(10);
+        modem.Messages().Count.ShouldBe(10);
+        modem.MostConnected.ShouldBe(1, "the other node leaves it alone");
+        modem.Tried.ShouldBe(["1234"]);
+        (await two.Modems.ModemsAsync(Ct)).ShouldHaveSingleItem().Status.ShouldBe("ready");
+
+        // Its node stops: the other one goes on at once.
+        var turns = await Task.WhenAll(nodes.Select(n => n.Modems.TurnAsync("modem", Ct)));
+        turns.ShouldBe([Turn.Mine, Turn.Other], ignoreOrder: true);
+        var owner = nodes[Array.IndexOf(turns, Turn.Mine)];
+        nodes = [.. nodes.Where(n => n != owner)];
+        await owner.Modems.ReleaseAsync(Ct);
+        await RoundAsync(20);
+        modem.Messages().Count.ShouldBe(20);
+        (await RowsAsync(two)).ShouldAllBe(m => m.Status == (short)MessageStatus.Sent && m.Attempts == 1);
     }
 
     [Fact]

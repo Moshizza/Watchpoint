@@ -56,6 +56,8 @@ export interface AlarmItem {
   acknowledgedByName: string | null;
   ownerUserName: string | null;
   ownerGroupName: string | null;
+  /** The reader holds the right to acknowledge it (ALM §7.3). */
+  mayAcknowledge: boolean;
   /** The alarm left the subscriber's filter (closed, or no longer matching). */
   removed: boolean;
 }
@@ -70,7 +72,7 @@ function args(value: unknown): Record<string, string> {
   return {};
 }
 
-/** Decodes a live item: the positional MessagePack array of `AlarmDto` (keys 0…24). */
+/** Decodes a live item: the positional MessagePack array of `AlarmDto` (keys 0…25). */
 export function decodeAlarm(raw: Raw): AlarmItem {
   return {
     id: text(raw[0]),
@@ -97,6 +99,7 @@ export function decodeAlarm(raw: Raw): AlarmItem {
     acknowledgedByName: maybeText(raw[22]),
     ownerUserName: maybeText(raw[23]),
     ownerGroupName: maybeText(raw[24]),
+    mayAcknowledge: raw[25] === true,
   };
 }
 
@@ -243,6 +246,8 @@ export function pastAlarm(alarm: HistoryAlarm, culture: string): AlarmItem {
     acknowledgedByName: alarm.acknowledgedByName,
     ownerUserName: null,
     ownerGroupName: null,
+    // A closed alarm of the history.
+    mayAcknowledge: false,
     removed: false,
   };
 }

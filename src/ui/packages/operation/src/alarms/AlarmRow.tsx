@@ -114,9 +114,10 @@ export const AlarmRow = memo(function AlarmRow(props: AlarmRowProps) {
           <button
             type="button"
             aria-label={t('alarms.actions.acknowledge')}
-            title={t('alarms.actions.acknowledge')}
+            title={t(alarm.mayAcknowledge ? 'alarms.actions.acknowledge' : 'alarms.refused.acknowledge')}
+            disabled={!alarm.mayAcknowledge}
             data-testid="alarm-ack"
-            className="rounded p-1 hover:bg-wp-surface-raised"
+            className="rounded p-1 hover:bg-wp-surface-raised disabled:opacity-50 disabled:cursor-not-allowed"
             onClick={(e) => {
               e.stopPropagation();
               props.onAcknowledge(alarm.id);

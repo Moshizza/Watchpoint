@@ -358,6 +358,11 @@ public interface IConnectionCommandChannel     // used by CMD
     ValueTask<IReadOnlyList<ConnectorCommandResult>> ExecuteBatchAsync(ConnectionId connection, IReadOnlyList<ConnectorCommand> commands, ulong? fencingToken, CancellationToken ct);
     bool SupportsBatch(ConnectionId connection);
 }
+
+public interface IConnectionVideoChannel       // used by VID (T6.05): a call of IVideoProvider, encoded by VideoCalls (VID §5)
+{
+    Task<Result<VideoMessage>> CallAsync(ConnectionId connection, VideoMessage request, CancellationToken ct);
+}
 ```
 
 Validation on create/update (all field errors in one `common.validation.failed`): name (NameRules, `/name`);

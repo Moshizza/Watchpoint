@@ -151,9 +151,9 @@ export function LocationsPage() {
   const tree = useMemo(() => buildTree(list, (l) => text(l.name)), [list, text]);
   const [selected, setSelected] = useState<string | undefined>(undefined);
   const [move, setMove] = useState<PendingMove | undefined>(undefined);
-  const [blocked, setBlocked] = useState<{ location: LocationRecord; children: number; devices: number } | undefined>(
-    undefined,
-  );
+  const [blocked, setBlocked] = useState<
+    { location: LocationRecord; children: number; devices: { count: number; more: boolean } } | undefined
+  >(undefined);
   const [error, setError] = useState<unknown>(undefined);
   const editable = canEdit && draft !== undefined;
   const byId = useMemo(() => new Map(list.map((location) => [location.id, location])), [list]);
@@ -214,8 +214,8 @@ export function LocationsPage() {
     setError(undefined);
     try {
       const children = list.filter((candidate) => candidate.parentId === location.id).length;
-      const devices = (await registry.allDevices({ location: location.id }, 1)).length;
-      if (children > 0 || devices > 0) {
+      const devices = await registry.countDevices({ location: location.id });
+      if (children > 0 || devices.count > 0) {
         setBlocked({ location, children, devices });
         return;
       }
@@ -374,7 +374,8 @@ export function LocationsPage() {
             {t('config.registry.locations.notEmpty', {
               name: text(blocked.location.name),
               children: blocked.children,
-              devices: blocked.devices,
+              devices: blocked.devices.count,
+              more: blocked.devices.more ? 'more' : 'exact',
             })}
           </span>
           {blocked.location.parentId === null ? null : (

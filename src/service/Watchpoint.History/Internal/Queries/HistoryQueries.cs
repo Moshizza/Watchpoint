@@ -73,12 +73,13 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
             }
 
             var scope = ScopeSelector.Select(query.Scope, out var nothingVisible);
-            if (nothingVisible || query.VisibleRules is { Count: 0 })
+            var parts = Parts(query);
+            if (nothingVisible || query.VisibleRules is { Count: 0 } || parts is { Count: 0 })
             {
                 return new Page<AlarmHistoryRow>([], null);
             }
 
-            var rows = await store.QueryAlarmsAsync(Filter(query, scope, after), page.Limit + 1, settings.QueryTimeout, ct).ConfigureAwait(false);
+            var rows = await store.QueryAlarmsAsync(Filter(query, scope, parts, after), page.Limit + 1, settings.QueryTimeout, ct).ConfigureAwait(false);
             return HistoryCursor.ToPage(rows, page.Limit, r => r.Time, r => r.Id, ToAlarmRow, binding);
         });
 
@@ -104,10 +105,11 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
             }
 
             var scope = ScopeSelector.Select(alarms.Scope, out var nothingVisible);
-            return nothingVisible || alarms.VisibleRules is { Count: 0 }
+            var parts = Parts(alarms);
+            return nothingVisible || alarms.VisibleRules is { Count: 0 } || parts is { Count: 0 }
                 ? Array.Empty<HistoryAlarmStatsRow>()
                 : Result.Success(await store.AlarmStatsAsync(
-                    new HistoryAlarmStatsRequest(Filter(alarms, scope, null), query.Period, query.TimeZone, query.GroupBy, bands, query.Limit), settings.QueryTimeout, ct).ConfigureAwait(false));
+                    new HistoryAlarmStatsRequest(Filter(alarms, scope, parts, null), query.Period, query.TimeZone, query.GroupBy, bands, query.Limit), settings.QueryTimeout, ct).ConfigureAwait(false));
         });
 
     public Task<Result<IReadOnlyList<HistoryEventStatsRow>>> QueryEventStatsAsync(EventStatsQuery query, CancellationToken ct) => GuardedAsync<IReadOnlyList<HistoryEventStatsRow>>(
@@ -390,10 +392,31 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
             r.TitleKey, HistoryJson.Parse(r.TitleArgsJson), correlation);
     }
 
-    private static HistoryAlarmFilter Filter(AlarmHistoryQuery query, HistoryScopeClause scope, HistoryKeyset? after) => new(
+    /// <summary>The parts with something in them; <see langword="null"/> when nothing restricts.</summary>
+    private static List<HistoryPartClause>? Parts(AlarmHistoryQuery query)
+    {
+        if (query.Parts is null)
+        {
+            return null;
+        }
+
+        List<HistoryPartClause> parts = [];
+        foreach (var part in query.Parts)
+        {
+            var scope = ScopeSelector.Select(part.Scope, out var nothing);
+            if (!nothing)
+            {
+                parts.Add(new HistoryPartClause(scope, part.MinPriority, part.MaxPriority));
+            }
+        }
+
+        return parts;
+    }
+
+    private static HistoryAlarmFilter Filter(AlarmHistoryQuery query, HistoryScopeClause scope, IReadOnlyList<HistoryPartClause>? parts, HistoryKeyset? after) => new(
         query.From, query.To, query.RuleIds, query.RuleKeys, query.Sources, query.States?.Select(x => (short)x).ToList(), query.MinPriority,
         query.FalseAlarm, query.LocationsSubtree?.Select(l => l.Value).ToList(), scope, query.Descending, after, query.Id?.Value,
-        query.MaxPriority, query.VisibleRules, query.HiddenRules);
+        query.MaxPriority, query.VisibleRules, query.HiddenRules, parts);
 
     private static AlarmHistoryRow ToAlarmRow(HistoryAlarmRow r) => new(
         r.Id, r.Time, r.RuleId, r.RuleKey, r.RuleVersion, r.SourceId, r.SourceName, r.LocationId, r.TypeId, (AlarmHistoryState)r.State, r.PriorityInitial,
