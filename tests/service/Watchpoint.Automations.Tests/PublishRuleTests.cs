@@ -103,8 +103,16 @@ public sealed class PublishRuleTests : IDisposable
         foreach (var beyond in new[] { string.Empty, ""","minPriority":299,"maxPriority":700""", ""","minPriority":300,"maxPriority":701""" })
         {
             var hidden = (await _h.ValidateAsync(ByAlarm(beyond))).Single(p => p.Path == "/trigger");
-            (hidden.Severity, hidden.Args["permission"], hidden.Args["count"]).ShouldBe((ProblemSeverity.Error, "alarms.view", 1));
+            (hidden.Severity, hidden.Code, hidden.Args["min"], hidden.Args["max"], hidden.Args["count"]).ShouldBe((ProblemSeverity.Error, AutomationErrors.IdentityPriorities, 300, 700, 1));
         }
+
+        // On two doors: what it sees on both; when there is nothing, the right is missing.
+        _h.Rights.Constraints[_h.DoorA2] = new GrantConstraints(Priorities: new PriorityRange(500, 900));
+        var both = (await _h.ValidateAsync(ByAlarm(string.Empty))).Single(p => p.Path == "/trigger");
+        (both.Args["min"], both.Args["max"], both.Args["count"]).ShouldBe((500, 700, 2));
+        _h.Rights.Constraints[_h.DoorA2] = new GrantConstraints(Priorities: new PriorityRange(800, 900));
+        (await _h.ValidateAsync(ByAlarm(string.Empty))).Single(p => p.Path == "/trigger").Code.ShouldBe(AutomationErrors.IdentityMissingRights);
+        _h.Rights.Constraints.Remove(_h.DoorA2);
 
         // The grant can change after the publish.
         var automation = _h.Compile(ByAlarm(string.Empty)).Compiled!.Automation;

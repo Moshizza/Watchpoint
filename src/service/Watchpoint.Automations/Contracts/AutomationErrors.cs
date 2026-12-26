@@ -66,6 +66,9 @@ public static class AutomationErrors
     /// <summary>The identity may not do what a step does (arguments <c>identity</c>, <c>permission</c>, <c>count</c>, <c>devices</c>).</summary>
     public const string IdentityMissingRights = "aut.identity.missing_rights";
 
+    /// <summary>The identity sees only alarms of some priorities (arguments <c>identity</c>, <c>min</c>, <c>max</c>, <c>count</c>, <c>devices</c>).</summary>
+    public const string IdentityPriorities = "aut.identity.priorities";
+
     /// <summary>The identity may do it at certain hours only (arguments as for the missing right): a warning.</summary>
     public const string IdentityRightsByCalendar = "aut.identity.rights_by_calendar";
 

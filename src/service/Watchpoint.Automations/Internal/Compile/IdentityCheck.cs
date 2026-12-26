@@ -170,12 +170,42 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
             var hidden = FlowCompiler.ScopeOf(automation.Trigger) is not { } scope ? []
                 : site.Devices(scope.Widest()).Where(d => rights.Authorize(automation.Identity, permission, new AuthorizationTarget.Device(d.Id), now) is var decision
                     && !(Allows(decision, permission, first) && Allows(decision, permission, last))).ToList();
-            if (hidden.Count > 0 || !rights.HasPermission(automation.Identity, permission, now))
+            if (OnlyPriorities(automation, permission, hidden, "/trigger", identity, now) is { } limited)
+            {
+                problems.Add(limited);
+            }
+            else if (hidden.Count > 0 || !rights.HasPermission(automation.Identity, permission, now))
             {
                 problems.Add(Fields.Error(AutomationErrors.IdentityMissingRights, "/trigger", ("identity", identity), ("permission", permission.Value), ("count", hidden.Count),
                     ("devices", Some(hidden))));
             }
         }
+    }
+
+    /// <summary>
+    /// The problem when the identity sees alarms of every one of these devices, but not of every priority: it names those it sees on all of them, so that the person
+    /// knows what to change. <see langword="null"/> when a right is missing, or no priority is seen on all.
+    /// </summary>
+    private Problem? OnlyPriorities(Automation automation, PermissionCode permission, List<Device> devices, string path, string identity, DateTimeOffset now)
+    {
+        if (permission != _viewAlarms || devices.Count == 0)
+        {
+            return null;
+        }
+
+        var (min, max) = (1, 1000);
+        foreach (var device in devices)
+        {
+            var decision = rights.Authorize(automation.Identity, permission, new AuthorizationTarget.Device(device.Id), now);
+            if (!decision.Allowed || decision.EffectiveConstraints.Priorities is not { } range)
+            {
+                return null;
+            }
+
+            (min, max) = (Math.Max(min, range.Min), Math.Min(max, range.Max));
+        }
+
+        return min > max ? null : Fields.Error(AutomationErrors.IdentityPriorities, path, ("identity", identity), ("min", min), ("max", max), ("count", devices.Count), ("devices", Some(devices)));
     }
 
     private bool CheckStep(Automation automation, Step.Command step, string identity, DateTimeOffset now, List<Problem> problems)
@@ -291,6 +321,12 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
             if (!everywhere || missing.Count > 0 || !rights.HasPermission(automation.Identity, permission, now))
             {
                 // Which of the devices it will be is known in a run only.
+                if (everywhere && OnlyPriorities(automation, permission, missing, step.Path, identity, now) is { } limited)
+                {
+                    problems.Add(limited with { Severity = missing.Count < devices!.Count ? ProblemSeverity.Warning : ProblemSeverity.Error });
+                    continue;
+                }
+
                 var some = either.Contains(permission) ? !none : missing.Count > 0 && missing.Count < devices!.Count;
                 problems.Add(Fields.Error(AutomationErrors.IdentityMissingRights, step.Path, ("identity", identity), ("permission", permission.Value), ("count", missing.Count), ("devices", Some(missing)))
                     with

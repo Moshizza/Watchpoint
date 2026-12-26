@@ -1103,6 +1103,7 @@
     "identity": {
       "unusable": "{reason, select, not_script {The automation can only act as a script user, not as a person.} disabled {The script user of the automation is disabled or not valid now.} other {The script user of the automation does not exist.}}",
       "missing_rights": "{identity} is not allowed to do this{count, plural, =0 {} one { on # device} other { on # devices}}: the right {permission} is missing.",
+      "priorities": "{identity} sees only alarms with a priority from {min} to {max} on {count, plural, one {# device} other {# devices}}. Limit the priorities to these, or give the identity the right to see the others.",
       "rights_by_calendar": "{identity} may do this only at certain times on {count, plural, one {# device} other {# devices}}. Outside them the step fails.",
       "not_delegable": "You cannot let {identity} act: this user has rights that you do not have."
     },
