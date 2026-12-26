@@ -310,6 +310,23 @@
         }
       }
     },
+    "ptz": {
+      "name": "PTZ",
+      "description": "A camera that can be turned and zoomed.",
+      "commands": {
+        "gotoPreset": {
+          "name": "Go to preset",
+          "parameters": {
+            "preset": {
+              "name": "Preset"
+            }
+          }
+        },
+        "home": {
+          "name": "Go to home position"
+        }
+      }
+    },
     "pulse": {
       "name": "Pulse",
       "description": "Activates an output for a short time.",
@@ -360,6 +377,23 @@
         "tamperRestored": {
           "name": "Tamper restored",
           "title": "Tamper restored"
+        }
+      }
+    },
+    "video": {
+      "name": "Video",
+      "description": "Live and recorded video of a camera.",
+      "properties": {
+        "streaming": {
+          "name": "Video",
+          "values": {
+            "available": "Available",
+            "failed": "Failed",
+            "unknown": "Unknown"
+          }
+        },
+        "recording": {
+          "name": "Recording"
         }
       }
     },
@@ -474,6 +508,12 @@
       "zone": {
         "name": "Intrusion zone",
         "description": "A detection zone of an intrusion panel."
+      }
+    },
+    "video": {
+      "camera": {
+        "name": "Camera",
+        "description": "A camera of a video system, a recorder or on its own."
       }
     }
   }
