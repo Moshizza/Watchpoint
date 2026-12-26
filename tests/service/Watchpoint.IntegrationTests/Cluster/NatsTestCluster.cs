@@ -149,14 +149,19 @@ internal sealed class NatsTestCluster : IAsyncDisposable
         await using var client = new NatsConnection(new NatsOpts { Url = Urls });
         var js = new NatsJSContext(client);
         var deadline = DateTime.UtcNow.AddSeconds(30);
-        while ((await js.GetStreamAsync(stream, cancellationToken: ct)).Info.Cluster?.Leader != Name(node))
+        while ((await js.GetStreamAsync(stream, cancellationToken: ct)).Info.Cluster is var cluster && cluster?.Leader != Name(node))
         {
             if (DateTime.UtcNow > deadline)
             {
                 throw new TimeoutException($"{Name(node)} does not become the leader of {stream}; logs: {_folder}");
             }
 
-            await client.RequestAsync<string, string>($"$JS.API.STREAM.LEADER.STEPDOWN.{stream}", $$$"""{"placement":{"preferred":"{{{Name(node)}}}"}}""", cancellationToken: ct);
+            // Only a server that has everything is elected, and a second request during an election would undo the first.
+            if (cluster is { Leader.Length: > 0 } && cluster.Replicas?.Any(r => r.Name == Name(node) && r is { Current: true, Lag: 0 }) == true)
+            {
+                await client.RequestAsync<string, string>($"$JS.API.STREAM.LEADER.STEPDOWN.{stream}", $$$"""{"placement":{"preferred":"{{{Name(node)}}}"}}""", cancellationToken: ct);
+            }
+
             await Task.Delay(TimeSpan.FromMilliseconds(500), TimeProvider.System, ct);
         }
     }

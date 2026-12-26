@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.IntegrationTests.Pipeline;
 using Watchpoint.IntegrationTests.Storage;
@@ -156,7 +157,12 @@ public sealed class ClusterReplayTests
                 AskAsync("message", async () => (await broker.GetMessageAsync(stream, sequences[^1], Ct)) is not null, true),
                 AskAsync("next message", async () => (await broker.GetNextMessageAsync(stream, sequences[^1], Ct))?.Sequence, sequences[^1]),
             ]);
-            var after = await broker.ReadAsync(stream, [new LogNaming(node.Services.GetRequiredService<PipelineOptions>()).StreamSubjects(LogStream.Log)], end + 1, ends.Max(), Ct).ToListAsync(Ct);
+            var used = node.Services.GetRequiredService<PipelineOptions>();
+
+            // As every reader: "that server is behind" is no answer, another one is asked.
+            var after = await BrokerRetry.RunAsync(
+                async token => await broker.ReadAsync(stream, [new LogNaming(used).StreamSubjects(LogStream.Log)], end + 1, ends.Max(), token).ToListAsync(token),
+                used, TimeProvider.System, NullLogger.Instance, Ct);
             after.ShouldAllBe(m => LogNaming.IsMark(m.Subject));
             after.Count.ShouldBe((int)(ends.Max() - end), "every number up to the last answer is a mark that is stored");
 
