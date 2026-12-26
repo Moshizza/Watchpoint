@@ -58,7 +58,7 @@ public sealed class ClusterFailoverIntegrationTests
         await Eventually.UntilAsync(() => b.Logs.WithEventId(3520).Any(), timeout: TimeSpan.FromSeconds(10), because: "B reports the failover", ct: Ct);
         TestContext.Current.SendDiagnosticMessage($"CLU-I-008: {b.Logs.WithEventId(3520).First().RenderedMessage}");
 
-        // Heal: A regains its quorum and takes nothing B holds (no rebalancing before T9.03).
+        // Heal: A regains its quorum and takes nothing B holds (the rebalance is off here).
         nats.Isolate(0, cut: false);
         await SampleUntilAsync(a, b, () => a.Membership.HasQuorum, TimeSpan.FromSeconds(60), "A regains its quorum");
         await SampleForAsync(a, b, TimeSpan.FromSeconds(8));

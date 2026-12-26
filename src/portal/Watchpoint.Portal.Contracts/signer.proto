@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package watchpoint.portal.signer.v1;
+
+option csharp_namespace = "Watchpoint.Portal.Contracts";
+
+// The only thing the portal can ask of the signer (spec LPT §7).
+service LicenceSigner {
+  // Signs a licence payload, after the signer checked it against its own policy.
+  // INVALID_ARGUMENT: the policy refuses the payload. ALREADY_EXISTS: another content has this licence id and version.
+  // NOT_FOUND: the signer does not have the key. RESOURCE_EXHAUSTED: too many signatures in this hour.
+  rpc Sign(SignRequest) returns (SignReply);
+}
+
+message SignRequest {
+  // The payload as canonical JSON (RFC 8785).
+  string payload = 1;
+  string key_id = 2;
+}
+
+message SignReply {
+  // Ed25519 over the UTF-8 bytes of the payload.
+  bytes signature = 1;
+}

@@ -99,22 +99,78 @@ let i18nInstance: i18n | null = null;
 let typesFetcher: ((culture: string) => Promise<object>) | undefined;
 const listeners = new Set<() => void>();
 
-/** Adds the server's `types` bundle for `culture` (device types, capabilities); a failed fetch keeps the fallback. */
+/** Counts the `types` bundles that arrived after the first drawing, so that texts already on screen are drawn again. */
+let typesVersion = 0;
+const typesRetries = new Map<string, ReturnType<typeof setTimeout>>();
+const FIRST_RETRY_MS = 2_000;
+const LONGEST_RETRY_MS = 60_000;
+/** A node may get a package after the bundle was read; a missing package text asks again, not more often than this. */
+const MISSING_TEXT_MS = 30_000;
+let typesAskedAt = 0;
+let missingTextTimer: ReturnType<typeof setTimeout> | undefined;
+
+function askForMissingText(): void {
+  if (missingTextTimer !== undefined || typesFetcher === undefined) {
+    return;
+  }
+  missingTextTimer = setTimeout(
+    () => {
+      missingTextTimer = undefined;
+      void reloadTypesBundle();
+    },
+    Math.max(0, typesAskedAt + MISSING_TEXT_MS - Date.now()),
+  );
+}
+
+/**
+ * Adds the server's `types` bundle for `culture` (device types, capabilities, package texts). A failed fetch keeps the
+ * fallback and is tried again, at growing intervals, until the bundle arrives.
+ */
 async function loadTypesBundle(instance: i18n, culture: string): Promise<void> {
-  if (!typesFetcher || instance.hasResourceBundle(culture, 'types')) {
+  if (!typesFetcher || typesRetries.has(culture) || instance.hasResourceBundle(culture, 'types')) {
     return;
   }
   try {
     const types = await typesFetcher(culture);
     instance.addResourceBundle(culture, 'types', types, true, true);
   } catch {
-    // Types texts then fall back to `en` or the raw id.
+    // Types texts fall back to `en` or the raw id in the meantime.
+    retryTypesBundle(instance, culture, FIRST_RETRY_MS);
   }
 }
 
+function retryTypesBundle(instance: i18n, culture: string, delay: number): void {
+  const fetcher = typesFetcher;
+  typesRetries.set(
+    culture,
+    setTimeout(() => {
+      // An answer that comes after `initI18n` ran again belongs to the earlier instance: it is dropped.
+      void fetcher?.(culture).then(
+        (types) => {
+          if (fetcher === typesFetcher) {
+            typesRetries.delete(culture);
+            instance.addResourceBundle(culture, 'types', types, true, true);
+            typesArrived();
+          }
+        },
+        () => {
+          if (fetcher === typesFetcher) {
+            retryTypesBundle(instance, culture, Math.min(delay * 2, LONGEST_RETRY_MS));
+          }
+        },
+      );
+    }, delay),
+  );
+}
+
+function typesArrived(): void {
+  typesVersion++;
+  notify();
+}
+
 /**
- * Fetches the server's `types` bundle again for the current culture (and `en`), after a package was installed: its
- * texts then show without a restart. A failed fetch keeps the texts there are.
+ * Fetches the server's `types` bundle again for the current culture (and `en`), after a package was installed or when a
+ * package text is missing: the texts then show without a restart. A failed fetch keeps the texts there are.
  */
 export async function reloadTypesBundle(): Promise<void> {
   const instance = i18nInstance;
@@ -122,15 +178,24 @@ export async function reloadTypesBundle(): Promise<void> {
     return;
   }
   const fetcher = typesFetcher;
+  typesAskedAt = Date.now();
+  let changed = false;
   await Promise.all(
     [...new Set([instance.language, 'en'])].map(async (culture) => {
       try {
-        instance.addResourceBundle(culture, 'types', await fetcher(culture), true, true);
+        const types = await fetcher(culture);
+        const before = JSON.stringify(instance.getResourceBundle(culture, 'types'));
+        instance.addResourceBundle(culture, 'types', types, true, true);
+        changed ||= before !== JSON.stringify(instance.getResourceBundle(culture, 'types'));
       } catch {
         // Keep the bundle there is.
       }
     }),
   );
+  // Nothing new, nothing drawn again: a text nobody has would otherwise be asked for without end.
+  if (changed) {
+    typesArrived();
+  }
 }
 
 function notify() {
@@ -169,17 +234,18 @@ export async function initI18n(options?: InitI18nOptions): Promise<i18n> {
         return key;
       },
       saveMissing: true,
-      missingKeyHandler() {
-        const isProd =
-          typeof globalThis !== 'undefined' &&
-          'process' in globalThis &&
-          (globalThis as { process?: { env?: Record<string, string> } }).process?.env?.['NODE_ENV'] === 'production';
-        if (!isProd) {
-          // Dev missing key handler
+      missingKeyHandler(_cultures, namespace, key) {
+        if (namespace === 'types' && key.startsWith('packages.')) {
+          askForMissingText();
         }
       },
     });
 
+  typesRetries.forEach((timer) => clearTimeout(timer));
+  typesRetries.clear();
+  clearTimeout(missingTextTimer);
+  missingTextTimer = undefined;
+  typesAskedAt = Date.now();
   typesFetcher = options?.fetchTypesBundle;
   await loadTypesBundle(instance, culture);
   if (culture !== 'en') {
@@ -250,21 +316,23 @@ function isolateArguments(
 
 export function useT(ns = 'app'): (key: string, args?: Record<string, unknown>) => string {
   const inst = getI18n();
-  useSyncExternalStore(
+  const texts = useSyncExternalStore(
     (onStoreChange) => {
       listeners.add(onStoreChange);
       return () => {
         listeners.delete(onStoreChange);
       };
     },
-    () => inst.language,
+    () => `${inst.language} ${typesVersion}`,
   );
 
+  // A new function when the texts change, so that what was computed from them is computed again.
   return useCallback(
     (key: string, args?: Record<string, unknown>): string => {
+      void texts;
       return inst.t(key, { ns, ...(args === undefined ? {} : isolateArguments(inst, ns, key, args)) });
     },
-    [inst, ns],
+    [inst, ns, texts],
   );
 }
 

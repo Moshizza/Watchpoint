@@ -293,7 +293,8 @@ jobs:
     name: Licensing portal
     needs: changes
     if: ${{ needs.changes.outputs.portal == 'true' }}
-    runs-on: ubuntu-latest
+    # By name: the library of SoftHSM must fit the Ubuntu of the portal's images (LPT §7).
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
       SOLUTION: src/portal/Portal.slnx
@@ -310,6 +311,13 @@ jobs:
           path: ${{ env.NUGET_PACKAGES }}
           key: nuget-portal-${{ runner.os }}-${{ hashFiles('src/portal/**/packages.lock.json', 'tests/portal/**/packages.lock.json') }}
           restore-keys: nuget-portal-${{ runner.os }}-
+
+      # A hardware token in software, for the test of the signer (LPT-U-046).
+      - name: SoftHSM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends softhsm2
+          dpkg-query --show softhsm2
 
       - name: Restore
         run: dotnet restore "$SOLUTION"

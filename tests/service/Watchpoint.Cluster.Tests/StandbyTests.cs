@@ -2,6 +2,7 @@ using Shouldly;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Cluster.Internal;
 using Watchpoint.Cluster.Tests.Support;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Testing.Time;
 using Xunit;
@@ -85,5 +86,40 @@ public sealed class StandbyTests
         b.Ownership.DeclareConnections([connection]);
         await TestNodes.RunAsync(_clock, [a, b], rounds: 10, _step, Ct);
         (a.Ownership.OwnedPartitions.Count, b.Ownership.OwnedPartitions.Count, b.Ownership.OwnsConnection(connection)).ShouldBe((64, 0, true));
+    }
+
+    [Fact]
+    public async Task CLU_U_114_What_a_node_on_standby_gives_back_is_finished_first()
+    {
+        _until = _clock.GetUtcNow().AddDays(14);
+        var b = new TestNode(_cluster, _clock, standbyUntil: () => _until);
+        var connection = ConnectionId.New();
+        b.Ownership.DeclareConnections([connection]);
+        await TestNodes.RunAsync(_clock, [b], rounds: 6, _step, Ct);
+        (b.Ownership.OwnedPartitions.Count, b.Ownership.OwnsConnection(connection)).ShouldBe((64, true));
+
+        var c = new TestNode(_cluster, _clock);
+        c.Ownership.DeclareConnections([connection]);
+        var finished = new HashSet<OwnedWork>();
+        ((IWorkOwnership)b.Ownership).OnHandover((work, _) =>
+        {
+            // A partition still writes what is queued; no command goes to the connection any more.
+            (work.Connection != connection ? b.Ownership.OwnsPartition(work.Partition) : !b.Ownership.OwnsConnection(connection)).ShouldBeTrue();
+            finished.Add(work).ShouldBeTrue("each once");
+            return Task.CompletedTask;
+        });
+        var early = new List<OwnedWork>();
+        ((IWorkOwnership)c.Ownership).Changed += change =>
+        {
+            if (change.Gained && !finished.Contains(change.Work))
+            {
+                early.Add(change.Work);
+            }
+        };
+        await TestNodes.RunAsync(_clock, [b, c], rounds: 8, _step, Ct);
+
+        (b.Ownership.OwnedPartitions.Count, c.Ownership.OwnedPartitions.Count, c.Ownership.OwnsConnection(connection)).ShouldBe((0, 64, true));
+        (finished.Count, early.Count).ShouldBe((65, 0));
+        b.Logs.WithEventId(3533).ShouldBeEmpty();
     }
 }

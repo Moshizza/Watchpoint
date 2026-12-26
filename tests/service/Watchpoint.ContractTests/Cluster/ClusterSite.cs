@@ -114,7 +114,8 @@ internal sealed class ClusterSite : IAsyncDisposable
                     ["PublicAddresses"] = new JsonArray([.. _remotePorts.Select(p => JsonValue.Create($"https://127.0.0.1:{p}"))]),
                 },
             },
-            ["Cluster"] = new JsonObject { ["Enabled"] = "true" },
+            // Work changes hands only by the failures of a test, not to spread it (CLU §9).
+            ["Cluster"] = new JsonObject { ["Enabled"] = "true", ["Rebalance"] = new JsonObject { ["Enabled"] = "false" } },
         };
         if (_siteId is not null)
         {

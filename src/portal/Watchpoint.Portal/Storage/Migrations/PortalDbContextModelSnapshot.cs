@@ -383,6 +383,45 @@ namespace Watchpoint.Portal.Storage.Migrations
                     b.ToTable("check_ins", "portal");
                 });
 
+            modelBuilder.Entity("Watchpoint.Portal.Issuance.LicenceDraft", b =>
+                {
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("request_id");
+
+                    b.Property<string>("InstallationId")
+                        .IsRequired()
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("installation_id");
+
+                    b.Property<string>("LicenceId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("licence_id");
+
+                    b.Property<string>("Payload")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("payload");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("RequestId")
+                        .HasName("pk_licence_drafts");
+
+                    b.HasIndex("InstallationId")
+                        .HasDatabaseName("ix_licence_drafts_installation_id");
+
+                    b.HasIndex("LicenceId", "Version")
+                        .IsUnique()
+                        .HasDatabaseName("ix_licence_drafts_licence_id_version");
+
+                    b.ToTable("licence_drafts", "portal");
+                });
+
             modelBuilder.Entity("Watchpoint.Portal.Orders.Order", b =>
                 {
                     b.Property<Guid>("Id")
@@ -617,6 +656,12 @@ namespace Watchpoint.Portal.Storage.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("kind");
+
+                    b.Property<string>("LicenceType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("licence_type");
 
                     b.Property<string>("Message")
                         .HasMaxLength(2000)
@@ -893,6 +938,7 @@ namespace Watchpoint.Portal.Storage.Migrations
                         .HasDatabaseName("ix_licences_installation_id");
 
                     b.HasIndex("RequestId")
+                        .IsUnique()
                         .HasDatabaseName("ix_licences_request_id");
 
                     b.ToTable("licences", "portal");
@@ -1005,6 +1051,23 @@ namespace Watchpoint.Portal.Storage.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_check_ins_installations_installation_id");
+                });
+
+            modelBuilder.Entity("Watchpoint.Portal.Issuance.LicenceDraft", b =>
+                {
+                    b.HasOne("Watchpoint.Portal.Sites.Installation", null)
+                        .WithMany()
+                        .HasForeignKey("InstallationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_licence_drafts_installations_installation_id");
+
+                    b.HasOne("Watchpoint.Portal.Requests.LicenceRequest", null)
+                        .WithOne()
+                        .HasForeignKey("Watchpoint.Portal.Issuance.LicenceDraft", "RequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_licence_drafts_requests_request_id");
                 });
 
             modelBuilder.Entity("Watchpoint.Portal.Orders.Order", b =>

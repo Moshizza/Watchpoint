@@ -137,6 +137,82 @@ public sealed class ClusterFencingTests
     }
 
     [Fact]
+    public async Task CLU_U_069_A_partition_that_is_handed_over_writes_what_it_took_and_takes_nothing_more()
+    {
+        var ownership = new TestWorkOwnership();
+        var subscriber = new RecordingSubscriber("sta", 100);
+        await using var harness = new IngestHarness(null, null, false, ownership, subscriber);
+        var p = Partitioning.Of(harness.Door);
+        ownership.Gain(p, 7);
+        await harness.StartAsync();
+
+        // The worker is busy; three observations wait behind it.
+        var busy = new TaskCompletionSource();
+        var holding = harness.Router.PostAsync(p, _ => new ValueTask(busy.Task), Ct).AsTask();
+        List<Task<IngestResult>> taken = [.. Enumerable.Range(0, 3).Select(i => harness.IngestAsync(harness.PositionOf(harness.Door, i % 2 == 0 ? "forced" : "closed")))];
+        await Eventually.UntilAsync(() => harness.Router.Worker(p).Queued >= 1, ct: Ct);
+        var handover = ownership.HandOverAsync(p, Ct);
+        handover.IsCompleted.ShouldBeFalse();
+        ownership.OwnsPartition(p).ShouldBeTrue();
+        await Should.ThrowAsync<PipelineException>(() => harness.Router.InvokeAsync(p, _ => ValueTask.FromResult(1), Ct).AsTask());
+
+        busy.SetResult();
+        await holding;
+        await handover.WaitAsync(TestTimeouts.Default, Ct);
+        await harness.Router.OwnershipChangesApplied();
+        harness.Router.RunningWorker(p).ShouldBeNull();
+        var written = harness.Records().Count(r => r.Envelope.P == p);
+
+        // Whatever had not been taken waits for the next owner: nothing is lost, nothing is written twice.
+        ownership.Gain(p, 11);
+        foreach (var task in taken)
+        {
+            (await task.WaitAsync(TestTimeouts.Default, Ct)).Accepted.ShouldBe(1);
+        }
+
+        written.ShouldBeGreaterThanOrEqualTo(1);
+        harness.Records().Count(r => r.Envelope.P == p).ShouldBe(3);
+        ownership.FencedOut.ShouldBeEmpty();
+        (await harness.IngestAsync(harness.PositionOf(harness.Door, "closed"))).Accepted.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task CLU_U_069_A_partition_that_is_gained_and_given_away_at_once_does_not_start()
+    {
+        var ownership = new TestWorkOwnership();
+        var recovering = new TaskCompletionSource();
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var subscriber = new RecordingSubscriber("sta", 100);
+        await using var harness = new IngestHarness(null, null, false, ownership, subscriber);
+        await harness.StartAsync();
+        var p = Partitioning.Of(harness.Door);
+        subscriber.OnPartitionsGainedHook = gained =>
+        {
+            reached.TrySetResult();
+            return recovering.Task;
+        };
+
+        // Another partition is being recovered; the gain of this one waits behind it, and it is given away meanwhile.
+        ownership.Gain((p + 1) % Partitioning.PartitionCount, 3);
+        await reached.Task.WaitAsync(TestTimeouts.Default, Ct);
+        ownership.Gain(p, 7);
+        var others = new TaskCompletionSource();
+        ownership.OnHandover((_, _) => others.Task);
+        var handover = ownership.HandOverAsync(p, Ct);
+        recovering.SetResult();
+        await harness.Router.OwnershipChangesApplied().WaitAsync(TestTimeouts.Default, Ct);
+
+        ownership.OwnsPartition(p).ShouldBeTrue("another module still finishes");
+        harness.Router.RunningWorker(p).ShouldBeNull();
+        await Should.ThrowAsync<PipelineException>(() => harness.Router.InvokeAsync(p, _ => ValueTask.FromResult(1), Ct).AsTask().WaitAsync(TestTimeouts.Default, Ct));
+
+        others.SetResult();
+        await handover.WaitAsync(TestTimeouts.Default, Ct);
+        ownership.Gain(p, 11);
+        (await harness.IngestAsync(harness.PositionOf(harness.Door, "closed")).WaitAsync(TestTimeouts.Default, Ct)).Accepted.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task PIP_U_068_Subscribers_are_told_once_when_the_partitions_recovered_together_are_complete()
     {
         var ownership = new TestWorkOwnership();

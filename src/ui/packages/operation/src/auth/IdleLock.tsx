@@ -1,8 +1,10 @@
+import type { SignInResult } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useOperation } from '../app/context.tsx';
 import { useErrorText } from '../shared/errors.ts';
-import { buttonClass, inputClass } from './SignInPage.tsx';
+import { SignInStep, type PendingSignIn } from './SignInStep.tsx';
+import { buttonClass, inputClass } from './styles.ts';
 import { useSession } from './useSession.ts';
 
 const activityEvents = ['pointerdown', 'keydown', 'wheel'] as const;
@@ -16,6 +18,8 @@ export function IdleLock() {
   const [locked, setLocked] = useState(false);
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string>();
+  const [step, setStep] = useState<PendingSignIn>();
+  const [over, setOver] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const arm = useCallback(() => {
@@ -47,19 +51,34 @@ export function IdleLock() {
     };
   }, [arm, locked]);
 
+  const restart = useCallback(() => {
+    setStep(undefined);
+    setPassword('');
+  }, []);
+  const stepOver = useCallback(() => {
+    restart();
+    setOver(true);
+  }, [restart]);
+
   if (!locked) {
     return null;
   }
   const login = (session?.user?.['login'] as string | undefined) ?? '';
+  const done = (result: SignInResult) => {
+    setPassword('');
+    setError(undefined);
+    if (result.status === 'signed') {
+      setStep(undefined);
+      setLocked(false);
+    } else {
+      setStep(result);
+    }
+  };
   const unlock = async (event: FormEvent) => {
     event.preventDefault();
+    setOver(false);
     try {
-      const result = await auth.signIn(login, password);
-      if (result.status === 'signed') {
-        setPassword('');
-        setError(undefined);
-        setLocked(false);
-      }
+      done(await auth.signIn(login, password));
     } catch (cause) {
       setError(errorText(cause).title);
     }
@@ -72,33 +91,44 @@ export function IdleLock() {
       aria-label={t('lock.title')}
       className="fixed inset-0 z-50 flex items-center justify-center bg-wp-bg/95"
     >
-      <form
-        className="w-full max-w-sm space-y-3 rounded-lg border border-wp-border bg-wp-surface p-6"
-        onSubmit={(event) => {
-          void unlock(event);
-        }}
-      >
+      <div className="w-full max-w-sm space-y-3 rounded-lg border border-wp-border bg-wp-surface p-6">
         <h2 className="text-lg font-semibold">{t('lock.title')}</h2>
-        <p className="text-sm">{t('lock.body', { login })}</p>
-        <input
-          className={inputClass}
-          type="password"
-          autoComplete="current-password"
-          aria-label={t('signIn.password')}
-          value={password}
-          onChange={(event) => {
-            setPassword(event.target.value);
-          }}
-        />
-        {error && (
-          <p role="alert" className="text-sm text-wp-state-alarm-fg">
-            {error}
+        {over && (
+          <p role="status" className="rounded-md bg-wp-state-warning-bg p-2 text-sm text-wp-state-warning-fg">
+            {t('signIn.secondFactor.over')}
           </p>
         )}
-        <button type="submit" className={buttonClass}>
-          {t('lock.unlock')}
-        </button>
-      </form>
+        {step ? (
+          <SignInStep step={step} onDone={done} onOver={stepOver} onCancel={restart} />
+        ) : (
+          <form
+            className="space-y-3"
+            onSubmit={(event) => {
+              void unlock(event);
+            }}
+          >
+            <p className="text-sm">{t('lock.body', { login })}</p>
+            <input
+              className={inputClass}
+              type="password"
+              autoComplete="current-password"
+              aria-label={t('signIn.password')}
+              value={password}
+              onChange={(event) => {
+                setPassword(event.target.value);
+              }}
+            />
+            {error && (
+              <p role="alert" className="text-sm text-wp-state-alarm-fg">
+                {error}
+              </p>
+            )}
+            <button type="submit" className={buttonClass}>
+              {t('lock.unlock')}
+            </button>
+          </form>
+        )}
+      </div>
     </div>
   );
 }

@@ -77,8 +77,8 @@ Watchpoint.Licensing/
   `Licensing.Format` (`EmbeddedKeys`, with ids and validity periods); unknown key id →
   `licensing.licence.unknown_key`. The developer build additionally trusts a test key **only** when
   compiled with `WATCHPOINT_DEV_KEYS` (Debug only: any other build configuration fails with it).
-- **The company's signing key**: made offline on a machine of its own and kept there or in a hardware token, with an offline
-  backup; never in this repository, in CI or on a build machine. Only the public key and its id are added to `EmbeddedKeys`.
+- **The company's signing key**: made in the HSM or hardware token of the licensing portal's signer (LPT §7), with an encrypted
+  backup in a second one that is kept offline; in production it is never in a file, and never in this repository, in CI or on a build machine. Only the public key and its id are added to `EmbeddedKeys`.
   Until then the release set is empty and a licence is refused (`licensing.licence.no_release_key`); `RetiredKeyIds` are
   refused always and never used again. No setting, environment variable or table adds a key; tests use keys made in the run.
 - Unknown payload fields are ignored (forward compatibility); `format` major version must be 1.
