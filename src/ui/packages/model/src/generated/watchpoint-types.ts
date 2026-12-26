@@ -2,9 +2,9 @@
 
 export type Severity = 'normal' | 'normalActive' | 'info' | 'warning' | 'alarm' | 'fault' | 'offline' | 'unknown';
 
-export type CapabilityId = 'accessEvents' | 'armable' | 'battery' | 'binaryValue' | 'bypassable' | 'doorMode' | 'doorPosition' | 'health' | 'lockable' | 'measurement' | 'openable' | 'pulse' | 'switchable' | 'tamper' | 'zoneInput';
+export type CapabilityId = 'accessEvents' | 'armable' | 'battery' | 'binaryValue' | 'bypassable' | 'doorMode' | 'doorPosition' | 'health' | 'lockable' | 'measurement' | 'openable' | 'ptz' | 'pulse' | 'switchable' | 'tamper' | 'video' | 'zoneInput';
 
-export type TypeId = 'ac.door' | 'ac.reader' | 'generic.analog-input' | 'generic.binary-input' | 'generic.binary-output' | 'generic.server' | 'intrusion.area' | 'intrusion.zone';
+export type TypeId = 'ac.door' | 'ac.reader' | 'generic.analog-input' | 'generic.binary-input' | 'generic.binary-output' | 'generic.server' | 'intrusion.area' | 'intrusion.zone' | 'video.camera';
 
 /** Capability `accessEvents` 1.0.0. */
 export interface AccessEventsProperties {
@@ -204,6 +204,20 @@ export interface OpenableEvents {
   readonly opened: Record<string, never>;
 }
 
+/** Capability `ptz` 1.0.0. */
+export interface PtzProperties {
+}
+
+export interface PtzCommands {
+  readonly gotoPreset: {
+    readonly preset: string;
+  };
+  readonly home: Record<string, never>;
+}
+
+export interface PtzEvents {
+}
+
 /** Capability `pulse` 1.0.0. */
 export interface PulseProperties {
 }
@@ -244,6 +258,18 @@ export interface TamperEvents {
   readonly tamperRestored: Record<string, never>;
 }
 
+/** Capability `video` 1.0.0. */
+export interface VideoProperties {
+  readonly streaming: 'available' | 'failed' | 'unknown';
+  readonly recording: boolean;
+}
+
+export interface VideoCommands {
+}
+
+export interface VideoEvents {
+}
+
 /** Capability `zoneInput` 1.0.0. */
 export interface ZoneInputProperties {
   readonly state: 'normal' | 'active' | 'tamper' | 'short' | 'openCircuit' | 'masked' | 'fault';
@@ -269,9 +295,11 @@ export interface CapabilityProperties {
   readonly lockable: LockableProperties;
   readonly measurement: MeasurementProperties;
   readonly openable: OpenableProperties;
+  readonly ptz: PtzProperties;
   readonly pulse: PulseProperties;
   readonly switchable: SwitchableProperties;
   readonly tamper: TamperProperties;
+  readonly video: VideoProperties;
   readonly zoneInput: ZoneInputProperties;
 }
 
@@ -287,9 +315,11 @@ export interface CapabilityCommands {
   readonly lockable: LockableCommands;
   readonly measurement: MeasurementCommands;
   readonly openable: OpenableCommands;
+  readonly ptz: PtzCommands;
   readonly pulse: PulseCommands;
   readonly switchable: SwitchableCommands;
   readonly tamper: TamperCommands;
+  readonly video: VideoCommands;
   readonly zoneInput: ZoneInputCommands;
 }
 
@@ -305,9 +335,11 @@ export interface CapabilityEvents {
   readonly lockable: LockableEvents;
   readonly measurement: MeasurementEvents;
   readonly openable: OpenableEvents;
+  readonly ptz: PtzEvents;
   readonly pulse: PulseEvents;
   readonly switchable: SwitchableEvents;
   readonly tamper: TamperEvents;
+  readonly video: VideoEvents;
   readonly zoneInput: ZoneInputEvents;
 }
 
@@ -329,6 +361,9 @@ export const enumSeverities = {
   lockable: {
     lockState: { locked: 'normal', unlocked: 'normalActive', unknown: 'unknown' },
   },
+  video: {
+    streaming: { available: 'normal', failed: 'fault', unknown: 'unknown' },
+  },
   zoneInput: {
     state: { normal: 'normal', active: 'alarm', tamper: 'alarm', short: 'fault', openCircuit: 'fault', masked: 'fault', fault: 'fault' },
   },
@@ -344,4 +379,5 @@ export const typeCapabilities = {
   'generic.server': ['health'],
   'intrusion.area': ['health', 'armable'],
   'intrusion.zone': ['health', 'zoneInput', 'bypassable', 'tamper'],
+  'video.camera': ['health', 'video', 'ptz', 'tamper'],
 } as const satisfies Record<TypeId, readonly string[]>;

@@ -25,9 +25,24 @@ public sealed class CatalogueAndGrantTests
         generated.ScopeKind.ShouldBe(PermissionScopeKind.Devices);
         generated.AllowedConstraints.ShouldContain(ConstraintKind.RequireFourEyes);
 
-        h.Catalogue.Register(new PermissionDefinition(PermissionCode.FromTrusted("video.live"), "operation.video", "video", "l", "d", PermissionScopeKind.Devices, new HashSet<ConstraintKind>(), false));
-        h.Catalogue.All.ShouldContain(d => d.Code.Value == "video.live");
+        h.Catalogue.Register(new PermissionDefinition(PermissionCode.FromTrusted("test.look"), "operation.video", "video", "l", "d", PermissionScopeKind.Devices, new HashSet<ConstraintKind>(), false));
+        h.Catalogue.All.ShouldContain(d => d.Code.Value == "test.look");
         h.Catalogue.Get(PermissionCode.FromTrusted("nope.nothing")).Error.Code.Value.ShouldBe("rights.permission.unknown");
+    }
+
+    [Fact]
+    public void VID_U_063_Video_has_its_permissions_and_only_playback_a_limit_to_the_past()
+    {
+        using var h = new Harness();
+        var video = h.Catalogue.All.Where(d => d.Family == "operation.video").ToDictionary(d => d.Code.Value);
+        video.Keys.ShouldBe(["video.live", "video.playback", "video.ptz", "video.export"], ignoreOrder: true);
+        video.Values.ShouldAllBe(d => d.ScopeKind == PermissionScopeKind.Devices);
+
+        var validator = new GrantValidator(new PermissionCatalogueAccess(h.Catalogue));
+        var u = UserId.New();
+        var day = new GrantConstraints(MaxLookback: TimeSpan.FromDays(1));
+        validator.Validate([Harness.Grant(u, "video.playback", new GrantScope(Devices: [h.CameraA]), constraints: day)]).ShouldBeEmpty();
+        validator.Validate([Harness.Grant(u, "video.live", constraints: day)]).Single().Code.Value.ShouldBe("rights.grant.constraint_not_allowed");
     }
 
     [Fact]

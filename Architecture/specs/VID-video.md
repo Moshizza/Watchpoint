@@ -80,23 +80,24 @@ Added to INT (`Features/Video/`), implemented by video connectors (C-RTSP, C-MIL
 ```csharp
 public interface IVideoProvider
 {
-    VideoCapabilities GetCapabilities(DeviceHandle camera);   // live, playback, ptz kinds, presets, export, bookmarks, snapshot, audio, privacy masks
+    ValueTask<Result<VideoCapabilities>> GetCapabilitiesAsync(DeviceHandle camera, CancellationToken ct);   // live, sub-stream, playback, ptz kinds, export formats, bookmarks, snapshot, audio, privacy masks
     ValueTask<Result<StreamSource>> GetLiveSourceAsync(DeviceHandle camera, StreamProfile profile /* Main | Sub | Auto */, CancellationToken ct);
     ValueTask<Result<StreamSource>> GetPlaybackSourceAsync(DeviceHandle camera, DateTimeOffset start, double speed, CancellationToken ct);
-    ValueTask<Result<RecordingTimeline>> GetTimelineAsync(DeviceHandle camera, DateTimeOffset from, DateTimeOffset to, CancellationToken ct);
+    ValueTask<Result<RecordingTimeline>> GetTimelineAsync(DeviceHandle camera, DateTimeOffset from, DateTimeOffset until, CancellationToken ct);
     ValueTask<Result> PtzAsync(DeviceHandle camera, PtzOperation operation, CancellationToken ct);
     ValueTask<Result<IReadOnlyList<PtzPreset>>> GetPresetsAsync(DeviceHandle camera, CancellationToken ct);
-    ValueTask<Result<Snapshot>> GetSnapshotAsync(DeviceHandle camera, DateTimeOffset? at, CancellationToken ct);
+    ValueTask<Result<VideoSnapshot>> GetSnapshotAsync(DeviceHandle camera, DateTimeOffset? at, CancellationToken ct);
     ValueTask<Result<VideoExportHandle>> StartExportAsync(VideoExportRequest request, CancellationToken ct);
-    ValueTask<Result<VideoExportStatus>> GetExportStatusAsync(VideoExportHandle handle, CancellationToken ct);   // includes download Stream when ready
+    ValueTask<Result<VideoExportStatus>> GetExportStatusAsync(VideoExportHandle handle, CancellationToken ct);
+    ValueTask<Result<ReadOnlyMemory<byte>>> ReadExportAsync(VideoExportHandle handle, long offset, int count /* ≤ 1 MiB */, CancellationToken ct);
     ValueTask<Result> CreateBookmarkAsync(DeviceHandle camera, DateTimeOffset at, TimeSpan? duration, string text, CancellationToken ct);
 }
 
-public sealed record StreamSource(Uri Url /* rtsp, rtsps, http(s) mjpeg/flv */, StreamCredentials? Credentials,
+public sealed record StreamSource(Uri Url /* rtsp, rtsps, http(s) */, StreamCredentials? Credentials /* never in the Url */,
     DateTimeOffset? ExpiresAt /* short-lived VMS tokens */, string? Codec /* h264 | h265 | mjpeg, if known */, bool Audio);
 public abstract record PtzOperation
 {
-    public sealed record ContinuousMove(double Pan, double Tilt, double Zoom /* −1..1 */) : PtzOperation;
+    public sealed record ContinuousMove(double Pan, double Tilt, double Zoom /* −1..1 */, TimeSpan Limit) : PtzOperation;
     public sealed record Stop : PtzOperation;
     public sealed record GotoPreset(string PresetId) : PtzOperation;
     public sealed record Home : PtzOperation;
@@ -105,17 +106,29 @@ public abstract record PtzOperation
     public sealed record Focus(double Speed) : PtzOperation;
     public sealed record Iris(double Speed) : PtzOperation;
 }
-public sealed record RecordingTimeline(IReadOnlyList<TimeRange> Recordings, IReadOnlyList<TimeRange> Motion, IReadOnlyList<VideoBookmark> Bookmarks);
+public sealed record RecordingTimeline(IReadOnlyList<VideoRange> Recordings, IReadOnlyList<VideoRange> Motion, IReadOnlyList<VideoBookmark> Bookmarks);
 ```
 
+- **Refusals** are the errors of `VideoProviderErrors`; the node shows any other error of a connector as `video.source.failed`, without its arguments. A
+  password is in `StreamSource.Credentials` and in `VideoExportRequest.Password` only; the texts (`ToString`) of these records leave it out, and the path and
+  query of the address too.
+- **`ContinuousMove.Limit`** is a duty of the connector: the camera stands still after it without another operation, also when no node can tell it to. The connector
+  gives the limit to the camera (time-out of an ONVIF continuous move); where the protocol has none, it stops the camera itself.
+- **Sizes**: a picture has at most 5 MiB (`VideoSnapshot.MaxBytes`, as FIL `video.snapshot`), a part of an export 1 MiB. Whoever has the connector refuses a larger
+  picture (`video.snapshot.too_large`), before it travels. Both fit into a message of the integration host (64 MiB). A picture can be larger than a NATS message
+  (4 MB, HST §7.4): the node that runs the connection stores pictures and exports in FIL itself, and only calls without bytes go between nodes.
+- **One encoding** (`VideoCalls`, in `Watchpoint.Integrations.Loading`): a call and its answer are JSON, with the bytes of a picture or of a part of an export
+  beside it. Isolated and remote hosts carry it in the request `video` (IHO §5.2), and the nodes of a cluster between each other. A call names its camera by its
+  key; whoever has the connector takes the device from the device map of the connection, so a device that is not there, or disabled, is `video.camera.no_provider`.
+- **`IConnectionVideoChannel`** (IRT §7.1) runs a call on the connection of this node. A call has 15 s. After that it is refused, without a fault of the
+  connection: one slow camera must not stop the others. A provider that throws is a fault as everywhere.
+
 Standard type `video.camera` (added to SCM library by T6.05): capabilities `health`, `video`
-(properties `recording` boolean, `streaming` enum; attributes `azimuth/fov/range` via REG
-geometry), `ptz` (optional; commands `ptz.gotoPreset {preset}` (normal), `ptz.home`), so that
+(properties `recording` boolean, `streaming` enum available/failed/unknown; azimuth, field of view and range via REG
+geometry), `ptz` (optional; commands `ptz.gotoPreset {preset}` (normal), `ptz.home`), `tamper` (optional), so that
 CMD/automations can drive presets; continuous PTZ goes through §7, not CMD (latency).
 
-Isolated/remote hosts: `IVideoProvider` calls are bridged like other features (IHO §5);
-stream URLs returned must be reachable **by the gateway** (for remote hosts in M9, an edge
-gateway on the host).
+Stream addresses must be reachable **by the gateway of every node** (for remote hosts in M9, an edge gateway on the host).
 
 ## 6. Stream requests and tickets (T6.05)
 
@@ -227,7 +240,7 @@ node); 429-like `video.limit.reached`.
 | `Video:MaxExportDuration` | 2 h |
 
 Errors: `video.camera.no_provider`, `video.camera.offline`, `video.capability.unsupported`,
-`video.playback.lookback_exceeded`, `video.ticket.invalid`, `video.ticket.expired`,
+`video.recording.none`, `video.preset.not_found`, `video.snapshot.too_large`, `video.playback.lookback_exceeded`, `video.ticket.invalid`, `video.ticket.expired`,
 `video.ptz.locked`, `video.limit.reached`, `video.gateway.unavailable`, `video.source.failed`,
 `video.export.failed`.
 

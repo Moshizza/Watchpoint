@@ -16,6 +16,7 @@ using Watchpoint.Portal.CheckIn;
 using Watchpoint.Portal.Notifications;
 using Watchpoint.Portal.Orders;
 using Watchpoint.Portal.Requests;
+using Watchpoint.Portal.Review;
 using Watchpoint.Portal.SignIn;
 using Watchpoint.Portal.Sites;
 using Watchpoint.Portal.Storage;
@@ -97,7 +98,10 @@ internal static class PortalApp
         services.AddScoped<ServiceAccounts>();
         services.AddScoped<OrderService>();
         services.AddScoped<SiteRegister>();
+        services.AddScoped<SiteService>();
         services.AddScoped<RequestIntake>();
+        services.AddScoped<RequestChecks>();
+        services.AddScoped<ReviewService>();
         services.AddScoped<CheckInService>();
         services.TryAddSingleton<IMailSender, SmtpMailSender>();
         services.AddSingleton<MailQueue>();
@@ -195,6 +199,7 @@ internal static class PortalApp
         app.MapPortal();
         app.MapOrders();
         app.MapSites();
+        app.MapReview();
     }
 
     // Every change made with the browser's cookies needs the token that only the portal's own pages can read. A service account has none,

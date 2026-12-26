@@ -1,0 +1,39 @@
+using Watchpoint.Portal.Accounts;
+using Watchpoint.Portal.Requests;
+using Watchpoint.Portal.Review;
+using Watchpoint.Portal.Sites;
+
+namespace Watchpoint.Portal.Web;
+
+internal static class ReviewEndpoints
+{
+    public static void MapReview(this IEndpointRouteBuilder routes)
+    {
+        var api = routes.MapGroup("/api/v1");
+        api.MapGet("requests", async (string? status, string? installation, Guid? after, Actor actor, ReviewService review, CancellationToken ct) =>
+        {
+            // By name as in the answers, not by number.
+            RequestStatus? wanted = Enum.TryParse<RequestStatus>(status, ignoreCase: true, out var known) && status.All(char.IsAsciiLetter) ? known : null;
+            return status is not null && wanted is null ? Problems.Invalid.ToResult() : Results.Ok(await review.RequestsAsync(actor, wanted, installation, after, ct));
+        }).Needs(Permission.ReadRequests);
+        api.MapGet("requests/{id:guid}/review", async (Guid id, Actor actor, ReviewService review, CancellationToken ct) =>
+            (await review.RequestAsync(actor, id, ct)).ToResult()).Needs(Permission.ReadRequests);
+        api.MapPost("requests/{id:guid}/comments", async (Guid id, NewComment comment, Actor actor, ReviewService review, CancellationToken ct) =>
+            (await review.CommentAsync(actor, id, comment, ct)).ToResult()).Needs(Permission.ReadRequests);
+        api.MapPost("requests/{id:guid}/assign", async (Guid id, Take change, Actor actor, ReviewService review, CancellationToken ct) =>
+            (await review.AssignAsync(actor, id, change, ct)).ToResult()).Needs(Permission.ReviewRequests);
+        api.MapPost("requests/{id:guid}/approve", async (Guid id, Approval change, Actor actor, ReviewService review, CancellationToken ct) =>
+            (await review.ApproveAsync(actor, id, change, ct)).ToResult()).Needs(Permission.ReviewRequests);
+        api.MapPost("requests/{id:guid}/reject", async (Guid id, Refusal change, Actor actor, ReviewService review, CancellationToken ct) =>
+            (await review.RefuseAsync(actor, id, change, correct: false, ct)).ToResult()).Needs(Permission.ReviewRequests);
+        api.MapPost("requests/{id:guid}/correction", async (Guid id, Refusal change, Actor actor, ReviewService review, CancellationToken ct) =>
+            (await review.RefuseAsync(actor, id, change, correct: true, ct)).ToResult()).Needs(Permission.ReviewRequests);
+
+        api.MapGet("installations", (string? after, Actor actor, SiteService sites, CancellationToken ct) => sites.InstallationsAsync(actor, after, ct)).Needs(Permission.ReadSites);
+        api.MapPut("installations/{id}/duplicate", async (string id, DuplicateDecision decision, Actor actor, SiteService sites, CancellationToken ct) =>
+            (await sites.SetDuplicateAsync(actor, id, decision, ct)).ToResult()).Needs(Permission.ReviewRequests);
+        api.MapGet("flags", (SiteService sites, CancellationToken ct) => sites.FlagsAsync(ct)).Needs(Permission.ReviewRequests);
+        api.MapPost("flags/{id:guid}/close", async (Guid id, FlagClosing closing, Actor actor, SiteService sites, CancellationToken ct) =>
+            (await sites.CloseFlagAsync(actor, id, closing, ct)).ToResult()).Needs(Permission.ReviewRequests);
+    }
+}
