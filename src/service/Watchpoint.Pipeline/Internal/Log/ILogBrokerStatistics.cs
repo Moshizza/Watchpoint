@@ -2,7 +2,7 @@ namespace Watchpoint.Pipeline.Internal.Log;
 
 /// <summary>The figures of the broker that the health statistics are made of.</summary>
 internal sealed record BrokerStatistics(long StorageUsedBytes, long? StorageMaxBytes, int MembersUp, int MembersTotal,
-    long StreamBytes, long StreamMessages, long StreamLastSequence, long StreamMaxBytes, IReadOnlyList<(string Name, long Lag)> Consumers);
+    long StreamBytes, long StreamMessages, long StreamLastSequence, long StreamMaxBytes, IReadOnlyList<(string Name, long Lag, long Position)> Consumers);
 
 /// <summary>Reads the metadata of the broker.</summary>
 internal interface ILogBrokerStatistics

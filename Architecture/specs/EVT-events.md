@@ -201,7 +201,16 @@ topic, exports). Person reference filters (`PersonRef`) require the permission t
   (index by kind and location).
 - In a cluster the device-bound records come from every partition, also those that run on other nodes (PIP §7.5); records older than the
   start of the node are not sent.
-- Snapshot on subscribe: the last 200 matching events from HIS (most recent first), then live
+- **A client that subscribes misses no event** (T9.02x, #706). The history writes an event a moment after the nodes have published it, and later when its writer moves to
+  another node. The snapshot therefore also has what the history does not have yet:
+  - Each node remembers the events it published in the last 10 min, at most 5,000 (`RecentEvents`), whichever node runs the partition. Adding an event and giving it to
+    the subscriptions is one step, so one who subscribes gets it in the snapshot or as a delta. The history is asked first and the memory after it.
+  - What was recorded before the node followed the log is read from the log once, at the first snapshot, from the position of the history's consumers (`UnstoredEvents`,
+    `IEventLogStatistics`), at most the last 10,000 records of a stream. A snapshot waits at most 5 s for it; without an answer the next snapshot tries again (2535).
+  - Each event once, by its id. Where the history has it, the history's version counts (it may have been pseudonymised); a delta that was in the snapshot is not sent.
+  - When the history does not answer, the snapshot is what the node remembers.
+  - Limits: a history that is more than 10 min or 5,000 events behind; the health shows such a lag. Alarm and command activity comes as deltas only, as before.
+- Snapshot on subscribe: the last 200 matching events (most recent first), then live
   deltas; resume supported within the log retention (sequence = WP_LOG sequence; WP_SYS events
   carry a separate sequence namespace `s:<n>` and are not resumable — the snapshot covers them).
 - Not coalescable.
@@ -231,6 +240,7 @@ requested resume point is older than the log retention).
 | 2530 | Debug | Event record {RecordId} of kind {Kind} could not be projected |
 | 2531 | Warning | Live system event feed stopped; restarting |
 | 2532 | Warning | Live events snapshot failed; sending an empty snapshot |
+| 2535 | Warning | The events that the history has not written yet could not be read from the log: a live list may miss some of them |
 | 2533 | Warning | Live events: the subscriber's rights could not be read; event not sent |
 
 Metrics: `watchpoint.events.recorded` (counter by `category`, `severity`),

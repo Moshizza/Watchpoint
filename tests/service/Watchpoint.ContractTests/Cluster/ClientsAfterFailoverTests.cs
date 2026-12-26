@@ -40,7 +40,7 @@ public sealed class ClientsAfterFailoverTests(PostgresContainerFixture postgres)
         }
 
         var epoch = moves.FeedEpoch;
-        load.StartEvents(10);
+        load.StartEvents(40);
         await load.EventsAsync(50);
         await Eventually.UntilAsync(() => Shown(moves).Count >= 50 && moves.SnapshotItems<DeviceStateItem>("doors") is not null, TimeSpan.FromSeconds(30), "the streams of the first node", ct: Ct);
 

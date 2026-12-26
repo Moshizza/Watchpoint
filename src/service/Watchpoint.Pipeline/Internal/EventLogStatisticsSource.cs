@@ -36,7 +36,7 @@ internal sealed class EventLogStatisticsSource(ILogBrokerStatistics broker, Pipe
         }
 
         return new EventLogStatistics(s.MembersUp, s.MembersTotal, s.StorageUsedBytes, s.StorageMaxBytes,
-            [.. s.Consumers.OrderBy(c => c.Name, StringComparer.Ordinal).Select(c => new EventLogConsumerStatistics(c.Name, c.Lag))],
+            [.. s.Consumers.OrderBy(c => c.Name, StringComparer.Ordinal).Select(c => new EventLogConsumerStatistics(c.Name, c.Lag, c.Position))],
             s.StreamMaxBytes, Rate(s), options.Retention, s.StreamMaxBytes <= options.MinStreamBytes);
     }
 

@@ -3,7 +3,8 @@ namespace Watchpoint.Pipeline.Contracts;
 /// <summary>The lag of one durable consumer of the event log.</summary>
 /// <param name="Consumer">The consumer name.</param>
 /// <param name="Lag">Records not yet acknowledged.</param>
-public sealed record EventLogConsumerStatistics(string Consumer, long Lag);
+/// <param name="Position">The sequence in its stream up to which it has acknowledged every record it wants.</param>
+public sealed record EventLogConsumerStatistics(string Consumer, long Lag, long Position = 0);
 
 /// <summary>The event log as the NATS server describes it (spec HLT §5).</summary>
 /// <param name="MembersUp">Servers holding the <c>WP_LOG</c> stream that are online.</param>

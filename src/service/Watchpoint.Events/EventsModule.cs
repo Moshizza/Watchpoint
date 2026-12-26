@@ -47,6 +47,7 @@ public static class EventsModule
         services.AddSingleton<IEventReader, EventReader>();
         services.AddSingleton<IEventSourceResolver, RegistryEventSourceResolver>();
         services.AddSingleton<RecordProjector>();
+        services.AddSingleton<UnstoredEvents>();
         services.AddSingleton<EventsTopic>();
         services.AddLiveTopic<EventsLiveTopic>();
         services.AddSingleton<IPartitionSubscriber, LiveEventSubscriber>();

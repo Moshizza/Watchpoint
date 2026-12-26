@@ -20,6 +20,9 @@ internal static partial class EventsLog
     [LoggerMessage(EventId = 2530, Level = LogLevel.Debug, Message = "Event record {RecordId} of kind {Kind} could not be projected")]
     public static partial void ProjectionFailed(ILogger logger, Exception exception, Guid recordId, string kind);
 
+    [LoggerMessage(EventId = 2535, Level = LogLevel.Warning, Message = "The events that the history has not written yet could not be read from the log: a live list may miss some of them")]
+    public static partial void UnstoredNotRead(ILogger logger, Exception? exception);
+
     [LoggerMessage(EventId = 2531, Level = LogLevel.Warning, Message = "Live system event feed stopped; restarting")]
     public static partial void FeedStopped(ILogger logger, Exception exception);
 }

@@ -50,10 +50,14 @@ internal sealed class FakeHistory : IHistoryQueries
 
     public int Calls { get; private set; }
 
+    /// <summary>Gets or sets what happens while the history is asked.</summary>
+    public Action? OnQuery { get; set; }
+
     public Task<Result<Page<Watchpoint.History.Contracts.JournalEvent>>> QueryEventsAsync(Watchpoint.History.Contracts.EventQuery query, PageRequest page, CancellationToken ct)
     {
         Calls++;
         LastQuery = query;
+        OnQuery?.Invoke();
         var offset = page.Cursor is null ? 0 : int.Parse(page.Cursor, System.Globalization.CultureInfo.InvariantCulture);
         var rows = Events.Where(e => e.ReceivedTime >= query.From && e.ReceivedTime < query.To).Skip(offset).Take(page.Limit).ToList();
         var next = offset + rows.Count < Events.Count(e => e.ReceivedTime >= query.From && e.ReceivedTime < query.To)
