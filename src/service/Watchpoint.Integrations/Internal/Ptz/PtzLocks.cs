@@ -1,0 +1,292 @@
+using Watchpoint.Integration.Abstractions.Features.Video;
+using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Integrations.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
+
+namespace Watchpoint.Integrations.Internal.Ptz;
+
+/// <summary>Who moves a camera.</summary>
+/// <param name="Id">The person, or the empty id for what the service does by itself.</param>
+/// <param name="Name">The name others are shown.</param>
+/// <param name="Priority">1 to 10; the higher one takes the camera.</param>
+/// <param name="Source">Where the operations come from, e.g. one connection of a client: <paramref name="Number"/> counts for it alone.</param>
+/// <param name="Number">The number of the operation of that source; an older one that arrives later is left out.</param>
+internal sealed record PtzCaller(Guid Id, string Name, int Priority, Guid Source, long Number);
+
+/// <summary>What became of an operation.</summary>
+/// <param name="Taken">Whether the caller got the camera with it: a new holder, for the audit trail.</param>
+/// <param name="From">Who lost it to the caller: they are told at once.</param>
+/// <param name="Refused">Why it was not done: somebody else has the camera.</param>
+/// <param name="FirstRefusal">Whether the caller was refused for the first time since that holder has the camera: the audit trail has one record, not one a try.</param>
+internal sealed record PtzOutcome(bool Taken = false, PtzCaller? From = null, Error? Refused = null, bool FirstRefusal = false);
+
+/// <summary>
+/// The one lock of each camera (spec VID §7), on the node that runs its connection: whoever moves a camera has it until they have not moved it for the
+/// hold time; somebody with a higher priority takes it. A continuous move ends when nothing is heard for <see cref="Silence"/>, whoever fell silent: the
+/// client, its connection or its node.
+/// </summary>
+internal sealed class PtzLocks(TimeProvider time, TimeSpan hold, Action<DeviceKey, string> stopFailed) : IAsyncDisposable
+{
+    /// <summary>How long a camera goes on moving without a word.</summary>
+    public static readonly TimeSpan Silence = TimeSpan.FromSeconds(1);
+
+    private readonly Dictionary<(ConnectionId Connection, DeviceKey Camera), Lane> _lanes = [];
+    private readonly Lock _gate = new();
+    private bool _disposed;
+
+    /// <summary>Runs an operation when the caller has the camera, or gets it.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="camera">The camera.</param>
+    /// <param name="caller">Who asks.</param>
+    /// <param name="operation">The operation.</param>
+    /// <param name="move">Runs an operation on the connector; also used for the stop.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The outcome, or what the connector says.</returns>
+    public async Task<Result<PtzOutcome>> RunAsync(ConnectionId connection, DeviceKey camera, PtzCaller caller, PtzOperation operation,
+        Func<PtzOperation, CancellationToken, Task<Result>> move, CancellationToken ct)
+    {
+        var lane = Enter((connection, camera));
+        try
+        {
+            await lane.Turn.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                var now = time.GetUtcNow();
+                var holder = lane.Holder is { } h && now < lane.HeldUntil ? h : null;
+                if (holder is not null && holder.Id != caller.Id && caller.Priority <= holder.Priority)
+                {
+                    return new PtzOutcome(Refused: PtzErrors.LockedError(holder.Name, lane.HeldUntil), FirstRefusal: lane.Refused.Add(caller.Id));
+                }
+
+                if (holder is not null && holder.Source == caller.Source && caller.Number <= holder.Number)
+                {
+                    // It was overtaken on its way: a move that arrives after the stop must not start the camera again.
+                    return new PtzOutcome();
+                }
+
+                if (operation is PtzOperation.ContinuousMove continuous)
+                {
+                    // Set before the camera moves: also when the connector does not say how it went.
+                    operation = continuous with { Limit = Silence };
+                    lane.StopAfter(Silence, () => StopAsync((connection, camera), lane, move));
+                }
+
+                var done = await move(operation, ct).ConfigureAwait(false);
+                if (operation is PtzOperation.ContinuousMove ? !done.IsSuccess && done.Error.Code.Value == VideoProviderErrors.Unsupported : done.IsSuccess)
+                {
+                    // It stands, or goes where it was sent and stops there by itself. After any other failure of a move nobody knows.
+                    lane.Quiet();
+                }
+
+                if (!done.IsSuccess)
+                {
+                    return done.Error;
+                }
+
+                (lane.Holder, lane.HeldUntil) = (caller, now + hold);
+                if (holder?.Id == caller.Id)
+                {
+                    return new PtzOutcome();
+                }
+
+                lane.Refused.Clear();
+                return new PtzOutcome(Taken: true, From: holder);
+            }
+            finally
+            {
+                lane.Turn.Release();
+            }
+        }
+        finally
+        {
+            Leave();
+        }
+
+        Lane Enter((ConnectionId, DeviceKey) key)
+        {
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (!_lanes.TryGetValue(key, out var found))
+                {
+                    _lanes[key] = found = new Lane(time);
+                }
+
+                found.Users++;
+                return found;
+            }
+        }
+
+        void Leave()
+        {
+            lock (_gate)
+            {
+                lane.Users--;
+                Tidy();
+            }
+        }
+    }
+
+    /// <summary>The holder lets go: the next one need not wait. Whoever does not have the camera changes nothing.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="camera">The camera.</param>
+    /// <param name="holder">Who lets go.</param>
+    /// <returns>A task that ends when the camera is free.</returns>
+    public async Task LetGoAsync(ConnectionId connection, DeviceKey camera, Guid holder)
+    {
+        Lane? lane;
+        lock (_gate)
+        {
+            if (!_lanes.TryGetValue((connection, camera), out lane))
+            {
+                return;
+            }
+
+            lane.Users++;
+        }
+
+        await lane.Turn.WaitAsync().ConfigureAwait(false);
+        if (lane.Holder?.Id == holder)
+        {
+            lane.HeldUntil = time.GetUtcNow();
+        }
+
+        lane.Turn.Release();
+        lock (_gate)
+        {
+            lane.Users--;
+            Tidy();
+        }
+    }
+
+    /// <summary>Forgets the cameras of a connection that this node no longer runs: the next node starts without locks.</summary>
+    /// <param name="connection">The connection.</param>
+    public void Forget(ConnectionId connection)
+    {
+        lock (_gate)
+        {
+            foreach (var key in _lanes.Keys.Where(k => k.Connection == connection).ToList())
+            {
+                _lanes.Remove(key, out var lane);
+                lane!.Quiet();
+            }
+        }
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        lock (_gate)
+        {
+            _disposed = true;
+            foreach (var lane in _lanes.Values)
+            {
+                lane.Quiet();
+            }
+
+            _lanes.Clear();
+        }
+
+        return ValueTask.CompletedTask;
+    }
+
+    private async Task StopAsync((ConnectionId Connection, DeviceKey Camera) key, Lane lane, Func<PtzOperation, CancellationToken, Task<Result>> move)
+    {
+        await lane.Turn.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            // Somebody moved it again while this waited for its turn.
+            if (!lane.IsOverdue)
+            {
+                return;
+            }
+
+            lane.Quiet();
+            var stopped = await move(new PtzOperation.Stop(), CancellationToken.None).ConfigureAwait(false);
+            if (!stopped.IsSuccess)
+            {
+                stopFailed(key.Camera, stopped.Error.Code.Value);
+            }
+        }
+#pragma warning disable CA1031 // A timer has nobody to tell; the connector has the limit of the move as well.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            stopFailed(key.Camera, ex.GetType().Name);
+        }
+        finally
+        {
+            lane.Turn.Release();
+        }
+    }
+
+    private void Tidy()
+    {
+        var now = time.GetUtcNow();
+        foreach (var old in _lanes.Where(l => l.Value.Users == 0 && !l.Value.IsMoving && now >= l.Value.HeldUntil).Select(l => l.Key).ToList())
+        {
+            _lanes.Remove(old);
+        }
+    }
+
+    /// <summary>One camera: its operations run one after the other.</summary>
+    private sealed class Lane(TimeProvider time)
+    {
+        private readonly Lock _gate = new();
+        private ITimer? _timer;
+        private DateTimeOffset? _stopAt;
+
+        public SemaphoreSlim Turn { get; } = new(1, 1);
+
+        public PtzCaller? Holder { get; set; }
+
+        public DateTimeOffset HeldUntil { get; set; }
+
+        /// <summary>Gets who was refused since the holder has the camera.</summary>
+        public HashSet<Guid> Refused { get; } = [];
+
+        /// <summary>Gets or sets how many operations are here; changed under the lock of the cameras.</summary>
+        public int Users { get; set; }
+
+        public bool IsMoving
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _stopAt is not null;
+                }
+            }
+        }
+
+        public bool IsOverdue
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _stopAt is { } at && time.GetUtcNow() >= at;
+                }
+            }
+        }
+
+        public void StopAfter(TimeSpan silence, Func<Task> stop)
+        {
+            lock (_gate)
+            {
+                _timer?.Dispose();
+                _stopAt = time.GetUtcNow() + silence;
+                _timer = time.CreateTimer(_ => _ = stop(), null, silence, Timeout.InfiniteTimeSpan);
+            }
+        }
+
+        public void Quiet()
+        {
+            lock (_gate)
+            {
+                _timer?.Dispose();
+                (_timer, _stopAt) = (null, null);
+            }
+        }
+    }
+}
