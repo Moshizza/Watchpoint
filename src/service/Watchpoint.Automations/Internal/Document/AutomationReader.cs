@@ -26,9 +26,6 @@ internal static partial class AutomationReader
     private static readonly TimeSpan _callTimeout = TimeSpan.FromMinutes(5);
     private static readonly JsonElement _nothing = JsonSerializer.SerializeToElement(new Dictionary<string, string>());
 
-    /// <summary>The triggers of the specification this version does not run.</summary>
-    private static readonly HashSet<string> _laterTriggers = new(["webhook"], StringComparer.Ordinal);
-
     /// <summary>The steps of the specification this version does not run.</summary>
     private static readonly HashSet<string> _laterSteps = new(
         ["showOnScreens", "setVirtual", "callScript", "http", "bookmark", "snapshot"],
@@ -216,6 +213,9 @@ internal static partial class AutomationReader
             case "called":
                 trigger = new Trigger.Called(Parameters(f));
                 break;
+            case "webhook":
+                trigger = new Trigger.Webhook(Parameters(f));
+                break;
             case "schedule":
                 trigger = Times(f) is { } times ? new Trigger.Schedule(times) : null;
                 break;
@@ -223,7 +223,7 @@ internal static partial class AutomationReader
                 trigger = f.Words<MaintenanceEdge>("changes") is { } changes ? new Trigger.Maintenance(changes) : null;
                 break;
             default:
-                Unknown(f, "kind", kind, _laterTriggers, ["event", "property", "alarm", "commandResult", "schedule", "maintenance", "manual", "called"]);
+                Unknown(f, "kind", kind, [], ["event", "property", "alarm", "commandResult", "schedule", "maintenance", "manual", "called", "webhook"]);
                 return null;
         }
 

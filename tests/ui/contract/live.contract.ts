@@ -273,7 +273,7 @@ test('X-UIC-API-C-005 MessagePack items of every M1 topic match the TypeScript d
   expect(Object.values(aggregate.byState).reduce((a, b) => a + b, 0)).toBe(aggregate.total);
   expect(aggregate.total).toBeGreaterThan(0);
 
-  // connections: ConnectionStatusItem (6), system: SystemStateDto (5), jobs: JobStatusDto (7). The TypeScript side has
+  // connections: ConnectionStatusItem (6), system: SystemStateDto (6), jobs: JobStatusDto (7). The TypeScript side has
   // no typed decoders for these yet (UIC reads them positionally); the shapes are checked against the C# records.
   expectShape('connections', recordings.connections.snapshot, [
     isUuid,
@@ -289,6 +289,7 @@ test('X-UIC-API-C-005 MessagePack items of every M1 topic match the TypeScript d
     isText,
     isText,
     (v) => typeof v === 'boolean',
+    orNull(isText),
     orNull(isText),
   ]);
   expectShape('jobs', recordings.jobs.snapshot, [

@@ -15,6 +15,9 @@ internal sealed class LastStoredCache(int capacity)
 
     public bool TryGet(Guid device, string path, out HistoryPropertyRow row) => _rows.TryGetValue((device, path), out row!);
 
+    /// <summary>Forgets everything: another writer may have stored rows since.</summary>
+    public void Clear() => _rows.Clear();
+
     public void Set(HistoryPropertyRow row)
     {
         if (_rows.Count >= capacity && !_rows.ContainsKey((row.DeviceId, row.Path)))

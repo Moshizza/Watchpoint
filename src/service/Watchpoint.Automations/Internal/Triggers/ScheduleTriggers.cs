@@ -4,6 +4,7 @@ using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Automations.Internal.Engine;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Registry.Contracts;
 
 namespace Watchpoint.Automations.Internal.Triggers;
 

@@ -6,6 +6,7 @@ import { useParams } from 'react-router';
 import { nameText, type VersionDetail } from '../shared/configApi.ts';
 import { ConfigPage } from '../shared/ConfigPage.tsx';
 import { buttonClass } from '../shared/Dialog.tsx';
+import { useShown } from '../shared/shown.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import { WaitingUpgrades } from '../integrations/WaitingUpgrades.tsx';
 import { ApprovalPanel } from './ApprovalPanel.tsx';
@@ -155,6 +156,7 @@ export function VersionPage() {
     queryKey: ['config', 'version', number],
     queryFn: () => api.getVersion(number),
   });
+  const shown = useShown(detail.data?.names);
   const [error, setError] = useState<unknown>(undefined);
   const rollback = async () => {
     try {
@@ -190,9 +192,9 @@ export function VersionPage() {
               <h2 className="font-medium">
                 {t(`config.diff.operation.${entry.operation}`)} ·{' '}
                 {typeOf(entry.ref.type) === undefined ? entry.ref.type : t(typeOf(entry.ref.type)?.labelKey ?? '')} ·{' '}
-                <bdi>{entry.ref.id}</bdi>
+                <bdi>{shown.name(entry.ref.id) ?? entry.ref.id}</bdi>
               </h2>
-              <FieldDiff changes={entry.changes} />
+              <FieldDiff changes={entry.changes} type={entry.ref.type} names={detail.data.names} />
             </section>
           ))}
         </div>

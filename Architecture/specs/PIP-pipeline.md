@@ -951,7 +951,8 @@ again.
 
 `INodeCalls` asks the node that listens for a key, e.g. the one that runs a connection: a NATS request on `<prefix>.calls.<topic>.<key>` (core NATS, the connection of
 §8.1), at most 1 MB each way. It is asked once and nothing keeps it: for reads and for what is worth nothing later; what must be done exactly once is an operation
-(§8.3). `pipeline.operation.not_taken`: no node listens. `pipeline.operation.not_confirmed`: no answer came. Used by the video calls (IRT §7.7). A single node opens
+(§8.3). `pipeline.operation.not_taken`: no node listens. `pipeline.operation.not_confirmed`: no answer came. A question on its way while the listener closes is one of these: it
+is not refused, because the next node may listen already and carry it out, and the first answer counts. Used by the video calls (IRT §7.7). A single node opens
 no connection for it.
 
 ## 9. Side-effect queue
@@ -971,7 +972,8 @@ public interface ISideEffectQueue
 
 - One bounded queue per class (`SideEffects:Capacity:<Class>`, default 10,000) with
   `SideEffects:Workers:<Class>` workers (AlarmAction 4, Notification 4, Snapshot 4,
-  Script 4, Webhook 4, Background 2). Higher classes are never blocked by lower ones.
+  Script 4, Webhook 4, Background 2). No class is blocked by another. `Snapshot` runs the pictures and
+  bookmarks of alarms (ALM §14), which wait for cameras; `AlarmAction` their other actions.
 - Each run has its timeout: the token is cancelled, and a run that ignores it is abandoned so that it
   cannot hold a worker. Failures (exception, timeout) are retried up to `MaxAttempts` with exponential
   back-off (1 s, 2 s, 4 s…, at most 1 min); the final failure is logged (1660) and counted

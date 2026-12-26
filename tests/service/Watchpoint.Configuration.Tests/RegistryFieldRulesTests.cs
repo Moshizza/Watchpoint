@@ -127,6 +127,28 @@ public sealed class RegistryFieldRulesTests
         (await CheckAsync(onlyBlue, Place(20, """{"zone":{"k":"str","v":"blue"}}"""))).ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("""{"latitude":48.85,"longitude":2.35}""", new string[0])]
+    [InlineData("{}", new string[0])]
+    [InlineData("""{"latitude":48.85}""", new[] { "/coordinates/longitude common.value.required" })]
+    [InlineData("""{"latitude":91,"longitude":-181}""", new[] { "/coordinates/latitude common.value.out_of_range", "/coordinates/longitude common.value.out_of_range" })]
+    public async Task CFG_U_143_Coordinates_of_the_site_and_of_a_location(string coordinates, string[] problems)
+    {
+        foreach (var type in new[] { "registry.site", "registry.location" })
+        {
+            (await CheckAsync(Entry(type, 20, $$"""{"name":{"default":"X"},"coordinates":{{coordinates}}}"""))).ShouldBe(problems);
+        }
+    }
+
+    [Fact]
+    public async Task CFG_U_144_Another_time_zone_of_the_site_says_what_it_moves()
+    {
+        var live = _registry.Site.DefaultTimezone;
+        (await CheckAsync(Entry("registry.site", 1, """{"name":{"default":"X"},"timeZone":"Asia/Tokyo"}"""))).ShouldBe(["(warning) /timeZone registry.site.time_zone_moves"]);
+        (await CheckAsync(Entry("registry.site", 1, $$"""{"name":{"default":"X"},"timeZone":"{{live}}"}"""))).ShouldBeEmpty();
+        (await CheckAsync(Entry("registry.site", 1, """{"name":{"default":"X"}}"""))).ShouldBeEmpty();
+    }
+
     private sealed class View(IReadOnlyCollection<DraftEntry> entries) : IDraftView
     {
         public IReadOnlyCollection<DraftEntry> Entries => entries;

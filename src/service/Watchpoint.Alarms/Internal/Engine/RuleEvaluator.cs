@@ -19,7 +19,7 @@ internal sealed class RuleEvaluator
     private readonly IDeviceFactsSource _facts;
     private readonly IAlarmDeviceSource _devices;
     private readonly ICalendarProbe _calendars;
-    private readonly SiteTimeZone _zone;
+    private readonly Func<SiteTimeZone> _zone;
     private readonly int _tickBudget;
     private readonly Action<AlarmRuleId, string>? _onError;
     private readonly Action<AlarmRuleId, int>? _onEvicted;
@@ -45,13 +45,13 @@ internal sealed class RuleEvaluator
     /// <param name="facts">The registry.</param>
     /// <param name="devices">The device state for expressions.</param>
     /// <param name="calendars">The calendars.</param>
-    /// <param name="zone">The site time zone.</param>
+    /// <param name="zone">The site time zone, read at each evaluation: it can change.</param>
     /// <param name="tickBudget">The most (rule, device) pairs a tick evaluates (<c>Alarms:TickBudget</c>).</param>
     /// <param name="onError">Called for each evaluation that failed at run time (counted as false).</param>
     /// <param name="onEvicted">Called when a composite rule's windows reached their bound and the oldest keys were dropped (log 2620).</param>
     /// <param name="maxKeysPerRule">The bound of the keys a composite rule tracks.</param>
     public RuleEvaluator(Func<RuleIndex> index, ScopeResolver scope, OverrideResolver overrides, IDeviceFactsSource facts, IAlarmDeviceSource devices,
-        ICalendarProbe calendars, SiteTimeZone zone, int tickBudget = 5000, Action<AlarmRuleId, string>? onError = null, Action<AlarmRuleId, int>? onEvicted = null,
+        ICalendarProbe calendars, Func<SiteTimeZone> zone, int tickBudget = 5000, Action<AlarmRuleId, string>? onError = null, Action<AlarmRuleId, int>? onEvicted = null,
         int maxKeysPerRule = DefaultMaxKeysPerRule)
     {
         _onEvicted = onEvicted;
@@ -802,7 +802,7 @@ internal sealed class RuleEvaluator
 
     private bool Run(CompiledRule compiled, CompiledExpression expression, DateTimeOffset at, DeviceId? device, IExprObject? payload)
     {
-        var context = new EvaluationContext(at, _zone, device, device is { } d ? _devices.Find(d, at) : null, payload, _calendars, _devices);
+        var context = new EvaluationContext(at, _zone(), device, device is { } d ? _devices.Find(d, at) : null, payload, _calendars, _devices);
         var result = expression.Evaluate(context);
         if (result.ErrorCode is { } code)
         {

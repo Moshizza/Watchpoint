@@ -1,4 +1,4 @@
-import type { CustomFieldRecord, DeviceGeometry, RegistryValue } from './registryApi.ts';
+import type { Coordinates, CustomFieldRecord, DeviceGeometry, RegistryValue } from './registryApi.ts';
 
 /** A value in its full JSON form (`WpValue`, MDL §3): `{ "k": kind, "v": value }`. */
 export interface WpValueJson {
@@ -177,6 +177,8 @@ export function parseCustomField(field: CustomFieldRecord, raw: string): Parsed 
 
 /** The members of a device's geometry with their bounds (REG §4), in the order they are shown. */
 export const geometryMembers = ['latitude', 'longitude', 'azimuth', 'fieldOfView', 'range'] as const;
+/** Those that say where a site or location is. */
+export const coordinateMembers = ['latitude', 'longitude'] as const;
 export type GeometryMember = (typeof geometryMembers)[number];
 interface Bounds {
   minimum: number;
@@ -227,8 +229,9 @@ export function geometryProblems(
 }
 
 /** The text of every member of a geometry. */
-export const geometryTexts = (geometry: DeviceGeometry | null | undefined): Record<GeometryMember, string> =>
-  Object.fromEntries(geometryMembers.map((member) => [member, String(geometry?.[member] ?? '')])) as Record<
-    GeometryMember,
-    string
-  >;
+export const geometryTexts = (
+  geometry: DeviceGeometry | Coordinates | null | undefined,
+): Record<GeometryMember, string> =>
+  Object.fromEntries(
+    geometryMembers.map((member) => [member, String((geometry as DeviceGeometry | undefined)?.[member] ?? '')]),
+  ) as Record<GeometryMember, string>;

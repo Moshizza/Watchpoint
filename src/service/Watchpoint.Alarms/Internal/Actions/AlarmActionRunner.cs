@@ -75,7 +75,7 @@ internal sealed class AlarmMetrics : IDisposable
 
 /// <summary>
 /// Runs the actions of the rules when alarms change state (spec ALM §14): each action of the transition's trigger (<see cref="AlarmActionOn"/>) goes
-/// to the side-effect queue (class <c>AlarmAction</c>), runs for at most <see cref="Timeout"/>, and its outcome is recorded on the alarm's timeline as
+/// to the side-effect queue (class <c>AlarmAction</c>, <c>Snapshot</c> for pictures and bookmarks), runs for at most <see cref="Timeout"/>, and its outcome is recorded on the alarm's timeline as
 /// <c>alarm.actionExecuted { action, on, kind, outcome, error? }</c>. Never during a recovery replay: actions run at most once, and an action whose
 /// record is missing after a restart is not retried.
 /// </summary>
@@ -177,7 +177,7 @@ internal sealed class AlarmActionRunner
 
             var request = new AlarmActionRequest(transition.Alarm, rule, action, i, transition.At, transition.Actor.Run);
             var partition = context.Partition;
-            context.EnqueueSideEffect(new SideEffect(EffectId(transition, i), SideEffectClass.AlarmAction, "alarm." + AlarmMetrics.Camel(action.Kind.ToString()),
+            context.EnqueueSideEffect(new SideEffect(EffectId(transition, i), Class(action.Kind), "alarm." + AlarmMetrics.Camel(action.Kind.ToString()),
                 ct => RunAsync(handler, request, partition, recorder, ct), Timeout + TimeSpan.FromSeconds(5)));
         }
     }
@@ -251,6 +251,10 @@ internal sealed class AlarmActionRunner
         && AlarmActionParameters.ParsePopup(rule.Actions[index].Parameters, out var audience) is null
             ? audience
             : null;
+
+    /// <summary>Pictures and bookmarks wait for cameras: they have their own workers, so that no command waits behind them.</summary>
+    private static SideEffectClass Class(AlarmActionKind kind) =>
+        kind is AlarmActionKind.Snapshot or AlarmActionKind.Bookmark ? SideEffectClass.Snapshot : SideEffectClass.AlarmAction;
 
     /// <summary>The idempotency key of an action: the same transition never runs an action twice on a node.</summary>
     private static Guid EffectId(AlarmTransition transition, int index)

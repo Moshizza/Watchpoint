@@ -20,6 +20,9 @@ internal sealed class SimulatedCameras(TimeProvider time, Func<string, bool> isO
     private const int MaxKept = 100;
     private const int MaxExports = 10;
     private static readonly TimeSpan _recorded = TimeSpan.FromDays(7);
+
+    /// <summary>How far back nothing is missing: what is done now, on the recording of now, does not depend on the minute.</summary>
+    private static readonly TimeSpan _whole = TimeSpan.FromHours(1);
     private static readonly TimeSpan _playbackLife = TimeSpan.FromHours(1);
 
     /// <summary>The longest export, summed over its cameras: the file is kept in memory.</summary>
@@ -112,15 +115,23 @@ internal sealed class SimulatedCameras(TimeProvider time, Func<string, bool> isO
         var first = from > now - _recorded ? from : now - _recorded;
         var last = until < now ? until : now;
         List<VideoRange> recordings = [], motion = [];
+        var begin = first;
         for (var hour = new DateTimeOffset(first.UtcDateTime.Date.AddHours(first.UtcDateTime.Hour), TimeSpan.Zero); hour < last; hour = hour.AddHours(1))
         {
-            AddPart(recordings, hour, hour.AddMinutes(55));
+            var (gap, end) = (hour.AddMinutes(55), hour.AddHours(1));
+            if (gap < now - _whole)
+            {
+                AddPart(recordings, begin, gap);
+                begin = end < now - _whole ? end : now - _whole;
+            }
+
             for (var minute = 0; minute < 55; minute += 10)
             {
                 AddPart(motion, hour.AddMinutes(minute), hour.AddMinutes(minute + 1));
             }
         }
 
+        AddPart(recordings, begin, last);
         lock (_lock)
         {
             return ValueTask.FromResult<Result<RecordingTimeline>>(new RecordingTimeline(recordings, motion,
@@ -312,7 +323,7 @@ internal sealed class SimulatedCameras(TimeProvider time, Func<string, bool> isO
     private static CameraView Towards(CameraView view, double x, double y, double zoom) =>
         new(view.Pan + ((x - 0.5) * view.Angle), view.Tilt - ((y - 0.5) * view.Angle * 0.6), view.Zoom * zoom);
 
-    private static bool HasRecording(DateTimeOffset at, DateTimeOffset now) => at < now && at > now - _recorded && at.UtcDateTime.Minute < 55;
+    private static bool HasRecording(DateTimeOffset at, DateTimeOffset now) => at < now && at > now - _recorded && (at.UtcDateTime.Minute < 55 || at >= now - _whole);
 
     /// <summary>One small picture a second, as a raw H.264 file per camera.</summary>
     private static byte[] Pack(List<string> ids, DateTimeOffset from, DateTimeOffset until, CancellationToken ct)

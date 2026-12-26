@@ -46,8 +46,9 @@ public sealed class NodeCallsTests
             silent.SetResult([]);
         }
 
+        // A question that is on its way while the listener closes gets no answer (PIP §8.4), so each waits for a short time only and the next one is told.
         await Watchpoint.Testing.Async.Eventually.UntilAsync(
-            async () => await AskAsync("late", patience) is { IsSuccess: false } none && none.Error.Code.Value == PipelineErrors.OperationNotTakenCode, because: "nobody listens any more", ct: Ct);
+            async () => await AskAsync("late", TimeSpan.FromMilliseconds(500)) is { IsSuccess: false } none && none.Error.Code.Value == PipelineErrors.OperationNotTakenCode, because: "nobody listens any more", ct: Ct);
     }
 
     private static ServiceProvider Node(string url)

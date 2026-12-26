@@ -142,6 +142,33 @@ public sealed class TimeTriggerTests
     }
 
     [Fact]
+    public void SCH_U_048_Another_time_zone_of_the_site_moves_the_calendars_without_one_and_what_waits_for_them()
+    {
+        var time = TestTime.CreateProvider(new DateTimeOffset(2026, 1, 5, 8, 0, 0, TimeSpan.Zero));
+        var calendars = new CalendarService(NullLogger<CalendarService>.Instance) { SiteTimeZone = "UTC" };
+        foreach (var (key, zone) in new[] { ("site", (string?)null), ("own", "UTC") })
+        {
+            calendars.Upsert(new Calendar(CalendarId.New(), key, LocalizedName.Of(key), zone,
+                new Dictionary<IsoDayOfWeek, IReadOnlyList<TimeRange>> { [IsoDayOfWeek.Monday] = [new TimeRange(new LocalTime(9, 0), new LocalTime(17, 0))] },
+                [], [], null, null, 1)).IsSuccess.ShouldBeTrue();
+        }
+
+        using var triggers = new TimeTriggerService(time, calendars, new InMemoryTriggerStateStore(), new DefaultLocationGeoProvider(), NullLogger<TimeTriggerService>.Instance);
+        using var site = triggers.Register("test", "site", new TriggerSpec.CalendarEdge("site", EdgeKind.Both), MissedPolicy.Skip, (_, _) => ValueTask.CompletedTask);
+        using var own = triggers.Register("test", "own", new TriggerSpec.CalendarEdge("own", EdgeKind.Both), MissedPolicy.Skip, (_, _) => ValueTask.CompletedTask);
+        var announced = new List<string>();
+        calendars.Changed += (_, e) => announced.Add(e.CalendarKey);
+
+        // Eight in UTC is nine in Paris: it is open already, and the next edge is its end.
+        calendars.SiteTimeZone = "Europe/Paris";
+        calendars.SiteTimeZone = "Europe/Paris";
+        announced.ShouldBe(["site"]);
+        calendars.IsActive("site", time.GetUtcNow()).ShouldBeTrue();
+        triggers.NextFire("test", "site").ShouldBe(new DateTimeOffset(2026, 1, 5, 16, 0, 0, TimeSpan.Zero));
+        triggers.NextFire("test", "own").ShouldBe(new DateTimeOffset(2026, 1, 5, 9, 0, 0, TimeSpan.Zero));
+    }
+
+    [Fact]
     public void SCH_U_020_Calendar_change_recomputes_edge_triggers()
     {
         var time = TestTime.CreateProvider(new DateTimeOffset(2026, 1, 5, 8, 0, 0, TimeSpan.Zero));

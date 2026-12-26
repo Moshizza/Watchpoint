@@ -22,17 +22,32 @@ public sealed class CalendarService : ICalendarService
 
     /// <summary>Held by every writer: the two maps of the calendars change together. Readers need no lock, and events are raised outside it.</summary>
     private readonly Lock _writing = new();
-    private string? _siteTimeZone;
+    private volatile string? _siteTimeZone;
 
     /// <summary>Creates a CalendarService.</summary>
     /// <param name="logger">The logger.</param>
     public CalendarService(ILogger<CalendarService> logger) => _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
-    /// <summary>Gets or sets the fallback site time zone IANA id.</summary>
+    /// <summary>Gets or sets the time zone of the site (IANA), that of every calendar without one of its own: another one announces them.</summary>
     public string? SiteTimeZone
     {
         get => _siteTimeZone;
-        set => _siteTimeZone = value;
+        set
+        {
+            Dictionary<string, CalendarId> changed;
+            lock (_writing)
+            {
+                if (_siteTimeZone == value)
+                {
+                    return;
+                }
+
+                _siteTimeZone = value;
+                changed = _calendarsById.Values.Where(c => string.IsNullOrEmpty(c.TimeZone)).ToDictionary(c => c.Key, c => c.Id, StringComparer.Ordinal);
+            }
+
+            Announce(changed);
+        }
     }
 
     /// <inheritdoc/>

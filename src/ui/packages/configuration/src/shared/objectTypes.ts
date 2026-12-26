@@ -34,6 +34,8 @@ export interface ConfigObjectType {
   schema?: ObjectSchema;
   /** Whether editors take a soft lock (CFG §9). */
   lockable?: boolean;
+  /** There is always exactly this object (the site): its editor offers no deletion. */
+  permanent?: boolean;
   /** Display label of a document (falls back to the id). */
   label?(content: Record<string, unknown> | undefined): string | undefined;
 }

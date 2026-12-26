@@ -36,6 +36,21 @@ export interface DeviceGeometry {
 }
 
 /** `GET /locations` (REG `Location`). */
+/** Where a place is: both or none. */
+export interface Coordinates {
+  latitude: number;
+  longitude: number;
+}
+
+export interface SiteRecord {
+  id: string;
+  name: LocalizedName;
+  defaultTimezone: string;
+  address?: string | null;
+  coordinates?: Coordinates | null;
+  version: number;
+}
+
 export interface LocationRecord {
   id: string;
   parentId: string | null;
@@ -45,6 +60,8 @@ export interface LocationRecord {
   depth: number;
   tz: string | null;
   address: string | null;
+  /** The location's own; without: those of the nearest location around it, then the site's (REG §4). */
+  coordinates?: Coordinates | null;
   /** By key; only in the configuration view. */
   customFields?: Record<string, RegistryValue>;
   sortOrder: number;
@@ -214,6 +231,7 @@ export function registryApi(api: ApiClient) {
     patchDevice: (id: string, patch: Record<string, unknown>, version: number): Promise<ApiAnswer> =>
       api.send('PATCH', `/api/v1/devices/${enc(id)}`, { body: patch, headers: ifMatch(version) }),
     links: (id: string) => get<RegistryPage<LinkRecord>>(`/api/v1/devices/${enc(id)}/links?view=configuration`),
+    site: () => get<SiteRecord>('/api/v1/site'),
     locations: () => get<RegistryPage<LocationRecord>>(`/api/v1/locations?limit=${maxPageSize}&view=configuration`),
     location: async (id: string) =>
       (await get<{ location: LocationRecord }>(`/api/v1/locations/${enc(id)}?view=configuration`)).location,

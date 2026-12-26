@@ -91,13 +91,13 @@ something out.
 
 | Category | Blocks (type) |
 |---|---|
-| Triggers | `event` (event path + scope + payload filters), `property` (device/scope + property + condition, edge `becomesTrue`), `alarm` (transition raised/acknowledged/resolved/closed/escalated; rule, priority range, scope), `commandResult` (command, outcome), `schedule` (`when`: `cron`, `calendar` with `edge`, or `sun` with `event`, `offset`, `latitude`, `longitude`; §6), `manual` (with typed parameters; from synoptic button, alarm procedure, menu), `called` (by another automation or an alarm, typed `parameters`; §7.8), `webhook` (inbound, §6.4), `maintenance` (`changes`: started/ended; §6) |
+| Triggers | `event` (event path + scope + payload filters), `property` (device/scope + property + condition, edge `becomesTrue`), `alarm` (transition raised/acknowledged/resolved/closed/escalated; rule, priority range, scope), `commandResult` (command, outcome), `schedule` (`when`: `cron`, `calendar` with `edge`, or `sun` with `event`, `offset`, `latitude`, `longitude`; §6), `manual` (with typed parameters; from synoptic button, alarm procedure, menu), `called` (by another automation or an alarm, typed `parameters`; §7.8), `webhook` (by another system, typed `parameters`; member `request`: the id of the sender; §6), `maintenance` (`changes`: started/ended; §6) |
 | Conditions | `if` (`condition`: an expression, branches `then`/`else`; the groups of the editor are written as one expression), `switch` (`value`: an expression; `cases` with `branch` and `equals`; else `default`) |
 | Actions | `command` (`target` `deviceId` or `selector`; await `accepted|completed|verified`; outputs `succeeded`/`failed`/`total` counts), `raiseAlarm` (`text`, `priority`, `deviceId`; output `alarm`), `updateAlarm` (`alarm`, `priority`, `comment`), `comment` (`alarm`, `text`), `closeAlarm` (`alarm`, `report`), `notify` (`recipients`, `channels`, `subject`, `text`, `priority`): §7.7, `showOnScreens` (synoptic, cameras, popup message → workstations/user groups), `setVirtual` (virtual device property, SCR), `startAutomation` (`automationId`, `parameters`, `await` `started|finished`, `timeout`; output `run`): §7.8, `callScript` (function, typed args, result into variable), `bookmark`, `snapshot`, `setVariable` (`variable`, `value`: an expression). `http` is left out for now (decision T8.01) |
 | Flow | `end` (`status` succeeded/failed, `message`), `wait` (`duration`, shorter than `maxDuration`), `waitUntil` (`condition` + `timeout` → branches `met`/`timeout`), `repeat` (`count` ≤ 100, `body`), `parallel` (`branches`, `join` all/any), `try` (`body` → branches `done`/`failed`); what they do: §7.1b |
 | Operator | `askOperator` (audience users/groups/workstations; kind confirm/choose/text; text localized; timeout + default; outputs `answer`, `answered`, `answeredBy`): §7.4 |
 
-**What runs today.** The triggers `event`, `property`, `alarm`, `commandResult`, `schedule`, `maintenance`, `manual`, `called` and the steps `command`, `raiseAlarm`, `updateAlarm`, `comment`,
+**What runs today.** The triggers `event`, `property`, `alarm`, `commandResult`, `schedule`, `maintenance`, `manual`, `called`, `webhook` and the steps `command`, `raiseAlarm`, `updateAlarm`, `comment`,
 `closeAlarm`, `notify`, `askOperator`, `startAutomation`, `if`, `switch`, `setVariable`, `wait`, `waitUntil`, `repeat`, `parallel`, `try`, `end` can be published. Every other one of the table is refused with `aut.block.not_available`, so that nobody publishes
 a flow of which a part would silently not run.
 
@@ -106,10 +106,10 @@ one placeholder keeps the type of its value.
 
 | Name | Members |
 |---|---|
-| `trigger` | `time`; from a device `device`, `deviceName`, `type`, `location` (ids as text); `event`: `event`, `severity`, `payload.<field>`; `alarm`: `alarm`, `transition`, `rule`, `ruleKey`, `priority`; `commandResult`: `command`, `commandId`, `outcome`; `manual`: `user`, `parameters.<name>`; `called`: `caller` (key of the automation or alarm rule), `callerRun`, `alarm` (when an alarm started it), `parameters.<name>`; `schedule`: `edge` (`start`/`end`) of a calendar, `time` is the planned time; `maintenance`: `change` (`started`/`ended`), `period`, `wholeSite` |
+| `trigger` | `time`; from a device `device`, `deviceName`, `type`, `location` (ids as text); `event`: `event`, `severity`, `payload.<field>`; `alarm`: `alarm`, `transition`, `rule`, `ruleKey`, `priority`; `commandResult`: `command`, `commandId`, `outcome`; `manual`: `user`, `parameters.<name>`; `called`: `caller` (key of the automation or alarm rule), `callerRun`, `alarm` (when an alarm started it), `parameters.<name>`; `webhook`: `request` (the id of the sender, else empty), `parameters.<name>`; `schedule`: `edge` (`start`/`end`) of a calendar, `time` is the planned time; `maintenance`: `change` (`started`/`ended`), `period`, `wholeSite` |
 | `vars` | The variables |
 | `steps.<id>` | `succeeded`, `failed`, `total` of a command step, `alarm` (id as text) of a `raiseAlarm` step, `answer`, `answered`, `answeredBy` of an `askOperator` step, that may have run **before** (not one of another branch) |
-| `device` | The device of the trigger as it is now, in expressions only; not with `manual`, `called`, `schedule`, `maintenance`. In the condition of a `property` trigger it is what is watched |
+| `device` | The device of the trigger as it is now, in expressions only; not with `manual`, `called`, `webhook`, `schedule`, `maintenance`. In the condition of a `property` trigger it is what is watched |
 
 `now`, `inSchedule("key")` and the functions of EXP §4.4 are there too. A member that does not exist is an error, not an empty value.
 
@@ -189,7 +189,8 @@ Checked with the documents of all automations as they will be after the draft (`
 - **`schedule`**: `{ when: "cron", cron: "0 18 * * 1-5" }`, `{ when: "calendar", calendar, edge: "start" | "end" | "both" }` or
   `{ when: "sun", event: "sunrise" | "sunset", offset?, latitude, longitude }` (offset at most 12 h either way).
   - Cron is in the time zone of the site. The hour that comes twice in autumn counts once for a fixed time; a time in the hour that is missing in spring
-    runs right after it. Places have no coordinates yet (REG §3), so the document has them.
+    runs right after it. The document has the coordinates itself, also when a place has some (REG §4): what runs
+    stays what was published, and a place that is moved or deleted stops nothing. The editor fills in the point of the place (T8.02).
   - Times that never come (30 February, sunrise at a pole) are refused: `aut.trigger.never`.
   - The node that fires the time triggers of the site (SCH §5) writes the request into `WP_AUT`, as for a start by hand. The id of the run comes from the
     automation and the planned time, so a takeover or a second node that fires the same time again starts it once.
@@ -214,9 +215,22 @@ Checked with the documents of all automations as they will be after the draft (`
   - `clientKey` (at most 64 characters): the same user, automation and key within 20 minutes is the same start, on every node. The first record of
     the log counts.
 - Called by another automation or an alarm: §7.8. By a script: with SCR.
-- **Webhook**: `POST /api/v1/automations/hooks/{hookId}` with HMAC-SHA256 signature header
-  (`X-Watchpoint-Signature`, secret per hook in SEC) or shared token; body JSON validated
-  against the hook's parameter schema; rate-limited 60/min per hook.
+- **Webhook**: `POST /api/v1/automations/hooks/{id}` (the id of the automation), a JSON object of at most 64 KB, without sign-in.
+  - **Signature**: header `X-Watchpoint-Signature: t=<unix seconds>,v1=<hex>`, HMAC-SHA256 with the secret of the hook over `<t>.<body>`, the bytes as they
+    are sent. At most 5 minutes old, or as much ahead. There is no shared token; systems that cannot sign: issue #696.
+  - **The same event once**: the same signed request is one start for as long as it is taken at all. So two events with the same content in the same second would be one:
+    a sender that has an id for its events puts it in the header, `t=…,id=<id>,v1=…` (1–64 of `A–Z a–z 0–9 _ -`), and signs `<t>.<id>.<body>`. Then the id alone says which event it
+    is: sent again, also with a new time or another body, it is the same start, for as long as the run is in the history.
+    The id names the event, never a person: it can be in the message of a run (`trigger.request`), which is kept.
+  - **Secret**: `POST …/{id}/hook-secret` makes it (32 random bytes) and shows it once; it is kept in SEC. Another one takes the place of the old one at once. Who makes it can
+    start the automation from outside, so it needs `automations.run` for the place of the automation too, and always a fresh proof; only on the desktop, as everything that changes the configuration (API §5.3); audit `automations.hookSecretMade`. It
+    is not in the document, and is deleted with the automation.
+  - **Parameters**: the members of the body that are declared are checked as for a start by hand; others are left out, because other systems send more than is wanted. A
+    wrong one is refused with its place in the body.
+  - **Refusals**: no such automation, another trigger, off, cannot run, no secret, too old, wrong signature: always the same 401 (`common.unauthenticated`); the reason is in the
+    log (2919). Accepted is 202 without a body: what became of it is in the list of runs.
+  - **Limits**: 60 signed requests a minute for each hook on each node (429); only signed ones count, so nobody else can use them up. Before the signature is looked at, the
+    limits of the API for each address count (API §4.2), and after it those of the automation (§7.2).
 
 ## 7. Engine (T8.01)
 
@@ -302,7 +316,7 @@ by one, the others as one record with their number, so that a storm does not fil
 
 | Rule | Reason |
 |---|---|
-| The automation is there and on, and its version can run | `aut.run.automation_deleted`, `aut.start.disabled`, `aut.run.version_gone` |
+| The automation is there and on, and its version can run. When the start names a version this node has not read yet, because it was published a moment ago, it is read first. Known limit: when the database does not answer at that very moment, the start is skipped all the same (log 2913) | `aut.run.automation_deleted`, `aut.start.disabled`, `aut.run.version_gone` |
 | The identity can be used and may see what starts the automation (§5.1) | `aut.identity.unusable`, `aut.identity.missing_rights` |
 | The reason is not older than `maxStartAge` | `aut.start.too_old` |
 | **No loop**: a run whose command led to the start hands on its chain of automations. One that is in the chain already does not start again, and no chain is longer than 5 | `aut.start.loop` |
@@ -375,7 +389,7 @@ After it, `steps.<id>` has `answer`, `answered` (false for the default) and `ans
 - **A person's data** (HIS §12): a search, export or erase is about somebody the access system names, and nothing of them is here. `started_by` and
   `cancelled_by` are operators, that is staff, as in alarms and commands: those requests do not reach them, and the row goes after its 90 days.
 - The lists stay readable while a node cannot confirm the sessions (`.OperationRead()`, API §4); starting and ending do not.
-- **Audit**: `automations.started`, `automations.cancelled`, `automations.held`, `automations.resumed` and `automations.answered` (§7.4), with the run and who did it, without the values: the audit is never erased.
+- **Audit**: `automations.started`, `automations.cancelled`, `automations.held`, `automations.resumed`, `automations.answered` (§7.4) and `automations.hookSecretMade` (§6), with the run and who did it, without the values: the audit is never erased.
 
 ### 7.7 Alarms and messages
 
@@ -416,16 +430,27 @@ The steps go through `IAutomationEffects` (the host connects it to ALM and NOT) 
 
 ## 8. Dry run (T8.01)
 
-`POST /api/v1/automations/{id}/test { triggerPayload | sampleRecordId, mode: dryRun | realOnTestDevices, testDevices? }`:
+`POST /api/v1/automations/{id}/test { document?, trigger?, steps? }` goes through a document that need not be published, or else the published automation, and says what
+it would do.
 
-- Runs the **draft or published** version in an isolated executor (not in the partition, no
-  records written to WP_LOG); side effects replaced by the `DryRunSink` (commands listed with
-  resolved targets and arguments, notifications rendered, alarms described, HTTP requests shown
-  without sending, operator tasks answered from the test request or default), waits shortened
-  (time acceleration ×60, max 10 min wall time).
-- `realOnTestDevices`: commands executed only on devices listed in `testDevices` (others dry);
-  requires `automations.testReal`.
-- Result: step trace (inputs, outputs, branch taken, durations), problems.
+- **It cannot do anything.** What a run does next is decided by a function of its state and values (`RunLogic`); sending is outside of it. The dry run (`DryRun`) drives the
+  same function with a run in memory, and gets only services that read: devices, states, types, rights, calendars, expressions. `AUT-U-172` holds that. Nothing is recorded,
+  no audit is written, and the queues of §7.2 do not count it.
+- **Its own clock** jumps to the next moment something happens: a wait of a day takes no time. The limits of the automation count (`maxDuration` on that clock, `maxSteps`), and
+  10 s of real time (`aut.test.too_long`).
+- **`trigger`**: the values of `trigger` (§4.1): `device`, whose name, type and place are looked up; `payload`, `parameters` and the others as objects and values, each checked
+  against its type. The condition of the trigger is not asked.
+- **What the outside gives** is supposed: commands succeed on every device the identity may command, alarms and messages work, an automation that is started succeeds and is not
+  gone through, nobody answers a question (`default`). `steps.<id> { outcome, answer? }` says otherwise: `succeeded`, `failed`, `timedOut`, for `waitUntil` whether its condition
+  comes true, for a question the answer. Expressions see the devices as they are now.
+- **The answer** has the problems of the document (§5) and, when none of them is an error, the run: its end, the first 1,000 steps with times, branch, error, values and what each
+  would have done (command with arguments and devices, those that refuse it marked, and one that the identity may not see or that does not exist by its id only; alarm; message; question; start), and **`assumed`**: every outside answer that the request did not
+  give, values the flow asked for and that were empty, the condition of the trigger, calendars that do not exist, and that the devices stay as they are. A dry run is no proof.
+- **Who**: `config.automations.edit` for the place, on the desktop as the editor (API §5.3), and the document is checked as at its publish, as if it were on: only who may let the identity act (§5.1) sees what it sees. A
+  device it may not see is refused like one that does not exist.
+- **With real devices**: a draft whose target is a test device, published and started by hand. Then the log, the recovery and all rules of a run are there, which a test beside them would
+  not have.
+- An event of the past as the trigger comes with the editor (T8.02), which has the list to choose from.
 
 ## 9. Editor (T8.02)
 
@@ -448,7 +473,7 @@ tasks, link to trigger record/alarm), controls pause/resume/cancel (`automations
 manual start buttons for `manual` automations (`automations.run`), operator tasks inbox.
 
 Permissions added to RGT: `automations.view` (Locations), `automations.run` (Locations),
-`automations.control` (Locations), `automations.answer` (None), `automations.testReal` (None),
+`automations.control` (Locations), `automations.answer` (None),
 `config.automations.view/edit` (Locations; as for alarm rules, changing an automation needs them for the whole site).
 
 The right on an automation is that on its whole `location`; for one without a place, or a run whose automation is gone, on the whole site. A right on
@@ -469,13 +494,14 @@ Health (HLT §5): `configuration.automations` is an error when an automation tha
 | `/api/v1/drafts…` with the type `automations.automation` | `config.automations.view/edit` | The documents, as for every configuration object (CFG §6) |
 | `GET /api/v1/automations` | `automations.view` | The published automations the caller may see, with what they may do with them and the parameters of a start by hand |
 | `POST /api/v1/automations/{id}/start` | `automations.run` | Start by hand (§6) |
-| `POST /api/v1/automations/{id}/test` | `config.automations.edit` | Dry run |
+| `POST /api/v1/automations/{id}/test` | `config.automations.edit` | Dry run (§8) |
 | `GET /api/v1/automation-runs?automation=&status=&from=&to=` / `{runId}` | `automations.view` | Runs and starts that did not run, the newest first, in pages; a run with its steps (§7.6) |
 | `POST /api/v1/automation-runs/{runId}/cancel` | `automations.control` | §7.6 |
 | `POST /api/v1/automation-runs/{runId}/pause|resume` | `automations.control` | §7.5 |
 | `GET /api/v1/automation-tasks` / `POST /api/v1/automation-tasks/{runId}/{number}/answer` | `automations.answer` | The open questions for the caller; the answer (§7.4) |
 | `GET /api/v1/automation-tasks?mine=true` / `POST …/{taskId}/answer` | `automations.answer` | Operator tasks |
-| `POST /api/v1/automations/hooks/{hookId}` | signature/token | Webhook trigger |
+| `POST /api/v1/automations/{id}/hook-secret` | `config.automations.edit` + `automations.run` + proof | Makes the secret of a webhook: `path`, `secret` (§6) |
+| `POST /api/v1/automations/hooks/{id}` | signature | Webhook trigger (§6) |
 | `GET /api/v1/automation-templates` | `config.automations.edit` | Templates |
 
 Live topic `automationRuns` (filter automation ids/status) and `automationTasks` (own).
@@ -491,7 +517,7 @@ Reasons of runs and starts: §7.1, §7.2; `aut.run.internal` for an error of the
 
 Errors: `aut.automation.not_found`, `aut.start.not_manual`, `aut.start.disabled`, `aut.start.cannot_run`, `aut.run.not_found`, `aut.run.not_running`,
 `aut.task.not_found`, `aut.task.already_answered`, `aut.task.not_in_audience`,
-`aut.step.outcome_unknown`, `aut.step.timed_out`, `aut.step.command_failed`, `aut.step.target_invalid`, `aut.step.value_unknown`, `aut.step.effect_unknown`, `aut.step.text_empty`, `aut.step.nobody_notified`, `aut.step.not_answered`, `aut.task.over`, `aut.flow.failed`, `aut.limits.exceeded`, `aut.hook.invalid_signature`.
+`aut.step.outcome_unknown`, `aut.step.timed_out`, `aut.step.command_failed`, `aut.step.target_invalid`, `aut.step.value_unknown`, `aut.step.effect_unknown`, `aut.step.text_empty`, `aut.step.nobody_notified`, `aut.step.not_answered`, `aut.task.over`, `aut.flow.failed`, `aut.limits.exceeded`, `aut.hook.not_webhook`, `aut.test.too_long`.
 
 | EventId | Level | Message |
 |---|---|---|
@@ -514,6 +540,8 @@ Errors: `aut.automation.not_found`, `aut.start.not_manual`, `aut.start.disabled`
 | 2918 | Warning | Automation {Key} was not started {Count} times from {Since} on, because no node was there at those times; the next one after them was {At} |
 | 2917 | Warning | Automation {Key} raises more than {Limit} alarms within a minute: the others are counted in the last one |
 | 2916 | Error | Automation {Key} run {RunId} failed, and the alarm that says so could not be raised: {Code} |
+| 2919 | Warning | A webhook request for automation {Key} was refused: {Reason} (at most once a minute for each reason) |
+| 2921 | Warning | The webhook secret of the deleted automation {Id} could not be deleted |
 | 2930 | Warning | Automation {Key} cannot run any more: {Problems} |
 | 2931 | Error | The trigger of automation {Key} could not be evaluated for record {RecordId} |
 | 2920 | Information | Operator task {TaskId} answered by {User}: {Answer} |
@@ -530,7 +558,7 @@ Metrics: `watchpoint.automations.runs` (counter: status, `skipped` included),
 | AUT-U-019…022 | Identity rights validation with plain messages from RGT Explain |
 | AUT-U-023…025 | Placeholders and expression environment checks |
 | AUT-U-026…033 | Triggers: event, property edge, alarm transitions with filters, command result, schedule (cron, calendar edge, sunrise/sunset with fixture coordinates), manual parameters, called, maintenance |
-| AUT-U-034 | Webhook signature/token validation, schema, rate limit |
+| AUT-U-034 | Webhook signature validation, parameters, rate limit |
 | AUT-U-035 | No runs started during recovery replay |
 | AUT-U-036 | Start requests routed to the automation partition |
 | AUT-U-037…040 | Concurrency policies parallel/queue/skip/replace with keys |
@@ -540,8 +568,7 @@ Metrics: `watchpoint.automations.runs` (counter: status, `skipped` included),
 | AUT-U-055 | Failure policies stop/continue/stopAndAlarm |
 | AUT-U-056 | Operator tasks: audience, first answer wins, timeout default, permissions |
 | AUT-U-057 | Maintenance pause of non-safety automations |
-| AUT-U-058 | Dry run: side effects captured, time acceleration, trace |
-| AUT-U-059 | Real-on-test-devices mode restricted to listed devices and permission |
+| AUT-U-058 | Dry run: side effects captured, own clock, trace |
 | AUT-U-060 | Limits maxDuration/maxSteps enforced |
 | AUT-U-061…070 | Editor: palette, node forms per block, pickers, edges and branch labels, dagre layout, undo/redo, validation badges, placeholder completion |
 | AUT-U-071…075 | Editor test panel: samples, dry-run, trace highlighting |

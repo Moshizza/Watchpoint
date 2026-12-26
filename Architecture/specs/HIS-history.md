@@ -196,6 +196,14 @@ gets its source; when that fails the batch is tried again like a failed write.
 (`his-events` and `his-events-sys`, and `his-alarms` and `his-alarms-sys`, are two consumers because a table is fed from two streams. `commandGroup.*` records
 of WP_SYS are not consumed: group rows are not stored, groups are derivable from `group_id`.)
 
+**One node reads a consumer** (T9.02y, #732). In a cluster each consumer has a lease of its name (`ILeaseGate`, CLU §5); only its holder reads. Two readers of one durable
+consumer take records from each other and rewind it again and again (log 1617), and each judges a deadband by what it stored itself. A node on its own holds them all.
+- A drain gives the leases away, and a node that stops releases them; after a node died the next one reads when the lease has expired (about 17 s). The log keeps the records.
+- **The one who loses a lease and the one who gains it may overlap for a moment.** What is being written is not waited for: the same record written twice changes nothing
+  (below).
+- **Who gains `his-properties` forgets the values it remembers** (§6) and takes the last ones from the database. While both write, a value may be judged by the row before
+  the last: then one more value is stored than the deadband asks for.
+
 **Batch.** Up to `History:BatchSize` (5,000, at most 10,000) records, or what arrived within the consumer's `MaxWait` (1 s); one
 transaction per batch; the batch is acknowledged only after the commit. The runner reads **one batch at a time**: it asks the
 consumer for the next batch only after the previous one was acknowledged, so a slow or stuck database holds the log back
@@ -377,8 +385,9 @@ Settings (`wp_historyconfig.settings`, published as `history.settings`, CFG §4;
 
 TimescaleDB: `add_retention_policy(table, INTERVAL)`, replaced only when the limit changed (removing a
 policy stops its running job and erases its run statistics) and one node at a time (advisory lock; no
-wait for a lock is longer than 2 s). A
-failed pass is retried with back-off (1 s to 60 s), not at the next interval. Without TimescaleDB:
+wait for a lock is longer than 2 s). With a new limit, what is too old goes at once, in the transaction that sets it: the job of a policy starts when
+TimescaleDB has a background worker free, which can take minutes on a busy server. What cannot be dropped then (a lock, a dependent object) is left to the
+job. A failed pass is retried with back-off (1 s to 60 s), not at the next interval. Without TimescaleDB:
 `RetentionManager` drops monthly partitions entirely older than retention and creates future
 partitions, on a fixed daily interval (`History:RetentionInterval` is not in `appsettings`, only
 test-overridable; it does not pin to a time of day).

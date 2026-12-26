@@ -3,13 +3,13 @@ namespace Watchpoint.Pipeline.Contracts;
 /// <summary>The classes of side effects (spec PIP §9); each has its own queue and workers, so a lower class never blocks a higher one.</summary>
 public enum SideEffectClass
 {
-    /// <summary>Actions of alarms.</summary>
+    /// <summary>Actions of alarms, except those of <see cref="Snapshot"/>.</summary>
     AlarmAction = 0,
 
     /// <summary>Notifications.</summary>
     Notification = 1,
 
-    /// <summary>Snapshots.</summary>
+    /// <summary>Actions of alarms that wait for a camera: pictures and bookmarks.</summary>
     Snapshot = 2,
 
     /// <summary>Scripts.</summary>
