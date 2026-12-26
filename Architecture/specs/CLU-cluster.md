@@ -410,7 +410,7 @@ public interface IPlacementSource                                               
      was sent is settled as after a failover (CMD §8), never sent again blindly.
   3. After 15 s, or when a module fails (logs 3532, 3533), the work is given away as it is, which is what a failure does.
   4. The node named acquires as soon as its watch shows the release; the others wait `TakeoverGrace`, so a target that dies leaves the work to them.
-  Observations that arrive meanwhile wait for the next owner (PIP §8.1): none is lost or written twice (CLU-I-027).
+  Observations that arrive meanwhile wait for the next owner (PIP §8.1): none is lost or written twice (CLU-I-029).
   **Measured** with three servers on one machine, 40 runs, 24 partitions given away at once under load: a partition has no owner for 0.2 s in the middle and 0.9 s at most; the
   longest call of a sender that reports for all of them took 1.3 s.
 - **Rolling upgrade**: versions within the same minor (or N/N+1 minor) can coexist; schema

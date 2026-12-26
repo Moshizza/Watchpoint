@@ -113,7 +113,7 @@ public sealed class ClusterObservationTests
 
     /// <summary>B owns every partition and A joins: partitions move to A one after the other while A goes on reporting for all of them.</summary>
     [Fact]
-    public async Task CLU_I_027_Partitions_move_to_a_node_that_joined_while_observations_go_on_and_none_is_lost_or_doubled()
+    public async Task CLU_I_029_Partitions_move_to_a_node_that_joined_while_observations_go_on_and_none_is_lost_or_doubled()
     {
         await using var nats = await NatsTestCluster.StartAsync(3, Ct, partitionable: true);
         var id = Guid.NewGuid().ToString("N")[..8];
@@ -172,7 +172,7 @@ public sealed class ClusterObservationTests
         a.OwnedPartitions.Overlaps(b.OwnedPartitions).ShouldBeFalse();
         (a.OwnedPartitions.Count, b.OwnedPartitions.Count).ShouldBe((24, 40));
         b.Logs.WithEventId(3532).ShouldBeEmpty();
-        TestContext.Current.SendDiagnosticMessage($"CLU-I-027: {calls} calls; 24 partitions at once, pause {pauses.Min():0} ms at least, {pauses.Order().ElementAt(pauses.Count / 2):0} ms median, {pauses.Max():0} ms at most; longest call {longest.TotalMilliseconds:0} ms");
+        TestContext.Current.SendDiagnosticMessage($"CLU-I-029: {calls} calls; 24 partitions at once, pause {pauses.Min():0} ms at least, {pauses.Order().ElementAt(pauses.Count / 2):0} ms median, {pauses.Max():0} ms at most; longest call {longest.TotalMilliseconds:0} ms");
         var log = await RecordsAsync(a);
         log.Select(r => r.Envelope.Id).Order().ShouldBe(sent.Select(o => o.Id).Order(), "each observation once");
         foreach (var group in log.GroupBy(r => r.Envelope.Dev))

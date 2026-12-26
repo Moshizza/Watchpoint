@@ -177,6 +177,42 @@ public sealed class ClusterFencingTests
     }
 
     [Fact]
+    public async Task CLU_U_069_A_partition_that_is_gained_and_given_away_at_once_does_not_start()
+    {
+        var ownership = new TestWorkOwnership();
+        var recovering = new TaskCompletionSource();
+        var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var subscriber = new RecordingSubscriber("sta", 100);
+        await using var harness = new IngestHarness(null, null, false, ownership, subscriber);
+        await harness.StartAsync();
+        var p = Partitioning.Of(harness.Door);
+        subscriber.OnPartitionsGainedHook = gained =>
+        {
+            reached.TrySetResult();
+            return recovering.Task;
+        };
+
+        // Another partition is being recovered; the gain of this one waits behind it, and it is given away meanwhile.
+        ownership.Gain((p + 1) % Partitioning.PartitionCount, 3);
+        await reached.Task.WaitAsync(TestTimeouts.Default, Ct);
+        ownership.Gain(p, 7);
+        var others = new TaskCompletionSource();
+        ownership.OnHandover((_, _) => others.Task);
+        var handover = ownership.HandOverAsync(p, Ct);
+        recovering.SetResult();
+        await harness.Router.OwnershipChangesApplied().WaitAsync(TestTimeouts.Default, Ct);
+
+        ownership.OwnsPartition(p).ShouldBeTrue("another module still finishes");
+        harness.Router.RunningWorker(p).ShouldBeNull();
+        await Should.ThrowAsync<PipelineException>(() => harness.Router.InvokeAsync(p, _ => ValueTask.FromResult(1), Ct).AsTask().WaitAsync(TestTimeouts.Default, Ct));
+
+        others.SetResult();
+        await handover.WaitAsync(TestTimeouts.Default, Ct);
+        ownership.Gain(p, 11);
+        (await harness.IngestAsync(harness.PositionOf(harness.Door, "closed")).WaitAsync(TestTimeouts.Default, Ct)).Accepted.ShouldBe(1);
+    }
+
+    [Fact]
     public async Task PIP_U_068_Subscribers_are_told_once_when_the_partitions_recovered_together_are_complete()
     {
         var ownership = new TestWorkOwnership();

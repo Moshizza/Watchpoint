@@ -602,6 +602,12 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         lock (_pendingGate)
         {
             _pending[change.Work.Partition] = change.Gained;
+            if (change.Gained)
+            {
+                // Here and not when the gain is applied: a handover that began since then goes on.
+                Volatile.Write(ref _leaving[change.Work.Partition], false);
+            }
+
             ScheduleOwnershipChanges();
         }
     }
@@ -640,7 +646,6 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
             var stopped = new Dictionary<int, long?>();
             foreach (var p in pending.Keys)
             {
-                Volatile.Write(ref _leaving[p], false);
                 if (_left.Remove(p, out var last))
                 {
                     stopped[p] = last;
@@ -662,7 +667,8 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
             _follower?.Follow(stopped);
             Placed();
 
-            var gaining = new HashSet<int>(pending.Where(e => e.Value && !_started[e.Key] && _ownership.OwnsPartition(e.Key)).Select(e => e.Key));
+            // One that is given away already does not start: it stays followed.
+            var gaining = new HashSet<int>(pending.Where(e => e.Value && !_started[e.Key] && _ownership.OwnsPartition(e.Key) && !Volatile.Read(ref _leaving[e.Key])).Select(e => e.Key));
             foreach (var p in gaining)
             {
                 _fences[p] = _ownership.PartitionFence(p);

@@ -1,5 +1,7 @@
+using System.Text;
 using Shouldly;
 using Watchpoint.Cluster.Contracts;
+using Watchpoint.Cluster.Internal.Kv;
 using Watchpoint.Cluster.Internal.Placement;
 using Watchpoint.Cluster.Tests.Support;
 using Watchpoint.Kernel.Cluster;
@@ -79,6 +81,22 @@ public sealed class MoveTests
         await RunAsync(clock, [a, b, c], 3);
         (b.Ownership.OwnedPartitions.Count + c.Ownership.OwnedPartitions.Count).ShouldBe(2);
         (await b.Rebalancer.CheckAsync(Ct)).ShouldBe(0);
+    }
+
+    [Fact]
+    public void CLU_U_067_The_newest_entry_stays_when_the_watch_and_the_writer_come_at_once()
+    {
+        var clock = new TestClock();
+        var moves = new PlacementMoves(new InMemoryKv(), new ClusterSettings(), clock);
+        KvEntry Entry(ulong revision) => new(
+            "moves", Encoding.UTF8.GetBytes($$"""{"moves":[{"key":"partition.1","from":"{{Guid.Empty}}","to":"{{Guid.Empty}}","token":{{revision}},"at":"2026-01-01T00:00:00Z"}]}"""), revision, false);
+
+        for (ulong revision = 1; revision < 4000; revision += 2)
+        {
+            var (older, newer) = (Entry(revision), Entry(revision + 1));
+            Parallel.Invoke(() => moves.Apply(newer), () => moves.Apply(older));
+            moves.All.ShouldHaveSingleItem().Token.ShouldBe(revision + 1);
+        }
     }
 
     [Fact]

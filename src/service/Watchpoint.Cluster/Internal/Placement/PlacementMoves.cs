@@ -15,6 +15,7 @@ internal sealed class PlacementMoves(IClusterKv kv, ClusterSettings settings, Ti
 
     private const string Entry = "moves";
 
+    private readonly Lock _gate = new();
     private volatile Stored _stored = new([], 0);
 
     /// <summary>Raised when the moves changed.</summary>
@@ -101,7 +102,17 @@ internal sealed class PlacementMoves(IClusterKv kv, ClusterSettings settings, Ti
             // Not readable (another version): as if there were none, and the next write replaces it.
         }
 
-        _stored = new Stored(moves, entry.Deleted ? 0 : entry.Revision);
+        // The watch and the writer come here: the older of two entries must not be the one that stays, or every later write of this node is refused.
+        lock (_gate)
+        {
+            if (entry.Revision <= _stored.Revision)
+            {
+                return;
+            }
+
+            _stored = new Stored(moves, entry.Deleted ? 0 : entry.Revision);
+        }
+
         Changed?.Invoke();
     }
 
