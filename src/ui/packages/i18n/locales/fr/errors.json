@@ -680,7 +680,8 @@
       "rate_limited": "Trop de demandes d'adhésion ; réessayez dans {retryAfterSeconds} s.",
       "no_witness": "Le cluster aurait deux nœuds et aucun témoin : si l'un s'arrête, les deux s'arrêtent. Acceptez-le explicitement, ou ajoutez un troisième nœud ou un témoin.",
       "node_exists": "Un nœud nommé {name} fait déjà partie du cluster.",
-      "database_local": "La base de données {database} est réglée sur cette machine (localhost), qu'un autre nœud ne peut pas atteindre. Indiquez d'abord une adresse accessible à tous les nœuds."
+      "database_local": "La base de données {database} est réglée sur cette machine (localhost), qu'un autre nœud ne peut pas atteindre. Indiquez d'abord une adresse accessible à tous les nœuds.",
+      "log_alone": "Le journal d'événements de ce nœud n'est pas encore prêt pour un cluster ; aucun autre nœud ne peut donc le rejoindre. La page État du système indique pourquoi et que faire."
     },
     "version": {
       "incompatible": "Ce nœud est en version {actual}, le cluster en version {expected}. Installez d'abord la même version."
@@ -887,8 +888,8 @@
     },
     "contact": {
       "not_found": "Le contact {id} est introuvable.",
-      "invalid": "Le contact est invalide ({reason}).",
-      "in_use": "Le contact {id} figure dans un planning d’astreinte. Retirez-le d’abord du planning."
+      "invalid": "{reason, select, missing {Ceci est obligatoire.} time_zone {Ce fuseau horaire n’existe pas.} no_address {Un contact a besoin d’une adresse e-mail ou d’un numéro de téléphone.} other {Le contact est invalide. Vérifiez les champs marqués.}}",
+      "in_use": "Ce contact figure dans des plannings d’astreinte : {reason}. Retirez-le d’abord de ces plannings."
     },
     "roster": {
       "not_found": "Le planning d’astreinte {id} est introuvable.",
@@ -1072,7 +1073,8 @@
     "trigger": {
       "event_unknown": "Aucun équipement du périmètre choisi ne signale l'événement {kind}.",
       "scope_empty": "Choisissez quels équipements peuvent démarrer l'automatisation.",
-      "no_property": "Citez au moins une propriété de l'équipement : seul un changement de propriété peut démarrer l'automatisation."
+      "no_property": "Citez au moins une propriété de l'équipement : seul un changement de propriété peut démarrer l'automatisation.",
+      "never": "Ce moment n'arrive jamais. Vérifiez le jour et le mois, ou le lieu du lever ou du coucher du soleil."
     },
     "flow": {
       "too_deep": "Des étapes peuvent en contenir d'autres sur {max} niveaux au plus.",

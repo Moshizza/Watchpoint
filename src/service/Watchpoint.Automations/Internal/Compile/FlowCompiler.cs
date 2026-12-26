@@ -1,7 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
-using System.Xml;
 using System.Text.Json.Nodes;
+using System.Xml;
 using Watchpoint.Automations.Contracts;
 using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Configuration.Contracts;
@@ -31,7 +31,8 @@ internal sealed record Compilation(CompiledAutomation? Compiled, Automation? Aut
 /// <param name="expressions">The expression compiler.</param>
 /// <param name="site">The devices and their types.</param>
 /// <param name="values">Checks the arguments of commands.</param>
-internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes site, IValueValidator values)
+/// <param name="times">Checks the times of schedules.</param>
+internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes site, IValueValidator values, IAutomationTimes times)
 {
     private const string ConcurrencyKey = "/concurrency/key";
 
@@ -181,6 +182,22 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
                     {
                         Problem(AutomationErrors.CommandUnsupported, "/trigger/commands/" + Index(i), ("command", r.Commands[i].Value));
                     }
+                }
+            }
+
+            else if (_automation.Trigger is Trigger.Schedule { When: var times })
+            {
+                if (times is AutomationTimes.Calendar { Key: var calendar })
+                {
+                    Calendar(calendar, "/trigger/calendar");
+                }
+                else if (!_owner._times.CanRead(times))
+                {
+                    Problem(CommonErrorCodes.ValueInvalidFormat.Value, "/trigger/cron", ("expected", "minute hour day month weekday"));
+                }
+                else if (!_owner._times.EverCome(times))
+                {
+                    Problem(AutomationErrors.TriggerNever, times is AutomationTimes.Cron ? "/trigger/cron" : "/trigger/latitude");
                 }
             }
 
@@ -445,15 +462,20 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
 
             foreach (var calendar in expression.ReferencedCalendars.Distinct(StringComparer.Ordinal))
             {
-                Calendars.Add(calendar);
-                if (!_calendarExists(calendar))
-                {
-                    Problem(AutomationErrors.CalendarUnknown, path, ("calendar", calendar));
-                }
+                Calendar(calendar, path);
             }
 
             Expressions[path] = expression;
             return expression.ResultType;
+        }
+
+        private void Calendar(string calendar, string path)
+        {
+            Calendars.Add(calendar);
+            if (!_calendarExists(calendar))
+            {
+                Problem(AutomationErrors.CalendarUnknown, path, ("calendar", calendar));
+            }
         }
 
         /// <summary>
@@ -464,7 +486,7 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
         {
             HashSet<string> used = new(StringComparer.Ordinal);
             Identifiers(JsonNode.Parse(expression.ToAstJson()), used);
-            return used.Where(n => n is "event" or "refs" || (n == "device" && _automation.Trigger is Trigger.Manual));
+            return used.Where(n => n is "event" or "refs" || (n == "device" && !_automation.Trigger.HasDevice));
         }
 
         private static void Identifiers(JsonNode? node, HashSet<string> names)
@@ -526,4 +548,5 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
     private readonly IExpressionCompiler _expressions = expressions;
     private readonly SiteTypes _site = site;
     private readonly IValueValidator _values = values;
+    private readonly IAutomationTimes _times = times;
 }

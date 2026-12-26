@@ -840,13 +840,48 @@
     "submit": "Sign in",
     "language": "Language",
     "sessionRevoked": "Your session was closed. Please sign in again.",
-    "mfaUnavailable": "Two-step verification is not available in this version of the application.",
+    "mfaUnavailable": "This account needs a passkey, which this application cannot read yet. Ask an administrator.",
     "maintenance": {
       "title": "Maintenance in progress",
       "initiator": "Started by {startedBy}",
       "reason": "Reason: {reason}",
       "expectedEnd": "Expected end: {expectedEnd}",
       "otherAccount": "Sign in with another account"
+    },
+    "secondFactor": {
+      "title": "Two-step verification",
+      "back": "Back to sign-in",
+      "over": "The verification took too long or too many codes were wrong. Please sign in again.",
+      "totp": {
+        "label": "Code from your authenticator app",
+        "hint": "Six digits that change every 30 seconds. No device any more? Use a recovery code, or ask an administrator to reset your two-step verification.",
+        "wrong": "The code was not accepted. Wait for the next one: each code works once.",
+        "use": "Use the authenticator app"
+      },
+      "recovery": {
+        "label": "Recovery code",
+        "hint": "One of the ten codes you kept at the set-up. Each works once.",
+        "wrong": "The recovery code was not accepted. Check it, or use another one: each works once.",
+        "use": "Use a recovery code"
+      }
+    },
+    "setup": {
+      "title": "Set up two-step verification",
+      "why": "This site asks for a second step at the sign-in. You need an authenticator app, for example on your phone.",
+      "scan": "1. Scan this code with the app:",
+      "qr": "QR code for the authenticator app",
+      "key": "Or type this key into the app:",
+      "code": "2. Enter the six digits the app shows",
+      "confirm": "Confirm",
+      "retry": "Try again"
+    },
+    "recovery": {
+      "title": "Keep your recovery codes",
+      "why": "If you lose the device with the app, one of these codes lets you sign in. Each works once. They are shown only now.",
+      "save": "Save as a text file",
+      "file": "Recovery codes for Watchpoint {site} (each works once)",
+      "kept": "I have kept these codes in a safe place.",
+      "continue": "Continue"
     }
   },
   "changePassword": {
@@ -1550,7 +1585,9 @@
       "leaveText": "Your unsaved changes are lost.",
       "leave": "Leave",
       "confirmNeeded": "This change can only be published after you confirm your identity. Save it in a draft, then publish the draft.",
-      "saveInNewDraft": "Save in a new draft"
+      "saveInNewDraft": "Save in a new draft",
+      "deletedInDraft": "Deleted in the draft. It is gone when the draft is published.",
+      "keep": "Keep it"
     },
     "problems": {
       "title": "Problems",
@@ -3621,9 +3658,25 @@
           "friday": "Fri",
           "saturday": "Sat",
           "sunday": "Sun"
-        },
-        "newInDraft": "A new roster is made in a draft. Choose or make one on the left."
-      }
+        }
+      },
+      "contact": "External contact",
+      "contacts": {
+        "title": "External contacts",
+        "new": "New contact",
+        "none": "There is no contact yet. A contact is somebody without an account who gets messages.",
+        "name": "Name",
+        "email": "E-mail",
+        "phone": "Phone",
+        "phoneHint": "With the country code: +33612345678.",
+        "language": "Language",
+        "languageHint": "Messages to them are written in it.",
+        "usual": "Usual",
+        "timeZone": "Time zone",
+        "preferredChannels": "Send by",
+        "notes": "Notes"
+      },
+      "newInDraft": "A new roster or contact is made in a draft. Choose or make one on the left."
     }
   },
   "jobs": {
@@ -4284,6 +4337,12 @@
     "newWindow": "Open in a new window",
     "search": "Search this plan",
     "noMatch": "Nothing found",
+    "show": "Show on plan",
+    "onNoPlan": "No plan shows this device.",
+    "notOnPlan": "The device is not on this plan.",
+    "places": "Places above this plan",
+    "follow": "Follow new critical alarms",
+    "newCritical": "New critical alarm",
     "noPlanThere": "There is no plan for this place.",
     "placeNotRead": "The plan of this place could not be read.",
     "elements": "On this plan",

@@ -11,8 +11,10 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Serilog;
 using Serilog.Events;
+using Watchpoint.Licensing.Format;
 using Watchpoint.Portal.Accounts;
 using Watchpoint.Portal.CheckIn;
+using Watchpoint.Portal.Issuance;
 using Watchpoint.Portal.Notifications;
 using Watchpoint.Portal.Orders;
 using Watchpoint.Portal.Requests;
@@ -27,11 +29,15 @@ namespace Watchpoint.Portal;
 /// <summary>Builds the portal (spec LPT). It faces the internet: what is not opened here on purpose stays closed.</summary>
 internal static class PortalApp
 {
+    /// <summary>A file here is a setting: its name is the key (<c>Portal__Mail__Password</c>) and its text the value.</summary>
+    public const string SecretFiles = "/run/secrets";
+
     private const long LongestRequest = 256 * 1024;
 
     public static WebApplication Build(string[] args, Action<WebApplicationBuilder>? configure = null)
     {
         var builder = WebApplication.CreateBuilder(args);
+        builder.Configuration.AddKeyPerFile(SecretFiles, optional: true);
         configure?.Invoke(builder);
         var settings = builder.Configuration.GetSection(PortalOptions.Section).Get<PortalOptions>() ?? new PortalOptions();
         if (!Uri.TryCreate(settings.PublicUrl, UriKind.Absolute, out var address) || address.Scheme != Uri.UriSchemeHttps)
@@ -53,6 +59,7 @@ internal static class PortalApp
             .WriteTo.Console(new Serilog.Formatting.Json.JsonFormatter()));
 
         AddServices(builder, settings);
+        Telemetry.Add(builder.Services, settings.Telemetry);
         var app = builder.Build();
         Use(app, address);
         return app;
@@ -103,6 +110,9 @@ internal static class PortalApp
         services.AddScoped<RequestChecks>();
         services.AddScoped<ReviewService>();
         services.AddScoped<CheckInService>();
+        services.AddScoped<IssueService>();
+        services.AddSingleton<SignerClient>();
+        services.TryAddSingleton(new ProductReader(LicenceDocument.Parse));
         services.TryAddSingleton<IMailSender, SmtpMailSender>();
         services.AddSingleton<MailQueue>();
         services.AddHostedService(provider => provider.GetRequiredService<MailQueue>());
@@ -200,6 +210,7 @@ internal static class PortalApp
         app.MapOrders();
         app.MapSites();
         app.MapReview();
+        app.MapLicences();
     }
 
     // Every change made with the browser's cookies needs the token that only the portal's own pages can read. A service account has none,

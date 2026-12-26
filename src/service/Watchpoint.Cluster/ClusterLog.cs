@@ -44,6 +44,18 @@ internal static partial class ClusterLog
     [LoggerMessage(EventId = 3520, Level = LogLevel.Information, Message = "Failover of {Partitions} partitions and {Connections} connections completed in {ElapsedMs} ms")]
     public static partial void FailoverCompleted(ILogger logger, int partitions, int connections, long elapsedMs);
 
+    [LoggerMessage(EventId = 3530, Level = LogLevel.Information, Message = "Rebalance moves {Key} from {From} to {To}")]
+    public static partial void MoveDecided(ILogger logger, string key, Guid from, Guid to);
+
+    [LoggerMessage(EventId = 3531, Level = LogLevel.Information, Message = "Lease {Key} handed over after {ElapsedMs} ms")]
+    public static partial void HandedOver(ILogger logger, string key, double elapsedMs);
+
+    [LoggerMessage(EventId = 3532, Level = LogLevel.Warning, Message = "The work of {Key} did not finish within {Seconds} s; it is given away as after a failure")]
+    public static partial void HandoverTimedOut(ILogger logger, string key, double seconds);
+
+    [LoggerMessage(EventId = 3533, Level = LogLevel.Warning, Message = "A module could not finish the work of {Key}; it is given away as after a failure")]
+    public static partial void HandoverFailed(ILogger logger, string key, Exception exception);
+
     [LoggerMessage(EventId = 3521, Level = LogLevel.Warning, Message = "Stale fencing token {Token} rejected for {Key}")]
     public static partial void StaleToken(ILogger logger, ulong token, string key);
 

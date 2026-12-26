@@ -680,7 +680,8 @@
       "rate_limited": "Too many requests to join; try again in {retryAfterSeconds} s.",
       "no_witness": "The cluster would have two nodes and no witness: one that stops, stops both. Accept that explicitly, or add a third node or a witness.",
       "node_exists": "A node named {name} is already in the cluster.",
-      "database_local": "The database {database} is set to this machine (localhost), which another node cannot reach. Set an address every node reaches first."
+      "database_local": "The database {database} is set to this machine (localhost), which another node cannot reach. Set an address every node reaches first.",
+      "log_alone": "The event log of this node is not ready for a cluster yet, so no other node can join. The page System health says why and what to do."
     },
     "version": {
       "incompatible": "This node runs version {actual}, the cluster runs {expected}. Install the same version first."
@@ -887,8 +888,8 @@
     },
     "contact": {
       "not_found": "Contact {id} was not found.",
-      "invalid": "The contact is invalid ({reason}).",
-      "in_use": "Contact {id} is named in an on-call roster. Take it out of the roster first."
+      "invalid": "{reason, select, missing {This is needed.} time_zone {This time zone does not exist.} no_address {A contact needs an e-mail address or a phone number.} other {The contact is invalid. Check the marked fields.}}",
+      "in_use": "This contact is named in on-call rosters: {reason}. Take it out of them first."
     },
     "roster": {
       "not_found": "On-call roster {id} was not found.",
@@ -1072,7 +1073,8 @@
     "trigger": {
       "event_unknown": "No device of the chosen scope reports the event {kind}.",
       "scope_empty": "Choose which devices can start the automation.",
-      "no_property": "Name at least one property of the device: only a change of a property can start the automation."
+      "no_property": "Name at least one property of the device: only a change of a property can start the automation.",
+      "never": "This time never comes. Check the day and the month, or the place of the sunrise or sunset."
     },
     "flow": {
       "too_deep": "Steps can hold others at most {max} levels deep.",

@@ -186,6 +186,9 @@ public static class AutomationErrors
     /// <summary>The condition of a property trigger names no property, so that nothing tells when it changes.</summary>
     public const string TriggerNoProperty = "aut.trigger.no_property";
 
+    /// <summary>The times of a schedule never come: a day no month has, or a place where the sun never rises.</summary>
+    public const string TriggerNever = "aut.trigger.never";
+
     /// <summary>Marking an automation as safety needs a permission (argument <c>permission</c>).</summary>
     public const string SafetyNotAllowed = "aut.safety.not_allowed";
 }

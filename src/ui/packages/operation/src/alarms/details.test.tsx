@@ -221,7 +221,7 @@ describe('alarm details', () => {
     );
   });
 
-  it('UIO-U-143 the photo of a step is sent for the alarm and the answer names it', async () => {
+  it('UIO-U-146 the photo of a step is sent for the alarm and the answer names it', async () => {
     const id = '01a2b0e6-7220-7f2d-a4bc-2b9a98a417c6';
     const uploads = stubUploads(id);
     try {
@@ -518,7 +518,7 @@ describe('alarm details', () => {
     await waitFor(() => expect((box as HTMLTextAreaElement).value).toBe(''));
   });
 
-  it('UIO-U-139 files are sent for the alarm and named in the comment, and are not sent twice', async () => {
+  it('UIO-U-144 files are sent for the alarm and named in the comment, and are not sent twice', async () => {
     const urls: string[] = [];
     let answer = 201;
     class Xhr {
@@ -594,7 +594,7 @@ describe('alarm details', () => {
     }
   });
 
-  it('UIO-U-140 the timeline shows a picture in place, saves every file and says when one is gone', async () => {
+  it('UIO-U-145 the timeline shows a picture in place, saves every file and says when one is gone', async () => {
     const create = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:one');
     const revoke = vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockReturnValue(undefined);

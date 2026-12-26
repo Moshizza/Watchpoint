@@ -41,6 +41,8 @@ export function fakeAuth(overrides: Partial<AuthProvider> = {}): AuthProvider & 
     refresh: () => Promise.resolve(true),
     signIn: () => Promise.reject(new Error('not used')),
     verifyMfa: () => Promise.reject(new Error('not used')),
+    beginMfaEnrolment: () => Promise.reject(new Error('not used')),
+    completeMfaEnrolment: () => Promise.reject(new Error('not used')),
     changePassword: () => Promise.reject(new Error('not used')),
     signOut: () => Promise.resolve(),
     session: undefined,

@@ -29,9 +29,31 @@ internal sealed class PortalOptions
     /// <summary>Reviewers are told when a site runs a version below this one.</summary>
     public string? OldestVersion { get; set; }
 
+    public SignerClientOptions Signer { get; set; } = new();
+
     public StaffSignInOptions StaffSignIn { get; set; } = new();
 
     public MailOptions Mail { get; set; } = new();
+
+    public TelemetryOptions Telemetry { get; set; } = new();
+}
+
+/// <summary>The signer (§7). Without an address approved requests wait.</summary>
+internal sealed class SignerClientOptions
+{
+    /// <summary>For example <c>https://signer:8443</c>.</summary>
+    public string? Address { get; set; }
+
+    /// <summary>The SHA-256 fingerprint of the signer's certificate, in hex.</summary>
+    public string ServerFingerprint { get; set; } = "";
+
+    /// <summary>The portal's certificate for the signer and its key, as PEM files.</summary>
+    public string Certificate { get; set; } = "";
+
+    public string CertificateKey { get; set; } = "";
+
+    /// <summary>The key that signs now. The product must have its public half already.</summary>
+    public string KeyId { get; set; } = "";
 }
 
 /// <summary>The company's sign-in provider (OpenID Connect). Without an authority nobody of the staff can sign in.</summary>
@@ -48,6 +70,13 @@ internal sealed class StaffSignInOptions
 
     /// <summary>The provider's id (<c>sub</c>) of the person who becomes <c>staff.admin</c> while there is none.</summary>
     public string? FirstAdministrator { get; set; }
+}
+
+/// <summary>Where metrics and traces go (§11). Without an endpoint they go nowhere.</summary>
+internal sealed class TelemetryOptions
+{
+    /// <summary>The OTLP address (gRPC) of the company's collector, e.g. <c>http://collector.example.com:4317</c>.</summary>
+    public string? Endpoint { get; set; }
 }
 
 /// <summary>The company's mail server. Without a host no e-mail is sent.</summary>
