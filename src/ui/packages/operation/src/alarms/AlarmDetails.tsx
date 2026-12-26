@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { StaleNote } from '../shared/StaleNote.tsx';
 import { toBadgeState } from '../shared/states.ts';
 import { useLiveStale } from '../shell/useLiveStatus.ts';
+import { DeviceActions } from '../app/DeviceActions.tsx';
 import { useAcknowledge } from './actions.ts';
 import { bandColours } from './AlarmRow.tsx';
 import { useAlarms, useAlarmSource } from './AlarmsContext.tsx';
@@ -279,6 +280,7 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
       )}
       {liveStale || detail.outdated ? <StaleNote /> : null}
       <Summary alarm={alarm} resolvedAt={resolvedAt} />
+      {alarm.device === null ? null : <DeviceActions deviceId={alarm.device} />}
       {open ? (
         <div role="toolbar" aria-label={t('alarms.columns.actions')} className="flex flex-wrap gap-1">
           {isUnacknowledged(alarm)
