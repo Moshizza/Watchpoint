@@ -52,14 +52,17 @@ internal sealed class LeaseHandle : IDisposable
     /// </summary>
     public bool IsHeld => !Lost.IsCancellationRequested && _time.GetUtcNow() < Deadline;
 
+    /// <summary>Gets the turn of the one write to the store at a time: a release needs the revision of the renewal under way.</summary>
+    internal SemaphoreSlim Turn { get; } = new(1, 1);
+
     internal void Renewed(Lease lease)
     {
+        Volatile.Write(ref _lease, lease);
         if (Lost.IsCancellationRequested)
         {
             return;
         }
 
-        Volatile.Write(ref _lease, lease);
         Interlocked.Exchange(ref _deadlineTicks, DeadlineOf(lease).UtcTicks);
         try
         {
@@ -160,10 +163,19 @@ internal sealed class LeaseRenewer
             return;
         }
 
-        var lease = handle.Lease;
         handle.Drop();
-        await _leases.ReleaseAsync(lease, ct).ConfigureAwait(false);
-        ClusterLog.LeaseReleased(_logger, lease.Key.Value);
+        // A renewal under way makes the revision known here an old one: the delete would be refused, and the lease stay until it expires.
+        await handle.Turn.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await _leases.ReleaseAsync(handle.Lease, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            handle.Turn.Release();
+        }
+
+        ClusterLog.LeaseReleased(_logger, handle.Key.Value);
         handle.Dispose();
     }
 
@@ -189,33 +201,55 @@ internal sealed class LeaseRenewer
             new ParallelOptions { MaxDegreeOfParallelism = _settings.RenewalConcurrency, CancellationToken = ct },
             async (handle, _) =>
             {
-                if (!handle.IsHeld)
-                {
-                    return;
-                }
-
-                Result<Lease> result;
                 try
                 {
-                    result = await _leases.RenewAsync(handle.Lease, linked.Token).ConfigureAwait(false);
+                    await handle.Turn.WaitAsync(linked.Token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (!ct.IsCancellationRequested)
                 {
-                    // No answer within the round: retried next round; the local deadline stops the work if it lasts.
                     return;
                 }
 
-                if (result.TryGetValue(out var lease, out var error))
+                try
                 {
-                    handle.Renewed(lease);
-                    Interlocked.Increment(ref renewed);
+                    if (handle.IsHeld && await RenewAsync(handle, linked.Token, ct).ConfigureAwait(false))
+                    {
+                        Interlocked.Increment(ref renewed);
+                    }
                 }
-                else if (error.Code.Value == ClusterErrors.LeaseLostCode)
+                finally
                 {
-                    handle.Drop();
+                    handle.Turn.Release();
                 }
             }).ConfigureAwait(false);
         return renewed;
+    }
+
+    private async ValueTask<bool> RenewAsync(LeaseHandle handle, CancellationToken attempt, CancellationToken ct)
+    {
+        Result<Lease> result;
+        try
+        {
+            result = await _leases.RenewAsync(handle.Lease, attempt).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            // No answer within the round: retried next round; the local deadline stops the work if it lasts.
+            return false;
+        }
+
+        if (result.TryGetValue(out var lease, out var error))
+        {
+            handle.Renewed(lease);
+            return true;
+        }
+
+        if (error.Code.Value == ClusterErrors.LeaseLostCode)
+        {
+            handle.Drop();
+        }
+
+        return false;
     }
 
     /// <summary>Renews every <see cref="ClusterSettings.RenewInterval"/> until cancelled.</summary>

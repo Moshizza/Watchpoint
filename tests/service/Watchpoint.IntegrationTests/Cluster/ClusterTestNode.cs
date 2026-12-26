@@ -52,6 +52,9 @@ internal sealed class ClusterTestNode : IAsyncDisposable
         ["Cluster:UnreachableAfter"] = "00:00:03",
         ["Cluster:SettleDelay"] = "00:00:02",
         ["Cluster:TakeoverGrace"] = "00:00:03",
+
+        // Work moves only in the tests that are about it.
+        ["Cluster:Rebalance:Enabled"] = "false",
     };
 
     /// <summary>Builds a node on <paramref name="natsUrl"/> and starts the cluster loops.</summary>
