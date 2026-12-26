@@ -50,7 +50,7 @@ function Counters(props: {
         type="button"
         aria-pressed={pressed}
         data-testid={`alarm-counter-${key}`}
-        className={`rounded border px-2 py-0.5 text-xs ${pressed ? 'border-wp-primary bg-wp-surface-raised' : 'border-wp-border'}`}
+        className={`rounded border px-2 py-0.5 text-xs ${pressed ? 'border-wp-accent bg-wp-surface-raised' : 'border-wp-border'}`}
         onClick={() => props.onQuick(pressed ? undefined : filter)}
       >
         {label} <span data-testid="alarm-counter-value">{value}</span>
@@ -425,7 +425,7 @@ export function AlarmConsole({ siteOf }: AlarmConsoleProps) {
         tabIndex={0}
         onKeyDown={onKeyDown}
         data-testid="alarm-list"
-        className="flex min-h-[4.5rem] flex-1 flex-col overflow-hidden rounded border border-wp-border focus:outline focus:outline-2 focus:outline-wp-primary"
+        className="flex min-h-[4.5rem] flex-1 flex-col overflow-hidden rounded border border-wp-border focus:outline focus:outline-2 focus:outline-wp-accent"
       >
         <div
           role="row"
