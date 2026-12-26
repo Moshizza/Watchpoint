@@ -50,17 +50,19 @@ function OrphanedBanner(props: { device: DeviceRecord; readOnly: boolean }) {
   const { draft } = useDrafts();
   const save = useObjectSave(registryTypes.device, props.device.id);
   const [kept, setKept] = useState(false);
-  const [state, setState] = useState<'idle' | 'deleted'>('idle');
+  const deleted =
+    draft?.entries.some(
+      (entry) =>
+        entry.ref.type === registryTypes.device && entry.ref.id === props.device.id && entry.operation === 'delete',
+    ) === true;
   const [error, setError] = useState<unknown>(undefined);
   if (kept) {
     return null;
   }
   return (
     <div role="status" data-testid="orphaned-banner" className="flex flex-wrap items-center gap-2 text-sm">
-      <span>
-        {state === 'deleted' ? t('config.registry.device.orphanedDeleted') : t('config.registry.device.orphaned')}
-      </span>
-      {state === 'idle' ? (
+      <span>{deleted ? t('config.registry.device.orphanedDeleted') : t('config.registry.device.orphaned')}</span>
+      {!deleted ? (
         <>
           <button
             type="button"
@@ -68,9 +70,7 @@ function OrphanedBanner(props: { device: DeviceRecord; readOnly: boolean }) {
             disabled={draft === undefined || props.readOnly}
             onClick={() => {
               setError(undefined);
-              void save(undefined, 'delete', props.device.version).then(() => {
-                setState('deleted');
-              }, setError);
+              void save(undefined, 'delete', props.device.version).catch(setError);
             }}
           >
             {t('config.registry.device.orphanedDelete')}
@@ -124,6 +124,7 @@ export function DeviceEditor() {
         setPendingFields({});
         setPendingGeometry({});
       }}
+      notice={record?.orphaned === true ? <OrphanedBanner device={record} readOnly={readOnly} /> : null}
       invalid={[pending, pendingFields, pendingGeometry].some((texts) => Object.keys(texts).length > 0)}
       actions={
         <div role="tablist" aria-label={t('config.registry.device.tabs')} className="flex gap-2">
@@ -151,7 +152,6 @@ export function DeviceEditor() {
               {t('config.registry.readOnlyScope')}
             </p>
           ) : null}
-          {record?.orphaned === true ? <OrphanedBanner device={record} readOnly={readOnly} /> : null}
           {tab === 'details' ? (
             <div role="tabpanel" className="flex flex-col gap-3">
               <NameField parts={parts} label={t('config.registry.columns.name')} optional />

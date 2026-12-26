@@ -264,7 +264,9 @@ internal sealed class ContactObjectType(NotificationConfigStore store, RosterSer
         Task.FromResult(ContactService.Validate(NotificationsJson.Deserialize<ContactDocument>(content)));
 
     protected override async Task<IReadOnlyList<DocumentProblem>> CheckDeleteAsync(Guid id, IDraftView draft, CancellationToken ct) =>
-        await rosters.UsesAsync(new ContactId(id), draft?.Entries ?? [], ct).ConfigureAwait(false) ? [new DocumentProblem(string.Empty, NotificationErrors.ContactInUse, "roster")] : [];
+        await rosters.NamingAsync(new ContactId(id), draft?.Entries ?? [], ct).ConfigureAwait(false) is { Count: > 0 } names
+            ? [new DocumentProblem(string.Empty, NotificationErrors.ContactInUse, string.Join(", ", names))]
+            : [];
 }
 
 internal sealed class RosterObjectType(NotificationConfigStore store, RosterService rosters) : NotificationObjectType(RosterType, store)

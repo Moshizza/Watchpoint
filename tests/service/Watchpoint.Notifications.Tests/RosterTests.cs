@@ -395,9 +395,12 @@ public sealed class RosterTests : IDisposable
 
         await _h.Config.LoadAsync(Ct);
         (await rosterType.LoadAsync(rosterId, Ct))!.Ref.ShouldBe(addRoster.Ref);
-        (await _h.Contacts.DeleteAsync(new ContactId(contact), _actor, Ct)).Error.Code.Value.ShouldBe(NotificationErrors.ContactInUse);
+        var refused = (await _h.Contacts.DeleteAsync(new ContactId(contact), _actor, Ct)).Error;
+        refused.Code.Value.ShouldBe(NotificationErrors.ContactInUse);
+        refused.Args["reason"].ShouldBe("Guards", "the rosters to change first");
         var remove = Entry(contactType.Type, contact, EntryOperation.Delete, null);
-        (await contactType.ValidateAsync(remove, new Draft(remove), Ct)).ShouldHaveSingleItem().Code.ShouldBe(NotificationErrors.ContactInUse);
+        var problem = (await contactType.ValidateAsync(remove, new Draft(remove), Ct)).ShouldHaveSingleItem();
+        (problem.Code, problem.Args["reason"]).ShouldBe((NotificationErrors.ContactInUse, "Guards"));
         (await contactType.ValidateAsync(remove, new Draft(remove, Entry(rosterType.Type, rosterId, EntryOperation.Delete, null)), Ct)).ShouldBeEmpty();
 
         // The erasure of a person is not held up; health says that the roster has no fallback any more.

@@ -8,6 +8,7 @@ import { valueAt } from '../shared/problems.ts';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { defaultQuota, notificationsRoot, quotaFields, useChannels, type ChannelRecord } from './channels.ts';
+import { contactsPath, listContacts } from './contacts.ts';
 import { People } from './RosterPlan.tsx';
 import { rostersApi, rostersPath, type OnDuty } from './rosters.ts';
 
@@ -126,7 +127,7 @@ function Rosters(props: { canEdit: boolean }) {
         ) : null}
       </header>
       {props.canEdit && draft === undefined ? (
-        <p className="text-sm text-wp-text-muted">{t('config.notifications.rosters.newInDraft')}</p>
+        <p className="text-sm text-wp-text-muted">{t('config.notifications.newInDraft')}</p>
       ) : null}
       {rosters.error === null ? null : <PageError error={rosters.error} />}
       {rosters.data === undefined ? null : rosters.data.length === 0 ? (
@@ -173,7 +174,72 @@ function Rosters(props: { canEdit: boolean }) {
   );
 }
 
-/** `/config/notifications` (UIF §9.1): the channels messages leave by, and who is on duty. */
+/** People outside the users who get messages: a roster or an alarm rule can name them. */
+function Contacts(props: { canEdit: boolean }) {
+  const t = useT('app');
+  const { api } = useOperation();
+  const { navigate } = useTabs();
+  const { draft } = useDrafts();
+  const contacts = useQuery({
+    queryKey: ['notifications', 'contacts', 'all'],
+    queryFn: () => listContacts(api),
+    refetchOnMount: 'always',
+  });
+  return (
+    <section aria-label={t('config.notifications.contacts.title')} className="flex flex-col gap-2">
+      <header className="flex items-center gap-2">
+        <h2 className="flex-1 font-medium">{t('config.notifications.contacts.title')}</h2>
+        {props.canEdit ? (
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={draft === undefined}
+            onClick={() => {
+              navigate(`${contactsPath}/${crypto.randomUUID()}?new=1`);
+            }}
+          >
+            {t('config.notifications.contacts.new')}
+          </button>
+        ) : null}
+      </header>
+      {contacts.error === null ? null : <PageError error={contacts.error} />}
+      {contacts.data === undefined ? null : contacts.data.length === 0 ? (
+        <p className="text-sm text-wp-text-muted">{t('config.notifications.contacts.none')}</p>
+      ) : (
+        <table className="w-full text-sm" data-testid="contacts">
+          <thead>
+            <tr>
+              {(['name', 'email', 'phone'] as const).map((column) => (
+                <th key={column} scope="col" className="text-start">
+                  {t(`config.notifications.contacts.${column}`)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {contacts.data.map((contact) => (
+              <tr key={contact.id} data-testid={`contact-${contact.id}`}>
+                <td>
+                  <TabLink to={`${contactsPath}/${contact.id}`} className="underline">
+                    <bdi>{contact.name}</bdi>
+                  </TabLink>
+                </td>
+                <td>
+                  <bdi dir="ltr">{contact.email}</bdi>
+                </td>
+                <td>
+                  <bdi dir="ltr">{contact.phone}</bdi>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
+/** `/config/notifications` (UIF §9.1): the channels messages leave by, who is on duty, and the people outside the users. */
 export function NotificationsPage() {
   const t = useT('app');
   const { api } = useOperation();
@@ -201,6 +267,7 @@ export function NotificationsPage() {
         {channels.data === undefined ? null : <Channels channels={channels.data} />}
       </section>
       {view ? <Rosters canEdit={canEdit} /> : null}
+      {view ? <Contacts canEdit={canEdit} /> : null}
     </ConfigPage>
   );
 }
