@@ -3272,6 +3272,18 @@
         "trial": "Essai",
         "demo": "Démonstration"
       },
+      "units": {
+        "by": {
+          "class": "Classe",
+          "category": "Catégorie"
+        },
+        "devices": "Appareils",
+        "units": "Unités",
+        "full": "Complet (1 unité)",
+        "light": "Léger (0,1 unité)",
+        "free": "Gratuit",
+        "unknown": "Type inconnu"
+      },
       "quota": {
         "deviceUnits": "Unités d’appareils",
         "desktopSeats": "Postes de bureau",

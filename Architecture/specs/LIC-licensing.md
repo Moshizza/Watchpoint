@@ -201,7 +201,7 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   `GET …/requests/{id}` every 15 minutes (backing off to 4 hours while the portal fails, with jitter; at most three per minute) until `issued`
   (the licence is imported as in §9, audited as the system with the request id), `rejected` or `needsCorrection`
   (message shown as plain text); a licence that does not pass the import is `importRefused` with its code. Portal answers
-  are untrusted: no redirect, 30 s, 512 KiB, only the named fields. Configurators are not notified yet.
+  are untrusted: no redirect, 30 s, 512 KiB, only the named fields. Who may manage the licence is told of the answer (§10).
 - **Offline**: file `.wprq` = `{ format: "watchpoint-licence-request-file/1", publicKey, request, signature }`, the
   Ed25519 signature over the canonical JSON of `request`, so the portal can verify integrity
   (`LicenceRequestFile.Verify`) and link the request to the installation's public key. The **installation key** is one per
@@ -286,6 +286,19 @@ secure, legal, reachable and recoverable (users, rights, passwords and factors, 
 maintenance mode, cluster operations, updates of the product and of packages, the licence pages). The licence is **not
 known** before its first evaluation and while the last one failed (database away): then nothing is refused.
 
+**Notices** (T7.02b): every enabled person who holds `config.licence` when it is sent (administrators hold every permission, so
+there is always somebody) is told by their own channels:
+
+- `licence.answered` (NOT §4): the portal issued, refused or wants a correction, or its licence could not be imported. One
+  message per request, tried for a day (`requests.tell_until`). The portal's words are untrusted and not in it.
+- `licence.due`: the end of a term 30, 7 and 1 days before, that of a trial or demo licence 7 and 1 days before; an issue with a grace
+  period at its start, daily in its last 7 days (`TermExpired`: daily from the first day) and once when it restricts the site; `Missing`
+  once.
+
+Every node looks once a minute and when the state changes; the id of a notice is derived from its cause, so that NOT sends one. LIC only knows
+`ILicenceNotices`, which the host connects to NOT. After more than 31 days (NOT keeps ids that long) a site that is still restricted
+is told again when a node restarts.
+
 **Gates** (hooks in other modules; nothing else asks the licence):
 
 - **Publish** (`ILicenceProjection`, CFG §5): asked again inside the publish transaction, so it compares with what is
@@ -317,12 +330,13 @@ The page shows the licence banner codes of the live `system` topic: `trial`, `tr
 
 - Status card (state, issues with remaining grace days, licence id/version, model, dates,
   edition), nodes table (footprint match x/5 per node), features list, usage vs quotas (device units, seats by
-  kind, mobile users, nodes, remote hosts; units by class and category are not shown yet, issue #648) with a draft forecast
-  line ("publishing the current draft adds 12.4 units → 503.4 / 500").
+  kind, mobile users, nodes, remote hosts) with a draft forecast
+  line ("publishing the current draft adds 12.4 units → 503.4 / 500"); devices and device units by licence class and by category of the type, counted in the same
+  pass as the total (`usage.unitsByClass`, `usage.unitsByCategory`).
 - Actions: request activation/modification/rehost/renewal (form: kind, activation code,
   message) → preview of the whole document → "save request file" or "send online" (step-up); import licence
-  file (drag-and-drop, step-up); request history with statuses; "stop waiting" (after a confirmation) for one that is never answered. Configurators are not
-  notified of answers yet (issue #648).
+  file (drag-and-drop, step-up); request history with statuses; "stop waiting" (after a confirmation) for one that is never answered. Answers
+  are told (§10).
 - Banners in both sides of the desktop client and web client via live `system` topic
   (`licence { state, issues }`).
 
@@ -345,7 +359,7 @@ The page shows the licence banner codes of the live `system` topic: `trial`, `tr
 ## 12. Data, settings, errors, observability
 
 Tables `wp_licensing`: `licences` (id, licence_id, version, document jsonb, imported_at,
-imported_by, current bool, accepted_installation_id), `requests` (id, kind, document text, sha256, status, created_at, created_by, message, next_poll_at, failures), `check_in` (one row: licence_id, last_success_at, next_at, failures, flag),
+imported_by, current bool, accepted_installation_id), `requests` (id, kind, document text, sha256, status, created_at, created_by, message, next_poll_at, failures, tell_until), `check_in` (one row: licence_id, last_success_at, next_at, failures, flag),
 `installation_key` (one row: secret_id, public_key), `node_footprints` (node_id, version, components, seen_at), `trial` (installation_id, started_at, signature, signing_key),
 `licence_findings` (kind, node, since, cleared_at; one open per kind and node),
 `clock_guard` (max_seen_utc, signature, resets), `status_history` (at, state, issues jsonb; a row when either changes).
@@ -379,6 +393,8 @@ matched), `licensing.licence.installation_mismatch`, `licensing.licence.expired`
 | 3421 | Error | Licence validation failed |
 | 3422 | Error | Licence usage recompute failed (the next change or validation computes again) |
 | 3423 | Warning | The licence state could not be stored |
+| 3424 | Warning | A notice about the licence ({Kind}) could not be sent; it is tried again (logged once per notice) |
+| 3425 | Error | The notices about the licence could not be looked at |
 
 Metrics: `watchpoint.licensing.units.used` / `.limit` (gauges), `watchpoint.licensing.seats.used`
 (gauge by kind), `watchpoint.licensing.state` (gauge enum).
