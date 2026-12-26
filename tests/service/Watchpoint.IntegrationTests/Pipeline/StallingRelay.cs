@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -13,6 +14,7 @@ internal sealed class StallingRelay : IAsyncDisposable
     private readonly List<Task> _tasks = [];
     private volatile TaskCompletionSource _open = Opened();
     private int _unsubscribed;
+    private long _askedAt = Stopwatch.GetTimestamp();
 
     public StallingRelay(string serverUrl)
     {
@@ -25,6 +27,9 @@ internal sealed class StallingRelay : IAsyncDisposable
 
     /// <summary>Gets how many subscriptions the clients have ended: a pull request that is given up ends its own.</summary>
     public int Unsubscribed => Volatile.Read(ref _unsubscribed);
+
+    /// <summary>Gets how long ago a client asked for messages the last time.</summary>
+    public TimeSpan SinceAsked => Stopwatch.GetElapsedTime(Interlocked.Read(ref _askedAt));
 
     /// <summary>Holds back everything the server sends until <see cref="Resume"/>.</summary>
     public void Stall() => _open = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -75,7 +80,12 @@ internal sealed class StallingRelay : IAsyncDisposable
         {
             if (count)
             {
-                Interlocked.Add(ref _unsubscribed, Encoding.ASCII.GetString(buffer, 0, read).Split("UNSUB ").Length - 1);
+                var sent = Encoding.ASCII.GetString(buffer, 0, read);
+                Interlocked.Add(ref _unsubscribed, sent.Split("UNSUB ").Length - 1);
+                if (sent.Contains("$JS.API.CONSUMER.MSG.NEXT.", StringComparison.Ordinal))
+                {
+                    Interlocked.Exchange(ref _askedAt, Stopwatch.GetTimestamp());
+                }
             }
             else
             {
