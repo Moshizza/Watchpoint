@@ -196,7 +196,7 @@ describe('object editor', () => {
         .getAllByRole('row')
         .slice(1)
         .map((row) => row.textContent),
-    ).toEqual(['/kind"room""zone"']);
+    ).toEqual(['Kind"room""zone"']);
     expect(screen.getByDisplayValue('Main lobby')).toBeTruthy();
     await user.click(within(prompt).getByRole('button', { name: 'Reload and keep my changes' }));
     await waitFor(() => expect(screen.queryByTestId('conflict-prompt')).toBeNull());
