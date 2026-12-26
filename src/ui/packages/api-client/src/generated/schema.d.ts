@@ -6298,6 +6298,13 @@ export interface components {
             /** Format: double */
             limit: null | number;
         };
+        UnitShare: {
+            name: string;
+            /** Format: int32 */
+            devices: number;
+            /** Format: double */
+            units: number;
+        };
         UploadDto: {
             /** Format: uuid */
             uploadId: string;
@@ -6327,6 +6334,8 @@ export interface components {
             features: string[];
             /** Format: date-time */
             evaluatedAt: unknown;
+            unitsByClass?: components["schemas"]["UnitShare"][];
+            unitsByCategory?: components["schemas"]["UnitShare"][];
         };
         UsageQuotas: {
             /** Format: double */

@@ -35,3 +35,20 @@ updates:
       actions:
         patterns: ["*"]
     commit-message: { prefix: "ci(deps)" }
+
+  # The images of the licensing portal (LPT §10.1). A new major of .NET or PostgreSQL is a task of its own.
+  - package-ecosystem: docker
+    directory: "/src/portal/container"
+    schedule: { interval: weekly, day: monday }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    commit-message: { prefix: "build(deps)" }
+
+  - package-ecosystem: docker-compose
+    directory: "/src/portal/container"
+    schedule: { interval: weekly, day: monday }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    commit-message: { prefix: "build(deps)" }

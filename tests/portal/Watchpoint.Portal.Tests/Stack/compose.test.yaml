@@ -1,0 +1,47 @@
+# What the tests add to compose.yaml: ports of their own, a mail server, the example proxy, and a second portal that trusts the test's key.
+x-limits: &limits
+  Portal__RequestsPerMinute: 1000000
+  Portal__SiteRequestsPerHour: 1000000
+
+services:
+  postgres:
+    networks: [front]
+    ports: ['127.0.0.1:${POSTGRES_PORT}:5432']
+
+  portal:
+    environment: *limits
+    ports: !override ['127.0.0.1:${PORTAL_PORT}:8080']
+    volumes: ['./mail.crt:/run/certificates/mail.crt:ro']
+
+  portal-test:
+    extends: { file: compose.yaml, service: portal }
+    environment:
+      <<: *limits
+      TEST_KEY_ID: lic-test-run
+      TEST_PUBLIC_KEY: ${TEST_PUBLIC_KEY}
+    entrypoint: [dotnet, /test/Watchpoint.Portal.TestHost.dll]
+    ports: !override ['127.0.0.1:${TEST_PORTAL_PORT}:8080']
+    volumes: ['./mail.crt:/run/certificates/mail.crt:ro', '${TEST_HOST_FOLDER}:/test:ro']
+
+  # SoftHSM keeps its token in files that it also writes; a real token is a device.
+  signer:
+    volumes: ['./tokens:/tokens']
+
+  proxy:
+    image: nginx:1.28-alpine-slim@sha256:b33eedfdf089be1f83759ced27b4deec5b6f1b6fc2a6819ebce0ae351a4406e5
+    # On the machine and not beside the portal, as in use.
+    network_mode: host
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./web.crt:/etc/nginx/portal.crt:ro
+      - ./web.key:/etc/nginx/portal.key:ro
+
+  mailpit:
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    networks: [front]
+    ports: ['127.0.0.1:${MAIL_PORT}:8025']
+    environment:
+      MP_SMTP_TLS_CERT: /mail.crt
+      MP_SMTP_TLS_KEY: /mail.key
+      MP_SMTP_REQUIRE_STARTTLS: 'true'
+    volumes: ['./mail.crt:/mail.crt:ro', './mail.key:/mail.key:ro']

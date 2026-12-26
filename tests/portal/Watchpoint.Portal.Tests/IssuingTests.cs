@@ -323,7 +323,7 @@ public sealed class IssuingTests(PortalDatabase database)
     private Task<PortalHarness> StartAsync(SignerHarness signer, Dictionary<string, string?>? settings = null) =>
         PortalHarness.StartAsync(database, new(signer.Portal.Concat(settings ?? [])), services => services.AddSingleton(signer.Product));
 
-    private static async Task<Guid> SendAsync(TestSite site)
+    internal static async Task<Guid> SendAsync(TestSite site)
     {
         var request = site.Request(null, RequestKind.Renewal);
         (await site.SendAsync(request)).Status.ShouldBe(HttpStatusCode.OK);
@@ -331,13 +331,13 @@ public sealed class IssuingTests(PortalDatabase database)
     }
 
     /// <summary>Takes and approves with the lines that the installation of the request has.</summary>
-    private static async Task ApproveAsync(Browser team, Guid id, string? only = null)
+    internal static async Task ApproveAsync(Browser team, Guid id, string? only = null, string type = "hardwareBound")
     {
         (await team.StatusAsync(HttpMethod.Post, $"requests/{id}/assign", new { revision = 0 })).ShouldBe(HttpStatusCode.NoContent);
         var view = await team.JsonAsync(HttpMethod.Get, $"requests/{id}/review");
         var lines = view.GetProperty("team").GetProperty("lines").EnumerateArray()
             .Where(l => only is null || l.GetProperty("item").GetProperty("kind").GetString() == only).Select(l => l.GetProperty("id").GetGuid()).ToList();
-        (await team.StatusAsync(HttpMethod.Post, $"requests/{id}/approve", new { revision = 1, lines })).ShouldBe(HttpStatusCode.NoContent);
+        (await team.StatusAsync(HttpMethod.Post, $"requests/{id}/approve", new { revision = 1, lines, type })).ShouldBe(HttpStatusCode.NoContent);
     }
 
     private static Order Order(LicenceModelKind model, DateOnly until, params string[] countries) => new() { Number = "x", Model = model, Until = until, Countries = [.. countries] };
