@@ -25,7 +25,11 @@ internal sealed class LeasePlacement(IPlacementEngine engine, IPlacementSource? 
         ArgumentNullException.ThrowIfNull(members);
         ArgumentNullException.ThrowIfNull(connections);
         ArgumentNullException.ThrowIfNull(ownerOf);
-        var context = new PlacementContext(members.Where(m => m.State is NodeState.Active or NodeState.Joining));
+        var all = members.ToList();
+        var context = new PlacementContext(all.Where(m => m.State is NodeState.Active or NodeState.Joining));
+
+        // The nodes without a licence: only for what no other one can do (spec CLU §4.6).
+        var spare = new PlacementContext(all.Where(m => m.State == NodeState.Standby));
 
         var work = Describe(connections);
         var free = new List<(PlacementConstraint Constraint, double Weight)>();
@@ -34,6 +38,7 @@ internal sealed class LeasePlacement(IPlacementEngine engine, IPlacementSource? 
             if (ownerOf(item.Constraint.Key) is { } owner)
             {
                 context.Add(owner, item.Weight);
+                spare.Add(owner, item.Weight);
             }
             else
             {
@@ -48,6 +53,11 @@ internal sealed class LeasePlacement(IPlacementEngine engine, IPlacementSource? 
             {
                 proposed[constraint.Key] = node;
                 context.Add(node, weight);
+            }
+            else if (engine.ChooseOwner(constraint, spare) is { } standby)
+            {
+                proposed[constraint.Key] = standby;
+                spare.Add(standby, weight);
             }
         }
 

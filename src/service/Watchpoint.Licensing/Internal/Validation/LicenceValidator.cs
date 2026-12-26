@@ -1,10 +1,12 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Cluster.Contracts;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Footprints;
+using Watchpoint.Licensing.Internal.Requests;
 using Watchpoint.Licensing.Internal.Storage;
 using Watchpoint.Licensing.Internal.UsageCalculation;
 
@@ -55,6 +57,8 @@ internal sealed class LicenceValidator : IDisposable
     private readonly TrialService? _trial;
     private readonly string _node;
     private readonly LastKnownStatus? _store;
+    private readonly NodeFootprints? _footprints;
+    private readonly IClusterMembership? _cluster;
 
     /// <summary>Creates the validator.</summary>
     public LicenceValidator(
@@ -69,8 +73,12 @@ internal sealed class LicenceValidator : IDisposable
         LastKnownStatus? lastKnown = null,
         TrustedKeys? keys = null,
         TrialService? trial = null,
-        LicensingOptions? options = null)
+        LicensingOptions? options = null,
+        NodeFootprints? footprints = null,
+        IClusterMembership? cluster = null)
     {
+        _footprints = footprints;
+        _cluster = cluster;
         _dbFactory = dbFactory;
         _footprintCollector = footprintCollector;
         _clockGuard = clockGuard;
@@ -226,6 +234,7 @@ internal sealed class LicenceValidator : IDisposable
         if (document is not null)
         {
             summary = ValidateDocument(document, issues, previous, now);
+            await CheckNodeAsync(document, issues, previous, now, ct).ConfigureAwait(false);
             if (document.Payload.Type == LicenceType.OnlineValidated)
             {
                 CheckInstallation(db, licenceRow!, document.Payload.Site.InstallationId, issues, previous, now);
@@ -412,6 +421,58 @@ internal sealed class LicenceValidator : IDisposable
             var details = new Dictionary<string, object?>(StringComparer.Ordinal) { ["lastCheckIn"] = checkIn?.LastSuccessAt, ["flag"] = checkIn?.Flag };
             issues.Add(new LicenceIssue(LicenceIssueKind.OnlineValidationOverdue, last + CheckInNotice,
                 last + _grace[LicenceIssueKind.OnlineValidationOverdue], details));
+        }
+    }
+
+    /// <summary>
+    /// Whether the licence covers this node of a cluster (spec LIC §10). It does not when it names another member and not this one, or when there are more members
+    /// than it allows: those it names come first, then the older ones. A site of which it names no node has another problem, <c>FootprintMismatch</c>.
+    /// </summary>
+    private async Task CheckNodeAsync(LicenceDocument document, List<LicenceIssue> issues, IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now,
+        CancellationToken ct)
+    {
+        if (_cluster is null || _footprints is null || !Guid.TryParse(_node, out var self))
+        {
+            return;
+        }
+
+        List<Guid> members = [.. _cluster.Members.Where(m => m.State != NodeState.Left).Select(m => m.Id.Value).Append(self).Distinct()];
+        if (members.Count < 2)
+        {
+            return;
+        }
+
+        var payload = document.Payload;
+        var mismatch = issues.FirstOrDefault(i => i.Kind == LicenceIssueKind.FootprintMismatch);
+        var named = new HashSet<Guid>();
+        if (payload.Type == LicenceType.HardwareBound)
+        {
+            foreach (var (id, footprint) in await _footprints.ReadAsync([.. members.Where(m => m != self).Select(m => m.ToString())], ct).ConfigureAwait(false))
+            {
+                if (payload.Nodes.Any(n => FootprintMatcher.Match(n.Footprint, footprint).MatchedCount >= FootprintMatcher.RequiredMatches))
+                {
+                    named.Add(Guid.Parse(id));
+                }
+            }
+
+            if (mismatch is not null && named.Count > 0)
+            {
+                issues.Remove(mismatch);
+                Add(issues, previous, now, LicenceIssueKind.NodeNotLicensed, ("reason", "not_named"));
+                return;
+            }
+
+            if (mismatch is null)
+            {
+                named.Add(self);
+            }
+        }
+
+        // The id of a node is a UUID v7: the older node has the smaller one.
+        var limit = Editions.ResolveQuotas(payload.Edition, payload.Quotas).Nodes;
+        if (limit is { } most && members.OrderBy(m => !named.Contains(m)).ThenBy(m => m.ToString(), StringComparer.Ordinal).ToList().IndexOf(self) >= most)
+        {
+            Add(issues, previous, now, LicenceIssueKind.NodeNotLicensed, ("quota", "nodes"), ("used", members.Count), ("limit", most));
         }
     }
 

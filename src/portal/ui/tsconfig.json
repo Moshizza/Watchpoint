@@ -1,0 +1,5 @@
+{
+  "extends": "../../ui/tsconfig.base.json",
+  "compilerOptions": { "types": ["node", "vite/client"] },
+  "include": ["src", "browser", "*.ts"]
+}
