@@ -60,4 +60,29 @@ public sealed class LicenceDueTests
         Told(_ => Status(LicenceState.Grace, issues: Issue(LicenceIssueKind.TermExpired, -20, -1)), 3).ShouldBeEmpty();
         Told(_ => Status(LicenceState.Unlicensed, issues: Issue(LicenceIssueKind.Missing, -1, null)), 3).ShouldHaveSingleItem().Notice.Problem.ShouldBe(LicenceIssueKind.Missing);
     }
+
+    [Theory]
+    [InlineData(LicenceIssueKind.TemporaryOveruse, 30)]
+    [InlineData(LicenceIssueKind.TermExpired, 30)]
+    [InlineData(LicenceIssueKind.ClockRollback, 3)]
+    public void LIC_U_152_An_issue_that_comes_and_goes_is_told_once_a_day_at_most_on_all_nodes_together(LicenceIssueKind kind, int graceDays)
+    {
+        // It begins again every three hours, and the second node sees it seven seconds later.
+        LicenceStatus On(DateTimeOffset at, int late)
+        {
+            var since = _now.AddHours(Math.Floor((at - _now).TotalHours / 3) * 3).AddSeconds(late);
+            return Status(LicenceState.Grace, issues: new LicenceIssue(kind, since, since.AddDays(graceDays), new Dictionary<string, object?>()));
+        }
+
+        var ids = Enumerable.Range(0, 5 * 24).Select(h => _now.AddHours(h).AddMinutes(1))
+            .SelectMany(at => LicenceDue.Of(On(at, 0), at).Concat(LicenceDue.Of(On(at, 7), at)), (at, notice) => notice.Id);
+
+        // 1 December 08:00 to 6 December 08:00: six dates.
+        ids.Distinct().Count().ShouldBe(6);
+
+        // The same for the restriction: the second node reaches it seven seconds later.
+        var end = _now.AddHours(1);
+        LicenceNotice Over(int late) => LicenceDue.Of(Status(LicenceState.Restricted, issues: new LicenceIssue(kind, end.AddDays(-graceDays), end.AddSeconds(late), new Dictionary<string, object?>())), end.AddMinutes(1)).ShouldHaveSingleItem();
+        Over(7).ShouldBe(Over(0));
+    }
 }

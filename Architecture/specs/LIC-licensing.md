@@ -295,7 +295,9 @@ there is always somebody) is told by their own channels:
   period at its start, daily in its last 7 days (`TermExpired`: daily from the first day) and once when it restricts the site; `Missing`
   once.
 
-Every node looks once a minute and when the state changes; the id of a notice is derived from its cause, so that NOT sends one. LIC only knows
+Every node looks once a minute and when the state changes; the id of a notice is derived from its cause, so that NOT sends one.
+For an issue the cause is its kind and the date (UTC), not its start: one that comes and goes, or that nodes see seconds apart, is told
+once a day at most. The restriction is told besides the reminder of that day. LIC only knows
 `ILicenceNotices`, which the host connects to NOT. After more than 31 days (NOT keeps ids that long) a site that is still restricted
 is told again when a node restarts.
 

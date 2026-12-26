@@ -36,13 +36,14 @@ internal static class LicenceDue
 
         foreach (var issue in status.Issues)
         {
-            var start = $"{issue.Kind}|{Second(issue.Since)}";
+            // One id per kind and date, whatever the exact start: an issue that comes and goes begins anew each time, and nodes see it
+            // seconds apart. The restriction has an id of its own: another node's reminder of that day must not take its place.
             if (issue.Kind == LicenceIssueKind.Missing || issue.GraceUntil <= now)
             {
                 // Only what restricts the site says so: a last known state may be older than the repair.
                 if (status.State is LicenceState.Restricted or LicenceState.Unlicensed)
                 {
-                    yield return new LicenceNotice(IdOf(start + "|restricted"), LicenceNoticeKind.Restricted, issue.Kind);
+                    yield return new LicenceNotice(IdOf($"{issue.Kind}|{Date(issue.GraceUntil ?? issue.Since)}|restricted"), LicenceNoticeKind.Restricted, issue.Kind);
                 }
             }
             else if (issue.GraceUntil is { } until)
@@ -50,12 +51,14 @@ internal static class LicenceDue
                 // When it starts, then every day once it is urgent; an ended term is, from the first day.
                 var daily = issue.Kind == LicenceIssueKind.TermExpired || until - now <= _lastWeek;
                 var day = daily ? (int)Math.Max(0, Math.Floor((now - issue.Since) / _day)) : 0;
-                yield return new LicenceNotice(IdOf($"{start}|{day}"), LicenceNoticeKind.Grace, issue.Kind, until);
+                yield return new LicenceNotice(IdOf($"{issue.Kind}|{Date(issue.Since.AddDays(day))}"), LicenceNoticeKind.Grace, issue.Kind, until);
             }
         }
     }
 
     public static Guid IdOf(string cause) => new(SHA256.HashData(Encoding.UTF8.GetBytes("licence|" + cause)).AsSpan(0, 16));
+
+    private static string Date(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     // The database keeps less of a time than the memory has.
     private static string Second(DateTimeOffset at) => at.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
