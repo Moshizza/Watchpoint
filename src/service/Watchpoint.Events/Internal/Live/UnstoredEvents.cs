@@ -39,8 +39,10 @@ internal sealed class UnstoredEvents(
 
             if (Position(now, HistoryConsumers.SystemEvents) is { } storedSystem)
             {
-                var last = (await reader.GetEndAsync(LogStream.Sys, ct).ConfigureAwait(false))?.LastSequence ?? 0;
-                await CollectAsync(reader.ReadGlobalAsync(LogStream.Sys, Math.Max(storedSystem + 1, last - MaxRecords), last, ct), global: true, found).ConfigureAwait(false);
+                var last = (await reader.GetEndAsync(LogStream.Sys, ct).ConfigureAwait(false))?.LastSequence;
+                var from = Math.Max(storedSystem + 1, (last ?? 0) - MaxRecords);
+                var records = last is { } end ? reader.ReadGlobalAsync(LogStream.Sys, from, end, ct) : reader.ReadGlobalAsync(LogStream.Sys, from, ct);
+                await CollectAsync(records, global: true, found).ConfigureAwait(false);
             }
 
             return found;
