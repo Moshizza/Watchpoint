@@ -186,6 +186,7 @@ Bottom panel (dockable, can be undocked to its own window on desktop).
 | Live data | Live topic `alarms` (ALM) with filter = console filters; snapshot + deltas |
 | Filters | Priority range, state, location subtree, type/category, mine/unassigned, site (federation later); saved filter presets per user |
 | Actions | Acknowledge (row button, selection, "acknowledge next most urgent" — keyboard `A`), open details (`Enter`), show on plan (M6), show video (M6), comment, transfer, shelve (duration ≤ permission max, reason required), close (report if required) |
+| Rights | What the person may not do is disabled and says why (ALM §7.3, `mayAcknowledge` and `rights`): the row button, the selection when none of it can be acknowledged, and in the details each action, the comment and the steps of the procedure. "Next most urgent" is the most urgent one they may acknowledge. Shelving offers no longer time than allowed |
 | Concurrency | Server results like "already acknowledged by Sara" shown as toast; list reflects the server state |
 | Performance | 10,000 active alarms render smoothly; deltas batched per frame |
 
