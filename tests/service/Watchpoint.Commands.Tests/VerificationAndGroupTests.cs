@@ -2,6 +2,7 @@ using System.Text.Json;
 using Shouldly;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Commands.Internal;
+using Watchpoint.Commands.Internal.Groups;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -350,6 +351,72 @@ public sealed class VerificationAndGroupTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task CMD_U_143_A_progress_record_that_comes_late_moves_the_next_one()
+    {
+        var group = await _h.AcceptAsync(Group(Doors(3), CommandsHarness.Reset, "r", "proof-g"));
+        var children = Children(group.Id).Select(c => c.CommandId!.Value).ToList();
+        var decided = 0;
+        _h.Groups.Progressed += _ =>
+        {
+            if (++decided == 1)
+            {
+                _h.Time.Advance(TimeSpan.FromMilliseconds(14)); // between the decision and the record
+            }
+        };
+        await SettleAsync(children[0], CommandRecordKinds.Succeeded);
+        await Eventually.UntilAsync(() => Progress(group.Id).Count == 1, ct: Ct);
+
+        _h.Time.Advance(TimeSpan.FromMilliseconds(486));
+        await SettleAsync(children[1], CommandRecordKinds.TimedOut);
+        decided.ShouldBe(1, "486 ms after the last record");
+        _h.Time.Advance(TimeSpan.FromMilliseconds(14));
+        await Eventually.UntilAsync(() => Progress(group.Id).Count == 2, ct: Ct);
+
+        Distances(group.Id).ShouldBe([TimeSpan.FromMilliseconds(500)]);
+    }
+
+    [Fact]
+    public async Task CMD_U_144_Progress_records_that_waited_for_the_log_do_not_follow_each_other_at_once()
+    {
+        var group = await _h.AcceptAsync(Group(Doors(5), CommandsHarness.Reset, "r", "proof-g"));
+        var children = Children(group.Id).Select(c => c.CommandId!.Value).ToList();
+        using var writing = new SemaphoreSlim(0);
+        using var goOn = new SemaphoreSlim(0);
+        _h.Sys.Appending = _ =>
+        {
+            writing.Release();
+            goOn.Wait(Ct);
+        };
+
+        await SettleAsync(children[0], CommandRecordKinds.Succeeded);
+        await writing.WaitAsync(Ct);
+
+        // The log is slow: two more records are due before the first is in it.
+        _h.Time.Advance(TimeSpan.FromMilliseconds(500));
+        await SettleAsync(children[1], CommandRecordKinds.Succeeded);
+        _h.Time.Advance(TimeSpan.FromMilliseconds(500));
+        await SettleAsync(children[2], CommandRecordKinds.Succeeded);
+        _h.Time.Advance(TimeSpan.FromMilliseconds(100));
+        goOn.Release();
+
+        // The second record tells of both; a child that ends now waits for its time.
+        await writing.WaitAsync(Ct);
+        await SettleAsync(children[3], CommandRecordKinds.Succeeded);
+        _h.Sys.Appending = null;
+        goOn.Release();
+        await Eventually.UntilAsync(
+            () =>
+            {
+                _h.Time.Advance(TimeSpan.FromMilliseconds(100));
+                return Progress(group.Id).Count == 3;
+            },
+            ct: Ct);
+
+        Progress(group.Id).Select(p => p.Counters.Succeeded).ShouldBe([1, 3, 4]);
+        Distances(group.Id).ShouldAllBe(d => d >= GroupCommandCoordinator.ProgressInterval);
+    }
+
+    [Fact]
     public async Task CMD_U_064_Group_completed_record_when_every_child_is_terminal()
     {
         _h.State.Set(TestIds.Device(301), CommandsHarness.Position, _open); // verified at once
@@ -590,6 +657,13 @@ public sealed class VerificationAndGroupTests : IAsyncDisposable
         JsonSerializer.Deserialize<T>(_h.Sys.Records.Single(r => r.Kind == kind && r.Corr.Command == group).Body, CommandRecordCodec.Json)!;
 
     private List<CommandGroupProgressBody> Progress(CommandId group) => Bodies(CommandGroupRecordKinds.Progress, group);
+
+    /// <summary>The time from each progress record to the next.</summary>
+    private List<TimeSpan> Distances(CommandId group)
+    {
+        var at = _h.Sys.Records.Where(r => r.Kind == CommandGroupRecordKinds.Progress && r.Corr.Command == group).Select(r => r.Ts).ToList();
+        return [.. at.Zip(at.Skip(1), (one, next) => next - one)];
+    }
 
     private List<CommandGroupProgressBody> Completed(CommandId group) => Bodies(CommandGroupRecordKinds.Completed, group);
 
