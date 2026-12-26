@@ -13,6 +13,12 @@ internal static class EndReasons
     public const string SessionRevoked = "sessionRevoked";
     public const string RightLost = "rightLost";
 
+    /// <summary>The session is over without anybody ending it: its longest time, or nobody used it.</summary>
+    public const string SessionEnded = "sessionEnded";
+
+    /// <summary>The camera or its connection was removed or disabled.</summary>
+    public const string CameraGone = "cameraGone";
+
     /// <summary>The node cannot read who was signed out, and the sign-in the stream was asked for with is over (spec IDN §6.2).</summary>
     public const string Unconfirmed = "unconfirmed";
     public const string GatewayLost = "gatewayLost";
@@ -24,7 +30,7 @@ internal static class EndReasons
 /// One person who watches one stream (spec VID §4): the connection of the client on one side, the signalling of go2rtc on the other. The stream ends with the
 /// connection, with the session and with the right.
 /// </summary>
-internal sealed class Viewer(string agent, TicketGrant grant, WebSocket client, IGatewayClient gateway, VideoRights rights, ISessionRegistry sessions, TimeProvider time, ILogger logger) : IDisposable
+internal sealed class Viewer(string agent, TicketGrant grant, WebSocket client, IGatewayClient gateway, VideoRights rights, ISessionRegistry sessions, ICameras cameras, TimeProvider time, ILogger logger) : IDisposable
 {
     public const int MaxMessageBytes = 64 * 1024;
     private const int MaxMessages = 200;
@@ -219,6 +225,16 @@ internal sealed class Viewer(string agent, TicketGrant grant, WebSocket client, 
                 if (sessions.IsRevoked(grant.Requester.Session))
                 {
                     return EndReasons.SessionRevoked;
+                }
+
+                if (time.GetUtcNow() >= grant.Until)
+                {
+                    return EndReasons.SessionEnded;
+                }
+
+                if (!cameras.IsInUse(grant.Camera))
+                {
+                    return EndReasons.CameraGone;
                 }
 
                 if (sessions.MayMissRevocations && !(time.GetUtcNow() < grant.Requester.SignedUntil))

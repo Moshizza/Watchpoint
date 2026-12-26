@@ -119,15 +119,36 @@ internal sealed class GatewayMonitor(IGatewayProcess process, IGatewayFiles file
     {
         var ct = _stopping.Token;
         process.Ended += OnEnded;
+        var started = false;
         try
         {
-            await process.StartAsync(files.Prepare(), ct).ConfigureAwait(false);
             while (true)
             {
                 var wake = Volatile.Read(ref _wake).Task;
-                await CheckAsync(ct).ConfigureAwait(false);
+                var failed = false;
+                try
+                {
+                    if (!started)
+                    {
+                        await process.StartAsync(files.Prepare(), ct).ConfigureAwait(false);
+                        started = true;
+                    }
+
+                    await CheckAsync(ct).ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // Whatever went wrong: without the watch nobody ends a viewer that did not end, and the node has no video.
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+#pragma warning restore CA1031
+                {
+                    // The gateway is greeted as new in the next round, so that what was left undone is done.
+                    failed = true;
+                    _settled = true;
+                    _version = null;
+                    VideoLog.WatchFailed(logger, ex.GetType().Name);
+                }
+
                 using var nap = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                await Task.WhenAny(Task.Delay(IsUp || _missed > QuickChecks ? _interval : _startInterval, time, nap.Token), wake).ConfigureAwait(false);
+                await Task.WhenAny(Task.Delay(failed || IsUp || _missed > QuickChecks ? _interval : _startInterval, time, nap.Token), wake).ConfigureAwait(false);
                 await nap.CancelAsync().ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
             }
@@ -135,12 +156,6 @@ internal sealed class GatewayMonitor(IGatewayProcess process, IGatewayFiles file
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             // The node stops.
-        }
-#pragma warning disable CA1031 // A node without video is still a node.
-        catch (Exception ex)
-#pragma warning restore CA1031
-        {
-            VideoLog.GatewayDown(logger, ex.GetType().Name);
         }
         finally
         {

@@ -35,6 +35,12 @@ public sealed class VideoNodeFixture(PostgresContainerFixture postgres) : ApiNod
         var identity = (JsonObject)sections["Identity"];
         identity["SignInRatePerIp"] = 1000;
         identity["SignInRatePerLogin"] = 1000;
+        // As much as a node can be told to write: what must not be in the log is not there at Debug either.
+        sections["Logging"] = new JsonObject
+        {
+            ["MinimumLevel"] = "Debug",
+            ["Overrides"] = new JsonObject { ["Microsoft.AspNetCore"] = "Debug", ["Microsoft.EntityFrameworkCore"] = "Warning" },
+        };
         sections["Video"] = new JsonObject { ["WebRtcPort"] = MediaPort, ["MaxStreamsPerUser"] = 60 };
     }
 
@@ -166,6 +172,37 @@ public sealed class VideoGatewayTests(VideoNodeFixture node) : IClassFixture<Vid
         await ApiNodeFixture.PollAsync(async () => !(await ConsumersAsync()).Contains(mine), TestTimeouts.Default, "go2rtc does not send to them", Ct);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task VID_I_011_A_stream_ends_when_its_camera_or_its_connection_is_disabled(bool camera)
+    {
+        using var admin = node.Client(node.AdminToken);
+        using var viewer = await ConnectAsync(await TicketAsync(admin, camera: 2));
+        await PlayAsync(viewer);
+        var connection = JsonNode.Parse(await admin.GetStringAsync("api/v1/connections", Ct))!["items"]![0]!["id"]!.GetValue<string>();
+
+        async Task SwitchAsync(bool on)
+        {
+            using var done = camera
+                ? await admin.PostAsJsonAsync("api/v1/registry/batch", new { changes = new[] { new { op = "patchDevice", id = node.Cameras[2], patch = new { enabled = on } } } }, Ct)
+                : await admin.PostAsJsonAsync($"api/v1/connections/{connection}/{(on ? "start" : "stop")}", new { }, Ct);
+            done.IsSuccessStatusCode.ShouldBeTrue(await done.Content.ReadAsStringAsync(Ct));
+        }
+
+        await SwitchAsync(false);
+        try
+        {
+            (await EndAsync(viewer)).ShouldBe("cameraGone");
+        }
+        finally
+        {
+            await SwitchAsync(true);
+            await ApiNodeFixture.PollAsync(async () => (await VideoNodeFixture.PostAsync(admin, $"api/v1/video/cameras/{node.Cameras[2]}/live", Ct)).Status == HttpStatusCode.OK,
+                TestTimeouts.Container, "the camera is there again", Ct);
+        }
+    }
+
     [Fact]
     public async Task VID_I_008_The_media_port_answers_only_the_client_of_a_running_stream()
     {
@@ -225,22 +262,46 @@ public sealed class VideoGatewayTests(VideoNodeFixture node) : IClassFixture<Vid
     public async Task VID_I_010_The_password_of_a_camera_and_a_ticket_are_in_no_log()
     {
         using var admin = node.Client(node.AdminToken);
+        var unknown = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)) + "-unknown-ok";
+        await RefusedAsync(unknown);
+        var ended = Ends(await LogAsync());
         var ticket = await TicketAsync(admin);
         using (var viewer = await ConnectAsync(ticket))
         {
             await PlayAsync(viewer);
         }
 
+        await RefusedAsync(ticket["ticket"]!.GetValue<string>());
+        await ApiNodeFixture.PollAsync(async () => Ends(await LogAsync()) > ended, TestTimeouts.Default, "the end of the stream is in the log", Ct);
+
         // go2rtc itself has the address; the configuration file does not.
         var configuration = await File.ReadAllTextAsync(ConfigurationFile, Ct);
         configuration.ShouldNotContain("rtsp://");
         configuration.ShouldNotContain("http://");
+        var log = await LogAsync();
+        log.ShouldContain("\"Level\":\"Debug\"");
+        log.ShouldContain("/video/v1/ws");
         var gatewayPassword = JsonNode.Parse(configuration)!["api"]!["password"]!.GetValue<string>();
-        node.Host.Output.ShouldContain("Media gateway");
-        foreach (var secret in new[] { gatewayPassword, ticket["ticket"]!.GetValue<string>(), "@127.0.0.1:" })
+        foreach (var secret in new[] { gatewayPassword, ticket["ticket"]!.GetValue<string>(), unknown, node.OldTicket["ticket"]!.GetValue<string>(), "@127.0.0.1:" })
         {
-            node.Host.Output.ShouldNotContain(secret);
+            log.Contains(secret, StringComparison.Ordinal).ShouldBeFalse(secret);
         }
+
+        static int Ends(string text) => System.Text.RegularExpressions.Regex.Count(text, "Stream of camera [^\"]* ended", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(10));
+    }
+
+    /// <summary>Everything the node wrote, not only what the test keeps of its output.</summary>
+    private async Task<string> LogAsync()
+    {
+        var text = new StringBuilder();
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(node.DataDirectory, "logs")))
+        {
+            await using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            text.Append(await reader.ReadToEndAsync(Ct));
+        }
+
+        return text.ToString();
     }
 
     private string ConfigurationFile =>

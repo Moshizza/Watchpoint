@@ -39,8 +39,8 @@ internal sealed class VideoHarness : IAsyncDisposable
         Monitor = new GatewayMonitor(Go2rtc, Go2rtc, Go2rtc, Settings, Time, _loggers.CreateLogger<GatewayMonitor>());
         Tickets = new Tickets(Time);
         Broker = new StreamBroker(Cameras, Go2rtc, Monitor, Tickets, Settings, Time, _loggers.CreateLogger<StreamBroker>());
-        Viewers = new Viewers(Broker, Go2rtc, Monitor, Tickets, Rights, Sessions, Audit, Cameras, Metrics, Time, _loggers.CreateLogger<Viewers>());
-        Service = new VideoService(Rights, Cameras, Broker, Tickets, Viewers, Monitor, Settings, Metrics, "node-1");
+        Viewers = new Viewers(Broker, Go2rtc, Monitor, Tickets, Rights, Sessions, Audit, Cameras, Names, Metrics, Time, _loggers.CreateLogger<Viewers>());
+        Service = new VideoService(Rights, Cameras, Broker, Tickets, Viewers, Monitor, Sessions, new RefreshTokenOptions(TimeSpan.FromHours(12), default, default, default), Settings, Metrics, Time, "node-1");
     }
 
     public static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -64,6 +64,8 @@ internal sealed class VideoHarness : IAsyncDisposable
     public FakeAudit Audit { get; } = new();
 
     public FakeCameras Cameras { get; } = new();
+
+    public FakeNames Names { get; } = new();
 
     public VideoMetrics Metrics { get; } = new();
 
@@ -160,8 +162,19 @@ internal sealed class TestViewer(WebSocket socket, Task served, FakeSignalling? 
     }
 }
 
+internal sealed class FakeNames : IUserNames
+{
+    public string? Name { get; set; } = "Alice Martin";
+
+    public string? NameOf(UserId? id) => id is null ? null : Name;
+}
+
 internal sealed class FakeCameras : ICameras
 {
+    public bool InUse { get; set; } = true;
+
+    public bool IsInUse(DeviceId camera) => InUse;
+
     public ScriptedLive Provider { get; } = new();
 
     /// <summary>Gets or sets why there is no camera.</summary>
@@ -223,7 +236,11 @@ internal sealed class FakeSessions : ISessionRegistry
 
     public IReadOnlyList<Session> ListActive(SessionQuery query) => throw new NotSupportedException();
 
-    public Task<Result<Session>> GetAsync(SessionId id, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>Gets or sets when every session is over, whatever is done with it.</summary>
+    public DateTimeOffset End { get; set; } = ScriptedVideoProvider.T0.AddDays(7);
+
+    public Task<Result<Session>> GetAsync(SessionId id, CancellationToken ct) => Task.FromResult<Result<Session>>(new Session(
+        id, VideoHarness.Alice.User, ClientKind.Desktop, "client", null, null, null, null, ScriptedVideoProvider.T0, ScriptedVideoProvider.T0, End, null, null));
 
     public Task<Result> RevokeAsync(SessionId id, string reason, UserId? actor, CancellationToken ct) => throw new NotSupportedException();
 

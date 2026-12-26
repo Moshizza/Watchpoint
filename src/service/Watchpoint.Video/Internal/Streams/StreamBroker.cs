@@ -18,7 +18,7 @@ internal sealed class LiveStream(DeviceId camera, StreamProfile profile)
     public StreamProfile Profile { get; } = profile;
 
     /// <summary>Gets the name in go2rtc. Random: an address whose path is the name of a stream is that stream for go2rtc.</summary>
-    public string Name { get; } = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
+    public string Name { get; private set; } = NewName();
 
     /// <summary>Gets the lock of the source: asking the connector and telling go2rtc are one step.</summary>
     public SemaphoreSlim Gate { get; } = new(1, 1);
@@ -35,9 +35,20 @@ internal sealed class LiveStream(DeviceId camera, StreamProfile profile)
     /// <summary>Gets or sets a value indicating whether the stream was given up: whoever still holds it asks for a new one.</summary>
     public bool Dropped { get; set; }
 
+    /// <summary>Takes another name: for go2rtc it is another stream.</summary>
+    /// <returns>The old name.</returns>
+    public string Rename()
+    {
+        var old = Name;
+        Name = NewName();
+        return old;
+    }
+
     /// <summary>Returns the camera and the profile only.</summary>
     /// <returns>The text.</returns>
     public override string ToString() => $"live-{Camera.Value:N}-{Profile}";
+
+    private static string NewName() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16));
 }
 
 /// <summary>
@@ -213,6 +224,14 @@ internal sealed class StreamBroker : IAsyncDisposable
         }
     }
 
+    private bool IsUnwatched(LiveStream stream)
+    {
+        lock (_lock)
+        {
+            return stream.Viewers == 0;
+        }
+    }
+
     /// <summary>Asks the connector where the stream is and tells go2rtc, if that changed.</summary>
     private async Task<Result> RefreshAsync(LiveStream stream, CancellationToken ct)
     {
@@ -230,6 +249,12 @@ internal sealed class StreamBroker : IAsyncDisposable
 
         if (address != stream.Address)
         {
+            if (stream.Address is not null && IsUnwatched(stream))
+            {
+                // go2rtc may still be trying the old address for somebody who has left, and lets nobody else in meanwhile.
+                await _gateway.DeleteStreamAsync(stream.Rename(), ct).ConfigureAwait(false);
+            }
+
             var put = await _gateway.PutStreamAsync(stream.Name, address, ct).ConfigureAwait(false);
             if (!put.IsSuccess)
             {

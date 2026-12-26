@@ -106,8 +106,33 @@ public sealed class StreamTests
         node.Time.Advance(TimeSpan.FromSeconds(1));
         await node.Broker.TidyAsync(Ct);
 
-        node.Go2rtc.Calls.ShouldBe(["put", "put"]);
+        node.Go2rtc.Calls.ShouldBe(["put", "delete", "put"]);
         node.Go2rtc.Streams.Single().Value.ShouldEndWith("@10.0.0.5/next#backchannel=0");
+    }
+
+    [Fact]
+    public async Task VID_U_076_A_camera_with_a_new_address_starts_afresh_unless_somebody_watches()
+    {
+        await using var node = await VideoHarness.StartAsync();
+        var live = node.Cameras.Provider;
+        await node.TicketAsync();
+        var first = node.Go2rtc.Streams.Single().Key;
+
+        // go2rtc may still be trying the old address for somebody who has left; a stream it does not know has no such past.
+        live.Source = live.Source with { Url = new Uri("rtsp://10.0.0.6/live") };
+        var viewer = await node.WatchAsync();
+        var (second, address) = node.Go2rtc.Streams.Single();
+        second.ShouldNotBe(first);
+        address.ShouldEndWith("@10.0.0.6/live#backchannel=0");
+        viewer.Gateway.Stream.ShouldBe(second);
+
+        // Who watches keeps the stream: when the old address ends, go2rtc goes on with the new one.
+        live.Source = live.Source with { Url = new Uri("rtsp://10.0.0.7/live") };
+        await node.TicketAsync();
+        node.Go2rtc.Streams.Single().Key.ShouldBe(second);
+        node.Go2rtc.Streams.Single().Value.ShouldEndWith("@10.0.0.7/live#backchannel=0");
+        await viewer.CloseAsync();
+        await viewer.Served;
     }
 
     [Fact]

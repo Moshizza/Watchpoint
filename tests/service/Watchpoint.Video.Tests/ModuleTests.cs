@@ -21,6 +21,7 @@ public sealed class ModuleTests
         services.AddSingleton<IGatewayProcess>(go2rtc).AddSingleton<IGatewayFiles>(go2rtc).AddSingleton<IGatewayClient>(go2rtc);
         services.AddSingleton<ICameras>(new FakeCameras()).AddSingleton<IRightsEvaluator>(new FakeGrants());
         services.AddSingleton<ISessionRegistry>(new FakeSessions()).AddSingleton<IAuditSink>(new FakeAudit());
+        services.AddSingleton<IUserNames>(new FakeNames()).AddSingleton(new RefreshTokenOptions(TimeSpan.FromHours(12), default, default, default));
         var node = services.BuildServiceProvider();
 
         VideoModule.Start(node);

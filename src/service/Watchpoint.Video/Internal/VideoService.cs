@@ -1,3 +1,4 @@
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Integration.Abstractions.Features.Video;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -10,7 +11,8 @@ namespace Watchpoint.Video.Internal;
 
 /// <summary><see cref="IVideoService"/> and <see cref="IVideoGateways"/>: rights first, then the limit, then the connector.</summary>
 internal sealed class VideoService(
-    VideoRights rights, ICameras cameras, StreamBroker broker, Tickets tickets, Viewers viewers, GatewayMonitor monitor, VideoSettings settings, VideoMetrics metrics, string node)
+    VideoRights rights, ICameras cameras, StreamBroker broker, Tickets tickets, Viewers viewers, GatewayMonitor monitor, ISessionRegistry sessions,
+    RefreshTokenOptions signIn, VideoSettings settings, VideoMetrics metrics, TimeProvider time, string node)
     : IVideoService, IVideoGateways
 {
     /// <summary>Where a client opens a stream.</summary>
@@ -49,7 +51,14 @@ internal sealed class VideoService(
             return error;
         }
 
-        var (ticket, expires) = tickets.Issue(new TicketGrant(stream, camera, requester));
+        if (!(await sessions.GetAsync(requester.Session, ct).ConfigureAwait(false)).TryGetValue(out var session, out error))
+        {
+            return error;
+        }
+
+        // A session that nobody uses is over after a while, although nobody revokes it. Whoever asks now uses it; a client that is still signed in then asks again.
+        var idle = time.GetUtcNow() + signIn.IdleLifetime;
+        var (ticket, expires) = tickets.Issue(new TicketGrant(stream, camera, requester, session.ExpiresAt < idle ? session.ExpiresAt : idle));
         metrics.Ticket("issued");
         return new StreamTicket(ticket, expires, SocketPath + "?ticket=" + ticket, new StreamInfo(profile, stream.Source?.Codec, stream.Source?.Audio ?? false));
     }

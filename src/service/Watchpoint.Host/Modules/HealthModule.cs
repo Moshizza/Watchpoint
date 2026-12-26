@@ -118,7 +118,6 @@ public sealed class HealthModule : IWatchpointModule
         }
     }
 
-    /// <summary>The PDF documents of reports (spec RPT §6.3).</summary>
     /// <summary>The media gateway of this node (spec VID §4); none when go2rtc is not installed.</summary>
     private sealed class VideoSource(Guid node, Watchpoint.Video.Contracts.IVideoGateways? gateways) : IVideoHealthSource
     {
@@ -126,6 +125,7 @@ public sealed class HealthModule : IWatchpointModule
             [.. (gateways?.List() ?? []).Where(g => !g.Starting).Select(g => new GatewaySample(node, g.Node, g.Up, g.Streams, g.FailuresLastHour, ForcedRestarts: g.ForcedRestarts))]);
     }
 
+    /// <summary>The PDF documents of reports (spec RPT §6.3).</summary>
     private sealed class PdfSource(IServiceProvider services) : IPdfHealthSource
     {
         public PdfSample Sample() => new(Watchpoint.Reports.ReportsModule.PdfInstalled(services), Watchpoint.Reports.ReportsModule.PdfProblem(services));

@@ -139,6 +139,47 @@ public sealed class ViewerTests
     }
 
     [Fact]
+    public async Task VID_U_073_A_stream_ends_with_its_camera()
+    {
+        await using var node = await VideoHarness.StartAsync();
+        var viewer = await node.WatchAsync();
+        await viewer.ConnectAsync();
+        var end = viewer.ReadAsync();
+        node.Time.Advance(TimeSpan.FromSeconds(3));
+        end.IsCompleted.ShouldBeFalse();
+
+        node.Cameras.InUse = false;
+        await node.AdvanceUntilAsync(() => end.IsCompleted);
+
+        viewer.Reason.ShouldBe(EndReasons.CameraGone);
+        await viewer.Served;
+        AssertEnded(viewer);
+    }
+
+    [Theory]
+    [InlineData(2, 2)]
+    [InlineData(48, 12)]
+    public async Task VID_U_074_A_stream_does_not_outlive_its_session(int sessionHours, int streamHours)
+    {
+        await using var node = await VideoHarness.StartAsync();
+        var asked = node.Time.GetUtcNow();
+        node.Sessions.End = asked.AddHours(sessionHours);
+        var viewer = await node.WatchAsync();
+        await viewer.ConnectAsync();
+        var end = viewer.ReadAsync();
+        node.Time.Advance(TimeSpan.FromHours(streamHours) - TimeSpan.FromSeconds(5));
+        await Task.Yield();
+        end.IsCompleted.ShouldBeFalse();
+
+        await node.AdvanceUntilAsync(() => end.IsCompleted);
+
+        node.Time.GetUtcNow().ShouldBeGreaterThanOrEqualTo(asked.AddHours(streamHours));
+        viewer.Reason.ShouldBe(EndReasons.SessionEnded);
+        await viewer.Served;
+        AssertEnded(viewer);
+    }
+
+    [Fact]
     public async Task VID_U_069_A_node_that_cannot_read_who_was_signed_out_shows_video_until_the_sign_in_is_over()
     {
         await using var node = await VideoHarness.StartAsync();
@@ -301,6 +342,7 @@ public sealed class ViewerTests
         var record = node.Audit.Records.First();
         record.Action.Value.ShouldBe("video.liveViewed");
         record.Outcome.ShouldBe(AuditOutcome.Success);
+        record.Actor.DisplayName.ShouldBe("Alice Martin");
         record.Objects.ShouldHaveSingleItem().ShouldBe(new AuditObjectRef("registry.device", VideoHarness.Camera.Value, "Gate"));
         record.Details!.Value.GetRawText().ShouldBe("""{"profile":"Main"}""");
     }

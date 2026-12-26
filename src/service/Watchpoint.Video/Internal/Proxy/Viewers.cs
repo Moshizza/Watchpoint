@@ -26,6 +26,7 @@ internal sealed class Viewers
     private readonly ISessionRegistry _sessions;
     private readonly IAuditSink _audit;
     private readonly ICameras _cameras;
+    private readonly IUserNames _names;
     private readonly VideoMetrics _metrics;
     private readonly TimeProvider _time;
     private readonly ILogger<Viewers> _logger;
@@ -34,10 +35,10 @@ internal sealed class Viewers
     private readonly ConcurrentQueue<DateTimeOffset> _failures = new();
 
     public Viewers(StreamBroker broker, IGatewayClient gateway, GatewayMonitor monitor, Tickets tickets, VideoRights rights, ISessionRegistry sessions, IAuditSink audit,
-        ICameras cameras, VideoMetrics metrics, TimeProvider time, ILogger<Viewers> logger)
+        ICameras cameras, IUserNames names, VideoMetrics metrics, TimeProvider time, ILogger<Viewers> logger)
     {
-        (_broker, _gateway, _tickets, _rights, _sessions, _audit, _cameras, _metrics, _time, _logger) =
-            (broker, gateway, tickets, rights, sessions, audit, cameras, metrics, time, logger);
+        (_broker, _gateway, _tickets, _rights, _sessions, _audit, _cameras, _names, _metrics, _time, _logger) =
+            (broker, gateway, tickets, rights, sessions, audit, cameras, names, metrics, time, logger);
         monitor.Viewers = () => _viewers.Keys.ToHashSet(StringComparer.Ordinal);
         metrics.Observe(() => _broker.Count, () => _viewers.Count);
     }
@@ -86,7 +87,7 @@ internal sealed class Viewers
     /// <returns>A task that ends with the stream.</returns>
     public async Task ServeAsync(TicketGrant grant, WebSocket client, CancellationToken ct)
     {
-        using var viewer = new Viewer(GatewayMonitor.ViewerAgent + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12)), grant, client, _gateway, _rights, _sessions, _time, _logger);
+        using var viewer = new Viewer(GatewayMonitor.ViewerAgent + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(12)), grant, client, _gateway, _rights, _sessions, _cameras, _time, _logger);
         _viewers[viewer.Agent] = viewer;
         var counted = _broker.TryCount(grant.Stream, 1);
         var reason = EndReasons.GatewayLost;
@@ -130,7 +131,7 @@ internal sealed class Viewers
         try
         {
             await _audit.WriteAsync(new AuditRecord(new AuditAction("video.liveViewed"), AuditOutcome.Success,
-                AuditActor.User(requester.User.Value, requester.User.Value.ToString("D"), client, requester.Workstation, requester.Address),
+                AuditActor.User(requester.User.Value, _names.NameOf(requester.User) ?? requester.User.Value.ToString("D"), client, requester.Workstation, requester.Address),
                 [new AuditObjectRef("registry.device", grant.Camera.Value, _cameras.NameOf(grant.Camera))], null,
                 JsonSerializer.SerializeToElement(new Dictionary<string, string> { ["profile"] = grant.Stream.Profile.ToString() }, VideoJson.Default.DictionaryStringString)), CancellationToken.None).ConfigureAwait(false);
         }
