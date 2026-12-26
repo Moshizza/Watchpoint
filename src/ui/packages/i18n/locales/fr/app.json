@@ -1302,8 +1302,23 @@
       "label": "Ajouter un commentaire",
       "send": "Envoyer",
       "length": "{count} / {max}",
-      "tooLong": "{max} caractères au maximum",
-      "photo": "Joindre une photo"
+      "tooLong": "{max} caractères au maximum"
+    },
+    "files": {
+      "title": "Fichiers",
+      "attach": "Joindre des fichiers",
+      "refused": "Non joints : {names}. Vous pouvez joindre des photos (PNG, JPEG) et des fichiers PDF de {max} Mo au plus.",
+      "tooMany": "Un commentaire peut avoir au plus {max} fichiers joints.",
+      "needsText": "Écrivez un commentaire pour envoyer les fichiers.",
+      "sending": "Envoi du fichier {n} sur {count}…",
+      "removeName": "Retirer {name}",
+      "show": "Afficher",
+      "hide": "Masquer",
+      "save": "Enregistrer",
+      "showName": "Afficher {name}",
+      "hideName": "Masquer {name}",
+      "saveName": "Enregistrer {name}",
+      "gone": "Ce fichier n'existe plus."
     },
     "procedure": {
       "title": "Procédure",

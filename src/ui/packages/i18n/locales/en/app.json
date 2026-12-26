@@ -1302,8 +1302,23 @@
       "label": "Add a comment",
       "send": "Send",
       "length": "{count} / {max}",
-      "tooLong": "At most {max} characters",
-      "photo": "Attach photo"
+      "tooLong": "At most {max} characters"
+    },
+    "files": {
+      "title": "Files",
+      "attach": "Attach files",
+      "refused": "Not attached: {names}. Photos (PNG, JPEG) and PDF files up to {max} MB can be attached.",
+      "tooMany": "At most {max} files can be attached to a comment.",
+      "needsText": "Write a comment to send the files.",
+      "sending": "Sending file {n} of {count}…",
+      "removeName": "Remove {name}",
+      "show": "Show",
+      "hide": "Hide",
+      "save": "Save",
+      "showName": "Show {name}",
+      "hideName": "Hide {name}",
+      "saveName": "Save {name}",
+      "gone": "This file is no longer there."
     },
     "procedure": {
       "title": "Procedure",

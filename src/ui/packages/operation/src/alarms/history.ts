@@ -2,15 +2,16 @@ import { useEffect, useState } from 'react';
 import type { TimelineEntry } from './hooks.ts';
 import type { AlarmItem } from './model.ts';
 
-/** An entry the signed-in user's own action writes: more than `before` entries of this kind are expected. */
+/** An entry the signed-in user's own action writes: more than `before` of their entries of this kind are expected. */
 export interface AwaitedEntry {
   alarmId: string;
   kind: 'alarm.commented' | 'alarm.procedureAnswered';
   before: number;
 }
 
-export const entriesOfKind = (timeline: readonly TimelineEntry[], kind: string): number =>
-  timeline.filter((entry) => entry.kind === kind).length;
+/** How many entries of this kind somebody wrote: a colleague may do the same at the same time. */
+export const entriesOf = (timeline: readonly TimelineEntry[], kind: string, user: string | undefined): number =>
+  timeline.filter((entry) => entry.kind === kind && entry.actorUser === user).length;
 
 const detailOf = (entry: TimelineEntry | undefined) =>
   (entry?.body?.['detail'] ?? undefined) as Record<string, unknown> | undefined;
