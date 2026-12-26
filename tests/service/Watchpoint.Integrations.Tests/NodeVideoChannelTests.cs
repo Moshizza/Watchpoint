@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Shouldly;
 using Watchpoint.Audit.Contracts;
@@ -125,6 +126,26 @@ public sealed class NodeVideoChannelTests
 
         site.Wire.Silent = true;
         (await site.B.LiveAsync(site.Id)).Error.Code.Value.ShouldBe(VideoProviderErrors.SourceFailed);
+    }
+
+    [Fact]
+    public async Task VID_U_098_The_node_that_has_the_picture_stores_it_and_the_other_gets_the_file()
+    {
+        await using var site = await Site.StartAsync();
+        var note = JsonSerializer.SerializeToElement(new { name = "Gate" });
+
+        var file = (await site.B.Moves.StoreAsync(site.Id, VideoCalls.Picture(_camera.Key, null), note, Ct)).Value;
+
+        file.ShouldBe(site.A.Pictures.Files.Single());
+        site.B.Pictures.Files.ShouldBeEmpty();
+        site.A.Pictures.Notes.Single().ShouldBe("""{"name":"Gate"}""");
+        site.A.Pictures.Bytes.Single().ShouldBe(site.A.Camera.Picture);
+        site.Wire.Messages.ShouldAllBe(m => m.Length < 1_000, "the picture did not travel");
+
+        site.A.Camera.Refusal = VideoProviderErrors.UnsupportedError("snapshot");
+        (await site.B.Moves.StoreAsync(site.Id, VideoCalls.Picture(_camera.Key, null), note, Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.Unsupported);
+        (await site.A.Moves.StoreAsync(site.Id, VideoCalls.Picture(_camera.Key, null), note, Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.Unsupported);
+        site.A.Pictures.Files.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -278,7 +299,7 @@ public sealed class NodeVideoChannelTests
         public async Task StartAsync(Wire wire)
         {
             await Harness.Manager.ActivateAsync(Ct);
-            _channel = new NodeVideoChannel(Harness.Manager, Ownership, wire, new Seal(), Harness.Clock, Harness.Loggers.CreateLogger<NodeVideoChannel>());
+            _channel = new NodeVideoChannel(Harness.Manager, Ownership, wire, new Seal(), Harness.Clock, Harness.Loggers.CreateLogger<NodeVideoChannel>(), () => Pictures);
             await _channel.StartAsync(Ct);
         }
 
@@ -290,6 +311,8 @@ public sealed class NodeVideoChannelTests
 
         public NodeVideoChannel Moves => _channel!;
 
+        public Pictures Pictures { get; } = new();
+
         public async Task<Result<StreamSource>> LiveAsync(ConnectionId id) => await Provider(id).GetLiveSourceAsync(_camera, StreamProfile.Main, Ct);
 
         public async ValueTask DisposeAsync()
@@ -297,6 +320,29 @@ public sealed class NodeVideoChannelTests
             await _channel!.StopAsync(CancellationToken.None);
             _channel.Dispose();
             await Harness.DisposeAsync();
+        }
+    }
+
+    /// <summary>What was stored on a node.</summary>
+    private sealed class Pictures : IVideoPictures
+    {
+        public List<FileId> Files { get; } = [];
+
+        public List<string> Notes { get; } = [];
+
+        public List<byte[]> Bytes { get; } = [];
+
+        public Task<Result<FileId>> StoreAsync(VideoMessage answer, JsonElement note, CancellationToken ct)
+        {
+            if (!VideoCalls.PictureOf(answer).TryGetValue(out var picture, out var error))
+            {
+                return Task.FromResult<Result<FileId>>(error);
+            }
+
+            Notes.Add(note.GetRawText());
+            Bytes.Add(picture.Image.ToArray());
+            Files.Add(FileId.New());
+            return Task.FromResult<Result<FileId>>(Files[^1]);
         }
     }
 

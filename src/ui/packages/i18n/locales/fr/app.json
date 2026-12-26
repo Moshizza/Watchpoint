@@ -194,11 +194,13 @@
         "importRefused": "Importation de licence refusée"
       },
       "video": {
+        "bookmarkCreated": "Signet posé dans un enregistrement",
         "liveViewed": "Vidéo en direct consultée",
         "playbackStarted": "Enregistrement ouvert",
         "playbackViewed": "Enregistrement consulté",
         "ptzRefused": "Pilotage d'une caméra refusé : quelqu'un d'autre la pilote",
-        "ptzTaken": "Caméra prise pour la piloter"
+        "ptzTaken": "Caméra prise pour la piloter",
+        "snapshotTaken": "Photo de caméra prise"
       }
     }
   },

@@ -162,6 +162,11 @@ public sealed class AttachmentTests : AlarmRig
             _files.Add(unwritten, _me, old),
         ];
         _history.Named.AddRange([files[0], files[3], files[5]]);
+
+        // A picture that an action of the alarm took stays with it, although no comment names it.
+        FileId[] pictures = [_files.Add(open, _me, old, AlarmAttachments.PictureCategory), _files.Add(closed, _me, old, AlarmAttachments.PictureCategory), _files.Add(gone, _me, old, AlarmAttachments.PictureCategory)];
+        var alone = AlarmId.New();
+        var last = _files.Add(alone, _me, old, AlarmAttachments.PictureCategory);
         var cleaner = new AlarmAttachmentCleaner(_runtime, new AlwaysHeldLeaseGate(), _time, NullLogger<AlarmAttachmentCleaner>.Instance, _history, _files, _files);
 
         async Task<bool[]> UsedAsync() => [.. await Task.WhenAll(files.Select(async f => (await _files.GetAsync(f, Ct)).Count > 0))];
@@ -173,7 +178,8 @@ public sealed class AttachmentTests : AlarmRig
 
         // An open alarm the history does not have yet keeps everything.
         _history.Fails = false;
-        (await cleaner.CleanAsync(Ct)).ShouldBe(4);
+        (await cleaner.CleanAsync(Ct)).ShouldBe(6);
+        (await Task.WhenAll(pictures.Append(last).Select(async f => (await _files.GetAsync(f, Ct)).Count > 0))).ShouldBe([true, true, false, false]);
         (await UsedAsync()).ShouldBe([true, false, true, true, false, false, false, true]);
         (await cleaner.CleanAsync(Ct)).ShouldBe(0);
     }

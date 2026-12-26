@@ -1,6 +1,9 @@
+using Watchpoint.Alarms.Contracts;
 using Watchpoint.Hosting;
 using Watchpoint.Hosting.Supervision;
 using Watchpoint.Integrations.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Video.Contracts;
 
 namespace Watchpoint.Host.Modules;
@@ -35,12 +38,48 @@ public sealed class VideoModule : IWatchpointModule
         Watchpoint.Video.VideoModule.AddWatchpointVideo(services, settings, context.Node.Node.Name, context.Paths.Data, context.Paths.Binaries);
         services.AddSingleton<IGatewayProcess, SupervisedGateway>();
         services.AddSingleton(new PtzOptions(settings.PtzHoldTime));
+        services.AddSingleton<IAlarmVideoActions, AlarmVideoActions>();
+        services.AddStartupTask<VideoFilesStartupTask>();
         services.AddStartupTask<VideoStartupTask>();
         services.AddShutdownTask<VideoShutdownTask>();
     }
 
     /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints) => endpoints.MapVideoEndpoints();
+}
+
+/// <summary>Makes the files of video known (phase <c>Configuration</c>, as those of the other modules).</summary>
+/// <param name="services">The services.</param>
+public sealed class VideoFilesStartupTask(IServiceProvider services) : IStartupTask
+{
+    /// <inheritdoc />
+    public StartupPhase Phase => StartupPhase.Configuration;
+
+    /// <inheritdoc />
+    public int Order => 10;
+
+    /// <inheritdoc />
+    public string Name => "VideoFiles";
+
+    /// <inheritdoc />
+    public Task ExecuteAsync(CancellationToken ct)
+    {
+        Watchpoint.Video.VideoModule.RegisterFileCategories(services);
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>The pictures and bookmarks of alarm actions (spec ALM §14, VID §10): the rights of the identity of the alarm actions count.</summary>
+/// <param name="pictures">Pictures and bookmarks.</param>
+internal sealed class AlarmVideoActions(IVideoPictureService pictures) : IAlarmVideoActions
+{
+    public async Task<Result> TakePictureAsync(AlarmId alarm, DeviceId camera, UserId identity, CancellationToken ct) =>
+        (await pictures.TakeAsync(camera, null, As(identity), alarm, ct).ConfigureAwait(false)).TryGetValue(out _, out var error) ? Result.Success() : error;
+
+    public Task<Result> SetBookmarkAsync(AlarmId alarm, DeviceId camera, DateTimeOffset at, string text, UserId identity, CancellationToken ct) =>
+        pictures.MarkAsync(camera, at, null, text, As(identity), alarm, ct);
+
+    private static VideoRequester As(UserId identity) => new(identity, default, null, string.Empty);
 }
 
 /// <summary>Starts the media gateway (phase <c>Runtime</c>).</summary>

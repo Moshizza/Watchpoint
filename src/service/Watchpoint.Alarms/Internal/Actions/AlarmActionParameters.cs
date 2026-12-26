@@ -37,6 +37,11 @@ internal sealed record CommandActionParameters(CommandActionTarget Target, Comma
 /// <param name="Workstations">The workstations.</param>
 internal sealed record PopupActionParameters(IReadOnlyList<UserGroupId> UserGroups, IReadOnlyList<WorkstationId> Workstations);
 
+/// <summary>The parameters of a <c>Snapshot</c> or <c>Bookmark</c> action.</summary>
+/// <param name="Cameras">The cameras; <see langword="null"/> for those linked to the source of the alarm.</param>
+/// <param name="Text">The text of the bookmark.</param>
+internal sealed record VideoActionParameters(IReadOnlyList<DeviceId>? Cameras, string? Text);
+
 /// <summary>The parameters of an <c>Automation</c> action.</summary>
 /// <param name="Automation">The automation.</param>
 /// <param name="Parameters">What it is given.</param>
@@ -45,6 +50,12 @@ internal sealed record AutomationActionParameters(AutomationId Automation, JsonE
 /// <summary>Reads and checks the parameters of the alarm actions (spec ALM §4.2, §14). A problem is the JSON pointer of the parameter, relative to <c>parameters</c>.</summary>
 internal static class AlarmActionParameters
 {
+    /// <summary>The most cameras an action names.</summary>
+    public const int MaxCameras = 32;
+
+    /// <summary>The longest text of a bookmark.</summary>
+    public const int MaxBookmarkText = 500;
+
     private static readonly JsonElement _noArguments = JsonDocument.Parse("{}").RootElement.Clone();
 
     /// <summary>Checks the parameters of an action.</summary>
@@ -59,8 +70,52 @@ internal static class AlarmActionParameters
             AlarmActionKind.Popup => ParsePopup(action.Parameters, out _),
             AlarmActionKind.Automation => ParseAutomation(action.Parameters, out _),
             AlarmActionKind.Notify => CheckNotify(action.Parameters),
+            AlarmActionKind.Snapshot or AlarmActionKind.Bookmark => ParseVideo(action, out _),
             _ => action.Parameters.ValueKind == JsonValueKind.Object ? null : string.Empty,
         };
+    }
+
+    /// <summary>Reads the parameters of a <c>Snapshot</c> or <c>Bookmark</c> action.</summary>
+    /// <param name="action">The action.</param>
+    /// <param name="value">The parameters read.</param>
+    /// <returns>The pointer of the invalid parameter, or <see langword="null"/>.</returns>
+    public static string? ParseVideo(AlarmActionSpec action, out VideoActionParameters? value)
+    {
+        value = null;
+        var parameters = action.Parameters;
+        if (parameters.ValueKind != JsonValueKind.Object)
+        {
+            return string.Empty;
+        }
+
+        IReadOnlyList<DeviceId>? cameras = null;
+        if (!parameters.TryGetProperty("cameras", out var which) || (which.ValueKind == JsonValueKind.String && which.GetString() != "linked"))
+        {
+            return "/cameras";
+        }
+
+        if (which.ValueKind != JsonValueKind.String)
+        {
+            if (which.ValueKind != JsonValueKind.Array || which.GetArrayLength() is 0 or > MaxCameras || !Guids(parameters, "cameras", out var ids))
+            {
+                return "/cameras";
+            }
+
+            cameras = [.. (ids ?? []).Select(DeviceId.From)];
+        }
+
+        string? text = null;
+        if (action.Kind == AlarmActionKind.Bookmark)
+        {
+            text = parameters.TryGetProperty("text", out var given) && given.ValueKind == JsonValueKind.String ? given.GetString()!.Trim() : null;
+            if (text is not { Length: > 0 and <= MaxBookmarkText })
+            {
+                return "/text";
+            }
+        }
+
+        value = new VideoActionParameters(cameras, text);
+        return null;
     }
 
     /// <summary>Reads the parameters of an <c>Automation</c> action.</summary>

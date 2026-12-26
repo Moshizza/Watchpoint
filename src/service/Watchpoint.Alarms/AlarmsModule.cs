@@ -191,6 +191,12 @@ public static class AlarmsModule
         // CMD is resolved when the first command action runs: it depends on the pipeline, whose subscribers include the alarm runtime.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Internal.Actions.IAlarmActionHandler, Internal.Actions.CommandActionHandler>(sp =>
             new Internal.Actions.CommandActionHandler(sp.GetRequiredService<Internal.Actions.IAlarmActionIdentity>(), () => sp.GetService<Watchpoint.Commands.Contracts.ICommandService>())));
+        foreach (var kind in new[] { AlarmActionKind.Snapshot, AlarmActionKind.Bookmark })
+        {
+            services.AddSingleton<Internal.Actions.IAlarmActionHandler>(sp =>
+                new Internal.Actions.VideoActionHandler(kind, sp.GetRequiredService<Internal.Actions.IAlarmActionIdentity>(), sp.GetService<IAlarmVideoActions>));
+        }
+
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Internal.Actions.IAlarmActionHandler, Internal.Actions.AutomationActionHandler>(sp =>
             new Internal.Actions.AutomationActionHandler(sp.GetRequiredService<Internal.Actions.IAlarmActionIdentity>(), sp.GetService<IAlarmAutomations>)));
         services.TryAddSingleton(sp => new Internal.Actions.RuleAutomations(sp.GetService<IAlarmAutomations>()));

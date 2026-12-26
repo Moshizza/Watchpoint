@@ -5,6 +5,7 @@ using Watchpoint.Alarms.Internal.Actions;
 using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.ContractTests.Integrations;
+using Watchpoint.Files.Contracts;
 using Watchpoint.Integration.Simulator.Engine;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
@@ -217,5 +218,49 @@ public sealed class AlmContractTests(PostgresContainerFixture postgres)
         var records = (await node.ReadLogAsync(Ct)).Where(r => r.Envelope.Corr.Command == command.Id).ToList();
         records.Select(r => r.Envelope.Kind).ShouldContain(CommandRecordKinds.Requested);
         records.ShouldAllBe(r => r.Envelope.Corr.Alarm == alarm.Id);
+    }
+
+    private static readonly string[] _seesCameras = ["operate.devices.view", "video.live", "video.playback"];
+
+    [Fact]
+    public async Task X_ALM_VID_C_001_Alarm_actions_take_a_picture_that_belongs_to_the_alarm_and_set_a_bookmark()
+    {
+        await using var sim = await Simulators.Wpsim.StartAsync(new SimulatorSettings(Doors: 3, Areas: 0, Inputs: 0, Outputs: 0, Analogs: 0, Cameras: 1,
+            Scenario: """{ "loop": false, "steps": [] }"""));
+        await using var node = await ContractNode.StartAsync(postgres, nameof(X_ALM_VID_C_001_Alarm_actions_take_a_picture_that_belongs_to_the_alarm_and_set_a_bookmark), Ct);
+        var connection = await Simulators.ConnectRemoteAsync(node, sim);
+        var (door, camera) = (Simulators.DoorId(node, connection), Simulators.DoorId(node, connection, "cam-0001"));
+        using var admin = await node.AdminAsync(Ct);
+        var identity = await node.Get<IAlarmActionIdentity>().GetAsync(Ct);
+        using (var granted = await admin.PutVersionedAsync($"api/v1/users/{identity.Value}/grants", 0,
+            new { grants = _seesCameras.Select(p => new { permission = p, scope = new { everything = true } }) }, Ct))
+        {
+            granted.IsSuccessStatusCode.ShouldBeTrue(await granted.Content.ReadAsStringAsync(Ct));
+        }
+
+        var rule = await AlarmSteps.SaveAsync(node, AlarmSteps.Rule("contract.forced.picture", new RuleScope(Devices: [door]),
+            new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.Immediate())) with
+        {
+            Actions =
+            [
+                new AlarmActionSpec(AlarmActionOn.Raised, AlarmActionKind.Snapshot, AlarmSteps.Json($$"""{"cameras":["{{camera.Value}}"]}""")),
+                new AlarmActionSpec(AlarmActionOn.Raised, AlarmActionKind.Bookmark, AlarmSteps.Json($$"""{"cameras":["{{camera.Value}}"],"text":"Forced"}""")),
+            ],
+        });
+
+        var from = DateTimeOffset.UtcNow.AddMinutes(-1);
+        await sim.InjectEventAsync(Simulators.Door, "doorPosition.forced");
+        var alarm = await AlarmSteps.UntilAsync(node, a => a.RuleId == rule.Id, "the forced door raised the alarm");
+
+        var files = node.Get<IFileReferences>();
+        await Eventually.UntilAsync(async () => (await files.FilesOfAsync("alarms", "alarm", alarm.Id.Value, Ct)).Count == 1, TestTimeouts.Container, "the picture of the alarm", ct: Ct);
+        var picture = (await files.FilesOfAsync("alarms", "alarm", alarm.Id.Value, Ct)).Single();
+        (picture.Category.Code, picture.CreatedBy, picture.ExpiresAt).ShouldBe(("video.snapshot", null, null));
+        using var content = await admin.GetAsync(new Uri($"api/v1/files/{picture.Id.Value}/content", UriKind.Relative), Ct);
+        content.IsSuccessStatusCode.ShouldBeTrue();
+        content.Content.Headers.ContentType!.MediaType.ShouldBe(picture.ContentType);
+        await Eventually.UntilAsync(async () => (await admin.GetStringAsync(new Uri(
+            $"api/v1/video/cameras/{camera.Value}/timeline?from={from:yyyy-MM-ddTHH:mm:ssZ}&to={DateTimeOffset.UtcNow.AddMinutes(1):yyyy-MM-ddTHH:mm:ssZ}", UriKind.Relative), Ct)).Contains("Forced", StringComparison.Ordinal),
+            TestTimeouts.Container, "the bookmark", ct: Ct);
     }
 }
