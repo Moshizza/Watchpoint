@@ -41,6 +41,7 @@ internal static class HealthMetrics
     public const string VideoStreams = "video.streams";
     public const string VideoWebRtcFailures = "video.webRtcFailuresPerHour";
     public const string VideoCpu = "video.cpu";
+    public const string VideoForcedRestarts = "video.forcedRestarts";
     public const string ScriptsSuspended = "scripts.suspended";
     public const string ScriptsLimitBreaches = "scripts.limitBreachesPerHour";
     public const string FilesUsageBytes = "files.usageBytes";

@@ -19,7 +19,7 @@ using FileInfo = Watchpoint.Files.Contracts.FileInfo;
 
 namespace Watchpoint.Alarms.Tests;
 
-/// <summary>The files of comments on alarms (spec ALM §7.4).</summary>
+/// <summary>The files of comments on alarms (spec ALM §7.5).</summary>
 [Trait("layer", "U")]
 [Trait("spec", "ALM")]
 public sealed class AttachmentTests : AlarmRig
@@ -54,11 +54,17 @@ public sealed class AttachmentTests : AlarmRig
         [
             _files.Add(other.Id, _me), _files.Add(alarm.Id, UserId.New()), _files.Add(alarm.Id, _me, category: "report.output"),
             _files.Add(alarm.Id, _me, state: FileState.Quarantined), _files.Add(null, _me), FileId.New(),
+            _files.Add(alarm.Id, _me, _t0.AddDays(-6)),
         ];
         var refused = (await service.CommentAsync(alarm.Id, _op, "seen", [mine, .. bad], Ct)).Error;
         refused.Kind.ShouldBe(ErrorKind.Validation);
         refused.FieldErrors!.Select(f => f.Path).ShouldBe(Enumerable.Range(1, bad.Length).Select(i => $"/attachments/{i}"));
         refused.FieldErrors!.Select(f => f.Code.Value).Distinct().ShouldBe([AlarmErrors.AttachmentInvalid]);
+
+        // Younger than six days: the daily round looks at those of seven, and may not know the comment yet.
+        AlarmAttachments.MaxWait.ShouldBeLessThan(AlarmAttachmentCleaner.MinAge);
+        (await service.CommentAsync(alarm.Id, _op, "seen", [_files.Add(alarm.Id, _me, _t0.AddDays(-6).AddMinutes(1))], Ct)).IsSuccess.ShouldBeTrue();
+        records = _partitions.Records.Count;
 
         // At most ten.
         FileId[] ten = [.. Enumerable.Range(0, 10).Select(_ => _files.Add(alarm.Id, _me))];

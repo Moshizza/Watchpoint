@@ -28,7 +28,7 @@ internal sealed class AlarmService(AlarmRuntime runtime, IPartitionOperations op
     /// <summary>How long an answer waits until this node has read what another node wrote.</summary>
     internal static readonly TimeSpan ShownWithin = TimeSpan.FromSeconds(2);
 
-    private readonly AlarmAttachmentCheck _attachments = new(files, references);
+    private readonly AlarmAttachmentCheck _attachments = new(files, references, time);
 
     /// <inheritdoc />
     public Task<Result> AcknowledgeAsync(AlarmId id, AlarmActor actor, CancellationToken ct) =>
@@ -117,6 +117,14 @@ internal sealed class AlarmService(AlarmRuntime runtime, IPartitionOperations op
     /// <inheritdoc />
     public Task<Result> AnswerProcedureStepAsync(AlarmId id, AlarmActor actor, string stepId, ProcedureAnswer answer, CancellationToken ct) =>
         ActAsync(new AlarmAction(AlarmActionVerb.AnswerStep, [id], actor) { Step = stepId, Answer = answer }, ct);
+
+    /// <inheritdoc />
+    public Task<Result> FinishAsync(AlarmId id, AlarmActor actor, string? report, CancellationToken ct) =>
+        ActAsync(new AlarmAction(AlarmActionVerb.Finish, [id], actor) { Text = report }, ct);
+
+    /// <inheritdoc />
+    public Task<Result> SetPriorityAsync(AlarmId id, AlarmActor actor, int priority, CancellationToken ct) =>
+        ActAsync(new AlarmAction(AlarmActionVerb.SetPriority, [id], actor) { Priority = priority }, ct);
 
     /// <summary>The alarm's partition and the action within the limits of the actor's rights.</summary>
     private Result<(int Partition, AlarmAction Action)> Check(AlarmAction action)

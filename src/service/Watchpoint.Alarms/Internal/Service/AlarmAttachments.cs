@@ -12,7 +12,7 @@ using FileInfo = Watchpoint.Files.Contracts.FileInfo;
 namespace Watchpoint.Alarms.Internal.Service;
 
 /// <summary>
-/// The files of comments on alarms (spec ALM §7.4). A file is sent for one alarm and belongs to it from then on: the reference is stored with
+/// The files of comments on alarms (spec ALM §7.5). A file is sent for one alarm and belongs to it from then on: the reference is stored with
 /// the file, so that it is neither collected nor used for another alarm before the comment is written.
 /// </summary>
 internal static class AlarmAttachments
@@ -31,6 +31,12 @@ internal static class AlarmAttachments
 
     /// <summary>The most files a person has sent for one alarm and not named in a comment yet.</summary>
     public const int MaxWaiting = 20;
+
+    /// <summary>
+    /// How old a file may be when a comment names it: a day younger than the files the daily round looks at, which does not know a comment before it
+    /// is in the history.
+    /// </summary>
+    public static readonly TimeSpan MaxWait = TimeSpan.FromDays(6);
 
     /// <summary>How far the time an alarm was raised at may be from its first record: the event may be older, and clocks may differ.</summary>
     private static readonly TimeSpan _around = TimeSpan.FromDays(30);
@@ -100,7 +106,7 @@ internal static class AlarmAttachments
 }
 
 /// <summary>
-/// Who may send, open and delete the files of alarms (spec ALM §7.4, FIL §6.1): whoever may comment on the alarm sends, whoever sees the alarm
+/// Who may send, open and delete the files of alarms (spec ALM §7.5, FIL §6.1): whoever may comment on the alarm sends, whoever sees the alarm
 /// opens, and nobody deletes.
 /// </summary>
 /// <param name="runtime">The alarms.</param>
@@ -165,10 +171,11 @@ internal sealed class AlarmAttachmentPolicy(AlarmRuntime runtime, AlarmActionRig
     public ValueTask<bool> CanDeleteAsync(FileInfo file, IReadOnlyList<FileRef> references, ICurrentUser user, CancellationToken ct) => ValueTask.FromResult(false);
 }
 
-/// <summary>Checks the files a comment names (spec ALM §7.4).</summary>
+/// <summary>Checks the files a comment names (spec ALM §7.5).</summary>
 /// <param name="files">The files; <see langword="null"/> without the files module.</param>
 /// <param name="references">The entities that use them.</param>
-internal sealed class AlarmAttachmentCheck(IFileStore? files, IFileReferences? references)
+/// <param name="time">The clock.</param>
+internal sealed class AlarmAttachmentCheck(IFileStore? files, IFileReferences? references, TimeProvider time)
 {
     /// <summary>Whether a comment of this person on this alarm may name these files.</summary>
     /// <param name="alarm">The alarm.</param>
@@ -204,5 +211,6 @@ internal sealed class AlarmAttachmentCheck(IFileStore? files, IFileReferences? r
         && file.State == FileState.Available
         && file.Category.Code == AlarmAttachments.Category
         && file.CreatedBy == user
+        && time.GetUtcNow() - file.CreatedAt < AlarmAttachments.MaxWait
         && AlarmAttachments.AlarmOf(await references.GetAsync(id, ct).ConfigureAwait(false)) == alarm;
 }
