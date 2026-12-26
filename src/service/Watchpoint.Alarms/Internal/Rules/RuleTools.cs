@@ -37,7 +37,7 @@ internal sealed record ConditionTest(WpValue? Value, string? Type, IReadOnlyList
 
 /// <summary>The rule authoring helpers of the configuration UI: scope preview and condition test (spec ALM §8, UIF §9).</summary>
 internal sealed class RuleTools(IDeviceFactsSource facts, IRuleEnvironment environment, RuleCompiler compiler, IAlarmDeviceSource devices, ICalendarProbe calendars,
-    TimeProvider clock, SiteTimeZone zone)
+    TimeProvider clock, Func<SiteTimeZone> zone)
 {
     /// <summary>The most devices the preview lists.</summary>
     public const int SampleSize = 50;
@@ -76,7 +76,7 @@ internal sealed class RuleTools(IDeviceFactsSource facts, IRuleEnvironment envir
         }
 
         var now = clock.GetUtcNow();
-        var context = new EvaluationContext(now, zone, device, devices.Find(device, now), null, calendars, devices);
+        var context = new EvaluationContext(now, zone(), device, devices.Find(device, now), null, calendars, devices);
         var result = compiled.Expression!.Evaluate(context);
         if (result.ErrorCode is { } error)
         {

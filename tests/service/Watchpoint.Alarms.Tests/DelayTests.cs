@@ -2,6 +2,7 @@ using Shouldly;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Engine;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Time;
 using Xunit;
 
 namespace Watchpoint.Alarms.Tests;
@@ -129,6 +130,19 @@ public sealed class DelayTests
         h.Calendars.Active.Add("office-hours");
         Raises(h.Evaluator.Process(Harness.Tick(10))).ShouldHaveSingleItem().Rule.ShouldBe(rule.Rule.Id);
         h.Calendars.Active.Remove("office-hours");
+        Resolves(h.Evaluator.Process(Harness.Tick(20))).ShouldHaveSingleItem().Rule.ShouldBe(rule.Rule.Id);
+    }
+
+    [Fact]
+    public void ALM_U_262_Another_time_zone_of_the_site_re_evaluates_the_rules_that_ask_for_the_hour()
+    {
+        var h = new Harness();
+        var rule = h.Load(Harness.Rule(new RuleTrigger.OnState("device.doorPosition.position == \"heldOpen\" && now.hour() == 11")));
+
+        Held(h, Ids.D1, 0).ShouldBeEmpty();                        // 10:00 in UTC
+        h.Zone = SiteTimeZone.FromIana("Europe/Paris").Value;
+        Raises(h.Evaluator.Process(Harness.Tick(10))).ShouldHaveSingleItem().Rule.ShouldBe(rule.Rule.Id);
+        h.Zone = SiteTimeZone.FromIana("Asia/Tokyo").Value;
         Resolves(h.Evaluator.Process(Harness.Tick(20))).ShouldHaveSingleItem().Rule.ShouldBe(rule.Rule.Id);
     }
 

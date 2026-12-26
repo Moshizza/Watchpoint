@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Data.Common;
+using Microsoft.Extensions.Logging;
 using Watchpoint.Automations.Contracts;
+using Watchpoint.Automations.Internal.Control;
 using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Automations.Internal.Storage;
 using Watchpoint.Automations.Internal.Triggers;
@@ -17,7 +19,10 @@ namespace Watchpoint.Automations.Internal.Configuration;
 /// <param name="calendars">Keeps a calendar from going while this publish starts to use it.</param>
 /// <param name="catalog">The automations in force.</param>
 /// <param name="time">The clock.</param>
-internal sealed class AutomationApplier(IAutomationStore store, AutomationCalendars uses, ICalendarUsage calendars, AutomationCatalog catalog, TimeProvider time) : IConfigApplier
+/// <param name="hooks">The secrets of the webhooks.</param>
+/// <param name="logger">The logger.</param>
+internal sealed class AutomationApplier(IAutomationStore store, AutomationCalendars uses, ICalendarUsage calendars, AutomationCatalog catalog, TimeProvider time, AutomationHooks? hooks = null,
+    ILogger<AutomationApplier>? logger = null) : IConfigApplier
 {
     private readonly ConcurrentDictionary<ChangeSetId, IDisposable> _held = new();
 
@@ -109,6 +114,21 @@ internal sealed class AutomationApplier(IAutomationStore store, AutomationCalend
         finally
         {
             await Release(context).ConfigureAwait(false);
+        }
+
+        ArgumentNullException.ThrowIfNull(applied);
+        foreach (var gone in applied.Where(a => a.Operation == EntryOperation.Delete))
+        {
+            try
+            {
+                await (hooks?.ForgetAsync(AutomationId.From(gone.Ref.Id), ct) ?? Task.CompletedTask).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // It is published: a secret nobody can use any more does not undo that.
+            catch (Exception ex) when (ex is not OperationCanceledException && logger is not null)
+#pragma warning restore CA1031
+            {
+                AutomationsLog.HookSecretLeft(logger, gone.Ref.Id, ex);
+            }
         }
     }
 

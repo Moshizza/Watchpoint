@@ -1,6 +1,7 @@
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Registry.Contracts;
 
 namespace Watchpoint.Configuration.Tests;
@@ -24,7 +25,7 @@ internal sealed class DoorRegistry : IRegistryReader
 
     public long Revision => 1;
 
-    public Site Site => throw new NotSupportedException();
+    public Site Site { get; } = new(SiteId.From(Guid.Parse("00000000-0000-7000-8000-0000000000aa")), LocalizedName.Of("Site"), "Europe/Paris", 1);
 
     public Result<Device> GetDevice(DeviceId id) => Devices.FirstOrDefault(d => d.Id == id) is { } device ? device : RegistryErrors.DeviceNotFound(id.Value.ToString());
 

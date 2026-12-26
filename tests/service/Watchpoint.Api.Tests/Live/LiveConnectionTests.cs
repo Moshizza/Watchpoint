@@ -533,7 +533,7 @@ public sealed class LiveConnectionTests
         LiveSerializer.Deserialize<JobStatusDto>(LiveSerializer.SerializeItems([job])).ShouldBe([job]);
         // Schema snapshot: the positional keys are the wire contract.
         MessagePack.MessagePackSerializer.ConvertToJson(LiveSerializer.SerializeItems([system with { NodeId = Guid.Empty }]), LiveSerializer.Options, TestContext.Current.CancellationToken)
-            .ShouldBe("""[["00000000-0000-0000-0000-000000000000","n","1.2.3",true,"licence.expiring"]]""");
+            .ShouldBe("""[["00000000-0000-0000-0000-000000000000","n","1.2.3",true,"licence.expiring",null]]""");
         MessagePack.MessagePackSerializer.ConvertToJson(LiveSerializer.SerializeItems([job with { Id = Guid.Empty, FinishedAt = null }]), LiveSerializer.Options, TestContext.Current.CancellationToken)
             .ShouldBe("""[["00000000-0000-0000-0000-000000000000","irt.discovery","failed",80,"key","irt.fail",null]]""");
     }
