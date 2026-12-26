@@ -29,10 +29,10 @@ internal static class ExternalSignInEndpoints
         var providers = endpoints.MapGroup("/api/v1/identity-providers").WithTags("Identity providers");
         providers.MapGet("/", ListProvidersAsync).RequirePermission(AuthEndpoints.UsersView).WithName("IdentityProviders_List").WithSummary("LDAP and OIDC providers");
         providers.MapGet("/{id:guid}", GetProviderAsync).RequirePermission(AuthEndpoints.UsersView).WithName("IdentityProviders_Get").WithSummary("One provider");
-        providers.MapPost("/", CreateProviderAsync).RequirePermission(UsersEdit).WithName("IdentityProviders_Create").WithSummary("Create a provider (administrators)");
-        providers.MapPut("/{id:guid}", UpdateProviderAsync).RequirePermission(UsersEdit).Versioned().WithName("IdentityProviders_Update")
+        providers.MapPost("/", CreateProviderAsync).RequirePermission(UsersEdit).ConfigurationEndpoint().WithName("IdentityProviders_Create").WithSummary("Create a provider (administrators)");
+        providers.MapPut("/{id:guid}", UpdateProviderAsync).RequirePermission(UsersEdit).ConfigurationEndpoint().Versioned().WithName("IdentityProviders_Update")
             .WithSummary("Replace a provider; secret omitted keeps it, empty removes it");
-        providers.MapDelete("/{id:guid}", DeleteProviderAsync).RequirePermission(UsersEdit).WithName("IdentityProviders_Delete").WithSummary("Delete a provider and its account links");
+        providers.MapDelete("/{id:guid}", DeleteProviderAsync).RequirePermission(UsersEdit).ConfigurationEndpoint().WithName("IdentityProviders_Delete").WithSummary("Delete a provider and its account links");
     }
 
     internal sealed record ExchangeBody(string? ExchangeCode, string? ClientKind, string? ClientInstanceId, string? WorkstationId, string? Side = null,

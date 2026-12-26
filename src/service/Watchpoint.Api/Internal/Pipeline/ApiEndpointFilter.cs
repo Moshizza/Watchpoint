@@ -38,27 +38,9 @@ internal static partial class ApiEndpointFilter
         var metadata = context.GetEndpoint()?.Metadata ?? new EndpointMetadataCollection();
         var user = context.CurrentUser();
 
-        if (metadata.GetMetadata<PermissionRequirement>() is { } required)
+        if (await RefusalAsync(context, metadata, user).ConfigureAwait(false) is { } refusal)
         {
-            if (!user.IsAuthenticated)
-            {
-                return HttpResults.Problem(CommonErrors.Unauthenticated());
-            }
-
-            if (!await user.HasPermissionAsync(required.Permission, context.RequestAborted).ConfigureAwait(false))
-            {
-                return HttpResults.Problem(CommonErrors.Forbidden(required.Permission));
-            }
-        }
-
-        if (metadata.GetMetadata<AuthenticationRequired>() is not null && !user.IsAuthenticated)
-        {
-            return HttpResults.Problem(CommonErrors.Unauthenticated());
-        }
-
-        if (metadata.GetMetadata<ConfigurationEndpointMarker>() is not null && user.ClientKind != Identity.Contracts.ClientKind.Desktop)
-        {
-            return HttpResults.Problem(ApiErrors.ClientKindNotAllowed("desktop"));
+            return HttpResults.Problem(refusal);
         }
 
         if (metadata.GetMetadata<AllowedClientKinds>() is { } kinds && !kinds.Kinds.Contains(user.ClientKind))
@@ -92,6 +74,51 @@ internal static partial class ApiEndpointFilter
         return await next(invocation).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Who may not use the endpoint, and why: sign-in, permission, then the client kind of a configuration endpoint. A refused change of
+    /// the configuration goes to the audit (spec API §5.3).
+    /// </summary>
+    internal static async ValueTask<Error?> RefusalAsync(HttpContext context, EndpointMetadataCollection metadata, ICurrentUser user)
+    {
+        if (metadata.GetMetadata<PermissionRequirement>() is { } required)
+        {
+            if (!user.IsAuthenticated)
+            {
+                return CommonErrors.Unauthenticated();
+            }
+
+            if (!await user.HasPermissionAsync(required.Permission, context.RequestAborted).ConfigureAwait(false))
+            {
+                return CommonErrors.Forbidden(required.Permission);
+            }
+        }
+
+        if (metadata.GetMetadata<AuthenticationRequired>() is not null && !user.IsAuthenticated)
+        {
+            return CommonErrors.Unauthenticated();
+        }
+
+        if (metadata.GetMetadata<ConfigurationEndpointMarker>() is null || user.ClientKind == Identity.Contracts.ClientKind.Desktop)
+        {
+            return null;
+        }
+
+        // A client that only reads asks by mistake; a change is an attempt that the audit keeps.
+        if (IsChange(context.Request.Method) && context.RequestServices.GetService<IRefusedRequestAudit>() is { } audit)
+        {
+            await audit.ConfigurationRefusedAsync(user, context.Request.Method, RouteOf(context), context.Connection.RemoteIpAddress?.ToString(), context.RequestAborted)
+                .ConfigureAwait(false);
+        }
+
+        return ApiErrors.ClientKindNotAllowed("desktop");
+    }
+
+    private static bool IsChange(string method) =>
+        HttpMethods.IsPost(method) || HttpMethods.IsPut(method) || HttpMethods.IsPatch(method) || HttpMethods.IsDelete(method);
+
+    private static string RouteOf(HttpContext context) =>
+        (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? context.Request.Path.Value ?? string.Empty;
+
     public const string IdempotencyHeader = "Idempotency-Key";
 
     public const string ReplayedHeader = "Idempotent-Replayed";
@@ -118,7 +145,7 @@ internal static partial class ApiEndpointFilter
         }
 
         context.Request.Body.Position = 0;
-        var route = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? context.Request.Path.Value ?? string.Empty;
+        var route = RouteOf(context);
         var request = new IdempotencyRequest(user.UserId, key, context.Request.Method, route + " " + context.Request.Path.Value, hash);
         var begin = await store.BeginAsync(request, context.RequestAborted).ConfigureAwait(false);
         switch (begin.Kind)

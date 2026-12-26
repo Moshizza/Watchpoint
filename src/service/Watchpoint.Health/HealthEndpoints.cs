@@ -58,7 +58,7 @@ public static class HealthEndpoints
             var user = http.CurrentUser().UserId;
             return HttpResults.From(await store.SaveAsync(document, http.ExpectedVersion(), user.Value, NameOf(users, user), http.RequestAborted).ConfigureAwait(false),
                 saved => HttpResults.Versioned(ThresholdsDto.Of(saved.Document), saved.Version));
-        }).RequirePermission(HealthPermissions.ConfigureThresholds).Versioned().WithName("Health_PutThresholds").WithSummary("Replaces the thresholds document");
+        }).RequirePermission(HealthPermissions.ConfigureThresholds).ConfigurationEndpoint().Versioned().WithName("Health_PutThresholds").WithSummary("Replaces the thresholds document");
 
         api.MapPost("/log-replacements/{stream}/acknowledge", async (string stream, AcknowledgeReplacementBody body, HttpContext http,
             [FromServices] IEnumerable<IEventLogHealthSource> sources, [FromServices] IAuditSink audit, [FromServices] IUserDirectory users) =>
@@ -77,7 +77,7 @@ public static class HealthEndpoints
             }
 
             return HttpResults.Problem(HealthErrors.LogReplacementNotFound(stream));
-        }).RequirePermission(HealthPermissions.ConfigureThresholds).WithName("Health_AcknowledgeLogReplacement")
+        }).RequirePermission(HealthPermissions.ConfigureThresholds).ConfigurationEndpoint().WithName("Health_AcknowledgeLogReplacement")
             .WithSummary("Acknowledges that the event log was lost or restored");
 
         api.MapPost("/bundles", async (BundleBody body, HttpContext http, [FromServices] DiagnosticBundleBuilder bundles) =>

@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Audit.Internal;
 using Watchpoint.Identity.Contracts;
@@ -22,7 +23,7 @@ public sealed class AuditModelTests
         "identity.signedIn", "identity.signInFailed", "identity.signedOut", "identity.sessionRevoked", "identity.accountLocked", "identity.accountUnlocked",
         "identity.passwordChanged", "identity.passwordReset", "identity.mfaEnrolled", "identity.mfaReset", "identity.breakGlassUsed", "identity.tokenTheftDetected",
         "identity.userCreated", "identity.userUpdated", "identity.userDisabled", "identity.userDeleted",
-        "config.published", "config.rolledBack", "config.approvalRequested", "config.approved", "config.rejected", "config.lockBroken", "config.imported", "config.exported",
+        "config.published", "config.rolledBack", "config.approvalRequested", "config.approved", "config.rejected", "config.lockBroken", "config.imported", "config.exported", "config.changeRefused",
         "rights.grantsChanged", "rights.copyApplied", "rights.copyUndone", "rights.groupChanged", "rights.escalationDenied",
         "commands.requested", "commands.rejected", "commands.approved", "commands.cancelled",
         "automations.started", "automations.cancelled", "automations.held", "automations.resumed",
@@ -212,6 +213,27 @@ public sealed class AuditModelTests
         row.DetailsJson!.ShouldNotContain("must-not-appear");
     }
 
+    [Fact]
+    public async Task AUD_U_024_A_configuration_change_refused_to_a_client_reaches_the_audit_trail()
+    {
+        await using var h = new AuditHarness();
+        await h.StartAsync();
+
+        await new RefusedRequestAudit(h.Writer).ConfigurationRefusedAsync(new WebUser(), "POST", "/api/v1/maintenance/{id}/end", "10.0.0.7", CancellationToken.None);
+        await h.Clock.WaitForTimersAsync(1, TestContext.Current.CancellationToken);
+        h.Clock.Advance(TimeSpan.FromSeconds(1));
+        await AuditHarness.UntilAsync(() => h.Store.Rows.Count > 0);
+
+        var row = h.Store.Rows.ShouldHaveSingleItem();
+        row.Action.ShouldBe("config.changeRefused");
+        row.Outcome.ShouldBe((short)AuditOutcome.Denied);
+        row.Severity.ShouldBe((short)AuditSeverity.Sensitive);
+        row.ActorId.ShouldBe(AuditHarness.Alice);
+        row.ActorJson.ShouldContain("10.0.0.7");
+        row.ActorJson.ShouldContain("web", Case.Insensitive);
+        row.DetailsJson!.ShouldContain("/api/v1/maintenance/{id}/end");
+    }
+
     private static AuditRow Row(long sequence) =>
         new(0, "node-1", sequence, new DateTimeOffset(2026, 1, 15, 9, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 1, 15, 9, 0, 1, TimeSpan.Zero), "identity.signedIn", 0, 0,
             "{\"kind\":\"User\",\"displayName\":\"Alice\"}", null, "[]", [], null, null, null, [], []);
@@ -231,6 +253,25 @@ public sealed class AuditModelTests
         }
 
         return dir?.FullName ?? throw new InvalidOperationException("Repository root not found.");
+    }
+
+    private sealed class WebUser : ICurrentUser
+    {
+        public bool IsAuthenticated => true;
+
+        public Watchpoint.Kernel.Ids.UserId UserId => Watchpoint.Kernel.Ids.UserId.From(AuditHarness.Alice);
+
+        public Watchpoint.Kernel.Ids.SessionId SessionId => default;
+
+        public ClientKind ClientKind => ClientKind.Web;
+
+        public bool IsAdministrator => false;
+
+        public string Language => "en";
+
+        public ValueTask<bool> HasPermissionAsync(Watchpoint.Kernel.Ids.PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(true);
+
+        public ValueTask<IVisibleScope> GetVisibleScopeAsync(Watchpoint.Kernel.Ids.PermissionCode permission, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class FakeIdentityLogSink : IIdentityAuditSink

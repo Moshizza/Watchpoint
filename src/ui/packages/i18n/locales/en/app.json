@@ -108,7 +108,8 @@
         "lockBroken": "Lock broken",
         "imported": "Configuration imported",
         "exported": "Configuration exported",
-        "changedDirectly": "Configuration changed directly"
+        "changedDirectly": "Configuration changed directly",
+        "changeRefused": "Configuration change refused: not a desktop client"
       },
       "rights": {
         "grantsChanged": "Rights changed",
