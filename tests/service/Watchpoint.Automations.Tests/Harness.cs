@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -68,7 +69,8 @@ internal sealed class Harness : IDisposable
         ZoneB = Registry.Add("intrusion.zone", BuildingB);
         Robot = Users.Add("Fire robot", UserKind.Script);
         var site = new SiteTypes(Registry, catalog);
-        Compiler = new FlowCompiler(_library.GetRequiredService<IExpressionCompiler>(), site, _library.GetRequiredService<IValueValidator>(), new Times(null));
+        (Site, Expressions) = (site, _library.GetRequiredService<IExpressionCompiler>());
+        Compiler = new FlowCompiler(Expressions, site, _library.GetRequiredService<IValueValidator>(), new Times(null));
         Identities = new IdentityCheck(site, Users, Rights, Rights, Time);
         Documents = new AutomationDocuments(Store, Compiler, Identities, Calendars, Starters);
         Uses = new AutomationCalendars(Store, Compiler);
@@ -118,6 +120,10 @@ internal sealed class Harness : IDisposable
     public FlowCompiler Compiler { get; }
 
     public IdentityCheck Identities { get; }
+
+    public SiteTypes Site { get; }
+
+    public IExpressionCompiler Expressions { get; }
 
     public AutomationDocuments Documents { get; }
 
@@ -247,9 +253,15 @@ internal sealed class FakeStarters : IAutomationStarters
     public IReadOnlyList<AutomationStarter> StartersOf(AutomationId automation, IDraftView draft) => [.. All.Where(a => a.Automation == automation).Select(a => a.Starter)];
 }
 
+internal static class Rows
+{
+    public static bool Remove<T>(this ConcurrentDictionary<Guid, T> rows, Guid id) => rows.TryRemove(id, out _);
+}
+
 internal sealed class FakeStore : IAutomationStore
 {
-    public Dictionary<Guid, AutomationRecord> Rows { get; } = [];
+    /// <summary>Read by engines while a test publishes.</summary>
+    public ConcurrentDictionary<Guid, AutomationRecord> Rows { get; } = [];
 
     public Task<IReadOnlyList<AutomationRecord>> ListAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<AutomationRecord>>([.. Rows.Values]);
 
@@ -258,7 +270,7 @@ internal sealed class FakeStore : IAutomationStore
     public Task<IReadOnlyList<AutomationRecord>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<AutomationRecord>>([.. ids.Select(id => Rows.GetValueOrDefault(id)).OfType<AutomationRecord>()]);
 
-    public Dictionary<(Guid, long), string> Versions { get; } = [];
+    public ConcurrentDictionary<(Guid, long), string> Versions { get; } = [];
 
     public Task<string?> FindVersionAsync(Guid id, long version, CancellationToken ct) => Task.FromResult(Versions.GetValueOrDefault((id, version)));
 
@@ -278,7 +290,7 @@ internal sealed class FakeStore : IAutomationStore
 
         foreach (var row in write.Written)
         {
-            Rows.Add(row.Id, row);
+            Rows.TryAdd(row.Id, row).ShouldBeTrue();
         }
 
         return Task.CompletedTask;

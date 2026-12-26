@@ -423,8 +423,7 @@ public sealed class EngineTests : IDisposable
         _s.Answer = CommandRecordKinds.Succeeded;
         _s.AnswerAll(CommandRecordKinds.Succeeded);
         await _s.UntilAsync(() => _s.Ended().Count == 1, "the run ends");
-        h.Store.Rows.TryAdd(id.Value, new Internal.Storage.AutomationRecord { Id = id.Value, Version = 3 });
-        _s.Request(id);
+        _s.Request(id, version: h.Store.Rows.GetValueOrDefault(id.Value)?.Version ?? 3);
         await _s.UntilAsync(() => _s.Skipped().Count == 1, "and none starts");
 
         // What a right hides stops the next start; one that runs has its values already, and each command is authorised by itself.
@@ -555,5 +554,36 @@ public sealed class EngineTests : IDisposable
         await _s.UntilAsync(() => _s.Ended().Count == 1, "the run ends");
         _s.Ended().ShouldBe(["Succeeded"]);
         _s.Taken.Count.ShouldBe(opened ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task AUT_U_176_A_start_right_after_the_publish_runs_although_the_engine_has_not_read_the_automation_yet()
+    {
+        await using var node = await EngineNode.CreateAsync(_s);
+        node.TakeLease();
+
+        // Another node has read it already and asks for the start: here it is not known, which is not the same as deleted.
+        var id = await _s.PublishAsync();
+        _s.Request(id);
+        await _s.UntilAsync(() => _s.Ended().Count + _s.Skipped().Count == 1, "the new one is decided about");
+        _s.Skipped().ShouldBeEmpty();
+        _s.Ended().ShouldBe(["Succeeded"]);
+
+        // It was off, and is switched on.
+        await _s.PublishAsync(d => d["enabled"] = false, replaces: id);
+        await node.ReloadAsync();
+        await _s.PublishAsync(replaces: id);
+        _s.Request(id);
+        await _s.UntilAsync(() => _s.Ended().Count + _s.Skipped().Count == 2, "the one that is on again is decided about");
+        _s.Skipped().ShouldBeEmpty();
+        _s.Ended().ShouldBe(["Succeeded", "Succeeded"]);
+
+        // One that is gone does not run.
+        var gone = await _s.PublishAsync(key: "gone");
+        var record = _s.Harness.Store.Rows[gone.Value];
+        _s.Harness.Store.Rows.Remove(gone.Value);
+        _s.Request(gone, version: record.Version);
+        await _s.UntilAsync(() => _s.Skipped().Count == 1, "the one that is gone is decided about");
+        _s.Skipped().ShouldBe([AutomationErrors.AutomationDeleted]);
     }
 }

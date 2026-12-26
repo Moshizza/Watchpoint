@@ -13271,6 +13271,79 @@
         "x-wp-config": true
       }
     },
+    "/api/v1/automations/{id}/test": {
+      "post": {
+        "tags": [
+          "Automations"
+        ],
+        "summary": "Go through an automation, published or not, without doing anything",
+        "operationId": "Automations_Test",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TestBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.automations.edit",
+        "x-wp-config": true
+      }
+    },
     "/api/v1/automations/hooks/{id}": {
       "post": {
         "tags": [
@@ -26184,22 +26257,40 @@
       },
       "TestBody": {
         "required": [
-          "channelInstance",
-          "address"
+          "document",
+          "trigger",
+          "steps"
         ],
         "type": "object",
         "properties": {
-          "channelInstance": {
-            "type": [
-              "null",
-              "string"
+          "document": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonElement"
+              }
             ]
           },
-          "address": {
+          "trigger": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonElement"
+              }
+            ]
+          },
+          "steps": {
             "type": [
               "null",
-              "string"
-            ]
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TestStepBody"
+            }
           }
         }
       },
@@ -26222,6 +26313,24 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "TestStepBody": {
+        "required": [
+          "outcome",
+          "answer"
+        ],
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/TrialOutcome"
+          },
+          "answer": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -26334,6 +26443,13 @@
             ]
           }
         }
+      },
+      "TrialOutcome": {
+        "enum": [
+          "succeeded",
+          "failed",
+          "timedOut"
+        ]
       },
       "UnitsForecastDto": {
         "required": [
