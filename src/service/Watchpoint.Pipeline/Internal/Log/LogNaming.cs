@@ -45,6 +45,9 @@ internal sealed class LogNaming(string subjectPrefix, string streamPrefix)
     public string BroadcastSubject(string topic, int partition) =>
         string.Create(CultureInfo.InvariantCulture, $"{subjectPrefix}.nodes.{topic}.{CheckPartition(partition):00}");
 
+    /// <summary>Where the node asked about a key listens: <c>wp.calls.&lt;topic&gt;.&lt;key&gt;</c> (no stream holds it).</summary>
+    public string CallSubject(string topic, Guid key) => $"{subjectPrefix}.calls.{topic}.{key:N}";
+
     /// <summary>The same for every partition: <c>wp.nodes.&lt;topic&gt;.*</c>.</summary>
     public string BroadcastSubjects(string topic) => $"{subjectPrefix}.nodes.{topic}.*";
 
