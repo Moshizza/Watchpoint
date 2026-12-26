@@ -11,5 +11,22 @@ if (args is ["make-key", var keyId, var path])
     return;
 }
 
+// "ready" is the question of the container's health check. The signer listens only when its key, its certificate and its file are there,
+// so a connection says enough, without a certificate and without a word about keys.
+if (args is ["ready"])
+{
+    using var client = new System.Net.Sockets.TcpClient();
+    try
+    {
+        await client.ConnectAsync("127.0.0.1", new ConfigurationBuilder().AddEnvironmentVariables().Build().GetValue("Signer:Port", new SignerOptions().Port));
+    }
+    catch (System.Net.Sockets.SocketException)
+    {
+        Environment.ExitCode = 1;
+    }
+
+    return;
+}
+
 await using var app = SignerApp.Build(args);
 await app.RunAsync();

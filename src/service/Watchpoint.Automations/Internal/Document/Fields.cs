@@ -182,6 +182,33 @@ internal sealed class Fields(JsonElement element, string path, List<Problem> pro
         return number;
     }
 
+    /// <summary>Gets a number that must be there.</summary>
+    /// <param name="name">The member.</param>
+    /// <param name="min">The least.</param>
+    /// <param name="max">The most.</param>
+    /// <returns>The number, or <see langword="null"/>.</returns>
+    public double? Real(string name, double min, double max)
+    {
+        if (Get(name, required: true) is not { } value)
+        {
+            return null;
+        }
+
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetDouble(out var number))
+        {
+            Format<string>(name, "number");
+            return null;
+        }
+
+        if (!(number >= min && number <= max))
+        {
+            Refuse(CommonErrorCodes.ValueOutOfRange.Value, name, ("min", min), ("max", max));
+            return null;
+        }
+
+        return number;
+    }
+
     /// <summary>Gets a duration (ISO 8601).</summary>
     /// <param name="name">The member.</param>
     /// <param name="fallback">The value when it is missing or wrong.</param>

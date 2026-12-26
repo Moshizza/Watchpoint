@@ -32,6 +32,9 @@ internal sealed class AutomationCatalog(IAutomationStore store, FlowCompiler com
     private readonly ConcurrentDictionary<(AutomationId, long), CompiledAutomation> _replaced = new();
     private volatile Snapshot _current = new(new Dictionary<AutomationId, LiveAutomation>(), new TriggerIndex([]));
 
+    /// <summary>Raised when the automations in force were read again.</summary>
+    public event Action? Loaded;
+
     /// <summary>Gets the automations.</summary>
     public IReadOnlyDictionary<AutomationId, LiveAutomation> All => _current.Automations;
 
@@ -76,6 +79,8 @@ internal sealed class AutomationCatalog(IAutomationStore store, FlowCompiler com
         {
             _loading.Release();
         }
+
+        Loaded?.Invoke();
     }
 
     /// <summary>A version, in force or replaced.</summary>
