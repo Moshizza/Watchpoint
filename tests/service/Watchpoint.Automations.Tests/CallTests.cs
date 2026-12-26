@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Shouldly;
 using Watchpoint.Automations.Contracts;
@@ -47,6 +48,35 @@ public sealed class CallTests : IDisposable
     }
 
     private static string Parameters(string values) => $$""", "parameters": {{values}}""";
+
+    [Fact]
+    public async Task AUT_U_171_Who_changes_an_automation_learns_which_rules_and_procedures_it_no_longer_starts_for()
+    {
+        var id = Guid.NewGuid();
+        AutomationStarter Starter(string name, string? parameters, bool byHand = false) =>
+            new(new ObjectUse("alarms.rule", Guid.NewGuid(), name, "config.alarms.view"), parameters is null ? null : JsonDocument.Parse(parameters).RootElement.Clone(), byHand);
+        async Task<List<string>> LostAsync(JsonObject document)
+        {
+            var problems = await H.Documents.ValidateAsync(Harness.Entry(document, id: id), new Harness.View(H.Alice), Harness.Ct);
+            return [.. problems.Select(p => $"{p.Severity} {p.Code} {p.Path} {string.Join(", ", ((List<object?>)p.Args["references"]!).Select(r => ((Dictionary<string, object?>)r!)["name"]))}")];
+        }
+
+        const string trigger = """{"kind":"called","parameters":[{"name":"door","type":"string","required":true}]}""";
+        var twice = Starter("Gate", """{"gate":"north"}""");
+        H.Starters.All.AddRange([(AutomationId.From(id), Starter("Door", """{"door":"north"}""")), (AutomationId.From(id), twice), (AutomationId.From(id), twice),
+            (AutomationId.New(), Starter("Another one", null))]);
+        (await LostAsync(Document("a", trigger, End))).ShouldBe(["Warning aut.call.breaks_alarms /trigger Gate"]);
+        (await LostAsync(Document("a", """{"kind":"manual"}""", End))).ShouldBe(["Warning aut.call.breaks_alarms /trigger Door, Gate"]);
+        var off = Document("a", trigger, End);
+        off["enabled"] = false;
+        (await LostAsync(off)).ShouldBe(["Warning aut.call.breaks_alarms /enabled Door, Gate"]);
+
+        // A procedure starts one by hand.
+        H.Starters.All.Clear();
+        H.Starters.All.Add((AutomationId.From(id), Starter("Evacuation", null, byHand: true)));
+        (await LostAsync(Document("a", """{"kind":"manual"}""", End))).ShouldBeEmpty();
+        (await LostAsync(Called("a"))).ShouldBe(["Warning aut.call.breaks_alarms /trigger Evacuation"]);
+    }
 
     [Fact]
     public async Task AUT_U_159_What_a_step_gives_must_fit_the_automation_it_starts_also_when_that_one_changes()
@@ -292,5 +322,42 @@ public sealed class CallTests : IDisposable
         (await second.Control.CancelAsync(caller, alice, Harness.Ct)).IsSuccess.ShouldBeTrue();
         await _s.UntilAsync(() => _s.Ended().Count == 3, "cancelled");
         second.Store.Open().ShouldHaveSingleItem().Automation.Value.ShouldBe(b);
+    }
+
+    [Fact]
+    public async Task AUT_U_165_An_alarm_starts_an_automation_once_on_any_node_and_only_what_the_identity_may()
+    {
+        var (b, manual) = (Guid.NewGuid(), Guid.NewGuid());
+        await PutAsync(b, Document("b", """{"kind":"called","parameters":[{"name":"door","type":"string","required":true}]}""", """{ "id": "done", "type": "end", "message": "{{trigger.caller}} {{trigger.alarm}}" }"""));
+        await PutAsync(manual, Document("manual", """{"kind":"manual"}""", End));
+        await using var node = await EngineNode.CreateAsync(_s);
+        await using var other = await EngineNode.CreateAsync(_s);
+        node.WriteHistoryWithLease();
+        using var json = System.Text.Json.JsonDocument.Parse("""{"door":"x"}""");
+        var start = new AutomationStart(AutomationId.From(b), json.RootElement.Clone(), H.Robot, "alarm|1", H.Time.GetUtcNow(), "forced", AlarmId.New(), null);
+        (await other.Starts(_s).StartAsync(start, Harness.Ct)).IsSuccess.ShouldBeTrue();
+        (await other.Starts(_s).StartAsync(start, Harness.Ct)).IsSuccess.ShouldBeTrue();
+        (await node.Starts(_s).StartAsync(start, Harness.Ct)).IsSuccess.ShouldBeTrue();
+        await _s.UntilAsync(() => _s.History.Runs.Values.Any(r => r.FinishedAt is not null), "it ran");
+        _s.Bodies<RunFinishedBody>(AutomationRecords.RunFinished).ShouldHaveSingleItem().Message.ShouldBe($"forced {start.Alarm.Value}");
+        var row = _s.History.Runs.Values.ShouldHaveSingleItem();
+        (row.Kind, row.AlarmId, row.CallerRun).ShouldBe(("called", start.Alarm.Value, null));
+
+        async Task<string> RefusedAsync(AutomationStart what) => (await other.Starts(_s).StartAsync(what, Harness.Ct)).Error.Code.Value;
+        (await RefusedAsync(start with { Automation = AutomationId.New() })).ShouldBe(AutomationErrors.AutomationNotFound);
+        (await RefusedAsync(start with { Automation = AutomationId.From(manual) })).ShouldBe(AutomationErrors.CallNotCalled);
+        (await RefusedAsync(start with { Parameters = null })).ShouldBe("common.validation.failed");
+        H.Rights.Places[(H.Robot, AutomationPermissions.Run)] = [H.BuildingB];
+        (await RefusedAsync(start with { Reason = "alarm|2" })).ShouldBe(AutomationErrors.IdentityMissingRights);
+        var starts = other.Starts(_s);
+        (starts.Check(AutomationId.From(manual), null, byHand: true).IsSuccess, starts.Check(AutomationId.From(b), json.RootElement, byHand: true).IsSuccess).ShouldBe((true, false));
+        (starts.May(H.Robot, AutomationId.From(b)), starts.May(H.Alice, AutomationId.From(b)), starts.NeedsProof(AutomationId.From(b))).ShouldBe((false, true, false));
+
+        // An alarm of a run of the same automation: the chain ends there.
+        H.Rights.Places.Clear();
+        var cause = _s.Bodies<RunStartedBody>(AutomationRecords.RunStarted).Single().Start.Run;
+        (await other.Starts(_s).StartAsync(start with { Reason = "alarm|3", Cause = cause }, Harness.Ct)).IsSuccess.ShouldBeTrue();
+        await _s.UntilAsync(() => _s.Skipped().Count == 1, "refused");
+        _s.Skipped().ShouldBe([AutomationErrors.StartLoop]);
     }
 }

@@ -119,7 +119,8 @@ test('E-022 draft, plain-language validation, publish, rollback', async () => {
     .getByRole('link', { name: String(version), exact: true })
     .click();
   await expect(page.getByTestId('version-detail')).toContainText('Forced doors at night');
-  await expect(page.getByTestId('version-detail')).toContainText('/priority');
+  await expect(page.getByTestId('version-detail')).toContainText('Priority');
+  await expect(page.getByTestId('version-detail').getByRole('heading')).toContainText('Door forced');
   await page.getByRole('button', { name: 'Roll back' }).click();
   await expect(page.getByTestId('draft-bar')).toContainText('1 change');
   const back = await publishDraft(page, 'As before');
@@ -143,6 +144,7 @@ async function expectPublished(page: Page, comment: string, version: number): Pr
   await page.getByTestId('audit-grid').getByRole('button', { name: 'Configuration published' }).click();
   const detail = page.getByTestId('audit-detail');
   await expect(detail.getByTestId('audit-reason')).toHaveText(comment);
+  await expect(detail.getByTestId('audit-objects')).toContainText('Door forced');
   await expect(detail.getByTestId('json-tree')).toContainText(new RegExp(`version\\W+${version}(?!\\d)`));
   await detail.getByRole('button', { name: 'Close' }).click();
 }

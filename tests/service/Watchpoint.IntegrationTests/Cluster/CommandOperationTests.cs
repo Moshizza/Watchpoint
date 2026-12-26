@@ -232,7 +232,7 @@ public sealed class CommandOperationTests
                         new PipelineCommandPartitions(services.GetRequiredService<IPartitionDispatcher>(), waiters), services.GetRequiredService<IPartitionOperations>(),
                         waiters, services.GetRequiredService<CommandRecordCodec>(), Harness.Channel, Harness.Connections, Harness.Registry, Harness.Types, Harness.Options,
                         TimeProvider.System, services.GetRequiredService<ILogger<CommandDispatch>>(),
-                        new CommandRights(Harness.Authorizer, Harness.Registry, Harness.Types), cluster.Ownership),
+                        new CommandRights(Harness.Authorizer, Harness.Registry, Harness.Types), Harness.Authorizer, Harness.AuditTrail, cluster.Ownership),
                     Harness.Types, Harness.Metrics);
                 cluster.Ownership.DeclareConnections([Harness.Connection]);
             }

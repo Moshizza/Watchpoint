@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { translateOr } from '../commands/text.ts';
 import { useAlarms } from './AlarmsContext.tsx';
+import { AttachedFiles } from './files.tsx';
 import type { TimelineEntry } from './hooks.ts';
 import { useAlarmText } from './text.ts';
 
@@ -30,6 +31,12 @@ const reasonKeys: Record<string, string> = {
   notDelivered: 'notDelivered',
   quota: 'quota',
   'notifications.quota.exceeded': 'quota',
+};
+
+/** The files of a comment. */
+const filesOf = (body: Record<string, unknown> | null): string[] => {
+  const files = body?.['attachments'];
+  return Array.isArray(files) ? files.filter((id): id is string => typeof id === 'string') : [];
 };
 
 /** Payload fields of the event that raised the alarm; personal fields stay hidden when the server masked them. */
@@ -124,6 +131,7 @@ function Entry({ entry, stepLabel }: { entry: TimelineEntry; stepLabel(id: strin
           {detail}
         </span>
       )}
+      {short === 'commented' ? <AttachedFiles ids={filesOf(body)} /> : null}
       {short === 'raised' ? <Payload body={entry.body} /> : null}
     </li>
   );

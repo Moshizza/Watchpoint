@@ -911,7 +911,8 @@
             }
           }
         },
-        "x-wp-permission": "config.system.cluster"
+        "x-wp-permission": "config.system.cluster",
+        "x-wp-config": true
       }
     },
     "/api/v1/cluster/nodes/{id}": {
@@ -974,7 +975,8 @@
             }
           }
         },
-        "x-wp-permission": "config.system.cluster"
+        "x-wp-permission": "config.system.cluster",
+        "x-wp-config": true
       }
     },
     "/api/v1/cluster/nodes/{id}/acknowledge-removal": {
@@ -1046,7 +1048,8 @@
             }
           }
         },
-        "x-wp-permission": "config.system.cluster"
+        "x-wp-permission": "config.system.cluster",
+        "x-wp-config": true
       }
     },
     "/api/v1/cluster/join": {
@@ -4442,7 +4445,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/alarm-rules/problems": {
@@ -4613,7 +4617,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       },
       "delete": {
         "tags": [
@@ -4667,7 +4672,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/alarm-rules/validate": {
@@ -4728,7 +4734,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/alarm-rules/scope-preview": {
@@ -4789,7 +4796,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.view"
+        "x-wp-permission": "config.alarms.view",
+        "x-wp-config": true
       }
     },
     "/api/v1/alarm-rules/test-condition": {
@@ -4850,7 +4858,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/alarm-rule-overrides": {
@@ -4954,7 +4963,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/alarm-rule-overrides/{id}": {
@@ -5026,7 +5036,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       },
       "delete": {
         "tags": [
@@ -5080,7 +5091,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/procedures": {
@@ -5184,7 +5196,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/procedures/{id}": {
@@ -5310,7 +5323,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       },
       "delete": {
         "tags": [
@@ -5364,7 +5378,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/alarm-settings": {
@@ -5480,7 +5495,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/packages": {
@@ -9937,7 +9953,7 @@
         "tags": [
           "Configuration"
         ],
-        "summary": "Per-entry diff against live (CFG §7.4)",
+        "summary": "Per-entry diff against live (CFG §7.4), with the names of the objects by id (CFG §7.5)",
         "operationId": "Drafts_Diff",
         "parameters": [
           {
@@ -11283,6 +11299,58 @@
         "x-wp-permission": "operate.devices.view"
       }
     },
+    "/api/v1/synoptics/web-addresses": {
+      "get": {
+        "tags": [
+          "Synoptics"
+        ],
+        "summary": "The addresses a web page widget may show",
+        "operationId": "Synoptics_WebAddresses",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebAddressesDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "operate.devices.view"
+      }
+    },
     "/api/v1/synoptics/{id}": {
       "get": {
         "tags": [
@@ -11848,6 +11916,184 @@
         "x-wp-permission": "video.live"
       }
     },
+    "/api/v1/video/cameras/{id}/presets": {
+      "get": {
+        "tags": [
+          "Video"
+        ],
+        "summary": "The saved positions of a camera",
+        "operationId": "Video_ListPresets",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "video.ptz"
+      }
+    },
+    "/api/v1/video/cameras/{id}/ptz": {
+      "post": {
+        "tags": [
+          "Video"
+        ],
+        "summary": "One operation on a camera; a move ends after 1 s",
+        "operationId": "Video_MoveCamera",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PtzRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "video.ptz"
+      }
+    },
+    "/api/v1/video/cameras/{id}/ptz/ticket": {
+      "post": {
+        "tags": [
+          "Video"
+        ],
+        "summary": "A ticket for a connection that moves a camera: good once, for 30 s, on this node",
+        "operationId": "Video_RequestPtz",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "video.ptz"
+      }
+    },
     "/api/v1/video/gateways": {
       "get": {
         "tags": [
@@ -12013,7 +12259,8 @@
             }
           }
         },
-        "x-wp-permission": "config.maintenance"
+        "x-wp-permission": "config.maintenance",
+        "x-wp-config": true
       }
     },
     "/api/v1/maintenance/impact": {
@@ -12068,7 +12315,8 @@
             }
           }
         },
-        "x-wp-permission": "config.maintenance"
+        "x-wp-permission": "config.maintenance",
+        "x-wp-config": true
       }
     },
     "/api/v1/maintenance/{id}": {
@@ -12146,7 +12394,8 @@
             }
           }
         },
-        "x-wp-permission": "config.maintenance"
+        "x-wp-permission": "config.maintenance",
+        "x-wp-config": true
       }
     },
     "/api/v1/maintenance/{id}/end": {
@@ -12202,7 +12451,8 @@
             }
           }
         },
-        "x-wp-permission": "config.maintenance"
+        "x-wp-permission": "config.maintenance",
+        "x-wp-config": true
       }
     },
     "/api/v1/maintenance/history": {
@@ -13544,7 +13794,8 @@
             }
           }
         },
-        "x-wp-permission": "config.notifications.edit"
+        "x-wp-permission": "config.notifications.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/notifications/messages/{id}": {
@@ -13600,7 +13851,8 @@
             }
           }
         },
-        "x-wp-permission": "config.notifications.edit"
+        "x-wp-permission": "config.notifications.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/notifications/test": {
@@ -13655,7 +13907,8 @@
             }
           }
         },
-        "x-wp-permission": "config.notifications.edit"
+        "x-wp-permission": "config.notifications.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/notifications/callbacks/{provider}": {
@@ -15005,7 +15258,8 @@
             }
           }
         },
-        "x-wp-permission": "config.notifications.edit"
+        "x-wp-permission": "config.notifications.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/users/{user}/subscriptions/{id}": {
@@ -15080,7 +15334,8 @@
             }
           }
         },
-        "x-wp-permission": "config.notifications.edit"
+        "x-wp-permission": "config.notifications.edit",
+        "x-wp-config": true
       },
       "delete": {
         "tags": [
@@ -15143,7 +15398,8 @@
             }
           }
         },
-        "x-wp-permission": "config.notifications.edit"
+        "x-wp-permission": "config.notifications.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/me/subscriptions": {
@@ -17119,7 +17375,8 @@
             }
           }
         },
-        "x-wp-permission": "config.system.health"
+        "x-wp-permission": "config.system.health",
+        "x-wp-config": true
       }
     },
     "/api/v1/health/log-replacements/{stream}/acknowledge": {
@@ -17184,7 +17441,8 @@
             }
           }
         },
-        "x-wp-permission": "config.system.health"
+        "x-wp-permission": "config.system.health",
+        "x-wp-config": true
       }
     },
     "/api/v1/health/bundles": {
@@ -18237,7 +18495,8 @@
             }
           }
         },
-        "x-wp-permission": "config.users.edit"
+        "x-wp-permission": "config.users.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/users/{id}": {
@@ -18369,7 +18628,8 @@
             }
           }
         },
-        "x-wp-permission": "config.users.edit"
+        "x-wp-permission": "config.users.edit",
+        "x-wp-config": true
       },
       "delete": {
         "tags": [
@@ -18423,7 +18683,8 @@
             }
           }
         },
-        "x-wp-permission": "config.users.edit"
+        "x-wp-permission": "config.users.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/users/{id}/lockout": {
@@ -18545,7 +18806,8 @@
             }
           }
         },
-        "x-wp-permission": "config.users.edit"
+        "x-wp-permission": "config.users.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/users/{id}/unlock": {
@@ -18601,7 +18863,8 @@
             }
           }
         },
-        "x-wp-permission": "config.users.edit"
+        "x-wp-permission": "config.users.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/users/{id}/mfa/reset": {
@@ -18657,7 +18920,8 @@
             }
           }
         },
-        "x-wp-permission": "config.users.edit"
+        "x-wp-permission": "config.users.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/auth/oidc/providers": {
@@ -18962,7 +19226,8 @@
             }
           }
         },
-        "x-wp-permission": "config.users.edit"
+        "x-wp-permission": "config.users.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/identity-providers/{id}": {
@@ -19094,7 +19359,8 @@
             }
           }
         },
-        "x-wp-permission": "config.users.edit"
+        "x-wp-permission": "config.users.edit",
+        "x-wp-config": true
       },
       "delete": {
         "tags": [
@@ -19148,7 +19414,8 @@
             }
           }
         },
-        "x-wp-permission": "config.users.edit"
+        "x-wp-permission": "config.users.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/identity-providers/test": {
@@ -19203,7 +19470,8 @@
             }
           }
         },
-        "x-wp-permission": "config.users.edit"
+        "x-wp-permission": "config.users.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/workstations/enrolment-codes": {
@@ -20218,6 +20486,13 @@
               "number"
             ],
             "format": "double"
+          },
+          "ptzPriority": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -22801,6 +23076,99 @@
           "existingOnly",
           null
         ]
+      },
+      "PtzAction": {
+        "enum": [
+          "move",
+          "stop",
+          "preset",
+          "home",
+          "centre",
+          "area",
+          "focus",
+          "iris",
+          "release"
+        ]
+      },
+      "PtzRequest": {
+        "required": [
+          "action"
+        ],
+        "type": "object",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/PtzAction"
+          },
+          "pan": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "tilt": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "zoom": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "preset": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "x": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "y": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "width": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "height": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "factor": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "speed": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          }
+        }
       },
       "PublishBody": {
         "required": [
@@ -25472,6 +25840,27 @@
               "integer"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "WebAddressesDto": {
+        "required": [
+          "items",
+          "links"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

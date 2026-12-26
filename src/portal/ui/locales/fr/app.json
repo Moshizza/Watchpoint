@@ -1,0 +1,125 @@
+{
+  "frame": {
+    "name": "Portail de licences Watchpoint",
+    "menu": "Menu",
+    "language": "Langue",
+    "skip": "Aller au contenu",
+    "signOut": "Se déconnecter",
+    "tryAgain": "Réessayer"
+  },
+  "menu": {
+    "start": "Accueil",
+    "account": "Mon compte"
+  },
+  "notFound": {
+    "title": "Cette page n’existe pas",
+    "back": "Retour à l’accueil"
+  },
+  "start": {
+    "title": "Bienvenue",
+    "hello": "Vous êtes connecté en tant que {name}."
+  },
+  "signIn": {
+    "title": "Connexion",
+    "email": "Adresse e-mail",
+    "password": "Mot de passe",
+    "go": "Se connecter",
+    "forgotten": "Mot de passe oublié ?",
+    "codeTitle": "Second facteur",
+    "code": "Code",
+    "codeHint": "Les six chiffres de votre application d’authentification, ou l’un de vos codes de secours.",
+    "again": "Recommencer"
+  },
+  "secondFactor": {
+    "title": "Second facteur",
+    "needed": "Votre compte a besoin d’un second facteur avant de continuer.",
+    "what": "Avec un second facteur, votre mot de passe seul ne suffit pas pour se connecter. Il vous faut une application d’authentification sur votre téléphone.",
+    "start": "Configurer le second facteur",
+    "enterKey": "Saisissez cette clé dans votre application d’authentification comme compte basé sur l’heure, puis tapez le code affiché par l’application.",
+    "open": "Ouvrir dans l’application de cet appareil",
+    "confirm": "Activer",
+    "codes": "Codes de secours",
+    "codesText": "Le second facteur est activé. Conservez ces codes de secours en lieu sûr : chacun permet une connexion quand vous n’avez pas votre téléphone. Ils ne seront plus affichés.",
+    "kept": "J’ai conservé ces codes",
+    "isOn": "Le second facteur est activé."
+  },
+  "password": {
+    "title": "Choisir un mot de passe",
+    "new": "Nouveau mot de passe",
+    "again": "Répéter le mot de passe",
+    "rule": "Au moins 12 caractères. Plusieurs mots sont un bon choix.",
+    "save": "Enregistrer le mot de passe",
+    "set": "Votre nouveau mot de passe est enregistré.",
+    "toSignIn": "Vers la connexion",
+    "newLink": "Demander un nouveau lien",
+    "forgottenTitle": "Mot de passe oublié",
+    "forgottenText": "Saisissez votre adresse e-mail. Nous vous envoyons un lien pour choisir un nouveau mot de passe.",
+    "send": "Envoyer le lien",
+    "sent": "Si un compte existe avec cette adresse, un lien est en route. Il est valable 24 heures."
+  },
+  "account": {
+    "password": "Mot de passe",
+    "passwordText": "Vous changez votre mot de passe avec un lien envoyé à votre adresse e-mail.",
+    "passwordLink": "M’envoyer un lien"
+  },
+  "people": {
+    "title": "Personnes",
+    "staffTitle": "Équipe",
+    "staffText": "Un compte apparaît ici après la première connexion avec le compte de l’entreprise. Attribuez-lui ses rôles.",
+    "person": "Personne",
+    "name": "Nom",
+    "email": "Adresse e-mail",
+    "roles": "Rôles",
+    "secondFactor": "Second facteur",
+    "state": "Compte",
+    "on": "Activé",
+    "off": "Désactivé",
+    "byProvider": "Compte de l’entreprise",
+    "active": "Actif",
+    "disabled": "Désactivé",
+    "noRole": "Aucun",
+    "more": "Afficher plus",
+    "add": "Ajouter une personne",
+    "addText": "La personne reçoit un e-mail avec un lien pour choisir un mot de passe.",
+    "language": "Langue des e-mails",
+    "invite": "Ajouter et envoyer l’invitation",
+    "invited": "Le compte est créé et l’invitation est en route.",
+    "save": "Enregistrer",
+    "saved": "Enregistré.",
+    "own": "C’est votre propre compte. Une autre personne doit changer ses rôles ou le désactiver.",
+    "disable": "Désactivé : cette personne ne peut pas se connecter",
+    "sendLink": "Envoyer un nouveau lien pour le mot de passe",
+    "linkSent": "Le lien est en route.",
+    "reset": "Réinitialiser le second facteur",
+    "resetText": "Cela met fin au second facteur, au mot de passe et à toutes les sessions de cette personne. Elle reçoit un lien par e-mail et recommence. Ne le faites que si vous êtes sûr que c’est bien elle qui le demande.",
+    "resetYes": "Réinitialiser maintenant",
+    "resetNo": "Laisser tel quel",
+    "resetDone": "Le second facteur est réinitialisé et un lien est en route."
+  },
+  "role": {
+    "customer": {
+      "admin": "Administrateur",
+      "user": "Utilisateur"
+    },
+    "partner": {
+      "admin": "Administrateur",
+      "user": "Utilisateur"
+    },
+    "staff": {
+      "sales": "Ventes",
+      "licensing": "Licences",
+      "admin": "Administrateur",
+      "viewer": "Lecteur"
+    }
+  },
+  "staff": {
+    "title": "Équipe des licences",
+    "signIn": "Connexion de notre équipe",
+    "go": "Se connecter avec le compte de l’entreprise",
+    "notSet": "La connexion avec le compte de l’entreprise n’est pas configurée sur ce portail.",
+    "refused": "La connexion a été refusée. Utilisez votre compte d’entreprise avec un second facteur, ou demandez à un administrateur.",
+    "toCustomers": "Connexion des clients et partenaires",
+    "noRole": "Votre compte n’a pas encore de rôle. Un administrateur lui en attribue un.",
+    "roles": "Vos rôles : {roles}"
+  }
+}

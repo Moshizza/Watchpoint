@@ -1,3 +1,4 @@
+using System.Net.WebSockets;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -9,6 +10,8 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Video.Internal;
 using Watchpoint.Video.Internal.Proxy;
+using Watchpoint.Video.Internal.Ptz;
+using Watchpoint.Video.Internal.Streams;
 
 namespace Watchpoint.Video.Contracts;
 
@@ -25,14 +28,26 @@ public static class VideoEndpoints
         cameras.MapGet("/capabilities", CapabilitiesAsync).OperationRead().WithName("Video_GetCapabilities").WithSummary("What a camera can do");
         cameras.MapPost("/live", LiveAsync).OperationRead().WithName("Video_RequestLive").WithSummary("A ticket for the live video of a camera: good once, for 30 s, on this node");
 
+        // Not among the operation reads: while nobody can say who was signed out, a camera is not moved (spec IDN §6.2).
+        var moves = endpoints.MapGroup("/api/v1/video/cameras/{id:guid}").WithTags("Video").RequirePermission("video.ptz");
+        moves.MapGet("/presets", PresetsAsync).WithName("Video_ListPresets").WithSummary("The saved positions of a camera");
+        moves.MapPost("/ptz", MoveAsync).WithName("Video_MoveCamera").WithSummary("One operation on a camera; a move ends after 1 s");
+        moves.MapPost("/ptz/ticket", PtzTicketAsync).WithName("Video_RequestPtz").WithSummary("A ticket for a connection that moves a camera: good once, for 30 s, on this node");
+
         endpoints.MapGroup("/api/v1/video").WithTags("Video").RequirePermission("admin.health.view")
             .MapGet("/gateways", Gateways).WithName("Video_ListGateways").WithSummary("The media gateways");
 
         // The ticket is the right here: a browser cannot send a token with a WebSocket.
-        endpoints.Map(VideoService.SocketPath, endpoints.CreateApplicationBuilder().UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(15), KeepAliveTimeout = TimeSpan.FromSeconds(15) }).Use(_ => SocketAsync).Build())
-            .AllowAnonymous().ExcludeFromDescription();
+        MapSocket(endpoints, VideoService.SocketPath, SocketAsync, TimeSpan.FromSeconds(15));
+
+        // A client whose cable was pulled says nothing: its camera stops after 1 s all the same, but the connection should not stay for long.
+        MapSocket(endpoints, VideoService.PtzPath, PtzSocketAsync, TimeSpan.FromSeconds(5));
         return endpoints;
     }
+
+    private static void MapSocket(IEndpointRouteBuilder endpoints, string path, RequestDelegate serve, TimeSpan alive) =>
+        endpoints.Map(path, endpoints.CreateApplicationBuilder().UseWebSockets(new WebSocketOptions { KeepAliveInterval = alive, KeepAliveTimeout = alive }).Use(_ => serve).Build())
+            .AllowAnonymous().ExcludeFromDescription();
 
     private static async Task<IResult> CapabilitiesAsync(Guid id, HttpContext http, [FromServices] IVideoService video) =>
         HttpResults.From(await video.GetCapabilitiesAsync(DeviceId.From(id), Requester(http), http.RequestAborted).ConfigureAwait(false),
@@ -43,9 +58,31 @@ public static class VideoEndpoints
         HttpResults.From(await video.RequestLiveAsync(DeviceId.From(id), request.Profile ?? StreamProfile.Auto, Requester(http), http.RequestAborted).ConfigureAwait(false),
             t => Results.Json(new StreamTicketDto(t.Ticket, t.ExpiresAt, t.WsUrl, t.Info.Profile, t.Info.Codec, t.Info.Audio), ApiJson.Options));
 
+    private static async Task<IResult> PresetsAsync(Guid id, HttpContext http, [FromServices] IVideoService video) =>
+        HttpResults.From(await video.GetPresetsAsync(DeviceId.From(id), Requester(http), http.RequestAborted).ConfigureAwait(false), p => Results.Json(new PresetListDto(p), ApiJson.Options));
+
+    private static async Task<IResult> MoveAsync(Guid id, PtzRequest request, HttpContext http, [FromServices] IVideoService video) =>
+        (await video.MoveAsync(DeviceId.From(id), request, Requester(http), http.RequestAborted).ConfigureAwait(false)) is { IsSuccess: false } refused ? HttpResults.Problem(refused.Error) : Results.NoContent();
+
+    private static async Task<IResult> PtzTicketAsync(Guid id, HttpContext http, [FromServices] IVideoService video) =>
+        HttpResults.From(await video.RequestPtzAsync(DeviceId.From(id), Requester(http), http.RequestAborted).ConfigureAwait(false),
+            t => Results.Json(new PtzTicketDto(t.Ticket, t.ExpiresAt, t.WsUrl), ApiJson.Options));
+
     private static IResult Gateways([FromServices] IVideoGateways gateways) => Results.Json(new GatewayListDto(gateways.List()), ApiJson.Options);
 
-    private static async Task SocketAsync(HttpContext http)
+    private static Task SocketAsync(HttpContext http)
+    {
+        var viewers = http.RequestServices.GetRequiredService<Viewers>();
+        return ServeAsync(http, viewers.Admit, viewers.ServeAsync);
+    }
+
+    private static Task PtzSocketAsync(HttpContext http)
+    {
+        var sessions = http.RequestServices.GetRequiredService<PtzSessions>();
+        return ServeAsync(http, sessions.Admit, sessions.ServeAsync);
+    }
+
+    private static async Task ServeAsync(HttpContext http, Func<string?, string, Result<TicketGrant>> admit, Func<TicketGrant, WebSocket, CancellationToken, Task> serve)
     {
         if (!http.WebSockets.IsWebSocketRequest)
         {
@@ -53,15 +90,14 @@ public static class VideoEndpoints
             return;
         }
 
-        var viewers = http.RequestServices.GetRequiredService<Viewers>();
-        if (!viewers.Admit(http.Request.Query["ticket"], Address(http)).TryGetValue(out var grant, out var error))
+        if (!admit(http.Request.Query["ticket"], Address(http)).TryGetValue(out var grant, out var error))
         {
             await HttpResults.Problem(error).ExecuteAsync(http).ConfigureAwait(false);
             return;
         }
 
         using var socket = await http.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
-        await viewers.ServeAsync(grant, socket, http.RequestAborted).ConfigureAwait(false);
+        await serve(grant, socket, http.RequestAborted).ConfigureAwait(false);
     }
 
     private static VideoRequester Requester(HttpContext http)
@@ -87,6 +123,16 @@ public sealed record LiveRequest(StreamProfile? Profile);
 /// <param name="Codec">The codec, if known.</param>
 /// <param name="Audio">Whether the stream has sound.</param>
 public sealed record StreamTicketDto(string Ticket, DateTimeOffset ExpiresAt, string WsUrl, StreamProfile Profile, string? Codec, bool Audio);
+
+/// <summary>The saved positions of a camera.</summary>
+/// <param name="Items">The positions.</param>
+public sealed record PresetListDto(IReadOnlyList<PtzPreset> Items);
+
+/// <summary>A ticket for a connection that moves a camera.</summary>
+/// <param name="Ticket">The ticket.</param>
+/// <param name="ExpiresAt">Until when it can be used.</param>
+/// <param name="WsUrl">Where to connect, on the node that answered.</param>
+public sealed record PtzTicketDto(string Ticket, DateTimeOffset ExpiresAt, string WsUrl);
 
 /// <summary>What a camera can do.</summary>
 /// <param name="Live">Live video.</param>

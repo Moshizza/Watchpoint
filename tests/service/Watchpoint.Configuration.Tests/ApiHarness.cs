@@ -65,6 +65,7 @@ internal sealed class ApiHarness : IAsyncDisposable
         services.AddSingleton<IDraftService>(config.Drafts);
         services.AddSingleton<IDraftPublisher>(publish.Publisher);
         services.AddSingleton<IVersionService>(publish.Versions);
+        services.AddSingleton<IConfigObjectNames>(new Internal.Versions.ConfigObjectNames(config.Types, config.Authorizer, publish.Store));
         services.AddSingleton<ILockService>(config.Locks);
         services.AddSingleton<IUserNames>(new FakeUserNames((ConfigHarness.Alice, "Alice Martin")));
         services.AddSingleton<IImportExportService>(config.ImportExport);

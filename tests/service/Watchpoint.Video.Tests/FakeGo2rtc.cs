@@ -177,7 +177,9 @@ internal sealed class FakeSignalling
 }
 
 /// <summary>As a WebSocket whose sending is cancelled when the message is already on its way: it is cut, whoever cancelled.</summary>
-internal sealed class SlowSocket(WebSocket inner) : WebSocket
+/// <param name="inner">The connection.</param>
+/// <param name="taken">When the other side has taken the first message; never without one.</param>
+internal sealed class SlowSocket(WebSocket inner, Task? taken = null) : WebSocket
 {
     private int _sent;
 
@@ -210,7 +212,7 @@ internal sealed class SlowSocket(WebSocket inner) : WebSocket
 
         try
         {
-            await Task.Delay(Timeout.InfiniteTimeSpan, TimeProvider.System, cancellationToken);
+            await (taken ?? Task.Delay(Timeout.InfiniteTimeSpan, TimeProvider.System, cancellationToken)).WaitAsync(cancellationToken);
         }
         catch (OperationCanceledException)
         {

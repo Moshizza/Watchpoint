@@ -84,7 +84,7 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
         if (dispatch)
         {
             var services = new DispatchServices(Processor, Partitions, Operations, waiters, Codec, Channel, Connections, Registry, Types, Options, Time,
-                _loggerFactory.CreateLogger<CommandDispatch>(), waiting, ownership);
+                _loggerFactory.CreateLogger<CommandDispatch>(), waiting, rights, AuditTrail, ownership, Names);
             Dispatch = new CommandDispatch(services, Types, Metrics);
         }
     }
@@ -338,6 +338,10 @@ internal sealed class TestAuthorizer : ICommandAuthorizer
     public Dictionary<UserId, CommandConstraints> Allowed { get; } = [];
 
     public HashSet<UserId> Approvers { get; } = [];
+
+    public Dictionary<UserId, int> PtzPriorities { get; } = [];
+
+    public int PtzPriorityOf(UserId user, DeviceId camera, DateTimeOffset now) => PtzPriorities.GetValueOrDefault(user, 5);
 
     public Error? Denial { get; set; }
 

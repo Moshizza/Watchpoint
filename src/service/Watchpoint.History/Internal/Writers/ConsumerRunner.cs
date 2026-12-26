@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Watchpoint.History.Contracts;
 using Watchpoint.History.Internal.Lag;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.History.Internal.Writers;
@@ -19,13 +20,41 @@ internal sealed class ConsumerRunner(
     HistoryMetrics metrics,
     LagMonitor lag,
     ILogger<ConsumerRunner> logger,
-    IEventLogIdentity? identity = null)
+    IEventLogIdentity? identity = null,
+    ILeaseGate? gate = null)
 {
-    /// <summary>Runs the consumer until cancelled; a consumer that ends or fails is started again after a delay.</summary>
+    private readonly ILeaseGate _gate = gate ?? new AlwaysHeldLeaseGate();
+
+    /// <summary>
+    /// Runs the consumer while this node holds its lease, until cancelled: a durable consumer has one place, and two that read it take records from each other. The one
+    /// who loses the lease and the one who gains it can overlap for a moment; the same record written twice changes nothing.
+    /// </summary>
     /// <param name="definition">The consumer.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A task completing when <paramref name="ct"/> is cancelled.</returns>
     public async Task RunAsync(HistoryConsumerDefinition definition, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            CancellationToken lost;
+            try
+            {
+                lost = await _gate.WaitUntilHeldAsync(definition.Name, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return;
+            }
+
+            using var held = CancellationTokenSource.CreateLinkedTokenSource(lost, ct);
+            definition.BeforeReading?.Invoke();
+            await RunHeldAsync(definition, held.Token).ConfigureAwait(false);
+            metrics.ForgetLag(definition.Name);
+        }
+    }
+
+    /// <summary>A consumer that ends or fails is started again after a delay.</summary>
+    private async Task RunHeldAsync(HistoryConsumerDefinition definition, CancellationToken ct)
     {
         var delay = settings.RetryDelayMin;
         while (!ct.IsCancellationRequested)

@@ -259,6 +259,73 @@ public sealed class VideoGatewayTests(VideoNodeFixture node) : IClassFixture<Vid
     }
 
     [Fact]
+    public async Task VID_I_012_One_person_has_a_camera_by_hand_and_by_command()
+    {
+        using var admin = node.Client(node.AdminToken);
+        var camera = await MovingCameraAsync(admin);
+        var path = $"api/v1/video/cameras/{camera}";
+        string[] operate = ["operate.devices.view", "video.live", "video.ptz", "commands.ptz.home"];
+        var (guardId, guard) = await UserAsync(admin, operate);
+        var (otherId, other) = await UserAsync(admin, operate);
+        var (_, watcher) = await UserAsync(admin, "operate.devices.view", "video.live");
+        using var first = guard;
+        using var second = other;
+        using var third = watcher;
+
+        (await watcher.PostAsJsonAsync(path + "/ptz", new { action = "home" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await watcher.PostAsync(new Uri(path + "/ptz/ticket", UriKind.Relative), null, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await guard.PostAsJsonAsync(path + "/ptz", new { action = "move", pan = 3 }, Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        JsonNode.Parse(await guard.GetStringAsync(path + "/presets", Ct))!["items"]!.AsArray().Count.ShouldBeGreaterThan(0);
+
+        // By hand, over a connection of its own.
+        using var ticketed = await guard.PostAsync(new Uri(path + "/ptz/ticket", UriKind.Relative), null, Ct);
+        var ticket = JsonNode.Parse(await ticketed.Content.ReadAsStringAsync(Ct))!;
+        using var moving = await ConnectAsync(ticket);
+        (await MessageAsync(moving))["by"].ShouldBeNull();
+        await moving.SendAsync(Encoding.UTF8.GetBytes("""{"action":"move","pan":0.3}"""), WebSocketMessageType.Text, true, Ct);
+        var state = await MessageAsync(moving);
+        (state["type"]!.GetValue<string>(), state["mine"]!.GetValue<bool>()).ShouldBe(("state", true));
+
+        // Somebody else: refused by hand and by command, with who has it.
+        using (var refused = await other.PostAsJsonAsync(path + "/ptz", new { action = "home" }, Ct))
+        {
+            refused.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            var problem = JsonNode.Parse(await refused.Content.ReadAsStringAsync(Ct))!;
+            problem["code"]!.GetValue<string>().ShouldBe("video.ptz.locked");
+            problem.ToJsonString().ShouldContain(state["by"]!.GetValue<string>());
+        }
+
+        var failed = await CommandAsync(other, camera, "failed");
+        failed.ToJsonString().ShouldContain("errors.video.ptz.locked");
+        await CommandAsync(guard, camera, "succeeded");
+
+        // They let go; the next one has it.
+        await moving.SendAsync(Encoding.UTF8.GetBytes("""{"action":"release"}"""), WebSocketMessageType.Text, true, Ct);
+        while ((state = await MessageAsync(moving))["by"] is not null)
+        {
+        }
+
+        (await other.PostAsJsonAsync(path + "/ptz", new { action = "home" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await MessageAsync(moving))["mine"]!.GetValue<bool>().ShouldBeFalse("the first one is told without doing anything");
+
+        // The right is taken away: the connection ends, and the audit trail has who had the camera, once each.
+        var version = JsonNode.Parse(await admin.GetStringAsync($"api/v1/users/{guardId}/grants", Ct))!["version"]!.GetValue<long>();
+        using (var put = await admin.PutVersionedAsync($"api/v1/users/{guardId}/grants", version, new { grants = new[] { Grant("operate.devices.view") } }, Ct))
+        {
+            put.IsSuccessStatusCode.ShouldBeTrue(await put.Content.ReadAsStringAsync(Ct));
+        }
+
+        (await EndAsync(moving)).ShouldBe("rightLost");
+        var now = DateTimeOffset.UtcNow;
+        async Task<List<Guid>> WhoAsync(string action) =>
+            [.. JsonNode.Parse(await admin.GetStringAsync($"api/v1/audit?action={action}&from={now.AddHours(-1):yyyy-MM-ddTHH:mm:ssZ}&to={now.AddHours(1):yyyy-MM-ddTHH:mm:ssZ}", Ct))!["items"]!.AsArray()
+                .Where(r => r!.ToJsonString().Contains(camera.ToString(), StringComparison.Ordinal)).Select(r => r!["actor"]!["id"]!.GetValue<Guid>())];
+        await ApiNodeFixture.PollAsync(async () => (await WhoAsync("video.ptzTaken")).Count == 2, TestTimeouts.Default, "the audit has both", Ct);
+        (await WhoAsync("video.ptzTaken")).ShouldBe([guardId, otherId], ignoreOrder: true);
+        (await WhoAsync("video.ptzRefused")).ShouldBe([otherId], "one record, not one a try");
+    }
+
+    [Fact]
     public async Task VID_I_010_The_password_of_a_camera_and_a_ticket_are_in_no_log()
     {
         using var admin = node.Client(node.AdminToken);
@@ -312,6 +379,38 @@ public sealed class VideoGatewayTests(VideoNodeFixture node) : IClassFixture<Vid
     {
         var file = Path.Combine(node.DataDirectory, "run", "go2rtc.pid");
         return File.Exists(file) && int.TryParse((await File.ReadAllLinesAsync(file, Ct)).FirstOrDefault(), CultureInfo.InvariantCulture, out var id) ? id : null;
+    }
+
+    private static async Task<JsonNode> MessageAsync(ClientWebSocket socket) => JsonNode.Parse((await ReadAsync(socket)).Data)!;
+
+    private async Task<Guid> MovingCameraAsync(HttpClient admin)
+    {
+        foreach (var camera in node.Cameras)
+        {
+            var capabilities = JsonNode.Parse(await admin.GetStringAsync($"api/v1/video/cameras/{camera}/capabilities", Ct))!;
+            if (capabilities["ptz"]!.AsArray().Count > 0)
+            {
+                return camera;
+            }
+        }
+
+        throw new InvalidOperationException("No camera moves.");
+    }
+
+    /// <summary>Sends <c>ptz.home</c> and waits for its end.</summary>
+    private static async Task<JsonNode> CommandAsync(HttpClient client, Guid camera, string state)
+    {
+        using var sent = await client.PostAsJsonAsync("api/v1/commands", new { target = new { deviceId = camera }, command = "ptz.home", arguments = new { }, clientCommandId = Guid.NewGuid().ToString("N") }, Ct);
+        var accepted = JsonNode.Parse(await sent.Content.ReadAsStringAsync(Ct))!;
+        sent.StatusCode.ShouldBe(HttpStatusCode.Accepted, accepted.ToJsonString());
+        JsonNode? command = null;
+        await ApiNodeFixture.PollAsync(async () =>
+        {
+            command = JsonNode.Parse(await client.GetStringAsync($"api/v1/commands/{accepted["id"]!.GetValue<Guid>()}", Ct));
+            return command!["state"]!.GetValue<string>() is not ("requested" or "queued" or "dispatched");
+        }, TestTimeouts.Default, "the command ends", Ct);
+        command!["state"]!.GetValue<string>().ShouldBe(state, command.ToJsonString());
+        return command;
     }
 
     private static object Grant(string permission) => new { permission, scope = new { everything = true } };
