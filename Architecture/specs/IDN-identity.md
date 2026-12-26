@@ -500,7 +500,8 @@ the creation fails (e.g. the password of the variable does not meet the policy) 
 | `GET /api/v1/auth/oidc/callback?code=&state=` (or `error=`) | anonymous (state) | `302` to the client redirect with `exchangeCode`, or with `error=<code>`; no valid state → `401 identity.oidc.state_invalid` |
 | `POST /api/v1/auth/oidc/exchange` | `exchangeCode` | `{ exchangeCode, clientKind, clientInstanceId, workstationId?, side?, workstationName? }` → same answer as sign-in |
 | `GET /api/v1/identity-providers`, `GET …/{id}` | `config.users.view` | Providers (LDAP, OIDC); `hasSecret` only, never the secret |
-| `POST /api/v1/identity-providers`, `PUT …/{id}` (If-Match), `DELETE …/{id}` | `config.users.edit` and administrator | Body `{ name, kind, enabled, order, provisioning, mappings, ldap \| oidc, secret? }`; on PUT `secret` omitted keeps it, `""` removes it; delete also removes the account links |
+| `POST /api/v1/identity-providers`, `PUT …/{id}` (If-Match), `DELETE …/{id}` | `config.users.edit` and administrator | Body `{ name, kind, enabled, order, provisioning, mappings, ldap \| oidc, secret? }`; on PUT `secret` omitted keeps it (for the same target, §8.1), `""` removes it; delete also removes the account links |
+| `POST /api/v1/identity-providers/test` | `config.users.edit` and administrator | Body `{ id?, provider, login? }` with `provider` as above → `{ passed, servers: [{ address, steps: [{ step, outcome, reason? }] }], person? }` (§8.1); 10 a minute for each user, else `common.rate_limited` |
 
 User JSON (T3.14): `{ id, login, displayName, email, phone, language, timeZone, kind (person | template), enabled, administrator, authSource (local | directory | oidc | none), externalProvider, validFrom, validUntil, allowedClients (sorted), allowedWorkstations, sessionPolicy { maxConcurrentSessions, idleLockMinutes, maxSessionLengthMinutes }, mfa (inherit | required | notRequired), mfaEnrolled (detail only, else null), mustChangePassword, passwordChangedAt, lastSignInAt, notes, version }`. The sign-in and `me` answers keep their shorter user object. User JSON never contains password hashes, TOTP secrets or recovery codes.
 
@@ -568,6 +569,24 @@ Flow — directory users sign in through `POST /api/v1/auth/sign-in` like local 
 
 Directory and OIDC accounts refuse local password operations (`identity.user.external_account`: initial password, admin
 reset, own change); switching an account to a non-local source clears its password hash.
+
+### 8.1 Test of a provider, and where its secret goes
+
+`IIdentityProviderTester.TestAsync(id?, draft, secret?, login?)` tries settings before or after they are saved. It uses the client, the checks of
+addresses and certificates and the searches of a sign-in, so that it does not pass where a sign-in fails. It changes nothing: no account, no
+session, no password of a person is asked for.
+
+- LDAP, for **each** server (10 s each): `connect` (with encryption and certificate), `account` (bind of the service account), `users` (the base is
+  there and may be searched), and with a login `person`: one entry, and its groups. The answer then has the name, e-mail, telephone, the groups
+  (100 at most, and how many there are) and the positions of the mappings that match.
+- OpenID Connect: `discovery` (the description, for this issuer and with allowed endpoints), `keys` (a signing key), `client` (always not checked:
+  whether the provider knows the client shows only at a sign-in).
+- A step is `passed`, `failed` or `notChecked` (every step after one that failed). A failure has a code and never a text of the server:
+  `unreachable`, `timeout`, `certificate`, `refused`, `credentials`, `baseUnknown`, `notFound`, `ambiguous`, `invalidAnswer`.
+
+**A stored secret is used only with the target it was stored with**: the same servers or fewer, `tls`, `allowInsecure`, CA, pin and `bindDn`; the
+same `issuer`, `clientId` and `allowInsecureHttp`. With another one the secret is asked for again (`/secret`, `common.value.required`): in a test, a
+`PUT` and a publish.
 
 ## 9. OpenID Connect sign-in (part 2, T3.07)
 
@@ -848,7 +867,7 @@ the vault; JWT algorithm pinned; LDAP filter escaping (RFC 4515) and DN escaping
 Audit records (`IIdentityAuditSink`): `identity.signedIn`, `signInFailed` (known users only),
 `accountLocked`, `accountUnlocked`, `mfaEnrolled`, `mfaVerifyFailed`, `mfaReset`,
 `recoveryCodesRegenerated`, `stepUp`, `sessionRevoked`, `breakGlassUsed`, `breakGlassAccountChanged`,
-`providerChanged` (Sensitive; `action` created / updated / deleted). Sign-ins record `method` (e.g. `directory`,
+`providerChanged` (Sensitive; `action` created / updated / deleted), `providerTested` (Sensitive; the servers, never the login). Sign-ins record `method` (e.g. `directory`,
 `oidc`, `mfa:totp`).
 System events (`ISystemEventSink`): `identity.accountLocked`, `identity.breakGlassUsed`.
 

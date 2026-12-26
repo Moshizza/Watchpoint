@@ -117,9 +117,34 @@ public sealed class IdentityExternalIntegrationTests(PostgresContainerFixture po
         foreach (var settings in new[] { ldaps with { CertificatePin = Convert.ToBase64String(new byte[32]) }, ldaps with { CaCertificatePem = null, CertificatePin = null } })
         {
             var current = (await store.GetAsync(provider.Id, Ct)).Value;
-            (await store.UpdateAsync(provider.Id, Draft(settings, []), null, current.Version, _system, Ct)).IsSuccess.ShouldBeTrue();
+            (await store.UpdateAsync(provider.Id, Draft(settings, []), OpenLdapContainer.AdminPassword, current.Version, _system, Ct)).IsSuccess.ShouldBeTrue();
             (await auth.SignInLocalAsync(new SignInRequest("jdoe", Password, _desktop), Ct)).Error.Code.Value.ShouldBe("identity.directory.unavailable");
         }
+    }
+
+    [Fact]
+    public async Task IDN_I_016_The_test_of_a_directory_passes_and_fails_where_a_sign_in_does()
+    {
+        var ldap = await LdapAsync();
+        var (node, _) = await NodeAsync("idn-i-016");
+        var tester = node.Services.GetRequiredService<IIdentityProviderTester>();
+        var settings = Settings(ldap, LdapTlsMode.Ldaps, $"ldaps://{ldap.Host}:{ldap.LdapsPort}") with { CaCertificatePem = ldap.CaCertificatePem };
+        async Task<ProviderTestResult> Test(LdapProviderSettings s, string secret, string? login) =>
+            (await tester.TestAsync(null, Draft(s, [new DirectoryGroupMapping(SupervisorsDn, null, [UserGroupId.New()])]), secret, login, _system, Ct)).Value;
+        static string Failure(ProviderTestResult result) => result.Servers.Single().Steps.Where(s => s.Outcome == ProviderTestOutcome.Failed).Select(s => s.Step + ":" + s.Reason).Single();
+
+        var found = await Test(settings, OpenLdapContainer.AdminPassword, "jdoe");
+        found.Passed.ShouldBeTrue();
+        var person = found.Person.ShouldNotBeNull();
+        (person.DisplayName, person.Email, person.GroupCount).ShouldBe(("John Doe", "john.doe@corp.example", 1));
+        person.Mappings.ShouldBe([0]);
+        (await Test(settings, OpenLdapContainer.AdminPassword, null)).Passed.ShouldBeTrue();
+
+        Failure(await Test(settings, "wrong", null)).ShouldBe("account:credentials");
+        Failure(await Test(settings with { CaCertificatePem = null }, OpenLdapContainer.AdminPassword, null)).ShouldBe("connect:certificate");
+        Failure(await Test(settings with { UserSearchBase = "ou=nothing," + OpenLdapContainer.BaseDn }, OpenLdapContainer.AdminPassword, null)).ShouldBe("users:baseUnknown");
+        Failure(await Test(settings with { Servers = [$"ldaps://{ldap.Host}:1"] }, OpenLdapContainer.AdminPassword, null)).ShouldBe("connect:unreachable");
+        node.Services.GetRequiredService<IUserDirectory>().FindByLogin("jdoe").IsSuccess.ShouldBeFalse();
     }
 
     [Fact]

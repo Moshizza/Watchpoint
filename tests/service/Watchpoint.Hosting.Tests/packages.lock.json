@@ -862,7 +862,8 @@
           "Watchpoint.State": "[1.0.0, )",
           "Watchpoint.Storage": "[1.0.0, )",
           "Watchpoint.Storage.Postgres": "[1.0.0, )",
-          "Watchpoint.Synoptics": "[1.0.0, )"
+          "Watchpoint.Synoptics": "[1.0.0, )",
+          "Watchpoint.Video": "[1.0.0, )"
         }
       },
       "watchpoint.hosting": {
@@ -1174,6 +1175,20 @@
         "dependencies": {
           "Microsoft.Extensions.TimeProvider.Testing": "[10.11.0, )",
           "Watchpoint.Kernel": "[1.0.0, )"
+        }
+      },
+      "watchpoint.video": {
+        "type": "Project",
+        "dependencies": {
+          "Watchpoint.Api": "[1.0.0, )",
+          "Watchpoint.Audit.Contracts": "[1.0.0, )",
+          "Watchpoint.Hosting": "[1.0.0, )",
+          "Watchpoint.Identity": "[1.0.0, )",
+          "Watchpoint.Integrations": "[1.0.0, )",
+          "Watchpoint.Integrations.Loading": "[1.0.0, )",
+          "Watchpoint.Kernel": "[1.0.0, )",
+          "Watchpoint.Registry": "[1.0.0, )",
+          "Watchpoint.Rights": "[1.0.0, )"
         }
       },
       "ClosedXML": {

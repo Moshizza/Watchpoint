@@ -40,11 +40,12 @@ packages/configuration/src/
 ├── app/ConfigurationApp.tsx          route tree under /config, permission gating; createConfigurationExtension({ objectTypes, routes })
 ├── shell/                            ConfigNavigator (sections by permission), SideSwitch, ConfigBanner (maintenance, licence)
 ├── drafts/                           DraftProvider, DraftBar (+ ConfigFooter, ConfigNotices), DraftPicker, DraftMark, DiffView, PublishDialog, ApprovalPanel, ConflictResolver, pages (drafts, versions)
-├── forms/                            ObjectEditor (+ FieldProblems), useDraftObject + useObjectSave (draft entry or quick edit), useSoftLock, validation (JSON Schema)
+├── forms/                            ObjectEditor (+ FieldProblems), useDraftObject + useObjectSave (draft entry or quick edit), useSoftLock, useLeaveGuard, validation (JSON Schema)
 ├── validation/                       ValidationPanel, ProblemItem, FixButton
 ├── integrations/  (T3.11)            ConnectionsList, PackagesCatalogue, PackageDetails, InstallPackageDialog, ConnectionWizard, ConnectionTest, DiscoveryReview, ConnectionDetails, ConnectionEditor, Diagnostics, StateTimeline, SettingsForm (+ settings.ts: parameter schema → form), live.ts (`connections` and `jobs` topics)
 ├── registry/      (T3.12)            DevicesGrid, DeviceEditor, LocationsEditor, TagsEditor, LinksEditor, BulkEditDialog, ImportExportDialog
 ├── alarms/        (T3.13)            AlarmRulesList, AlarmRuleEditor, ScopeBuilder, TriggerEditor, CelEditor, OverridesEditor, ProceduresList, ProcedureEditor
+├── notifications/ (T5.05b)           NotificationsPage, ChannelEditor, ChannelForms (one form per kind), channelFields, channels.ts (API, usual limits)
 ├── users/         (T3.14)            UsersGrid, UserEditor, GroupsEditor, RightsEditor, GrantDialog, EffectiveRightsInspector, RightsCopyWizard, CompareUsers, DriftBadge
 ├── system/        (T3.14)            SessionsGrid, MaintenanceDialog, MaintenanceBanner, AuditViewer, WorkstationsPage
 └── shared/                           ConfigPage, Dialog, usePermission, routes.ts, configApi.ts (REST calls, DTOs), objectTypes.ts (ConfigObjectType), problems.ts (pointers, JSON Patch)
@@ -64,6 +65,7 @@ packages/configuration/src/
 | Custom fields (T3.12d) | `/config/custom-fields` | `config.registry.view` |
 | Locations and tags | `/config/locations`, `/config/tags` | `config.registry.view` |
 | Alarms | `/config/alarm-rules`, `/config/procedures` | `config.alarms.view` |
+| Notifications (T5.05b) | `/config/notifications` | `config.notifications.view` |
 | Calendars | `/config/calendars` | `config.calendars.edit` |
 | Users and rights | `/config/users`, `/config/groups`, `/config/rights-copy` | `config.users.view` / `config.rights.view` |
 | Sessions | `/config/sessions` | `admin.sessions.view` |
@@ -358,6 +360,32 @@ server's problems on the fields, even when there are errors) or as quick edits.
   keyboard (Alt+↑/↓ on the step handle, move buttons; moves announced), preview pane rendering
   the `ProcedureRunner` from UIO in read-only test mode (answers stay local, action steps send
   nothing). **ProceduresList** (`/config/procedures`): name and step count.
+
+### 9.1 Notifications (T5.05b)
+
+One page, `/config/notifications` (`config.notifications.view`; changes need `.edit`).
+
+**Channels** (NOT §7.1, §8, §9, §11): list with name, kind and provider, sending limits (its own, else the usual ones of the kind), on or off, preferred. The editor
+`/config/notifications/channels/:id` (`new` for a new one):
+
+- **Saved at once, never in a draft**: others can read a draft, and a draft never holds a password. `If-Match` guards the change of somebody else: it is said and shown, and
+  what was typed, passwords too, is kept on top of it or dropped, as its author decides.
+- It shows only the fields that count for the kind, the provider and the way to sign in; what is seldom needed is folded, and opens when something in it is wrong.
+  Another provider or way to sign in takes the settings of the old one away, its password too.
+- **A password is stored or not**: the page never shows more. Typing replaces it, a button takes it away. After a change of address the service asks for it again
+  (NOT §7.1 `enter_again`), and the field says why.
+- Problems of the service (`reason`) stand at their field in words, and the first wrong field gets the focus.
+- Limits: an empty field has the usual limit of the kind, which it shows.
+- **Test message** to an address, through the channel as it is saved; the answer of the provider when it fails.
+- The form of a GSM modem says that sending through one was never tried with a real modem (NOT §9.2).
+
+**On-call rosters** (NOT §10): list with who is on duty now, and the fallback when nobody of them can be reached.
+
+- The editor `/config/notifications/rosters/:id` (`?new=1` in a draft) is an `ObjectEditor` (§6): draft or quick edit. Each entry has its people in the order of calling, hours by
+  weekday, a calendar, a first and last day, and its order; what a date does (it replaces the entries of a higher order) is said there.
+- **Plan** `/config/notifications/rosters/:id/plan`: a week or a month in the time zone of the roster, today marked, and the hours in which only the fallback is left in words and colour.
+- **Swap** on a day of the plan opens the editor with an entry for that day before all others, with the hours that begin on that day; a night belongs to the day on which it begins.
+- In a `Notify` action a roster is told all at once or one after the other, every 1 to 240 minutes (`step`).
 
 ## 10. Users, groups and rights (T3.14)
 

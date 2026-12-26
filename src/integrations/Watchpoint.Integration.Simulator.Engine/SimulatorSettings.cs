@@ -43,7 +43,8 @@ public sealed record SimulatorSettings(
     IReadOnlyList<FailureRule>? Failures = null,
     string? Scenario = null,
     string TimeZone = "Europe/Paris",
-    string? Token = null)
+    string? Token = null,
+    int Cameras = 0)
 {
     public TimeSpan EffectiveCommandLatency => CommandLatency ?? TimeSpan.Zero;
     public IReadOnlyList<FailureRule> EffectiveFailures => Failures ?? [];

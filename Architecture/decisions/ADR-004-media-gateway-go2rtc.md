@@ -46,8 +46,11 @@ Other browsers and machines can answer differently for H.265: the client has to 
 
 go2rtc 1.11.0 has no call that ends one viewer. `POST /api/webrtc` (WHEP) leaves nothing to end the stream with.
 
-**Addresses.** With only the modules `api, ws, http, rtsp, webrtc, mp4, mjpeg, ffmpeg`, go2rtc refuses `exec:`, `echo:`, `expr:` and `file:`. It accepts
-`ffmpeg:<path>`: the module is needed for single pictures, so the node has to check the address before.
+**Addresses.** With only the modules `api, ws, http, rtsp, webrtc, mp4, mjpeg, mpeg, ffmpeg`, go2rtc refuses `exec:`, `echo:`, `expr:` and `file:`. It accepts
+`ffmpeg:<path>`: the module is needed for single pictures, so the node has to check the address before. `mpeg` reads H.264 and MPEG-TS over HTTP (added with
+T6.05: the simulator camera sends it).
+
+**Redirects.** go2rtc follows up to ten, also to another host, without the credentials; there is no setting against it.
 
 **Defaults that do not fit a site.** go2rtc asks two STUN servers on the internet, listens on every interface, asks no password on loopback even when one
 is set, and `PUT /api/streams` writes the address with its password into the configuration file. Each has a setting or another way (§4).
@@ -56,11 +59,12 @@ is set, and `PUT /api/streams` writes the address with its password into the con
 
 Option B, with these rules:
 
-1. **Configuration**: only the modules above; `api.listen` on `127.0.0.1` with a password made at every start, asked on loopback too (`local_auth`);
+1. **Configuration**: only the modules above; its interface on a Unix socket (`api.unix_listen`, `api.listen` empty) with a password made at every start (`local_auth`);
    `allow_paths` = `/api`, `/api/streams`, `/api/ws`, `/api/frame.jpeg`; no RTSP listener; `webrtc.ice_servers` empty.
 2. **Addresses**: the node lets only `rtsp`, `rtsps`, `http` and `https` through, without spaces and braces. Streams are added with `PATCH`, which writes no
    file, under names nobody can guess.
-3. **One way for clients**: `GET /video/v1/ws`. `POST /video/v1/webrtc` is dropped. The node reads the messages and lets through one offer, candidates and `mse`.
+3. **One way for clients**: `GET /video/v1/ws`. `POST /video/v1/webrtc` is dropped. The node reads the messages and lets through one offer of a client that only receives and one `mse`; the addresses of the client
+   are left out, WebRTC connects without them (Chromium 159, Electron 45).
 4. **Ending**: the node keeps its socket to go2rtc open until it has sent the second offer. It then watches that go2rtc drops the viewer; if it does not
    within 45 s, the gateway is started again and the other viewers connect again.
 5. **No transcoding.** H.265 is passed on; a client that cannot show it is told so.
