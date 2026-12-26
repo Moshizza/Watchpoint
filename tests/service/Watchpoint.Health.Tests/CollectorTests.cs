@@ -173,6 +173,17 @@ public sealed class CollectorTests
         (space.Status, space.Message!.Key, space.Message.Args["needed"], space.Message.Args["free"]).ShouldBe((HealthStatus.Error, "health.messages.clusterFirstNodeSpace", 2L, 1L));
     }
 
+    [Fact]
+    public async Task HLT_U_106_A_node_without_a_licence_is_a_warning_and_after_its_time_an_error()
+    {
+        foreach (var (until, status, message) in new[] { (At(3600), HealthStatus.Warning, "clusterStandby"), (At(-3600), HealthStatus.Error, "clusterStandbyOver") })
+        {
+            var node = Guid.CreateVersion7();
+            var item = (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, [], 3, [new StandbyNodeSample(node, "b", until)])))))[$"cluster.standby.{node:N}"];
+            (item.Status, item.Message!.Key).ShouldBe((status, "health.messages." + message));
+        }
+    }
+
     private sealed class FakeCluster(ClusterSample? sample) : IClusterHealthSource
     {
         public FirstNodeSample? FirstNode { get; init; }

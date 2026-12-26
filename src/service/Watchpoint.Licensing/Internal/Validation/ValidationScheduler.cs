@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Cluster.Contracts;
 using Watchpoint.Licensing.Internal.Requests;
 
 namespace Watchpoint.Licensing.Internal.Validation;
@@ -17,8 +18,9 @@ namespace Watchpoint.Licensing.Internal.Validation;
 /// <param name="time">Time provider.</param>
 /// <param name="logger">Logger.</param>
 /// <param name="footprints">What this node writes of its hardware before each run.</param>
+/// <param name="cluster">Whether the licence covers this node depends on the members: one that joins or leaves is a reason to look again.</param>
 internal sealed class ValidationScheduler(LicenceValidator validator, LicensingOptions options, TimeProvider time, ILogger<ValidationScheduler> logger,
-    NodeFootprints? footprints = null) : BackgroundService
+    NodeFootprints? footprints = null, IClusterMembership? cluster = null) : BackgroundService
 {
     private readonly Channel<byte> _trigger = Channel.CreateBounded<byte>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
 
@@ -43,6 +45,18 @@ internal sealed class ValidationScheduler(LicenceValidator validator, LicensingO
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             LicensingLog.ValidationFailed(logger, ex);
+        }
+
+        // From here on: before, the tables may not exist yet.
+        if (cluster is not null)
+        {
+            cluster.Changed += change =>
+            {
+                if (change.Kind is MembershipChangeKind.Joined or MembershipChangeKind.Left)
+                {
+                    RequestRun();
+                }
+            };
         }
     }
 

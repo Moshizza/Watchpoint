@@ -7,6 +7,7 @@ using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Internal.UsageCalculation;
 using Watchpoint.Licensing.Internal.Validation;
 using Watchpoint.Licensing.Tests.Internal.UsageCalculation;
+using Watchpoint.Licensing.Tests.Internal.Requests;
 using Xunit;
 
 namespace Watchpoint.Licensing.Tests.Internal.Validation;
@@ -73,6 +74,61 @@ public class LicenceValidatorTests : IDisposable
 
         var status = await validator.ValidateAsync(CancellationToken.None);
         status.Issues.ShouldContain(i => i.Kind == LicenceIssueKind.FootprintMismatch);
+    }
+
+    [Fact]
+    public async Task LIC_U_144_A_node_of_a_cluster_that_the_licence_does_not_name_has_14_days()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await LicenceDbFixtures.InsertCurrentAsync(_dbFactory, LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson()));
+        var members = new FakeMembership("a", "b");
+        var (a, b) = (Member(members.Ids[0], FakeFootprintCollector.MatchingFootprint, members), Member(members.Ids[1], FakeFootprintCollector.NonMatchingFootprint, members));
+
+        // As long as the other node has not said what it is, nobody knows more than that this one is not named.
+        (await b.Validator.ValidateAsync(ct)).Issues.Select(i => i.Kind).ShouldBe([LicenceIssueKind.FootprintMismatch]);
+        await a.Footprints.RecordAsync(ct);
+        (await a.Validator.ValidateAsync(ct)).Issues.ShouldBeEmpty();
+        var since = _time.GetUtcNow();
+        var status = await b.Validator.ValidateAsync(ct);
+        status.Issues.ShouldHaveSingleItem().ShouldSatisfyAllConditions(i => i.Kind.ShouldBe(LicenceIssueKind.NodeNotLicensed), i => i.GraceUntil.ShouldBe(since.AddDays(14)));
+        (status.State, new NodeStanding(b.Validator).StandbyUntil).ShouldBe((LicenceState.Grace, since.AddDays(14)));
+        new NodeStanding(a.Validator).StandbyUntil.ShouldBeNull("the finding belongs to one node");
+
+        _time.Advance(TimeSpan.FromDays(15));
+        (await b.Validator.ValidateAsync(ct)).State.ShouldBe(LicenceState.Restricted);
+        (await a.Validator.ValidateAsync(ct)).State.ShouldBe(LicenceState.Licensed);
+
+        // Alone it is a site whose licence names no node of it.
+        var alone = Member(members.Ids[1], FakeFootprintCollector.NonMatchingFootprint, new FakeMembership("b"));
+        (await alone.Validator.ValidateAsync(ct)).Issues.Select(i => i.Kind).ShouldBe([LicenceIssueKind.FootprintMismatch]);
+        new NodeStanding(alone.Validator).StandbyUntil.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task LIC_U_145_More_members_than_the_licence_allows_the_ones_that_came_last_are_on_standby()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await LicenceDbFixtures.InsertCurrentAsync(_dbFactory, LicenceDbFixtures.SignedDocument(
+            LicenceDbFixtures.PayloadJson(type: "onlineValidated", installationId: "install-1", quotasJson: """{"nodes":2}""")));
+        var members = new FakeMembership("a", "b", "c");
+        var found = new List<bool>();
+        foreach (var id in members.Ids.Order(StringComparer.Ordinal))
+        {
+            found.Add((await Member(id, FakeFootprintCollector.NonMatchingFootprint, members).Validator.ValidateAsync(ct)).Issues.Any(i => i.Kind == LicenceIssueKind.NodeNotLicensed));
+        }
+
+        found.ShouldBe([false, false, true]);
+    }
+
+    private (LicenceValidator Validator, Watchpoint.Licensing.Internal.Requests.NodeFootprints Footprints) Member(string node, Watchpoint.Licensing.Format.Footprint footprint, FakeMembership members)
+    {
+        var options = new LicensingOptions { NodeId = node };
+        var footprints = new Watchpoint.Licensing.Internal.Requests.NodeFootprints(_dbFactory, new FakeFootprintCollector(footprint), _time, options);
+        var usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(), new FakeMobileUserSightings(),
+            new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), _time, cluster: members);
+        return (new LicenceValidator(_dbFactory, new FakeFootprintCollector(footprint), new ClockGuard(_dbFactory, _clockGuardPath, _time), usage,
+            new InstallationIdProvider(Guid.Empty, _installationIdPath), _releaseDate, _time, NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted, options: options,
+            footprints: footprints, cluster: members), footprints);
     }
 
     [Fact]
