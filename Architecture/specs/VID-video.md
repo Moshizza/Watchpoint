@@ -220,7 +220,8 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
   - A person has at most `Video:MaxStreamsPerUser` such connections, counted apart from the streams.
 - While the node cannot read who was signed out, no camera is moved by a request (IDN §6.2); an open connection goes on until its access token is over.
 - **Audit**, on the node with the lock: `video.ptzTaken` for each new holder (with who lost it) and `video.ptzRefused` once for each person who was refused while the
-  same holder had the camera; not one for each move.
+  same holder had the camera; not one for each move. When the audit cannot take the record (its queue is full and its file cannot be written), that is an error in the
+  log (1910) and what was done stays done: the caller hears what became of the move.
 
 ## 8. Video UI (T6.06)
 

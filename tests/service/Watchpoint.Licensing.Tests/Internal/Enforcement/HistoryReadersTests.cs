@@ -12,6 +12,9 @@ public sealed partial class HistoryReadersTests
     {
         ["Watchpoint.Alarms/Contracts/AlarmHistoryEndpoints.cs"] = "the timeline, after the reader (which asks) found the alarm",
         ["Watchpoint.Alarms/Contracts/AlarmEndpoints.cs"] = "the timeline of an open or just closed alarm",
+        ["Watchpoint.Alarms/AlarmsModule.cs"] = "registration",
+        ["Watchpoint.Alarms/Internal/Service/AlarmAttachments.cs"] = "the raise time of an alarm, for the reader (which asks) that then decides whether its file opens; and which files comments name",
+        ["Watchpoint.Alarms/Internal/Service/AlarmAttachmentCleaner.cs"] = "the daily round, which shows nothing: files go when the history no longer has their alarm, not when it is not shown",
         ["Watchpoint.Events/Contracts/IEventJournal.cs"] = "the interface",
         ["Watchpoint.Events/Internal/EventJournal.cs"] = "its implementation, below everyone who asks",
         ["Watchpoint.Events/Internal/Export/EventExporter.cs"] = "the job of an export that its endpoint admitted",

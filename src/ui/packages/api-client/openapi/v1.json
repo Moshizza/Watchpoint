@@ -25670,6 +25670,27 @@
           }
         }
       },
+      "UnitShare": {
+        "required": [
+          "name",
+          "devices",
+          "units"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "devices": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "units": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "UploadDto": {
         "required": [
           "uploadId",
@@ -25759,6 +25780,18 @@
           },
           "evaluatedAt": {
             "format": "date-time"
+          },
+          "unitsByClass": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnitShare"
+            }
+          },
+          "unitsByCategory": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnitShare"
+            }
           }
         }
       },

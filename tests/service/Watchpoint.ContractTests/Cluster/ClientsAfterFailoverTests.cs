@@ -40,7 +40,7 @@ public sealed class ClientsAfterFailoverTests(PostgresContainerFixture postgres)
         }
 
         var epoch = moves.FeedEpoch;
-        load.StartEvents(10);
+        load.StartEvents(40);
         await load.EventsAsync(50);
         await Eventually.UntilAsync(() => Shown(moves).Count >= 50 && moves.SnapshotItems<DeviceStateItem>("doors") is not null, TimeSpan.FromSeconds(30), "the streams of the first node", ct: Ct);
 
@@ -59,8 +59,11 @@ public sealed class ClientsAfterFailoverTests(PostgresContainerFixture postgres)
         await load.StopAsync();
 
         // Every event of the log is on the screen of both: the one who stayed, and the one who moved.
-        var log = (await site.ReadLogAsync()).Where(r => r.Kind == RecordKinds.Event && r.Dev is not null).Select(r => r.Id).ToHashSet();
-        log.Count.ShouldBeGreaterThanOrEqualTo(load.Events.Values.Sum());
+        // The last ones may still be on their way when the load ends.
+        HashSet<Guid> log = [];
+        await Eventually.UntilAsync(
+            async () => (log = (await site.ReadLogAsync()).Where(r => r.Kind == RecordKinds.Event && r.Dev is not null).Select(r => r.Id).ToHashSet()).Count >= load.Events.Values.Sum(),
+            TimeSpan.FromSeconds(30), "every event in the log", TimeSpan.FromMilliseconds(500), Ct);
         await Eventually.UntilAsync(() => log.IsSubsetOf(Shown(stays)), TimeSpan.FromSeconds(30), "every event for the client that stayed", ct: Ct);
         await Eventually.UntilAsync(() => log.IsSubsetOf(Shown(moves).Union(Shown(moved))), TimeSpan.FromSeconds(30), "every event for the client that moved", ct: Ct);
         stays.Closed.IsCompleted.ShouldBeFalse();

@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Watchpoint.Identity.Contracts;
@@ -85,7 +86,7 @@ internal sealed class UsageCalculator : IDisposable
     private async Task<Usage> ComputeCoreAsync(CancellationToken ct)
     {
         var now = _time.GetUtcNow();
-        var deviceUnits = ComputeDeviceUnits();
+        var (deviceUnits, byClass, byCategory) = ComputeDeviceUnits();
         var active = _sessions.ListActive(new SessionQuery());
         var desktopSeats = active.Where(s => s.ClientKind == ClientKind.Desktop).Select(s => s.ClientInstanceId).Distinct(StringComparer.Ordinal).Count();
         var webSeats = active.Where(s => s.ClientKind == ClientKind.Web).Select(s => s.ClientInstanceId).Distinct(StringComparer.Ordinal).Count();
@@ -95,7 +96,11 @@ internal sealed class UsageCalculator : IDisposable
         }
 
         var mobileUsers = await _mobileSightings.CountSinceAsync(now - MobileUserWindow, ct).ConfigureAwait(false);
-        return new Usage(deviceUnits, desktopSeats, webSeats, mobileUsers, Nodes: 1, _remoteHosts.CountEnabled(), _featureUsage.InUse(), now);
+        return new Usage(deviceUnits, desktopSeats, webSeats, mobileUsers, Nodes: 1, _remoteHosts.CountEnabled(), _featureUsage.InUse(), now)
+        {
+            UnitsByClass = byClass,
+            UnitsByCategory = byCategory,
+        };
     }
 
     /// <summary>
@@ -129,23 +134,41 @@ internal sealed class UsageCalculator : IDisposable
 
     private void OnRegistryChanged(object? sender, Watchpoint.Registry.Contracts.RegistryChangedEventArgs e) => ScheduleRecompute();
 
-    private decimal ComputeDeviceUnits()
+    // Both lists and the total come from one pass, so that they always add up.
+    private (decimal Total, List<UnitShare> ByClass, List<UnitShare> ByCategory) ComputeDeviceUnits()
     {
+        var classes = new Dictionary<string, UnitShare>(StringComparer.Ordinal);
+        var categories = new Dictionary<string, UnitShare>(StringComparer.Ordinal);
         decimal total = 0;
         string? cursor = null;
         do
         {
             var page = _registry.QueryDevices(new DeviceQuery(Enabled: true, Orphaned: false), new PageRequest(PageRequest.MaxLimit, cursor));
-            foreach (var device in page.Items)
+            foreach (var type in page.Items.GroupBy(d => d.Type))
             {
-                total += Forecast.Weight(_licenceClassResolver.Resolve(device.Type) ?? Watchpoint.Model.Documents.LicenceClass.Free);
+                var licenceClass = _licenceClassResolver.Resolve(type.Key) ?? Watchpoint.Model.Documents.LicenceClass.Free;
+                var devices = type.Count();
+                var units = devices * Forecast.Weight(licenceClass);
+                total += units;
+                Add(classes, licenceClass.ToString(), devices, units);
+                Add(categories, _licenceClassResolver.CategoryOf(type.Key)?.ToString() ?? "unknown", devices, units);
             }
 
             cursor = page.NextCursor;
         }
         while (cursor is not null);
 
-        return total;
+        return (total, Ordered(classes), Ordered(categories));
+
+        static void Add(Dictionary<string, UnitShare> shares, string name, int devices, decimal units)
+        {
+            var key = JsonNamingPolicy.CamelCase.ConvertName(name);
+            var before = shares.GetValueOrDefault(key);
+            shares[key] = new UnitShare(key, (before?.Devices ?? 0) + devices, (before?.Units ?? 0) + units);
+        }
+
+        static List<UnitShare> Ordered(Dictionary<string, UnitShare> shares) =>
+            [.. shares.Values.OrderByDescending(s => s.Units).ThenByDescending(s => s.Devices).ThenBy(s => s.Name, StringComparer.Ordinal)];
     }
 
     // ScheduleRecompute's timer callback recomputes and raises Recomputed; wired here so ComputeAsync (above) stays pure and testable on its own.

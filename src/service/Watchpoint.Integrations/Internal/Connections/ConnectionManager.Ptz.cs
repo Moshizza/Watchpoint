@@ -102,8 +102,18 @@ internal sealed partial class ConnectionManager
                 details["by"] = refused.Args["by"];
             }
 
-            await _audit.WriteAsync(new AuditRecord(new AuditAction(outcome.Taken ? "video.ptzTaken" : "video.ptzRefused"), outcome.Taken ? AuditOutcome.Success : AuditOutcome.Denied,
-                caller.Actor, [CameraOf(connection, camera)], null, JsonSerializer.SerializeToElement(details)), CancellationToken.None).ConfigureAwait(false);
+            var action = outcome.Taken ? "video.ptzTaken" : "video.ptzRefused";
+            try
+            {
+                await _audit.WriteAsync(new AuditRecord(new AuditAction(action), outcome.Taken ? AuditOutcome.Success : AuditOutcome.Denied,
+                    caller.Actor, [CameraOf(connection, camera)], null, JsonSerializer.SerializeToElement(details)), CancellationToken.None).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // The camera has moved, or was refused: that is what the caller has to hear. The sink fails only when its queue is full and its file cannot be written.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                IntegrationLog.CameraNotAudited(_logger, action, connection.Value, camera.NativeId, caller.Id, ex.GetType().Name);
+            }
         }
 
         return outcome.Refused is { } no ? no : Result.Success();

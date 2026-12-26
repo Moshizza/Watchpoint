@@ -165,7 +165,22 @@ internal sealed class FakeMaintenance : IAutomationMaintenance
 {
     public HashSet<LocationId?> Paused { get; } = [];
 
+    public event Action? Changed;
+
+    /// <summary>What happened to the periods.</summary>
+    public List<MaintenanceHappened> Happened { get; } = [];
+
     public bool Pauses(LocationId? place) => Paused.Contains(null) || (place is not null && Paused.Contains(place));
+
+    public Task<IReadOnlyList<MaintenanceHappened>> RecentAsync(DateTimeOffset since, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<MaintenanceHappened>>([.. Happened.Where(h => h.At >= since)]);
+
+    /// <summary>A period starts or ends.</summary>
+    public void Happens(MaintenanceHappened what)
+    {
+        Happened.Add(what);
+        Changed?.Invoke();
+    }
 }
 
 /// <summary>Alarms and messages, as the modules behind them take requests: the same one again has the same answer and does nothing.</summary>
@@ -410,6 +425,13 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
         await node.ReloadAsync();
         return node;
     }
+
+    /// <summary>The times of the automations, for the time triggers of this node.</summary>
+    public ScheduleTriggers Schedules(IAutomationTimes times, IActiveCalendars calendars, FakeRegistry registry) =>
+        new(times, _catalog, Store, Journal, calendars, new SiteZone(registry), _loggers.CreateLogger<ScheduleTriggers>());
+
+    /// <summary>The starts by maintenance, while this node has the lease.</summary>
+    public MaintenanceTriggers MaintenanceStarts(EngineSite site) => new(site.Maintenance, _catalog, Store, Journal, site.Harness.Registry, _time);
 
     /// <summary>The service of this node, for a lease of a real cluster.</summary>
     public AutomationService Service(ILeaseGate gate) => new(Journal, _engine, gate, _time, _loggers.CreateLogger<AutomationService>());

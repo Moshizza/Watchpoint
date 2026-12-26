@@ -70,8 +70,16 @@ internal sealed class RecordingAuditSink : IAuditSink
         }
     }
 
+    /// <summary>Gets or sets a value indicating whether nothing can be written any more: the queue is full and so is the disk.</summary>
+    public bool Fails { get; set; }
+
     public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
     {
+        if (Fails)
+        {
+            throw new IOException("no space left");
+        }
+
         lock (_records)
         {
             _records.Add(record);

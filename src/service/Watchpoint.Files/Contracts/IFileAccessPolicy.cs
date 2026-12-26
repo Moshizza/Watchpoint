@@ -1,4 +1,5 @@
 using Watchpoint.Api.Contracts;
+using Watchpoint.Kernel.Results;
 
 namespace Watchpoint.Files.Contracts;
 
@@ -17,6 +18,13 @@ public interface IFileAccessPolicy
     /// <param name="ct">The cancellation token.</param>
     /// <returns><see langword="true"/> when allowed.</returns>
     ValueTask<bool> CanUploadAsync(UploadTarget? target, ICurrentUser user, CancellationToken ct);
+
+    /// <summary>Why an upload of somebody who may store files for the entity is refused now, e.g. too many of them. Asked after <see cref="CanUploadAsync"/>.</summary>
+    /// <param name="target">The entity the file is for, or <see langword="null"/> when the upload names none.</param>
+    /// <param name="user">The user.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The reason, or <see langword="null"/> when nothing is against it.</returns>
+    ValueTask<Error?> RefuseUploadAsync(UploadTarget? target, ICurrentUser user, CancellationToken ct) => ValueTask.FromResult<Error?>(null);
 
     /// <summary>Whether the user may see and download the file.</summary>
     /// <param name="file">The file.</param>

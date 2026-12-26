@@ -16,6 +16,8 @@ public sealed class AuditQueryTests
 
     private static readonly Guid _bob = new("00000000-0000-7000-8000-0000000000b0");
 
+    private static readonly AuditReader _reader = new(_bob, "fr");
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -92,8 +94,8 @@ public sealed class AuditQueryTests
         tooLarge.Error.Code.Value.ShouldBe("audit.query.range_too_large");
         (await query.QueryAsync(new AuditQuery(_t0, _t0), new PageRequest(1), Ct)).Error.Code.Value.ShouldBe("audit.query.range_too_large");
         (await query.QueryAsync(range, new PageRequest(1, "not-a-cursor!"), Ct)).IsSuccess.ShouldBeFalse();
-        (await query.GetAsync(1, Ct)).ShouldNotBeNull();
-        (await query.GetAsync(9999, Ct)).ShouldBeNull();
+        (await query.GetAsync(1, null, Ct)).ShouldNotBeNull();
+        (await query.GetAsync(9999, null, Ct)).ShouldBeNull();
     }
 
     [Fact]
@@ -113,9 +115,9 @@ public sealed class AuditQueryTests
         var resolver = new MapResolver();
         var query = new AuditQueryService(h.Store, resolver);
         var range = new AuditQuery(_t0.AddYears(5), _t0.AddYears(5).AddDays(1));
-        var now = new AuditQuery(h.Clock.GetUtcNow().AddMinutes(-1), h.Clock.GetUtcNow().AddMinutes(1));
+        var now = new AuditQuery(h.Clock.GetUtcNow().AddMinutes(-1), h.Clock.GetUtcNow().AddMinutes(1)) { Reader = _reader };
 
-        resolver.Labels[("person", holder)] = "Ann Example";
+        resolver.Labels[("person", holder)] = new AuditObjectLabel("Ann Example", Deleted: false);
         (await query.QueryAsync(now, new PageRequest(10), Ct)).Value.Items.Single().Objects.Single().Label.ShouldBe("Ann Example");
 
         // Privacy erase: the resolver no longer knows the person; no audit row changes, the chain stays valid.
@@ -187,12 +189,59 @@ public sealed class AuditQueryTests
         return h;
     }
 
+    [Fact]
+    public async Task AUD_U_023_The_names_of_the_objects_of_a_page_are_asked_for_once_and_for_who_reads()
+    {
+        await using var h = new AuditHarness();
+        await h.StartAsync();
+        var (rule, door, secret) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        for (var i = 0; i < 3; i++)
+        {
+            await h.WriteAsync(AuditHarness.Record(at: _t0.AddMinutes(i), severity: AuditSeverity.Critical,
+                objects: [new AuditObjectRef("alarms.rule", rule), new AuditObjectRef("device", door), new AuditObjectRef("device", secret)]));
+        }
+
+        await h.Writer.StopAsync(Ct);
+        var resolver = new MapResolver();
+        resolver.Labels[("alarms.rule", rule)] = new AuditObjectLabel("Porte forcée", Deleted: false);
+        resolver.Labels[("device", door)] = new AuditObjectLabel("Lobby", Deleted: true);
+        var queries = new AuditQueryService(h.Store, resolver);
+        var range = new AuditQuery(_t0.AddHours(-1), _t0.AddHours(1), Sort: SortDirection.Ascending);
+
+        var page = (await queries.QueryAsync(range with { Reader = _reader }, new PageRequest(10), Ct)).Value;
+        page.Items.Count.ShouldBe(3);
+        foreach (var entry in page.Items)
+        {
+            entry.Objects.Select(o => (o.Id, o.Label, o.Deleted)).ShouldBe([(rule, "Porte forcée", false), (door, "Lobby", true), (secret, null, false)]);
+        }
+
+        resolver.Calls.ShouldBe([(_reader, 3)]);
+
+        // Nobody reads: no names.
+        (await queries.QueryAsync(range, new PageRequest(10), Ct)).Value.Items.SelectMany(e => e.Objects).ShouldAllBe(o => o.Label == null);
+
+        // The file keeps the ids and has the names beside them.
+        using var output = new MemoryStream();
+        (await new AuditExporter(queries, new CapturingSink()).ExportCsvAsync(range, output, "fr", AuditActor.User(_bob, "Bob"), Ct)).Value.ShouldBe(3);
+        var lines = Encoding.UTF8.GetString(output.ToArray()).Split("\r\n");
+        lines[0].ShouldContain(",objects,objectNames,reason,");
+        lines[1].ShouldContain($",alarms.rule:{rule:D}; device:{door:D}; device:{secret:D},Porte forcée; Lobby (deleted),");
+        resolver.Calls.Count.ShouldBe(2);
+    }
+
     private sealed class MapResolver : IAuditLabelResolver
     {
-        public Dictionary<(string Type, Guid Id), string> Labels { get; } = [];
+        public Dictionary<(string Type, Guid Id), AuditObjectLabel> Labels { get; } = [];
 
-        public ValueTask<IReadOnlyDictionary<(string Type, Guid Id), string>> ResolveAsync(IReadOnlyCollection<(string Type, Guid Id)> objects, CancellationToken ct) =>
-            ValueTask.FromResult<IReadOnlyDictionary<(string Type, Guid Id), string>>(Labels.Where(p => objects.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value));
+        public List<(AuditReader Reader, int Objects)> Calls { get; } = [];
+
+        public ValueTask<IReadOnlyDictionary<(string Type, Guid Id), AuditObjectLabel>> ResolveAsync(
+            IReadOnlyCollection<(string Type, Guid Id)> objects, AuditReader reader, CancellationToken ct)
+        {
+            Calls.Add((reader, objects.Count));
+            return ValueTask.FromResult<IReadOnlyDictionary<(string Type, Guid Id), AuditObjectLabel>>(
+                Labels.Where(p => objects.Contains(p.Key)).ToDictionary(p => p.Key, p => p.Value));
+        }
 
         public string ActionLabel(AuditAction action, string language) => language + ":" + action.Value;
     }

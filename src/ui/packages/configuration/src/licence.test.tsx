@@ -34,6 +34,15 @@ const status = {
     nodes: 1,
     remoteHosts: 0,
     features: ['int.milestone'],
+    unitsByClass: [
+      { name: 'full', devices: 480, units: 480 },
+      { name: 'light', devices: 110, units: 11 },
+      { name: 'free', devices: 4, units: 0 },
+    ],
+    unitsByCategory: [
+      { name: 'video', devices: 590, units: 491 },
+      { name: 'unknown', devices: 4, units: 0 },
+    ],
   },
   licensedFeatures: ['opt.scripting'],
   nodeNames: { 'node-1': 'Server room' },
@@ -71,6 +80,27 @@ const verify = async (user: ReturnType<typeof userEvent.setup>) => {
 };
 
 describe('licence panel', () => {
+  it('UIF-U-181 device units by class and by category', async () => {
+    await open();
+
+    const rows = async (id: string) =>
+      within(await screen.findByTestId(id))
+        .getAllByRole('row')
+        .map((row) => [...row.children].map((cell) => plain(cell.textContent)));
+    expect(await rows('licence-units-class')).toEqual([
+      ['Class', 'Devices', 'Units'],
+      ['Full (1 unit)', '480', '480'],
+      ['Light (0.1 unit)', '110', '11'],
+      ['Free', '4', '0'],
+    ]);
+    expect(await rows('licence-units-category')).toEqual([
+      ['Category', 'Devices', 'Units'],
+      ['Video', '590', '491'],
+      ['Unknown type', '4', '0'],
+    ]);
+    expectNoUntranslatedText(screen.getByTestId('licence-usage'));
+  });
+
   it('LIC-U-078 state, grace days, nodes match, use against quotas and the draft forecast', async () => {
     await open();
 

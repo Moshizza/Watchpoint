@@ -213,6 +213,8 @@ internal sealed class FakeFiles : IFileStore, IFileReferences
 
     public Task<Result> RemoveAsync(FileRef reference, CancellationToken ct) => throw new NotSupportedException();
 
+    public Task<IReadOnlyList<Watchpoint.Files.Contracts.FileInfo>> FilesOfAsync(string ownerModule, string entityType, Guid entityId, CancellationToken ct) => throw new NotSupportedException();
+
     public Task<IReadOnlyList<FileRef>> GetAsync(FileId file, CancellationToken ct) => Task.FromResult<IReadOnlyList<FileRef>>([.. References.Values.SelectMany(r => r).Where(r => r.File == file)]);
 
     public async Task<Result<FileInfo>> PutAsync(NewFile file, Stream content, CancellationToken ct)
@@ -273,6 +275,9 @@ internal sealed class FakeStore : ISynopticStore
     private int _loads;
 
     public int Loads => Volatile.Read(ref _loads);
+
+    public Task<IReadOnlyList<StoredDocument>> LoadManyAsync(string type, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<StoredDocument>>([.. ids.Select(id => Documents.GetValueOrDefault((type, id))).OfType<StoredDocument>()]);
 
     public async Task<StoredDocument?> LoadAsync(string type, Guid id, CancellationToken ct)
     {
