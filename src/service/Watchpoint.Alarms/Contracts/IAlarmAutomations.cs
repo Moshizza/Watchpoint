@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 
@@ -11,19 +12,22 @@ public interface IAlarmAutomations
     /// <param name="automation">The automation.</param>
     /// <param name="parameters">What it is given.</param>
     /// <param name="byHand">Whether an operator starts it, in a procedure; else an action of a rule does.</param>
+    /// <param name="draft">The draft it belongs to: automations count as they will be after it.</param>
     /// <returns>Success, or why not; what is wrong with the values has the path of the value.</returns>
-    Result Check(AutomationId automation, JsonElement? parameters, bool byHand);
+    Result Check(AutomationId automation, JsonElement? parameters, bool byHand, IDraftView? draft = null);
 
     /// <summary>Whether a user may start an automation.</summary>
     /// <param name="user">The user.</param>
     /// <param name="automation">The automation.</param>
+    /// <param name="draft">The draft it belongs to: automations count as they will be after it.</param>
     /// <returns>Whether they may.</returns>
-    bool May(UserId user, AutomationId automation);
+    bool May(UserId user, AutomationId automation, IDraftView? draft = null);
 
     /// <summary>Whether whoever has it started needs a fresh proof.</summary>
     /// <param name="automation">The automation.</param>
+    /// <param name="draft">The draft it belongs to: automations count as they will be after it.</param>
     /// <returns>Whether they do.</returns>
-    bool NeedsProof(AutomationId automation);
+    bool NeedsProof(AutomationId automation, IDraftView? draft = null);
 
     /// <summary>Starts an automation; the same start again, also on another node, starts nothing.</summary>
     /// <param name="start">The start.</param>

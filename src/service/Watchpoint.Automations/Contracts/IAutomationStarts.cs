@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 
@@ -11,19 +12,22 @@ public interface IAutomationStarts
     /// <param name="automation">The automation.</param>
     /// <param name="parameters">What it is given.</param>
     /// <param name="byHand">Whether a person starts it (trigger <c>manual</c>), else the system does (trigger <c>called</c>).</param>
+    /// <param name="draft">The draft it belongs to: automations count as they will be after it.</param>
     /// <returns>Success, or why not; what is wrong with the values has the path of the value.</returns>
-    Result Check(AutomationId automation, JsonElement? parameters, bool byHand);
+    Result Check(AutomationId automation, JsonElement? parameters, bool byHand, IDraftView? draft = null);
 
     /// <summary>Whether a user may start an automation: the right for its whole place.</summary>
     /// <param name="user">The user.</param>
     /// <param name="automation">The automation.</param>
+    /// <param name="draft">The draft it belongs to: automations count as they will be after it.</param>
     /// <returns>Whether they may; not one that is gone.</returns>
-    bool May(UserId user, AutomationId automation);
+    bool May(UserId user, AutomationId automation, IDraftView? draft = null);
 
     /// <summary>Whether starting it, or having it started, needs a fresh proof: it or anything it starts can do something critical (spec AUT §5.1, §5.2).</summary>
     /// <param name="automation">The automation.</param>
+    /// <param name="draft">The draft it belongs to: automations count as they will be after it.</param>
     /// <returns>Whether it does.</returns>
-    bool NeedsProof(AutomationId automation);
+    bool NeedsProof(AutomationId automation, IDraftView? draft = null);
 
     /// <summary>Asks for a run. Whether it runs is decided a moment later by the rules of every start, and is in the list of runs.</summary>
     /// <param name="start">The start.</param>

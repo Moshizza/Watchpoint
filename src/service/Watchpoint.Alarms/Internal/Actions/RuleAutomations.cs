@@ -1,40 +1,34 @@
 using System.Text.Json;
 using Watchpoint.Alarms.Contracts;
-using Watchpoint.Commands.Contracts;
+using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 
 namespace Watchpoint.Alarms.Internal.Actions;
 
+/// <summary>What is wrong with the automations a rule starts, and whether whoever saves it needs a fresh proof.</summary>
+/// <param name="Problems">The problems, with the path in the rule.</param>
+/// <param name="NeedsProof">Whether they do.</param>
+internal sealed record RuleAutomationsVerdict(IReadOnlyList<FieldError> Problems, bool NeedsProof);
+
 /// <summary>
-/// The automations that rules and procedures name (spec ALM §14): a rule must not be a way around the checks of their publish. Asked when somebody saves one, also when
-/// the rule is off, because an override can switch it on.
+/// The automations that rules and procedures name (spec ALM §14): a rule must not be a way around the checks of their publish. Asked when somebody saves or publishes
+/// one, also when the rule is off, because an override can switch it on.
 /// </summary>
 /// <param name="automations">The automations; <see langword="null"/>: no AUT module, and nothing is checked.</param>
-/// <param name="proofs">Uses up proofs.</param>
-/// <param name="time">The clock.</param>
-internal sealed class RuleAutomations(IAlarmAutomations? automations, IStepUpProofs? proofs, TimeProvider time)
+internal sealed class RuleAutomations(IAlarmAutomations? automations)
 {
-    /// <summary>The header of the proof (IDN §10): the body is the rule itself.</summary>
-    public const string ProofHeader = "X-Watchpoint-Step-Up";
-
-    /// <summary>Whether somebody may save a rule with these actions.</summary>
+    /// <summary>Looks at a rule.</summary>
     /// <param name="rule">The rule.</param>
-    /// <param name="user">Who saves it.</param>
-    /// <param name="session">Their session.</param>
-    /// <param name="proof">Their proof, if they gave one.</param>
-    /// <returns>Success, or why not.</returns>
-    public Result Check(AlarmRule rule, UserId user, SessionId session, string? proof)
+    /// <param name="user">Who saves it; <see langword="null"/>: nobody known, who may start nothing.</param>
+    /// <param name="draft">The draft it belongs to.</param>
+    /// <returns>The verdict.</returns>
+    public RuleAutomationsVerdict Check(AlarmRule rule, UserId? user, IDraftView? draft = null)
     {
         ArgumentNullException.ThrowIfNull(rule);
-        if (automations is null)
-        {
-            return Result.Success();
-        }
-
         List<FieldError> errors = [];
         var needsProof = false;
-        for (var i = 0; i < rule.Actions.Count; i++)
+        for (var i = 0; automations is not null && i < rule.Actions.Count; i++)
         {
             // What cannot be read is refused by the compiler of the rule, with the others of its kind.
             if (rule.Actions[i] is not { Kind: AlarmActionKind.Automation } action || AlarmActionParameters.ParseAutomation(action.Parameters, out var start) is not null)
@@ -43,27 +37,26 @@ internal sealed class RuleAutomations(IAlarmAutomations? automations, IStepUpPro
             }
 
             var at = $"/actions/{i}/parameters";
-            if (automations.Check(start.Automation, start.Parameters, byHand: false) is { IsSuccess: false } refused)
+            if (automations.Check(start.Automation, start.Parameters, byHand: false, draft) is { IsSuccess: false } refused)
             {
                 errors.AddRange(At(refused.Error, at, "/automationId"));
             }
-            else if (!automations.May(user, start.Automation))
+            else if (user is not { } who || !automations.May(who, start.Automation, draft))
             {
-                return Result.Failure(Error.Forbidden(AlarmErrors.ActionAutomationForbidden, ("action", i)));
+                errors.Add(FieldError.Create(at + "/automationId", ErrorCode.FromTrusted(AlarmErrors.ActionAutomationForbidden)));
             }
 
-            needsProof |= automations.NeedsProof(start.Automation);
+            needsProof |= automations.NeedsProof(start.Automation, draft);
         }
 
-        return errors.Count > 0 ? Result.Failure(CommonErrors.ValidationFailed(errors))
-            : needsProof && proofs is not null ? proofs.Consume(proof, session, time.GetUtcNow())
-            : Result.Success();
+        return new RuleAutomationsVerdict(errors, needsProof);
     }
 
     /// <summary>Whether the automations of a procedure can be started by hand. Whether an operator may, and with a proof, is asked when they do.</summary>
     /// <param name="procedure">The procedure.</param>
-    /// <returns>Success, or why not.</returns>
-    public Result Check(Procedure procedure)
+    /// <param name="draft">The draft it belongs to.</param>
+    /// <returns>The problems, with the path in the procedure.</returns>
+    public IReadOnlyList<FieldError> Check(Procedure procedure, IDraftView? draft = null)
     {
         ArgumentNullException.ThrowIfNull(procedure);
         List<FieldError> errors = [];
@@ -76,14 +69,14 @@ internal sealed class RuleAutomations(IAlarmAutomations? automations, IStepUpPro
                 {
                     errors.Add(CommonErrors.InvalidFormatAt(at + "/automation", "uuid"));
                 }
-                else if (automations.Check(AutomationId.From(id), p.TryGetProperty("parameters", out var given) ? given : null, byHand: true) is { IsSuccess: false } refused)
+                else if (automations.Check(AutomationId.From(id), p.TryGetProperty("parameters", out var given) ? given : null, byHand: true, draft) is { IsSuccess: false } refused)
                 {
                     errors.AddRange(At(refused.Error, at, "/automation"));
                 }
             }
         }
 
-        return errors.Count > 0 ? Result.Failure(CommonErrors.ValidationFailed(errors)) : Result.Success();
+        return errors;
     }
 
     private static IEnumerable<FieldError> At(Error error, string path, string field) => error.FieldErrors.Count > 0

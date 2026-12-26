@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Actions;
 using Watchpoint.Alarms.Internal.Configuration;
 using Watchpoint.Alarms.Internal.Procedures;
 using Watchpoint.Alarms.Internal.Rules;
@@ -163,7 +164,7 @@ public sealed class ConfigurationTests : IDisposable
         var read = AlarmDocuments.ReadRule(rule.Id.Value, rule.Version, document.Content);
         (read.Id, read.Version, read.Procedure).ShouldBe((rule.Id, rule.Version, rule.Procedure));
         AlarmDocuments.Of(read).Content.GetRawText().ShouldBe(document.Content.GetRawText());
-        var references = new AlarmRuleObjectType(_rules).GetReferences(document.Content);
+        var references = new AlarmRuleObjectType(_rules, new RuleAutomations(null)).GetReferences(document.Content);
         references.ShouldContain(new ConfigObjectRef(AlarmDocuments.ProcedureType, procedure.Value));
         references.ShouldContain(new ConfigObjectRef("registry.device", Ids.D1.Value));
         references.Count(r => r.Type == "registry.tag").ShouldBe(1);
@@ -178,7 +179,7 @@ public sealed class ConfigurationTests : IDisposable
     [Trait("layer", "U")]
     public async Task CFG_U_036_Validation_reports_the_module_checks_as_problems()
     {
-        var ruleType = new AlarmRuleObjectType(_rules);
+        var ruleType = new AlarmRuleObjectType(_rules, new RuleAutomations(null));
         var bad = Harness.Rule(_forced, key: "door.forced", scope: new RuleScope());
         var problems = await ruleType.ValidateAsync(Entry(AlarmDocuments.RuleType, bad.Id.Value, EntryOperation.Create, AlarmDocuments.Of(bad).Content), new EmptyDraft(), Ct);
         problems.Single().Path.ShouldBe("/scope");
@@ -190,7 +191,7 @@ public sealed class ConfigurationTests : IDisposable
         (await ruleType.ValidateAsync(Entry(AlarmDocuments.RuleType, Guid.CreateVersion7(), EntryOperation.Create, Json("""{"key":3}""")), new EmptyDraft(), Ct))
             .Single().Code.ShouldBe(ConfigurationErrors.EntryInvalid);
 
-        var procedures = new AlarmProcedureObjectType(_procedures);
+        var procedures = new AlarmProcedureObjectType(_procedures, new RuleAutomations(null));
         (await procedures.ValidateAsync(Entry(AlarmDocuments.ProcedureType, Guid.CreateVersion7(), EntryOperation.Create, Json("""{"name":{"default":"p"},"steps":[]}""")),
             null!, Ct)).ShouldNotBeEmpty();
         procedures.SupportsSoftLock.ShouldBeTrue();

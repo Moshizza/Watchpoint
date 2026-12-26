@@ -431,7 +431,7 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
         new(times, _catalog, Store, Journal, calendars, new SiteZone(registry), _loggers.CreateLogger<ScheduleTriggers>());
 
     /// <summary>The starts for other modules, on this node.</summary>
-    public AutomationStarts Starts(EngineSite site) => new(_catalog, Store, Journal, site.Harness.Identities, Control);
+    public AutomationStarts Starts(EngineSite site) => new(_catalog, Store, Journal, site.Harness.Identities);
 
     /// <summary>The starts by maintenance, while this node has the lease.</summary>
     public MaintenanceTriggers MaintenanceStarts(EngineSite site) => new(site.Maintenance, _catalog, Store, Journal, site.Harness.Registry, _time);

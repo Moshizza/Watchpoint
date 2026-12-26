@@ -64,8 +64,8 @@ public static class AlarmsModule
         var rules = services.GetRequiredService<AlarmRuleService>();
         IConfigurableObjectType[] types =
         [
-            new AlarmProcedureObjectType(services.GetRequiredService<Internal.Procedures.ProcedureService>()),
-            new AlarmRuleObjectType(rules),
+            new AlarmProcedureObjectType(services.GetRequiredService<Internal.Procedures.ProcedureService>(), services.GetRequiredService<Internal.Actions.RuleAutomations>()),
+            new AlarmRuleObjectType(rules, services.GetRequiredService<Internal.Actions.RuleAutomations>()),
             new AlarmOverrideObjectType(rules),
             new AlarmSettingsObjectType(services.GetRequiredService<PriorityBands>()),
         ];
@@ -181,8 +181,7 @@ public static class AlarmsModule
             new Internal.Actions.CommandActionHandler(sp.GetRequiredService<Internal.Actions.IAlarmActionIdentity>(), () => sp.GetService<Watchpoint.Commands.Contracts.ICommandService>())));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Internal.Actions.IAlarmActionHandler, Internal.Actions.AutomationActionHandler>(sp =>
             new Internal.Actions.AutomationActionHandler(sp.GetRequiredService<Internal.Actions.IAlarmActionIdentity>(), sp.GetService<IAlarmAutomations>)));
-        services.TryAddSingleton(sp => new Internal.Actions.RuleAutomations(sp.GetService<IAlarmAutomations>(), sp.GetService<Watchpoint.Commands.Contracts.IStepUpProofs>(),
-            sp.GetRequiredService<TimeProvider>()));
+        services.TryAddSingleton(sp => new Internal.Actions.RuleAutomations(sp.GetService<IAlarmAutomations>()));
         services.AddSingleton<ILiveTopic>(sp => sp.GetRequiredService<AlarmsTopic>());
         services.TryAddSingleton<IAlarmRequestSink, RuntimeSink>();
         services.TryAddSingleton<IAlarmPartitions, PipelineAlarmPartitions>();

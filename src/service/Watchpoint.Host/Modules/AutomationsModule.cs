@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Automations.Contracts;
+using Watchpoint.Configuration.Contracts;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Hosting;
@@ -49,11 +50,11 @@ public sealed class AutomationsModule : IWatchpointModule
     /// <summary>What alarms start (ALM §14): the reason is the change of the alarm and the action, so that the same one starts an automation once.</summary>
     private sealed class AlarmStarts(IAutomationStarts starts) : IAlarmAutomations
     {
-        public Result Check(AutomationId automation, JsonElement? parameters, bool byHand) => starts.Check(automation, parameters, byHand);
+        public Result Check(AutomationId automation, JsonElement? parameters, bool byHand, IDraftView? draft) => starts.Check(automation, parameters, byHand, draft);
 
-        public bool May(UserId user, AutomationId automation) => starts.May(user, automation);
+        public bool May(UserId user, AutomationId automation, IDraftView? draft) => starts.May(user, automation, draft);
 
-        public bool NeedsProof(AutomationId automation) => starts.NeedsProof(automation);
+        public bool NeedsProof(AutomationId automation, IDraftView? draft) => starts.NeedsProof(automation, draft);
 
         public Task<Result> StartAsync(AlarmAutomationStart start, CancellationToken ct)
         {
