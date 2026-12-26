@@ -20,6 +20,6 @@ public interface IDirectoryRightsMapping
     /// <param name="groupDn">The directory group that matched.</param>
     /// <param name="groupsComplete">Whether the directory named all groups of the user; if not, nothing is taken away.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>The number of grants added and taken away, or <c>rights.copy.source_unknown</c>.</returns>
+    /// <returns>The number of grants added and taken away, or <c>rights.copy.source_unknown</c>: the template is gone, and what it gave is taken away all the same.</returns>
     Task<Result<int>> ApplyTemplateAsync(UserId user, UserId? templateUser, Guid providerId, string groupDn, bool groupsComplete, CancellationToken ct);
 }

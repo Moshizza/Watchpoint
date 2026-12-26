@@ -298,6 +298,7 @@ public sealed record FieldWriteFailure(string Kind /* user | group */, Guid Id, 
 
 // Used by IDN directory sync (group → template mapping): the user has the template's grants, source DirectoryMapping, and no
 // longer those of that source that the template does not give (all of them without a template; none while !groupsComplete).
+// A template user that was deleted gives nothing: the same, and rights.copy.source_unknown (IDN logs it, 2762, and the sign-in goes on).
 // Written to the grant store directly (system change, no CFG version). Returns the number of grants added and taken away.
 public interface IDirectoryRightsMapping
 {

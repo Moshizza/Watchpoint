@@ -563,8 +563,8 @@ Flow — directory users sign in through `POST /api/v1/auth/sign-in` like local 
    with source `DirectoryMapping(provider, group, template)`, and the user groups of **every** matching mapping are added.
    **What a mapping gave follows the mapping:** at each sign-in the grants with that source and the user groups
    (`external_identities.mapped_groups`) that the mappings of now do not give are taken away, whether the user left the
-   directory group, the mapping or its template changed, or the user came from another provider. Grants from elsewhere
-   stay. When a provider is deleted its users lose at once what its mappings gave. When the directory says that it named
+   directory group, the mapping or its template changed, the template was deleted (logged as well: a mapping names it
+   still), or the user came from another provider. Grants from elsewhere stay. When a provider is deleted its users lose at once what its mappings gave. When the directory says that it named
    the groups only in part (more than 1000 found, `memberOf;range=` of Active Directory, `_claim_names` or `hasgroups` in
    a token of Entra ID), rights are added and nothing is taken away. Applied through the hook `IDirectoryMappingTarget`
    (RGT); a failure is logged (2762) and does not block the sign-in.

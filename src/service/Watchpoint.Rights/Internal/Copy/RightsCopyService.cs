@@ -293,9 +293,12 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
 
     public async Task<Result<int>> ApplyTemplateAsync(UserId user, UserId? templateUser, Guid providerId, string groupDn, bool groupsComplete, CancellationToken ct)
     {
+        // A template that is gone gives nothing: what it gave is taken away, and the caller is told why.
+        Error? unknown = null;
         if (templateUser is { } wanted && _users.Find(wanted) is null)
         {
-            return RightsErrors.CopySourceUnknown(wanted);
+            unknown = RightsErrors.CopySourceUnknown(wanted);
+            templateUser = null;
         }
 
         // At a sign-in nobody can be asked: when another node changed one of the two meanwhile, the grants are calculated again from that.
@@ -322,7 +325,7 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
             var changed = existing.Count - kept.Count + (merged.Count - kept.Count);
             if (changed == 0 || await _grants.TryReplaceAsync(user, merged, basedOn, ct).ConfigureAwait(false))
             {
-                return changed;
+                return unknown is null ? changed : unknown;
             }
         }
 

@@ -558,6 +558,25 @@ public sealed class RightsCopyTests : IDisposable
     }
 
     [Fact]
+    public async Task RGT_U_146_A_template_that_was_deleted_gives_nothing_any_more()
+    {
+        var guards = _h.Template("guards", "operate.devices.view", "alarms.view");
+        var u = _h.NewUser("u");
+        await H.Give(u, Harness.Grant(u, "config.registry.view"));
+        var provider = Guid.NewGuid();
+        await _h.Copy.ApplyTemplateAsync(u, guards, provider, "CN=Guards", true, CopyHarness.Ct);
+        _h.GrantsOf(u).Count.ShouldBe(3);
+        _h.Directory.Delete(guards);
+
+        // The directory named the groups in part: nothing is taken away.
+        (await _h.Copy.ApplyTemplateAsync(u, guards, provider, "CN=Guards", false, CopyHarness.Ct)).Error.Code.Value.ShouldBe(RightsErrors.CopySourceUnknownCode);
+        _h.GrantsOf(u).Count.ShouldBe(3);
+
+        (await _h.Copy.ApplyTemplateAsync(u, guards, provider, "CN=Guards", true, CopyHarness.Ct)).Error.Code.Value.ShouldBe(RightsErrors.CopySourceUnknownCode);
+        _h.GrantsOf(u).Single().Permission.Value.ShouldBe("config.registry.view");
+    }
+
+    [Fact]
     public async Task RGT_U_142_Out_of_a_group_that_was_deleted_is_no_failure()
     {
         var u = _h.NewUser("u");
