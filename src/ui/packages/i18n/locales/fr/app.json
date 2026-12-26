@@ -1385,6 +1385,8 @@
       "startWait": "Démarrer le minuteur",
       "photo": "Photo",
       "photoAttached": "Photo jointe",
+      "photoSending": "Envoi de la photo…",
+      "photoRefused": "Non envoyée : une photo est un fichier PNG ou JPEG de {max} Mo au plus.",
       "falseAlarm": "Fausse alarme"
     },
     "sound": {
