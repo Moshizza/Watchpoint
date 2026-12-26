@@ -121,6 +121,9 @@ internal static class Endpoints
         api.MapGet("users", (Guid? organisation, bool? staff, Guid? after, Actor actor, AccountService accounts, CancellationToken ct) =>
             accounts.UsersAsync(actor, organisation, staff ?? false, after, ct)).Needs(Permission.ReadUsers).Answers<IReadOnlyList<UserView>>("listUsers");
 
+        api.MapGet("users/{id:guid}", async (Guid id, Actor actor, AccountService accounts, CancellationToken ct) =>
+            (await accounts.UserAsync(actor, id, ct)).ToResult()).Needs(Permission.ReadUsers).Answers<UserView>("getUser");
+
         // WriteUsers or WriteStaff: the service knows whose account it is.
         api.MapPost("users", async (NewUser request, Actor actor, AccountService accounts, CancellationToken ct) =>
             (await accounts.AddUserAsync(actor, request, ct)).ToResult(u => Results.Created($"/api/v1/users/{u.Id}", u))).Needs(Permission.WriteUsers).Answers<UserView>("addUser", StatusCodes.Status201Created);

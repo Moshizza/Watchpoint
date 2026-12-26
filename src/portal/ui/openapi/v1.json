@@ -354,7 +354,7 @@
         "operationId": "addCustomer",
         "parameters": [
           {
-            "name": "partner",
+            "name": "customer",
             "in": "path",
             "required": true,
             "schema": {
@@ -363,7 +363,7 @@
             }
           },
           {
-            "name": "customer",
+            "name": "partner",
             "in": "path",
             "required": true,
             "schema": {
@@ -385,7 +385,7 @@
         "operationId": "removeCustomer",
         "parameters": [
           {
-            "name": "partner",
+            "name": "customer",
             "in": "path",
             "required": true,
             "schema": {
@@ -394,7 +394,7 @@
             }
           },
           {
-            "name": "customer",
+            "name": "partner",
             "in": "path",
             "required": true,
             "schema": {
@@ -418,6 +418,14 @@
         "operationId": "listUsers",
         "parameters": [
           {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "organisation",
             "in": "query",
             "schema": {
@@ -430,14 +438,6 @@
             "in": "query",
             "schema": {
               "type": "boolean"
-            }
-          },
-          {
-            "name": "after",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
             }
           }
         ],
@@ -487,6 +487,35 @@
       }
     },
     "/api/v1/users/{id}": {
+      "get": {
+        "tags": [
+          "Watchpoint.Portal.Tests"
+        ],
+        "operationId": "getUser",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserView"
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "tags": [
           "Watchpoint.Portal.Tests"
@@ -898,10 +927,11 @@
         ],
         "parameters": [
           {
-            "name": "status",
+            "name": "after",
             "in": "query",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             }
           },
           {
@@ -912,11 +942,10 @@
             }
           },
           {
-            "name": "after",
+            "name": "status",
             "in": "query",
             "schema": {
-              "type": "string",
-              "format": "uuid"
+              "type": "string"
             }
           }
         ],
@@ -1350,14 +1379,14 @@
         ],
         "parameters": [
           {
-            "name": "installation",
+            "name": "after",
             "in": "query",
             "schema": {
               "type": "string"
             }
           },
           {
-            "name": "after",
+            "name": "installation",
             "in": "query",
             "schema": {
               "type": "string"
