@@ -139,7 +139,6 @@ public sealed class PtzTests
                 node.Cameras.InUse = false;
                 break;
             case "sessionEnded":
-                node.Time.Advance(TimeSpan.FromHours(12));
                 break;
             case "shutdown":
                 await gone.CancelAsync();
@@ -149,7 +148,7 @@ public sealed class PtzTests
                 break;
         }
 
-        await node.AdvanceAsync(TimeSpan.FromSeconds(1), () => client.Served.IsCompleted);
+        await node.AdvanceAsync(reason == "sessionEnded" ? TimeSpan.FromHours(12) : TimeSpan.FromSeconds(1), () => client.Served.IsCompleted);
         await client.Served;
         node.Lock.Ended.ShouldBe([node.Lock.Moves[0].Caller.Source]);
         node.Lock.LetGo.Count.ShouldBe(reason == "rightLost" ? 1 : 0);
