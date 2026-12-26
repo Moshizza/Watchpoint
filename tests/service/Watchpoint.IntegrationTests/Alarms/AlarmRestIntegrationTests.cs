@@ -387,6 +387,15 @@ public sealed class AlarmRestIntegrationTests(AlarmDesktopNodeFixture node) : IC
             {
                 deleted.IsSuccessStatusCode.ShouldBeFalse();
             }
+
+            // The file of the comment no longer waits for one: twenty more are taken, and not the next.
+            for (var i = 0; i < 20; i++)
+            {
+                (await UploadAsync(sender, mine.Id)).Status.ShouldBe(HttpStatusCode.Created, $"file {i}");
+            }
+
+            (await UploadAsync(sender, mine.Id)).Status.ShouldBe(HttpStatusCode.Conflict);
+            (await UploadAsync(sender, other.Id)).Status.ShouldBe(HttpStatusCode.Created);
         }
     }
 

@@ -745,6 +745,9 @@
       "unavailable": "Ce type d'action d'alarme n'est pas disponible sur ce serveur."
     },
     "already_acknowledged": "Cette alarme est déjà acquittée.",
+    "attachment": {
+      "too_many_waiting": "Vous avez envoyé pour cette alarme {max} fichiers qui ne sont encore dans aucun commentaire. Joignez-les à un commentaire avant d'en envoyer d'autres."
+    },
     "batch": {
       "too_large": "Trop d'alarmes dans une seule requête."
     },

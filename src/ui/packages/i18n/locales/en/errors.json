@@ -745,6 +745,9 @@
       "unavailable": "This kind of alarm action is not available on this server."
     },
     "already_acknowledged": "This alarm is already acknowledged.",
+    "attachment": {
+      "too_many_waiting": "You have sent {max} files for this alarm that are in no comment yet. Name them in a comment before you send more."
+    },
     "batch": {
       "too_large": "Too many alarms in one request."
     },

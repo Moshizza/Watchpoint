@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -30,7 +31,7 @@ public sealed class AttachmentTests : AlarmRig
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private AlarmAttachmentPolicy Policy => new(_runtime, _rights, _history, _history);
+    private AlarmAttachmentPolicy Policy => new(_runtime, _rights, _history, _history, _files);
 
     private AlarmService Service(bool files = true) =>
         new(_runtime, new FakeOperations(new AlarmActionHandler(_runtime, _rights, _time), _partitions), _rights, _time, files ? _files : null, files ? _files : null);
@@ -137,25 +138,65 @@ public sealed class AttachmentTests : AlarmRig
     }
 
     [Fact]
-    public async Task ALM_U_251_Files_go_with_the_alarm_when_the_history_no_longer_has_it()
+    public async Task ALM_U_251_The_daily_round_lets_go_of_what_no_comment_names_and_of_what_the_history_no_longer_has()
     {
         var open = Raise(Load(), Ids.D1).Id;
-        var (kept, gone, young) = (AlarmId.New(), AlarmId.New(), AlarmId.New());
-        _history.Alarms[kept] = _t0.AddDays(-40);
-        FileId[] old = [_files.Add(open, _me, _t0.AddDays(-40)), _files.Add(kept, _me, _t0.AddDays(-40)), _files.Add(gone, _me, _t0.AddDays(-40)), _files.Add(gone, _me, _t0.AddDays(-39))];
-        var recent = _files.Add(young, _me, _t0.AddDays(-6));
+        var unwritten = Raise(Load("other"), Ids.D2).Id;
+        var (closed, gone) = (AlarmId.New(), AlarmId.New());
+        _history.Alarms[open] = _t0;
+        _history.Alarms[closed] = _t0.AddDays(-40);
+        var old = _t0.AddDays(-39);
+        FileId[] files =
+        [
+            _files.Add(open, _me, old), _files.Add(open, _me, old), _files.Add(open, _me, _t0.AddDays(-6)),
+            _files.Add(closed, _me, old), _files.Add(closed, _me, old),
+            _files.Add(gone, _me, old), _files.Add(gone, _me, old),
+            _files.Add(unwritten, _me, old),
+        ];
+        _history.Named.AddRange([files[0], files[3], files[5]]);
         var cleaner = new AlarmAttachmentCleaner(_runtime, new AlwaysHeldLeaseGate(), _time, NullLogger<AlarmAttachmentCleaner>.Instance, _history, _files, _files);
 
-        async Task<bool[]> UsedAsync() => [.. await Task.WhenAll(old.Append(recent).Select(async f => (await _files.GetAsync(f, Ct)).Count > 0))];
+        async Task<bool[]> UsedAsync() => [.. await Task.WhenAll(files.Select(async f => (await _files.GetAsync(f, Ct)).Count > 0))];
 
         // The history does not answer: nothing is known, nothing is let go.
         _history.Fails = true;
         (await cleaner.CleanAsync(Ct)).ShouldBe(0);
         (await UsedAsync()).ShouldAllBe(u => u);
 
+        // An open alarm the history does not have yet keeps everything.
         _history.Fails = false;
-        (await cleaner.CleanAsync(Ct)).ShouldBe(1);
-        (await UsedAsync()).ShouldBe([true, true, false, false, true]);
+        (await cleaner.CleanAsync(Ct)).ShouldBe(4);
+        (await UsedAsync()).ShouldBe([true, false, true, true, false, false, false, true]);
+        (await cleaner.CleanAsync(Ct)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task ALM_U_252_Only_so_many_files_of_a_person_wait_for_a_comment()
+    {
+        var alarm = Raise(Load(), Ids.D1).Id;
+        var user = new LiveOrderTests.User();
+        var target = new UploadTarget("alarms", "alarm", alarm.Value);
+        async Task<Error?> RefusedAsync() => await Policy.RefuseUploadAsync(target, user, Ct);
+        _history.Alarms[alarm] = _t0;
+
+        // Those of others, and those for another alarm, do not count.
+        for (var i = 0; i < 19; i++)
+        {
+            _files.Add(alarm, user.UserId);
+            _files.Add(alarm, UserId.New());
+            _files.Add(AlarmId.New(), user.UserId);
+        }
+
+        (await RefusedAsync()).ShouldBeNull();
+        var last = _files.Add(alarm, user.UserId);
+        var refused = (await RefusedAsync()).ShouldNotBeNull();
+        (refused.Kind, refused.Code.Value, refused.Args["max"]).ShouldBe((ErrorKind.Conflict, AlarmErrors.AttachmentsWaiting, 20));
+
+        // One that a comment names no longer waits; without an answer of the history all of them do.
+        _history.Named.Add(last);
+        (await RefusedAsync()).ShouldBeNull();
+        _history.Fails = true;
+        (await RefusedAsync()).ShouldNotBeNull();
     }
 
     private sealed class FakeFiles : IFileStore, IFileReferences
@@ -189,12 +230,8 @@ public sealed class AttachmentTests : AlarmRig
 
         public Task<IReadOnlyList<FileRef>> GetAsync(FileId file, CancellationToken ct) => Task.FromResult<IReadOnlyList<FileRef>>([.. _references.Where(r => r.File == file)]);
 
-        public Task<Result> ReplaceForEntityAsync(string ownerModule, string entityType, Guid entityId, IReadOnlyList<FileRef> references, DbConnection? connection, DbTransaction? transaction, CancellationToken ct)
-        {
-            _references.RemoveAll(r => r.OwnerModule == ownerModule && r.EntityType == entityType && r.EntityId == entityId);
-            _references.AddRange(references);
-            return Task.FromResult(Result.Success());
-        }
+        public Task<Result> ReplaceForEntityAsync(string ownerModule, string entityType, Guid entityId, IReadOnlyList<FileRef> references, DbConnection? connection, DbTransaction? transaction, CancellationToken ct) =>
+            throw new NotSupportedException();
 
         public Task<Result<FileInfo>> PutAsync(NewFile file, Stream content, CancellationToken ct) => throw new NotSupportedException();
 
@@ -206,13 +243,23 @@ public sealed class AttachmentTests : AlarmRig
 
         public Task<Result> AddAsync(FileRef reference, CancellationToken ct) => throw new NotSupportedException();
 
-        public Task<Result> RemoveAsync(FileRef reference, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<FileInfo>> FilesOfAsync(string ownerModule, string entityType, Guid entityId, CancellationToken ct) => Task.FromResult<IReadOnlyList<FileInfo>>(
+            [.. _references.Where(r => r.OwnerModule == ownerModule && r.EntityType == entityType && r.EntityId == entityId).Select(r => _all[r.File]).Where(f => f.State == FileState.Available)]);
+
+        public Task<Result> RemoveAsync(FileRef reference, CancellationToken ct)
+        {
+            _references.Remove(reference);
+            return Task.FromResult(Result.Success());
+        }
     }
 
     /// <summary>The history, and the history as one reader sees it.</summary>
     private sealed class FakeHistory : IHistoryQueries, IAlarmHistoryReader
     {
         public Dictionary<AlarmId, DateTimeOffset> Alarms { get; } = [];
+
+        /// <summary>Gets the files the comment of every alarm names.</summary>
+        public List<FileId> Named { get; } = [];
 
         public bool Visible { get; set; } = true;
 
@@ -254,7 +301,13 @@ public sealed class AttachmentTests : AlarmRig
         /// <summary>The first record may be a little younger than the alarm.</summary>
         public Task<Result<IReadOnlyList<AlarmTimelineEntry>>> GetAlarmTimelineAsync(AlarmId id, CancellationToken ct) => Task.FromResult<Result<IReadOnlyList<AlarmTimelineEntry>>>(
             Fails ? Error.Create(ErrorKind.Unavailable, "history.unavailable")
-            : Alarms.TryGetValue(id, out var at) ? new List<AlarmTimelineEntry> { new(at.AddHours(2), Guid.NewGuid(), "alarm.raised", null, null, null, default) } : new List<AlarmTimelineEntry>());
+            : Alarms.TryGetValue(id, out var at) ?
+                new List<AlarmTimelineEntry>
+                {
+                    new(at.AddHours(2), Guid.NewGuid(), "alarm.raised", null, null, null, default),
+                    new(at.AddHours(3), Guid.NewGuid(), "alarm.commented", null, null, null, JsonSerializer.SerializeToElement(new { state = "active", detail = new { text = "seen", attachments = Named.Select(f => f.ToString()) } })),
+                }
+            : new List<AlarmTimelineEntry>());
 
         public Task<Result<Page<CommandHistoryRow>>> QueryCommandsAsync(CommandHistoryQuery query, PageRequest page, CancellationToken ct) => throw new NotSupportedException();
 

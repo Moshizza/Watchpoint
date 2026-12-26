@@ -36,4 +36,12 @@ public interface IFileReferences
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The references.</returns>
     Task<IReadOnlyList<FileRef>> GetAsync(FileId file, CancellationToken ct);
+
+    /// <summary>The available files an entity uses.</summary>
+    /// <param name="ownerModule">The module.</param>
+    /// <param name="entityType">The entity type.</param>
+    /// <param name="entityId">The entity.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The files, each once.</returns>
+    Task<IReadOnlyList<FileInfo>> FilesOfAsync(string ownerModule, string entityType, Guid entityId, CancellationToken ct);
 }

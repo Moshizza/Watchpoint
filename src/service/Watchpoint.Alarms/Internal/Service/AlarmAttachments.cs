@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Lifecycle;
 using Watchpoint.Api.Contracts;
@@ -28,6 +29,9 @@ internal static class AlarmAttachments
     /// <summary>The most files of one comment.</summary>
     public const int MaxPerComment = 10;
 
+    /// <summary>The most files a person has sent for one alarm and not named in a comment yet.</summary>
+    public const int MaxWaiting = 20;
+
     /// <summary>How far the time an alarm was raised at may be from its first record: the event may be older, and clocks may differ.</summary>
     private static readonly TimeSpan _around = TimeSpan.FromDays(30);
 
@@ -55,6 +59,17 @@ internal static class AlarmAttachments
             return error;
         }
 
+        return await RaisedAtAsync(history, alarm, timeline, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>When an alarm of the history was raised.</summary>
+    /// <param name="history">The history.</param>
+    /// <param name="alarm">The alarm.</param>
+    /// <param name="timeline">Its timeline.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The time, <see langword="null"/> when the history does not have the alarm, or why it could not answer.</returns>
+    public static async Task<Result<DateTimeOffset?>> RaisedAtAsync(IHistoryQueries history, AlarmId alarm, IReadOnlyList<AlarmTimelineEntry> timeline, CancellationToken ct)
+    {
         if (timeline.Count == 0)
         {
             return (DateTimeOffset?)null;
@@ -62,7 +77,25 @@ internal static class AlarmAttachments
 
         var first = timeline[0].Time;
         var page = await history.QueryAlarmsAsync(new AlarmHistoryQuery(first - _around, first + _around, Id: alarm), new PageRequest(1), ct).ConfigureAwait(false);
-        return page.TryGetValue(out var found, out error) ? found.Items.Count == 0 ? (DateTimeOffset?)null : found.Items[0].RaisedAt : error;
+        return page.TryGetValue(out var found, out var error) ? found.Items.Count == 0 ? (DateTimeOffset?)null : found.Items[0].RaisedAt : error;
+    }
+
+    /// <summary>The files the comments of an alarm name.</summary>
+    /// <param name="timeline">Its timeline.</param>
+    /// <returns>The files.</returns>
+    public static IReadOnlySet<FileId> Named(IEnumerable<AlarmTimelineEntry> timeline)
+    {
+        var named = new HashSet<FileId>();
+        foreach (var entry in timeline.Where(e => e.Kind == "alarm.commented"))
+        {
+            if (entry.Body is { ValueKind: JsonValueKind.Object } body && body.TryGetProperty("detail", out var detail) && detail.ValueKind == JsonValueKind.Object
+                && detail.TryGetProperty("attachments", out var files) && files.ValueKind == JsonValueKind.Array)
+            {
+                named.UnionWith(files.EnumerateArray().Where(f => f.ValueKind == JsonValueKind.String && f.TryGetGuid(out _)).Select(f => FileId.From(f.GetGuid())));
+            }
+        }
+
+        return named;
     }
 }
 
@@ -74,7 +107,8 @@ internal static class AlarmAttachments
 /// <param name="rights">The rights.</param>
 /// <param name="history">The history, which closed alarms are read from.</param>
 /// <param name="reader">The history as one person sees it.</param>
-internal sealed class AlarmAttachmentPolicy(AlarmRuntime runtime, AlarmActionRights rights, IHistoryQueries history, IAlarmHistoryReader reader) : IFileAccessPolicy
+/// <param name="used">The files of an alarm.</param>
+internal sealed class AlarmAttachmentPolicy(AlarmRuntime runtime, AlarmActionRights rights, IHistoryQueries history, IAlarmHistoryReader reader, IFileReferences used) : IFileAccessPolicy
 {
     /// <inheritdoc />
     public string Category => AlarmAttachments.Category;
@@ -84,6 +118,24 @@ internal sealed class AlarmAttachmentPolicy(AlarmRuntime runtime, AlarmActionRig
         target is { OwnerModule: AlarmAttachments.OwnerModule, EntityType: AlarmAttachments.EntityType }
         && runtime.Find(AlarmId.From(target.EntityId)) is { State: not AlarmState.Closed } alarm
         && rights.Check(new AlarmAction(AlarmActionVerb.Comment, [alarm.Id], AlarmEndpoints.Actor(user)), alarm).IsSuccess);
+
+    /// <inheritdoc />
+    public async ValueTask<Error?> RefuseUploadAsync(UploadTarget? target, ICurrentUser user, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        var sent = (await used.FilesOfAsync(AlarmAttachments.OwnerModule, AlarmAttachments.EntityType, target.EntityId, ct).ConfigureAwait(false)).Where(f => f.CreatedBy == user.UserId).ToList();
+        if (sent.Count < AlarmAttachments.MaxWaiting)
+        {
+            return null;
+        }
+
+        // Without an answer of the history all of them count as waiting.
+        var timeline = await history.GetAlarmTimelineAsync(AlarmId.From(target.EntityId), ct).ConfigureAwait(false);
+        var named = AlarmAttachments.Named(timeline.TryGetValue(out var entries, out _) ? entries : []);
+        return sent.Count(f => !named.Contains(f.Id)) < AlarmAttachments.MaxWaiting
+            ? null
+            : Error.Conflict(AlarmErrors.AttachmentsWaiting, ("max", AlarmAttachments.MaxWaiting));
+    }
 
     /// <inheritdoc />
     public async ValueTask<bool> CanReadAsync(FileInfo file, IReadOnlyList<FileRef> references, ICurrentUser user, CancellationToken ct)

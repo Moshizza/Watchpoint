@@ -4,13 +4,14 @@ using Watchpoint.Alarms.Internal.Lifecycle;
 using Watchpoint.Files.Contracts;
 using Watchpoint.History.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Time;
 
 namespace Watchpoint.Alarms.Internal.Service;
 
 /// <summary>
-/// Lets go of the files of alarms that the retention of the history has removed (spec ALM §7.4), once a day on one node; the collector of the
-/// files module then deletes them.
+/// Lets go of the files that no comment names and of those of alarms that the retention of the history has removed (spec ALM §7.4), once a day on
+/// one node; the collector of the files module then deletes them.
 /// </summary>
 /// <param name="runtime">The alarms.</param>
 /// <param name="gate">The lease of the node that does it.</param>
@@ -36,7 +37,7 @@ internal sealed class AlarmAttachmentCleaner(AlarmRuntime runtime, ILeaseGate ga
 
     /// <summary>One round.</summary>
     /// <param name="ct">Cancellation.</param>
-    /// <returns>How many alarms' files were let go.</returns>
+    /// <returns>How many files were let go.</returns>
     public async Task<int> CleanAsync(CancellationToken ct)
     {
         if (history is null || files is null || references is null)
@@ -46,28 +47,60 @@ internal sealed class AlarmAttachmentCleaner(AlarmRuntime runtime, ILeaseGate ga
 
         var until = time.GetUtcNow() - MinAge;
         var gone = 0;
-        var known = new HashSet<AlarmId>();
+        var asked = new HashSet<AlarmId>();
         foreach (var file in (await files.ListAsync(AlarmAttachments.Category, ct).ConfigureAwait(false)).Where(f => f.CreatedAt < until))
         {
-            if (AlarmAttachments.AlarmOf(await references.GetAsync(file.Id, ct).ConfigureAwait(false)) is not { } alarm || !known.Add(alarm) || runtime.Find(alarm) is not null)
+            if (AlarmAttachments.AlarmOf(await references.GetAsync(file.Id, ct).ConfigureAwait(false)) is not { } alarm || !asked.Add(alarm))
             {
                 continue;
             }
 
-            if (!(await AlarmAttachments.RaisedAtAsync(history, alarm, ct).ConfigureAwait(false)).TryGetValue(out var raisedAt, out var error))
+            if (!(await KeptAsync(history, alarm, ct).ConfigureAwait(false)).TryGetValue(out var kept, out var error))
             {
                 // Without an answer nothing is known: the next round asks again.
                 AlarmsLog.AttachmentsNotCleaned(logger, error.Code.Value);
                 return gone;
             }
 
-            if (raisedAt is null && (await references.ReplaceForEntityAsync(AlarmAttachments.OwnerModule, AlarmAttachments.EntityType, alarm.Value, [], null, null, ct).ConfigureAwait(false)).IsSuccess)
+            // All files of the alarm at once, so that the history is asked once for each alarm.
+            foreach (var old in (await references.FilesOfAsync(AlarmAttachments.OwnerModule, AlarmAttachments.EntityType, alarm.Value, ct).ConfigureAwait(false))
+                .Where(f => f.CreatedAt < until && kept?.Contains(f.Id) == false))
             {
-                gone++;
+                foreach (var reference in (await references.GetAsync(old.Id, ct).ConfigureAwait(false)).Where(r => AlarmAttachments.AlarmOf([r]) == alarm))
+                {
+                    gone += (await references.RemoveAsync(reference, ct).ConfigureAwait(false)).IsSuccess ? 1 : 0;
+                }
             }
         }
 
         return gone;
+    }
+
+    /// <summary>
+    /// The files an alarm keeps: those its comments name, and none once the history no longer has it. <see langword="null"/> while an open alarm is
+    /// not in the history yet: then nothing is known.
+    /// </summary>
+    private async Task<Result<IReadOnlySet<FileId>?>> KeptAsync(IHistoryQueries history, AlarmId alarm, CancellationToken ct)
+    {
+        if (!(await history.GetAlarmTimelineAsync(alarm, ct).ConfigureAwait(false)).TryGetValue(out var timeline, out var error))
+        {
+            return error;
+        }
+
+        if (runtime.Find(alarm) is null)
+        {
+            if (!(await AlarmAttachments.RaisedAtAsync(history, alarm, timeline, ct).ConfigureAwait(false)).TryGetValue(out var raisedAt, out error))
+            {
+                return error;
+            }
+
+            if (raisedAt is null)
+            {
+                return Result.Success<IReadOnlySet<FileId>?>(new HashSet<FileId>());
+            }
+        }
+
+        return Result.Success(timeline.Count == 0 ? null : AlarmAttachments.Named(timeline));
     }
 
     /// <inheritdoc />

@@ -159,6 +159,8 @@ public sealed class DocumentSeamTests
 
         public Task<Result> RemoveAsync(FileRef reference, CancellationToken ct) => throw new NotSupportedException();
 
+        public Task<IReadOnlyList<Watchpoint.Files.Contracts.FileInfo>> FilesOfAsync(string ownerModule, string entityType, Guid entityId, CancellationToken ct) => throw new NotSupportedException();
+
         public Task<IReadOnlyList<FileRef>> GetAsync(FileId file, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<Result<FileInfo>> PutAsync(NewFile file, Stream content, CancellationToken ct) => throw new NotSupportedException();
