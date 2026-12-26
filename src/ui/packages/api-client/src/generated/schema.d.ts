@@ -5382,6 +5382,25 @@ export interface components {
             code: null | string;
             assertion: null | string;
         };
+        ModemSettings: {
+            node?: null | string;
+            port?: null | string;
+            /**
+             * Format: int32
+             * @default 115200
+             */
+            baud: number;
+            /** @default none */
+            parity: string;
+            /** @default none */
+            flowControl: string;
+            host?: null | string;
+            /**
+             * Format: int32
+             * @default 0
+             */
+            tcpPort: number;
+        };
         NodeFootprintDto: {
             components: {
                 [key: string]: string;
@@ -5916,6 +5935,7 @@ export interface components {
              */
             timeoutSeconds: number;
             tls?: null | components["schemas"]["TlsSettings"];
+            modem?: null | components["schemas"]["ModemSettings"];
         };
         /**
          * @default none

@@ -45,7 +45,7 @@ public sealed record AlarmOwner(UserId? User, UserGroupId? Group);
 public sealed record ProcedureAnswer(string Value, bool FalseAlarm = false);
 
 /// <summary>Who does something to an alarm (spec ALM §7.3).</summary>
-/// <param name="User">The user; <see langword="null"/> for the system.</param>
+/// <param name="User">The person, or the identity an automation acts as (without a session): their rights decide; <see langword="null"/> for the system.</param>
 /// <param name="Session">The session.</param>
 /// <param name="ClientKind">The client kind.</param>
 /// <param name="WorkstationId">The id of the workstation of the session, when it has one.</param>

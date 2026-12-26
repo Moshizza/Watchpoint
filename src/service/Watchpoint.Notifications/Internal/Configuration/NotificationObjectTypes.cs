@@ -8,6 +8,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Templates;
+using Watchpoint.Notifications.Internal.Channels.Sms.Modem;
 using Watchpoint.Notifications.Internal.Contacts;
 using Watchpoint.Notifications.Internal.Rosters;
 using Watchpoint.Notifications.Internal.Storage;
@@ -156,8 +157,28 @@ internal sealed class ChannelObjectType(NotificationConfigStore store, ChannelVa
         }
 
         problems.AddRange(ChannelSecrets.AskAgain(stored.Values.FirstOrDefault(c => c.Id == id)?.Document, document, []));
-
+        problems.AddRange(ModemDesk.AlreadyUsed(document, Others(id, stored.Values, draft)));
         return problems;
+    }
+
+    /// <summary>The other channels as the draft leaves them.</summary>
+    private static IEnumerable<ChannelDocument> Others(Guid id, IEnumerable<StoredChannel> stored, IDraftView? draft)
+    {
+        var entries = (draft?.Entries ?? []).Where(e => e.Ref.Type == ChannelType).ToList();
+        return stored.Where(c => c.Id != id && !entries.Exists(e => e.Ref.Id == c.Id)).Select(c => c.Document)
+            .Concat(entries.Where(e => e.Ref.Id != id && e.Operation != EntryOperation.Delete).Select(Read).OfType<ChannelDocument>());
+
+        static ChannelDocument? Read(DraftEntry entry)
+        {
+            try
+            {
+                return entry.Content is { } content ? NotificationsJson.Deserialize<ChannelDocument>(content) : null;
+            }
+            catch (JsonException)
+            {
+                return null; // The problem of that entry.
+            }
+        }
     }
 }
 
