@@ -58,7 +58,7 @@ public sealed class SupervisionPartsTests
     }
 
     [Fact]
-    public async Task HST_U_061_What_a_child_must_not_say_is_taken_out_of_its_lines()
+    public async Task HST_U_062_What_a_child_must_not_say_is_taken_out_of_its_lines()
     {
         await using var h = new SupervisorHarness();
         h.Launcher.Configure = (_, child) => child.StandardError = new MemoryStream(Encoding.UTF8.GetBytes("open secret://1\n"));

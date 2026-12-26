@@ -23,11 +23,9 @@ public sealed class SimLoadTests(PostgresContainerFixture postgres)
             new ContractNodeOptions { Seed = false });
         var manager = node.Get<IConnectionManager>();
 
-        // Business hours (C-SIM §6.2) are weekday 08:00-18:00 local, or the engine runs at 1/10th rate: the test picks
-        // whichever fixed UTC-offset zone makes "now" fall there, so this does not depend on when it happens to run.
-        var timeZone = BusinessHourTimeZoneId(DateTimeOffset.UtcNow);
+        // Stress is the same load at any time (C-SIM §6.2): this does not depend on when it runs.
         var connection = await Simulators.ConnectAsync(node,
-            $$"""{ "mode": "embedded", "profile": "campus", "activity": "stress", "timeZone": "{{timeZone}}" }""");
+            """{ "mode": "embedded", "profile": "campus", "activity": "stress" }""");
 
         // Campus (C-SIM §4): 400 doors + 400 readers + 40 areas + 400 zones + 100/100/50 IO = 1,490 devices. The
         // import after connect can still be catching up on the first devices' reports; "sustains load" (SIM-I-005)
@@ -52,38 +50,6 @@ public sealed class SimLoadTests(PostgresContainerFixture postgres)
         // PIP-I-010's own benchmark is a generic pipeline target (≥5,000/s indicative, fails below 1,000/s); this test
         // asks the same question of the simulator's own stress profile, with margin for a loaded CI runner.
         throughput.ShouldBeGreaterThanOrEqualTo(500, $"accepted {accepted} observations in {elapsed.TotalSeconds:0.0} s ({throughput:0} /s)");
-    }
-
-    /// <summary>A fixed (no-DST) UTC-offset time zone id whose local time for <paramref name="utcNow"/> is a weekday,
-    /// 09:00-17:00 (comfortably inside C-SIM's 08:00-18:00 business-hour window for the whole test).</summary>
-    private static string BusinessHourTimeZoneId(DateTimeOffset utcNow)
-    {
-        for (var offsetHours = -12; offsetHours <= 14; offsetHours++)
-        {
-            var id = offsetHours switch
-            {
-                0 => "Etc/UTC",
-                < 0 => $"Etc/GMT+{-offsetHours}",
-                _ => $"Etc/GMT-{offsetHours}",
-            };
-            TimeZoneInfo zone;
-            try
-            {
-                zone = TimeZoneInfo.FindSystemTimeZoneById(id);
-            }
-            catch (TimeZoneNotFoundException)
-            {
-                continue;
-            }
-
-            var local = TimeZoneInfo.ConvertTime(utcNow, zone);
-            if (local.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday) && local.Hour is >= 9 and < 17)
-            {
-                return id;
-            }
-        }
-
-        throw new InvalidOperationException($"No fixed-offset zone puts {utcNow:O} in a weekday business hour.");
     }
 }
 
