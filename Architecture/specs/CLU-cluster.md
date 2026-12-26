@@ -57,8 +57,8 @@ Watchpoint.Cluster/
 The host module (`Watchpoint.Host/Modules/ClusterModule.cs`, after PIP in the catalogue) calls `AddWatchpointCluster`;
 without `Cluster:Enabled` nothing is registered and the PIP defaults stay (`SingleNodeWorkOwnership`,
 `AlwaysHeldLeaseGate`: one node owns everything, M1). With it, `IWorkOwnership` and `ILeaseGate` are replaced,
-`IClusterLifecycle` starts in phase `Infrastructure` (order 30, after the event log streams) and stops there at
-shutdown, after the workers drained: ownership stops, held leases are released (the others take them at once
+`IClusterLifecycle` starts in phase `Infrastructure` (order 30, after the event log streams) and stops at
+shutdown in phase `Schema`, before the bundled event log server that it needs (T9.01c) and after the workers drained: ownership stops, held leases are released (the others take them at once
 instead of after expiry), the node writes `Left`. The cluster uses its own NATS connection to the local server
 (`IEventLogConnectionOptions`, PIP), so renewals never queue behind log traffic. The buckets are opened in the
 background until JetStream answers; until then every write fails and counts against the quorum.
