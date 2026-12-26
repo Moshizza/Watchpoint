@@ -3114,6 +3114,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/automations/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Go through an automation, published or not, without doing anything */
+        post: operations["Automations_Test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/automations/hooks/{id}": {
         parameters: {
             query?: never;
@@ -6213,13 +6230,20 @@ export interface components {
             version: number;
         };
         TestBody: {
-            channelInstance: null | string;
-            address: null | string;
+            document: null | components["schemas"]["JsonElement"];
+            trigger: null | components["schemas"]["JsonElement"];
+            steps: null | {
+                [key: string]: components["schemas"]["TestStepBody"];
+            };
         };
         TestConditionBody: {
             expression: null | string;
             /** Format: uuid */
             deviceId: null | string;
+        };
+        TestStepBody: {
+            outcome: components["schemas"]["TrialOutcome"];
+            answer: null | string;
         };
         ThresholdDto: {
             metric: string;
@@ -6248,6 +6272,8 @@ export interface components {
             group: null | string;
             message: null | string;
         };
+        /** @enum {unknown} */
+        TrialOutcome: "succeeded" | "failed" | "timedOut";
         UnitsForecastDto: {
             /** Format: double */
             current: number;
@@ -20332,6 +20358,75 @@ export interface operations {
         requestBody?: {
             content: {
                 "application/json": null | components["schemas"]["HookSecretBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Automations_Test: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["TestBody"];
             };
         };
         responses: {

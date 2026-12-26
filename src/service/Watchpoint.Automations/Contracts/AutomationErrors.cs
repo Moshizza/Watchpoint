@@ -186,6 +186,9 @@ public static class AutomationErrors
     /// <summary>The condition of a property trigger names no property, so that nothing tells when it changes.</summary>
     public const string TriggerNoProperty = "aut.trigger.no_property";
 
+    /// <summary>A dry run took too long and was given up.</summary>
+    public const string TestTooLong = "aut.test.too_long";
+
     /// <summary>A secret for a webhook was asked for, and the automation has another trigger.</summary>
     public const string HookNotWebhook = "aut.hook.not_webhook";
 
