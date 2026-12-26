@@ -169,7 +169,8 @@ stored in a registered category. v1 categories:
 Permission checks are delegated: each category registers an `IFileAccessPolicy` (`CanUpload`,
 `CanRead(file, references, user)`, `CanDelete`) — e.g. VID checks `video.export` + device scope of the clip. The policy is
 asked about the file **and the entities that reference it** (an upload names its target entity), not only about a general
-permission. A category without a policy refuses everyone. A user without the right gets `files.file.not_found` (404), as for
+permission. A policy may refuse an upload of somebody who may send with a reason of its own (`RefuseUpload`, e.g. too many
+files). A category without a policy refuses everyone. A user without the right gets `files.file.not_found` (404), as for
 a file that does not exist. PDF and SVG are served as attachments.
 
 Upload rules:

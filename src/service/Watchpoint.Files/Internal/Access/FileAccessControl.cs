@@ -16,6 +16,12 @@ internal sealed class FileAccessControl(IEnumerable<IFileAccessPolicy> policies,
             ? policy.CanUploadAsync(target, user, ct)
             : ValueTask.FromResult(false);
 
+    /// <summary>Why an upload is refused; <see langword="null"/> when it is not.</summary>
+    public async Task<Error?> RefuseUploadAsync(string category, UploadTarget? target, ICurrentUser user, CancellationToken ct) =>
+        await CanUploadAsync(category, target, user, ct).ConfigureAwait(false)
+            ? await _policies[category].RefuseUploadAsync(target, user, ct).ConfigureAwait(false)
+            : Error.Forbidden("common.forbidden");
+
     public async Task<Result<FileInfo>> ReadableAsync(FileId id, ICurrentUser user, CancellationToken ct)
     {
         var info = await store.GetInfoAsync(id, ct).ConfigureAwait(false);
