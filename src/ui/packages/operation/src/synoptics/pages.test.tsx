@@ -2,6 +2,8 @@ import 'vitest-canvas-mock';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import Konva from 'konva';
 import { describe, expect, it, vi } from 'vitest';
+import { alarmsExtension } from '../alarms/extension.tsx';
+import { alarm } from '../alarms/test-utils.ts';
 import { problem, renderOperation, type Handler } from '../test-support/harness.tsx';
 import { synopticsExtension } from './extension.tsx';
 
@@ -397,6 +399,294 @@ describe('keyboard and search', () => {
     const menu = screen.getByRole('menu', { name: 'Actions of the element' });
     fireEvent.keyDown(menu, { key: 'Escape' });
     expect(screen.queryByRole('menu')).toBeNull();
+    app.unmount();
+  });
+});
+
+describe('show on plan', () => {
+  const location = (id: string, parentId: string | null, name: string) => ({
+    id,
+    parentId,
+    name: { default: name, translations: {} },
+    kind: 'floor',
+  });
+  const places = {
+    'GET /api/v1/locations': () => ({
+      items: [location('site', null, 'Site'), location('floor', 'site', 'First floor')],
+      nextCursor: null,
+    }),
+  };
+  const announce = async (app: Awaited<ReturnType<typeof open>>, id: string) => {
+    await waitFor(() => expect(app.live.subscriptions.get('synoptics')?.filter).toEqual({ ids: [id] }));
+    act(() => app.live.emitSnapshot('synoptics', [{ id, version: 1, view: 'a', removed: false }], 1));
+  };
+
+  it('SYN-U-048 goes from "show on plan" to the plan of the deepest place, with the device in its link', async () => {
+    const app = await open('/synoptics/show/d1', {
+      ...places,
+      'GET /api/v1/devices/{id}': () => ({
+        id: 'd1',
+        type: { id: 'ac.door', version: '1.0.0' },
+        displayName: 'Door 1',
+        vendorName: 'x',
+        locationId: 'floor',
+      }),
+      'GET /api/v1/synoptics/for-device/{id}': () => ({
+        items: [
+          { id: 'p-site', location: 'site' },
+          { id: 'p1', location: 'floor' },
+        ],
+        nextCursor: null,
+      }),
+    });
+    await announce(app, 'p1');
+    expect(await screen.findByRole('navigation', { name: 'On this plan' })).toBeDefined();
+    // The plan took the place of the address that sent there.
+    expect((screen.getByRole('button', { name: 'Back' }) as HTMLButtonElement).disabled).toBe(true);
+    app.unmount();
+  });
+
+  it('SYN-U-045 says why when the device cannot be read, instead of waiting for ever', async () => {
+    const app = await open('/synoptics/show/d1', {
+      ...places,
+      'GET /api/v1/devices/{id}': () => problem(404, 'registry.device.not_found'),
+      'GET /api/v1/synoptics/for-device/{id}': () => ({ items: [], nextCursor: null }),
+    });
+    expect(await screen.findByRole('alert')).toBeDefined();
+    expect(screen.queryByText('Loading…')).toBeNull();
+    app.unmount();
+  });
+
+  it('SYN-U-048 says so when a linked device is not on the plan', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const app = await open('/synoptics/p1?focus=elsewhere');
+    await announce(app, 'p1');
+    expect(await screen.findByText('The device is not on this plan.')).toBeDefined();
+    width.mockRestore();
+    height.mockRestore();
+    app.unmount();
+  });
+
+  it('SYN-U-047 shows the places above the plan, each a way to its plan', async () => {
+    const asked: string[] = [];
+    const app = await open('/synoptics/p1', {
+      ...places,
+      'GET /api/v1/synoptics/{id}': () => ({ version: 1, document: { ...document('Plan'), location: 'floor' } }),
+      'GET /api/v1/synoptics/for-location/{id}': ({ request }) => {
+        asked.push(new URL(request.url).pathname);
+        return { items: [] };
+      },
+    });
+    await announce(app, 'p1');
+    const trail = await screen.findByRole('navigation', { name: 'Places above this plan' });
+    expect(within(trail).getByText('First floor').getAttribute('aria-current')).toBe('page');
+    fireEvent.click(within(trail).getByRole('button', { name: 'Site' }));
+    await waitFor(() => expect(asked).toEqual(['/api/v1/synoptics/for-location/site']));
+    app.unmount();
+  });
+});
+
+describe('following new critical alarms', () => {
+  const critical = (id: string, device: string) => alarm({ id, device, band: 'critical', priority: 10 });
+
+  it('SYN-U-046 does nothing while off, follows only an alarm that is new, and only offers to while somebody works', async () => {
+    const asked: string[] = [];
+    const app = await renderOperation({
+      routes: {
+        ...routes,
+        'GET /api/v1/site': () => ({ id: 's', name: { default: 'Main' }, defaultTimezone: 'UTC', version: 1 }),
+        'GET /api/v1/synoptics/for-device/{id}': ({ params }) => {
+          asked.push(params['id'] ?? '');
+          return { items: [], nextCursor: null };
+        },
+      },
+      signedIn: true,
+      initialEntries: ['/synoptics/p1'],
+      extensions: [synopticsExtension, alarmsExtension],
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    const follow = await screen.findByRole('checkbox', { name: 'Follow new critical alarms' });
+    act(() => app.live.emitSnapshot('alarms', [critical('old', 'd7')], 1));
+
+    act(() => app.live.emitDelta('alarms', critical('while-off', 'd8'), 2));
+    expect(screen.queryByText('New critical alarm')).toBeNull();
+
+    fireEvent.click(follow);
+    act(() => app.live.emitDelta('alarms', critical('old', 'd7'), 3));
+    expect(asked).toEqual([]);
+
+    // A turn of the wheel is work: the plan stays, and the alarm is offered.
+    fireEvent.wheel(window);
+    act(() => app.live.emitDelta('alarms', critical('busy', 'd9'), 4));
+    const offer = (await screen.findByText('New critical alarm')).closest('[role="status"]') as HTMLElement;
+    expect(asked).toEqual([]);
+    fireEvent.click(within(offer).getByRole('button', { name: 'Show on plan' }));
+    await waitFor(() => expect(asked).toEqual(['d9']));
+    app.unmount();
+  });
+
+  it('SYN-U-046 goes to a new critical alarm at once when nobody works in the plan', async () => {
+    const asked: string[] = [];
+    localStorage.clear();
+    const app = await renderOperation({
+      routes: {
+        ...routes,
+        'GET /api/v1/site': () => ({ id: 's', name: { default: 'Main' }, defaultTimezone: 'UTC', version: 1 }),
+        'GET /api/v1/synoptics/for-device/{id}': ({ params }) => {
+          asked.push(params['id'] ?? '');
+          return { items: [], nextCursor: null };
+        },
+      },
+      signedIn: true,
+      initialEntries: ['/synoptics/p1'],
+      extensions: [synopticsExtension, alarmsExtension],
+      platform: {
+        storage: { get: (k: string) => (k.startsWith('synoptics.follow.') ? 'true' : null), set: () => undefined },
+      },
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    await screen.findByRole('checkbox', { name: 'Follow new critical alarms' });
+    act(() => app.live.emitSnapshot('alarms', [], 1));
+    act(() => app.live.emitDelta('alarms', critical('new', 'd6'), 2));
+    await waitFor(() => expect(asked).toEqual(['d6']));
+    app.unmount();
+  });
+});
+
+describe('widgets on a plan', () => {
+  it('SYN-U-049 draws clock, counters and a video tile as text over the plan', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const widget = (id: string, kind: string, extra: object = {}) => ({
+      id,
+      layer: 'l',
+      type: 'widget',
+      widget: kind,
+      ...extra,
+    });
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/site': () => ({ id: 's', name: { default: 'Main' }, defaultTimezone: 'UTC', version: 1 }),
+      'GET /api/v1/synoptics/{id}': () => ({
+        version: 1,
+        document: {
+          ...document('Widgets'),
+          elements: [
+            widget('c', 'clock'),
+            widget('n', 'stateCounters', { location: 'loc-1' }),
+            widget('v', 'videoTile'),
+          ],
+        },
+      }),
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    expect(await screen.findByRole('region', { name: 'Clock' })).toBeDefined();
+    expect(screen.getByRole('region', { name: 'State counters' })).toBeDefined();
+    expect(
+      within(screen.getByRole('region', { name: 'Video' })).getByText('Video is not available yet.'),
+    ).toBeDefined();
+    width.mockRestore();
+    height.mockRestore();
+    app.unmount();
+  });
+});
+
+describe('list widgets on a plan', () => {
+  it('SYN-U-049 lists the alarms of a place as the server says them, and follows the events of the place', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const widget = (id: string, kind: string) => ({
+      id,
+      layer: 'l',
+      type: 'widget',
+      widget: kind,
+      filter: { locations: ['loc-1'] },
+    });
+    const app = await renderOperation({
+      routes: {
+        ...routes,
+        'GET /api/v1/site': () => ({ id: 's', name: { default: 'Main' }, defaultTimezone: 'UTC', version: 1 }),
+        'GET /api/v1/alarms': ({ request }) =>
+          new URL(request.url).searchParams.get('location') === 'loc-1' ? [{ id: 'in' }] : [],
+        'GET /api/v1/synoptics/{id}': () => ({
+          version: 1,
+          document: { ...document('Lists'), elements: [widget('a', 'alarmList'), widget('e', 'eventList')] },
+        }),
+      },
+      signedIn: true,
+      initialEntries: ['/synoptics/p1'],
+      extensions: [synopticsExtension, alarmsExtension],
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    await screen.findByRole('region', { name: 'Alarms' });
+    act(() =>
+      app.live.emitSnapshot(
+        'alarms',
+        [
+          alarm({ id: 'in', ruleKey: 'rule.inside', titleKey: '' }),
+          alarm({ id: 'out', ruleKey: 'rule.outside', titleKey: '' }),
+        ],
+        1,
+      ),
+    );
+    const list = screen.getByRole('region', { name: 'Alarms' });
+    expect(await within(list).findByText('rule.inside')).toBeDefined();
+    expect(within(list).queryByText('rule.outside')).toBeNull();
+    // The band in words and whether it was acknowledged; the row opens the alarm.
+    const row = within(list).getByRole('button', { name: /High.*rule\.inside/ });
+    expect(row.textContent).toMatch(/Active/);
+    act(() => app.liveStatus.set('disconnected'));
+    expect(await within(list).findByTestId('stale-note')).toBeDefined();
+    await waitFor(() => expect(app.live.subscriptions.get('events')?.filter).toEqual({ locationsSubtree: ['loc-1'] }));
+    width.mockRestore();
+    height.mockRestore();
+    app.unmount();
+  });
+});
+
+describe('the rest of a plan', () => {
+  it('SYN-U-041 asks which devices a group button stands for and says how many', async () => {
+    const asked: string[] = [];
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/synoptics/{id}': () => ({
+        version: 1,
+        document: {
+          ...document('Group'),
+          elements: [
+            {
+              id: 'g',
+              layer: 'l',
+              type: 'commandButton',
+              command: 'lockable.lock',
+              group: { types: ['ac.door'], location: 'loc-1' },
+              label: { en: 'Lock all' },
+            },
+          ],
+        },
+      }),
+      'GET /api/v1/devices': ({ request }) => {
+        asked.push(new URL(request.url).search);
+        return {
+          items: [
+            { id: 'd1', displayName: 'Door 1' },
+            { id: 'd2', displayName: 'Door 2' },
+          ],
+          nextCursor: null,
+        };
+      },
+      'GET /api/v1/devices/{id}/commands': () => [],
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Lock all' }));
+    const card = await screen.findByRole('dialog', { name: 'Element details' });
+    expect(await within(card).findByTestId('bulk-commands')).toBeDefined();
+    expect(within(card).getByTestId('bulk-commands').getAttribute('aria-label')).toMatch(/2/);
+    expect(asked.some((q) => q.includes('type=ac.door') && q.includes('location=loc-1'))).toBe(true);
     app.unmount();
   });
 });

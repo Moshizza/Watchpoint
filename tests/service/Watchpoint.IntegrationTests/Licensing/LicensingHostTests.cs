@@ -81,6 +81,15 @@ public sealed class RestrictedModeTests(RestrictedNodeFixture node) : IClassFixt
         signed.IsSuccess.ShouldBeTrue();
         signed.Value.Document.ShouldBe(request["document"]!.GetValue<string>());
 
+        // Who may manage the licence is told: here the administrator, the only person there is.
+        await ApiNodeFixture.PollAsync(async () =>
+        {
+            await using var connection = new NpgsqlConnection(node.ConnectionString);
+            await connection.OpenAsync(Ct);
+            await using var told = new NpgsqlCommand("SELECT count(*) FROM wp_notifications.requests WHERE kind = 'licence.due'", connection);
+            return await told.ExecuteScalarAsync(Ct) is 1L;
+        }, TestTimeouts.Container, "the end of the trial is told", Ct);
+
         // Supervision: a forced door raises its alarm, which is acknowledged.
         await ForceDoorAsync(admin);
         JsonNode? alarm = null;

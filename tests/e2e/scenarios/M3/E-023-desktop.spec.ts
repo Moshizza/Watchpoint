@@ -118,8 +118,9 @@ test('E-023 soft lock, concurrent drafts and merge', async () => {
     const row = two.getByTestId('conflict-resolver').getByTestId('conflict-row');
     await expect(row).toHaveCount(1);
     await expect(row).toHaveAttribute('data-path', '/locationId');
-    for (const location of [buildingA, buildingB, buildingC]) {
-      await expect(row).toContainText(location.id);
+    // The person chooses between names.
+    for (const location of ['Building A', 'Building B', 'Building C']) {
+      await expect(row).toContainText(location);
     }
     await row.getByRole('radio', { name: /Keep mine for/ }).check();
     await two.getByTestId('conflict-resolver').getByRole('button', { name: 'Apply' }).click();

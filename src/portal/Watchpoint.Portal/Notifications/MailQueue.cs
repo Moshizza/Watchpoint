@@ -42,7 +42,7 @@ internal sealed class SmtpMailSender(IOptions<PortalOptions> options) : IMailSen
 /// Does what an e-mail needs after the answer, so that how long an answer takes does not tell whether an account exists. What waits is
 /// lost when the portal stops: whoever misses a link asks for a new one.
 /// </summary>
-internal sealed partial class MailQueue(IServiceScopeFactory scopes, IMailSender sender, IOptions<PortalOptions> options, ILogger<MailQueue> logger) : BackgroundService
+internal sealed partial class MailQueue(IServiceScopeFactory scopes, IMailSender sender, IOptions<PortalOptions> options, PortalMeter meter, ILogger<MailQueue> logger) : BackgroundService
 {
     private readonly Channel<Func<CancellationToken, Task>> _waiting = Channel.CreateBounded<Func<CancellationToken, Task>>(1000);
 
@@ -52,6 +52,7 @@ internal sealed partial class MailQueue(IServiceScopeFactory scopes, IMailSender
         var mail = new Mail(to, subject, body.Replace("{0}", options.Value.PublicUrl.TrimEnd('/') + pathAndQuery, StringComparison.Ordinal));
         if (string.IsNullOrEmpty(options.Value.Mail.Host) || !_waiting.Writer.TryWrite(ct => sender.SendAsync(mail, ct)))
         {
+            meter.MailNotSent();
             LogNotSent(kind);
         }
     }
@@ -65,6 +66,7 @@ internal sealed partial class MailQueue(IServiceScopeFactory scopes, IMailSender
             await scope.ServiceProvider.GetRequiredService<AccountService>().ForgottenAsync(email, ct);
         }))
         {
+            meter.MailNotSent();
             LogNotSent(MailKind.PasswordForgotten);
         }
     }
@@ -80,6 +82,7 @@ internal sealed partial class MailQueue(IServiceScopeFactory scopes, IMailSender
             catch (Exception e) when (e is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
             {
                 // The type only: the message can hold the address.
+                meter.MailNotSent();
                 LogFailed(e.GetType().Name);
             }
         }

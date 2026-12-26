@@ -46,7 +46,7 @@ public sealed class MoreSourceTests
         new AlarmStatsSource(_alarms, _locations), new AlarmListSource(_alarms, _locations, _users), new EventCountsSource(_events, _events, _locations), new EventListSource(_events, _locations),
         new NotesSource(_events, _locations, _users), new AccessSummarySource(_events, _locations), new AccessDenialsSource(_events, _locations), new AvailabilitySource(_events, _locations),
         new IntrusionListSource(_events, _locations), new IntrusionArmingSource(_events, _locations, new OpeningHours()), new OperatorsSource(_alarms, _users, _groups), new CommandListSource(_commands, _users, _groups),
-        new CommandStatsSource(_commands, _users, _groups), new PropertySeriesSource(_series, _places, new FakeTypes()), new AuditSource(_audit), new MaintenanceSource(_maintenance, _locations, _users),
+        new CommandStatsSource(_commands, _users, _groups), new PropertySeriesSource(_series, _places, new FakeTypes()), new AuditSource(_audit, new ReportTexts()), new MaintenanceSource(_maintenance, _locations, _users),
     }.ToDictionary(s => s.Descriptor.Key);
 
     private async Task<List<Dictionary<string, object?>>> ReadAsync(string source, string more = "", string range = """{"relative":"previousDays:7"}""", int rows = 200)
@@ -405,6 +405,18 @@ public sealed class MoreSourceTests
         {
             R.Golden(key + "-en.html", html);
         }
+    }
+
+    [Fact]
+    public async Task RPT_U_071_The_audit_report_names_the_objects_for_who_reads_it()
+    {
+        _audit.Entries.Add(new AuditEntry(1, "main", 1, _noon, _noon, new AuditAction("config.published"), "config.published", AuditOutcome.Success, AuditSeverity.Normal, AuditActor.User(TestIds.User(7).Value, "Ana Lopez"),
+            [new AuditObjectRef("registry.device", TestIds.Device(1).Value, "Door 1"), new AuditObjectRef("alarms.rule", TestIds.Device(2).Value, "Door forced") { Deleted = true }, new AuditObjectRef("files.file", TestIds.Device(3).Value)],
+            null, null, null));
+
+        (await ReadAsync("audit.list")).ShouldHaveSingleItem()["object"].ShouldBe("Door 1, Door forced (deleted), files.file");
+
+        _audit.Asked!.Reader.ShouldBe(new AuditReader(new Reader().UserId.Value, "en"));
     }
 
     [Fact]

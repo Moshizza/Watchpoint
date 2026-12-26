@@ -30,6 +30,10 @@ internal sealed class HistoryMetrics : IDisposable
 
     public void SetLag(string consumer, TimeSpan lag) => _lag[consumer] = Math.Max(0, lag.TotalSeconds);
 
+    /// <summary>Another node reads this consumer now: what this one knew of its lag says nothing any more.</summary>
+    /// <param name="consumer">The consumer.</param>
+    public void ForgetLag(string consumer) => _lag.TryRemove(consumer, out _);
+
     public void SetSize(string table, long bytes) => _size[table] = bytes;
 
     public void Dispose() => _meter.Dispose();

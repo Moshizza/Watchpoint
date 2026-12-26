@@ -29,11 +29,15 @@ namespace Watchpoint.Portal;
 /// <summary>Builds the portal (spec LPT). It faces the internet: what is not opened here on purpose stays closed.</summary>
 internal static class PortalApp
 {
+    /// <summary>A file here is a setting: its name is the key (<c>Portal__Mail__Password</c>) and its text the value.</summary>
+    public const string SecretFiles = "/run/secrets";
+
     private const long LongestRequest = 256 * 1024;
 
     public static WebApplication Build(string[] args, Action<WebApplicationBuilder>? configure = null)
     {
         var builder = WebApplication.CreateBuilder(args);
+        builder.Configuration.AddKeyPerFile(SecretFiles, optional: true);
         configure?.Invoke(builder);
         var settings = builder.Configuration.GetSection(PortalOptions.Section).Get<PortalOptions>() ?? new PortalOptions();
         if (!Uri.TryCreate(settings.PublicUrl, UriKind.Absolute, out var address) || address.Scheme != Uri.UriSchemeHttps)
@@ -55,6 +59,7 @@ internal static class PortalApp
             .WriteTo.Console(new Serilog.Formatting.Json.JsonFormatter()));
 
         AddServices(builder, settings);
+        Telemetry.Add(builder.Services, settings.Telemetry);
         var app = builder.Build();
         Use(app, address);
         return app;
@@ -194,6 +199,7 @@ internal static class PortalApp
             headers.Pragma = "no-cache";
             await next();
         });
+        app.UsePageAssets();
         app.UseRouting();
         app.UseRateLimiter();
         app.UseAuthentication();
@@ -206,6 +212,7 @@ internal static class PortalApp
         app.MapSites();
         app.MapReview();
         app.MapLicences();
+        app.MapPages();
     }
 
     // Every change made with the browser's cookies needs the token that only the portal's own pages can read. A service account has none,

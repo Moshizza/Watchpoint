@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <Description>The portal as it is, but it trusts the key of a test. For the tests with containers only.</Description>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../../src/portal/Watchpoint.Portal/Watchpoint.Portal.csproj" />
+  </ItemGroup>
+
+</Project>

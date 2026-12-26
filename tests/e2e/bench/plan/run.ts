@@ -100,6 +100,38 @@ async function underLoad(page: Page) {
   return { ...measured, heapMegabytes: Math.round(heap / 1e6) };
 }
 
+/** Frames a second while the plan is dragged by hand, to and fro. */
+async function panning(page: Page) {
+  const box = (await page.locator('canvas').first().boundingBox()) ?? { x: 0, y: 0, width: 800, height: 600 };
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.evaluate(() => {
+    const counter = window as unknown as { panFrames: number; panStarted: number; panOn: boolean };
+    counter.panFrames = 0;
+    counter.panStarted = performance.now();
+    counter.panOn = true;
+    const tick = () => {
+      counter.panFrames += 1;
+      if (counter.panOn) {
+        requestAnimationFrame(tick);
+      }
+    };
+    requestAnimationFrame(tick);
+  });
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 0; i < 120; i += 1) {
+    await page.mouse.move(x + 200 * Math.sin(i / 10), y + 100 * Math.cos(i / 10));
+    await page.waitForTimeout(16);
+  }
+  await page.mouse.up();
+  return page.evaluate(() => {
+    const counter = window as unknown as { panFrames: number; panStarted: number; panOn: boolean };
+    counter.panOn = false;
+    return Math.round(counter.panFrames / ((performance.now() - counter.panStarted) / 1_000));
+  });
+}
+
 const failures: string[] = [];
 const check = (what: string, ok: boolean) => {
   if (!ok) {
@@ -111,7 +143,8 @@ try {
   for (const devices of [1_000, 2_000]) {
     const { page, openMs } = await open(devices);
     const load = await underLoad(page);
-    console.log(JSON.stringify({ devices, openMs, ...load }));
+    const panFramesPerSecond = await panning(page);
+    console.log(JSON.stringify({ devices, openMs, ...load, panFramesPerSecond }));
     // A page that shows no state measured nothing.
     check(`${String(devices)} devices: no state arrived`, load.alarms > 0);
     if (devices === 1_000) {

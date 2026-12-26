@@ -26,11 +26,11 @@ public sealed class StaffSignInTests(PortalDatabase database)
 
         // The person named in the settings becomes the first administrator, once.
         using var first = portal.Browser();
-        (await SignInAsync(first, provider, "sub-first", ["pwd", "mfa"])).ShouldBe("/");
+        (await SignInAsync(first, provider, "sub-first", ["pwd", "mfa"])).ShouldBe("/staff");
         (await first.StatusAsync(HttpMethod.Get, "audit")).ShouldBe(HttpStatusCode.OK);
 
         using var second = portal.Browser();
-        (await SignInAsync(second, provider, "sub-second", ["mfa"])).ShouldBe("/");
+        (await SignInAsync(second, provider, "sub-second", ["mfa"])).ShouldBe("/staff");
         (await second.StageAsync()).ShouldBe("complete");
         (await second.StatusAsync(HttpMethod.Get, "organisations")).ShouldBe(HttpStatusCode.Forbidden);
 
@@ -42,7 +42,7 @@ public sealed class StaffSignInTests(PortalDatabase database)
 
         // The same person again is the same account; a disabled one is refused.
         using var again = portal.Browser();
-        (await SignInAsync(again, provider, "sub-second", ["mfa"])).ShouldBe("/");
+        (await SignInAsync(again, provider, "sub-second", ["mfa"])).ShouldBe("/staff");
         (await portal.WithDbAsync(db => db.Users.CountAsync(PortalHarness.Ct))).ShouldBe(2);
         await first.JsonAsync(HttpMethod.Put, $"users/{id}", new { displayName = "Second", language = "fr", roles = new[] { Roles.StaffSales }, disabled = true });
         using var disabled = portal.Browser();

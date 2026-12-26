@@ -13,14 +13,28 @@
   <ItemGroup>
     <ProjectReference Include="../../../src/portal/Watchpoint.Portal/Watchpoint.Portal.csproj" />
     <ProjectReference Include="../../../src/portal/Watchpoint.Portal.Signer/Watchpoint.Portal.Signer.csproj" />
+    <!-- Runs in a container; only built with the tests. -->
+    <ProjectReference Include="../Watchpoint.Portal.TestHost/Watchpoint.Portal.TestHost.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="Shouldly" />
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
+
+  <ItemGroup>
+    <None Update="Stack/*.yaml;Stack/*.py" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Its generator reads XML comments, which the document does not need, and stumbles over the two classes named Program. -->
+  <Target Name="WithoutOpenApiComments" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <Analyzer Remove="@(Analyzer)" Condition="'%(Filename)' == 'Microsoft.AspNetCore.OpenApi.SourceGenerators'" />
+    </ItemGroup>
+  </Target>
 
 </Project>

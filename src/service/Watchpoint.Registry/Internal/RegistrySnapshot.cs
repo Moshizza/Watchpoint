@@ -1,11 +1,19 @@
+using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Paging;
 using Watchpoint.Registry.Contracts;
 
 namespace Watchpoint.Registry.Internal;
 
 internal sealed class RegistrySnapshot
 {
+    /// <summary>How many orders of the devices one snapshot keeps besides the usual one: whoever asks chooses the fields.</summary>
+    private const int MaxOrders = 3;
+
+    private readonly Lazy<DeviceOrder> _usualOrder;
+    private readonly ConcurrentDictionary<string, Lazy<DeviceOrder>> _orders = new(StringComparer.Ordinal);
+
     public RegistrySnapshot(
         long revision,
         Site site,
@@ -26,6 +34,8 @@ internal sealed class RegistrySnapshot
         Devices = devices.ToFrozenDictionary();
         Links = links;
         CustomFields = customFields.ToFrozenDictionary();
+
+        _usualOrder = new Lazy<DeviceOrder>(() => new DeviceOrder(Devices.Values, DeviceQuery.DefaultSort, this));
 
         // Index: Root location
         RootLocation = Locations.Values.FirstOrDefault(l => l.ParentId == null);
@@ -85,6 +95,20 @@ internal sealed class RegistrySnapshot
             .GroupBy(cf => cf.Target)
             .ToFrozenDictionary(g => g.Key, g => (IReadOnlyList<CustomFieldDefinition>)g.OrderBy(cf => cf.Key, StringComparer.OrdinalIgnoreCase).ToList());
     }
+
+    /// <summary>All devices in an order, sorted at the first question and kept with this snapshot.</summary>
+    /// <param name="sort">The order.</param>
+    /// <returns>The devices.</returns>
+    public DeviceOrder Ordered(SortSpec sort)
+    {
+        var name = NameOf(sort);
+        return name == NameOf(DeviceQuery.DefaultSort) ? _usualOrder.Value
+            : _orders.TryGetValue(name, out var kept) ? kept.Value
+            : _orders.Count >= MaxOrders ? new DeviceOrder(Devices.Values, sort, this)
+            : _orders.GetOrAdd(name, _ => new Lazy<DeviceOrder>(() => new DeviceOrder(Devices.Values, sort, this))).Value;
+    }
+
+    private static string NameOf(SortSpec sort) => string.Join(',', sort.Fields.Select(f => f.Descending ? $"-{f.Name}" : f.Name));
 
     /// <summary>The registry revision after the batch that produced this snapshot (REG §5, §6 step 3).</summary>
     public long Revision { get; }

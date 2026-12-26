@@ -36,7 +36,8 @@ infrastructure.
 
 The portal has its own solution `src/portal/Portal.slnx`, its own tests in `tests/portal/`, its own database and its own job in CI. It
 shares one project with the product, `Watchpoint.Licensing.Format`, and nothing of it is in an image or installer of the product
-(LPT-U-084, LPT-U-085).
+(LPT-U-084, LPT-U-085). Its pages are a package of the pnpm workspace and use `@watchpoint/ui`, `@watchpoint/i18n` and the lint rules of the
+product's interface, so a change of those starts the portal's job too.
 
 Log event ids: 6000–6099 ([README §8](../README.md#8-observability-conventions)).
 
@@ -58,7 +59,7 @@ src/portal/
 │   └── Web/ (endpoints, refusals)
 ├── Watchpoint.Portal.Contracts/ (the call between portal and signer)
 ├── Watchpoint.Portal.Signer/   (gRPC service on an isolated network; holds the signing key)
-└── ui/                          (React app: customer/partner area, licensing team area)
+└── ui/                          (React: one page for customers and partners, one for the staff; `openapi/v1.json`)
 ```
 
 ## 4. Accounts and roles (T7.03)
@@ -95,7 +96,8 @@ elsewhere is refused without that reason (`portal.user.not_created`).
   codes (one use each). Somebody who must have one and has none sets it up before the first sign-in ends. An administrator can reset it: that
   ends the password too, and the person starts again with a link by e-mail, so the old password alone never sets up a new one.
   When an organisation starts to ask for it, the open sessions of its people who have none end.
-  Passkeys (WebAuthn) come with the pages of T7.04.
+  The person types the key into the app or opens it there with a link.
+  Passkeys (WebAuthn) are not in the first version; they come together with those of the product (issue #694).
 - **Staff**: only with the company's OpenID Connect provider (code flow with PKCE). The provider must say in `amr` that it checked a
   second factor. The first visit makes an account without a role; a `staff.admin` gives the roles. While there is no `staff.admin`, the
   person named in `Portal:StaffSignIn:FirstAdministrator` becomes one.
@@ -119,7 +121,7 @@ end all sessions of the person.
 | `DELETE session` | — | Sign out |
 | `GET`/`POST organisations`, `GET`/`PUT organisations/{id}` | `ReadOrganisations` / `WriteOrganisations` | 100 a page, `after` = last id |
 | `PUT`/`DELETE organisations/{partner}/customers/{customer}` | `WriteOrganisations` | Partner → customer relation |
-| `GET`/`POST users`, `PUT users/{id}` | `ReadUsers` / `WriteUsers` (staff accounts: `WriteStaff`) | Accounts, roles, disable |
+| `GET`/`POST users`, `GET`/`PUT users/{id}` | `ReadUsers` / `WriteUsers` (staff accounts: `WriteStaff`) | Accounts, roles, disable |
 | `POST users/{id}/invitation`, `DELETE users/{id}/second-factor` | `WriteUsers` | Send the link again; reset the second factor and the password |
 | `GET audit` | `ReadAudit` | 100 lines, newest first, `before` = last id |
 
@@ -308,6 +310,24 @@ and the portal hands the file out no more. A site that never checks in is not re
 
 ## 9. Portal UI (T7.04)
 
+### 9.1 Frame
+
+- **Two pages**: `/` for customers and partners, `/staff` for the staff. Each has its own program, and the build fails when one can load
+  the code of the other, so a customer never gets the staff's. Who opens the wrong one is sent to the right one. What a person may do
+  is decided by the server for every call; the pages only hide what would be refused.
+- The portal serves them itself, without a sign-in: files below `/assets` have the hash of their content in the name and are kept for a year,
+  everything else is asked for again. An unknown address below `/api`, `/health` and `/assets` is 404, any other is one of the two pages.
+- **Content policy**: only files of the portal itself, no `unsafe-inline` and no `unsafe-eval`. A control that puts a `<style>` into the page
+  (some dialogs and toasts do) does not work here, so forms are pages of their own.
+- **Texts** in en, fr and ar (right to left) from `src/portal/ui/locales`; the build fails when texts of the product get in, because the
+  portal is public. The first visit takes the language of the browser, later ones the language that the person chose.
+- **Types** come from `openapi/v1.json`, which a test compares with the running portal (`PORTAL_UPDATE_OPENAPI=1` writes it anew), and
+  then `pnpm gen:api`.
+- The token of a link for a password leaves the address of the browser at once. When a session ends, everything that was loaded is forgotten.
+- `build.sh` builds the pages and puts them into the portal's image.
+
+### 9.2 Areas
+
 - **Customer/partner area**: sites list (status, licence expiry, SUP/subscription end, last
   check-in), site page (licences history with download, requests with statuses and comments,
   upload `.wprq`), orders (partners), notifications settings, language en/fr/ar (RTL).
@@ -336,6 +356,22 @@ and the portal hands the file out no more. A site that never checks in is not re
 - Data protection: customer contacts' personal data managed under the company's privacy policy
   (export/erase tools for accounts).
 
+### 10.1 Containers
+
+`src/portal/container`: `Dockerfile` (targets `portal` and `signer`), `build.sh`, `prepare.sh`, `compose.yaml`, examples of the settings and of the
+proxy. How to run it: `docs/operations/licensing-portal.md`.
+
+- Base image without shell, pinned by digest; user 1654, read-only file system, no capabilities. What a program keeps is in `/data`.
+- Three networks: `front` (portal; the proxy comes through its gateway, the only known proxy), `database` and `signing` without a way out. The
+  portal listens on 127.0.0.1 only, the signer on no port of the machine.
+- **Secrets are files** in `/run/secrets`, each named like its setting (`Portal__Mail__Password`); this holds for portal, `migrate` and signer. None
+  is in an environment variable or in an image.
+- `migrate` runs as the owner of the database, creates the portal's login the first time, and ends before the portal starts.
+- Health check: the program with the argument `ready`. The portal asks its own `/health/ready`; the signer only connects to its port, which is open
+  once key, certificate and signature file are there.
+- The portal's images have no setting that adds a key. The container tests put a program of their own into the portal's container instead
+  (`tests/portal/Watchpoint.Portal.TestHost`).
+
 ## 11. Observability
 
 | EventId | Level | Message |
@@ -362,6 +398,19 @@ and the portal hands the file out no more. A site that never checks in is not re
 
 Health: `/health/live`, `/health/ready` (the database answers).
 
+With `Portal:Telemetry:Endpoint` the portal sends metrics and traces with OTLP (gRPC); without it nothing leaves. Besides those of ASP.NET Core and
+the runtime:
+
+| Metric | What |
+|---|---|
+| `portal.requests` {status} | Requests that reached a status |
+| `portal.review.duration` {status} | Hours from the arrival to the decision |
+| `portal.signer.answers` {code} | Answers of the signer, with the code of gRPC |
+| `portal.mails.not_sent` | E-mails that were not sent |
+
+No name, address, id, query or path is in them: a trace has the pattern of the path, because the id of a request opens its answer (§8). The
+signer sends nothing.
+
 ## 12. Tests
 
 | Id | Test |
@@ -381,14 +430,14 @@ Health: `/health/live`, `/health/ready` (the database answers).
 | LPT-U-059…066 | Licensing team UI: queue filters/SLA, comparison table, anomaly display, draft diff, approve/reject flows, second approval |
 | LPT-U-067…070 | Sales UI orders, renewals reminders scheduling, reporting views, accessibility checks |
 | LPT-I-001 | Full stack in docker compose (portal, signer with SoftHSM2, PostgreSQL, Mailpit) |
-| LPT-I-002 | Online activation from a real Watchpoint node container (LIC-I-003 counterpart) |
+| LPT-I-002 | Online activation against the containers with the code that a node uses (`Licensing.Format`); a whole node does it in E-060 (T7.05) |
 | LPT-I-003 | Offline file round trip |
 | LPT-I-004 | Rehost with 3/5 footprint changes flagged and approved |
 | LPT-I-005 | Online-validated check-ins and duplicate detection |
 | LPT-I-006 | Signer unreachable → issuance fails cleanly, request stays approved-not-issued, retry |
 | LPT-I-007 | Renewal issuance and site auto-download |
-| LPT-I-008 | Security: OWASP ZAP baseline scan (free) on the UI/API, no high findings |
-| LPT-I-009 | Backup/restore of portal database |
+| LPT-I-008 | Security: OWASP ZAP baseline scan (free) on the UI/API, no finding of risk medium or high |
+| LPT-I-009 | Database, keys and signature file come back from copies on new volumes, with the commands of the operator's page; no number is used twice |
 | LPT-I-010 | Load: 1,000 check-ins/min |
 
 ## 13. Tasks
@@ -396,7 +445,7 @@ Health: `/health/live`, `/health/ready` (the database answers).
 | Task | Sections | Tests |
 |---|---|---|
 | T7.03 | §4–§8, §10–§11 | LPT-U-001…LPT-U-050, LPT-I-001…LPT-I-010 |
-| T7.04 | §9 | LPT-U-051…LPT-U-070 |
+| T7.04 | §9 | LPT-U-051…LPT-U-070, LPT-I-011 |
 
 ## 14. Settings
 
@@ -416,6 +465,7 @@ Health: `/health/live`, `/health/ready` (the database answers).
 | `Portal:StaffSignIn:Authority`, `ClientId`, `ClientSecret` | None: no staff sign-in |
 | `Portal:StaffSignIn:SecondFactorMethods` | `mfa` (values of `amr`) |
 | `Portal:StaffSignIn:FirstAdministrator` | None (the `sub` of a person) |
+| `Portal:Telemetry:Endpoint` | None: nothing is sent |
 | `Portal:Mail:Host`, `Port`, `User`, `Password`, `From` | None: no e-mail is sent; port 587. Always encrypted |
 
 The signer:
