@@ -555,3 +555,41 @@ describe('following new critical alarms', () => {
     app.unmount();
   });
 });
+
+describe('widgets on a plan', () => {
+  it('SYN-U-049 draws clock, counters and a video tile as text over the plan', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const widget = (id: string, kind: string, extra: object = {}) => ({
+      id,
+      layer: 'l',
+      type: 'widget',
+      widget: kind,
+      ...extra,
+    });
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/site': () => ({ id: 's', name: { default: 'Main' }, defaultTimezone: 'UTC', version: 1 }),
+      'GET /api/v1/synoptics/{id}': () => ({
+        version: 1,
+        document: {
+          ...document('Widgets'),
+          elements: [
+            widget('c', 'clock'),
+            widget('n', 'stateCounters', { location: 'loc-1' }),
+            widget('v', 'videoTile'),
+          ],
+        },
+      }),
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    expect(await screen.findByRole('region', { name: 'Clock' })).toBeDefined();
+    expect(screen.getByRole('region', { name: 'State counters' })).toBeDefined();
+    expect(
+      within(screen.getByRole('region', { name: 'Video' })).getByText('Video is not available yet.'),
+    ).toBeDefined();
+    width.mockRestore();
+    height.mockRestore();
+    app.unmount();
+  });
+});

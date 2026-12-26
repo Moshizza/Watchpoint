@@ -22,6 +22,7 @@ type Field =
   | 'elements'
   | 'en'
   | 'file'
+  | 'filter'
   | 'fill'
   | 'fontSize'
   | 'fov'

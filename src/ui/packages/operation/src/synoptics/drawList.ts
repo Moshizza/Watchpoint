@@ -1,4 +1,5 @@
 import { actionOf, type Action } from './actions.ts';
+import { widgetOf, type Widget } from './widgets.ts';
 import { isRecord, num, pick, points, str, textOf, type Fields, type Plan, type Point } from './document.ts';
 
 /** Where an item sits, in canvas units; rotation in degrees. */
@@ -101,6 +102,8 @@ export interface DrawItem {
   readonly visibleWhen: unknown;
   /** What a click does; `undefined` for an element that does nothing. */
   readonly action: Action | undefined;
+  /** Of a widget drawn over the plan. */
+  readonly widget: Widget | undefined;
 }
 
 export interface DrawOptions {
@@ -240,7 +243,15 @@ function shapesOf(e: Fields, options: DrawOptions): Shape[] {
     }
     case 'widget': {
       const { w, h } = size(e, 240, 160);
-      return box(w, h, str(e.widget) === 'text' ? pick(textOf(e.text), options.culture) : words.unavailable, true);
+      const file = str(e.file);
+      if (e.widget === 'image' && file !== undefined) {
+        return [{ draw: 'picture', file, w, h }];
+      }
+      // A widget drawn over the plan has its box only: what it says is put on it as text.
+      if (widgetOf(e) !== undefined) {
+        return box(w, h, '');
+      }
+      return box(w, h, e.widget === 'text' ? pick(textOf(e.text), options.culture) : words.unavailable, true);
     }
     case 'missing': {
       const at = points(e.points);
@@ -323,6 +334,7 @@ const plain = {
   appearance: undefined,
   visibleWhen: undefined,
   action: undefined,
+  widget: undefined,
 } as const;
 
 /** Puts the parameters of an instance where the definition names a slot (`$name`). */
@@ -434,6 +446,7 @@ export function drawList(
         appearance: e.appearance,
         visibleWhen: e.visibleWhen,
         action: actionOf(e, options.culture),
+        widget: widgetOf(e),
       },
     });
   };
