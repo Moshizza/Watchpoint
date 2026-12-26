@@ -321,7 +321,7 @@ public sealed class IssuingTests(PortalDatabase database)
     }
 
     [Fact]
-    public async Task LPT_U_118_A_site_is_shown_with_its_newest_licence_to_who_may_see_its_customer()
+    public async Task LPT_U_119_A_site_is_shown_with_its_newest_licence_to_who_may_see_its_customer()
     {
         await using var signer = await SignerHarness.StartAsync();
         await using var portal = await StartAsync(signer);
