@@ -551,41 +551,44 @@ Metrics: `watchpoint.automations.runs` (counter: status, `skipped` included),
 
 ## 12. Tests
 
+What was planned. The tests of T8.01 as they are written, with their own ids, are in [its table](tests/AUT-automations/T8.01.md); `→` names those that cover a planned one that was not
+written under its id.
+
 | Id | Test |
 |---|---|
-| AUT-U-001…010 | Schema and graph validation: single trigger, reachability, cycles only via repeat, branches, parallel joins, limits |
-| AUT-U-011…018 | Reference validation for each block kind; empty selectors warning; script signatures |
+| AUT-U-001…010 | Schema and graph validation: single trigger, reachability, cycles only via repeat, branches, parallel joins, limits → from 006: AUT-U-127, 138, 145, 152 |
+| AUT-U-011…018 | Reference validation for each block kind; empty selectors warning; script signatures → from 013: AUT-U-137, 159; scripts with SCR |
 | AUT-U-019…022 | Identity rights validation with plain messages from RGT Explain |
 | AUT-U-023…025 | Placeholders and expression environment checks |
-| AUT-U-026…033 | Triggers: event, property edge, alarm transitions with filters, command result, schedule (cron, calendar edge, sunrise/sunset with fixture coordinates), manual parameters, called, maintenance |
-| AUT-U-034 | Webhook signature validation, parameters, rate limit |
+| AUT-U-026…033 | Triggers: event, property edge, alarm transitions with filters, command result, schedule (cron, calendar edge, sunrise/sunset with fixture coordinates), manual parameters, called, maintenance → from 030: AUT-U-114, 152–158, 162 |
+| AUT-U-034 | Webhook signature validation, parameters, rate limit → AUT-U-166…170 |
 | AUT-U-035 | No runs started during recovery replay |
-| AUT-U-036 | Start requests routed to the automation partition |
-| AUT-U-037…040 | Concurrency policies parallel/queue/skip/replace with keys |
-| AUT-U-041…045 | Records sequence per run; state rebuild from records; snapshot participation |
-| AUT-U-046…050 | Resume rules per step kind after crash between stepStarted and stepCompleted (CMD idempotency, NOT dedup, alarms idempotent, http/script unknown → failure policy) |
+| AUT-U-036 | The requests of the triggers are read from every partition by the engine, once → AUT-I-010 |
+| AUT-U-037…040 | Concurrency policies parallel/queue/skip/replace with keys → 040: AUT-U-103, 106…108 |
+| AUT-U-041…045 | Records sequence per run; state rebuild from records; snapshot participation → from 042: AUT-U-102, 104, 105, 132 |
+| AUT-U-046…050 | Resume rules per step kind after crash between stepStarted and stepCompleted (CMD idempotency, NOT dedup, alarms idempotent, http/script unknown → failure policy) → from 049: AUT-U-135, 141 |
 | AUT-U-051…054 | Flow: if/switch, wait, waitUntil met/timeout, repeat bound, parallel join all/any, try/onFailure |
 | AUT-U-055 | Failure policies stop/continue/stopAndAlarm |
-| AUT-U-056 | Operator tasks: audience, first answer wins, timeout default, permissions |
+| AUT-U-056 | Operator tasks: audience, first answer wins, timeout default, permissions → AUT-U-145…150 |
 | AUT-U-057 | Maintenance pause of non-safety automations |
-| AUT-U-058 | Dry run: side effects captured, own clock, trace |
+| AUT-U-058 | Dry run: side effects captured, own clock, trace → AUT-U-172…175 |
 | AUT-U-060 | Limits maxDuration/maxSteps enforced |
 | AUT-U-061…070 | Editor: palette, node forms per block, pickers, edges and branch labels, dagre layout, undo/redo, validation badges, placeholder completion |
 | AUT-U-071…075 | Editor test panel: samples, dry-run, trace highlighting |
 | AUT-U-076…078 | Templates gallery and wizard instantiation |
 | AUT-U-079…085 | Runs panel: list filters, run detail timeline, controls permissions, manual start form, tasks inbox, live updates, RTL |
-| AUT-I-001 | Fire evacuation template on simulator campus: doors opened and verified, cameras shown on wall workstation (Notice), notification sent |
-| AUT-I-002 | Kill the node during a run waiting 30 s → after restart the run resumes at the wait, no duplicate commands |
-| AUT-I-003 | Crash between command stepStarted and stepCompleted → resumes with CMD outcome, no duplicate |
-| AUT-I-004 | Operator task answered from web client; timeout default path |
-| AUT-I-005 | Webhook trigger with HMAC from a test client |
-| AUT-I-006 | Concurrency skipIfRunning under a burst of 100 triggers |
-| AUT-I-007 | Calendar edge schedule (FakeTimeProvider) end-of-day arming check |
-| AUT-I-008 | Load: 50 automations triggered 1,000 times/min — partition latency within PIP budget |
+| AUT-I-001 | Fire evacuation template on simulator campus: doors opened and verified, cameras shown on wall workstation (Notice), notification sent → with the templates and `showOnScreens` |
+| AUT-I-002 | Kill the node during a run waiting 30 s → after restart the run resumes at the wait, no duplicate commands → AUT-I-011 (a run that waits for its command), AUT-U-128 (a wait) |
+| AUT-I-003 | Crash between command stepStarted and stepCompleted → resumes with CMD outcome, no duplicate → AUT-U-046…048, 112, 134 |
+| AUT-I-004 | Operator task answered from web client; timeout default path → AUT-I-016, AUT-U-147 |
+| AUT-I-005 | Webhook trigger with HMAC from a test client → AUT-I-020 |
+| AUT-I-006 | Concurrency skipIfRunning under a burst of 100 triggers → AUT-U-108 |
+| AUT-I-007 | Calendar edge schedule (FakeTimeProvider) end-of-day arming check → AUT-I-017, AUT-U-153, 157 |
+| AUT-I-008 | Load: 50 automations started 1,000 times a minute for half a minute, among 200 other observations a second: every start runs once; 99 % of the calls of the triggers within the budget of a subscriber (5 ms, PIP §7.3); 95 % of the commands accepted within 1 s of the event |
 
 ## 13. Tasks
 
 | Task | Sections | Tests |
 |---|---|---|
-| T8.01 | §4–§8, §11 | AUT-U-001…AUT-U-060, AUT-I-001…AUT-I-008 |
-| T8.02 | §9–§10 | AUT-U-061…AUT-U-085 |
+| T8.01 | §4–§8, §11 | AUT-U-001…AUT-U-060, AUT-I-002…AUT-I-008 |
+| T8.02 | §9–§10 | AUT-U-061…AUT-U-085, AUT-I-001 |
