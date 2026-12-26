@@ -14,6 +14,9 @@ import type { ConfigObjectType } from '../shared/objectTypes.ts';
 import { configRoot, configSections, isConfigEditPermission, sectionOf } from '../shared/routes.ts';
 import { connectionObjectType } from '../integrations/connectionType.ts';
 import { integrationRoutes } from '../integrations/routes.tsx';
+import { ChannelEditorPage } from '../notifications/ChannelEditor.tsx';
+import { channelObjectType } from '../notifications/channels.ts';
+import { NotificationsPage } from '../notifications/NotificationsPage.tsx';
 import { DeviceEditor } from '../registry/DeviceEditor.tsx';
 import { DevicesPage } from '../registry/DevicesGrid.tsx';
 import { LocationEditor, LocationsPage } from '../registry/LocationsEditor.tsx';
@@ -80,6 +83,8 @@ const builtSections: RouteObject[] = [
   { path: 'config/alarm-rules/:id', element: <AlarmRuleEditor /> },
   { path: 'config/procedures', element: <ProceduresPage /> },
   { path: 'config/procedures/:id', element: <ProcedureEditor /> },
+  { path: 'config/notifications', element: <NotificationsPage /> },
+  { path: 'config/notifications/channels/:id', element: <ChannelEditorPage /> },
   { path: 'config/report-templates', element: <TemplatesPage /> },
   { path: 'config/report-templates/:id', element: <TemplateEditor /> },
   { path: 'config/workstations', element: <WorkstationsPage /> },
@@ -103,6 +108,7 @@ const built = new Set([
   'integrations',
   'alarmRules',
   'procedures',
+  'notifications',
   'reportTemplates',
   'workstations',
   'audit',
@@ -153,6 +159,7 @@ export function createConfigurationExtension(options: ConfigurationOptions = {})
     ...registryObjectTypes,
     connectionObjectType,
     ...alarmObjectTypes,
+    channelObjectType,
     templateObjectType,
     grantsObjectType,
   ];
