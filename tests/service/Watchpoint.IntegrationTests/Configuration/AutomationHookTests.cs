@@ -41,9 +41,16 @@ public sealed partial class ModuleConfigIntegrationTests
             """;
         await PublishAsync(node, admin, ("automations.automation", automation, EntryOperation.Create, document));
 
-        var tokens = ((SignInOutcome.Signed)(await SignInAsync(node, "editor")).Value).Tokens;
+        var tokens = ((SignInOutcome.Signed)(await SignInAsync(node, "editor", ClientKind.Desktop)).Value).Tokens;
         using var http = new HttpClient { BaseAddress = node.BaseAddress }.WithToken(tokens.AccessToken);
         using var outside = new HttpClient { BaseAddress = node.BaseAddress };
+
+        // As everything that changes the configuration, only on the desktop.
+        using (var web = new HttpClient { BaseAddress = node.BaseAddress }.WithToken(((SignInOutcome.Signed)(await SignInAsync(node, "editor")).Value).Tokens.AccessToken))
+        {
+            var elsewhere = await web.PostAsJsonAsync($"/api/v1/automations/{automation}/hook-secret", new { }, ApiJson.Options, Ct);
+            (await elsewhere.Content.ReadAsStringAsync(Ct)).ShouldContain("api.client_kind.not_allowed");
+        }
 
         // The secret is shown to who proves again who they are, once.
         var unproven = await http.PostAsJsonAsync($"/api/v1/automations/{automation}/hook-secret", new { }, ApiJson.Options, Ct);

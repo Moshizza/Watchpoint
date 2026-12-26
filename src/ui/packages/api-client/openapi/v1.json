@@ -12835,7 +12835,8 @@
             }
           }
         },
-        "x-wp-permission": "config.automations.edit"
+        "x-wp-permission": "config.automations.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/automations/hooks/{id}": {
