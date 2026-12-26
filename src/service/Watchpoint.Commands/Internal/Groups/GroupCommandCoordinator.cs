@@ -19,6 +19,9 @@ internal interface ICommandGroupSink
     /// <summary>A child was refused by validation (no <c>command.requested</c>).</summary>
     void ChildRefused(CommandId group, CommandId child, DeviceId? target, DateTimeOffset at);
 
+    /// <summary>The state of the child of a group for a device, if there is one: a device gets one command of a group, whoever asks for it.</summary>
+    CommandState? ChildOf(CommandId group, DeviceId target);
+
     /// <summary>Forgets the groups completed before <paramref name="before"/>, and those that never completed a day later.</summary>
     void Prune(DateTimeOffset before);
 }
@@ -77,8 +80,9 @@ internal sealed class LogSysRecords(IEventLogWriter log, ILogConsumerFactory con
 /// <param name="Content">With a key: the hash of the content.</param>
 /// <param name="Risk">The risk the group was decided on, if any target was known.</param>
 /// <param name="Arguments">The arguments as the type of the first such target reads them.</param>
+/// <param name="ExpiresAt">When the time of all its children is over.</param>
 internal sealed record GroupRequest(CommandId Id, CommandRequest Request, IReadOnlyList<DeviceId> Targets, DateTimeOffset RequestedAt, CommandId? RetryOf,
-    string? ClientKey = null, string? Content = null, Risk? Risk = null, IReadOnlyDictionary<string, WpValue>? Arguments = null);
+    string? ClientKey = null, string? Content = null, Risk? Risk = null, IReadOnlyDictionary<string, WpValue>? Arguments = null, DateTimeOffset? ExpiresAt = null);
 
 /// <summary>
 /// The groups and their counters (spec CMD §10), on every node: from the group records of <c>WP_SYS</c> (<see cref="GroupFollower"/>)
@@ -97,6 +101,9 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
 
     /// <summary>How long after its request a group can still be of interest: a day until its commands start, a day after its end.</summary>
     public static readonly TimeSpan Kept = CommandsOptions.MaxNotBeforeAhead + CommandsOptions.ReadCacheRetention + TimeSpan.FromHours(2);
+
+    /// <summary>How far the clocks of two nodes may be apart, and an operation on its way: a child is only missing this long after its time is over.</summary>
+    public static readonly TimeSpan MissingAfter = TimeSpan.FromSeconds(10);
 
     private static readonly TimeSpan _repeatAppend = TimeSpan.FromSeconds(5);
 
@@ -130,7 +137,7 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
         _groups[group.Id] = state;
         var request = group.Request;
         var body = new CommandGroupRequestedBody(group.Id, request.Path, request.Arguments, request.Issuer, group.Targets.Count, group.Targets, group.RetryOf,
-            group.ClientKey, group.Content, request.Reason, request.Priority, request.Timeout);
+            group.ClientKey, group.Content, request.Reason, request.Priority, request.Timeout, group.ExpiresAt);
         await _sys.AppendAsync(Envelope(CommandGroupRecordKinds.Requested, group.Request, group.Id, body, group.RequestedAt), ct).ConfigureAwait(false);
     }
 
@@ -277,6 +284,50 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
         }
     }
 
+    /// <summary>
+    /// The devices that got no command although the time of their group is over, on the node that writes: the node that took the request was
+    /// gone before it had asked for them.
+    /// </summary>
+    public IReadOnlyList<(GroupRequest Group, IReadOnlyList<DeviceId> Targets)> Missing()
+    {
+        if (!_writing)
+        {
+            return [];
+        }
+
+        var before = _time.GetUtcNow() - MissingAfter;
+        var missing = new List<(GroupRequest, IReadOnlyList<DeviceId>)>();
+        foreach (var group in _groups.Values)
+        {
+            lock (group)
+            {
+                if (group is { Request: { } request, CompletedAt: null } && request.ExpiresAt <= before)
+                {
+                    List<DeviceId> targets = [.. request.Targets.Where(t => !group.Children.ContainsKey(t))];
+                    if (targets.Count > 0)
+                    {
+                        missing.Add((request, targets));
+                    }
+                }
+            }
+        }
+
+        return missing;
+    }
+
+    public CommandState? ChildOf(CommandId group, DeviceId target)
+    {
+        if (!_groups.TryGetValue(group, out var known))
+        {
+            return null;
+        }
+
+        lock (known)
+        {
+            return known.Children.TryGetValue(target, out var child) ? child.State : null;
+        }
+    }
+
     public void Changed(Command child)
     {
         ArgumentNullException.ThrowIfNull(child);
@@ -345,7 +396,8 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
             var request = new CommandRequest(new CommandTargetSpec.Devices(body.Targets), body.Path, body.Args, body.Issuer, body.Reason, null, null, body.Priority, null,
                 body.Timeout, envelope.Corr with { Command = null });
             group.Since = envelope.Ts;
-            group.Start(new GroupRequest(body.GroupId, request, body.Targets, envelope.Ts, body.RetryOf, body.ClientKey, body.Content));
+            group.Start(new GroupRequest(body.GroupId, request, body.Targets, envelope.Ts, body.RetryOf, body.ClientKey, body.Content,
+                ExpiresAt: body.ExpiresAt ?? envelope.Ts + CommandsOptions.MaxNotBeforeAhead + _options.DefaultExpiry + _options.ApprovalWindow)); // not said by older records
             Recount(group); // with the children that were faster
             Progressed?.Invoke(body.GroupId);
         }

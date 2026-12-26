@@ -30,9 +30,10 @@ public static class CommandGroupRecordKinds
 /// <param name="Reason">The reason given, for a retry on any node.</param>
 /// <param name="Priority">The priority asked for, for a retry on any node.</param>
 /// <param name="Timeout">The timeout asked for, for a retry on any node.</param>
+/// <param name="ExpiresAt">The time of its children is over: one that nobody requested until then is not sent any more.</param>
 public sealed record CommandGroupRequestedBody(CommandId GroupId, CommandPath Path, JsonElement Args, CommandIssuer Issuer, int Count,
     IReadOnlyList<DeviceId> Targets, CommandId? RetryOf = null, string? ClientKey = null, string? Content = null,
-    string? Reason = null, CommandPriority? Priority = null, TimeSpan? Timeout = null);
+    string? Reason = null, CommandPriority? Priority = null, TimeSpan? Timeout = null, DateTimeOffset? ExpiresAt = null);
 
 /// <summary><c>commandGroup.progress</c> / <c>commandGroup.completed</c>.</summary>
 /// <param name="GroupId">The group id.</param>
