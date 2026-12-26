@@ -3,53 +3,76 @@ import { useApiClient, useApiQuery } from '@watchpoint/api-client/react';
 import { useCulture, useT } from '@watchpoint/i18n';
 import type { AggregateCounts } from '@watchpoint/live';
 import { StateBadge } from '@watchpoint/ui';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAlarms } from '../alarms/AlarmsContext.tsx';
-import { compareAlarms } from '../alarms/model.ts';
+import { bandColours } from '../alarms/AlarmRow.tsx';
+import { compareAlarms, isUnacknowledged } from '../alarms/model.ts';
 import { useAlarmText } from '../alarms/text.ts';
 import { useOperation } from '../app/context.tsx';
 import { useLiveEvents } from '../events/hooks.ts';
 import { useEventTitle } from '../events/EventRow.tsx';
 import { useLiveStale } from '../shell/useLiveStatus.ts';
+import { StaleNote } from '../shared/StaleNote.tsx';
 import { toBadgeState } from '../shared/states.ts';
+import { TabLink } from '../shell/TabLink.tsx';
 import type { DrawItem } from './drawList.ts';
-import type { View } from './stage.ts';
+import type { PlanStage } from './stage.ts';
 import { mayShow, type Widget } from './widgets.ts';
 
 /** The most alarms one list shows. */
 const listed = 20;
 
-/** The widgets of a plan, each over its box, moving and scaling with the drawing. */
+/**
+ * The widgets of a plan, each over its box, moving and scaling with the drawing. One transform of their common layer
+ * follows the view, set without drawing anything again; a plan without widgets follows nothing.
+ */
 export function Widgets(props: {
   items: readonly DrawItem[];
-  view: View | undefined;
+  stage: PlanStage | undefined;
   counts: ReadonlyMap<string, AggregateCounts>;
 }) {
-  const view = props.view;
-  if (view === undefined) {
+  const layer = useRef<HTMLDivElement>(null);
+  const widgets = useMemo(() => props.items.filter((i) => i.widget !== undefined), [props.items]);
+  const stage = widgets.length === 0 ? undefined : props.stage;
+  useEffect(
+    () =>
+      stage?.follow((view) => {
+        const element = layer.current;
+        if (element !== null) {
+          element.hidden = view === undefined;
+          if (view !== undefined) {
+            element.style.transform = `translate(${String(view.x)}px, ${String(view.y)}px) scale(${String(view.scale)})`;
+          }
+        }
+      }),
+    [stage],
+  );
+  if (widgets.length === 0) {
     return null;
   }
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" dir="ltr">
-      {props.items.map((item) => {
-        const [frame] = item.shapes;
-        return item.widget === undefined || frame?.draw !== 'rect' ? null : (
-          <div
-            key={item.id}
-            className="pointer-events-auto absolute origin-top-left overflow-auto p-1 text-sm"
-            style={{
-              left: view.x + item.placement.x * view.scale,
-              top: view.y + item.placement.y * view.scale,
-              width: frame.w,
-              height: frame.h,
-              transform: `scale(${String(view.scale * item.placement.scale)})`,
-            }}
-          >
-            <One widget={item.widget} label={item.label} counts={props.counts} />
-          </div>
-        );
-      })}
+      <div ref={layer} hidden className="absolute start-0 top-0 origin-top-left">
+        {widgets.map((item) => {
+          const [frame] = item.shapes;
+          return item.widget === undefined || frame?.draw !== 'rect' ? null : (
+            <div
+              key={item.id}
+              className="pointer-events-auto absolute origin-top-left overflow-auto p-1 text-sm"
+              style={{
+                left: item.placement.x,
+                top: item.placement.y,
+                width: frame.w,
+                height: frame.h,
+                transform: `scale(${String(item.placement.scale)})`,
+              }}
+            >
+              <One widget={item.widget} label={item.label} counts={props.counts} />
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -145,8 +168,9 @@ function Counters({ counts }: { counts: AggregateCounts | undefined }) {
 function Alarms({ devices, locations }: { devices: readonly string[]; locations: readonly string[] }) {
   const t = useT('app');
   const api = useApiClient();
-  const { live } = useAlarms();
-  const { title } = useAlarmText();
+  const { live, open: show } = useAlarms();
+  const { title, band, state } = useAlarmText();
+  const stale = useLiveStale();
   const open = [...live.items.keys()].sort().join();
   // Which alarms are in a place only the server knows: asked again when the open alarms change.
   const there = useQuery({
@@ -172,16 +196,33 @@ function Alarms({ devices, locations }: { devices: readonly string[]; locations:
     .filter((a) => within === undefined || within.has(a.id))
     .sort(compareAlarms)
     .slice(0, listed);
-  return alarms.length === 0 ? (
-    <p className="text-wp-text-muted">{t('alarms.empty')}</p>
-  ) : (
-    <ul>
-      {alarms.map((alarm) => (
-        <li key={alarm.id} className="truncate">
-          {title(alarm)}
-        </li>
-      ))}
-    </ul>
+  return (
+    <>
+      {/* An old list without a word would be read as the alarms of now. */}
+      {stale ? <StaleNote /> : null}
+      {alarms.length === 0 ? (
+        <p className="text-wp-text-muted">{t('alarms.empty')}</p>
+      ) : (
+        <ul>
+          {alarms.map((alarm) => (
+            <li key={alarm.id}>
+              <button
+                type="button"
+                className={`flex w-full items-center gap-1 text-start hover:bg-wp-surface-raised ${
+                  isUnacknowledged(alarm) ? 'font-semibold' : ''
+                }`}
+                onClick={() => show(alarm.id)}
+              >
+                <span aria-hidden="true" className={`h-4 w-1 ${bandColours[alarm.band] ?? 'bg-slate-300'}`} />
+                <span>{band(alarm.band)}</span>
+                <span className="truncate">{title(alarm)}</span>
+                <span className="ms-auto text-wp-text-muted">{state(alarm.state)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 
@@ -208,10 +249,16 @@ function Events({ devices, locations }: { devices: readonly string[]; locations:
     <ul>
       {events.slice(0, listed).map((event) => (
         <li key={event.id} className="truncate">
-          <time dateTime={event.sourceTime ?? event.receivedTime}>
-            {new Date(event.sourceTime ?? event.receivedTime).toLocaleTimeString(culture)}
-          </time>{' '}
-          {title(event)}
+          {/* Of a device: its page; else the journal. */}
+          <TabLink
+            to={event.source === null || event.source.isServer ? '/events' : `/devices/${event.source.entityId}`}
+            className="hover:underline"
+          >
+            <time dateTime={event.sourceTime ?? event.receivedTime}>
+              {new Date(event.sourceTime ?? event.receivedTime).toLocaleTimeString(culture)}
+            </time>{' '}
+            {title(event)}
+          </TabLink>
         </li>
       ))}
     </ul>

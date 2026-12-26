@@ -70,6 +70,8 @@ export interface PlanStage {
   panBy(dx: number, dy: number): void;
   /** Centres an item, close enough to read its label, and lets it pulse. */
   reveal(id: string, zoom?: number): void;
+  /** Tells of every move of the view, a drag as it goes; returns how to stop. */
+  follow(listener: (view: View | undefined) => void): () => void;
   destroy(): void;
 }
 
@@ -139,6 +141,17 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
   const looks = createStageLooks({ options, pictures, elements, drawn: () => drawn, isShown });
 
   /** Zoom ranges and levels of detail, and the tiles of what is now seen. */
+  const followers = new Set<(view: View | undefined) => void>();
+  const current = (): View | undefined =>
+    scene === undefined || !placed
+      ? undefined
+      : { x: konva.x(), y: konva.y(), scale: konva.scaleX(), width: scene.width, height: scene.height };
+  const tell = () => {
+    followers.forEach((listener) => {
+      listener(current());
+    });
+  };
+
   const viewed = () => {
     if (scene === undefined) {
       return;
@@ -154,6 +167,7 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     }
     konva.batchDraw();
     options.onView?.();
+    tell();
   };
 
   const fit = () => {
@@ -227,6 +241,8 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     zoomBy(e.evt.deltaY < 0 ? 1.1 : 1 / 1.1, konva.getPointerPosition() ?? undefined);
   });
   konva.on('dragend', viewed);
+  // What lies over the drawing moves with it; nothing else is worked out while the drag goes on.
+  konva.on('dragmove', tell);
 
   const panBy = (dx: number, dy: number) => {
     konva.position({ x: konva.x() + dx, y: konva.y() + dy });
@@ -326,10 +342,13 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     },
     redraw: draw,
     apply: looks.apply,
-    view() {
-      return scene === undefined || !placed
-        ? undefined
-        : { x: konva.x(), y: konva.y(), scale: konva.scaleX(), width: scene.width, height: scene.height };
+    view: current,
+    follow(listener) {
+      followers.add(listener);
+      listener(current());
+      return () => {
+        followers.delete(listener);
+      };
     },
     resize(width, height) {
       konva.size({ width, height });

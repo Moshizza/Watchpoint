@@ -289,6 +289,9 @@ After a change of rights the hub resyncs it (API §8.6), and the client drops th
 The viewer reads the plan again when `version` or `view` changes and closes it on a removal. On a resync and after a reconnect
 it shows nothing of the plan until it has read it again. Device states come from the `devices` topic, which the server filters.
 
+Open in the viewer: "show video" and video tiles come with the video pages (T6.06); links to a workspace wait until there
+are workspaces. Until then a tile says that video is not available and such a link does nothing.
+
 ## 8. Alarm focus and navigation (T6.02)
 
 - "Show on plan" (from alarm console, device page): `for-device` → choose the document whose

@@ -636,6 +636,11 @@ describe('list widgets on a plan', () => {
     const list = screen.getByRole('region', { name: 'Alarms' });
     expect(await within(list).findByText('rule.inside')).toBeDefined();
     expect(within(list).queryByText('rule.outside')).toBeNull();
+    // The band in words and whether it was acknowledged; the row opens the alarm.
+    const row = within(list).getByRole('button', { name: /High.*rule\.inside/ });
+    expect(row.textContent).toMatch(/Active/);
+    act(() => app.liveStatus.set('disconnected'));
+    expect(await within(list).findByTestId('stale-note')).toBeDefined();
     await waitFor(() => expect(app.live.subscriptions.get('events')?.filter).toEqual({ locationsSubtree: ['loc-1'] }));
     width.mockRestore();
     height.mockRestore();

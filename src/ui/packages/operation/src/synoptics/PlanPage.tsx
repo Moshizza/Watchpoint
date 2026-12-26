@@ -369,7 +369,6 @@ function PlanView({ plan }: { plan: Plan }) {
       ].map((id) => ({ kind: 'location', id })),
     [wanted.locations, items],
   );
-  const [view, setView] = useState<View>();
   const aggregates = useAggregates(scopes);
   const { trends, show: showTrends } = useTrends(items, devices, !stale);
   const evaluatorFor = useExpressions(items, devices);
@@ -460,7 +459,6 @@ function PlanView({ plan }: { plan: Plan }) {
       // Before the plan has its place there is no view; a plan that is followed as a whole needs none.
       const seen = stage.view() ?? { x: 0, y: 0, scale: 0 };
       const scale = seen.scale === 0 ? 1 : seen.scale;
-      setView(stage.view());
       const box = {
         left: -seen.x / scale,
         top: -seen.y / scale,
@@ -591,7 +589,7 @@ function PlanView({ plan }: { plan: Plan }) {
           />
           <Widgets
             items={items}
-            view={view}
+            stage={stage}
             counts={stale ? new Map() : new Map([...aggregates.values()].map((c) => [c.scopeId, c]))}
           />
         </div>
