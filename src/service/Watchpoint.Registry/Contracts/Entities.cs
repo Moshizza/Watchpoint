@@ -19,7 +19,14 @@ public sealed record Site(
     SiteId Id,
     LocalizedName Name,
     string DefaultTimezone,
-    long Version);
+    long Version)
+{
+    /// <summary>Gets the postal address, as text.</summary>
+    public string? Address { get; init; }
+
+    /// <summary>Gets where the site is, without an altitude; <see langword="null"/> when nobody has said it.</summary>
+    public GeoPoint? Coordinates { get; init; }
+}
 
 /// <summary>
 /// Kind of location in the hierarchy.
@@ -58,6 +65,9 @@ public sealed record Location(
 {
     /// <summary>Gets the custom field values by definition; <see langword="null"/> in an <see cref="RegistryChange.UpsertLocation"/> leaves the location's as they are, a location read from the registry always has them.</summary>
     public IReadOnlyDictionary<CustomFieldId, WpValue>? CustomFields { get; init; }
+
+    /// <summary>Gets the location's own coordinates, without an altitude; <see langword="null"/>: those of the nearest location around it that has some, then the site's.</summary>
+    public GeoPoint? Coordinates { get; init; }
 }
 
 /// <summary>

@@ -13,6 +13,7 @@ internal sealed class LiveSystemState(SystemInfo info, LiveConnections connectio
     private readonly Lock _lock = new();
     private bool _maintenance;
     private string? _banner;
+    private string? _clusterAlert;
 
     /// <summary>Gets the changes of the state, each with the state after it.</summary>
     public LiveFeed<SystemStateDto> Feed { get; } = new("system", logger);
@@ -34,7 +35,9 @@ internal sealed class LiveSystemState(SystemInfo info, LiveConnections connectio
 
     public void SetLicenceBanner(string? banner) => Change(() => _banner = banner);
 
-    private SystemStateDto Build() => new(info.NodeId, info.NodeName, info.Version, _maintenance, _banner);
+    public void SetClusterAlert(string? alert) => Change(() => _clusterAlert = alert);
+
+    private SystemStateDto Build() => new(info.NodeId, info.NodeName, info.Version, _maintenance, _banner, _clusterAlert);
 
     private void Change(Action apply)
     {

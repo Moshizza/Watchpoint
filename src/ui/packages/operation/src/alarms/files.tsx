@@ -6,7 +6,11 @@ import { useAlarmText } from './text.ts';
 /** What a comment may have (ALM §7.5, FIL §4). The server checks the same again. */
 export const maxFiles = 10;
 export const maxFileBytes = 20 * 1024 * 1024;
-export const fileTypes = ['image/png', 'image/jpeg', 'application/pdf'];
+export const photoTypes = ['image/png', 'image/jpeg'];
+export const fileTypes = [...photoTypes, 'application/pdf'];
+
+/** Whether an answer to a photo step names a file; answers of before that have the name of the photo. */
+export const isFileId = (value: string) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
 
 /** Why a file cannot be attached, before it is sent. */
 export const refusalOf = (file: File): 'type' | 'size' | undefined =>
@@ -44,8 +48,8 @@ interface StoredFile {
 
 const small = 'rounded border border-wp-border px-1 text-xs';
 
-/** One file of a comment in the timeline: a picture is shown in place, every file can be saved. */
-function AttachedFile({ id }: { id: string }) {
+/** One file of a comment or an answer: a picture is shown in place, every file can be saved. */
+export function AttachedFile({ id }: { id: string }) {
   const { t, errorText } = useAlarmText();
   const api = useApiClient();
   const file = useApiQuery<StoredFile>('/api/v1/files/{id}', { path: { id } }, { staleTime: 300_000 });

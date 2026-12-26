@@ -47,7 +47,8 @@
       "type_major_change": "Device {nativeId} changed type from {from} to {to}; the change must be confirmed."
     },
     "site": {
-      "not_initialised": "The site is not set up yet."
+      "not_initialised": "The site is not set up yet.",
+      "time_zone_moves": "The time zone changes from {from} to {to}. From the publish on, the times on the screens, automations at fixed times, alarm rules, calendars and on-call rosters without a time zone of their own and new reports follow it. Report schedules that exist keep theirs."
     },
     "tag": {
       "duplicate_key": "A tag with the key {key} already exists.",
@@ -354,7 +355,7 @@
     },
     "retention": {
       "invalid": "The retention setting for {category} is not valid ({reason}).",
-      "shortened": "{category}: history is kept {newDays} days instead of {currentDays}. Everything older than {newDays} days is deleted after the publish, and a rollback does not bring it back. Journals and reports about that time become empty."
+      "shortened": "{category}: history is kept {newDays} days instead of {currentDays}. Everything older than {newDays} days is deleted as soon as this is published, and a rollback does not bring it back. Journals and reports about that time become empty."
     }
   },
   "host": {
@@ -691,7 +692,15 @@
     "node": {
       "not_found": "Node {node} was not found in the cluster.",
       "not_drained": "Node {node} still works. Stop it first, then remove it.",
+      "not_active": "Node {node} is not active (state: {state}), so this cannot be done with it now.",
+      "no_other_active": "Node {node} cannot be drained: no other active node has the role {role}, so its work would stop.",
       "no_majority_without": "{name} cannot be removed now: without it only {answering} event log servers answer, and {needed} are needed for a majority. Bring the others back first."
+    },
+    "connection": {
+      "not_found": "Connection {connection} was not found."
+    },
+    "move": {
+      "constraint_violation": "Connection {connection} cannot run on node {node} ({reason}). Check the role and platforms of the node, where the connection may run, and whether it is pinned to another node."
     },
     "lease": {
       "held": "{key} is held by node {owner}.",
@@ -743,6 +752,7 @@
   "alarms": {
     "action": {
       "failed": "The alarm action failed.",
+      "no_camera": "No camera is linked to the source of the alarm.",
       "no_source": "This alarm has no source device to act on.",
       "automation_forbidden": "You may not start the automation this action starts.",
       "timeout": "The alarm action did not finish in time.",
@@ -1160,6 +1170,9 @@
       "internal": "The run met an internal error. The log of the service has the details.",
       "version_gone": "The version of the automation this run was on is no longer there or cannot run."
     },
+    "hook": {
+      "not_webhook": "Only an automation that other systems start (webhook) has a secret."
+    },
     "start": {
       "maintenance": "Maintenance pauses the automations at this place.",
       "not_manual": "This automation is started by an event, not by a person.",
@@ -1233,7 +1246,8 @@
       "not_found": "This preset does not exist any more."
     },
     "snapshot": {
-      "too_large": "The picture is too large."
+      "too_large": "The picture is too large.",
+      "limit_reached": "You took {max, number} pictures of this camera in a minute, which is the limit. Wait a moment."
     },
     "ticket": {
       "invalid": "This link to the video was used already or is not valid. Open the camera again.",

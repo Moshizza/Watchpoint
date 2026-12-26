@@ -77,9 +77,17 @@ internal static class DeviceFieldRules
                     }
 
                     break;
-                case RegistryChange.UpsertLocation { Location: { CustomFields: { } values } given } when locations.TryGetValue(given.Id, out var location):
-                    CheckValues(CustomFieldTarget.Location, location.CustomFields!, before.Locations.GetValueOrDefault(given.Id)?.CustomFields, values, definitions,
-                        $"/changes/{index}/location", errors);
+                case RegistryChange.UpdateSite { Site.Coordinates: var point }:
+                    CheckCoordinates(point, $"/changes/{index}/site", errors);
+                    break;
+                case RegistryChange.UpsertLocation { Location: var given } when locations.TryGetValue(given.Id, out var location):
+                    CheckCoordinates(given.Coordinates, $"/changes/{index}/location", errors);
+                    if (given.CustomFields is { } values)
+                    {
+                        CheckValues(CustomFieldTarget.Location, location.CustomFields!, before.Locations.GetValueOrDefault(given.Id)?.CustomFields, values, definitions,
+                            $"/changes/{index}/location", errors);
+                    }
+
                     break;
                 case RegistryChange.UpsertDevice { Device: { Id: var id } given } when devices.TryGetValue(id, out var device):
                     var was = before.Devices.GetValueOrDefault(id);
@@ -163,6 +171,14 @@ internal static class DeviceFieldRules
             {
                 errors.Add(error);
             }
+        }
+    }
+
+    private static void CheckCoordinates(GeoPoint? point, string prefix, List<FieldError> errors)
+    {
+        if (point is { } p)
+        {
+            errors.AddRange(CustomFieldRules.CheckGeometry(new DeviceGeometry(p.Latitude, p.Longitude), prefix + "/coordinates"));
         }
     }
 

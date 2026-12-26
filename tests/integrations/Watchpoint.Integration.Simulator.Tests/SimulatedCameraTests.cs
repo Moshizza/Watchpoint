@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
@@ -142,6 +143,41 @@ public sealed class SimulatedCameraTests
         timeline.Recordings.Select(r => (r.From.Hour, r.To.Hour, r.To.Minute)).ShouldBe([(7, 7, 55), (8, 8, 55), (9, 9, 55), (10, 10, 20)]);
         timeline.Motion.Count.ShouldBe(21);
         timeline.Bookmarks.ShouldBe([new(start, null, "Porte")]);
+    }
+
+    [Fact]
+    public async Task SIM_U_050_A_picture_is_a_png_of_now_or_of_the_recording()
+    {
+        await using var connector = await StartAsync();
+        var live = (await connector.GetSnapshotAsync(Camera(1), null, Ct)).Value;
+        (live.ContentType, live.At).ShouldBe(("image/png", _now));
+        var pixels = Pixels(live.Image.ToArray());
+
+        (await connector.PtzAsync(Camera(1), new PtzOperation.ClickToCentre(0.9, 0.5, 2), Ct)).IsSuccess.ShouldBeTrue();
+        Pixels((await connector.GetSnapshotAsync(Camera(1), null, Ct)).Value.Image.ToArray()).ShouldNotBe(pixels, "the camera looks elsewhere");
+        var recorded = (await connector.GetSnapshotAsync(Camera(1), _now.AddHours(-3).AddMinutes(1), Ct)).Value;
+        recorded.At.ShouldBe(_now.AddHours(-3).AddMinutes(1));
+        Pixels(recorded.Image.ToArray()).ShouldNotBe(pixels);
+
+        (await connector.GetSnapshotAsync(Camera(3), _now.AddHours(-3).AddMinutes(1), Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.Unsupported);
+        (await connector.GetSnapshotAsync(Camera(1), _now.AddDays(-8), Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.NoRecording);
+    }
+
+    /// <summary>The rows of a PNG file of 320×192, each with its filter byte.</summary>
+    private static byte[] Pixels(byte[] file)
+    {
+        file[..8].ShouldBe([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+        (BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(16)), BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(20))).ShouldBe((320, 192));
+        var length = BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(33));
+        Encoding.ASCII.GetString(file, 37, 4).ShouldBe("IDAT");
+
+        // The checksum of the last, empty part is the same in every PNG file.
+        file[^12..].ShouldBe([0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82]);
+        using var packed = new ZLibStream(new MemoryStream(file, 41, length), CompressionMode.Decompress);
+        using var rows = new MemoryStream();
+        packed.CopyTo(rows);
+        rows.Length.ShouldBe(192 * ((320 * 3) + 1));
+        return rows.ToArray();
     }
 
     [Fact]

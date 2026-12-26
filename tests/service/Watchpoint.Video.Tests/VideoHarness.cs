@@ -279,7 +279,9 @@ internal sealed class FakeCameras : ICameras
     public Result<CameraProvider> Find(DeviceId camera) =>
         Missing is { } missing ? missing : new CameraProvider(FakePtz.Connection, new DeviceHandle(new("root", camera.ToString()), "video.camera", "1.0", new Dictionary<string, WpValue>(), []), Provider);
 
-    public string? NameOf(DeviceId camera) => "Gate";
+    public string Name { get; set; } = "Gate";
+
+    public string? NameOf(DeviceId camera) => Name;
 
     public Error Shown(DeviceId camera, Error error) => error;
 }

@@ -137,7 +137,7 @@ internal static partial class ProcedureRules
                 {
                     "number" => double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) && double.IsFinite(number) ? null : "a number",
                     "choice" => Choices(step)?.Contains(value) == true ? null : "one of the step's choices",
-                    "photo" => value.Length <= 255 ? null : "a file name of at most 255 characters",
+                    "photo" => PhotoOf(step, value) is null ? "the id of a file sent for the alarm" : null,
                     _ => null,
                 };
             case ProcedureStepKind.Call:
@@ -149,6 +149,16 @@ internal static partial class ProcedureRules
             default:
                 return "a known step kind";
         }
+    }
+
+    /// <summary>The file an answer to a photo step names.</summary>
+    /// <param name="step">The step.</param>
+    /// <param name="value">The answer.</param>
+    /// <returns>The file, or <see langword="null"/> when the step asks for no photo or the answer is no file.</returns>
+    public static FileId? PhotoOf(ProcedureStep step, string? value)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        return step.Kind == ProcedureStepKind.Input && Text(step, "type") == "photo" && Guid.TryParse(value, out var id) && id != Guid.Empty ? FileId.From(id) : null;
     }
 
     /// <summary>The duration of a wait step.</summary>

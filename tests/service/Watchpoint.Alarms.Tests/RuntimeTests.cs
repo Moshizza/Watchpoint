@@ -31,7 +31,14 @@ internal sealed class FakeEmitter(int partition, DateTimeOffset now, List<LogEnv
 
     public DateTimeOffset Now => now;
 
-    public void Emit(LogEnvelope record) => records.Add(record);
+    /// <summary>Some tests have a second thread that writes.</summary>
+    public void Emit(LogEnvelope record)
+    {
+        lock (records)
+        {
+            records.Add(record);
+        }
+    }
 
     // As the partition context: side effects are ignored during a replay.
     public void EnqueueSideEffect(SideEffect effect)

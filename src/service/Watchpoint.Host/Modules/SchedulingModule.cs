@@ -1,4 +1,5 @@
 using Watchpoint.Hosting;
+using Watchpoint.Registry.Contracts;
 using Watchpoint.Scheduling;
 
 namespace Watchpoint.Host.Modules;
@@ -21,8 +22,31 @@ public sealed class SchedulingModule : IWatchpointModule
         ArgumentNullException.ThrowIfNull(context);
         services.AddScheduling();
         services.AddSchedulingStorage();
+        services.AddStartupTask<SiteZoneStartupTask>();
         services.AddStartupTask<SchedulingStartupTask>();
         services.AddStartupTask<TriggersStartupTask>();
+    }
+
+    /// <summary>
+    /// Phase <c>Configuration</c>, the registry is loaded: calendars without a time zone of their own follow that of the site (spec SCH §3),
+    /// also when another node publishes it; what waits for them (triggers, rules, rights) learns it as any change of a calendar.
+    /// </summary>
+    private sealed class SiteZoneStartupTask(CalendarService calendars, IRegistryReader registry) : IStartupTask
+    {
+        public StartupPhase Phase => StartupPhase.Configuration;
+
+        public int Order => -11;
+
+        public string Name => "Scheduling: time zone of the site";
+
+        public Task ExecuteAsync(CancellationToken ct)
+        {
+            registry.Changed += (_, _) => Follow();
+            Follow();
+            return Task.CompletedTask;
+        }
+
+        private void Follow() => calendars.SiteTimeZone = registry.Site.DefaultTimezone;
     }
 
     /// <summary>Phase <c>Configuration</c>: loads the calendars once the schema migrations have run, before the rules and grants that use them.</summary>

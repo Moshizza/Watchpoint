@@ -364,6 +364,47 @@ public sealed class VideoGatewayTests(VideoNodeFixture node) : IClassFixture<Vid
     }
 
     [Fact]
+    public async Task VID_I_014_A_picture_is_stored_and_opened_by_who_may_see_the_camera()
+    {
+        using var admin = node.Client(node.AdminToken);
+        var (_, watcher) = await UserAsync(admin, "operate.devices.view", "video.live");
+        var (_, player) = await UserAsync(admin, "operate.devices.view", "video.playback");
+        var (_, other) = await UserAsync(admin, "operate.devices.view");
+        using var first = watcher;
+        using var second = player;
+        using var third = other;
+        var path = $"api/v1/video/cameras/{await CameraWithAsync(admin, "playback")}";
+        async Task<string> TakenAsync(HttpClient who, string what, object? body)
+        {
+            using var response = await who.PostAsJsonAsync(path + what, body ?? new { }, Ct);
+            var text = await response.Content.ReadAsStringAsync(Ct);
+            response.StatusCode.ShouldBe(HttpStatusCode.OK, text);
+            return JsonNode.Parse(text)!["id"]!.GetValue<string>();
+        }
+
+        async Task<HttpStatusCode> OpenAsync(HttpClient who, string file)
+        {
+            using var response = await who.GetAsync(new Uri($"api/v1/files/{file}/content", UriKind.Relative), Ct);
+            return response.StatusCode;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var live = await TakenAsync(watcher, "/snapshot", null);
+        var timeline = JsonNode.Parse(await player.GetStringAsync($"{path}/timeline?from={now.AddHours(-2):yyyy-MM-ddTHH:mm:ssZ}&to={now:yyyy-MM-ddTHH:mm:ssZ}", Ct))!;
+        var at = timeline["recordings"]!.AsArray()[0]!["from"]!.GetValue<DateTimeOffset>().AddMinutes(1);
+        var recorded = await TakenAsync(player, "/playback/snapshot", new { at });
+
+        (await OpenAsync(watcher, live), await OpenAsync(player, live), await OpenAsync(other, live)).ShouldBe((HttpStatusCode.OK, HttpStatusCode.NotFound, HttpStatusCode.NotFound));
+        (await OpenAsync(watcher, recorded), await OpenAsync(player, recorded), await OpenAsync(other, recorded)).ShouldBe((HttpStatusCode.NotFound, HttpStatusCode.OK, HttpStatusCode.NotFound));
+        (await other.PostAsJsonAsync(path + "/snapshot", new { }, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await watcher.PostAsJsonAsync(path + "/bookmarks", new { at, text = "x" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        (await player.PostAsJsonAsync(path + "/bookmarks", new { at, text = "Porte forcée" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        timeline = JsonNode.Parse(await player.GetStringAsync($"{path}/timeline?from={now.AddHours(-2):yyyy-MM-ddTHH:mm:ssZ}&to={now:yyyy-MM-ddTHH:mm:ssZ}", Ct))!;
+        timeline["bookmarks"]!.AsArray().Select(b => b!["text"]!.GetValue<string>()).ShouldContain("Porte forcée");
+    }
+
+    [Fact]
     public async Task VID_I_010_The_password_of_a_camera_and_a_ticket_are_in_no_log()
     {
         using var admin = node.Client(node.AdminToken);
