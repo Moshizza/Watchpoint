@@ -38,7 +38,8 @@ public sealed class PictureTests
     {
         _rights = new VideoRights(_grants, _time);
         _files.Time = _time;
-        _service = new PictureService(_rights, _cameras, new Channel(_cameras.Provider, new PictureFiles(_files, new VideoSettings())), _files, _audit, new FakeNames(), _time);
+        var pictures = new PictureFiles(_files, new VideoSettings());
+        _service = new PictureService(_rights, _cameras, new Channel(_cameras.Provider, pictures), pictures, new Frames(null!, null!, new FakeGo2rtc { HasDecoder = false }, _time), _files, _audit, new FakeNames(), _time);
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -222,7 +223,7 @@ public sealed class PictureTests
     private Task<Result<FileInfo>> TakeAsync(DateTimeOffset? at = null) => _service.TakeAsync(VideoHarness.Camera, at, VideoHarness.Alice, null, Ct);
 
     /// <summary>The node that runs the connection, here the same one.</summary>
-    private sealed class Channel(IVideoProvider provider, PictureFiles pictures) : IConnectionVideoChannel
+    internal sealed class Channel(IVideoProvider provider, PictureFiles pictures) : IConnectionVideoChannel
     {
         public Task<Result<VideoMessage>> CallAsync(ConnectionId connection, VideoMessage request, CancellationToken ct) => throw new NotSupportedException();
 

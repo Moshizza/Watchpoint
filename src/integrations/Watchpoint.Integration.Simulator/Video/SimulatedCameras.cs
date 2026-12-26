@@ -63,7 +63,7 @@ internal sealed class SimulatedCameras(TimeProvider time, Func<string, bool> isO
             Ptz = CameraFeatures.CanMove(id) ? PtzFeatures.ContinuousMove | PtzFeatures.Presets | PtzFeatures.Home | PtzFeatures.ClickToCentre | PtzFeatures.AreaZoom : PtzFeatures.None,
             ExportFormats = recorded ? [ExportType] : [],
             Bookmarks = recorded,
-            Snapshot = true,
+            Snapshot = CameraFeatures.GivesPicture(id),
         });
     }
 
@@ -156,6 +156,11 @@ internal sealed class SimulatedCameras(TimeProvider time, Func<string, bool> isO
     public ValueTask<Result<VideoSnapshot>> GetSnapshotAsync(DeviceHandle camera, DateTimeOffset? at, CancellationToken ct)
     {
         var (id, now) = (camera.Key.NativeId, time.GetUtcNow());
+        if (!CameraFeatures.GivesPicture(id))
+        {
+            return ValueTask.FromResult<Result<VideoSnapshot>>(VideoProviderErrors.UnsupportedError("snapshot"));
+        }
+
         if (at is null ? !isOnline(id) : !CameraFeatures.IsRecorded(id) || !HasRecording(at.Value, now))
         {
             return ValueTask.FromResult<Result<VideoSnapshot>>(at is null ? VideoProviderErrors.OfflineError()

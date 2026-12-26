@@ -19,6 +19,7 @@ using Watchpoint.Testing.Logging;
 using Watchpoint.Video.Contracts;
 using Watchpoint.Video.Internal;
 using Watchpoint.Video.Internal.Gateway;
+using Watchpoint.Video.Internal.Pictures;
 using Watchpoint.Video.Internal.Proxy;
 using Watchpoint.Video.Internal.Ptz;
 using Watchpoint.Video.Internal.Streams;
@@ -41,10 +42,11 @@ internal sealed class VideoHarness : IAsyncDisposable
         Monitor = new GatewayMonitor(Go2rtc, Go2rtc, Go2rtc, Settings, Time, _loggers.CreateLogger<GatewayMonitor>());
         Tickets = new Tickets(Time);
         Broker = new StreamBroker(Cameras, Go2rtc, Monitor, Tickets, Settings, Time, _loggers.CreateLogger<StreamBroker>());
+        Frames = new Frames(Broker, Go2rtc, Go2rtc, Time);
         var watch = new AccessWatch(Rights, Sessions, Cameras, Time);
         Viewers = new Viewers(Broker, Go2rtc, Monitor, Tickets, watch, Audit, Cameras, Names, Metrics, Time, _loggers.CreateLogger<Viewers>());
         Ptz = new PtzSessions(Rights, Cameras, Lock, Tickets, watch, Names, Metrics, Time);
-        Service = new VideoService(Rights, Cameras, Broker, Tickets, Viewers, Ptz, Monitor, Sessions, new RefreshTokenOptions(TimeSpan.FromHours(12), default, default, default), Settings, Metrics, Time, "node-1");
+        Service = new VideoService(Rights, Cameras, Broker, Tickets, Viewers, Ptz, Monitor, Frames, Sessions, new RefreshTokenOptions(TimeSpan.FromHours(12), default, default, default), Settings, Metrics, Time, "node-1");
     }
 
     public static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -80,6 +82,8 @@ internal sealed class VideoHarness : IAsyncDisposable
     public Tickets Tickets { get; }
 
     public StreamBroker Broker { get; }
+
+    public Frames Frames { get; }
 
     public Viewers Viewers { get; }
 
@@ -164,6 +168,7 @@ internal sealed class VideoHarness : IAsyncDisposable
         await Broker.DisposeAsync();
         await Monitor.DisposeAsync();
         Go2rtc.Dispose();
+        Frames.Dispose();
         Metrics.Dispose();
         _loggers.Dispose();
     }
@@ -297,6 +302,12 @@ internal sealed class ScriptedLive : ScriptedVideoProvider, IVideoProvider
     public DateTimeOffset? PlaybackEnds { get; set; }
 
     public RecordingTimeline? Timeline { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the system gives pictures.</summary>
+    public bool GivesPictures { get; set; } = true;
+
+    async ValueTask<Result<VideoSnapshot>> IVideoProvider.GetSnapshotAsync(DeviceHandle camera, DateTimeOffset? at, CancellationToken ct) =>
+        GivesPictures ? await GetSnapshotAsync(camera, at, ct) : VideoProviderErrors.UnsupportedError("snapshot");
 
     /// <summary>Gets or sets what the system says of an export.</summary>
     public VideoExportStatus ExportStatus { get; set; } = new(VideoExportState.Running, 0.25);

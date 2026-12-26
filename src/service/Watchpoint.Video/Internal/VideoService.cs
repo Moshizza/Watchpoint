@@ -4,6 +4,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Video.Contracts;
 using Watchpoint.Video.Internal.Gateway;
+using Watchpoint.Video.Internal.Pictures;
 using Watchpoint.Video.Internal.Proxy;
 using Watchpoint.Video.Internal.Ptz;
 using Watchpoint.Video.Internal.Streams;
@@ -12,7 +13,7 @@ namespace Watchpoint.Video.Internal;
 
 /// <summary><see cref="IVideoService"/> and <see cref="IVideoGateways"/>: rights first, then the limit, then the connector.</summary>
 internal sealed class VideoService(
-    VideoRights rights, ICameras cameras, StreamBroker broker, Tickets tickets, Viewers viewers, PtzSessions ptz, GatewayMonitor monitor, ISessionRegistry sessions,
+    VideoRights rights, ICameras cameras, StreamBroker broker, Tickets tickets, Viewers viewers, PtzSessions ptz, GatewayMonitor monitor, Frames frames, ISessionRegistry sessions,
     RefreshTokenOptions signIn, VideoSettings settings, VideoMetrics metrics, TimeProvider time, string node)
     : IVideoService, IVideoGateways
 {
@@ -35,7 +36,7 @@ internal sealed class VideoService(
 
         return cameras.Find(camera).TryGetValue(out var found, out error)
             && (await found.Provider.GetCapabilitiesAsync(found.Handle, ct).ConfigureAwait(false)).TryGetValue(out var capabilities, out error)
-            ? capabilities
+            ? capabilities with { Snapshot = capabilities.Snapshot || (capabilities.Live && frames.Available) }
             : cameras.Shown(camera, error);
     }
 

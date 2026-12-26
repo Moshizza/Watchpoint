@@ -258,8 +258,10 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
 
 **Pictures** (`IVideoPictureService`)
 - `POST …/snapshot` stores the picture of now and needs `video.live`; `POST …/playback/snapshot { at }` one of the recording and needs `video.playback` with the look back.
-- The picture comes from the provider. The node that runs the connection stores it (`IVideoPictures`, IRT §7.7): pictures do not travel between nodes. **Open**: a camera whose
-  provider gives none is `video.capability.unsupported`; a frame out of go2rtc needs FFmpeg.
+- The picture comes from the provider. The node that runs the connection stores it (`IVideoPictures`, IRT §7.7): pictures do not travel between nodes.
+- **A camera whose provider gives none** has a picture of its live stream (`Frames`): go2rtc takes the next whole picture and gives it to FFmpeg through a pipe, with arguments of its own. It is made
+  and stored by the node that was asked, which has the stream. One at a time for each camera (who asks meanwhile gets the same), 4 on a node, 10 s, 5 MiB. Without FFmpeg or go2rtc it stays
+  `video.capability.unsupported`, and so do pictures of a recording; `snapshot` of the capabilities is true when this node can make one.
 - FIL category `video.snapshot` (jpeg, png, 5 MiB, sensitive) with the camera, the time and whether it is from a recording. A picture that a person takes is kept for
   `Video:SnapshotRetention` (90 days). At most 10 of a person from one camera in a minute (`video.snapshot.limit_reached`).
 - **Who opens it** needs the right **now**: `video.live` for one that was taken live, `video.playback` with the look back for one from a recording. That an alarm is visible does not

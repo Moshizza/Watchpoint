@@ -201,7 +201,7 @@ The connector implements `IVideoProvider` (VID §5) so that video can be shown a
   file is needed. `CameraStreamServer` serves it over HTTP on `127.0.0.1`, on a port of its own that opens with the first stream, with a password that is new at every
   start. Limit: a gateway on another node cannot reach it, so in a cluster the simulator shows video only on the node that runs it.
 - **What a camera can do** follows from its number: those with an odd number move (continuous moves, three presets, home, click to centre, area zoom); every third has no
-  recordings. An offline camera gives no stream and does not move.
+  recordings; of every fourth the system gives no picture, so the node takes one of its stream (VID §10). An offline camera gives no stream and does not move.
 - **Moves**: 60° a second, less with zoom; the camera stops by itself at the `Limit` of the move.
 - **Recordings** go back seven days and are missing in the last five minutes of every hour, once that is more than an hour ago: the last hour is whole at any minute. Playback speeds ½, 2, 4, 8. Bookmarks (100 per camera) and the last ten
   exports are kept in memory. An export is a ZIP file with a raw H.264 file per camera, one small picture a second,

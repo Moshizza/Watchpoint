@@ -15,7 +15,7 @@ using FileInfo = Watchpoint.Files.Contracts.FileInfo;
 namespace Watchpoint.Video.Internal.Pictures;
 
 /// <summary><see cref="IVideoPictureService"/>: rights first, then the limit, then the connector.</summary>
-internal sealed class PictureService(VideoRights rights, ICameras cameras, IConnectionVideoChannel channel, IFileStore files, IAuditSink audit, IUserNames names, TimeProvider time)
+internal sealed class PictureService(VideoRights rights, ICameras cameras, IConnectionVideoChannel channel, PictureFiles pictures, Frames frames, IFileStore files, IAuditSink audit, IUserNames names, TimeProvider time)
     : IVideoPictureService
 {
     /// <summary>The most pictures of a person from one camera in <see cref="LimitTime"/>.</summary>
@@ -55,14 +55,20 @@ internal sealed class PictureService(VideoRights rights, ICameras cameras, IConn
             return cameras.Shown(camera, error);
         }
 
-        var note = JsonSerializer.SerializeToElement(new PictureNote(camera.Value, cameras.NameOf(camera) ?? string.Empty, alarm is null ? requester.User.Value : null, at is not null, alarm?.Value),
-            PictureJson.Default.PictureNote);
+        var about = new PictureNote(camera.Value, cameras.NameOf(camera) ?? string.Empty, alarm is null ? requester.User.Value : null, at is not null, alarm?.Value);
 
         // To its end, whoever leaves meanwhile: another node may have stored the picture already, and then the trail must say so.
-        if (!(await channel.StoreAsync(found.Connection, VideoCalls.Picture(found.Handle.Key, at), note, CancellationToken.None).ConfigureAwait(false)).TryGetValue(out var id, out error))
+        var kept = await channel.StoreAsync(found.Connection, VideoCalls.Picture(found.Handle.Key, at), JsonSerializer.SerializeToElement(about, PictureJson.Default.PictureNote), CancellationToken.None).ConfigureAwait(false);
+        if (at is null && kept is { IsSuccess: false, Error.Code.Value: VideoProviderErrors.Unsupported } && frames.Available)
+        {
+            // The stream comes to this node, so this one stores the picture.
+            kept = (await frames.TakeAsync(camera).ConfigureAwait(false)).TryGetValue(out var frame, out error) ? await pictures.StoreAsync(frame, about, CancellationToken.None).ConfigureAwait(false) : error;
+        }
+
+        if (!kept.TryGetValue(out var id, out error))
         {
             // Why a file was not taken (no space, not a picture) is for the person; it says nothing about the connector.
-            return error.Code.Value.StartsWith("files.", StringComparison.Ordinal) ? error : cameras.Shown(camera, error);
+            return error.Code.Value.StartsWith("files.", StringComparison.Ordinal) || error.Code.Value == VideoErrors.GatewayUnavailable ? error : cameras.Shown(camera, error);
         }
 
         if (alarm is null)
