@@ -415,7 +415,7 @@ public sealed class VideoGatewayTests(VideoNodeFixture node) : IClassFixture<Vid
         using var second = player;
         var camera = await CameraWithAsync(admin, "playback");
         var now = DateTimeOffset.UtcNow;
-        var timeline = JsonNode.Parse(await person.GetStringAsync($"api/v1/video/cameras/{camera}/timeline?from={now.AddHours(-2):yyyy-MM-ddTHH:mm:ssZ}&to={now:yyyy-MM-ddTHH:mm:ssZ}", Ct))!;
+        var timeline = JsonNode.Parse(await person.GetStringAsync($"api/v1/video/cameras/{camera}/timeline?from={now.AddMinutes(-50):yyyy-MM-ddTHH:mm:ssZ}&to={now:yyyy-MM-ddTHH:mm:ssZ}", Ct))!;
         var from = timeline["recordings"]!.AsArray()[0]!["from"]!.GetValue<DateTimeOffset>().AddMinutes(1);
         async Task<(HttpStatusCode Status, JsonNode Body)> AskAsync(HttpClient who, string? reason, string? password = null)
         {
