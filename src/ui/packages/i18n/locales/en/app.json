@@ -196,6 +196,8 @@
       },
       "video": {
         "liveViewed": "Live video viewed",
+        "playbackStarted": "Recording opened",
+        "playbackViewed": "Recording viewed",
         "ptzRefused": "Moving a camera refused: somebody else has it",
         "ptzTaken": "Camera taken over to move it"
       }
@@ -1384,6 +1386,8 @@
       "startWait": "Start timer",
       "photo": "Photo",
       "photoAttached": "Photo attached",
+      "photoSending": "Sending the photo…",
+      "photoRefused": "Not sent: a photo is a PNG or JPEG file of up to {max} MB.",
       "falseAlarm": "False alarm"
     },
     "sound": {

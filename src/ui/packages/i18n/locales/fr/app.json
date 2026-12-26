@@ -196,6 +196,8 @@
       },
       "video": {
         "liveViewed": "Vidéo en direct consultée",
+        "playbackStarted": "Enregistrement ouvert",
+        "playbackViewed": "Enregistrement consulté",
         "ptzRefused": "Pilotage d'une caméra refusé : quelqu'un d'autre la pilote",
         "ptzTaken": "Caméra prise pour la piloter"
       }
@@ -1384,6 +1386,8 @@
       "startWait": "Démarrer le minuteur",
       "photo": "Photo",
       "photoAttached": "Photo jointe",
+      "photoSending": "Envoi de la photo…",
+      "photoRefused": "Non envoyée : une photo est un fichier PNG ou JPEG de {max} Mo au plus.",
       "falseAlarm": "Fausse alarme"
     },
     "sound": {

@@ -229,6 +229,15 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
   const may = detail.data?.rights;
   const refused: string[] = [];
 
+  const sendPhoto = async (file: File) => {
+    try {
+      return (await sendFiles([file], () => undefined))[0];
+    } catch (error) {
+      fail(error);
+      return undefined;
+    }
+  };
+
   const onAnswer = (stepId: string, value: string) => {
     setGiven((previous) => ({ ...previous, [stepId]: { value } }));
     answer.mutate(
@@ -326,6 +335,7 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
               alarmDevice={alarm.device}
               alarmId={alarm.id}
               onAnswer={onAnswer}
+              sendPhoto={sendPhoto}
             />
           </fieldset>
         </>

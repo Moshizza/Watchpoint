@@ -262,7 +262,7 @@ public sealed class VideoGatewayTests(VideoNodeFixture node) : IClassFixture<Vid
     public async Task VID_I_012_One_person_has_a_camera_by_hand_and_by_command()
     {
         using var admin = node.Client(node.AdminToken);
-        var camera = await MovingCameraAsync(admin);
+        var camera = await CameraWithAsync(admin, "ptz");
         var path = $"api/v1/video/cameras/{camera}";
         string[] operate = ["operate.devices.view", "video.live", "video.ptz", "commands.ptz.home"];
         var (guardId, guard) = await UserAsync(admin, operate);
@@ -326,6 +326,44 @@ public sealed class VideoGatewayTests(VideoNodeFixture node) : IClassFixture<Vid
     }
 
     [Fact]
+    public async Task VID_I_013_A_recording_plays_and_only_as_far_back_as_the_person_may_look()
+    {
+        using var admin = node.Client(node.AdminToken);
+        var (_, person) = await UserAsync(admin, Grant("operate.devices.view"), new { permission = "video.playback", scope = new { everything = true }, constraints = new { maxLookbackSeconds = 10800 } });
+        using var _ = person;
+        var camera = await CameraWithAsync(admin, "playback");
+        var path = $"api/v1/video/cameras/{camera}";
+        var now = DateTimeOffset.UtcNow;
+
+        var timeline = JsonNode.Parse(await person.GetStringAsync($"{path}/timeline?from={now.AddHours(-9):yyyy-MM-ddTHH:mm:ssZ}&to={now:yyyy-MM-ddTHH:mm:ssZ}", Ct))!;
+        var recordings = timeline["recordings"]!.AsArray().Select(r => r!["from"]!.GetValue<DateTimeOffset>()).ToList();
+        recordings.ShouldNotBeEmpty();
+        recordings.ShouldAllBe(from => from >= now.AddHours(-3).AddMinutes(-1));
+        var start = recordings[^1];
+
+        using (var refused = await person.PostAsJsonAsync(path + "/playback", new { start = now.AddHours(-4) }, Ct))
+        {
+            refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            JsonNode.Parse(await refused.Content.ReadAsStringAsync(Ct))!["code"]!.GetValue<string>().ShouldBe("video.playback.lookback_exceeded");
+        }
+
+        using var given = await person.PostAsJsonAsync(path + "/playback", new { start }, Ct);
+        given.StatusCode.ShouldBe(HttpStatusCode.OK, await given.Content.ReadAsStringAsync(Ct));
+        using (var viewer = await ConnectAsync(JsonNode.Parse(await given.Content.ReadAsStringAsync(Ct))!))
+        {
+            (await PlayAsync(viewer)).ShouldBeGreaterThan(0);
+            await viewer.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, Ct);
+            await EndAsync(viewer);
+        }
+
+        JsonNode? details = null;
+        await ApiNodeFixture.PollAsync(async () => (details = JsonNode.Parse(await admin.GetStringAsync(
+            $"api/v1/audit?action=video.playbackViewed&from={now.AddHours(-1):yyyy-MM-ddTHH:mm:ssZ}&to={now.AddHours(1):yyyy-MM-ddTHH:mm:ssZ}", Ct))!["items"]!.AsArray().SingleOrDefault()) is not null,
+            TestTimeouts.Default, "the audit has the range", Ct);
+        details!.ToJsonString().ShouldContain(camera.ToString());
+    }
+
+    [Fact]
     public async Task VID_I_010_The_password_of_a_camera_and_a_ticket_are_in_no_log()
     {
         using var admin = node.Client(node.AdminToken);
@@ -383,18 +421,18 @@ public sealed class VideoGatewayTests(VideoNodeFixture node) : IClassFixture<Vid
 
     private static async Task<JsonNode> MessageAsync(ClientWebSocket socket) => JsonNode.Parse((await ReadAsync(socket)).Data)!;
 
-    private async Task<Guid> MovingCameraAsync(HttpClient admin)
+    private async Task<Guid> CameraWithAsync(HttpClient admin, string capability)
     {
         foreach (var camera in node.Cameras)
         {
             var capabilities = JsonNode.Parse(await admin.GetStringAsync($"api/v1/video/cameras/{camera}/capabilities", Ct))!;
-            if (capabilities["ptz"]!.AsArray().Count > 0)
+            if (capabilities[capability] is JsonArray { Count: > 0 } || capabilities[capability] is JsonValue flag && flag.GetValue<bool>())
             {
                 return camera;
             }
         }
 
-        throw new InvalidOperationException("No camera moves.");
+        throw new InvalidOperationException("No camera has " + capability);
     }
 
     /// <summary>Sends <c>ptz.home</c> and waits for its end.</summary>
@@ -415,12 +453,14 @@ public sealed class VideoGatewayTests(VideoNodeFixture node) : IClassFixture<Vid
 
     private static object Grant(string permission) => new { permission, scope = new { everything = true } };
 
-    private async Task<(Guid Id, HttpClient Client)> UserAsync(HttpClient admin, params string[] permissions)
+    private Task<(Guid Id, HttpClient Client)> UserAsync(HttpClient admin, params string[] permissions) => UserAsync(admin, [.. permissions.Select(Grant)]);
+
+    private async Task<(Guid Id, HttpClient Client)> UserAsync(HttpClient admin, params object[] grants)
     {
         var login = "video-" + Guid.NewGuid().ToString("N")[..12];
         using var created = await admin.PostAsJsonAsync("api/v1/users", new { login, displayName = login, password = VideoNodeFixture.Password }, Ct);
         var id = JsonNode.Parse(await created.Content.ReadAsStringAsync(Ct))!["id"]!.GetValue<Guid>();
-        using var put = await admin.PutVersionedAsync($"api/v1/users/{id}/grants", 0, new { grants = permissions.Select(Grant) }, Ct);
+        using var put = await admin.PutVersionedAsync($"api/v1/users/{id}/grants", 0, new { grants }, Ct);
         put.IsSuccessStatusCode.ShouldBeTrue(await put.Content.ReadAsStringAsync(Ct));
         using var anonymous = node.Client();
         using var signed = await anonymous.PostAsJsonAsync("api/v1/auth/sign-in",

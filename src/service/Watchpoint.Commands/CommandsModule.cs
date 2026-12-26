@@ -48,6 +48,7 @@ public static class CommandsModule
         services.TryAddSingleton<ICommandSysRecords, LogSysRecords>();
         services.AddSingleton<GroupCommandCoordinator>();
         services.AddSingleton<GroupClientKeys>();
+        services.AddHostedService<GroupFollower>();
         services.AddSingleton<PendingCommandSnapshot>();
         services.AddSingleton<CommandRights>();
         services.AddSingleton<DispatchServices>();

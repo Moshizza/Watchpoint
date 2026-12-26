@@ -41,10 +41,8 @@ internal sealed partial class PostgresHistoryStore
         {
             foreach (var (table, retention) in retentionByTable)
             {
-                await ApplyRetentionPolicyAsync(connection, table, Days(retention), elsewhere, ct).ConfigureAwait(false);
-
-                // TimescaleDB drops chunks on its own background schedule, not synchronously with this call.
-                dropped[table] = 0;
+                // With a new limit what is too old goes now; from then on TimescaleDB drops on its own background schedule.
+                dropped[table] = await ApplyRetentionPolicyAsync(connection, table, Days(retention), elsewhere, ct).ConfigureAwait(false);
             }
 
             return new HistoryRetentionResult(dropped, elsewhere);
@@ -387,7 +385,8 @@ internal sealed partial class PostgresHistoryStore
     /// Replaces the retention policy only when its limit changed: removing a policy stops its running job and erases its run statistics.
     /// The advisory lock serialises the nodes, which otherwise delete the same job at once. No limit: no policy, the archive drops.
     /// </summary>
-    private static async Task ApplyRetentionPolicyAsync(NpgsqlConnection connection, string table, int retentionDays, bool archived, CancellationToken ct)
+    /// <returns>How many chunks went with the new limit.</returns>
+    private static async Task<int> ApplyRetentionPolicyAsync(NpgsqlConnection connection, string table, int retentionDays, bool archived, CancellationToken ct)
     {
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, $"SET LOCAL lock_timeout = '{PolicyLockTimeout}'", ct).ConfigureAwait(false);
@@ -404,17 +403,41 @@ internal sealed partial class PostgresHistoryStore
             command.Parameters.Add(new NpgsqlParameter("days", NpgsqlDbType.Integer) { Value = (object?)days ?? DBNull.Value });
             if ((bool)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!)
             {
-                return;
+                return 0;
             }
         }
 
+        var dropped = 0;
         await ExecuteAsync(connection, transaction, $"SELECT remove_retention_policy('wp_history.{table}', if_exists => true)", ct).ConfigureAwait(false);
         if (days is not null)
         {
             await ExecuteAsync(connection, transaction, $"SELECT add_retention_policy('wp_history.{table}', INTERVAL '{days} days')", ct).ConfigureAwait(false);
+            dropped = await DropOldChunksAsync(connection, transaction, table, days.Value, ct).ConfigureAwait(false);
         }
 
         await transaction.CommitAsync(ct).ConfigureAwait(false);
+        return dropped;
+    }
+
+    /// <summary>
+    /// Drops what a new limit makes too old in the transaction that sets it: the job of the policy starts when TimescaleDB has a background worker free,
+    /// which can take minutes on a busy server. The scheduler does not see the job before the commit, so the two never drop the same chunk. What cannot be
+    /// dropped now is left to the job, which reports its failures (HLT §5).
+    /// </summary>
+    private static async Task<int> DropOldChunksAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, string table, int days, CancellationToken ct)
+    {
+        const string Savepoint = "drop_old_chunks";
+        await transaction.SaveAsync(Savepoint, ct).ConfigureAwait(false);
+        try
+        {
+            await using var command = new NpgsqlCommand($"SELECT count(*)::int FROM drop_chunks('wp_history.{table}', older_than => INTERVAL '{days} days')", connection, transaction);
+            return (int)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+        }
+        catch (PostgresException)
+        {
+            await transaction.RollbackAsync(Savepoint, ct).ConfigureAwait(false);
+            return 0;
+        }
     }
 
     /// <summary>

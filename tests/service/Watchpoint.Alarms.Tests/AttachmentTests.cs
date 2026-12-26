@@ -225,6 +225,43 @@ public sealed class AttachmentTests : AlarmRig
         (await OpensAsync(_t0.AddDays(-9))).ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task ALM_U_261_The_photo_of_a_procedure_step_is_a_file_of_the_alarm()
+    {
+        var step = new ProcedureStep("photo", ProcedureStepKind.Input, LocalizedName.Of("Photo"), true, JsonDocument.Parse("""{ "type": "photo" }""").RootElement, null);
+        var procedure = (await _procedures.SaveAsync(new Procedure(default, LocalizedName.Of("Door"), [step], 0), create: true, Ct)).Value;
+        _h.Environment.Procedures.Add(procedure.Id);
+        var alarm = Raise(Use(Harness.Rule(new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.Manual()), key: "photo") with { Procedure = procedure.Id }), Ids.D1);
+        var service = Service();
+        Task<Result> AnswerAsync(string value) => service.AnswerProcedureStepAsync(alarm.Id, _op, "photo", new ProcedureAnswer(value), Ct);
+
+        // Whoever answers the steps sends the photo, also without the right to comment.
+        var user = new LiveOrderTests.User();
+        Hold("alarms.view", "alarms.acknowledge");
+        (await Policy.CanUploadAsync(new UploadTarget("alarms", "alarm", alarm.Id.Value), user, Ct)).ShouldBeTrue();
+
+        (await AnswerAsync("door.jpg")).Error.Code.Value.ShouldBe(AlarmErrors.ProcedureAnswerInvalid);
+        foreach (var bad in new[] { _files.Add(alarm.Id, UserId.New()), _files.Add(AlarmId.New(), _me), _files.Add(alarm.Id, _me, _t0.AddDays(-6)), FileId.New() })
+        {
+            var refused = (await AnswerAsync(bad.ToString())).Error.FieldErrors!.ShouldHaveSingleItem();
+            (refused.Path, refused.Code.Value).ShouldBe(("/value", AlarmErrors.AttachmentInvalid));
+        }
+
+        var photo = _files.Add(alarm.Id, _me);
+        (await AnswerAsync(photo.ToString())).IsSuccess.ShouldBeTrue();
+        _runtime.Find(alarm.Id)!.ProcedureAnswers["photo"].Value.ShouldBe(photo.ToString());
+
+        // The timeline names it as a comment names its files, so that it stays.
+        AlarmAttachments.Named([new AlarmTimelineEntry(_t0, Guid.NewGuid(), "alarm.procedureAnswered", null, null, null,
+            JsonSerializer.SerializeToElement(new { detail = new { step = "photo", answer = photo.ToString(), attachments = new[] { photo.ToString() } } }))]).ShouldBe([photo]);
+
+        // The right comes first: files are not looked at for whoever does not hold it.
+        Hold("alarms.view", "alarms.comment");
+        _files.Asked = 0;
+        (await AnswerAsync(photo.ToString())).Error.Code.Value.ShouldBe(AlarmErrors.Forbidden);
+        _files.Asked.ShouldBe(0);
+    }
+
     private sealed record Window(DateTimeOffset? OldestShown) : IHistoryWindow;
 
     private sealed class FakeFiles : IFileStore, IFileReferences
