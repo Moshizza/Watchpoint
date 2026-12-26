@@ -1244,7 +1244,14 @@
       "too_long": "La période est trop longue : {minutes, number} minutes au plus.",
       "failed": "Le système vidéo n'a pas produit de fichier, ou il n'a pas pu être récupéré.",
       "right_lost": "L'export a été arrêté car le droit nécessaire a été retiré.",
-      "interrupted": "L'export a été interrompu à son démarrage. Demandez-le de nouveau."
+      "interrupted": "L'export a été interrompu à son démarrage. Demandez-le de nouveau.",
+      "rejected": "La deuxième personne a refusé l'export.",
+      "approval": {
+        "expired": "Personne n'a décidé de l'export à temps.",
+        "not_pending": "Cet export n'attend plus de décision.",
+        "self_forbidden": "Vous avez demandé cet export : quelqu'un d'autre doit l'approuver.",
+        "right_lost": "L'export a été arrêté car la deuxième personne n'a plus le droit de l'approuver."
+      }
     },
     "ticket": {
       "invalid": "Ce lien vers la vidéo a déjà été utilisé ou n'est pas valide. Rouvrez la caméra.",

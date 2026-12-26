@@ -346,6 +346,9 @@ internal sealed class FakeGrants : IRightsEvaluator
 {
     public ConcurrentDictionary<string, string> Denied { get; } = new();
 
+    /// <summary>Gets what one person may not do.</summary>
+    public ConcurrentDictionary<UserId, string> DeniedFor { get; } = new();
+
     public GrantConstraints Limits { get; set; } = GrantConstraints.None;
 
     public List<(UserId User, string Permission, AuthorizationTarget Target, ClientKind? Client)> Asked { get; } = [];
@@ -357,7 +360,8 @@ internal sealed class FakeGrants : IRightsEvaluator
             Asked.Add((user, permission.Value, target, client));
         }
 
-        return Denied.TryGetValue(permission.Value, out var code) ? new(false, GrantConstraints.None, code) : new(true, Limits, null);
+        return DeniedFor.TryGetValue(user, out var none) && none == permission.Value ? new(false, GrantConstraints.None, "common.forbidden")
+            : Denied.TryGetValue(permission.Value, out var code) ? new(false, GrantConstraints.None, code) : new(true, Limits, null);
     }
 
     public bool HasPermission(UserId user, PermissionCode permission, DateTimeOffset now) => throw new NotSupportedException();

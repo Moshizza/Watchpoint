@@ -47,6 +47,8 @@ internal class VideoDbContext(DbContextOptions options, StorageContextInfo info)
             b.Property(e => e.Bytes).HasColumnName("bytes");
             b.Property(e => e.Sha256).HasColumnName("sha256");
             b.Property(e => e.Error).HasColumnName("error");
+            b.Property(e => e.Approver).HasColumnName("approver");
+            b.Property(e => e.DecisionReason).HasColumnName("decision_reason");
             b.HasIndex(e => new { e.Requester, e.Id });
             b.HasIndex(e => e.Connection).HasFilter("finished_at IS NULL OR password_secret IS NOT NULL");
         });
@@ -122,4 +124,10 @@ internal sealed class ExportRecord
     public string? Sha256 { get; set; }
 
     public string? Error { get; set; }
+
+    /// <summary>The second person who approved or refused it.</summary>
+    public Guid? Approver { get; set; }
+
+    /// <summary>Why they refused it.</summary>
+    public string? DecisionReason { get; set; }
 }

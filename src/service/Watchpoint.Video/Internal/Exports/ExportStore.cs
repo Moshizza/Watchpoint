@@ -93,6 +93,19 @@ internal sealed class ExportStore(IDbContextFactory<VideoDbContext> factory)
         }
     }
 
+    /// <summary>Somebody decides: only one can.</summary>
+    /// <returns><see langword="false"/> when it does not wait for that any more.</returns>
+    public Task<bool> DecideAsync(Guid id, UserId approver, string? reason, CancellationToken ct) =>
+        ChangeAsync(id, CameraExportState.AwaitingApproval, db => db.Where(e => e.Approver == null).ExecuteUpdateAsync(s => s.SetProperty(e => e.Approver, approver.Value).SetProperty(e => e.DecisionReason, reason), ct), ct);
+
+    /// <summary>The decision could not be recorded: it did not happen.</summary>
+    public Task<bool> UndecidedAsync(Guid id, CancellationToken ct) =>
+        ChangeAsync(id, CameraExportState.AwaitingApproval, db => db.ExecuteUpdateAsync(s => s.SetProperty(e => e.Approver, (Guid?)null).SetProperty(e => e.DecisionReason, (string?)null), ct), ct);
+
+    /// <summary>It was approved, and waits for its turn.</summary>
+    public Task<bool> ApprovedAsync(Guid id, CancellationToken ct) =>
+        ChangeAsync(id, CameraExportState.AwaitingApproval, db => db.ExecuteUpdateAsync(s => s.SetProperty(e => e.State, CameraExportState.Waiting), ct), ct);
+
     /// <summary>The system has begun.</summary>
     public Task<bool> BegunAsync(Guid id, string handle, CancellationToken ct) =>
         ChangeAsync(id, CameraExportState.Starting, db => db.ExecuteUpdateAsync(s => s.SetProperty(e => e.State, CameraExportState.Running).SetProperty(e => e.Handle, handle), ct), ct);

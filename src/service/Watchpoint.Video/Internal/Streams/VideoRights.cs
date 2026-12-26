@@ -16,6 +16,7 @@ internal sealed class VideoRights(IRightsEvaluator evaluator, TimeProvider time)
     public static readonly PermissionCode Playback = PermissionCode.FromTrusted("video.playback");
     public static readonly PermissionCode Ptz = PermissionCode.FromTrusted("video.ptz");
     public static readonly PermissionCode Export = PermissionCode.FromTrusted("video.export");
+    public static readonly PermissionCode Approve = PermissionCode.FromTrusted("commands.approve");
     private static readonly PermissionCode _view = PermissionCode.FromTrusted("operate.devices.view");
 
     /// <summary>Whether the person may see what was recorded at a time.</summary>
@@ -57,11 +58,20 @@ internal sealed class VideoRights(IRightsEvaluator evaluator, TimeProvider time)
                 return VideoErrors.LookbackExceededError(since - lookback);
             }
 
-            all = all with { RequireReason = all.RequireReason || asks.RequireReason, RequireStepUp = all.RequireStepUp || asks.RequireStepUp };
+            all = all with { RequireReason = all.RequireReason || asks.RequireReason, RequireStepUp = all.RequireStepUp || asks.RequireStepUp, RequireFourEyes = all.RequireFourEyes || asks.RequireFourEyes };
         }
 
         return all;
     }
+
+    /// <summary>Whether somebody may decide about the export of somebody else: they need the right to approve, and could make the export themselves.</summary>
+    /// <param name="cameras">The cameras.</param>
+    /// <param name="approver">Who decides.</param>
+    /// <param name="from">Where the export starts.</param>
+    /// <param name="asked">When it was asked for.</param>
+    /// <returns>Whether they may.</returns>
+    public bool MayApprove(IReadOnlyList<DeviceId> cameras, VideoRequester approver, DateTimeOffset from, DateTimeOffset asked) =>
+        CheckExport(cameras, approver, from, asked).IsSuccess && cameras.All(c => Check(c, approver, Approve).IsSuccess);
 
     /// <summary>Whether the person may do something with a camera.</summary>
     /// <param name="camera">The camera.</param>

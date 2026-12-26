@@ -21,6 +21,7 @@ namespace Watchpoint.Video.Tests;
 public sealed class ExportTests : IAsyncDisposable
 {
     private static readonly VideoExportStatus _ready = new(VideoExportState.Ready, 1, (2 * VideoExportStatus.MaxChunk) + 7, "video/mp4");
+    private static readonly VideoRequester _bob = VideoHarness.Alice with { User = TestIds.User(2) };
     private readonly ExportHarness _exports = new();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -171,10 +172,10 @@ public sealed class ExportTests : IAsyncDisposable
         Recorder.ExportStatus = _ready;
         var done = await _exports.UntilAsync(asked, CameraExportState.Ready);
 
-        var said = System.Text.Json.JsonSerializer.Serialize(new object[] { done, ExportService.Shown(done), _exports.Audit.Records.Select(r => r.Details), _exports.Files.All.Values.Select(f => f.Metadata) });
+        var said = System.Text.Json.JsonSerializer.Serialize(new object[] { done, _exports.Service.Shown(done), _exports.Audit.Records.Select(r => r.Details), _exports.Files.All.Values.Select(f => f.Metadata) });
         said.ShouldNotContain(ExportHarness.Password);
         ExportHarness.Request(ExportHarness.Password).ToString().ShouldNotContain(ExportHarness.Password);
-        ExportService.Shown(done).HasPassword.ShouldBeTrue();
+        _exports.Service.Shown(done).HasPassword.ShouldBeTrue();
         _exports.Audit.Records.First().Details!.Value.GetProperty("password").GetString().ShouldBe("true");
 
         // One that never begins leaves none either.
@@ -312,7 +313,7 @@ public sealed class ExportTests : IAsyncDisposable
     public async Task VID_U_108_People_see_and_end_their_own_exports()
     {
         var screen = new Screen();
-        var topic = new ExportsTopic(_exports.Store, _exports.Changes);
+        var topic = new ExportsTopic(_exports.Store, _exports.Service, _exports.Changes);
         await using var hers = (await topic.CreateAsync(new Person(VideoHarness.Alice.User), default, null, screen, Ct)).Value;
         var others = new Screen();
         await using var his = (await topic.CreateAsync(new Person(TestIds.User(2)), default, null, others, Ct)).Value;
@@ -362,6 +363,113 @@ public sealed class ExportTests : IAsyncDisposable
         await _exports.UntilAsync(asked, CameraExportState.Ready);
         _exports.Files.All.Count.ShouldBe(1);
     }
+
+    [Fact]
+    public async Task VID_U_112_An_export_waits_for_a_second_person_when_the_grant_asks_for_one()
+    {
+        _exports.Grants.Limits = new GrantConstraints(RequireFourEyes: true);
+        Recorder.ExportStatus = _ready;
+        var asked = (await _exports.AskAsync()).Value;
+        for (var i = 0; i < 5; i++)
+        {
+            await _exports.Worker.RoundAsync(Ct);
+            _exports.Time.Advance(ExportWorker.Every);
+        }
+
+        (await _exports.RowAsync(asked)).State.ShouldBe(CameraExportState.AwaitingApproval);
+        Recorder.Calls.ShouldNotContain(c => c.StartsWith("export", StringComparison.Ordinal));
+        (await DecideAsync(asked, VideoHarness.Alice)).ShouldBe(VideoErrors.ExportApprovalSelf);
+        (await _exports.Service.ListApprovalsAsync(VideoHarness.Alice, Ct)).ShouldBeEmpty();
+        foreach (var right in new[] { "commands.approve", "video.export", "video.playback", "operate.devices.view" })
+        {
+            _exports.Grants.DeniedFor[_bob.User] = right;
+            (await DecideAsync(asked, _bob)).ShouldBe(VideoErrors.ExportNotFound);
+            (await _exports.Service.ListApprovalsAsync(_bob, Ct)).ShouldBeEmpty();
+            (await _exports.Service.GetAsync(asked.Id, _bob, Ct)).IsSuccess.ShouldBeFalse();
+        }
+
+        _exports.Grants.DeniedFor.Clear();
+        (await _exports.Service.ListApprovalsAsync(_bob, Ct)).ShouldHaveSingleItem().Id.ShouldBe(asked.Id);
+        _exports.Service.Shown((await _exports.Service.GetAsync(asked.Id, _bob, Ct)).Value).ApprovalExpiresAt.ShouldBe(asked.RequestedAt.AddHours(4));
+        (await _exports.Service.CancelAsync(asked.Id, _bob, Ct)).Error.Code.Value.ShouldBe(VideoErrors.ExportNotFound, "to decide is not to cancel");
+        (await DecideAsync(asked, _bob)).ShouldBeNull();
+        (await DecideAsync(asked, VideoHarness.Alice with { User = TestIds.User(3) })).ShouldBe(VideoErrors.ExportApprovalNotPending);
+        (await _exports.UntilAsync(asked, CameraExportState.Ready)).Approver.ShouldBe(_bob.User.Value);
+
+        _exports.Audit.Records.Select(r => (r.Action.Value, r.Actor.Id)).ShouldBe(
+            [("video.exportRequested", VideoHarness.Alice.User.Value), ("video.exportApproved", _bob.User.Value), ("video.exportReady", VideoHarness.Alice.User.Value)]);
+        _exports.Audit.Records.ElementAt(1).Details!.Value.GetProperty("requestedBy").GetGuid().ShouldBe(VideoHarness.Alice.User.Value);
+        _exports.Audit.Records.Last().Details!.Value.GetProperty("decidedBy").GetGuid().ShouldBe(_bob.User.Value);
+    }
+
+    [Fact]
+    public async Task VID_U_113_A_refused_or_forgotten_export_ends_and_its_password_goes()
+    {
+        _exports.Grants.Limits = new GrantConstraints(RequireFourEyes: true);
+        var refused = (await _exports.AskAsync(ExportHarness.Request(ExportHarness.Password))).Value;
+        (await DecideAsync(refused, _bob, " ")).ShouldBe("common.validation.failed");
+        (await DecideAsync(refused, _bob, " Not this camera ")).ShouldBeNull();
+        (await _exports.RowAsync(refused)).ShouldSatisfyAllConditions(e => e.State.ShouldBe(CameraExportState.Failed), e => e.Error.ShouldBe(VideoErrors.ExportRejected), e => e.DecisionReason.ShouldBe("Not this camera"));
+        _exports.Vault.All.ShouldBeEmpty();
+        var trail = _exports.Audit.Records.Last();
+        (trail.Action.Value, trail.Actor.Id, trail.Details!.Value.GetProperty("reason").GetString()).ShouldBe(("video.exportRejected", _bob.User.Value, "Not this camera"));
+
+        var forgotten = (await _exports.AskAsync(ExportHarness.Request(ExportHarness.Password))).Value;
+        _exports.Time.Advance(TimeSpan.FromHours(4));
+        (await DecideAsync(forgotten, _bob)).ShouldBe(VideoErrors.ExportApprovalNotPending);
+        (await _exports.UntilAsync(forgotten, CameraExportState.Failed)).Error.ShouldBe(VideoErrors.ExportApprovalExpired);
+        _exports.Vault.All.ShouldBeEmpty();
+        Recorder.Calls.ShouldNotContain(c => c.StartsWith("export", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(1, VideoErrors.ExportRightLost)]
+    [InlineData(2, VideoErrors.ExportApproverRightLost)]
+    public async Task VID_U_114_Both_persons_need_their_rights_when_the_export_begins(int who, string error)
+    {
+        _exports.Grants.Limits = new GrantConstraints(RequireFourEyes: true);
+        var asked = (await _exports.AskAsync()).Value;
+        (await DecideAsync(asked, _bob)).ShouldBeNull();
+        _exports.Grants.DeniedFor[TestIds.User(who)] = "video.export";
+        (await _exports.UntilAsync(asked, CameraExportState.Failed)).Error.ShouldBe(error);
+        Recorder.Calls.ShouldNotContain(c => c.StartsWith("export", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task VID_U_115_A_decision_that_cannot_be_recorded_did_not_happen()
+    {
+        _exports.Grants.Limits = new GrantConstraints(RequireFourEyes: true);
+        var asked = (await _exports.AskAsync()).Value;
+        _exports.Audit.Fails = true;
+        await Should.ThrowAsync<IOException>(() => DecideAsync(asked, _bob));
+        (await _exports.RowAsync(asked)).ShouldSatisfyAllConditions(e => e.State.ShouldBe(CameraExportState.AwaitingApproval), e => e.Approver.ShouldBeNull());
+        _exports.Audit.Fails = false;
+        (await DecideAsync(asked, _bob)).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task VID_U_116_Who_may_decide_is_told_of_the_export_and_how_it_goes_on()
+    {
+        _exports.Grants.Limits = new GrantConstraints(RequireFourEyes: true);
+        var topic = new ExportsTopic(_exports.Store, _exports.Service, _exports.Changes);
+        var (second, third) = (new Screen(), new Screen());
+        _exports.Grants.DeniedFor[TestIds.User(3)] = "commands.approve";
+        await using var his = (await topic.CreateAsync(new Person(_bob.User), default, null, second, Ct)).Value;
+        await using var others = (await topic.CreateAsync(new Person(TestIds.User(3)), default, null, third, Ct)).Value;
+        await his.StartAsync(Ct);
+        await others.StartAsync(Ct);
+
+        var asked = (await _exports.AskAsync()).Value;
+        await _exports.Worker.RoundAsync(Ct);
+        await Eventually.UntilAsync(() => second.Items.LastOrDefault()?.State == "awaitingApproval", ct: Ct);
+        (await _exports.Service.CancelAsync(asked.Id, VideoHarness.Alice, Ct)).IsSuccess.ShouldBeTrue();
+        await _exports.Worker.RoundAsync(Ct);
+        await Eventually.UntilAsync(() => second.Items.Last().State == "cancelled", ct: Ct);
+        third.Items.ShouldBeEmpty();
+    }
+
+    private async Task<string?> DecideAsync(ExportRecord export, VideoRequester who, string? refusal = null) =>
+        await _exports.Service.DecideAsync(export.Id, refusal, who, Ct) is { IsSuccess: false } no ? no.Error.Code.Value : null;
 
     private async Task MoveAsync(ExportRecord export, Guid connection)
     {

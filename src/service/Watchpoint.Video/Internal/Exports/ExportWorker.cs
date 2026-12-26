@@ -105,7 +105,7 @@ internal sealed class ExportWorker(
                         await work.Stop.CancelAsync().ConfigureAwait(false);
                     }
                 }
-                else
+                else if (export.State != CameraExportState.AwaitingApproval)
                 {
                     next.Add(export);
                 }
@@ -159,6 +159,9 @@ internal sealed class ExportWorker(
         !rights.CheckExport(export.Cameras.Select(DeviceId.From), Requester(export), export.From, export.RequestedAt).IsSuccess ? VideoErrors.ExportRightLost
         : time.GetUtcNow() - export.RequestedAt > Longest ? VideoErrors.ExportFailed
         : export.State == CameraExportState.Starting && !working && time.GetUtcNow() - export.StartedAt > StartLost ? VideoErrors.ExportInterrupted
+        : export.State == CameraExportState.AwaitingApproval && time.GetUtcNow() - export.RequestedAt > settings.ExportApprovalWindow ? VideoErrors.ExportApprovalExpired
+        : export.State == CameraExportState.Waiting && export.Approver is { } approver
+            && !rights.MayApprove([.. export.Cameras.Select(DeviceId.From)], new VideoRequester(UserId.From(approver), default, null, string.Empty), export.From, export.RequestedAt) ? VideoErrors.ExportApproverRightLost
         : null;
 
     /// <summary>Takes one that waits, when its system answers and its person has room.</summary>

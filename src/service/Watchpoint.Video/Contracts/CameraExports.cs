@@ -22,6 +22,9 @@ public enum CameraExportState
 
     /// <summary>The person ended it.</summary>
     Cancelled,
+
+    /// <summary>It waits for a second person, because the right of who asked wants one.</summary>
+    AwaitingApproval,
 }
 
 /// <summary>What to export.</summary>
@@ -56,12 +59,30 @@ public sealed record ExportRequest(IReadOnlyList<Guid> Cameras, DateTimeOffset F
 /// <param name="Size">Its size in bytes.</param>
 /// <param name="Sha256">Its SHA-256: whoever has a copy can prove that it was not changed.</param>
 /// <param name="Error">Why there is no file.</param>
+/// <param name="RequestedBy">Who asked.</param>
+/// <param name="DecidedBy">The second person, once they approved or refused it.</param>
+/// <param name="DecisionReason">Why they refused it.</param>
+/// <param name="ApprovalExpiresAt">Until when somebody can decide, while it waits for that.</param>
 public sealed record ExportDto(Guid Id, IReadOnlyList<Guid> Cameras, DateTimeOffset From, DateTimeOffset To, string Format, bool HasPassword, string? Reason, CameraExportState State, int Progress,
-    DateTimeOffset RequestedAt, DateTimeOffset? FinishedAt, Guid? FileId, string? FileName, long? Size, string? Sha256, string? Error);
+    DateTimeOffset RequestedAt, DateTimeOffset? FinishedAt, Guid? FileId, string? FileName, long? Size, string? Sha256, string? Error,
+    ExportPerson RequestedBy, ExportPerson? DecidedBy, string? DecisionReason, DateTimeOffset? ApprovalExpiresAt);
 
-/// <summary>Item of the <c>videoExports</c> topic (spec VID §10): where an export of the subscriber is. The rest is at <c>GET /api/v1/video/exports/{id}</c>.</summary>
+/// <summary>A person of an export.</summary>
+/// <param name="Id">The user.</param>
+/// <param name="Name">Their name, if they are still there.</param>
+public sealed record ExportPerson(Guid Id, string? Name);
+
+/// <summary>The refusal of an export.</summary>
+/// <param name="Reason">Why, 1 to 500 characters.</param>
+public sealed record ExportRejection(string Reason);
+
+/// <summary>The exports that wait for the caller.</summary>
+/// <param name="Items">The exports, the oldest first.</param>
+public sealed record ExportApprovalListDto(IReadOnlyList<ExportDto> Items);
+
+/// <summary>Item of the <c>videoExports</c> topic (spec VID §10): where an export of the subscriber is, or one that they may approve. The rest is at <c>GET /api/v1/video/exports/{id}</c>.</summary>
 /// <param name="Id">The export.</param>
-/// <param name="State"><c>waiting</c>, <c>starting</c>, <c>running</c>, <c>ready</c>, <c>failed</c> or <c>cancelled</c>.</param>
+/// <param name="State"><c>waiting</c>, <c>starting</c>, <c>running</c>, <c>ready</c>, <c>failed</c>, <c>cancelled</c> or <c>awaitingApproval</c>.</param>
 /// <param name="Progress">How much is done, 0 to 100.</param>
 /// <param name="FileId">The file, once it is ready.</param>
 /// <param name="Error">Why there is no file.</param>
