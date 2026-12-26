@@ -193,7 +193,9 @@
         "importRefused": "Importation de licence refusée"
       },
       "video": {
-        "liveViewed": "Vidéo en direct consultée"
+        "liveViewed": "Vidéo en direct consultée",
+        "ptzRefused": "Pilotage d'une caméra refusé : quelqu'un d'autre la pilote",
+        "ptzTaken": "Caméra prise pour la piloter"
       }
     }
   },

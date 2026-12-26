@@ -1200,6 +1200,9 @@
     "source": {
       "failed": "The video system did not give the video."
     },
+    "ptz": {
+      "locked": "{by} is moving this camera. It is free when they have not moved it for a while."
+    },
     "recording": {
       "none": "There is no recording at this time."
     },

@@ -59,6 +59,13 @@ public sealed class IsolatedSimulatorConformanceTests : ConnectorConformanceTest
         Xunit.Assert.Skip("Embedded simulator is always in-process and cannot be unreachable in embedded mode");
     }
 
+    public override async Task INT_C_042_A_continuous_move_ends_at_its_limit_without_another_word()
+    {
+        // The camera is behind the host; that the limit passes the bridge is VID-U-028.
+        await Task.Yield();
+        Xunit.Assert.Skip("The view of the camera cannot be read through the proxy; the simulator's own run tests it");
+    }
+
     public override async Task INT_C_007_Simulator_dropped_reports_disconnected_and_unknown_server_health()
     {
         // Embedded mode root server is always online; remote mode handles drop via WebSocket

@@ -1,4 +1,3 @@
-using ;
 using Shouldly;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Integration.Abstractions.Model;
@@ -7,6 +6,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Model.Contracts;
+using Watchpoint.Model.Documents;
 using Watchpoint.Testing.Async;
 using Xunit;
 

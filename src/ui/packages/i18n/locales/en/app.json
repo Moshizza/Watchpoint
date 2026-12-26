@@ -193,7 +193,9 @@
         "importRefused": "Licence import refused"
       },
       "video": {
-        "liveViewed": "Live video viewed"
+        "liveViewed": "Live video viewed",
+        "ptzRefused": "Moving a camera refused: somebody else has it",
+        "ptzTaken": "Camera taken over to move it"
       }
     }
   },

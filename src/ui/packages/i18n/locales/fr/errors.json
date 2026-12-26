@@ -1200,6 +1200,9 @@
     "source": {
       "failed": "Le système vidéo n'a pas fourni la vidéo."
     },
+    "ptz": {
+      "locked": "{by} pilote cette caméra. Elle sera libre après un moment sans mouvement."
+    },
     "recording": {
       "none": "Il n'y a pas d'enregistrement à ce moment."
     },
