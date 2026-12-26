@@ -123,7 +123,7 @@ public sealed class HealthModule : IWatchpointModule
     private sealed class VideoSource(Guid node, Watchpoint.Video.Contracts.IVideoGateways? gateways) : IVideoHealthSource
     {
         public ValueTask<IReadOnlyList<GatewaySample>> GatewaysAsync(CancellationToken ct) => ValueTask.FromResult<IReadOnlyList<GatewaySample>>(
-            [.. (gateways?.List() ?? []).Select(g => new GatewaySample(node, g.Node, g.Up, g.Streams, g.FailuresLastHour, ForcedRestarts: g.ForcedRestarts))]);
+            [.. (gateways?.List() ?? []).Where(g => !g.Starting).Select(g => new GatewaySample(node, g.Node, g.Up, g.Streams, g.FailuresLastHour, ForcedRestarts: g.ForcedRestarts))]);
     }
 
     private sealed class PdfSource(IServiceProvider services) : IPdfHealthSource

@@ -29,6 +29,7 @@ internal sealed class GatewayMonitor(IGatewayProcess process, IGatewayFiles file
     private int _missed;
     private int _forcedRestarts;
     private volatile string? _version;
+    private volatile bool _settled;
 
     /// <summary>Raised when the gateway answers after it did not: it has forgotten every stream.</summary>
     public event Func<CancellationToken, Task>? Up;
@@ -37,6 +38,9 @@ internal sealed class GatewayMonitor(IGatewayProcess process, IGatewayFiles file
     public Func<IReadOnlySet<string>> Viewers { get; set; } = () => new HashSet<string>();
 
     public bool Installed => files.Installed;
+
+    /// <summary>Gets a value indicating whether the first program has not answered yet, for less than about 10 s.</summary>
+    public bool IsStarting => !_settled && _missed <= QuickChecks;
 
     public bool IsUp => _version is not null;
 
@@ -74,6 +78,7 @@ internal sealed class GatewayMonitor(IGatewayProcess process, IGatewayFiles file
         {
             _strays.Clear();
             _version = version;
+            _settled = true;
             VideoLog.GatewayUp(logger, version, settings.WebRtcPort);
             if (Up is { } up)
             {
@@ -153,6 +158,7 @@ internal sealed class GatewayMonitor(IGatewayProcess process, IGatewayFiles file
 
         // The next one knows no stream: it has to be greeted as new, however quickly it is there.
         Interlocked.Increment(ref _generation);
+        _settled = true;
         _version = null;
         _missed = 0;
         Interlocked.Exchange(ref _wake, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();

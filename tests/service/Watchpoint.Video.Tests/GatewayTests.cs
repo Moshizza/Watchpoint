@@ -137,6 +137,47 @@ public sealed class GatewayTests : IDisposable
     }
 
     [Fact]
+    public async Task VID_U_029_A_gateway_that_was_just_started_is_not_called_down()
+    {
+        await using var node = new VideoHarness();
+        node.Go2rtc.Version = null;
+        GatewayStatus Status() => node.Service.List().Single();
+
+        await node.Monitor.CheckAsync(Ct);
+        (Status().Up, Status().Starting).ShouldBe((false, true));
+        for (var i = 0; i < 40; i++)
+        {
+            await node.Monitor.CheckAsync(Ct);
+        }
+
+        Status().Starting.ShouldBeFalse("ten seconds are enough");
+
+        node.Go2rtc.Version = "1.11.0";
+        await node.Monitor.CheckAsync(Ct);
+        (Status().Up, Status().Starting).ShouldBe((true, false));
+        node.Go2rtc.Version = null;
+        for (var i = 0; i < 3; i++)
+        {
+            await node.Monitor.CheckAsync(Ct);
+        }
+
+        (Status().Up, Status().Starting).ShouldBe((false, false), "it was there");
+    }
+
+    [Fact]
+    public async Task VID_U_029_A_gateway_that_ends_as_soon_as_it_starts_is_down()
+    {
+        await using var node = new VideoHarness();
+        node.Go2rtc.Version = null;
+        node.Monitor.Start();
+        await Watchpoint.Testing.Async.Eventually.UntilAsync(() => node.Go2rtc.Starts == 1, ct: Ct);
+
+        node.Go2rtc.Crash();
+
+        node.Service.List().Single().Starting.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task VID_U_002_Without_go2rtc_the_node_has_no_video()
     {
         await using var node = new VideoHarness();

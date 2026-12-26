@@ -54,12 +54,13 @@ public interface IVideoService
 /// <summary>A media gateway.</summary>
 /// <param name="Node">The node it belongs to.</param>
 /// <param name="Up">Whether it answers.</param>
+/// <param name="Starting">Whether it was started a moment ago and did not answer yet: not a fault.</param>
 /// <param name="Version">The version of go2rtc, once it answered.</param>
 /// <param name="Streams">The registered streams.</param>
 /// <param name="Viewers">The open viewers.</param>
 /// <param name="FailuresLastHour">Viewers of the last hour that got no picture.</param>
 /// <param name="ForcedRestarts">How often it was started again since the node started, because a viewer did not end.</param>
-public sealed record GatewayStatus(string Node, bool Up, string? Version, int Streams, int Viewers, int FailuresLastHour, int ForcedRestarts);
+public sealed record GatewayStatus(string Node, bool Up, bool Starting, string? Version, int Streams, int Viewers, int FailuresLastHour, int ForcedRestarts);
 
 /// <summary>The media gateways (spec VID §4): the one of this node; edge gateways come with M9.</summary>
 public interface IVideoGateways

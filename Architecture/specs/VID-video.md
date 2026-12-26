@@ -64,6 +64,7 @@ Measurements and reasons: [ADR-004](../decisions/ADR-004-media-gateway-go2rtc.md
   `log.level: warn`; `ffmpeg.bin` = the shipped FFmpeg, used for single pictures only. When the data folder is too long for the path of a socket, the socket is in
   the folder for temporary files.
 - **Health**: `GET /api` every 10 s; three missed answers restart it. After a restart the node adds the streams again; viewers connect again with a new ticket.
+  For its first 10 s a gateway that does not answer yet is `starting`, and health does not call it down.
   Without the program (log 3302) the node has no video and is otherwise the same.
 - **No transcoding.** H.265 is passed on; a client that cannot show it is told so and may take another profile.
 - Streams are added with `PATCH /api/streams?name=<random>&src=<source>` (`PUT` would write the address into the configuration file); removed when unused for

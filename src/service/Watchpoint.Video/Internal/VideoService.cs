@@ -55,6 +55,6 @@ internal sealed class VideoService(
     }
 
     public IReadOnlyList<GatewayStatus> List() => monitor.Installed
-        ? [new GatewayStatus(node, monitor.IsUp, monitor.Version, broker.Count, viewers.Count, viewers.FailuresLastHour, monitor.ForcedRestarts)]
+        ? [new GatewayStatus(node, monitor.IsUp, monitor.IsStarting, monitor.Version, broker.Count, viewers.Count, viewers.FailuresLastHour, monitor.ForcedRestarts)]
         : [];
 }
