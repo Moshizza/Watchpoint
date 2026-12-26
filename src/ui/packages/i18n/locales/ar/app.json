@@ -2268,6 +2268,7 @@
         "sensitive": "حساسة",
         "critical": "حرجة"
       },
+      "deletedObject": "{name} (محذوف)",
       "detail": {
         "title": "سجل تدقيق",
         "actor": "الفاعل",

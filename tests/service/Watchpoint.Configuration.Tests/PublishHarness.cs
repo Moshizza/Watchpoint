@@ -363,6 +363,10 @@ internal sealed class FakePublishStore : IPublishStore, IDisposable
         Task.FromResult(Versions.Where(v => v.Version.Version <= version).OrderByDescending(v => v.Version.Version)
             .SelectMany(v => v.Entries).FirstOrDefault(e => e.Ref == obj));
 
+    public Task<IReadOnlyList<AppliedEntry>> LastAsync(IReadOnlyCollection<ConfigObjectRef> objects, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<AppliedEntry>>([.. Versions.OrderByDescending(v => v.Version.Version).SelectMany(v => v.Entries)
+            .Where(e => objects.Contains(e.Ref)).DistinctBy(e => e.Ref)]);
+
     public Task<AppliedEntry?> RevisionAsync(ConfigObjectRef obj, long objectVersion, CancellationToken ct) =>
         Task.FromResult(Versions.OrderByDescending(v => v.Version.Version).SelectMany(v => v.Entries)
             .FirstOrDefault(e => e.Ref == obj && e.NewVersion == objectVersion && e.After is not null));

@@ -2268,6 +2268,7 @@
         "sensitive": "Sensible",
         "critical": "Critique"
       },
+      "deletedObject": "{name} (supprimé)",
       "detail": {
         "title": "Entrée d’audit",
         "actor": "Acteur",

@@ -23,6 +23,12 @@ internal interface IAutomationStore
     /// <returns>The automation, or <see langword="null"/>.</returns>
     Task<AutomationRecord?> FindAsync(Guid id, CancellationToken ct);
 
+    /// <summary>Finds several automations with one query.</summary>
+    /// <param name="ids">The automations.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Those that exist.</returns>
+    Task<IReadOnlyList<AutomationRecord>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct);
+
     /// <summary>Reads a version, also one that was replaced or whose automation is gone.</summary>
     /// <param name="id">The automation.</param>
     /// <param name="version">The version.</param>
@@ -64,6 +70,13 @@ internal sealed class AutomationStore(IDbContextFactory<AutomationsDbContext> fa
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         return await db.Definitions.FirstOrDefaultAsync(d => d.Id == id, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<AutomationRecord>> FindManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Definitions.Where(d => ids.Contains(d.Id)).ToListAsync(ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

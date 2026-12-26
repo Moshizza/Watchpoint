@@ -28,6 +28,9 @@ internal sealed class GrantsObjectType(GrantStore store, IPermissionCatalogue ca
 
     public JsonElement? Schema => null;
 
+    /// <summary>The grants of a user have the user's id.</summary>
+    public ConfigObjectRef? NamedBy(Guid id) => new("identity.user", id);
+
     public PermissionCode PermissionFor(ConfigAccess access) => PermissionCode.FromTrusted(access switch
     {
         ConfigAccess.View => "config.rights.view",

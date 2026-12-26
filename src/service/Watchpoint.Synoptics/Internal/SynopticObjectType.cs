@@ -16,6 +16,9 @@ internal sealed class SynopticDocuments(ISynopticStore store, DocumentMigrator m
     public async Task<ConfigDocument?> LoadAsync(string type, Guid id, CancellationToken ct) =>
         await store.LoadAsync(type, id, ct).ConfigureAwait(false) is { } stored ? Read(stored) : null;
 
+    public async Task<IReadOnlyList<ConfigDocument>> LoadManyAsync(string type, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        [.. (await store.LoadManyAsync(type, ids, ct).ConfigureAwait(false)).Select(Read)];
+
     public async IAsyncEnumerable<ConfigDocument> ListAsync(string type, [EnumeratorCancellation] CancellationToken ct)
     {
         await foreach (var stored in store.ListAsync(type, ct).ConfigureAwait(false))
@@ -66,6 +69,8 @@ internal sealed class SynopticObjectType(SynopticDocuments documents, DocumentVa
     public PermissionCode PermissionFor(ConfigAccess access) => SynopticPermissions.For(access);
 
     public Task<ConfigDocument?> LoadAsync(Guid id, CancellationToken ct) => documents.LoadAsync(Type, id, ct);
+
+    public Task<IReadOnlyList<ConfigDocument>> LoadManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) => documents.LoadManyAsync(Type, ids, ct);
 
     public IAsyncEnumerable<ConfigDocument> ListAsync(ConfigListQuery query, CancellationToken ct)
     {

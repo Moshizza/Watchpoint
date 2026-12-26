@@ -353,6 +353,13 @@ function useActionText(): (entry: AuditEntry) => string {
   };
 }
 
+/** The name of an audited object, else its id, else its kind. */
+function useObjectText(): (object: AuditEntry['objects'][number]) => string {
+  const t = useT('app');
+  return ({ type, id, label, deleted }) =>
+    label === null ? (id ?? type) : deleted === true ? t('config.audit.deletedObject', { name: label }) : label;
+}
+
 /** The detail drawer: actor, objects with links, reason, details as a JSON tree and their diff when they hold one. */
 function AuditDetail(props: { entry: AuditEntry; onClose(): void }) {
   const t = useT('app');
@@ -360,6 +367,7 @@ function AuditDetail(props: { entry: AuditEntry; onClose(): void }) {
   const { culture } = useCulture();
   const timeZone = useUserTimeZone();
   const actionText = useActionText();
+  const objectText = useObjectText();
   const full = useQuery({
     queryKey: [...auditKey, 'entry', props.entry.id],
     queryFn: () => system.auditEntry(props.entry.id),
@@ -419,8 +427,8 @@ function AuditDetail(props: { entry: AuditEntry; onClose(): void }) {
           <h3 className="font-semibold">{t('config.audit.detail.objects')}</h3>
           <ul data-testid="audit-objects">
             {entry.objects.map((object, index) => {
-              const route = objectRoute(object.type, object.id);
-              const label = object.label ?? object.id ?? object.type;
+              const route = object.deleted === true ? undefined : objectRoute(object.type, object.id);
+              const label = objectText(object);
               return (
                 <li key={`${object.type}-${object.id ?? String(index)}`}>
                   <span className="text-wp-text-muted">{object.type}: </span>
@@ -526,6 +534,7 @@ export function AuditViewer() {
   const { culture } = useCulture();
   const timeZone = useUserTimeZone();
   const actionText = useActionText();
+  const objectText = useObjectText();
   const view = usePermission(configPermissions.auditView).allowed;
   const [search] = useSearchParams();
   const [initial] = useState(() => defaultFilter(search));
@@ -580,7 +589,7 @@ export function AuditViewer() {
       {
         id: 'objects',
         header: t('config.audit.columns.objects'),
-        cell: ({ row }) => row.original.objects.map((object) => object.label ?? object.id ?? object.type).join(', '),
+        cell: ({ row }) => row.original.objects.map(objectText).join(', '),
       },
       {
         id: 'outcome',
@@ -593,7 +602,7 @@ export function AuditViewer() {
         cell: ({ row }) => t(`config.audit.severity.${row.original.severity}`),
       },
     ],
-    [t, culture, timeZone, actionText],
+    [t, culture, timeZone, actionText, objectText],
   );
   return (
     <ConfigPage
