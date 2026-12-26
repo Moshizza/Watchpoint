@@ -1,24 +1,24 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
-using Watchpoint.Alarms.Internal.Lifecycle;
-using Watchpoint.Alarms.Live;
-using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Configuration;
 using Watchpoint.Alarms.Internal.Engine;
+using Watchpoint.Alarms.Internal.Lifecycle;
 using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Alarms.Internal.Storage;
+using Watchpoint.Alarms.Live;
+using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.History.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Time;
-using Watchpoint.Storage.Contracts;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.State.Contracts;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Alarms;
 
@@ -70,8 +70,8 @@ public static class AlarmsModule
         var rules = services.GetRequiredService<AlarmRuleService>();
         IConfigurableObjectType[] types =
         [
-            new AlarmProcedureObjectType(services.GetRequiredService<Internal.Procedures.ProcedureService>()),
-            new AlarmRuleObjectType(rules),
+            new AlarmProcedureObjectType(services.GetRequiredService<Internal.Procedures.ProcedureService>(), services.GetRequiredService<Internal.Actions.RuleAutomations>()),
+            new AlarmRuleObjectType(rules, services.GetRequiredService<Internal.Actions.RuleAutomations>()),
             new AlarmOverrideObjectType(rules),
             new AlarmSettingsObjectType(services.GetRequiredService<PriorityBands>()),
         ];
@@ -191,6 +191,10 @@ public static class AlarmsModule
         // CMD is resolved when the first command action runs: it depends on the pipeline, whose subscribers include the alarm runtime.
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Internal.Actions.IAlarmActionHandler, Internal.Actions.CommandActionHandler>(sp =>
             new Internal.Actions.CommandActionHandler(sp.GetRequiredService<Internal.Actions.IAlarmActionIdentity>(), () => sp.GetService<Watchpoint.Commands.Contracts.ICommandService>())));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Internal.Actions.IAlarmActionHandler, Internal.Actions.AutomationActionHandler>(sp =>
+            new Internal.Actions.AutomationActionHandler(sp.GetRequiredService<Internal.Actions.IAlarmActionIdentity>(), sp.GetService<IAlarmAutomations>)));
+        services.TryAddSingleton(sp => new Internal.Actions.RuleAutomations(sp.GetService<IAlarmAutomations>()));
+        services.TryAddSingleton<IAlarmAutomationUses, Internal.Actions.AutomationUses>();
         services.AddSingleton<ILiveTopic>(sp => sp.GetRequiredService<AlarmsTopic>());
         services.TryAddSingleton<IAlarmRequestSink, RuntimeSink>();
         services.TryAddSingleton<IAlarmPartitions, PipelineAlarmPartitions>();

@@ -53,6 +53,7 @@ internal static class TriggerNames
             case Trigger.Called:
                 members["caller"] = ExprType.String;
                 members["callerRun"] = ExprType.String;
+                members["alarm"] = ExprType.String;
                 members["parameters"] = Parameters();
                 break;
             case Trigger.Schedule { When: AutomationTimes.Calendar }:

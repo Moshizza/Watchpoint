@@ -744,6 +744,7 @@
     "action": {
       "failed": "The alarm action failed.",
       "no_source": "This alarm has no source device to act on.",
+      "automation_forbidden": "You may not start the automation this action starts.",
       "timeout": "The alarm action did not finish in time.",
       "unavailable": "This kind of alarm action is not available on this server."
     },
@@ -1078,6 +1079,7 @@
       "circle": "These automations would start each other in a circle: {automations}.",
       "too_deep": "At most {max} automations can start each other in a row: {automations}.",
       "breaks_caller": "These automations start this one, and what they give would no longer fit: {automations}. Change them in the same draft.",
+      "breaks_alarms": "{count, plural, one {# alarm rule or procedure starts} other {# alarm rules and procedures start}} this automation, and it would no longer start for them: it is off, is started in another way, or takes something else than they give.",
       "parameters": "What the step gives no longer fits the automation it starts.",
       "failed": "The automation that was started did not succeed."
     },
