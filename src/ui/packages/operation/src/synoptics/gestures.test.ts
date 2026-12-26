@@ -36,6 +36,11 @@ describe('touch', () => {
     gestures.start([{ x: 5, y: 5 }]);
     gestures.end([]);
     expect(gestures.longPressed()).toBe(false);
+    gestures.start([{ x: 5, y: 5 }]);
+    vi.advanceTimersByTime(longPressMs);
+    gestures.end([]);
+    gestures.mouseDown();
+    expect(gestures.longPressed()).toBe(false);
   });
 
   it('SYN-U-052 takes a finger held still as a long press, a moved or lifted one not', () => {

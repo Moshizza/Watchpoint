@@ -303,6 +303,9 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     e.evt.preventDefault();
     gestures.move(touches(e.evt));
   });
+  konva.on('mousedown', () => {
+    gestures.mouseDown();
+  });
   konva.on('touchend', (e) => {
     gestures.end(touches(e.evt));
   });
