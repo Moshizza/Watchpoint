@@ -258,6 +258,10 @@ public static class NotificationsEndpoints
         api.MapGet("/rosters/{id:guid}/on-duty", async (Guid id, DateTimeOffset? at, HttpContext http, [FromServices] RosterService rosters) =>
             HttpResults.From(await rosters.OnDutyAsync(new RosterId(id), at, http.RequestAborted).ConfigureAwait(false), ApiResults.Ok))
             .RequirePermission(View).WithName("Rosters_OnDuty").WithSummary("Who is on duty in a roster, now or at an instant");
+
+        api.MapGet("/rosters/{id:guid}/plan", async (Guid id, DateOnly from, DateOnly to, HttpContext http, [FromServices] RosterService rosters) =>
+            HttpResults.From(await rosters.PlanAsync(new RosterId(id), from, to, http.RequestAborted).ConfigureAwait(false), ApiResults.Ok))
+            .RequirePermission(View).WithName("Rosters_Plan").WithSummary("Who is on duty in a roster on some days (at most 62), with the gaps");
     }
 
     private static void MapSubscriptionsOfOthers(RouteGroupBuilder api)

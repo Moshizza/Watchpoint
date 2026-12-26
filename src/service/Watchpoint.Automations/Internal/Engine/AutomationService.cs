@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Automations.Internal.History;
+using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Pipeline.Contracts;
 
@@ -16,7 +17,9 @@ namespace Watchpoint.Automations.Internal.Engine;
 /// <param name="time">The clock.</param>
 /// <param name="logger">The logger.</param>
 /// <param name="history">Copies the runs into the database.</param>
-internal sealed class AutomationService(RunJournal journal, AutomationEngine engine, ILeaseGate gate, TimeProvider time, ILogger<AutomationService> logger, RunHistoryWriter? history = null)
+/// <param name="maintenance">Starts automations when maintenance starts or ends.</param>
+internal sealed class AutomationService(RunJournal journal, AutomationEngine engine, ILeaseGate gate, TimeProvider time, ILogger<AutomationService> logger, RunHistoryWriter? history = null,
+    MaintenanceTriggers? maintenance = null)
     : BackgroundService
 {
     /// <summary>The lease.</summary>
@@ -55,6 +58,12 @@ internal sealed class AutomationService(RunJournal journal, AutomationEngine eng
             using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, lost);
             await journal.CatchUpAsync(either.Token).ConfigureAwait(false);
             await history.RunAsync(either.Token).ConfigureAwait(false);
+        }, stoppingToken),
+        maintenance is null ? Task.CompletedTask : RepeatAsync(async ct =>
+        {
+            var lost = await gate.WaitUntilHeldAsync(Lease, ct).ConfigureAwait(false);
+            using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, lost);
+            await maintenance.RunAsync(either.Token).ConfigureAwait(false);
         }, stoppingToken));
 
     private async Task RepeatAsync(Func<CancellationToken, Task> work, CancellationToken ct)

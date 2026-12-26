@@ -7,6 +7,7 @@ import { useOperation } from '../app/context.tsx';
 import { SessionGuard } from '../auth/SessionGuard.tsx';
 import { usePreferences } from '../shared/preferences.ts';
 import { useSiteInfo } from '../shared/queries.ts';
+import { useSiteTimeZone } from '../shared/siteTime.ts';
 import { DeviceSummaryCard } from '../device/DeviceSummaryCard.tsx';
 import { MyCommandsProvider } from '../commands/MyCommands.tsx';
 import { SelectionProvider, useSelection } from './selection.tsx';
@@ -51,9 +52,11 @@ function ExtensionBanners() {
 
 function Banner() {
   const { status, lastUpdateAt } = useLiveStatus();
+  const timeZone = useSiteTimeZone();
   return (
     <ConnectionBanner
       status={status}
+      timeZone={timeZone}
       {...(lastUpdateAt === undefined ? {} : { lastUpdateAt: new Date(lastUpdateAt) })}
     />
   );

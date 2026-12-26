@@ -26,6 +26,17 @@ internal sealed record MemberValue(
     string? Runtime = null,
     IReadOnlyList<Guid>? Hosts = null);
 
+/// <summary>The moves in <c>wp_placement</c> (spec CLU §9): those to do and those done a while ago.</summary>
+internal sealed record MovesValue(IReadOnlyList<MoveValue> Moves);
+
+/// <summary>A move of a lease.</summary>
+/// <param name="Key">The lease key.</param>
+/// <param name="From">Who gives it away.</param>
+/// <param name="To">Who gets it.</param>
+/// <param name="Token">The fencing token it had when the move was decided: the move is about that lease and no later one.</param>
+/// <param name="At">When it was decided.</param>
+internal sealed record MoveValue(string Key, Guid From, Guid To, ulong Token, DateTimeOffset At);
+
 /// <summary>The load in a heartbeat.</summary>
 internal sealed record MemberLoad(double Cpu, long MemoryBytes, int Partitions, int Connections, int Devices, double EventRate, long Backlog = 0);
 
@@ -33,6 +44,7 @@ internal sealed record MemberLoad(double Cpu, long MemoryBytes, int Partitions, 
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
 [JsonSerializable(typeof(LeaseValue))]
 [JsonSerializable(typeof(MemberValue))]
+[JsonSerializable(typeof(MovesValue))]
 [JsonSerializable(typeof(Watchpoint.Cluster.Internal.Membership.JoinTokenRecord))]
 [JsonSerializable(typeof(Watchpoint.Cluster.Internal.Membership.PeerValue))]
 internal sealed partial class ClusterJsonContext : JsonSerializerContext;

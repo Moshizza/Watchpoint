@@ -243,7 +243,7 @@
       "not_found": "La version de configuration {version} est introuvable."
     },
     "licence": {
-      "quota_exceeded": "Votre licence autorise {allowed} {unit} ; ces modifications en utiliseraient {projected}.",
+      "quota_exceeded": "Votre licence autorise {allowed, number} {unit, select, deviceUnits {unités d’équipement} other {{unit}}} ; ces modifications en utiliseraient {projected, number}.",
       "restricted": "La licence ne permet pas ce changement. Tant qu'une licence valide n'est pas importée, seuls les suppressions, les désactivations et les réglages de sécurité peuvent être publiés."
     },
     "secret": {
@@ -680,7 +680,8 @@
       "rate_limited": "Trop de demandes d'adhésion ; réessayez dans {retryAfterSeconds} s.",
       "no_witness": "Le cluster aurait deux nœuds et aucun témoin : si l'un s'arrête, les deux s'arrêtent. Acceptez-le explicitement, ou ajoutez un troisième nœud ou un témoin.",
       "node_exists": "Un nœud nommé {name} fait déjà partie du cluster.",
-      "database_local": "La base de données {database} est réglée sur cette machine (localhost), qu'un autre nœud ne peut pas atteindre. Indiquez d'abord une adresse accessible à tous les nœuds."
+      "database_local": "La base de données {database} est réglée sur cette machine (localhost), qu'un autre nœud ne peut pas atteindre. Indiquez d'abord une adresse accessible à tous les nœuds.",
+      "log_alone": "Le journal d'événements de ce nœud n'est pas encore prêt pour un cluster ; aucun autre nœud ne peut donc le rejoindre. La page État du système indique pourquoi et que faire."
     },
     "version": {
       "incompatible": "Ce nœud est en version {actual}, le cluster en version {expected}. Installez d'abord la même version."
@@ -745,6 +746,9 @@
       "unavailable": "Ce type d'action d'alarme n'est pas disponible sur ce serveur."
     },
     "already_acknowledged": "Cette alarme est déjà acquittée.",
+    "attachment": {
+      "too_many_waiting": "Vous avez envoyé pour cette alarme {max} fichiers qui ne sont encore dans aucun commentaire. Joignez-les à un commentaire avant d'en envoyer d'autres."
+    },
     "batch": {
       "too_large": "Trop d'alarmes dans une seule requête."
     },
@@ -753,6 +757,8 @@
       "report_required": "Un rapport est requis pour clôturer cette alarme."
     },
     "comment": {
+      "attachment_invalid": "Ce fichier ne peut pas être joint. Envoyez-le de nouveau pour cette alarme.",
+      "attachments_too_many": "Un commentaire peut avoir au plus {max} fichiers joints.",
       "length": "Le commentaire est trop long."
     },
     "forbidden": "Vous n'êtes pas autorisé à effectuer cette action sur cette alarme.",
@@ -882,12 +888,12 @@
     },
     "contact": {
       "not_found": "Le contact {id} est introuvable.",
-      "invalid": "Le contact est invalide ({reason}).",
-      "in_use": "Le contact {id} figure dans un planning d’astreinte. Retirez-le d’abord du planning."
+      "invalid": "{reason, select, missing {Ceci est obligatoire.} time_zone {Ce fuseau horaire n’existe pas.} no_address {Un contact a besoin d’une adresse e-mail ou d’un numéro de téléphone.} other {Le contact est invalide. Vérifiez les champs marqués.}}",
+      "in_use": "Ce contact figure dans des plannings d’astreinte : {reason}. Retirez-le d’abord de ces plannings."
     },
     "roster": {
       "not_found": "Le planning d’astreinte {id} est introuvable.",
-      "invalid": "Le planning d’astreinte est invalide ({reason}).",
+      "invalid": "{reason, select, missing {Ceci est obligatoire.} too_many {Il y en a trop.} time_zone {Ce fuseau horaire n’existe pas.} recipient {Quelqu’un ici n’existe plus ou ne peut pas être indiqué ici.} before_from {Le dernier jour est avant le premier.} calendar {Ce calendrier n’existe pas.} no_usable_address {Aucun message ne peut atteindre quelqu’un ici : au moins un doit avoir une adresse vérifiée et un canal pour elle.} other {Le planning d’astreinte est invalide. Vérifiez les champs marqués.}}",
       "in_use": "Des règles d’alarme utilisent ce planning d’astreinte : {reason}. Modifiez-les d’abord."
     },
     "subscription": {
@@ -1067,7 +1073,8 @@
     "trigger": {
       "event_unknown": "Aucun équipement du périmètre choisi ne signale l'événement {kind}.",
       "scope_empty": "Choisissez quels équipements peuvent démarrer l'automatisation.",
-      "no_property": "Citez au moins une propriété de l'équipement : seul un changement de propriété peut démarrer l'automatisation."
+      "no_property": "Citez au moins une propriété de l'équipement : seul un changement de propriété peut démarrer l'automatisation.",
+      "never": "Ce moment n'arrive jamais. Vérifiez le jour et le mois, ou le lieu du lever ou du coucher du soleil."
     },
     "flow": {
       "too_deep": "Des étapes peuvent en contenir d'autres sur {max} niveaux au plus.",
@@ -1103,6 +1110,7 @@
     "identity": {
       "unusable": "{reason, select, not_script {L'automatisation ne peut agir que comme utilisateur de script, pas comme une personne.} disabled {L'utilisateur de script de l'automatisation est désactivé ou n'est pas valide actuellement.} other {L'utilisateur de script de l'automatisation n'existe pas.}}",
       "missing_rights": "{identity} n'a pas le droit de faire cela{count, plural, =0 {} one { sur # équipement} other { sur # équipements}} : le droit {permission} manque.",
+      "priorities": "{identity} ne voit que les alarmes de priorité {min} à {max} sur {count, plural, one {# équipement} other {# équipements}}. Limitez les priorités à celles-ci, ou donnez à l'identité le droit de voir les autres.",
       "rights_by_calendar": "{identity} ne peut faire cela qu'à certaines heures sur {count, plural, one {# équipement} other {# équipements}}. En dehors, l'étape échoue.",
       "not_delegable": "Vous ne pouvez pas faire agir {identity} : cet utilisateur a des droits que vous n'avez pas."
     },
@@ -1114,11 +1122,18 @@
     },
     "step": {
       "stopped": "Cette étape s'est arrêtée parce que l'étape qui la contient s'est terminée.",
-      "target_invalid": "La valeur de la cible ne désigne aucun équipement, emplacement, serveur ni étiquette.",
+      "target_invalid": "La valeur de la cible ne désigne aucun équipement, emplacement, serveur, étiquette ni alarme.",
       "value_unknown": "La valeur de la variable est inconnue ou d'un autre type.",
       "timed_out": "Tous les équipements n'ont pas répondu à temps.",
       "command_failed": "Au moins un équipement n'a pas exécuté la commande.",
-      "outcome_unknown": "Le service s'est arrêté pendant cette étape. On ne sait pas si la commande a été envoyée ; elle n'a donc pas été renvoyée."
+      "outcome_unknown": "Le service s'est arrêté pendant cette étape. On ne sait pas si la commande a été envoyée ; elle n'a donc pas été renvoyée.",
+      "effect_unknown": "On ne sait pas si cela a été fait : aucune réponse n'est arrivée à temps.",
+      "text_empty": "Le texte est vide : ce que nomment ses variables n'a pas de valeur.",
+      "not_answered": "Personne n'a répondu à temps, et aucune réponse n'est prévue pour ce cas.",
+      "nobody_notified": "Le message n'a atteint personne : aucun destinataire n'a de canal utilisable."
+    },
+    "task": {
+      "over": "Cette question n'est plus ouverte : quelqu'un y a répondu, ou son délai est écoulé."
     },
     "run": {
       "maintenance": "La maintenance a retenu cette exécution trop longtemps ; elle a été arrêtée au lieu de reprendre. Ce qu'elle avait commencé n'est pas terminé.",
@@ -1199,6 +1214,19 @@
     },
     "snapshot": {
       "too_large": "L'image est trop grande."
+    },
+    "ticket": {
+      "invalid": "Ce lien vers la vidéo a déjà été utilisé ou n'est pas valide. Rouvrez la caméra.",
+      "expired": "Ce lien vers la vidéo est trop ancien. Rouvrez la caméra."
+    },
+    "limit": {
+      "reached": "Vous avez {max, number} flux vidéo ouverts, c'est la limite. Fermez-en un d'abord."
+    },
+    "gateway": {
+      "unavailable": "La vidéo n'est pas disponible sur ce serveur pour le moment."
+    },
+    "codec": {
+      "unsupported": "Cet appareil ne peut pas afficher le format de la vidéo."
     }
   }
 }

@@ -30,6 +30,7 @@ function setup(
   colour = () => '#000000',
   reducedMotion = false,
   pictures?: Pictures,
+  onActivate?: (item: DrawItem, double: boolean) => void,
 ) {
   const container = document.createElement('div');
   Object.defineProperty(container, 'clientWidth', { value: size.width });
@@ -49,6 +50,7 @@ function setup(
     colour,
     onBroken: broken,
     reducedMotion,
+    ...(onActivate === undefined ? {} : { onActivate }),
   });
   return { stage, asked, broken };
 }
@@ -247,6 +249,56 @@ describe('plan stage', () => {
     stage.apply(new Map([['e0', { ...look, trend: undefined }]]));
     expect(node?.findOne('Line')).toBeUndefined();
     stage.destroy();
+  });
+
+  it('SYN-U-040 takes a click, a double click and no right click on an element that does something only', () => {
+    const activated = vi.fn();
+    const { stage } = setup(undefined, undefined, false, undefined, activated);
+    stage.show(
+      scene(
+        items([
+          { type: 'device', device: 'd' },
+          { type: 'shape', shape: 'rect' },
+        ]),
+      ),
+    );
+    const node = required(stage.konva.findOne<Konva.Group>('.hit-e0'));
+    node.fire('click', { evt: { button: 0 } });
+    node.fire('click', { evt: { button: 2 } });
+    node.fire('dbltap', { evt: {} });
+    expect(activated.mock.calls.map(([item, double]) => [(item as DrawItem).id, double])).toEqual([
+      ['e0', false],
+      ['e0', true],
+    ]);
+    expect(node.findOne('.hit')?.listening()).toBe(true);
+    expect(stage.konva.findOne('.hit-e1')).toBeUndefined();
+    stage.destroy();
+  });
+
+  it('SYN-U-180 gives a symbol the colours of the theme, which a picture cannot read from the page', async () => {
+    const sources: string[] = [];
+    vi.stubGlobal(
+      'Image',
+      class {
+        set src(value: string) {
+          sources.push(decodeURIComponent(value.slice(value.indexOf(',') + 1)));
+        }
+        decode() {
+          return Promise.resolve();
+        }
+      },
+    );
+    const download = vi.fn(() =>
+      Promise.resolve({ blob: new Blob(['<svg stroke="var(--wp-state-normal)"/>'], { type: 'image/svg+xml' }) }),
+    );
+    let colour = '#00ff00';
+    const pictures = createPictures({ download } as unknown as ApiClient, undefined, () => colour);
+    await pictures.hold('a.svg', true).image;
+    await pictures.hold('a.svg', true).image;
+    colour = '#006600';
+    await pictures.hold('a.svg', true).image;
+    expect(sources).toEqual(['<svg stroke="#00ff00"/>', '<svg stroke="#006600"/>']);
+    vi.unstubAllGlobals();
   });
 
   it('SYN-U-032 draws again only the items whose look changed', () => {

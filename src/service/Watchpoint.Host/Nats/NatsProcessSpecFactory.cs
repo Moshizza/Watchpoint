@@ -35,15 +35,21 @@ public sealed partial class NatsProcessSpecFactory
     private readonly NodePaths _paths;
     private readonly Func<string, long> _freeBytes;
     private readonly ISiteCertificateService? _certificates;
+    private readonly bool _cluster;
     private readonly Lock _peersGate = new();
+    private readonly Lock _tokenGate = new();
+    private string? _token;
 
     /// <summary>Initializes a new instance of the <see cref="NatsProcessSpecFactory"/> class.</summary>
     /// <param name="settings">The node settings.</param>
     /// <param name="paths">The node paths.</param>
     /// <param name="freeBytes">Returns the free bytes of the disk holding a folder; the real disk when <see langword="null"/>.</param>
     /// <param name="certificates">The certificates of the node, for a member of a cluster.</param>
-    public NatsProcessSpecFactory(NodeSettings settings, NodePaths paths, Func<string, long>? freeBytes = null, ISiteCertificateService? certificates = null)
+    /// <param name="cluster">The cluster settings: with <c>Cluster:Enabled</c> and no routes, this node founds the cluster.</param>
+    public NatsProcessSpecFactory(
+        NodeSettings settings, NodePaths paths, Func<string, long>? freeBytes = null, ISiteCertificateService? certificates = null, ClusterSettings? cluster = null)
     {
+        _cluster = cluster is { Enabled: true };
         _certificates = certificates;
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _paths = paths ?? throw new ArgumentNullException(nameof(paths));
@@ -75,7 +81,17 @@ public sealed partial class NatsProcessSpecFactory
     public string ServerName => string.IsNullOrEmpty(_settings.Nats.ServerName) ? _settings.Node.Id.ToString() : _settings.Nats.ServerName;
 
     /// <summary>Gets a value indicating whether the bundled server is a member of a cluster that checks the keys of the nodes.</summary>
-    public bool ChecksPeers => _settings.Nats is { Mode: NatsMode.Bundled, Routes.Count: > 0 } && _certificates is not null && File.Exists(PeersPath);
+    public bool ChecksPeers => _settings.Nats.Mode == NatsMode.Bundled && _certificates is not null && File.Exists(PeersPath);
+
+    /// <summary>Gets a value indicating whether this node is the first of a cluster: its event log becomes the one of the cluster (CLU §4.3).</summary>
+    public bool FoundsCluster => _cluster && _settings.Nats is { Mode: NatsMode.Bundled, Routes.Count: 0 } && _certificates is not null;
+
+    /// <summary>Gets the folder of the event log itself.</summary>
+    internal string JetStreamPath => Path.Combine(StorePath, "store");
+
+    /// <summary>The free bytes of the disk of the event log.</summary>
+    /// <returns>The bytes.</returns>
+    internal long FreeBytes() => _freeBytes(StorePath);
 
     /// <summary>Parses the output of <c>nats-server --version</c> (<c>nats-server: v2.15.2</c>).</summary>
     /// <param name="output">The output.</param>
@@ -166,6 +182,18 @@ public sealed partial class NatsProcessSpecFactory
     /// <returns>The token: 32 random bytes, base64url.</returns>
     public string EnsureToken() => EnsureToken(TokenPath);
 
+    /// <summary>
+    /// The token of this run. The secrets module takes the file over soon after the server has started (SEC §9), and a new one would shut the services out
+    /// at the next change of the configuration.
+    /// </summary>
+    private string Token()
+    {
+        lock (_tokenGate)
+        {
+            return _token ??= EnsureToken();
+        }
+    }
+
     private string EnsureToken(string path)
     {
         EnsureStoreDirectory();
@@ -206,7 +234,7 @@ public sealed partial class NatsProcessSpecFactory
             EnsureStoreDirectory();
             WriteOwnerOnly(PeersPath, JsonSerializer.Serialize(peers, JsonSerializerOptions.Web));
             var certificate = File.Exists(RouteCertificatePath) ? File.ReadAllText(RouteCertificatePath) : null;
-            var config = BuildConfig(EnsureToken());
+            var config = BuildConfig(Token());
             var renewed = File.Exists(RouteCertificatePath) && File.ReadAllText(RouteCertificatePath) != certificate;
             if (File.Exists(ConfigPath) && File.ReadAllText(ConfigPath) == config)
             {
@@ -251,7 +279,7 @@ public sealed partial class NatsProcessSpecFactory
 
     /// <summary>Where the system user connects.</summary>
     /// <returns>The endpoint.</returns>
-    public NatsEndpoint SystemEndpoint() => new(Url(), EnsureToken(SystemTokenPath), SystemUser);
+    public NatsEndpoint SystemEndpoint() => new(Url(_settings.Nats.Port), EnsureToken(SystemTokenPath), SystemUser);
 
     /// <summary>The file storage limit of the last configuration built, or null when none was.</summary>
     public long? MaxFileStoreBytes { get; private set; }
@@ -262,50 +290,68 @@ public sealed partial class NatsProcessSpecFactory
     public string BuildConfig(string token)
     {
         ArgumentException.ThrowIfNullOrEmpty(token);
-        var store = Path.Combine(StorePath, "store");
         var free = Directory.Exists(StorePath) ? _freeBytes(StorePath) : 0;
 
         // Once per start: a list of nodes that changes must not change the size of the store with it.
         var maxFileStore = MaxFileStoreBytes ?? Math.Max(free / 5, MinFileStoreBytes);
         MaxFileStoreBytes = maxFileStore;
+        var member = ChecksPeers;
+
+        // The first node of a cluster knows no other server; without a route the server would start as a single one and not find its streams.
+        var routes = _settings.Nats.Routes.Count > 0 || !member ? _settings.Nats.Routes : [LocalRoute(_settings.Nats.ClusterPort)];
+        return Build(token, new NatsServerPlan(ServerName, _settings.Nats.Port, JetStreamPath, maxFileStore)
+        {
+            ClusterListen = routes.Count > 0 ? string.Create(CultureInfo.InvariantCulture, $"0.0.0.0:{_settings.Nats.ClusterPort}") : null,
+            Routes = routes,
+            Keys = member ? [.. ReadPeers().Select(p => p.Key)] : null,
+        });
+    }
+
+    /// <summary>The route to a server on this machine.</summary>
+    /// <param name="port">Its port for routes.</param>
+    /// <returns>The route.</returns>
+    internal static string LocalRoute(int port) => string.Create(CultureInfo.InvariantCulture, $"nats-route://127.0.0.1:{port}");
+
+    /// <summary>The configuration of a server of this node.</summary>
+    /// <param name="token">The password of the services.</param>
+    /// <param name="plan">The server.</param>
+    /// <returns>The configuration text.</returns>
+    internal string Build(string token, NatsServerPlan plan)
+    {
         var config = new StringBuilder();
         config.Append("# Generated by Watchpoint at every start; changes are overwritten.\n");
-        config.Append(CultureInfo.InvariantCulture, $"listen: 127.0.0.1:{_settings.Nats.Port}\n");
-        config.Append(CultureInfo.InvariantCulture, $"server_name: \"{Quote(ServerName)}\"\n");
-        config.Append("jetstream {\n");
-        config.Append(CultureInfo.InvariantCulture, $"  store_dir: \"{Quote(store)}\"\n");
-        config.Append("  max_memory_store: 256MB\n");
-        config.Append(CultureInfo.InvariantCulture, $"  max_file_store: {maxFileStore}\n");
-        config.Append("}\n");
-        config.Append("authorization {\n");
-        if (ChecksPeers)
+        config.Append(CultureInfo.InvariantCulture, $"listen: 127.0.0.1:{plan.Port}\n");
+        config.Append(CultureInfo.InvariantCulture, $"server_name: \"{Quote(plan.Name)}\"\n");
+        if (plan.Store is { } store)
         {
-            // A token and a system user do not go together. The streams stay where they are: both are the default account.
-            config.Append(CultureInfo.InvariantCulture, $"  users: [ {{ user: \"{User}\", password: \"{Quote(token)}\" }} ]\n");
-        }
-        else
-        {
-            config.Append(CultureInfo.InvariantCulture, $"  token: \"{Quote(token)}\"\n");
+            config.Append("jetstream {\n");
+            config.Append(CultureInfo.InvariantCulture, $"  store_dir: \"{Quote(store)}\"\n");
+            config.Append("  max_memory_store: 256MB\n");
+            config.Append(CultureInfo.InvariantCulture, $"  max_file_store: {plan.MaxFileStore}\n");
+            config.Append("}\n");
         }
 
+        // Users, not a token: a token and the system user of a cluster member do not go together, and clients must not depend on which one it is.
+        config.Append("authorization {\n");
+        config.Append(CultureInfo.InvariantCulture, $"  users: [ {{ user: \"{User}\", password: \"{Quote(token)}\" }} ]\n");
         config.Append("}\n");
-        if (ChecksPeers)
+        if (plan.Keys is not null)
         {
             config.Append(CultureInfo.InvariantCulture, $"accounts {{ $SYS {{ users: [ {{ user: \"{SystemUser}\", password: \"{EnsureToken(SystemTokenPath)}\" }} ] }} }}\n");
         }
 
         config.Append("max_payload: 4MB\n");
-        if (_settings.Nats.Routes.Count > 0)
+        if (plan.ClusterListen is { } listen)
         {
             // A cluster member (CLU §4): JetStream is replicated over the routes; the cluster is named after the site.
-            var routes = string.Join(", ", _settings.Nats.Routes.Select(r => "\"" + Quote(r) + "\""));
+            var routes = string.Join(", ", plan.Routes.Select(r => "\"" + Quote(r) + "\""));
             config.Append("cluster {\n");
             config.Append(CultureInfo.InvariantCulture, $"  name: \"{_settings.Site.Id}\"\n");
-            config.Append(CultureInfo.InvariantCulture, $"  listen: \"0.0.0.0:{_settings.Nats.ClusterPort}\"\n");
+            config.Append(CultureInfo.InvariantCulture, $"  listen: \"{listen}\"\n");
             config.Append(CultureInfo.InvariantCulture, $"  routes: [{routes}]\n");
-            if (ChecksPeers)
+            if (plan.Keys is { } keys)
             {
-                AppendRouteTls(config);
+                AppendRouteTls(config, keys);
             }
 
             config.Append("}\n");
@@ -314,11 +360,44 @@ public sealed partial class NatsProcessSpecFactory
         return config.ToString();
     }
 
+    /// <summary>A server that runs for a moment beside or instead of the real one (CLU §4.3); not restarted when it ends.</summary>
+    /// <param name="process">The name of the process.</param>
+    /// <param name="plan">The server.</param>
+    /// <returns>The process.</returns>
+    internal ProcessSpec CreateTemporary(string process, NatsServerPlan plan)
+    {
+        var token = Token();
+        var path = Path.Combine(StorePath, process + ".conf");
+        lock (_peersGate)
+        {
+            WriteOwnerOnly(path, Build(token, plan));
+        }
+
+        return new ProcessSpec
+        {
+            Name = process,
+            Executable = Path.GetFullPath(ExecutablePath),
+            Arguments = ["-c", path],
+            WorkingDirectory = StorePath,
+
+            // A large log is read at the start; a port -1 is chosen by the server and nobody needs it.
+            Readiness = plan.Port > 0 ? new ReadinessProbe.Tcp("127.0.0.1", plan.Port, TimeSpan.FromMinutes(10)) : ReadinessProbe.None,
+            Restart = RestartPolicy.Default with { MaxRestartsInWindow = 0 },
+            LogCategory = LogCategory,
+            StandardErrorLevel = LogLevel.Debug,
+        };
+    }
+
+    /// <summary>Where the services (or the system user) reach a temporary server.</summary>
+    internal NatsEndpoint TemporaryEndpoint(int port, bool system = false) => system
+        ? new NatsEndpoint(Url(port), EnsureToken(SystemTokenPath), SystemUser)
+        : new NatsEndpoint(Url(port), Token(), User);
+
     /// <summary>Writes <c>nats.conf</c> (owner-only: it holds the token) and returns the process to supervise.</summary>
     /// <returns>The process specification of the bundled server.</returns>
     public ProcessSpec Create()
     {
-        var token = EnsureToken();
+        var token = Token();
         WriteOwnerOnly(ConfigPath, BuildConfig(token));
         return new ProcessSpec
         {
@@ -337,14 +416,14 @@ public sealed partial class NatsProcessSpecFactory
     /// <summary>Returns where clients connect: the bundled server, or the External server from the settings.</summary>
     /// <returns>The endpoint.</returns>
     public NatsEndpoint Endpoint() => _settings.Nats.Mode == NatsMode.Bundled
-        ? new NatsEndpoint(Url(), EnsureToken(), ChecksPeers ? User : null)
+        ? new NatsEndpoint(Url(_settings.Nats.Port), Token(), User)
         : new NatsEndpoint(_settings.Nats.Url, string.IsNullOrEmpty(_settings.Nats.Token) ? null : _settings.Nats.Token);
 
     /// <summary>
     /// Both sides of a route show a certificate of the site CA, and its key must be one of the known nodes: the CA also signs the certificates of remote
     /// integration hosts, and one of these opened a route without the list (measured, nats-server 2.15.2).
     /// </summary>
-    private void AppendRouteTls(StringBuilder config)
+    private void AppendRouteTls(StringBuilder config, IReadOnlyList<string> known)
     {
         var link = _certificates!.GetNodeLink();
         var files = new (string Name, string Path, string Content)[]
@@ -356,11 +435,15 @@ public sealed partial class NatsProcessSpecFactory
         config.Append("  tls {\n");
         foreach (var (name, path, content) in files)
         {
-            WriteOwnerOnly(path, content);
+            if (!File.Exists(path) || File.ReadAllText(path) != content)
+            {
+                WriteOwnerOnly(path, content);
+            }
+
             config.Append(CultureInfo.InvariantCulture, $"    {name}: \"{Quote(path)}\"\n");
         }
 
-        var keys = string.Join(", ", ReadPeers().Select(p => "\"" + p.Key + "\"").Order(StringComparer.Ordinal));
+        var keys = string.Join(", ", known.Select(k => "\"" + k + "\"").Order(StringComparer.Ordinal));
         config.Append("    verify: true\n");
         config.Append("    timeout: 5\n");
         config.Append(CultureInfo.InvariantCulture, $"    pinned_certs: [{keys}]\n");
@@ -369,7 +452,7 @@ public sealed partial class NatsProcessSpecFactory
 
     private string RouteCertificatePath => Path.Combine(StorePath, "route.crt");
 
-    private string Url() => string.Create(CultureInfo.InvariantCulture, $"nats://127.0.0.1:{_settings.Nats.Port}");
+    private static string Url(int port) => string.Create(CultureInfo.InvariantCulture, $"nats://127.0.0.1:{port}");
 
     [GeneratedRegex("^[0-9a-f]{64}\\z", RegexOptions.CultureInvariant)]
     private static partial Regex KeyPattern();
@@ -396,7 +479,7 @@ public sealed partial class NatsProcessSpecFactory
     }
 
     /// <summary>Writes a file that only the service account can read; replaced atomically. Windows: the ACL of the data folder applies.</summary>
-    private static void WriteOwnerOnly(string path, string content)
+    internal static void WriteOwnerOnly(string path, string content)
     {
         var temp = path + ".tmp";
         var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write, Share = FileShare.None };
@@ -415,7 +498,7 @@ public sealed partial class NatsProcessSpecFactory
         File.Move(temp, path, overwrite: true);
     }
 
-    private void EnsureStoreDirectory()
+    internal void EnsureStoreDirectory()
     {
         if (OperatingSystem.IsWindows())
         {
@@ -426,4 +509,21 @@ public sealed partial class NatsProcessSpecFactory
             Directory.CreateDirectory(StorePath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
     }
+}
+
+/// <summary>What a server of this node is started with.</summary>
+/// <param name="Name">The server name.</param>
+/// <param name="Port">The port of the clients, on loopback; -1 lets the server choose.</param>
+/// <param name="Store">The folder of JetStream; <see langword="null"/> without JetStream.</param>
+/// <param name="MaxFileStore">The most JetStream reserves.</param>
+internal sealed record NatsServerPlan(string Name, int Port, string? Store, long MaxFileStore)
+{
+    /// <summary>Gets the address for routes; <see langword="null"/>: a server on its own.</summary>
+    public string? ClusterListen { get; init; }
+
+    /// <summary>Gets the routes.</summary>
+    public IReadOnlyList<string> Routes { get; init; } = [];
+
+    /// <summary>Gets the keys of the servers it lets in; <see langword="null"/> without TLS.</summary>
+    public IReadOnlyList<string>? Keys { get; init; }
 }

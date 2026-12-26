@@ -32,6 +32,8 @@ public sealed class EventLogIdentityStoreTests(PostgresContainerFixture postgres
         (await store.TryWriteAsync(first with { Created = 200 }, null, Ct)).ShouldBeFalse();
         (await store.TryWriteAsync(first with { Sequence = 4 }, 0, Ct)).ShouldBeFalse();
         (await store.ReadAsync("WP_LOG", Ct)).ShouldBe(first);
+        (await store.TryWriteAsync(first with { Created = 300, KnownAs = 100 }, 0, Ct)).ShouldBeTrue();
+        (await store.ReadAsync("WP_LOG", Ct)).ShouldBe(first with { Created = 300, KnownAs = 100 });
 
         var replaced = first with { Generation = 1, Sequence = 2, Replaced = new EventLogReplacement(at, at, null) };
         (await store.TryWriteAsync(replaced, 0, Ct)).ShouldBeTrue();

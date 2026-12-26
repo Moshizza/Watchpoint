@@ -126,6 +126,7 @@
         "cancelled": "Commande annulée"
       },
       "automations": {
+        "answered": "Réponse à la question d'une automatisation",
         "held": "Exécution d'automatisation mise en pause à la main",
         "resumed": "Exécution d'automatisation reprise à la main",
         "started": "Automatisation démarrée à la main",
@@ -190,6 +191,9 @@
       "licence": {
         "activated": "Licence importée",
         "importRefused": "Importation de licence refusée"
+      },
+      "video": {
+        "liveViewed": "Vidéo en direct consultée"
       }
     }
   },
@@ -836,12 +840,48 @@
     "submit": "Se connecter",
     "language": "Langue",
     "sessionRevoked": "Votre session a été fermée. Veuillez vous reconnecter.",
-    "mfaUnavailable": "La vérification en deux étapes n'est pas disponible dans cette version de l'application.",
+    "mfaUnavailable": "Ce compte demande une clé d’accès, que cette application ne sait pas encore lire. Adressez-vous à un administrateur.",
     "maintenance": {
       "title": "Maintenance en cours",
       "initiator": "Démarrée par {startedBy}",
       "reason": "Motif : {reason}",
-      "expectedEnd": "Fin prévue : {expectedEnd}"
+      "expectedEnd": "Fin prévue : {expectedEnd}",
+      "otherAccount": "Se connecter avec un autre compte"
+    },
+    "secondFactor": {
+      "title": "Vérification en deux étapes",
+      "back": "Retour à la connexion",
+      "over": "La vérification a pris trop de temps ou trop de codes étaient faux. Veuillez vous reconnecter.",
+      "totp": {
+        "label": "Code de votre application d’authentification",
+        "hint": "Six chiffres qui changent toutes les 30 secondes. Vous n’avez plus l’appareil ? Utilisez un code de secours, ou demandez à un administrateur de réinitialiser votre vérification en deux étapes.",
+        "wrong": "Le code n’a pas été accepté. Attendez le suivant : chaque code ne sert qu’une fois.",
+        "use": "Utiliser l’application d’authentification"
+      },
+      "recovery": {
+        "label": "Code de secours",
+        "hint": "L’un des dix codes que vous avez conservés à la configuration. Chacun ne sert qu’une fois.",
+        "wrong": "Le code de secours n’a pas été accepté. Vérifiez-le ou utilisez-en un autre : chacun ne sert qu’une fois.",
+        "use": "Utiliser un code de secours"
+      }
+    },
+    "setup": {
+      "title": "Configurer la vérification en deux étapes",
+      "why": "Ce site demande une deuxième étape à la connexion. Il vous faut une application d’authentification, par exemple sur votre téléphone.",
+      "scan": "1. Scannez ce code avec l’application :",
+      "qr": "Code QR pour l’application d’authentification",
+      "key": "Ou saisissez cette clé dans l’application :",
+      "code": "2. Saisissez les six chiffres affichés par l’application",
+      "confirm": "Confirmer",
+      "retry": "Réessayer"
+    },
+    "recovery": {
+      "title": "Conservez vos codes de secours",
+      "why": "Si vous perdez l’appareil où se trouve l’application, l’un de ces codes vous permet de vous connecter. Chacun ne sert qu’une fois. Ils ne sont affichés que maintenant.",
+      "save": "Enregistrer dans un fichier texte",
+      "file": "Codes de secours pour Watchpoint {site} (chacun ne sert qu’une fois)",
+      "kept": "J’ai conservé ces codes en lieu sûr.",
+      "continue": "Continuer"
     }
   },
   "changePassword": {
@@ -1109,6 +1149,7 @@
   },
   "alarms": {
     "title": "{name}",
+    "automationFailed": "L'automatisation « {name} » a échoué",
     "history": {
       "title": "Historique (30 derniers jours)",
       "empty": "Aucune alarme fermée ces 30 derniers jours",
@@ -1528,7 +1569,9 @@
       "leaveText": "Vos modifications non enregistrées seront perdues.",
       "leave": "Quitter",
       "confirmNeeded": "Cette modification ne peut être publiée qu’après confirmation de votre identité. Enregistrez-la dans un brouillon, puis publiez-le.",
-      "saveInNewDraft": "Enregistrer dans un nouveau brouillon"
+      "saveInNewDraft": "Enregistrer dans un nouveau brouillon",
+      "deletedInDraft": "Supprimé dans le brouillon. Il disparaîtra à la publication du brouillon.",
+      "keep": "Conserver"
     },
     "problems": {
       "title": "Problèmes",
@@ -2368,7 +2411,8 @@
         "audit": "Audit",
         "reports": "Rapports",
         "licence": "Licence",
-        "automations": "Automatisations"
+        "automations": "Automatisations",
+        "video": "Vidéo"
       },
       "columns": {
         "occurredAt": "Date",
@@ -2671,7 +2715,11 @@
           "roster": "Tableau d’astreinte",
           "address": "Adresse e-mail",
           "invalid": "Illisible : choisissez de nouveau"
-        }
+        },
+        "rosterCall": "Comment {name} est appelé",
+        "rosterAll": "{name} : tous les gens d’astreinte à la fois",
+        "rosterStep": "{name} : l’un après l’autre",
+        "rosterMinutes": "Minutes avant l’appel suivant"
       },
       "audience": {
         "everyone": "Tous ceux qui voient les équipements",
@@ -3657,7 +3705,84 @@
         "host": "Ce n’est pas un nom ou une adresse de serveur.",
         "with_host": "Choisissez un port série ou une passerelle, pas les deux.",
         "modem_in_use": "Un autre canal utilise déjà ce modem. Un modem appartient à un seul canal."
-      }
+      },
+      "roster": "Planning d’astreinte",
+      "rosters": {
+        "title": "Plannings d’astreinte",
+        "new": "Nouveau planning",
+        "none": "Il n’y a pas encore de planning. Un planning dit qui est prévenu d’une alarme à un moment donné.",
+        "now": "D’astreinte maintenant",
+        "plan": "Vue des gardes",
+        "planOf": "D’astreinte : {name}",
+        "open": "Modifier le planning",
+        "general": "Planning",
+        "name": "Nom",
+        "timeZone": "Fuseau horaire",
+        "siteTimeZone": "Celui du site",
+        "fallback": "Secours",
+        "fallbackHint": "Ils sont prévenus quand personne d’astreinte n’est joignable. Au moins un doit avoir une adresse utilisable.",
+        "noFallback": "Personne pour l’instant. Un secours est obligatoire.",
+        "people": "D’astreinte, dans l’ordre d’appel",
+        "nobody": "Personne pour l’instant",
+        "entryTitle": "Ligne {number}",
+        "swapTitle": "Ligne {number} : remplacement",
+        "shift": "Horaires",
+        "start": "De",
+        "end": "À",
+        "nextDay": "Finit le lendemain.",
+        "addShift": "Ajouter des horaires",
+        "removeShift": "Retirer ces horaires",
+        "noShift": "Sans horaires : d’astreinte toute la journée.",
+        "firstDay": "Premier jour",
+        "lastDay": "Dernier jour",
+        "calendar": "Seulement quand ce calendrier est actif (clé)",
+        "order": "Ordre",
+        "orderHint": "La ligne au plus petit ordre est appelée en premier. N’indiquez un premier ou un dernier jour que pour un remplacement.",
+        "swapHint": "Ces jours-là, elle remplace toutes les lignes d’ordre plus élevé. Une nuit qui commence le dernier jour va jusqu’à sa fin.",
+        "addEntry": "Ajouter une ligne",
+        "addSwap": "Ajouter un remplacement",
+        "removeEntry": "Retirer la ligne",
+        "unreachable": "injoignable",
+        "onlyFallback": "Le secours seulement",
+        "allDay": "Toute la journée",
+        "hours": "{from} – {to}",
+        "previous": "Plus tôt",
+        "today": "Aujourd’hui",
+        "next": "Plus tard",
+        "view": "Affichage",
+        "week": "Semaine",
+        "month": "Mois",
+        "weekFrom": "Semaine du {day}",
+        "zoneNote": "Heures de {zone}.",
+        "swap": "Remplacer",
+        "swapOn": "Remplacer le {day}",
+        "days": {
+          "monday": "lun.",
+          "tuesday": "mar.",
+          "wednesday": "mer.",
+          "thursday": "jeu.",
+          "friday": "ven.",
+          "saturday": "sam.",
+          "sunday": "dim."
+        }
+      },
+      "contact": "Contact externe",
+      "contacts": {
+        "title": "Contacts externes",
+        "new": "Nouveau contact",
+        "none": "Il n’y a pas encore de contact. Un contact est quelqu’un sans compte qui reçoit des messages.",
+        "name": "Nom",
+        "email": "E-mail",
+        "phone": "Téléphone",
+        "phoneHint": "Avec l’indicatif du pays : +33612345678.",
+        "language": "Langue",
+        "languageHint": "Les messages qui lui sont envoyés sont rédigés dans cette langue.",
+        "usual": "Habituelle",
+        "timeZone": "Fuseau horaire",
+        "preferredChannels": "Envoyer par",
+        "notes": "Notes"
+      },
+      "newInDraft": "Un nouveau planning ou contact se crée dans un brouillon. Choisissez-en ou créez-en un à gauche."
     }
   },
   "jobs": {
@@ -3703,6 +3828,8 @@
       "backup": "Dernière sauvegarde",
       "certificate": "Certificat {name} ({subject})",
       "clock": "Horloge de {node}",
+      "clusterCopies": "Copies du journal d’événements",
+      "clusterFirstNode": "Journal d’événements de {node} pour le cluster",
       "clusterRemoved": "Nœud retiré {node}",
       "clusterWitness": "Majorité du cluster",
       "connection": "Connexion {name}",
@@ -3760,6 +3887,10 @@
       "backupNever": "Aucune sauvegarde réussie pour l’instant.",
       "clockPeer": "Décalage de {offset} s par rapport à {peer}.",
       "clusterNoWitness": "Le cluster a deux serveurs de journal d''événements et aucun témoin : si l''un s''arrête, les deux s''arrêtent. Ajoutez un troisième nœud ou un témoin.",
+      "clusterOneCopy": "Il n’y a qu’une copie du journal d’événements : si ce serveur tombe en panne, le journal s’arrête. Avec trois serveurs, il est copié de lui-même sur chacun d’eux.",
+      "clusterOldLog": "Le journal d’événements d’avant le cluster reste sur le disque ({size, number} Mo) jusqu’à ce que le prochain démarrage de ce nœud ait trouvé le nouveau complet.",
+      "clusterFirstNodeFailed": "Le journal d’événements n’a pas pu être préparé pour le cluster : le nœud fonctionne seul, rien n’est perdu, et aucun autre nœud ne peut le rejoindre. Le prochain démarrage essaie de nouveau ; le journal technique dit pourquoi.",
+      "clusterFirstNodeSpace": "Le journal d’événements n’a pas pu être préparé pour le cluster : il faut {needed, number} Mo d’espace disque libre, il y en a {free, number} Mo. Le nœud fonctionne seul et aucun autre nœud ne peut le rejoindre. Libérez de l’espace, puis redémarrez le nœud.",
       "clusterRemoved": "{node} a été retiré le {at}. Il connaît encore les secrets de ce site : la clé maîtresse, la clé de l''autorité de certification et les mots de passe des bases de données. Si quelqu''un d''autre peut y avoir accès, changez-les ; l''aide explique comment. Confirmez ensuite en indiquant la raison.",
       "configurationBehind": "{parts, plural, one {# partie} other {# parties}} de la configuration n''ont pas pu être comparées aux autres nœuds depuis plus d''une minute : ce nœud travaille peut-être avec un état plus ancien. Le journal nomme ce qui manque.",
       "connectionFlooding": "La connexion submerge le pipeline.",
@@ -3878,7 +4009,8 @@
       "video": {
         "streams": "Flux",
         "webRtcFailuresPerHour": "Échecs WebRTC par heure",
-        "cpu": "Processeur de la passerelle"
+        "cpu": "Processeur de la passerelle",
+        "forcedRestarts": "Redémarrages pour terminer un flux"
       },
       "scripts": {
         "suspended": "Scripts suspendus",
@@ -4303,6 +4435,22 @@
     "loading": "Chargement du plan…",
     "closed": "Ce plan n’est pas disponible",
     "unreadable": "Cette version ne sait pas lire ce plan",
+    "card": "Détails de l’élément",
+    "closeCard": "Fermer",
+    "notAllowed": "Vous ne pouvez pas exécuter cette commande ici.",
+    "menu": "Actions de l’élément",
+    "acknowledge": "Acquitter les alarmes ({count})",
+    "newWindow": "Ouvrir dans une nouvelle fenêtre",
+    "search": "Rechercher sur ce plan",
+    "noMatch": "Aucun résultat",
+    "show": "Voir sur le plan",
+    "onNoPlan": "Aucun plan ne montre cet appareil.",
+    "notOnPlan": "L’appareil n’est pas sur ce plan.",
+    "places": "Lieux au-dessus de ce plan",
+    "follow": "Suivre les nouvelles alarmes critiques",
+    "newCritical": "Nouvelle alarme critique",
+    "noPlanThere": "Aucun plan pour ce lieu.",
+    "placeNotRead": "Le plan de ce lieu n’a pas pu être lu.",
     "elements": "Sur ce plan",
     "drawing": "Dessin de {name} ; ses éléments sont listés à côté",
     "device": "Équipement",

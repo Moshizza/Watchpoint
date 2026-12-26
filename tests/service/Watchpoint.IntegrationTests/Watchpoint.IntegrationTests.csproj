@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../../src/service/Watchpoint.Hosting/Watchpoint.Hosting.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Ctl/Watchpoint.Ctl.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Host/Watchpoint.Host.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.IntegrationHost/Watchpoint.IntegrationHost.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../../../src/service/Watchpoint.Storage/Watchpoint.Storage.csproj" />

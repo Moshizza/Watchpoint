@@ -1,6 +1,7 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { useDeviceState } from '@watchpoint/live';
 import { StateBadge } from '@watchpoint/ui';
+import { DeviceActions } from '../app/DeviceActions.tsx';
 import { deviceTitle, useTypeName } from '../shared/names.ts';
 import { useDevice } from '../shared/queries.ts';
 import { StaleNote } from '../shared/StaleNote.tsx';
@@ -28,6 +29,7 @@ export function DeviceSummaryCard(props: { id: string }) {
       <TabLink to={`/devices/${props.id}`} className="text-wp-accent hover:underline">
         {t('device.open')}
       </TabLink>
+      <DeviceActions deviceId={props.id} />
     </section>
   );
 }

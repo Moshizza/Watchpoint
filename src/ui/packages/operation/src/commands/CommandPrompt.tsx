@@ -50,6 +50,8 @@ export function useCommandPrompt(
   available: AvailableCommand | undefined,
   target: string,
   onSubmit: (submission: CommandSubmission) => void,
+  /** Of a button that fixes arguments or adds words to the confirmation (a plan's command button). */
+  fixed: { readonly preset?: Readonly<Record<string, unknown>>; readonly note?: string } = {},
 ): { start: () => void; element: ReactNode } {
   const { t, commandName } = useOperationText();
   const reasonId = useId();
@@ -82,7 +84,9 @@ export function useCommandPrompt(
     });
   };
 
-  const afterParameters = (args: Record<string, unknown>) => {
+  const afterParameters = (given: Record<string, unknown>) => {
+    const args = { ...given, ...fixed.preset };
+    setValues(args);
     const asked = requirementsFor(available, args);
     if (asked.effectiveRisk === 'normal' && !reasonRequired(asked) && !asked.requiresStepUp) {
       submit(args);
@@ -92,20 +96,24 @@ export function useCommandPrompt(
   };
 
   const start = () => {
-    const defaults = parameterDefaults(available);
+    const defaults = { ...parameterDefaults(available), ...fixed.preset };
     setValues(defaults);
-    if (hasParameters(available)) {
+    // Nothing is asked for when the button fixes every argument.
+    const open = Object.keys(available.parameters.properties ?? {}).some((name) => !(name in (fixed.preset ?? {})));
+    if (hasParameters(available) && open) {
       setPhase('parameters');
     } else {
       afterParameters(defaults);
     }
   };
 
-  const confirmText = translateOr(
+  const standard = translateOr(
     t,
     commandKey(available.command, 'confirm'),
     t('commands.confirmFallback', { command: name, device: target }),
   );
+  // The command and device are named whatever the plan's author wrote.
+  const confirmText = fixed.note === undefined ? standard : `${fixed.note} — ${name}, ${target}. ${standard}`;
 
   const element = (
     <>

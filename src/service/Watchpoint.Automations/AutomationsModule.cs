@@ -50,7 +50,11 @@ public static class AutomationsModule
         services.AddSingleton<TriggerPositions>();
         services.AddSingleton<ISnapshotParticipant>(sp => sp.GetRequiredService<TriggerPositions>());
         services.AddSingleton<Func<ICommandService>>(sp => sp.GetRequiredService<ICommandService>);
+        services.AddSingleton<Func<IAutomationEffects>>(sp => sp.GetRequiredService<IAutomationEffects>);
         services.AddSingleton<IPartitionSubscriber, AutomationSubscriber>();
+
+        // Times (AUT §6): the node that fires the time triggers of the site asks for the starts.
+        services.AddSingleton<ScheduleTriggers>();
 
         // The engine (AUT §7): on the node that holds the lease; the runs are known on every node.
         services.AddSingleton(sp => AutomationsOptions.FromConfiguration(sp.GetRequiredService<IConfiguration>()));
@@ -63,11 +67,13 @@ public static class AutomationsModule
         services.AddSingleton<IAutomationFaults, AutomationFaultFinder>();
         services.AddSingleton<IRunHistoryStore, RunHistoryStore>();
         services.AddSingleton<RunHistoryWriter>();
+        services.AddSingleton<MaintenanceTriggers>();
         services.AddSingleton<AutomationService>();
         services.AddHostedService(sp => sp.GetRequiredService<AutomationService>());
 
         // Starts by hand and the end of runs (AUT §7.6), on every node.
         services.AddSingleton<AutomationControl>();
+        services.AddSingleton<OperatorQuestions>();
         return services;
     }
 
@@ -82,6 +88,14 @@ public static class AutomationsModule
         ArgumentNullException.ThrowIfNull(services);
         AutomationRecords.Register(services.GetRequiredService<ILogRecordTypeRegistry>());
         return services.GetRequiredService<AutomationCatalog>().LoadAsync(cancellationToken);
+    }
+
+    /// <summary>Registers the times of the automations with <see cref="IAutomationTimes"/>; the host calls it on the node that says when a time has come, now and then.</summary>
+    /// <param name="services">The service provider.</param>
+    public static void RegisterTimes(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.GetRequiredService<ScheduleTriggers>().Register();
     }
 
     /// <summary>Lets the engine begin; the host calls it when the partitions run.</summary>
