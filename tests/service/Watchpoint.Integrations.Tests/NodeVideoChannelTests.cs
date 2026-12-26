@@ -58,8 +58,13 @@ public sealed class NodeVideoChannelTests
         await using var site = await Site.StartAsync();
         await site.B.LiveAsync(site.Id);
 
-        var password = Encoding.UTF8.GetBytes(ScriptedVideoProvider.Password);
-        site.Wire.Messages.ShouldAllBe(m => m.AsSpan().IndexOf(password) < 0 && m.AsSpan().IndexOf("cam-1"u8) < 0 && m.AsSpan().IndexOf("10.0.0.5"u8) < 0);
+        foreach (var readable in site.Wire.Messages.Select(Encoding.Latin1.GetString))
+        {
+            readable.ShouldNotContain(ScriptedVideoProvider.Password);
+            readable.ShouldNotContain("cam-1");
+            readable.ShouldNotContain("10.0.0.5");
+        }
+
         var question = site.Wire.Messages.First();
 
         // Somebody without the key: no answer, and the connector is not asked.
