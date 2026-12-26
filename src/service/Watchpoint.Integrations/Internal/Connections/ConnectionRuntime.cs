@@ -1857,7 +1857,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         catch (OperationCanceledException)
         {
             // The connector stops. One that was given to it may have reached the system.
-            return (null, ConnectorCommandResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of(Volatile.Read(ref began) ? InterruptedCommand.Key : "connectionDown")));
+            return (null, ConnectorCommandResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of(Volatile.Read(ref began) ? CommandNotDone.Interrupted : "connectionDown")));
         }
         catch (Exception ex)
         {

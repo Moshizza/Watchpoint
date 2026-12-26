@@ -47,7 +47,7 @@ public sealed class DispatchTests : IAsyncDisposable
     {
         var id = await QueueAsync(_h.Door);
         await UntilCallsAsync(1);
-        _h.Channel.Complete(id.Value, ConnectorCommandResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of(InterruptedCommand.Key)));
+        _h.Channel.Complete(id.Value, ConnectorCommandResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of(CommandNotDone.Interrupted)));
         await UntilStateAsync(id, CommandState.Failed);
         var failure = _h.Command(id).Failure!;
         (failure.Category, failure.MessageKey).ShouldBe((FailureCategory.Conflict, "errors.commands.outcome_unknown"));

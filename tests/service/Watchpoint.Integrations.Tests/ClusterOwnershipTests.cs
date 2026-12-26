@@ -133,7 +133,7 @@ public sealed class ClusterOwnershipTests
                     return command.IsCompleted;
                 },
                 ct: Ct);
-            (await command).Message!.Key.ShouldBe(InterruptedCommand.Key, "it may have reached the system");
+            (await command).Message!.Key.ShouldBe(CommandNotDone.Interrupted, "it may have reached the system");
         }
 
         await handover.WaitAsync(TimeSpan.FromSeconds(10), Ct);

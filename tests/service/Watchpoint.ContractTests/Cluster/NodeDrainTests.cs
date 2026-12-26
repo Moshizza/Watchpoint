@@ -68,7 +68,7 @@ public sealed class NodeDrainTests(PostgresContainerFixture postgres)
 
         TestContext.Current.TestOutputHelper!.WriteLine(
             $"drained in {took}, moved back in {moving.Elapsed}; {load.Events.Values.Sum()} events, {load.Commands.Count} commands, {load.Unsure.Count} asked again: {string.Join(" | ", load.Unsure.Distinct().Take(3))}");
-        (await load.CheckAsync([], TimeSpan.FromSeconds(60))).ShouldBeEmpty();
+        (await load.CheckAsync([], TimeSpan.FromSeconds(60), moves: true)).ShouldBeEmpty();
     }
 
     private static async Task<JsonNode> PostAsync(ClusterSite.Node node, string path, HttpStatusCode expected, object? body = null)

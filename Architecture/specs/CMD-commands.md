@@ -399,6 +399,8 @@ the node with the connection queues the commands of all its devices. It asks the
   given up counts as late (metric, log 2420) and changes nothing.
 - **The connection moves:** the queue is emptied, and the node that gains it queues what is `Queued`. This also holds for a node that has never
   run a partition: it takes part from the first record or second it follows (T9.03, CMD-U-126).
+  A command that was written down as sent and that the runtime then refused because the connection is moving was not sent: it goes back into the queue as the next attempt.
+  One that the connector had when it stopped is `errors.commands.outcome_unknown`; a handover waits up to 5 s for it (CLU §10).
 - **Clocks.** The 30 s are counted on the clock of the node with the connection alone. The 60 s after which a command is given up (§8) start at the time in the record
   and are counted by the owner, so the clocks of two nodes meet only when the partition gets a new owner. CLU §5 allows 2 s between them. Were the new owner
   ahead of the old one by more than 30 s and the timeout of the command, it could be sent after it is shown as "outcome unknown": once, never twice.

@@ -1068,7 +1068,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         }
 
         IntegrationLog.StaleFence(_logger, connection.Value, fencingToken ?? 0, current ?? 0);
-        return ConnectorCommandResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of("cluster.fence.stale_token"));
+        return ConnectorCommandResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of(CommandNotDone.NotGiven));
     }
 
     /// <summary>Tells the cluster which connections are enabled, so that they are placed on nodes (spec CLU §6).</summary>
