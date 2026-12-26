@@ -134,19 +134,31 @@ public sealed class ClusterReplayTests
             var sequences = await node.Writer.AppendAsync([.. Enumerable.Range(0, Records).Select(n => node.Envelope(device, n))], Ct);
 
             // The end of the stream is of another partition: a replay of this one does not get it.
-            await node.Writer.AppendAsync([node.Envelope(PipelineNode.DeviceIn(40), round)], Ct);
+            var end = (await node.Writer.AppendAsync([node.Envelope(PipelineNode.DeviceIn(40), round)], Ct)).ShouldHaveSingleItem();
             nats.Isolate(2, cut: false);
             var healed = TimeProvider.System.GetTimestamp();
-            var end = sequences[^1] + 1;
+            var ends = new System.Collections.Concurrent.ConcurrentBag<long>();
             await Task.WhenAll(
             [
-                .. Enumerable.Range(0, 8).Select(i => AskAsync("end", async () => (await broker.GetConfirmedStateAsync(stream, i % 2 == 0, Ct)).LastSequence, end)),
+                // Half of them write marks, so the end moves on: it is never before the last record, and after that there are only marks.
+                .. Enumerable.Range(0, 8).Select(i => AskAsync(
+                    "end",
+                    async () =>
+                    {
+                        var last = (await broker.GetConfirmedStateAsync(stream, i % 2 == 0, Ct)).LastSequence;
+                        ends.Add(last);
+                        return Math.Min(last, end);
+                    },
+                    end)),
                 AskAsync("replay", async () => await node.Reader.ReadPartitionAsync(partition, sequences[0], Ct).CountAsync(Ct), Records),
                 AskAsync("replay of the rest", async () => await node.Reader.ReadPartitionAsync(partition, sequences[^10], Ct).CountAsync(Ct), 10),
                 AskAsync("search", async () => await node.Reader.FindSequenceAsync(LogStream.Log, partition, from, Ct), sequences[0]),
                 AskAsync("message", async () => (await broker.GetMessageAsync(stream, sequences[^1], Ct)) is not null, true),
                 AskAsync("next message", async () => (await broker.GetNextMessageAsync(stream, sequences[^1], Ct))?.Sequence, sequences[^1]),
             ]);
+            var after = await broker.ReadAsync(stream, [new LogNaming(node.Services.GetRequiredService<PipelineOptions>()).StreamSubjects(LogStream.Log)], end + 1, ends.Max(), Ct).ToListAsync(Ct);
+            after.ShouldAllBe(m => LogNaming.IsMark(m.Subject));
+            after.Count.ShouldBe((int)(ends.Max() - end), "every number up to the last answer is a mark that is stored");
 
             async Task AskAsync<T>(string what, Func<Task<T>> ask, T expected)
             {
