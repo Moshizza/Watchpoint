@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Shouldly;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Cluster.Internal;
@@ -100,18 +101,19 @@ public sealed class StandbyTests
 
         var c = new TestNode(_cluster, _clock);
         c.Ownership.DeclareConnections([connection]);
-        var finished = new HashSet<OwnedWork>();
+        // Several pieces of work finish at the same time.
+        var finished = new ConcurrentDictionary<OwnedWork, byte>();
         ((IWorkOwnership)b.Ownership).OnHandover((work, _) =>
         {
             // A partition still writes what is queued; no command goes to the connection any more.
             (work.Connection != connection ? b.Ownership.OwnsPartition(work.Partition) : !b.Ownership.OwnsConnection(connection)).ShouldBeTrue();
-            finished.Add(work).ShouldBeTrue("each once");
+            finished.TryAdd(work, 0).ShouldBeTrue("each once");
             return Task.CompletedTask;
         });
         var early = new List<OwnedWork>();
         ((IWorkOwnership)c.Ownership).Changed += change =>
         {
-            if (change.Gained && !finished.Contains(change.Work))
+            if (change.Gained && !finished.ContainsKey(change.Work))
             {
                 early.Add(change.Work);
             }
