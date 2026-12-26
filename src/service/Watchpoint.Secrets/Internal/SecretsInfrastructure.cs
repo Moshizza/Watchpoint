@@ -79,6 +79,24 @@ internal sealed class MasterKeyAccessor(SecretsOptions options, Func<string, str
         }
     }
 
+    /// <summary>Gets a value indicating whether the provider can hold a key here: the variable of <c>environment</c> is set, <c>dpapi</c> is on Windows.</summary>
+    public bool IsAvailable => CreateProvider().IsAvailable();
+
+    /// <summary>Keeps the key of a cluster on a node that has none yet (join, spec SEC §6.4).</summary>
+    /// <exception cref="SecretsException"><c>secrets.master_key.unavailable</c>.</exception>
+    public void Import(MasterKey key)
+    {
+        lock (_lock)
+        {
+            var provider = CreateProvider();
+            provider.Import(key);
+            var stored = provider.LoadOrCreate();
+            _ring = stored.KeyId == key.KeyId
+                ? new MasterKeyRing(stored)
+                : throw new SecretsException(SecretsErrors.MasterKeyUnavailable(ProviderName, "it holds another key than the cluster"));
+        }
+    }
+
     /// <summary>Replaces the ring (key rotation by <c>wpctl secrets rewrap</c>, tests).</summary>
     public void Use(MasterKeyRing ring)
     {
