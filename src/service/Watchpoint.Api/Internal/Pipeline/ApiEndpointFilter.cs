@@ -58,6 +58,13 @@ internal static partial class ApiEndpointFilter
 
         if (metadata.GetMetadata<ConfigurationEndpointMarker>() is not null && user.ClientKind != Identity.Contracts.ClientKind.Desktop)
         {
+            // A client that only reads asks by mistake; a change is an attempt that the audit keeps.
+            if (IsChange(context.Request.Method) && context.RequestServices.GetService<IRefusedRequestAudit>() is { } audit)
+            {
+                await audit.ConfigurationRefusedAsync(user, context.Request.Method, RouteOf(context), context.Connection.RemoteIpAddress?.ToString(), context.RequestAborted)
+                    .ConfigureAwait(false);
+            }
+
             return HttpResults.Problem(ApiErrors.ClientKindNotAllowed("desktop"));
         }
 
@@ -92,6 +99,12 @@ internal static partial class ApiEndpointFilter
         return await next(invocation).ConfigureAwait(false);
     }
 
+    private static bool IsChange(string method) =>
+        HttpMethods.IsPost(method) || HttpMethods.IsPut(method) || HttpMethods.IsPatch(method) || HttpMethods.IsDelete(method);
+
+    private static string RouteOf(HttpContext context) =>
+        (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? context.Request.Path.Value ?? string.Empty;
+
     public const string IdempotencyHeader = "Idempotency-Key";
 
     public const string ReplayedHeader = "Idempotent-Replayed";
@@ -118,7 +131,7 @@ internal static partial class ApiEndpointFilter
         }
 
         context.Request.Body.Position = 0;
-        var route = (context.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? context.Request.Path.Value ?? string.Empty;
+        var route = RouteOf(context);
         var request = new IdempotencyRequest(user.UserId, key, context.Request.Method, route + " " + context.Request.Path.Value, hash);
         var begin = await store.BeginAsync(request, context.RequestAborted).ConfigureAwait(false);
         switch (begin.Kind)

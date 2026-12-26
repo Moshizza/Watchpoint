@@ -108,7 +108,8 @@
         "lockBroken": "كسر القفل",
         "imported": "استيراد الإعدادات",
         "exported": "تصدير الإعدادات",
-        "changedDirectly": "تعديل الإعدادات مباشرة"
+        "changedDirectly": "تعديل الإعدادات مباشرة",
+        "changeRefused": "رفض تعديل الإعدادات: العميل ليس تطبيق سطح المكتب"
       },
       "rights": {
         "grantsChanged": "تغيير الصلاحيات",

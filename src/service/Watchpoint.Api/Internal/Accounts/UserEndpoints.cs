@@ -27,7 +27,7 @@ internal static class UserEndpoints
         read.MapGet("/{id:guid}", GetUserAsync).WithName("Users_GetUser").WithSummary("One user");
         read.MapGet("/{id:guid}/lockout", LockoutAsync).WithName("Users_GetLockout").WithSummary("Lockout state of a user");
 
-        var write = endpoints.MapGroup("/api/v1/users").WithTags("Users").RequirePermission(UsersEdit);
+        var write = endpoints.MapGroup("/api/v1/users").WithTags("Users").RequirePermission(UsersEdit).ConfigurationEndpoint();
         write.MapPost("/", CreateAsync).WithName("Users_CreateUser").WithSummary("Create a user");
         write.MapPatch("/{id:guid}", UpdateAsync).Versioned().WithName("Users_UpdateUser").WithSummary("Change a user (null clears an optional field)");
         write.MapDelete("/{id:guid}", DeleteAsync).WithName("Users_DeleteUser").WithSummary("Delete a user");

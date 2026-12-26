@@ -108,7 +108,8 @@
         "lockBroken": "Verrou forcé",
         "imported": "Configuration importée",
         "exported": "Configuration exportée",
-        "changedDirectly": "Configuration modifiée directement"
+        "changedDirectly": "Configuration modifiée directement",
+        "changeRefused": "Modification de la configuration refusée : client autre que l’application de bureau"
       },
       "rights": {
         "grantsChanged": "Droits modifiés",

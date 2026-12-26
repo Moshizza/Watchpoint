@@ -48,16 +48,16 @@ public static class NotificationsEndpoints
 
         api.MapPost("/notifications/messages/{id:guid}/retry", async (Guid id, HttpContext http, [FromServices] NotificationAdmin admin) =>
             HttpResults.From(await admin.RetryAsync(id, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent()))
-            .RequirePermission(Edit).WithName("Notifications_RetryMessage").WithSummary("Puts a dead letter back in the queue");
+            .RequirePermission(Edit).ConfigurationEndpoint().WithName("Notifications_RetryMessage").WithSummary("Puts a dead letter back in the queue");
 
         api.MapDelete("/notifications/messages/{id:guid}", async (Guid id, HttpContext http, [FromServices] NotificationAdmin admin) =>
             HttpResults.From(await admin.DiscardAsync(id, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent()))
-            .RequirePermission(Edit).WithName("Notifications_DiscardMessage").WithSummary("Discards a dead letter");
+            .RequirePermission(Edit).ConfigurationEndpoint().WithName("Notifications_DiscardMessage").WithSummary("Discards a dead letter");
 
         api.MapPost("/notifications/test", async (TestBody body, HttpContext http, [FromServices] NotificationAdmin admin) =>
             HttpResults.From(await admin.TestAsync(body.ChannelInstance ?? string.Empty, body.Address ?? string.Empty, http.CurrentUser().UserId, http.RequestAborted)
                 .ConfigureAwait(false), ApiResults.Ok))
-            .RequirePermission(Edit).WithName("Notifications_Test").WithSummary("Sends a test message through a channel instance");
+            .RequirePermission(Edit).ConfigurationEndpoint().WithName("Notifications_Test").WithSummary("Sends a test message through a channel instance");
 
         api.MapPost("/notifications/callbacks/{provider}", async (string provider, string? instance, Guid? message, HttpContext http, [FromServices] DeliveryReports reports) =>
         {
@@ -270,18 +270,18 @@ public static class NotificationsEndpoints
         api.MapPost("/users/{user:guid}/subscriptions", async (Guid user, SubscriptionBody body, HttpContext http, [FromServices] SubscriptionService subscriptions, [FromServices] QuietCalendars calendars) =>
             HttpResults.From(await subscriptions.SaveAsync(http.CurrentUser().UserId, body.ToSubscription(SubscriptionId.New(), UserId.From(user)), http.RequestAborted).ConfigureAwait(false),
                 s => Results.Json(SubscriptionDto.Of(s, calendars), ApiJson.Options, statusCode: StatusCodes.Status201Created)))
-            .RequirePermission(Edit).WithName("Subscriptions_Create").WithSummary("Creates a subscription for a user");
+            .RequirePermission(Edit).ConfigurationEndpoint().WithName("Subscriptions_Create").WithSummary("Creates a subscription for a user");
 
         api.MapPut("/users/{user:guid}/subscriptions/{id:guid}", async (Guid user, Guid id, SubscriptionBody body, HttpContext http, [FromServices] SubscriptionService subscriptions,
             [FromServices] QuietCalendars calendars) =>
             HttpResults.From(await subscriptions.SaveAsync(http.CurrentUser().UserId, body.ToSubscription(new SubscriptionId(id), UserId.From(user)), http.RequestAborted).ConfigureAwait(false),
                 s => ApiResults.Ok(SubscriptionDto.Of(s, calendars))))
-            .RequirePermission(Edit).WithName("Subscriptions_Update").WithSummary("Replaces a subscription of a user");
+            .RequirePermission(Edit).ConfigurationEndpoint().WithName("Subscriptions_Update").WithSummary("Replaces a subscription of a user");
 
         api.MapDelete("/users/{user:guid}/subscriptions/{id:guid}", async (Guid user, Guid id, HttpContext http, [FromServices] SubscriptionService subscriptions) =>
             HttpResults.From(await subscriptions.DeleteAsync(http.CurrentUser().UserId, UserId.From(user), new SubscriptionId(id), http.RequestAborted).ConfigureAwait(false),
                 () => Results.NoContent()))
-            .RequirePermission(Edit).WithName("Subscriptions_Delete").WithSummary("Deletes a subscription of a user");
+            .RequirePermission(Edit).ConfigurationEndpoint().WithName("Subscriptions_Delete").WithSummary("Deletes a subscription of a user");
     }
 
     private static void MapMe(RouteGroupBuilder api)

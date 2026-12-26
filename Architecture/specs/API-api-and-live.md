@@ -155,8 +155,10 @@ public interface ICurrentUser
 ### 5.3 Client kind rule for configuration
 
 `ConfigurationEndpoint()` returns 403 `api.client_kind.not_allowed` (args `required: desktop`)
-when the token's `ck` is not `desktop`. This enforces "no configuration from the web or mobile
-clients" on the server, independent of UI bundles.
+when the token's `ck` is not `desktop`. Every POST, PUT, PATCH and DELETE with a `config.*` permission has the mark (API-I-027). This enforces "no configuration from the web or mobile
+clients" on the server, independent of UI bundles. A refused change (POST, PUT, PATCH, DELETE) goes to the audit as
+`config.changeRefused` (Denied, Sensitive; method and route), through the hook `IRefusedRequestAudit` that AUD implements;
+a refused read does not.
 
 ### 5.4 Results to HTTP
 
