@@ -21,6 +21,8 @@ async function watch(context: BrowserContext): Promise<string[]> {
       );
     });
   });
+  // The checker of accessible(); from here it does not pass through the content policy, which would stop it.
+  await context.addInitScript({ content: axe.source });
   context.on('weberror', (error) => wrong.push(`error: ${error.error().message}`));
   context.on('console', (message) => {
     // A refusal of the portal is written there by the browser itself.
@@ -33,17 +35,11 @@ async function watch(context: BrowserContext): Promise<string[]> {
 
 /** The rules of WCAG 2.2 A and AA that a program can check. */
 async function accessible(page: Page, name: string) {
-  const violations = await page.evaluate(
-    async ([source]) => {
-      // `eval` is forbidden to the page, and evaluate() is not the page's.
-      const checker = new Function(`${source}; return axe;`)() as typeof axe;
-      const found = await checker.run(document, {
-        runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'],
-      });
-      return found.violations.map((v) => `${v.id}: ${v.nodes.map((node) => node.target.join(' ')).join(', ')}`);
-    },
-    [axe.source],
-  );
+  const violations = await page.evaluate(async () => {
+    const { axe: checker } = window as unknown as { axe: typeof axe };
+    const found = await checker.run(document, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'] });
+    return found.violations.map((v) => `${v.id}: ${v.nodes.map((node) => node.target.join(' ')).join(', ')}`);
+  });
   expect(violations, name).toEqual([]);
 }
 

@@ -34,7 +34,9 @@ public sealed class AccountsTests(PortalDatabase database)
             .Where(e => e.Metadata.GetMetadata<IAllowAnonymous>() is not null || !Enum.TryParse<Permission>(e.Metadata.GetMetadata<IAuthorizeData>()?.Policy, out _))
             .Select(e => e.RoutePattern.RawText!).ToList();
         open.ShouldAllBe(path => path.StartsWith("/api/v1/session", StringComparison.Ordinal) || path.StartsWith("/health/", StringComparison.Ordinal)
-            || path == "/api/v1/requests" || path == "/api/v1/requests/{id:guid}" || path == "/api/v1/checkin" || path == "/api/v1/time");
+            || path == "/api/v1/requests" || path == "/api/v1/requests/{id:guid}" || path == "/api/v1/checkin" || path == "/api/v1/time"
+            // The two pages, which hold nothing of anybody.
+            || path == "/staff" || path == "/staff/{**page}" || path == "/{**page}");
 
         using var nobody = portal.Browser();
         (await nobody.StatusAsync(HttpMethod.Get, "organisations")).ShouldBe(HttpStatusCode.Unauthorized);

@@ -439,7 +439,6 @@ signer sends nothing.
 | LPT-I-008 | Security: OWASP ZAP baseline scan (free) on the UI/API, no finding of risk medium or high |
 | LPT-I-009 | Database, keys and signature file come back from copies on new volumes, with the commands of the operator's page; no number is used twice |
 | LPT-I-010 | Load: 1,000 check-ins/min |
-| LPT-I-011 | The pages in a real browser against the containers: sign-in, second factor, invitation; WCAG 2.2 AA (axe); no broken rule of the content policy |
 
 ## 13. Tasks
 
