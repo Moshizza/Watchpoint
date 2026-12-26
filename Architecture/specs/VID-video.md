@@ -204,7 +204,8 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
   sends nothing until somebody asks. A question carries the lease of the connection (CLU §5); a node with another lease refuses.
 - An operation that was overtaken on its way (each has a number for its source) is left out: a move that arrives after the stop does not start the camera again.
 - **Audit**, on the node with the lock: `video.ptzTaken` for each new holder (with who lost it) and `video.ptzRefused` once for each person who was refused while the
-  same holder had the camera; not one for each move.
+  same holder had the camera; not one for each move. When the audit cannot take the record (its queue is full and its file cannot be written), that is an error in the
+  log (1910) and what was done stays done: the caller hears what became of the move.
 
 ## 8. Video UI (T6.06)
 

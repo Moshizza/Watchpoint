@@ -183,6 +183,33 @@ public sealed class NodeVideoChannelTests
     }
 
     [Fact]
+    public async Task VID_U_093_What_was_done_is_reported_as_done_when_the_audit_trail_cannot_take_it()
+    {
+        await using var h = new ConnectionHarness();
+        var executed = 0;
+        h.Host.Configure = c => c.OnExecute = (_, _) =>
+        {
+            executed++;
+            return ValueTask.FromResult(ConnectorCommandResult.Succeeded());
+        };
+        var id = await h.CreateAsync();
+        h.Registry.AddDevice(h.Registry.AddServer(id, "root"), "d1");
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        PtzCaller alice = new(AuditActor.User(TestIds.Uuid(1), "Alice"), "Alice", 5, TestIds.Uuid(11), 1);
+        PtzCaller bob = new(AuditActor.User(TestIds.Uuid(2), "Bob"), "Bob", 5, TestIds.Uuid(12), 1);
+        var command = ConnectionRuntimeTests.Command("d1", h.Clock.GetUtcNow().AddSeconds(5));
+        h.Audit.Fails = true;
+
+        (await h.Manager.MoveCameraAsync(id, command, null, alice, Ct)).Value.Outcome.ShouldBe(CommandOutcome.Succeeded);
+        (await h.Manager.MoveCameraAsync(id, command, null, bob, Ct)).Error.Code.Value.ShouldBe(PtzErrors.Locked);
+
+        executed.ShouldBe(1);
+        h.Logs.WithEventId(1910).Count().ShouldBe(2);
+        h.Manager.CameraState(id, command.Target.Key).Name.ShouldBe("Alice");
+    }
+
+    [Fact]
     public async Task VID_U_083_No_other_way_moves_a_camera()
     {
         await using var site = await Site.StartAsync();

@@ -247,4 +247,7 @@ internal static partial class IntegrationLog
 
     [LoggerMessage(EventId = 1909, Level = LogLevel.Warning, Message = "Camera {Camera} of connection {ConnectionId} did not take the stop of a move nobody continued; the limit of the move holds in the connector: {Error}")]
     public static partial void CameraNotStopped(ILogger logger, Guid connectionId, string camera, string error);
+
+    [LoggerMessage(EventId = 1910, Level = LogLevel.Error, Message = "{Action} of camera {Camera} of connection {ConnectionId} by {Actor} is not in the audit trail: {Error}")]
+    public static partial void CameraNotAudited(ILogger logger, string action, Guid connectionId, string camera, Guid actor, string error);
 }
