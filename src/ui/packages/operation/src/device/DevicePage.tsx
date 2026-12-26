@@ -5,6 +5,7 @@ import { DeviceIcon, ErrorView, StateBadge } from '@watchpoint/ui';
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router';
 import { useOperation } from '../app/context.tsx';
+import { DeviceActions } from '../app/DeviceActions.tsx';
 import { DeviceList } from '../explorer/DeviceList.tsx';
 import { useErrorText } from '../shared/errors.ts';
 import { NotFoundPage } from '../shared/NotFoundPage.tsx';
@@ -105,6 +106,7 @@ export function DevicePage() {
               {t('device.cause', { cause })}
             </span>
           )}
+          <DeviceActions deviceId={id} />
         </div>
         <nav aria-label={t('device.breadcrumb')} className="flex items-center gap-1 text-sm text-wp-text-muted">
           {breadcrumb.map((location, index) => (
