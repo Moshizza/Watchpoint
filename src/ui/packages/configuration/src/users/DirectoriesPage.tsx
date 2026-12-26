@@ -5,6 +5,7 @@ import { TabLink, useTabs } from '@watchpoint/operation';
 import { ConfirmDialog } from '@watchpoint/ui';
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useParams } from 'react-router';
+import { useLeaveGuard } from '../forms/useLeaveGuard.tsx';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import { useCodeText } from '../shared/problems.ts';
@@ -713,6 +714,8 @@ function ProviderForm(props: {
   const [secret, setSecret] = useState('');
   const [asking, setAsking] = useState(false);
   const [touched, setTouched] = useState(false);
+  // A save or a deletion is on its way: both may leave the form themselves.
+  const [sending, setSending] = useState(false);
   const [saved, setSaved] = useState(props.created);
   // Counts the times the form was filled again: what a field keeps of its own typing goes with it.
   const [filled, setFilled] = useState(0);
@@ -751,6 +754,9 @@ function ProviderForm(props: {
         await queryClient.invalidateQueries({ queryKey: providerKeys.one(id) });
       }
     },
+    onSettled: () => {
+      setSending(false);
+    },
   });
   const remove = useMutation({
     mutationFn: () => api.remove(id ?? ''),
@@ -758,7 +764,11 @@ function ProviderForm(props: {
       await queryClient.invalidateQueries({ queryKey: providerKeys.list });
       navigate(pagePath);
     },
+    onSettled: () => {
+      setSending(false);
+    },
   });
+  const leaveQuestion = useLeaveGuard(touched && !sending);
   const change = (next: Partial<ProviderFields>) => {
     setFields((before) => ({ ...before, ...next }));
     setTouched(true);
@@ -817,6 +827,7 @@ function ProviderForm(props: {
               className={primaryButtonClass}
               disabled={body.name === '' || save.isPending || newer !== undefined}
               onClick={() => {
+                setSending(true);
                 save.mutate();
               }}
             >
@@ -926,10 +937,12 @@ function ProviderForm(props: {
           {editable ? <ProviderTest key={JSON.stringify(body)} id={id} provider={body} /> : null}
         </div>
       </FormContext.Provider>
+      {leaveQuestion}
       <ConfirmDialog
         open={asking}
         onOpenChange={setAsking}
         onConfirm={() => {
+          setSending(true);
           remove.mutate();
         }}
         title={t('config.users.directories.deleteTitle')}

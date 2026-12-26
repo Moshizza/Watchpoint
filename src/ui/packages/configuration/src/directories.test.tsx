@@ -305,4 +305,32 @@ describe('directories', () => {
     expect(await screen.findByTestId('directories')).toBeTruthy();
     expect(h.server.requests.filter((r) => r.method === 'DELETE').map((r) => r.url.pathname)).toEqual([`${path}/p1`]);
   });
+
+  it('UIF-U-178 asks before unsaved text is left behind, and not after a save or a deletion', async () => {
+    const user = userEvent.setup();
+    await render('/config/directories/new-ldap', {
+      [`POST ${path}`]: () => corp,
+      [`DELETE ${path}/{id}`]: () => new Response(null, { status: 204 }),
+    });
+    const away = () => user.click(within(screen.getByTestId('config-navigator')).getByRole('link', { name: 'Users' }));
+    const question = () => screen.queryByRole('dialog', { name: 'Leave without saving?' });
+    const name = () => within(screen.getByTestId('directory-editor')).getAllByLabelText('Name')[0] as HTMLInputElement;
+    await screen.findByTestId('directory-editor');
+    await user.type(name(), 'Corp AD');
+    await away();
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(name().value).toBe('Corp AD');
+
+    // Saved: the page of the stored directory opens without a question.
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Saved.')).toBeTruthy();
+    expect(question()).toBeNull();
+
+    // Deleted with unsaved text: what was typed goes with it.
+    await user.type(name(), '!');
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await user.click(within(await screen.findByTestId('confirm-dialog')).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByTestId('directories')).toBeTruthy();
+    expect(question()).toBeNull();
+  });
 });
