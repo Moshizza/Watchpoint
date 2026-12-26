@@ -68,6 +68,18 @@ public interface IWorkOwnership
 
     /// <summary>Raised when work is gained or lost.</summary>
     event Action<WorkOwnershipChange>? Changed;
+
+    /// <summary>
+    /// Adds what a module does before this node gives work to another one that waits for it (spec CLU §10): finish what was taken and stop. The work is
+    /// released when the task ends, or after a limit. For a partition the call comes first and <see cref="Changed"/> after the release, so that what is
+    /// queued can still be written; for a connection <see cref="Changed"/> comes first and the call waits for the stop it began. Work that is lost
+    /// otherwise (a node that dies, a fence) is not finished: there is no call.
+    /// </summary>
+    /// <param name="finish">Finishes the work; cancelled at the limit.</param>
+    void OnHandover(Func<OwnedWork, CancellationToken, Task> finish)
+    {
+        ArgumentNullException.ThrowIfNull(finish);
+    }
 }
 
 /// <summary>The ownership of a single node (M1, hosts without the cluster module): everything is owned, nothing is fenced.</summary>

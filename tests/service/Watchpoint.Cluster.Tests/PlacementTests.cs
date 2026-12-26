@@ -190,6 +190,74 @@ public sealed class PlacementTests
         (read.Load, read.Runtime, read.Hosts.Single()).ShouldBe((load, "win-x64", Id(50)));
     }
 
+    private static PlacedWork Partition(int n, int owner, bool settled = true) => new(new PlacementConstraint(LeaseKey.Partition(n), NodeRole.Pipeline), 1.0 / 64, Node(owner), settled);
+
+    private static PlacedWork Held(int n, double weight, int owner, Guid? host = null, int? pin = null, bool settled = true) => new(
+        new PlacementConstraint(LeaseKey.Connection(ConnectionId.From(Id(100 + n))), NodeRole.Integration, pin is { } p ? new HashSet<NodeId> { Node(p) } : null, RemoteHost: host),
+        weight, Node(owner), settled);
+
+    private static IReadOnlyList<PlacementMove> Rebalance(NodeInfo[] nodes, IEnumerable<PlacedWork> work, int max = 2) =>
+        PlacementEngine.Instance.Rebalance(new PlacementSnapshot(nodes, [.. work], 0.25, max, 1_000));
+
+    [Fact]
+    public void CLU_U_066_Work_moves_from_a_node_far_above_the_mean_at_most_so_much_at_once_and_then_rests()
+    {
+        // Node 2 joined a node that has everything: two moves at a time until the difference is not worth a move.
+        var work = Enumerable.Range(0, 64).Select(n => Partition(n, 1)).ToList();
+        var rounds = 0;
+        while (Rebalance([Info(1), Info(2)], work) is { Count: > 0 } moves)
+        {
+            moves.Count.ShouldBeLessThanOrEqualTo(2);
+            moves.ShouldAllBe(m => m.From == Node(1) && m.To == Node(2));
+            foreach (var move in moves)
+            {
+                work[work.FindIndex(w => w.Constraint.Key == move.Key)] = work.Single(w => w.Constraint.Key == move.Key) with { Owner = move.To };
+            }
+
+            (++rounds).ShouldBeLessThan(20);
+        }
+
+        work.Count(w => w.Owner == Node(1)).ShouldBe(40, "a quarter above the mean of 32");
+        Rebalance([Info(1), Info(2)], Enumerable.Range(0, 64).Select(n => Partition(n, n < 38 ? 1 : 2))).ShouldBeEmpty();
+        Rebalance([Info(1)], work.Take(40)).ShouldBeEmpty();
+        Rebalance([], []).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void CLU_U_067_A_move_never_turns_two_nodes_around_and_what_moved_a_moment_ago_stays()
+    {
+        // One big connection makes its node the busy one wherever it goes: it stays. The small ones go.
+        Rebalance([Info(1), Info(2)], [Held(1, 0.9, 1)]).ShouldBeEmpty();
+        Rebalance([Info(1), Info(2)], [Held(1, 0.9, 1), Held(2, 0.05, 1), Held(3, 0.05, 1)]).Select(m => m.Key).ShouldBe(
+            [LeaseKey.Connection(ConnectionId.From(Id(102))), LeaseKey.Connection(ConnectionId.From(Id(103)))]);
+        Rebalance([Info(1), Info(2)], [Held(1, 0.5, 1), Held(2, 0.3, 1), Held(3, 0.2, 1)], max: 10).Select(m => m.Key).ShouldBe([LeaseKey.Connection(ConnectionId.From(Id(101)))]);
+        Rebalance([Info(1), Info(2)], [Held(1, 0.5, 1, settled: false), Held(2, 0.3, 1), Held(3, 0.2, 1)], max: 10).Select(m => m.Key).ShouldBe([LeaseKey.Connection(ConnectionId.From(Id(102)))]);
+
+        // Whatever was moved, a second look finds nothing to move back.
+        List<PlacedWork> work = [.. Enumerable.Range(1, 12).Select(n => Held(n, n / 78.0, 1 + (n % 2)))];
+        for (var i = 0; i < 50 && Rebalance([Info(1), Info(2), Info(3)], work) is { Count: > 0 } moves; i++)
+        {
+            i.ShouldBeLessThan(20);
+            work = [.. work.Select(w => moves.FirstOrDefault(m => m.Key == w.Constraint.Key) is { } m ? w with { Owner = m.To } : w)];
+        }
+
+        Rebalance([Info(1), Info(2), Info(3)], work, max: 10).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void CLU_U_068_Work_follows_its_remote_host_and_its_pin_and_nothing_moves_during_a_flood()
+    {
+        var host = Id(50);
+        PlacedWork[] work = [Held(1, 0.1, 1, host: host), Held(2, 0.1, 1, pin: 3), Held(3, 0.8, 2)];
+        Rebalance([Info(1), Info(2, hosts: host), Info(3)], work).ShouldBe(
+            [new PlacementMove(work[0].Constraint.Key, Node(1), Node(2)), new PlacementMove(work[1].Constraint.Key, Node(1), Node(3))], "whatever the load");
+        Rebalance([Info(1), Info(2, hosts: host), Info(3)], work, max: 1).Count.ShouldBe(1);
+        Rebalance([Info(1), Info(2)], work.Take(2)).ShouldNotContain(m => m.From == Node(2), "neither the link nor the pinned node is there");
+
+        var flood = new NodeLoad(0.4, 0, 0, 0, 0, 100) { Backlog = 1_001 };
+        Rebalance([Info(1), Info(2, load: flood, hosts: host), Info(3)], work).ShouldBeEmpty();
+    }
+
     private sealed class Source : IPlacementSource
     {
         public Dictionary<ConnectionId, ConnectionPlacement> Known { get; } = [];

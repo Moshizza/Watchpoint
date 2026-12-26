@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Cluster.Internal.Failover;
@@ -20,7 +21,7 @@ namespace Watchpoint.Cluster.Internal.Ownership;
 /// with it appear meanwhile; the time of the process start says nothing, opening the buckets can take longer), without quorum
 /// or while the node is not <see cref="NodeState.Active"/>. A lease of another node that expired beyond the clock skew
 /// allowance is free (failover, spec CLU §7): an unreachable owner is not a candidate, so the proposal goes to a live node.
-/// Moving held leases (rebalance, drain) is T9.03.
+/// A lease that is held moves only when <see cref="PlacementMoves"/> says so: its owner finishes the work and releases it, the node named takes it at once.
 /// </summary>
 internal sealed class OwnershipService : IOwnership, IWorkOwnership
 {
@@ -32,6 +33,10 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
     private readonly ILogger _logger;
     private readonly LeasePlacement _placement;
     private readonly FailoverMonitor? _failover;
+    private readonly PlacementMoves? _moves;
+    private readonly List<Func<OwnedWork, CancellationToken, Task>> _finish = [];
+    private readonly ConcurrentDictionary<string, byte> _leaving = new(StringComparer.Ordinal);
+    private TaskCompletionSource _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Lock _gate = new();
     private readonly Dictionary<string, DateTimeOffset> _freeSince = new(StringComparer.Ordinal);
     private HashSet<ConnectionId> _connections = [];
@@ -46,8 +51,15 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         TimeProvider time,
         ILogger logger,
         LeasePlacement? placement = null,
-        FailoverMonitor? failover = null)
+        FailoverMonitor? failover = null,
+        PlacementMoves? moves = null)
     {
+        _moves = moves;
+        if (moves is not null)
+        {
+            moves.Changed += Wake;
+        }
+
         _placement = placement ?? new LeasePlacement(PlacementEngine.Instance);
         _failover = failover;
         _renewer = renewer;
@@ -80,7 +92,28 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
     public IReadOnlySet<int> OwnedPartitions =>
         _renewer.Held.Where(h => h.IsHeld).Select(h => h.Key.TryGetPartition(out var p) ? p : -1).Where(p => p >= 0).ToHashSet();
 
-    public bool OwnsConnection(ConnectionId id) => _renewer.Find(LeaseKey.Connection(id)) is not null;
+    public bool OwnsConnection(ConnectionId id) => LeaseKey.Connection(id) is var key && !_leaving.ContainsKey(key.Value) && _renewer.Find(key) is not null;
+
+    /// <summary>Gets the connections to run in the cluster.</summary>
+    internal IReadOnlyCollection<ConnectionId> DeclaredConnections
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _connections;
+            }
+        }
+    }
+
+    public void OnHandover(Func<OwnedWork, CancellationToken, Task> finish)
+    {
+        ArgumentNullException.ThrowIfNull(finish);
+        lock (_gate)
+        {
+            _finish.Add(finish);
+        }
+    }
 
     public bool IsSingletonOwner(string singleton) => _renewer.Find(LeaseKey.Singleton(singleton)) is not null;
 
@@ -160,16 +193,107 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         }
 
         _failover?.Observe();
+        await GiveAwayAsync(members, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Reconciles every <see cref="ClusterSettings.RenewInterval"/> until cancelled.</summary>
+    /// <summary>Looks again at once instead of at the next interval.</summary>
+    internal void Wake() => Volatile.Read(ref _wake).TrySetResult();
+
+    /// <summary>Gives away the leases that have to move, one after the other.</summary>
+    private async Task GiveAwayAsync(IReadOnlyList<NodeInfo> members, CancellationToken ct)
+    {
+        foreach (var move in _moves?.All.Where(m => m.From == _membership.Self.Value) ?? [])
+        {
+            var key = new LeaseKey(move.Key);
+            if (_renewer.Find(key) is { } handle && _moves!.IsPending(move, handle.Lease) && members.Any(m => m.Id.Value == move.To && m.State == NodeState.Active))
+            {
+                await HandOverAsync(handle, ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Finishes a piece of work and releases it (spec CLU §10): a connection is lost first, so that no command is sent to it any more, and stops; a partition
+    /// processes what it took while its lease still lets it write. At the limit the work is given away as it is, which is what a failure does.
+    /// </summary>
+    private async Task HandOverAsync(LeaseHandle handle, CancellationToken ct)
+    {
+        var key = handle.Key;
+        var started = _time.GetTimestamp();
+        var isConnection = key.TryGetConnection(out var connection);
+        var work = isConnection ? OwnedWork.OfConnection(connection) : key.TryGetPartition(out var partition) ? OwnedWork.OfPartition(partition) : (OwnedWork?)null;
+        List<Func<OwnedWork, CancellationToken, Task>> finish;
+        lock (_gate)
+        {
+            finish = [.. _finish];
+        }
+
+        _leaving[key.Value] = 0;
+        try
+        {
+            if (isConnection)
+            {
+                Raise(key, gained: false, token: null);
+            }
+
+            if (work is { } w)
+            {
+                using var limit = new CancellationTokenSource(HandoverLimit, _time);
+                using var either = CancellationTokenSource.CreateLinkedTokenSource(limit.Token, ct);
+                try
+                {
+                    await Task.WhenAll(finish.Select(f => f(w, either.Token))).WaitAsync(either.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    ClusterLog.HandoverTimedOut(_logger, key.Value, HandoverLimit.TotalSeconds);
+                }
+#pragma warning disable CA1031 // A module that fails must not keep the work from moving: it is lost as after a failure.
+                catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+                {
+                    ClusterLog.HandoverFailed(_logger, key.Value, ex);
+                }
+            }
+
+            await _renewer.ReleaseAsync(handle, ct).ConfigureAwait(false);
+            if (!isConnection)
+            {
+                Raise(key, gained: false, token: null);
+            }
+
+            var elapsed = _time.GetElapsedTime(started).TotalMilliseconds;
+            ClusterLog.HandedOver(_logger, key.Value, elapsed);
+        }
+        finally
+        {
+            _leaving.TryRemove(key.Value, out _);
+        }
+    }
+
+    /// <summary>How long a piece of work may take to finish before it is given away.</summary>
+    internal static readonly TimeSpan HandoverLimit = TimeSpan.FromSeconds(15);
+
+    /// <summary>Reconciles every <see cref="ClusterSettings.RenewInterval"/>, and when a move concerns this node, until cancelled.</summary>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A task that completes when cancelled.</returns>
     public async Task RunAsync(CancellationToken ct)
     {
-        using var timer = new PeriodicTimer(_settings.RenewInterval, _time);
-        while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
+        while (true)
         {
+            var wake = Volatile.Read(ref _wake);
+            using (var tick = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                await Task.WhenAny(Task.Delay(_settings.RenewInterval, _time, tick.Token), wake.Task).ConfigureAwait(false);
+                await tick.CancelAsync().ConfigureAwait(false);
+            }
+
+            ct.ThrowIfCancellationRequested();
+            if (wake.Task.IsCompleted)
+            {
+                Volatile.Write(ref _wake, new(TaskCreationOptions.RunContinuationsAsynchronously));
+            }
+
             await ReconcileAsync(ct).ConfigureAwait(false);
         }
     }
@@ -197,7 +321,7 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         [.. members.Where(m => m.State is NodeState.Active or NodeState.Joining && m.Roles.Contains(role))];
 
     /// <summary>Who holds a lease; a lease of this node that is not held any more, and one that expired beyond the clock skew allowance, is free.</summary>
-    private NodeId? Holder(LeaseKey key) =>
+    internal NodeId? Holder(LeaseKey key) =>
         _renewer.Find(key) is not null ? _membership.Self
         : _leases.Find(key) is { } current && current.Owner != _membership.Self && current.ExpiresAt >= _time.GetUtcNow() - _settings.MaxClockSkew ? current.Owner
         : null;
@@ -220,7 +344,9 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
             return;
         }
 
-        NodeId? proposed = proposals.TryGetValue(key, out var to) ? to : null;
+        // A lease that was released to move goes to the node the move names, while that node is there to take it.
+        NodeId? proposed = _moves?.Pending(key, null) is { } move && candidates.Exists(c => c.Id.Value == move.To && c.State == NodeState.Active) ? NodeId.From(move.To)
+            : proposals.TryGetValue(key, out var to) ? to : null;
         if (proposed != _membership.Self)
         {
             // A node that has just joined acquires nothing during its own settle delay: its grace starts after it.

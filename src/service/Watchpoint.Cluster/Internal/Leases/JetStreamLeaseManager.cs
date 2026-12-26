@@ -28,6 +28,9 @@ internal sealed class JetStreamLeaseManager : ILeaseManager
     private readonly ILogger _logger;
     private readonly ConcurrentDictionary<string, Lease> _cache = new(StringComparer.Ordinal);
 
+    // The revision of the last release the watch showed.
+    private readonly ConcurrentDictionary<string, ulong> _released = new(StringComparer.Ordinal);
+
     public JetStreamLeaseManager(IClusterKv kv, NodeId self, ClusterSettings settings, TimeProvider time, ILogger logger)
     {
         _kv = kv;
@@ -58,17 +61,28 @@ internal sealed class JetStreamLeaseManager : ILeaseManager
             var current = await _kv.GetAsync(key.Value, ct).ConfigureAwait(false);
             var now = _time.GetUtcNow();
             var value = new LeaseValue(_self.Value, now + ttl, now, Token: null, (long)ttl.TotalMilliseconds);
+            // Any replica answers a read, also one that is behind: the release that the watch showed is newer than what it says.
+            if (_released.TryGetValue(key.Value, out var released) && (current is null || current.Revision < released))
+            {
+                current = new KvEntry(key.Value, ReadOnlyMemory<byte>.Empty, released, Deleted: true);
+            }
+
             ulong revision;
-            if (current is null || current.Deleted)
+            if (current is null)
             {
                 revision = await _kv.CreateAsync(key.Value, Serialize(value), ct).ConfigureAwait(false);
+            }
+            else if (current.Deleted)
+            {
+                // Not a create: for a released key that reads the revision once more, from any replica.
+                revision = await _kv.UpdateAsync(key.Value, Serialize(value), current.Revision, ct).ConfigureAwait(false);
             }
             else
             {
                 var held = Decode(key, current);
                 if (held is not null && held.Owner != _self && held.ExpiresAt >= now - _settings.MaxClockSkew)
                 {
-                    _cache[key.Value] = held;
+                    Remember(held);
                     return ClusterErrors.LeaseHeld(key, held.Owner);
                 }
 
@@ -176,7 +190,7 @@ internal sealed class JetStreamLeaseManager : ILeaseManager
 
             var key = new LeaseKey(entry.Key);
             var lease = entry.Deleted ? null : Decode(key, entry);
-            yield return new LeaseChange(key, lease);
+            yield return new LeaseChange(key, lease) { Revision = entry.Revision };
         }
     }
 
@@ -201,6 +215,9 @@ internal sealed class JetStreamLeaseManager : ILeaseManager
         }
     }
 
+    /// <summary>Raised when the watch shows that a lease was released.</summary>
+    public event Action<LeaseKey>? Released;
+
     /// <summary>Applies a watched change to the cache.</summary>
     /// <param name="change">The change.</param>
     public void Apply(LeaseChange change)
@@ -208,11 +225,25 @@ internal sealed class JetStreamLeaseManager : ILeaseManager
         ArgumentNullException.ThrowIfNull(change);
         if (change.Current is null)
         {
+            // The release first: a read that is behind is not remembered any more once the lease is gone from the cache.
+            _released.AddOrUpdate(change.Key.Value, change.Revision, (_, old) => Math.Max(old, change.Revision));
             _cache.TryRemove(change.Key.Value, out _);
+            Released?.Invoke(change.Key);
             return;
         }
 
-        _cache.AddOrUpdate(change.Key.Value, change.Current, (_, old) => old.Revision > change.Current.Revision ? old : change.Current);
+        Remember(change.Current);
+    }
+
+    /// <summary>Puts a lease of another node into the cache, unless something newer is known: a replica that is behind answers reads too.</summary>
+    private void Remember(Lease lease)
+    {
+        var key = lease.Key.Value;
+        var kept = _cache.AddOrUpdate(key, lease, (_, old) => old.Revision > lease.Revision ? old : lease);
+        if (ReferenceEquals(kept, lease) && _released.TryGetValue(key, out var released) && released > lease.Revision)
+        {
+            _cache.TryRemove(new KeyValuePair<string, Lease>(key, lease));
+        }
     }
 
     internal static Lease? Decode(LeaseKey key, KvEntry entry)
@@ -312,7 +343,7 @@ internal sealed class JetStreamLeaseManager : ILeaseManager
             }
             else if (lease.Owner != _self)
             {
-                _cache[key.Value] = lease;
+                Remember(lease);
             }
 
             return lease;

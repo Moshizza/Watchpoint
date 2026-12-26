@@ -129,7 +129,11 @@ public sealed record Lease(LeaseKey Key, NodeId Owner, FencingToken Token, DateT
 /// <summary>A change of a lease seen by a watch.</summary>
 /// <param name="Key">The key.</param>
 /// <param name="Current">The lease after the change; <see langword="null"/> when it was released.</param>
-public sealed record LeaseChange(LeaseKey Key, Lease? Current);
+public sealed record LeaseChange(LeaseKey Key, Lease? Current)
+{
+    /// <summary>Gets the revision of the change.</summary>
+    public ulong Revision { get; init; }
+}
 
 /// <summary>Leases with fencing tokens in JetStream KV (spec CLU §5). Store failures are returned as errors, never thrown.</summary>
 public interface ILeaseManager

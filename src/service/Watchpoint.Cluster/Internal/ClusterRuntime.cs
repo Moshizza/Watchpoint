@@ -5,6 +5,7 @@ using Watchpoint.Cluster.Internal.Kv;
 using Watchpoint.Cluster.Internal.Leases;
 using Watchpoint.Cluster.Internal.Membership;
 using Watchpoint.Cluster.Internal.Ownership;
+using Watchpoint.Cluster.Internal.Placement;
 
 namespace Watchpoint.Cluster.Internal;
 
@@ -13,15 +14,17 @@ namespace Watchpoint.Cluster.Internal;
 /// <param name="Members"><c>wp_members</c>.</param>
 /// <param name="JoinTokens"><c>wp_join_tokens</c>.</param>
 /// <param name="Nodes"><c>wp_nodes</c>.</param>
-internal sealed record ClusterBuckets(DeferredClusterKv Leases, DeferredClusterKv Members, DeferredClusterKv JoinTokens, DeferredClusterKv Nodes)
+/// <param name="Placement"><c>wp_placement</c>.</param>
+internal sealed record ClusterBuckets(DeferredClusterKv Leases, DeferredClusterKv Members, DeferredClusterKv JoinTokens, DeferredClusterKv Nodes, DeferredClusterKv Placement)
 {
     public static ClusterBuckets For(ClusterSettings settings) => new(
         new DeferredClusterKv(settings.BucketPrefix + "leases"),
         new DeferredClusterKv(settings.BucketPrefix + "members"),
         new DeferredClusterKv(settings.BucketPrefix + "join_tokens"),
-        new DeferredClusterKv(settings.BucketPrefix + "nodes"));
+        new DeferredClusterKv(settings.BucketPrefix + "nodes"),
+        new DeferredClusterKv(settings.BucketPrefix + "placement"));
 
-    public IEnumerable<DeferredClusterKv> All => [Leases, Members, JoinTokens, Nodes];
+    public IEnumerable<DeferredClusterKv> All => [Leases, Members, JoinTokens, Nodes, Placement];
 }
 
 /// <summary>
@@ -38,6 +41,8 @@ internal sealed class ClusterRuntime(
     MembershipService membership,
     OwnershipService ownership,
     PeerDirectory peers,
+    PlacementMoves moves,
+    Func<CancellationToken, Task> rebalance,
     TimeProvider time,
     ILogger<ClusterRuntime> logger) : IClusterLifecycle, IAsyncDisposable
 {
@@ -65,7 +70,8 @@ internal sealed class ClusterRuntime(
         _loops.Add(Loop("nodes-retry", peers.RetryAsync, stop));
         _loops.Add(Loop("nodes-renew", peers.RenewAsync, stop));
         _loops.Add(Loop("renewal", renewer.RunAsync, stop));
-        _ownershipLoop = Loop("ownership", ownership.RunAsync, _ownershipStopping.Token);
+        _loops.Add(Loop("moves-watch", moves.FollowAsync, stop));
+        _ownershipLoop = Task.WhenAll(Loop("ownership", ownership.RunAsync, _ownershipStopping.Token), Loop("rebalance", rebalance, _ownershipStopping.Token));
         return Task.CompletedTask;
     }
 
