@@ -286,7 +286,7 @@ function Events({ devices, locations }: { devices: readonly string[]; locations:
 
 /** The colours of the lines, in order; each line is also named beside its colour. */
 const strokes = [
-  'var(--wp-prio-low)',
+  'var(--wp-accent)',
   'var(--wp-state-maintenance)',
   'var(--wp-state-unknown)',
   'var(--wp-text-muted)',
