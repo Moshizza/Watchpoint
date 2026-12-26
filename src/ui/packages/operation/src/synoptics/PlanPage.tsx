@@ -160,7 +160,7 @@ function stateColour(element: Element) {
 
 /** The theme's colours, read from the page so that the canvas follows the theme. */
 function themeColour(element: Element) {
-  const variables = { text: '--wp-text', muted: '--wp-text-muted', accent: '--wp-accent', surface: '--wp-surface' };
+  const variables = { text: '--wp-text', muted: '--wp-text-muted', accent: '--wp-prio-low', surface: '--wp-surface' };
   return (role: keyof typeof variables) =>
     getComputedStyle(element).getPropertyValue(variables[role]).trim() || (role === 'surface' ? '#fff' : '#666');
 }
