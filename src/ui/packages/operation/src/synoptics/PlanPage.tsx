@@ -12,7 +12,7 @@ import {
 } from '@watchpoint/live';
 import { ErrorView, StateBadge } from '@watchpoint/ui';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useParams } from 'react-router';
+import { useParams, useSearchParams } from 'react-router';
 import { useTabs } from '../shell/tabs.tsx';
 import { useErrorText } from '../shared/errors.ts';
 import { NotFoundPage } from '../shared/NotFoundPage.tsx';
@@ -32,6 +32,9 @@ import { inReadingOrder, moveByKey } from './keyboard.ts';
 import { PlanMenu, type MenuAt } from './PlanMenu.tsx';
 import { PlanSearch } from './PlanSearch.tsx';
 import { PlanPopover } from './PlanPopover.tsx';
+import { useOperation } from '../app/context.tsx';
+import { Breadcrumbs } from './Breadcrumbs.tsx';
+import { FollowAlarms } from './FollowAlarms.tsx';
 import { useTrends } from './trends.ts';
 import { place, trendsIn, wantedIn, type Wanted } from './visible.ts';
 
@@ -247,6 +250,34 @@ function PlanView({ plan }: { plan: Plan }) {
   const { navigate } = useTabs();
   const [menu, setMenu] = useState<MenuAt>();
   const [searching, setSearching] = useState(false);
+  const { extensions } = useOperation();
+  // A deep link (spec SYN §8): `?focus=<device>&zoom=`.
+  const [params] = useSearchParams();
+  const focus = params.get('focus');
+  const zoom = Number(params.get('zoom') ?? 0);
+  const focused = useRef<string>(undefined);
+  const [notHere, setNotHere] = useState(false);
+  /** Centres the element of a device and lets it pulse; says so when the plan has none. */
+  const showDevice = useCallback(
+    (device: string, scale?: number) => {
+      const item = items.find((i) => i.device === device) ?? items.find((i) => i.members.includes(device));
+      setNotHere(item === undefined);
+      if (item !== undefined) {
+        stage?.reveal(item.id, scale);
+      }
+    },
+    [items, stage],
+  );
+  const follow = useCallback(
+    (device: string) => {
+      if (items.some((i) => i.device === device || i.members.includes(device))) {
+        showDevice(device);
+      } else {
+        navigate(`/synoptics/show/${device}`);
+      }
+    },
+    [items, showDevice, navigate],
+  );
   const frame = useRef<HTMLDivElement>(null);
   const section = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -269,6 +300,36 @@ function PlanView({ plan }: { plan: Plan }) {
     const origin = frame.current?.getBoundingClientRect();
     setMenu({ device, x: at.left - (origin?.left ?? 0), y: at.bottom - (origin?.top ?? 0) });
   }, []);
+  /** The plan of a place, or of the nearest one above; an answer overtaken by another click does nothing. */
+  const goTo = useCallback(
+    (location: string) => {
+      clicks.current += 1;
+      const click = clicks.current;
+      setPlaceAnswer(undefined);
+      void (
+        api.request('GET', `/api/v1/synoptics/for-location/${location}`) as Promise<{
+          items: readonly { id: string }[];
+        }>
+      )
+        .then(({ items: plans }) => {
+          const [first] = plans;
+          if (click !== clicks.current) {
+            return;
+          }
+          if (first === undefined) {
+            setPlaceAnswer('synoptics.noPlanThere');
+          } else {
+            navigate(`/synoptics/${first.id}`);
+          }
+        })
+        .catch(() => {
+          if (click === clicks.current) {
+            setPlaceAnswer('synoptics.placeNotRead');
+          }
+        });
+    },
+    [api, navigate],
+  );
   /** A click on an element of the drawing, or its button in the list (spec SYN §7.3). */
   const act = useCallback(
     (item: DrawItem, double: boolean) => {
@@ -277,7 +338,6 @@ function PlanView({ plan }: { plan: Plan }) {
         return;
       }
       clicks.current += 1;
-      const click = clicks.current;
       setPlaceAnswer(undefined);
       if (action.kind === 'device' && (double || action.open === 'page')) {
         navigate(`/devices/${action.device}`);
@@ -286,30 +346,10 @@ function PlanView({ plan }: { plan: Plan }) {
       } else if (action.kind === 'plan') {
         navigate(`/synoptics/${action.plan}`);
       } else {
-        void (
-          api.request('GET', `/api/v1/synoptics/for-location/${action.location}`) as Promise<{
-            items: readonly { id: string }[];
-          }>
-        )
-          .then(({ items: plans }) => {
-            const [first] = plans;
-            if (click !== clicks.current) {
-              return;
-            }
-            if (first === undefined) {
-              setPlaceAnswer('synoptics.noPlanThere');
-            } else {
-              navigate(`/synoptics/${first.id}`);
-            }
-          })
-          .catch(() => {
-            if (click === clicks.current) {
-              setPlaceAnswer('synoptics.placeNotRead');
-            }
-          });
+        goTo(action.location);
       }
     },
-    [api, navigate],
+    [goTo, navigate],
   );
   useEffect(() => {
     activate.current = act;
@@ -416,10 +456,15 @@ function PlanView({ plan }: { plan: Plan }) {
       };
       const next = wantedIn(placed, box, seen.scale, plan.symbolsFrom);
       showTrends(trendsIn(placed, box, scale), new Set(next.devices));
+      // Once the plan has its place; once per link.
+      if (focus !== null && stage.view() !== undefined && focused.current !== focus && items.length > 0) {
+        focused.current = focus;
+        showDevice(focus, zoom > 0 ? zoom : undefined);
+      }
       setWanted((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
     };
     onView.current();
-  }, [stage, placed, plan.symbolsFrom, showTrends]);
+  }, [stage, placed, plan.symbolsFrom, showTrends, focus, zoom, items, showDevice]);
 
   useEffect(() => {
     // The drawing takes the keys that zoom and move it.
@@ -451,6 +496,16 @@ function PlanView({ plan }: { plan: Plan }) {
         <h1 id="plan-title" className="text-lg font-semibold">
           {name}
         </h1>
+        {plan.location === undefined ? null : (
+          <Breadcrumbs
+            location={plan.location}
+            onPlace={(location) => {
+              goTo(location);
+            }}
+          />
+        )}
+        {notHere ? <span role="status">{t('synoptics.notOnPlan')}</span> : null}
+        {extensions.some((e) => e.id === 'alarms') ? <FollowAlarms onFollow={follow} /> : null}
         {plan.backgroundMissing ? <span role="status">{t('synoptics.backgroundMissing')}</span> : null}
         {wanted.tooMany ? <span role="status">{t('synoptics.zoomForDevices')}</span> : null}
         {placeAnswer === undefined ? null : <span role="status">{t(placeAnswer)}</span>}

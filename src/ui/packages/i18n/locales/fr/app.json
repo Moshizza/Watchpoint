@@ -2309,6 +2309,7 @@
         "sensitive": "Sensible",
         "critical": "Critique"
       },
+      "deletedObject": "{name} (supprimé)",
       "detail": {
         "title": "Entrée d’audit",
         "actor": "Acteur",
@@ -3312,6 +3313,18 @@
         "subscription": "Abonnement",
         "trial": "Essai",
         "demo": "Démonstration"
+      },
+      "units": {
+        "by": {
+          "class": "Classe",
+          "category": "Catégorie"
+        },
+        "devices": "Appareils",
+        "units": "Unités",
+        "full": "Complet (1 unité)",
+        "light": "Léger (0,1 unité)",
+        "free": "Gratuit",
+        "unknown": "Type inconnu"
       },
       "quota": {
         "deviceUnits": "Unités d’appareils",
@@ -4324,6 +4337,12 @@
     "newWindow": "Ouvrir dans une nouvelle fenêtre",
     "search": "Rechercher sur ce plan",
     "noMatch": "Aucun résultat",
+    "show": "Voir sur le plan",
+    "onNoPlan": "Aucun plan ne montre cet appareil.",
+    "notOnPlan": "L’appareil n’est pas sur ce plan.",
+    "places": "Lieux au-dessus de ce plan",
+    "follow": "Suivre les nouvelles alarmes critiques",
+    "newCritical": "Nouvelle alarme critique",
     "noPlanThere": "Aucun plan pour ce lieu.",
     "placeNotRead": "Le plan de ce lieu n’a pas pu être lu.",
     "elements": "Sur ce plan",
