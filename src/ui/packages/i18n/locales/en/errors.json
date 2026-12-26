@@ -1207,6 +1207,19 @@
     },
     "snapshot": {
       "too_large": "The picture is too large."
+    },
+    "ticket": {
+      "invalid": "This link to the video was used already or is not valid. Open the camera again.",
+      "expired": "This link to the video is too old. Open the camera again."
+    },
+    "limit": {
+      "reached": "You have {max, number} video streams open, which is the limit. Close one first."
+    },
+    "gateway": {
+      "unavailable": "Video is not available on this server at the moment."
+    },
+    "codec": {
+      "unsupported": "This device cannot show the format of the video."
     }
   }
 }

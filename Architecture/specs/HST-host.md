@@ -291,6 +291,7 @@ public sealed record ProcessSpec
     public TimeSpan StopGracePeriod { get; init; } = TimeSpan.FromSeconds(10);
     public string LogCategory { get; init; } = "Watchpoint.Child";   // child stdout/stderr lines logged here
     public LogLevel StandardErrorLevel { get; init; } = LogLevel.Warning;   // Information for children that log to stderr (nats-server)
+    public Func<string, string>? OutputFilter { get; init; }         // every line goes through it before it is logged: hides what a child must not say (go2rtc)
     public ResourceLimits? Limits { get; init; }                     // used by IHO/SCR (M4/M8)
 }
 

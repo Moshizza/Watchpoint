@@ -211,10 +211,11 @@ public sealed class CollectorTests
     {
         var up = Guid.NewGuid();
         var down = Guid.NewGuid();
-        var items = await RunAsync(new VideoCollector(new FakeVideo([new GatewaySample(up, "gw-1", true, 12, 0.5), new GatewaySample(down, "gw-2", false, 0, 0)])));
+        var items = await RunAsync(new VideoCollector(new FakeVideo([new GatewaySample(up, "gw-1", true, 12, 0.5, ForcedRestarts: 2), new GatewaySample(down, "gw-2", false, 0, 0)])));
 
         items[$"gateway.{up:N}"].Status.ShouldBe(HealthStatus.Ok);
         Metric(items[$"gateway.{up:N}"], HealthMetrics.VideoStreams).ShouldBe(12);
+        Metric(items[$"gateway.{up:N}"], HealthMetrics.VideoForcedRestarts).ShouldBe(2);
         items[$"gateway.{down:N}"].Status.ShouldBe(HealthStatus.Error, "gateway down");
         (await new VideoCollector(null).CollectAsync(T0, Ct)).ShouldBeEmpty("no VID module: no video category");
     }

@@ -408,7 +408,9 @@ action.
   granted scope (containment check: each component of the granted scope is within the union of
   the actor's matching grant scopes; `Everything` only if the actor has `Everything`), a schedule
   that is the same or always, and constraints **not weaker** than the actor's own effective
-  constraints (cannot grant without four-eyes if the actor needs four-eyes).
+  constraints (cannot grant without four-eyes if the actor needs four-eyes). The effective constraints are those **for the
+  places of the granted scope** (T6.05): for each limit, the actor's grants that allow it must cover the whole granted scope. Several grants
+  for one place are joined as in §6 step 5.
 - Nobody can edit their own grants (`rights.self_change_forbidden`), except the bootstrap path:
   when no administrator exists, `wpctl reset-admin` (IDN) creates one.
 - Removing grants from others is allowed with `config.rights.edit` (no containment needed).
