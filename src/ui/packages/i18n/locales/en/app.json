@@ -2309,6 +2309,7 @@
         "sensitive": "Sensitive",
         "critical": "Critical"
       },
+      "deletedObject": "{name} (deleted)",
       "detail": {
         "title": "Audit entry",
         "actor": "Actor",
@@ -3308,6 +3309,18 @@
         "subscription": "Subscription",
         "trial": "Trial",
         "demo": "Demonstration"
+      },
+      "units": {
+        "by": {
+          "class": "Class",
+          "category": "Category"
+        },
+        "devices": "Devices",
+        "units": "Units",
+        "full": "Full (1 unit)",
+        "light": "Light (0.1 unit)",
+        "free": "Free",
+        "unknown": "Unknown type"
       },
       "quota": {
         "deviceUnits": "Device units",
@@ -4323,6 +4336,12 @@
     "newWindow": "Open in a new window",
     "search": "Search this plan",
     "noMatch": "Nothing found",
+    "show": "Show on plan",
+    "onNoPlan": "No plan shows this device.",
+    "notOnPlan": "The device is not on this plan.",
+    "places": "Places above this plan",
+    "follow": "Follow new critical alarms",
+    "newCritical": "New critical alarm",
     "noPlanThere": "There is no plan for this place.",
     "placeNotRead": "The plan of this place could not be read.",
     "elements": "On this plan",

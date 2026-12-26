@@ -12,6 +12,7 @@ using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Activation;
 using Watchpoint.Licensing.Internal.Enforcement;
 using Watchpoint.Licensing.Internal.Footprints;
+using Watchpoint.Licensing.Internal.Notices;
 using Watchpoint.Licensing.Internal.Portal;
 using Watchpoint.Licensing.Internal.Requests;
 using Watchpoint.Licensing.Internal.Storage;
@@ -109,6 +110,7 @@ public static class LicensingModule
         services.Replace(ServiceDescriptor.Singleton<IConnectionAdmission>(sp => new ConnectionGuard(
             sp.GetRequiredService<LicenceGuard>(), () => FeaturesInUse(sp))));
         services.AddHostedService<LicenceBanner>();
+        services.AddHostedService<LicenceNotifier>();
         services.TryAddSingleton<ILicenceStepUp>(sp => new OnceStepUp(
             (token, session) => sp.GetRequiredService<IAuthenticationService>().ValidateStepUp(token, session), sp.GetRequiredService<TimeProvider>()));
         return services;
