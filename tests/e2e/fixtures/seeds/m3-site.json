@@ -1,0 +1,139 @@
+{
+  "site": {
+    "name": "E2E Site",
+    "timeZone": "Europe/Paris"
+  },
+  "locations": [
+    {
+      "key": "hq",
+      "name": "HQ",
+      "kind": "site"
+    },
+    {
+      "key": "a",
+      "parent": "hq",
+      "name": "Building A",
+      "kind": "building"
+    },
+    {
+      "key": "b",
+      "parent": "hq",
+      "name": "Building B",
+      "kind": "building"
+    },
+    {
+      "key": "c",
+      "parent": "hq",
+      "name": "Building C",
+      "kind": "building"
+    }
+  ],
+  "tags": [
+    {
+      "family": "zone",
+      "key": "public",
+      "name": "Public area"
+    }
+  ],
+  "users": [
+    {
+      "login": "admin",
+      "password": "E2e-Watchpoint-1!",
+      "administrator": true
+    },
+    {
+      "login": "config1",
+      "password": "E2e-Console-2!",
+      "displayName": "Configurator One"
+    },
+    {
+      "login": "config2",
+      "password": "E2e-Console-2!",
+      "displayName": "Configurator Two"
+    },
+    {
+      "login": "op1",
+      "password": "E2e-Console-2!",
+      "displayName": "Operator One"
+    },
+    {
+      "login": "op2",
+      "password": "E2e-Console-2!",
+      "displayName": "Operator Two"
+    },
+    {
+      "login": "op3",
+      "password": "E2e-Console-2!",
+      "displayName": "Operator Three"
+    },
+    {
+      "login": "op4",
+      "password": "E2e-Console-2!",
+      "displayName": "Operator Four"
+    }
+  ],
+  "connections": [
+    {
+      "package": "watchpoint.integration.simulator",
+      "serverType": "sim.server",
+      "name": "Simulator A",
+      "location": "a",
+      "settings": {
+        "profile": "custom",
+        "doors": 10,
+        "readersPerDoor": 1,
+        "areas": 1,
+        "zonesPerArea": 4,
+        "inputs": 1,
+        "outputs": 1,
+        "analogs": 0,
+        "seed": 7,
+        "activity": "calm",
+        "scenario": "{\"loop\": false, \"steps\": [{\"at\": \"PT5S\", \"device\": \"door-0001\", \"set\": {\"doorPosition.position\": \"forced\"}}, {\"at\": \"PT5S\", \"device\": \"door-0001\", \"event\": \"doorPosition.forced\"}, {\"at\": \"PT25S\", \"device\": \"door-0001\", \"set\": {\"doorPosition.position\": \"closed\"}}, {\"at\": \"PT25S\", \"device\": \"door-0001\", \"event\": \"doorPosition.closedAgain\"}]}"
+      },
+      "secrets": {},
+      "autoImport": true
+    },
+    {
+      "package": "watchpoint.integration.simulator",
+      "serverType": "sim.server",
+      "name": "Simulator B",
+      "location": "b",
+      "settings": {
+        "profile": "custom",
+        "doors": 12,
+        "readersPerDoor": 1,
+        "areas": 0,
+        "zonesPerArea": 0,
+        "inputs": 1,
+        "outputs": 1,
+        "analogs": 0,
+        "seed": 8,
+        "activity": "calm",
+        "scenario": "{\"loop\": false, \"steps\": [{\"at\": \"PT5S\", \"device\": \"door-0012\", \"set\": {\"doorPosition.position\": \"forced\"}}, {\"at\": \"PT5S\", \"device\": \"door-0012\", \"event\": \"doorPosition.forced\"}, {\"at\": \"PT25S\", \"device\": \"door-0012\", \"set\": {\"doorPosition.position\": \"closed\"}}, {\"at\": \"PT25S\", \"device\": \"door-0012\", \"event\": \"doorPosition.closedAgain\"}]}"
+      },
+      "secrets": {},
+      "autoImport": true
+    },
+    {
+      "package": "watchpoint.integration.simulator",
+      "serverType": "sim.server",
+      "name": "Simulator C",
+      "location": "c",
+      "settings": {
+        "profile": "custom",
+        "doors": 8,
+        "readersPerDoor": 1,
+        "areas": 0,
+        "zonesPerArea": 0,
+        "inputs": 4,
+        "outputs": 4,
+        "analogs": 0,
+        "seed": 9,
+        "activity": "calm"
+      },
+      "secrets": {},
+      "autoImport": true
+    }
+  ]
+}

@@ -327,7 +327,8 @@ describe('audit', () => {
     occurredAt: '2026-12-19T09:00:00Z',
     recordedAt: '2026-12-19T09:00:00Z',
     action: 'rights.grantsChanged',
-    actionLabel: null,
+    // As the server answers: it has no words of its own.
+    actionLabel: extra.action ?? 'rights.grantsChanged',
     outcome: 'success',
     severity: 'sensitive',
     actor: {

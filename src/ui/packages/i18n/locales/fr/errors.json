@@ -312,14 +312,14 @@
     },
     "function": {
       "arguments": "La fonction est appelée avec de mauvais arguments.",
-      "unknown": "Cette fonction n'existe pas."
+      "unknown": "Il n'y a pas de fonction {name}."
     },
     "list": {
       "too_large": "La liste est trop grande (1 000 éléments au plus)."
     },
     "member": {
       "not_common": "Cette propriété n'existe pas sur tous les types d'équipement de la règle ; protégez-la avec has(...).",
-      "unknown": "Cette propriété n'existe pas."
+      "unknown": "Il n'y a pas de propriété {name} ici."
     },
     "null": {
       "comparison": "Cette valeur peut être vide ; la comparaison est alors fausse."

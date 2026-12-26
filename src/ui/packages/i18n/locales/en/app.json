@@ -1431,6 +1431,7 @@
       "awaitingApproval": "Sent for approval.",
       "scheduled": "Publication scheduled.",
       "failed": "Publishing failed.",
+      "merge": "Take over the other changes",
       "stepUp": "Publishing this draft requires you to sign in again."
     },
     "approval": {
@@ -1658,7 +1659,7 @@
         "moveTitle": "Move location",
         "moveText": "Move {name} under {target}? It holds {sublocations, plural, =0 {no sub-locations} one {# sub-location} other {# sub-locations}} and {more, select, more {more than {devices, number} devices} other {{devices, plural, one {# device} other {# devices}}}}.",
         "moveConfirm": "Move",
-        "notEmpty": "{name} is not empty ({children, plural, one {# sub-location} other {# sub-locations}}, {devices, plural, one {# device} other {# devices}}): it cannot be deleted.",
+        "notEmpty": "{name} is not empty ({children, plural, one {# sub-location} other {# sub-locations}}, {more, select, more {more than {devices, number} devices} other {{devices, plural, one {# device} other {# devices}}}}): it cannot be deleted.",
         "moveContents": "Move contents to parent",
         "address": "Address"
       },
@@ -2575,6 +2576,8 @@
         "remove": "Remove"
       },
       "cel": {
+        "didYouMean": "Did you mean {suggestion}?",
+        "use": "Use {suggestion}",
         "loading": "Loading the editor…",
         "testDevice": "Test against device",
         "pickDevice": "Choose a device",
