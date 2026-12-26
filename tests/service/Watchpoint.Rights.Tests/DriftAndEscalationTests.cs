@@ -172,6 +172,50 @@ public sealed class DriftAndEscalationTests : IDisposable
     }
 
     [Fact]
+    public async Task RGT_U_143_A_limit_counts_for_the_places_it_is_held_for()
+    {
+        var floor = new GrantScope(LocationsSubtree: [H.Floor1]);
+        var none = GrantConstraints.None;
+        var web = new HashSet<ClientKind> { ClientKind.Web };
+        var desktop = new HashSet<ClientKind> { ClientKind.Desktop };
+
+        // What the actor holds everywhere, what they hold on one floor, and a grant that only the second allows.
+        (string Permission, GrantConstraints Everywhere, GrantConstraints OnTheFloor, GrantConstraints Given)[] cases =
+        [
+            ("alarms.acknowledge", new(RequireFourEyes: true), none, none),
+            ("alarms.view", new(Priorities: new PriorityRange(1, 3)), new(Priorities: new PriorityRange(1, 9)), new(Priorities: new PriorityRange(2, 8))),
+            ("alarms.view", new(ClientKinds: web), new(ClientKinds: desktop), new(ClientKinds: desktop)),
+            ("alarms.shelve", new(MaxDuration: TimeSpan.FromHours(1)), new(MaxDuration: TimeSpan.FromHours(8)), new(MaxDuration: TimeSpan.FromHours(2))),
+        ];
+        foreach (var (permission, everywhere, onTheFloor, given) in cases)
+        {
+            var actor = _h.NewUser("actor-" + Guid.NewGuid().ToString("N")[..8]);
+            await H.Give(actor, Harness.Grant(actor, "config.rights.edit"), Harness.Grant(actor, permission, constraints: everywhere), Harness.Grant(actor, permission, floor, constraints: onTheFloor));
+            var target = _h.NewUser("target-" + Guid.NewGuid().ToString("N")[..8]);
+
+            _h.Guard.Reason(actor, Harness.Grant(target, permission, floor, constraints: given)).ShouldBeNull(permission);
+            _h.Guard.Reason(actor, Harness.Grant(target, permission, constraints: given)).ShouldBe("constraints_weaker", permission);
+            _h.Guard.Reason(actor, Harness.Grant(target, permission, constraints: everywhere)).ShouldBeNull(permission);
+        }
+    }
+
+    [Fact]
+    public async Task RGT_U_144_Limits_of_several_grants_for_a_place_work_together()
+    {
+        var actor = _h.NewUser("several");
+        await H.Give(actor, Harness.Grant(actor, "config.rights.edit"),
+            Harness.Grant(actor, "alarms.view", new GrantScope(LocationsSubtree: [H.BuildingA]), constraints: new(Priorities: new PriorityRange(1, 5), ClientKinds: new HashSet<ClientKind> { ClientKind.Web })),
+            Harness.Grant(actor, "alarms.view", new GrantScope(LocationsSubtree: [H.BuildingA]), constraints: new(Priorities: new PriorityRange(4, 9), ClientKinds: new HashSet<ClientKind> { ClientKind.Desktop })));
+        var target = _h.NewUser("target");
+        var both = new GrantConstraints(Priorities: new PriorityRange(1, 9), ClientKinds: new HashSet<ClientKind> { ClientKind.Web, ClientKind.Desktop });
+
+        // As the evaluator joins them for a device of the building (RGT §6 step 5).
+        _h.Guard.Reason(actor, Harness.Grant(target, "alarms.view", new GrantScope(LocationsSubtree: [H.Floor1]), constraints: both)).ShouldBeNull();
+        _h.Guard.Reason(actor, Harness.Grant(target, "alarms.view", new GrantScope(LocationsSubtree: [H.Floor1]), constraints: both with { ClientKinds = null })).ShouldBe("constraints_weaker");
+        _h.Guard.Reason(actor, Harness.Grant(target, "alarms.view", new GrantScope(LocationsSubtree: [H.Floor1]), constraints: both with { Priorities = new PriorityRange(0, 9) })).ShouldBe("constraints_weaker");
+    }
+
+    [Fact]
     public async Task RGT_U_131_An_identity_is_chosen_only_by_who_holds_every_right_it_has()
     {
         var delegation = new RightsDelegation(H.Store, H.Users, _h.Guard);

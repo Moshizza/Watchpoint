@@ -90,6 +90,8 @@
         "mfaReset": "Authentification multifacteur réinitialisée",
         "breakGlassUsed": "Compte de secours utilisé",
         "tokenTheftDetected": "Vol de jeton détecté",
+        "providerChanged": "Annuaire ou fournisseur de connexion modifié",
+        "providerTested": "Annuaire ou fournisseur de connexion testé",
         "userCreated": "Utilisateur créé",
         "userUpdated": "Utilisateur modifié",
         "userDisabled": "Utilisateur désactivé",
@@ -124,6 +126,7 @@
         "cancelled": "Commande annulée"
       },
       "automations": {
+        "answered": "Réponse à la question d'une automatisation",
         "held": "Exécution d'automatisation mise en pause à la main",
         "resumed": "Exécution d'automatisation reprise à la main",
         "started": "Automatisation démarrée à la main",
@@ -188,6 +191,9 @@
       "licence": {
         "activated": "Licence importée",
         "importRefused": "Importation de licence refusée"
+      },
+      "video": {
+        "liveViewed": "Vidéo en direct consultée"
       }
     }
   },
@@ -839,7 +845,8 @@
       "title": "Maintenance en cours",
       "initiator": "Démarrée par {startedBy}",
       "reason": "Motif : {reason}",
-      "expectedEnd": "Fin prévue : {expectedEnd}"
+      "expectedEnd": "Fin prévue : {expectedEnd}",
+      "otherAccount": "Se connecter avec un autre compte"
     }
   },
   "changePassword": {
@@ -1107,6 +1114,7 @@
   },
   "alarms": {
     "title": "{name}",
+    "automationFailed": "L'automatisation « {name} » a échoué",
     "history": {
       "title": "Historique (30 derniers jours)",
       "empty": "Aucune alarme fermée ces 30 derniers jours",
@@ -2245,7 +2253,8 @@
         "audit": "Audit",
         "reports": "Rapports",
         "licence": "Licence",
-        "automations": "Automatisations"
+        "automations": "Automatisations",
+        "video": "Vidéo"
       },
       "columns": {
         "occurredAt": "Date",
@@ -3661,6 +3670,8 @@
       "backup": "Dernière sauvegarde",
       "certificate": "Certificat {name} ({subject})",
       "clock": "Horloge de {node}",
+      "clusterCopies": "Copies du journal d’événements",
+      "clusterFirstNode": "Journal d’événements de {node} pour le cluster",
       "clusterRemoved": "Nœud retiré {node}",
       "clusterWitness": "Majorité du cluster",
       "connection": "Connexion {name}",
@@ -3718,6 +3729,10 @@
       "backupNever": "Aucune sauvegarde réussie pour l’instant.",
       "clockPeer": "Décalage de {offset} s par rapport à {peer}.",
       "clusterNoWitness": "Le cluster a deux serveurs de journal d''événements et aucun témoin : si l''un s''arrête, les deux s''arrêtent. Ajoutez un troisième nœud ou un témoin.",
+      "clusterOneCopy": "Il n’y a qu’une copie du journal d’événements : si ce serveur tombe en panne, le journal s’arrête. Avec trois serveurs, il est copié de lui-même sur chacun d’eux.",
+      "clusterOldLog": "Le journal d’événements d’avant le cluster reste sur le disque ({size, number} Mo) jusqu’à ce que le prochain démarrage de ce nœud ait trouvé le nouveau complet.",
+      "clusterFirstNodeFailed": "Le journal d’événements n’a pas pu être préparé pour le cluster : le nœud fonctionne seul, rien n’est perdu, et aucun autre nœud ne peut le rejoindre. Le prochain démarrage essaie de nouveau ; le journal technique dit pourquoi.",
+      "clusterFirstNodeSpace": "Le journal d’événements n’a pas pu être préparé pour le cluster : il faut {needed, number} Mo d’espace disque libre, il y en a {free, number} Mo. Le nœud fonctionne seul et aucun autre nœud ne peut le rejoindre. Libérez de l’espace, puis redémarrez le nœud.",
       "clusterRemoved": "{node} a été retiré le {at}. Il connaît encore les secrets de ce site : la clé maîtresse, la clé de l''autorité de certification et les mots de passe des bases de données. Si quelqu''un d''autre peut y avoir accès, changez-les ; l''aide explique comment. Confirmez ensuite en indiquant la raison.",
       "configurationBehind": "{parts, plural, one {# partie} other {# parties}} de la configuration n''ont pas pu être comparées aux autres nœuds depuis plus d''une minute : ce nœud travaille peut-être avec un état plus ancien. Le journal nomme ce qui manque.",
       "connectionFlooding": "La connexion submerge le pipeline.",
@@ -3836,7 +3851,8 @@
       "video": {
         "streams": "Flux",
         "webRtcFailuresPerHour": "Échecs WebRTC par heure",
-        "cpu": "Processeur de la passerelle"
+        "cpu": "Processeur de la passerelle",
+        "forcedRestarts": "Redémarrages pour terminer un flux"
       },
       "scripts": {
         "suspended": "Scripts suspendus",
@@ -4261,6 +4277,16 @@
     "loading": "Chargement du plan…",
     "closed": "Ce plan n’est pas disponible",
     "unreadable": "Cette version ne sait pas lire ce plan",
+    "card": "Détails de l’élément",
+    "closeCard": "Fermer",
+    "notAllowed": "Vous ne pouvez pas exécuter cette commande ici.",
+    "menu": "Actions de l’élément",
+    "acknowledge": "Acquitter les alarmes ({count})",
+    "newWindow": "Ouvrir dans une nouvelle fenêtre",
+    "search": "Rechercher sur ce plan",
+    "noMatch": "Aucun résultat",
+    "noPlanThere": "Aucun plan pour ce lieu.",
+    "placeNotRead": "Le plan de ce lieu n’a pas pu être lu.",
     "elements": "Sur ce plan",
     "drawing": "Dessin de {name} ; ses éléments sont listés à côté",
     "device": "Équipement",

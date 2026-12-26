@@ -124,14 +124,15 @@ internal sealed class SupervisedProcess : ISupervisedProcessHandle
 
     public async Task StopAsync(CancellationToken ct)
     {
+        // Cancellation does not abandon the child: it skips the grace period, and the kill is bounded by KillTimeout. Said before the loop is woken, so that a
+        // token that is cancelled already leaves no time for the graceful signal.
+        using var registration = ct.Register(static state => ((TaskCompletionSource)state!).TrySetResult(), _killNow);
         lock (_gate)
         {
             _stopRequested = true;
             _wake.TrySetResult();
         }
 
-        // Cancellation does not abandon the child: it skips the grace period, and the kill is bounded by KillTimeout.
-        using var registration = ct.Register(static state => ((TaskCompletionSource)state!).TrySetResult(), _killNow);
         await _stopped.Task.ConfigureAwait(false);
     }
 
@@ -219,7 +220,7 @@ internal sealed class SupervisedProcess : ISupervisedProcessHandle
         }
 
         using var pump = new ChildOutputPump(
-            Name, _runtime.LoggerFactory.CreateLogger(_spec.LogCategory), _logger, _spec.StandardErrorLevel, _runtime.Options.OutputQueueCapacity);
+            Name, _runtime.LoggerFactory.CreateLogger(_spec.LogCategory), _logger, _spec.StandardErrorLevel, _runtime.Options.OutputQueueCapacity, _spec.OutputFilter);
         ChildExit? exit = null;
         try
         {

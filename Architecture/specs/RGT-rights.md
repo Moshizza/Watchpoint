@@ -212,7 +212,8 @@ Performance:
   allowed + constraints (reason, four-eyes, step-up, client kinds). Script/automation identities are
   evaluated like users.
 - ALM visibility: the `alarms.view` decision for the place of the alarm, with its `PriorityRange` (ALM §13). For a query over many alarms `GetPriorityScopes` gives the same answer
-  as parts: devices (or all), whether what has no device belongs to it, and the priorities. A device that moves to a place with another range changes the rights of the user.
+  as parts: devices (or all), whether what has no device belongs to it, and the priorities. A device that moves to a place with another range changes the rights of the user. An automation
+  may raise an alarm its identity could see: there is no right of its own for that (AUT §7.7).
 - `IAlarmAuthorizer` (ALM §7.3), in the host: the right of each action on an alarm, for its device or the system, with `PriorityRange` and `MaxDuration`; the
   members of a group. **Upgrade note** (T3.18b): whoever works on alarms needs the grants of the table in ALM §7.3, for example `alarms.*`. There are no built-in roles:
   look at the grants of the operators, and at the template users they are copied from, before the upgrade.
@@ -407,7 +408,9 @@ action.
   granted scope (containment check: each component of the granted scope is within the union of
   the actor's matching grant scopes; `Everything` only if the actor has `Everything`), a schedule
   that is the same or always, and constraints **not weaker** than the actor's own effective
-  constraints (cannot grant without four-eyes if the actor needs four-eyes).
+  constraints (cannot grant without four-eyes if the actor needs four-eyes). The effective constraints are those **for the
+  places of the granted scope** (T6.05): for each limit, the actor's grants that allow it must cover the whole granted scope. Several grants
+  for one place are joined as in §6 step 5.
 - Nobody can edit their own grants (`rights.self_change_forbidden`), except the bootstrap path:
   when no administrator exists, `wpctl reset-admin` (IDN) creates one.
 - Removing grants from others is allowed with `config.rights.edit` (no containment needed).

@@ -58,12 +58,6 @@ function current(device: DeviceStateView, path: string): WpValue | undefined {
 
 const calm: ReadonlySet<OverallState> = new Set(['normal', 'normalActive']);
 
-/** The worst of the states; a calm one is not said while some are not known. */
-function together(states: readonly OverallState[]): OverallState {
-  const worst = worstState(states);
-  return calm.has(worst) && states.includes('unknown') ? 'unknown' : worst;
-}
-
 /** The looks of the items that live data drives, by item id. */
 export function looksOf(
   items: readonly DrawItem[],
@@ -91,12 +85,12 @@ export function looksOf(
     let text: string | undefined;
     let noReading = false;
     if (item.members.length > 0) {
-      state = together(item.members.map((m) => device(m)?.overall ?? 'unknown'));
+      state = worstState(item.members.map((m) => device(m)?.overall ?? 'unknown'));
     } else if (item.location !== undefined) {
       const counts = data.connected ? data.counts.get(item.location) : undefined;
       if (counts !== undefined) {
         const present = Object.entries(counts.byState).filter(([, n]) => n > 0);
-        state = together(present.map(([name]) => name as OverallState));
+        state = worstState(present.map(([name]) => name));
         // Each number says what it counts.
         text = present
           .flatMap(([name, n]) => (name === 'alarm' || name === 'fault' ? [data.counted(name, n)] : []))

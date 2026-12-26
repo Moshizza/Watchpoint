@@ -15,6 +15,7 @@ using Watchpoint.ContractTests.Integrations;
 using Watchpoint.Host;
 using Watchpoint.Host.Dev;
 using Watchpoint.Hosting;
+using Watchpoint.Hosting.Supervision;
 using Watchpoint.Integrations.Testing;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
@@ -286,6 +287,9 @@ internal sealed class ContractNode : IAsyncDisposable
         builder.Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(settings));
         builder.Services.AddSingleton(paths);
         builder.Services.AddSingleton<INodeReadiness, NodeReadiness>();
+
+        // As the host registers it (Program, HST §7): the media gateway of the video module runs under it.
+        builder.Services.AddProcessSupervisor(paths);
         builder.Services.AddSingleton(new NatsEndpoint(Nats.Url, null));
         if (_options.Seed)
         {

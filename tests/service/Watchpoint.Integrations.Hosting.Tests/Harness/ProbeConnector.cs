@@ -149,6 +149,12 @@ internal sealed class HoldingSink(TestObservationSink inner, DeviceKey held) : I
     /// <summary>Gets the ids of the reports made with one.</summary>
     public System.Collections.Concurrent.ConcurrentQueue<Guid> Ids { get; } = new();
 
+    /// <summary>Gets or sets a value indicating whether the partition of the held device has no owner now, instead of a hold: a flush does not wait for it.</summary>
+    public bool WaitsForOwner { get; init; }
+
+    public bool IsOnItsWay(string serverNativeId, string? deviceNativeId) =>
+        WaitsForOwner && !_settled.Task.IsCompleted && new DeviceKey(serverNativeId, deviceNativeId ?? string.Empty) == held;
+
     /// <summary>The held device is imported, or its hold ended.</summary>
     public void Settle() => _settled.TrySetResult();
 
@@ -170,7 +176,7 @@ internal sealed class HoldingSink(TestObservationSink inner, DeviceKey held) : I
     public void ReportEvent(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload = null, DateTimeOffset? sourceTime = null)
     {
         inner.ReportEvent(device, eventPath, payload, sourceTime);
-        if (device == held)
+        if (device == held && !WaitsForOwner)
         {
             Interlocked.Increment(ref _total);
         }
