@@ -609,7 +609,8 @@
       "invalid_scope": "نطاق الصلاحية {permission} غير صالح ({reason}).",
       "group_target": "لا يمكن منح الصلاحيات لمجموعات المستخدمين.",
       "invalid_document": "تعذرت قراءة منح الصلاحية ({reason}).",
-      "calendar_unknown": "التقويم {calendar} غير موجود."
+      "calendar_unknown": "التقويم {calendar} غير موجود.",
+      "constraint_value": "يجب أن تكون قيمة القيد {constraint} للصلاحية {permission} بين {min, number} و{max, number}."
     },
     "group": {
       "not_found": "تعذر العثور على مجموعة المستخدمين {id}.",

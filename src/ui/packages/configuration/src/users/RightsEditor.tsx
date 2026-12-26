@@ -88,6 +88,9 @@ export function ConstraintChips(props: { constraints: GrantConstraints | null })
   if (typeof c.maxLookbackSeconds === 'number') {
     chips.push(t('config.users.grant.chips.maxLookback', { seconds: c.maxLookbackSeconds }));
   }
+  if (typeof c.ptzPriority === 'number') {
+    chips.push(t('config.users.grant.chips.ptzPriority', { priority: c.ptzPriority }));
+  }
   return (
     <span className="flex flex-wrap gap-1" data-testid="constraint-chips">
       {chips.map((chip) => (

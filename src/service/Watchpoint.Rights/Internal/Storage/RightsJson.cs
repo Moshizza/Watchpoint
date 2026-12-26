@@ -23,7 +23,7 @@ internal sealed record ScopeDto(bool Everything, List<Guid>? Locations = null, L
 
 /// <summary>JSON form of <see cref="GrantConstraints"/> (durations in seconds).</summary>
 internal sealed record ConstraintsDto(bool RequireReason = false, bool RequireFourEyes = false, bool RequireStepUp = false, double? MaxDurationSeconds = null,
-    int? PriorityMin = null, int? PriorityMax = null, List<string>? ClientKinds = null, double? MaxLookbackSeconds = null);
+    int? PriorityMin = null, int? PriorityMax = null, List<string>? ClientKinds = null, double? MaxLookbackSeconds = null, int? PtzPriority = null);
 
 /// <summary>JSON form of <see cref="GrantSource"/> (no type names are read from input).</summary>
 internal sealed record SourceDto(string Kind, Guid? SourceUser = null, Guid? OperationId = null, DateTimeOffset? At = null, bool SourceWasTemplate = false,
@@ -46,7 +46,7 @@ internal static class RightsJson
     }
 
     public static string Constraints(GrantConstraints c) => JsonSerializer.Serialize(new ConstraintsDto(c.RequireReason, c.RequireFourEyes, c.RequireStepUp,
-        c.MaxDuration?.TotalSeconds, c.Priorities?.Min, c.Priorities?.Max, c.ClientKinds?.Select(x => x.ToString()).ToList(), c.MaxLookback?.TotalSeconds),
+        c.MaxDuration?.TotalSeconds, c.Priorities?.Min, c.Priorities?.Max, c.ClientKinds?.Select(x => x.ToString()).ToList(), c.MaxLookback?.TotalSeconds, c.PtzPriority),
         RightsJsonContext.Default.ConstraintsDto);
 
     public static GrantConstraints Constraints(string json)
@@ -56,7 +56,8 @@ internal static class RightsJson
             d.MaxDurationSeconds is { } s ? TimeSpan.FromSeconds(s) : null,
             d.PriorityMin is { } min && d.PriorityMax is { } max ? new PriorityRange(min, max) : null,
             d.ClientKinds is { } k ? new HashSet<ClientKind>(k.Select(Enum.Parse<ClientKind>)) : null,
-            d.MaxLookbackSeconds is { } l ? TimeSpan.FromSeconds(l) : null);
+            d.MaxLookbackSeconds is { } l ? TimeSpan.FromSeconds(l) : null,
+            d.PtzPriority);
     }
 
     public static string Source(GrantSource s) => JsonSerializer.Serialize(s switch

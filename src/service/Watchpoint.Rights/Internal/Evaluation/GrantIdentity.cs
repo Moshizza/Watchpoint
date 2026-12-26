@@ -44,7 +44,8 @@ internal static class GrantIdentity
             c.MaxDuration is { } d ? "dur=" + d.TotalSeconds.ToString(CultureInfo.InvariantCulture) : string.Empty,
             c.Priorities is { } p ? $"prio={p.Min}-{p.Max}" : string.Empty,
             c.ClientKinds is { } k ? "clients=" + string.Join(',', k.Select(x => x.ToString()).Order(StringComparer.Ordinal)) : string.Empty,
-            c.MaxLookback is { } l ? "look=" + l.TotalSeconds.ToString(CultureInfo.InvariantCulture) : string.Empty);
+            c.MaxLookback is { } l ? "look=" + l.TotalSeconds.ToString(CultureInfo.InvariantCulture) : string.Empty)
+        + (c.PtzPriority is { } z ? string.Create(CultureInfo.InvariantCulture, $";ptz={z}") : string.Empty);
 
     private static string List(string name, IEnumerable<string>? values) =>
         values is null ? string.Empty : name + "=" + string.Join(',', values.Order(StringComparer.Ordinal));

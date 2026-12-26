@@ -134,6 +134,7 @@ internal sealed class EscalationGuard(IGrantStore grants, IRightsUserLookup user
             && (!own.RequireStepUp || granted.RequireStepUp)
             && (own.MaxDuration is not { } d || (granted.MaxDuration is { } gd && gd <= d))
             && (own.MaxLookback is not { } l || (granted.MaxLookback is { } gl && gl <= l))
+            && granted.EffectivePtzPriority <= own.EffectivePtzPriority
             && (own.Priorities is not { } p || (granted.Priorities is { } gp && gp.Min >= p.Min && gp.Max <= p.Max))
             && (own.ClientKinds is not { } k || (granted.ClientKinds is { } gk && gk.IsSubsetOf(k)));
     }

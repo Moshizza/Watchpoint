@@ -43,9 +43,20 @@ public sealed record GrantScope(bool Everything = false, IReadOnlyList<LocationI
 /// <param name="Priorities">Alarm priority range.</param>
 /// <param name="ClientKinds">Allowed clients; <see langword="null"/> = any.</param>
 /// <param name="MaxLookback">Maximum playback look-back.</param>
+/// <param name="PtzPriority">Who gets a camera when several want to move it, 1 to 10 (spec VID §7); <see cref="DefaultPtzPriority"/> without one.</param>
 public sealed record GrantConstraints(bool RequireReason = false, bool RequireFourEyes = false, bool RequireStepUp = false,
-    TimeSpan? MaxDuration = null, PriorityRange? Priorities = null, IReadOnlySet<ClientKind>? ClientKinds = null, TimeSpan? MaxLookback = null)
+    TimeSpan? MaxDuration = null, PriorityRange? Priorities = null, IReadOnlySet<ClientKind>? ClientKinds = null, TimeSpan? MaxLookback = null,
+    int? PtzPriority = null)
 {
+    /// <summary>The PTZ priority of a grant that says none. Unlike the others, this constraint is not "no limit" when it is absent.</summary>
+    public const int DefaultPtzPriority = 5;
+
+    /// <summary>The highest PTZ priority.</summary>
+    public const int MaxPtzPriority = 10;
+
+    /// <summary>Gets the PTZ priority that counts.</summary>
+    public int EffectivePtzPriority => PtzPriority ?? DefaultPtzPriority;
+
     /// <summary>No constraint.</summary>
     public static GrantConstraints None { get; } = new();
 }

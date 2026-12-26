@@ -136,7 +136,7 @@ export interface PermissionRecord {
   descriptionKey: string;
   /** `None`, `Devices`, `Locations` or `System`. */
   scopeKind: string;
-  /** `RequireReason`, `RequireFourEyes`, `RequireStepUp`, `MaxDuration`, `PriorityRange`, `ClientKinds`, `MaxLookback`. */
+  /** `RequireReason`, `RequireFourEyes`, `RequireStepUp`, `MaxDuration`, `PriorityRange`, `ClientKinds`, `MaxLookback`, `PtzPriority`. */
   constraints: string[];
   sensitive: boolean;
 }
@@ -164,6 +164,8 @@ export interface GrantConstraints {
   priorityMax?: number | null;
   clientKinds?: string[] | null;
   maxLookbackSeconds?: number | null;
+  /** 1 to 10; 5 without one (VID §7). */
+  ptzPriority?: number | null;
 }
 
 /** One grant (`GrantDto`): `sourceJson` is the RGT `GrantSource` as a JSON string. */

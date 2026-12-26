@@ -18,6 +18,9 @@ public static class RightsErrors
     /// <summary>Constraint not allowed for the permission.</summary>
     public const string ConstraintNotAllowedCode = "rights.grant.constraint_not_allowed";
 
+    /// <summary>The value of a constraint is out of its range.</summary>
+    public const string ConstraintValueCode = "rights.grant.constraint_value";
+
     /// <summary>Two grants with the same identity.</summary>
     public const string DuplicateCode = "rights.grant.duplicate";
 
@@ -119,6 +122,15 @@ public static class RightsErrors
     /// <param name="constraint">The constraint.</param>
     /// <returns>The error.</returns>
     public static Error ConstraintNotAllowed(string permission, ConstraintKind constraint) => Error.Create(ErrorKind.Validation, ConstraintNotAllowedCode, ("permission", permission), ("constraint", constraint.ToString()));
+
+    /// <summary>A constraint out of its range.</summary>
+    /// <param name="permission">The permission.</param>
+    /// <param name="constraint">The constraint.</param>
+    /// <param name="min">The lowest value.</param>
+    /// <param name="max">The highest value.</param>
+    /// <returns>The error.</returns>
+    public static Error ConstraintValue(string permission, ConstraintKind constraint, int min, int max) =>
+        Error.Create(ErrorKind.Validation, ConstraintValueCode, ("permission", permission), ("constraint", constraint.ToString()), ("min", min), ("max", max));
 
     /// <summary>Duplicate grant.</summary>
     /// <param name="permission">The permission.</param>

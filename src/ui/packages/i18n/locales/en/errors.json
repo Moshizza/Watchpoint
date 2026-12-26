@@ -609,7 +609,8 @@
       "invalid_scope": "The scope of the permission {permission} is not valid ({reason}).",
       "group_target": "Permissions cannot be granted to user groups.",
       "invalid_document": "The permission grant cannot be read ({reason}).",
-      "calendar_unknown": "The calendar {calendar} does not exist."
+      "calendar_unknown": "The calendar {calendar} does not exist.",
+      "constraint_value": "The value of the constraint {constraint} for the permission {permission} must be between {min, number} and {max, number}."
     },
     "group": {
       "not_found": "User group {id} was not found.",

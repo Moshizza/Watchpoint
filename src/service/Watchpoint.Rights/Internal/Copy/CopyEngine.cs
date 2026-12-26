@@ -273,7 +273,9 @@ internal static class CopyEngine
         ConstraintKind.MaxDuration => new(MaxDuration: c.MaxDuration),
         ConstraintKind.PriorityRange => new(Priorities: c.Priorities),
         ConstraintKind.ClientKinds => new(ClientKinds: c.ClientKinds),
-        _ => new(MaxLookback: c.MaxLookback),
+        ConstraintKind.MaxLookback => new(MaxLookback: c.MaxLookback),
+        ConstraintKind.PtzPriority => new(PtzPriority: c.PtzPriority),
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown constraint."),
     };
 
     private static HashSet<T> SetOp<T>(IReadOnlySet<T> target, IReadOnlySet<T> source, CopyMode mode)

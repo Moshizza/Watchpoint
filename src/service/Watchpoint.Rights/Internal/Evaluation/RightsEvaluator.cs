@@ -298,7 +298,8 @@ internal sealed partial class RightsEvaluator : IRightsEvaluator, IDisposable
         a.MaxDuration is { } da && b.MaxDuration is { } db ? (da > db ? da : db) : null,
         a.Priorities is { } pa && b.Priorities is { } pb ? new PriorityRange(Math.Min(pa.Min, pb.Min), Math.Max(pa.Max, pb.Max)) : null,
         a.ClientKinds is { } ka && b.ClientKinds is { } kb ? new HashSet<ClientKind>(ka.Union(kb)) : null,
-        a.MaxLookback is { } la && b.MaxLookback is { } lb ? (la > lb ? la : lb) : null);
+        a.MaxLookback is { } la && b.MaxLookback is { } lb ? (la > lb ? la : lb) : null,
+        a.PtzPriority is null && b.PtzPriority is null ? null : Math.Max(a.EffectivePtzPriority, b.EffectivePtzPriority));
 
     /// <summary>Whether a grant scope covers a device (registry resolution; used by scope containment, RGT §10).</summary>
     /// <param name="scope">The scope.</param>

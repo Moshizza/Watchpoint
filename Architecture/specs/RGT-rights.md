@@ -62,7 +62,7 @@ public sealed record PermissionDefinition(PermissionCode Code, string Family /* 
     string LabelKey, string DescriptionKey, PermissionScopeKind ScopeKind, IReadOnlySet<ConstraintKind> AllowedConstraints,
     bool Sensitive /* shown with a warning when granted */);
 
-public enum ConstraintKind { RequireReason, RequireFourEyes, RequireStepUp, MaxDuration, PriorityRange, ClientKinds, MaxLookback }
+public enum ConstraintKind { RequireReason, RequireFourEyes, RequireStepUp, MaxDuration, PriorityRange, ClientKinds, MaxLookback, PtzPriority }
 
 public interface IPermissionCatalogue
 {
@@ -83,7 +83,7 @@ Grant patterns: a grant's permission may end with `.*` (all permissions under th
 | operation.devices | `operate.devices.view` (Devices), `operate.personalData.view` (Devices), `operate.history.view` (Devices; property series in reports, RPT §5 — alarms and commands follow `alarms.view` and `commands.viewAll`, HIS §7.1), `operate.events.view` (Devices), `operate.events.export` (Devices), `operate.notes.create` (Locations) |
 | operation.alarms | `alarms.view`, `alarms.acknowledge`, `alarms.comment`, `alarms.transfer`, `alarms.shelve` (also MaxDuration), `alarms.close`, `alarms.closeWithoutReport` (all Devices; constraint PriorityRange), `alarms.mute` (None), `admin.systemEvents.view` (System), `operate.notifications.subscribe` (None, M5) |
 | operation.commands | Generated: `commands.<capability>.<command>` for every capability command in MOD (Devices; constraints RequireReason, RequireFourEyes, RequireStepUp, ClientKinds), plus `commands.approve` (Devices), `commands.viewAll` (Devices), `commands.cancelAny` (Devices), `commands.priority.critical` (None) |
-| operation.video (M6) | `video.live`, `video.playback` (MaxLookback), `video.export` (Sensitive), `video.ptz`, all Devices. `video.unmask` comes with the first connector that can show what a mask hides |
+| operation.video (M6) | `video.live`, `video.playback` (MaxLookback), `video.export` (Sensitive), `video.ptz` (PtzPriority), all Devices. `video.unmask` comes with the first connector that can show what a mask hides |
 | operation.workspace | `operate.workspaces.save` (None), `operate.workspaces.publish` (None), `operate.duringMaintenance` (None; Sensitive — operation side stays available during maintenance mode, MNT) |
 | configuration | M3 codes, explicit: `config.registry.view`, `config.registry.edit`, `config.integrations.view`, `config.integrations.edit`, `config.integrations.install`, `config.integrations.operate`, `config.alarms.view`, `config.alarms.edit`, `config.calendars.view`, `config.calendars.edit`, `config.history.view`, `config.history.edit` (Sensitive: a shorter retention deletes history), `config.users.view`, `config.users.edit`, `config.rights.view`, `config.rights.edit`, `config.synoptics.view`, `config.synoptics.edit`; `config.automations.view`, `config.automations.edit`; later families: `config.scripts.*` (M8), `config.notifications.*` (M5), `config.system.*`, `config.publish` (publish drafts), `config.approve`, `config.locks.break`, `config.maintenance` (start/stop maintenance mode), `config.licence` (licence panel, requests, import — M7; Sensitive), `config.system.cluster` (join tokens, roles, drain, moves — M9; Sensitive: a node that joins gets every secret of the site), `config.system.health` (thresholds — M9), `config.federation.*` (M9) — scope Locations for registry/alarms/automations/synoptics, None otherwise |
 | automations (M8) | `automations.view`, `automations.run`, `automations.control` (Locations), `automations.answer`, `automations.testReal` (None); scripts: `scripts.testReal` (None), `alarms.raise.script` (Devices) |
@@ -114,7 +114,7 @@ public sealed record GrantScope(bool Everything,
 
 public sealed record GrantConstraints(bool RequireReason = false, bool RequireFourEyes = false, bool RequireStepUp = false,
     TimeSpan? MaxDuration = null, PriorityRange? Priorities = null, IReadOnlySet<ClientKind>? ClientKinds = null,
-    TimeSpan? MaxLookback = null);
+    TimeSpan? MaxLookback = null, int? PtzPriority = null /* 1..10; 5 when absent (VID §7) */);
 public sealed record PriorityRange(int Min, int Max);
 
 public abstract record GrantSource
@@ -179,7 +179,8 @@ Algorithm:
    else `common.forbidden`).
 5. Effective constraints = **least restrictive** combination over matching grants
    (`RequireX` = AND of all, `MaxDuration` = max, `PriorityRange` = union hull, `ClientKinds` =
-   union, `MaxLookback` = max). Client kind constraint then checked against the request's client
+   union, `MaxLookback` = max, `PtzPriority` = max). `PtzPriority` is the only one whose absence is a value, 5, and not "no limit": a grant without it does
+   not weaken one with less, and nobody can give more than they have (§10). An administrator has 5 too. Client kind constraint then checked against the request's client
    kind → `rights.client_kind` if not allowed.
 
 Performance:
@@ -477,7 +478,7 @@ written: published, directly, by a rights copy or by a directory mapping at a si
 
 ## 13. Errors
 
-`rights.permission.unknown`, `rights.grant.invalid_scope`, `rights.grant.constraint_not_allowed`,
+`rights.permission.unknown`, `rights.grant.invalid_scope`, `rights.grant.constraint_not_allowed`, `rights.grant.constraint_value` (args `min`, `max`),
 `rights.grant.duplicate`, `rights.grant.calendar_unknown` (arg `calendar`), `rights.grant.invalid_document` (arg `reason`: `missing` or `unreadable`),
 `rights.outside_schedule`, `rights.client_kind`, `rights.unconfirmed` (Unavailable, §11.1),
 `rights.self_change_forbidden`, `rights.escalation.denied` (args `permission`, `reason`),

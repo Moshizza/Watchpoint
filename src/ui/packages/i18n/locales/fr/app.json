@@ -1865,12 +1865,14 @@
           "priorityMin": "Priorité la plus basse",
           "priorityMax": "Priorité la plus haute",
           "clientKinds": "Uniquement depuis",
-          "maxLookbackSeconds": "Historique maximal (secondes)"
+          "maxLookbackSeconds": "Historique maximal (secondes)",
+          "ptzPriority": "Priorité pour piloter les caméras (1 à 10, 5 si vide)"
         },
         "chips": {
           "maxDuration": "Au plus {seconds} s",
           "priority": "Priorité {min}–{max}",
-          "maxLookback": "Historique jusqu'à {seconds} s"
+          "maxLookback": "Historique jusqu'à {seconds} s",
+          "ptzPriority": "Priorité caméra {priority}"
         }
       },
       "inspector": {

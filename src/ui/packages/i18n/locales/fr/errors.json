@@ -609,7 +609,8 @@
       "invalid_scope": "La portée de la permission {permission} n'est pas valide ({reason}).",
       "group_target": "Les permissions ne peuvent pas être accordées à des groupes d'utilisateurs.",
       "invalid_document": "L'attribution de permission ne peut pas être lue ({reason}).",
-      "calendar_unknown": "Le calendrier {calendar} n'existe pas."
+      "calendar_unknown": "Le calendrier {calendar} n'existe pas.",
+      "constraint_value": "La valeur de la contrainte {constraint} pour la permission {permission} doit être comprise entre {min, number} et {max, number}."
     },
     "group": {
       "not_found": "Le groupe d'utilisateurs {id} est introuvable.",

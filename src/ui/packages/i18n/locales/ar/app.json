@@ -1865,12 +1865,14 @@
           "priorityMin": "أدنى أولوية",
           "priorityMax": "أعلى أولوية",
           "clientKinds": "فقط من",
-          "maxLookbackSeconds": "أقصى سجل (بالثواني)"
+          "maxLookbackSeconds": "أقصى سجل (بالثواني)",
+          "ptzPriority": "أولوية تحريك الكاميرات (من 1 إلى 10، و5 إذا تُرك فارغا)"
         },
         "chips": {
           "maxDuration": "{seconds} ث كحد أقصى",
           "priority": "الأولوية {min}–{max}",
-          "maxLookback": "السجل حتى {seconds} ث"
+          "maxLookback": "السجل حتى {seconds} ث",
+          "ptzPriority": "أولوية الكاميرا {priority}"
         }
       },
       "inspector": {

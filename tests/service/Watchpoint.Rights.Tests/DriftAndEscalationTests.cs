@@ -172,6 +172,31 @@ public sealed class DriftAndEscalationTests : IDisposable
     }
 
     [Fact]
+    public async Task RGT_U_141_Nobody_gives_a_higher_ptz_priority_than_they_have()
+    {
+        static GrantConstraints Ptz(int priority) => new(PtzPriority: priority);
+        var actor = _h.NewUser("operator");
+        await H.Give(actor, Harness.Grant(actor, "config.rights.edit"),
+            Harness.Grant(actor, "video.ptz"),
+            Harness.Grant(actor, "video.ptz", new GrantScope(LocationsSubtree: [H.Floor1]), constraints: Ptz(8)));
+        var target = _h.NewUser("target");
+        string? Reason(GrantConstraints? constraints, GrantScope? scope = null) =>
+            _h.Guard.Reason(actor, Harness.Grant(target, "video.ptz", scope ?? GrantScope.All, constraints: constraints ?? GrantConstraints.None));
+
+        Reason(null).ShouldBeNull("5 is what everybody has who may move a camera");
+        Reason(Ptz(5)).ShouldBeNull();
+        Reason(Ptz(1)).ShouldBeNull();
+        Reason(Ptz(6)).ShouldBe("constraints_weaker", "elsewhere they have 5");
+        Reason(Ptz(8), new GrantScope(LocationsSubtree: [H.Floor1])).ShouldBeNull();
+        Reason(Ptz(9), new GrantScope(LocationsSubtree: [H.Floor1])).ShouldBe("constraints_weaker");
+
+        var low = _h.NewUser("low");
+        await H.Give(low, Harness.Grant(low, "config.rights.edit"), Harness.Grant(low, "video.ptz", constraints: Ptz(3)));
+        _h.Guard.Reason(low, Harness.Grant(target, "video.ptz")).ShouldBe("constraints_weaker", "without a number it is 5");
+        _h.Guard.Reason(low, Harness.Grant(target, "video.ptz", constraints: Ptz(3))).ShouldBeNull();
+    }
+
+    [Fact]
     public async Task RGT_U_131_An_identity_is_chosen_only_by_who_holds_every_right_it_has()
     {
         var delegation = new RightsDelegation(H.Store, H.Users, _h.Guard);
