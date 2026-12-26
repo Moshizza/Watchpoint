@@ -166,6 +166,8 @@ delivered, and the user is told: `quietCalendarMissing` is true in `GET /me/noti
   changing it in the profile makes it unverified again.
 - Contacts: audit records name the contact and list its personal fields as redacted (never their
   values); privacy erasure deletes the contact and blanks address, label and bodies of its messages.
+- A contact needs an e-mail address or a phone number (`notifications.contact.invalid`, reason `no_address`). One that rosters name cannot be deleted:
+  `notifications.contact.in_use`, whose `reason` has the names of these rosters (T5.05b).
 
 ## 6. Templates (T5.04)
 

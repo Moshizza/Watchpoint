@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Shouldly;
+using Watchpoint.Testing.Async;
 using Watchpoint.Video.Contracts;
 using Watchpoint.Video.Internal.Gateway;
 using Xunit;
@@ -227,15 +228,16 @@ public sealed class GatewayTests : IDisposable
     [Fact]
     public async Task VID_U_035_A_gateway_that_starts_again_gets_its_streams_back()
     {
-        await using var node = new VideoHarness();
+        // Greeted before the watch begins: a ticket given while the streams are registered at a start is registered a second time.
+        await using var node = await VideoHarness.StartAsync();
         node.Monitor.Start();
-        await node.AdvanceUntilAsync(() => node.Monitor.IsUp);
+        await Eventually.UntilAsync(() => node.Go2rtc.Starts == 1, ct: Ct);
         await node.TicketAsync();
         var streams = node.Go2rtc.Streams.ToDictionary();
 
+        // The watch is told and does not wait for its time.
         node.Go2rtc.Crash();
-        node.Go2rtc.Streams.ShouldBeEmpty();
-        await node.AdvanceUntilAsync(() => node.Go2rtc.Streams.Count > 0);
+        await node.AdvanceUntilAsync(() => node.Go2rtc.Calls.Count > 1);
 
         node.Go2rtc.Streams.ShouldBe(streams);
         node.Go2rtc.Calls.ShouldBe(["put", "put"]);

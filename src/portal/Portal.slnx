@@ -7,6 +7,8 @@
   </Folder>
   <Folder Name="/src/">
     <Project Path="Watchpoint.Portal/Watchpoint.Portal.csproj" />
+    <Project Path="Watchpoint.Portal.Contracts/Watchpoint.Portal.Contracts.csproj" />
+    <Project Path="Watchpoint.Portal.Signer/Watchpoint.Portal.Signer.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="../../tests/portal/Watchpoint.Portal.Tests/Watchpoint.Portal.Tests.csproj" />

@@ -235,6 +235,24 @@ public sealed class ViewerTests
         await second.Served;
     }
 
+    [Fact]
+    public async Task VID_U_011_The_media_end_when_the_client_leaves_while_its_offer_is_passed_on()
+    {
+        await using var node = await VideoHarness.StartAsync();
+        node.Go2rtc.SendsSlowly = true;
+        using var gone = new CancellationTokenSource();
+        var viewer = await node.WatchAsync(gone: gone);
+        await viewer.ConnectAsync();
+
+        await gone.CancelAsync();
+
+        await Eventually.UntilAsync(() => viewer.Gateway.Received.Count == 2, ct: Ct);
+        await node.AdvanceUntilAsync(() => viewer.Served.IsCompleted);
+        await viewer.Served;
+        await viewer.Gateway.Done;
+        AssertEnded(viewer);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
