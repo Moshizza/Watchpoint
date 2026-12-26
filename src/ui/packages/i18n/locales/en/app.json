@@ -191,6 +191,9 @@
       "licence": {
         "activated": "Licence imported",
         "importRefused": "Licence import refused"
+      },
+      "video": {
+        "liveViewed": "Live video viewed"
       }
     }
   },
@@ -2248,7 +2251,8 @@
         "audit": "Audit",
         "reports": "Reports",
         "licence": "Licence",
-        "automations": "Automations"
+        "automations": "Automations",
+        "video": "Video"
       },
       "columns": {
         "occurredAt": "When",
@@ -3829,7 +3833,8 @@
       "video": {
         "streams": "Streams",
         "webRtcFailuresPerHour": "WebRTC failures per hour",
-        "cpu": "Gateway CPU"
+        "cpu": "Gateway CPU",
+        "forcedRestarts": "Restarts to end a stream"
       },
       "scripts": {
         "suspended": "Suspended scripts",

@@ -36,7 +36,7 @@ public sealed class HostEndpointConventionTests
                 "States_GetAggregates", "States_GetDeviceState", "States_GetStates", "States_QueryStates", "Synoptics_ForDevice", "Synoptics_ForLocation", "Synoptics_Get", "Synoptics_List",
                 "Synoptics_Symbols", "Synoptics_Thumbnail", "Synoptics_Tile", "Synoptics_Tiles",
                 "Tags_ListTagFamilies", "Tags_ListTags",
-                "Types_GetCapability", "Types_GetSymbol", "Types_GetType", "Types_ListTypes",
+                "Types_GetCapability", "Types_GetSymbol", "Types_GetType", "Types_ListTypes", "Video_GetCapabilities", "Video_RequestLive",
             ],
             ignoreOrder: true);
         ((IEndpointRouteBuilder)app).ServiceProvider.GetServices<ILiveTopic>().Where(t => t.OperationRead).Select(t => t.Name)

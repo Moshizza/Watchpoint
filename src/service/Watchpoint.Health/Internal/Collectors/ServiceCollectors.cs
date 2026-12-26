@@ -74,6 +74,7 @@ internal sealed class VideoCollector(IVideoHealthSource? source) : IHealthCollec
                 new MetricReading(VideoStreams, g.Streams, null),
                 new MetricReading(VideoWebRtcFailures, Math.Round((decimal)g.WebRtcFailuresPerHour, 1), "/h"),
                 new MetricReading(VideoCpu, Math.Round((decimal)g.CpuPercent, 1), "%"),
+                new MetricReading(VideoForcedRestarts, g.ForcedRestarts, null),
             ],
             g.Up ? HealthStatus.Ok : HealthStatus.Error, g.Up ? null : Texts.Says("gatewayDown"), "health.video.gateway"))];
     }

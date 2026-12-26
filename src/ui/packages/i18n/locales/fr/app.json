@@ -191,6 +191,9 @@
       "licence": {
         "activated": "Licence importée",
         "importRefused": "Importation de licence refusée"
+      },
+      "video": {
+        "liveViewed": "Vidéo en direct consultée"
       }
     }
   },
@@ -2248,7 +2251,8 @@
         "audit": "Audit",
         "reports": "Rapports",
         "licence": "Licence",
-        "automations": "Automatisations"
+        "automations": "Automatisations",
+        "video": "Vidéo"
       },
       "columns": {
         "occurredAt": "Date",
@@ -3829,7 +3833,8 @@
       "video": {
         "streams": "Flux",
         "webRtcFailuresPerHour": "Échecs WebRTC par heure",
-        "cpu": "Processeur de la passerelle"
+        "cpu": "Processeur de la passerelle",
+        "forcedRestarts": "Redémarrages pour terminer un flux"
       },
       "scripts": {
         "suspended": "Scripts suspendus",

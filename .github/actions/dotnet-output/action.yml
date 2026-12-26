@@ -1,6 +1,6 @@
 # The .NET SDK and the build output of the job "build", unpacked over the checkout (Architecture/README.md §10.1).
 name: .NET build output
-description: Sets up .NET and unpacks the output of the job "build" at the same paths, with the pinned nats-server archive in place.
+description: Sets up .NET and unpacks the output of the job "build" at the same paths, with the pinned nats-server and go2rtc in place.
 runs:
   using: composite
   steps:
@@ -22,3 +22,4 @@ runs:
         rm "$FOLDER/output.tar.zst"
         mkdir -p /tmp/watchpoint-test-binaries
         mv ci-output/nats/* /tmp/watchpoint-test-binaries/
+        mv ci-output/media /tmp/watchpoint-test-binaries/

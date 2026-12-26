@@ -191,6 +191,9 @@
       "licence": {
         "activated": "تم استيراد الترخيص",
         "importRefused": "رُفض استيراد الترخيص"
+      },
+      "video": {
+        "liveViewed": "تمت مشاهدة الفيديو المباشر"
       }
     }
   },
@@ -2248,7 +2251,8 @@
         "audit": "التدقيق",
         "reports": "التقارير",
         "licence": "الترخيص",
-        "automations": "الأتمتة"
+        "automations": "الأتمتة",
+        "video": "الفيديو"
       },
       "columns": {
         "occurredAt": "الوقت",
@@ -3829,7 +3833,8 @@
       "video": {
         "streams": "التدفقات",
         "webRtcFailuresPerHour": "إخفاقات WebRTC في الساعة",
-        "cpu": "معالج البوابة"
+        "cpu": "معالج البوابة",
+        "forcedRestarts": "عمليات إعادة التشغيل لإنهاء بث"
       },
       "scripts": {
         "suspended": "البرامج النصية المعلّقة",
