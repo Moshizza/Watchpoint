@@ -1170,6 +1170,9 @@
       "internal": "L'exécution a rencontré une erreur interne. Le journal du service contient les détails.",
       "version_gone": "La version de l'automatisation utilisée par cette exécution n'existe plus ou ne peut pas s'exécuter."
     },
+    "test": {
+      "too_long": "L'essai à blanc a duré trop longtemps et a été abandonné. Les étapes jusque-là sont affichées."
+    },
     "hook": {
       "not_webhook": "Seule une automatisation démarrée par d'autres systèmes (webhook) a un secret."
     },
