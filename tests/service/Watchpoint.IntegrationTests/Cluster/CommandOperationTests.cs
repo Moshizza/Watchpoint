@@ -137,6 +137,60 @@ public sealed class CommandOperationTests
         }
     }
 
+    [Fact]
+    public async Task CMD_I_023_Another_node_knows_a_group_finishes_it_when_its_node_is_gone_and_a_node_that_starts_later_finds_it()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(3, Ct, partitionable: true);
+        var (settings, pipeline) = Setup();
+        await using var a = await Node.StartAsync(nats.ClientUrl(0), settings, pipeline, provision: true, dispatch: true);
+        await using var b = await Node.StartAsync(nats.ClientUrl(1), settings, pipeline, provision: false, dispatch: true);
+        await Eventually.UntilAsync(
+            () => a.Owned.Count > 0 && b.Owned.Count > 0 && a.Owned.Count + b.Owned.Count == Partitioning.PartitionCount && a.HasConnection != b.HasConnection,
+            timeout: TimeSpan.FromSeconds(60), because: "the nodes share the partitions, one has the connection", ct: Ct);
+        var (sender, other) = a.HasConnection ? (a, b) : (b, a);
+        var devices = Enumerable.Range(1, 2_000).Select(i => TestIds.Device(i)).DistinctBy(Partitioning.Of).ToList();
+        var (ofSender, ofOther) = (sender.Owned, other.Owned);
+        List<DeviceId> doors = [.. devices.Where(d => ofSender.Contains(Partitioning.Of(d))).Take(3), .. devices.Where(d => ofOther.Contains(Partitioning.Of(d))).Take(3)];
+        foreach (var door in doors)
+        {
+            a.Harness.AddDoor(door);
+            b.Harness.AddDoor(door);
+        }
+
+        // One door is busy, so its child waits; the last one is out of use, and its child is refused.
+        a.Harness.AddDoor(doors[^1], enabled: false);
+        b.Harness.AddDoor(doors[^1], enabled: false);
+        (await sender.Service.RequestAsync(sender.Harness.Request(target: doors[0]), Ct)).ShouldBeSuccess();
+        await Eventually.UntilAsync(() => sender.Harness.Channel.Calls.Count == 1, timeout: TimeSpan.FromSeconds(30), ct: Ct);
+        sender.Harness.Channel.Handler = _ => ConnectorCommandResult.Succeeded();
+        var group = (await sender.Service.RequestAsync(sender.Harness.Request(reason: "drill", path: CommandsHarness.TamperTest) with { Target = new CommandTargetSpec.Devices(doors) }, Ct)).ShouldBeSuccess().Id;
+
+        // The other node shows it as the one that took the request.
+        await Eventually.UntilAsync(() => other.Service.GetGroup(group) is { IsSuccess: true, Value.Counters: { Succeeded: 4, Rejected: 1, Pending: 1 } },
+            timeout: TimeSpan.FromSeconds(30), because: "the other node counts the children", ct: Ct);
+        await Eventually.UntilAsync(() => Same(sender, other, group), timeout: TimeSpan.FromSeconds(30), because: "both show the same", ct: Ct);
+
+        // Its node is gone: the other one sends the rest and writes the end.
+        other.Harness.Channel.Handler = _ => ConnectorCommandResult.Succeeded();
+        nats.Isolate(ReferenceEquals(sender, a) ? 0 : 1);
+        await Eventually.UntilAsync(() => other.Service.GetGroup(group).ShouldBeSuccess().CompletedAt is not null,
+            timeout: TimeSpan.FromSeconds(60), because: "the group ends", ct: Ct);
+        await Eventually.UntilAsync(async () => await other.GroupEndsAsync() == 1, timeout: TimeSpan.FromSeconds(60), because: "its end is in the log", ct: Ct);
+
+        // A node that starts now has the whole group, also the children that ended before.
+        await using var later = await Node.StartAsync(nats.ClientUrl(2), settings, pipeline, provision: false);
+        await Eventually.UntilAsync(() => later.Service.GetGroup(group).IsSuccess && Same(other, later, group),
+            timeout: TimeSpan.FromSeconds(60), because: "the new node finds the group", ct: Ct);
+        later.Service.GetGroup(group).Value.Counters.ShouldBe(new CommandGroupCounters(6, 5, 0, 0, 0, 0, 1, 0));
+        (await later.GroupEndsAsync()).ShouldBe(1);
+
+        static bool Same(Node x, Node y, CommandId group)
+        {
+            var (first, second) = (x.Service.GetGroup(group).ShouldBeSuccess(), y.Service.GetGroup(group).ShouldBeSuccess());
+            return first.Counters == second.Counters && first.CompletedAt == second.CompletedAt && first.Children.SequenceEqual(second.Children);
+        }
+    }
+
     internal static (Dictionary<string, string?> Settings, PipelineOptions Pipeline) Setup()
     {
         var name = Guid.NewGuid().ToString("N")[..8];
@@ -157,16 +211,18 @@ public sealed class CommandOperationTests
     {
         private readonly ClusterTestNode _cluster;
         private readonly CommandDispatch? _dispatch;
+        private readonly GroupFollower _groups;
 
         private Node(ClusterTestNode cluster, bool dispatch)
         {
             _cluster = cluster;
             var services = cluster.Services;
             var registry = services.GetRequiredService<ILogRecordTypeRegistry>();
+            _groups = services.GetRequiredService<GroupFollower>();
             Service = new CommandService(Harness.Validator, services.GetRequiredService<CommandProcessor>(), services.GetRequiredService<CommandDirectory>(),
                 services.GetRequiredService<IPartitionOperations>(), services.GetRequiredService<CommandWaiters>(), Harness.Registry, Harness.Types, CommandsHarness.Values,
-                Harness.Authorizer, Harness.StepUpGuard, TimeProvider.System, Harness.Metrics, Harness.Groups,
-                new GroupClientKeys(Harness.Sys, registry, Harness.Options, TimeProvider.System),
+                Harness.Authorizer, Harness.StepUpGuard, TimeProvider.System, Harness.Metrics, services.GetRequiredService<GroupCommandCoordinator>(),
+                new GroupClientKeys(services.GetRequiredService<ICommandSysRecords>(), registry, Harness.Options, TimeProvider.System),
                 new CommandRights(Harness.Authorizer, Harness.Registry, Harness.Types), Harness.AuditTrail);
             if (dispatch)
             {
@@ -197,7 +253,27 @@ public sealed class CommandOperationTests
         {
             var node = new Node(await ClusterTestNode.StartAsync(url, settings, pipeline, Ct, provision, Register, broker), dispatch);
             await node._cluster.Services.GetRequiredService<IPipelineLifecycle>().StartAsync(Ct);
+            await node._groups.StartAsync(Ct);
             return node;
+        }
+
+        /// <summary>How often the log says that a group ended.</summary>
+        public async Task<int> GroupEndsAsync()
+        {
+            var reader = _cluster.Services.GetRequiredService<IEventLogReader>();
+            var end = (await reader.GetEndAsync(LogStream.Sys, Ct))?.LastSequence ?? 0;
+            var ends = 0;
+            await foreach (var batch in _cluster.Services.GetRequiredService<ILogConsumerFactory>()
+                .FollowAsync(LogStream.Sys, [CommandGroupRecordKinds.Completed], 1, 100, TimeSpan.FromMilliseconds(200), Ct))
+            {
+                ends += batch.Records.Count;
+                if (batch.Position >= end)
+                {
+                    break;
+                }
+            }
+
+            return ends;
         }
 
         public CommandState StateOf(CommandId id) => Service.Get(id).ShouldBeSuccess().State;
@@ -224,6 +300,7 @@ public sealed class CommandOperationTests
                 await _dispatch.DisposeAsync();
             }
 
+            await _groups.StopAsync(CancellationToken.None);
             await Harness.DisposeAsync();
             await _cluster.DisposeAsync();
         }
@@ -236,6 +313,9 @@ public sealed class CommandOperationTests
             services.AddSingleton<CommandWaiters>();
             services.AddSingleton(_ => new CommandMetrics());
             services.AddSingleton<CommandProcessor>();
+            services.AddSingleton<ICommandSysRecords, LogSysRecords>();
+            services.AddSingleton<GroupCommandCoordinator>();
+            services.AddSingleton<GroupFollower>();
             services.AddSingleton<IPartitionSubscriber, CommandSubscriber>();
             services.AddSingleton<IPartitionOperationHandler, CommandOperationHandler>();
             services.AddSingleton<IPartitionOperationHandler, DispatchOperationHandler>();

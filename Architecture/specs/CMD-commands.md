@@ -429,7 +429,7 @@ recovery: the live topics `commands` and `approvals`, `Get` and the lists cover 
 
 - **Showing only.** Nothing is dispatched, expired or verified, and no record is written. Metrics and transition logs come from the node that
   runs the partition, once.
-- **Groups** are known to the node that took the request; it writes their progress and completion. Another node does not know them (#450).
+- **Groups** are known to every node (§10, *Every node knows the groups*).
 - **Memory.** Finished commands leave the working set as on the owner (`OnFollowedTick`). That they were there is remembered for the time of
   the read cache, for the snapshot after a takeover that keeps the memory (STA §8.3).
 - Requests, cancels and approvals go to the node that runs the partition (§6.2); sending is in §7.2.
@@ -507,8 +507,17 @@ recovery: the live topics `commands` and `approvals`, `Get` and the lists cover 
       record, the repeat on this node goes on with the group. When the node dies before the last child is requested, the missing
       children are **not** requested by a repeat: it returns the group, and the user sees which devices got no command.
     - A request without a key reads nothing and is always new.
-  - Groups are kept in memory until 24 h after completion; they are not rebuilt after a restart (the children are, through
-    the pending store).
+  - **Every node knows the groups** (T9.02v, #450). `GroupFollower` reads the group records of `WP_SYS` of the last 50 h at the start (a day until the
+    commands may start, a day after the end, and a margin), and in a cluster goes on reading what the other nodes write. The children come from the
+    commands of all partitions (§8.1). The two come in any order.
+    - The records name the children that ended (`ended`: position of the target, command, state, time; at most 2,000 in one record, each child in one):
+      a command leaves the pending store a minute after its end, and a node that starts later finds it here.
+    - **One node writes** the progress and the end: the owner of partition 0, once it has read the log to its end. The next owner first writes what the
+      one before left out. `commandGroup.completed` has the same id on every node, so it is in the log once.
+    - A record the log does not take is written 5 s later with its children (log 2441). One that cannot be read is left out (2446).
+    - `commandGroup.requested` also carries `reason`, `priority` and `timeout`, so the failed children can be retried from any node.
+    - A group that ended before its records named the children stays unknown after a restart, as before.
+    - Groups are kept in memory until 24 h after completion.
 
 ## 11. API and live (T2.04)
 
@@ -609,6 +618,8 @@ none finished in the last 24 h), plus connector failure messages. Failure messag
 | 2442 | Debug | Command {CommandId} waits for an owner of partition {Partition} (cluster, §7.2) |
 | 2443 | Warning | A record about a command could not be written to the audit; it is tried again unless it could not be made (§6.1) |
 | 2444 | Error | The queue for the audit is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start (the first and every 1,000th) |
+| 2445 | Warning | The group records could not be read; they are read again in 5 s |
+| 2446 | Warning | The record {Kind} with number {Sequence} cannot be read; it is left out |
 
 Metrics: `watchpoint.commands.requests` (counter by `path`, `outcome`),
 `watchpoint.commands.latency` (histogram ms requested→terminal, by `path` and terminal `state`),

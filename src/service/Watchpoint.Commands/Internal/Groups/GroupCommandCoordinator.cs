@@ -283,7 +283,7 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
         if (child.GroupId is { } id)
         {
             var terminal = CommandStateMachine.IsTerminal(child);
-            Update(id, child.Target, new Child(child.Id, child.State, terminal, terminal ? child.VerifiedAt ?? child.CompletedAt ?? _time.GetUtcNow() : null));
+            Update(id, child.Target, new Child(child.Id, child.State, terminal, terminal ? InLog(child.VerifiedAt ?? child.CompletedAt ?? _time.GetUtcNow()) : null));
         }
     }
 
@@ -291,7 +291,7 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
     {
         if (target is { } device)
         {
-            Update(group, device, new Child(child, CommandState.Rejected, Terminal: true, at));
+            Update(group, device, new Child(child, CommandState.Rejected, Terminal: true, InLog(at)));
         }
     }
 
@@ -321,6 +321,9 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
         await Task.WhenAll(_appends.Keys).ConfigureAwait(false);
         _stop.Dispose();
     }
+
+    /// <summary>A time as the log keeps it, in milliseconds: the node that ran the child shows the same end as the others.</summary>
+    private static DateTimeOffset InLog(DateTimeOffset at) => at.AddTicks(-(at.Ticks % TimeSpan.TicksPerMillisecond));
 
     private GroupState? Known(CommandId id) => _groups.TryGetValue(id, out var group) && group.Request is not null ? group : null;
 

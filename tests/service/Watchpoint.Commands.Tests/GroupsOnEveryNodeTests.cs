@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Shouldly;
 using Watchpoint.Commands.Contracts;
@@ -37,7 +38,7 @@ public sealed class GroupsOnEveryNodeTests : IAsyncDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task CMD_U_126_Another_node_shows_the_same_group_whichever_of_its_records_comes_first(bool childrenFirst)
+    public async Task CMD_U_131_Another_node_shows_the_same_group_whichever_of_its_records_comes_first(bool childrenFirst)
     {
         var b = Node(writes: false);
         var told = new List<CommandId>();
@@ -76,7 +77,7 @@ public sealed class GroupsOnEveryNodeTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task CMD_U_127_After_a_restart_a_group_has_the_children_that_ended_long_before()
+    public async Task CMD_U_132_After_a_restart_a_group_has_the_children_that_ended_long_before()
     {
         var group = await RequestAsync(refused: 1);
         await SettleAsync(_a, Children(_a, group)[0], CommandRecordKinds.Succeeded);
@@ -86,6 +87,7 @@ public sealed class GroupsOnEveryNodeTests : IAsyncDisposable
         // The commands of the snapshot: the ended ones left it.
         var pending = Children(_a, group).Skip(1).Select(_a.Command).ToList();
         var restarted = Node(writes: false);
+        restarted.Time.Advance(TimeSpan.FromTicks(1_234)); // the log keeps milliseconds
         foreach (var command in pending)
         {
             restarted.Processor.Restore(Partitioning.Of(command.Target), [command], restarted.Time.GetUtcNow());
@@ -114,7 +116,7 @@ public sealed class GroupsOnEveryNodeTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task CMD_U_128_The_next_writer_writes_what_the_one_before_left_out()
+    public async Task CMD_U_133_The_next_writer_writes_what_the_one_before_left_out()
     {
         var b = Node(writes: false);
         var group = await RequestAsync();
@@ -142,7 +144,7 @@ public sealed class GroupsOnEveryNodeTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task CMD_U_129_A_record_the_log_did_not_take_is_written_later_with_its_children()
+    public async Task CMD_U_134_A_record_the_log_did_not_take_is_written_later_with_its_children()
     {
         var group = await RequestAsync();
         var failures = 0;
@@ -173,7 +175,7 @@ public sealed class GroupsOnEveryNodeTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task CMD_U_130_A_large_group_names_its_children_in_several_records()
+    public async Task CMD_U_135_A_large_group_names_its_children_in_several_records()
     {
         // Devices nobody knows: every child is refused at once.
         var targets = Enumerable.Range(1_000, 5_000).Select(i => TestIds.Device(i)).ToList();
@@ -191,7 +193,7 @@ public sealed class GroupsOnEveryNodeTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task CMD_U_131_The_same_request_recorded_by_two_nodes_is_one_group_everywhere()
+    public async Task CMD_U_136_The_same_request_recorded_by_two_nodes_is_one_group_everywhere()
     {
         CommandId? first = null;
         _sys.Appending = record =>
@@ -216,7 +218,7 @@ public sealed class GroupsOnEveryNodeTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task CMD_U_132_The_failed_children_are_retried_from_another_node_as_they_were_requested()
+    public async Task CMD_U_137_The_failed_children_are_retried_from_another_node_as_they_were_requested()
     {
         var group = await RequestAsync();
         await SettleAsync(_a, Children(_a, group)[1], CommandRecordKinds.Failed);
@@ -230,6 +232,46 @@ public sealed class GroupsOnEveryNodeTests : IAsyncDisposable
         var failed = _a.Command(Children(_a, group)[1]);
         (child.Target, child.Path, child.Reason, child.Priority, child.Timeout).ShouldBe((failed.Target, failed.Path, "drill", CommandPriority.High, TimeSpan.FromSeconds(7)));
         View(b, retry.Id).RetryOf.ShouldBe(group);
+    }
+
+    [Fact]
+    public async Task CMD_U_138_The_owner_of_partition_0_writes_once_it_has_read_the_log_also_after_a_record_nobody_can_read()
+    {
+        var group = await RequestAsync();
+        _a.Groups.Write(false);
+        foreach (var child in Children(_a, group))
+        {
+            await SettleAsync(_a, child, CommandRecordKinds.Succeeded);
+        }
+
+        _sys.Store(_sys.Records[0] with { Id = Guid.CreateVersion7(), Body = JsonSerializer.SerializeToElement("not a group") });
+        var ownership = new TestWorkOwnership();
+        var b = Node(writes: false);
+        b.Follow(_a.Log);
+        var log = new GroupLog(_sys) { Unavailable = true };
+        using var follower = new GroupFollower(b.Groups, b.Processor, log, log, CommandsHarness.Records, b.Time, b.LoggerOf<GroupFollower>(), ownership);
+        await follower.StartAsync(Ct);
+
+        // The log does not answer at first: asked again.
+        await Eventually.UntilAsync(() => b.Logs.WithEventId(2445).Any(), ct: Ct);
+        log.Unavailable = false;
+        await Eventually.UntilAsync(
+            () =>
+            {
+                b.Time.Advance(GroupFollower.RetryDelay);
+                return b.Service.GetGroup(group).IsSuccess && b.Logs.WithEventId(2446).Any();
+            },
+            ct: Ct);
+        _sys.Records.Count.ShouldBe(2, "it only follows");
+
+        ownership.Gain(0, 1);
+        (await WrittenAsync(g => g.Counters.Pending == 0)).Counters.Succeeded.ShouldBe(4);
+        ownership.Lose(0);
+        var other = await RequestAsync();
+        await Eventually.UntilAsync(() => b.Service.GetGroup(other).IsSuccess, because: "it follows again", ct: Ct);
+        await follower.StopAsync(Ct);
+        b.Logs.WithEventId(2445).ShouldHaveSingleItem();
+        Written(CommandGroupRecordKinds.Completed).Count.ShouldBe(1);
     }
 
     private CommandsHarness Node(bool writes = true)
@@ -285,4 +327,57 @@ public sealed class GroupsOnEveryNodeTests : IAsyncDisposable
 
     private Task<CommandGroupProgressBody> WrittenAsync(Func<CommandGroupProgressBody, bool> wanted) =>
         Eventually.UntilAsync(() => Written(CommandGroupRecordKinds.Progress).Concat(Written(CommandGroupRecordKinds.Completed)).LastOrDefault(wanted), ct: Ct)!;
+}
+
+/// <summary>The stream of <see cref="FakeSys"/> as the followers read it.</summary>
+internal sealed class GroupLog(FakeSys sys) : ILogConsumerFactory, IEventLogReader
+{
+    /// <summary>The log does not answer.</summary>
+    public bool Unavailable { get; set; }
+
+    public async IAsyncEnumerable<LogFollowerBatch> FollowAsync(
+        LogStream stream, IReadOnlyList<string> kindFilter, long? fromSequence, int maxBatch, TimeSpan pollInterval, [EnumeratorCancellation] CancellationToken ct)
+    {
+        Answer();
+        var next = (int)(fromSequence ?? (sys.Records.Count + 1));
+        yield return new LogFollowerBatch([], next - 1);
+        while (true)
+        {
+            var all = sys.Records;
+            if (all.Count >= next)
+            {
+                yield return new LogFollowerBatch([.. all.Select((r, i) => new LogRecord(i + 1, r)).Skip(next - 1).Where(r => kindFilter.Contains(r.Envelope.Kind))], all.Count);
+                next = all.Count + 1;
+            }
+
+            ct.ThrowIfCancellationRequested();
+            await Task.Yield();
+        }
+    }
+
+    public ValueTask<LogStreamEnd?> GetEndAsync(LogStream stream, CancellationToken ct)
+    {
+        Answer();
+        return new(new LogStreamEnd(1, sys.Records.Count));
+    }
+
+    public ILogConsumer CreateDurable(string name, LogStream stream, IReadOnlyList<string> kindFilter, LogConsumerOptions options) => throw new NotSupportedException();
+
+    public IAsyncEnumerable<LogRecord> ReadPartitionAsync(int partition, long fromSequence, CancellationToken ct) => throw new NotSupportedException();
+
+    public IAsyncEnumerable<LogRecord> ReadPartitionsAsync(IReadOnlySet<int> partitions, long fromSequence, CancellationToken ct) => throw new NotSupportedException();
+
+    public IAsyncEnumerable<LogRecord> ReadGlobalAsync(LogStream stream, long fromSequence, CancellationToken ct) => throw new NotSupportedException();
+
+    public ValueTask<long> GetLastSequenceAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    public ValueTask<long> GetFirstAvailableSequenceAsync(CancellationToken ct) => throw new NotSupportedException();
+
+    private void Answer()
+    {
+        if (Unavailable)
+        {
+            throw new PipelineException(PipelineErrors.LogUnavailable("test"));
+        }
+    }
 }

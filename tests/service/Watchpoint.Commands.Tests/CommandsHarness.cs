@@ -131,6 +131,8 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
 
     public LogCollector Logs { get; } = new();
 
+    public ILogger<T> LoggerOf<T>() => _loggerFactory.CreateLogger<T>();
+
     public TestMeterFactory Meters { get; } = new();
 
     public CommandsOptions Options { get; } = new();

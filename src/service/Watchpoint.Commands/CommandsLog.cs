@@ -29,6 +29,9 @@ internal static partial class CommandsLog
     [LoggerMessage(EventId = 2445, Level = LogLevel.Warning, Message = "The group records could not be read; they are read again in 5 s")]
     public static partial void GroupsNotFollowed(ILogger logger, Exception exception);
 
+    [LoggerMessage(EventId = 2446, Level = LogLevel.Warning, Message = "The record {Kind} with number {Sequence} cannot be read; it is left out")]
+    public static partial void GroupRecordUnreadable(ILogger logger, Exception exception, string kind, long sequence);
+
     [LoggerMessage(EventId = 2440, Level = LogLevel.Error, Message = "Command dispatch of connection {ConnectionId} failed")]
     public static partial void DispatchFailed(ILogger logger, Exception exception, Guid connectionId);
 

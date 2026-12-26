@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Commands.Contracts;
@@ -129,7 +130,7 @@ internal sealed class GroupFollower : BackgroundService
         {
             foreach (var record in batch.Records.Where(_registry.CanRead))
             {
-                _groups.Apply(record);
+                Apply(record);
             }
 
             _position = batch.Position;
@@ -151,6 +152,19 @@ internal sealed class GroupFollower : BackgroundService
         }
 
         return false;
+    }
+
+    /// <summary>A record that cannot be read is left out: it would fail again at every attempt and hold back the ones after it.</summary>
+    private void Apply(LogRecord record)
+    {
+        try
+        {
+            _groups.Apply(record);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or JsonException)
+        {
+            CommandsLog.GroupRecordUnreadable(_logger, ex, record.Envelope.Kind, record.Sequence);
+        }
     }
 
     private void OnOwnershipChanged(WorkOwnershipChange change)
