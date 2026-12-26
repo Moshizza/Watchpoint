@@ -13,6 +13,7 @@ using Watchpoint.Notifications.Contracts.Templates;
 using Watchpoint.Notifications.Internal;
 using Watchpoint.Notifications.Internal.Channels.Webhook;
 using Watchpoint.Notifications.Internal.Channels.Sms;
+using Watchpoint.Notifications.Internal.Channels.Sms.Modem;
 using Watchpoint.Notifications.Internal.Configuration;
 using Watchpoint.Notifications.Internal.Contacts;
 using Watchpoint.Notifications.Internal.Outbox;
@@ -151,9 +152,14 @@ public static class NotificationsEndpoints
                 return Invalid([new DocumentProblem("/instanceId", NotificationErrors.ChannelInvalid, "duplicate")]);
             }
 
-            return expectedVersion is { } expected && existing is not null && existing.Version != expected
-                ? NotificationConfigStore.Stale(expected, existing.Version)
-                : ChannelSecrets.AskAgain(existing?.Document, document, fresh) is { Count: > 0 } again ? Invalid(again) : null;
+            if (expectedVersion is { } expected && existing is not null && existing.Version != expected)
+            {
+                return NotificationConfigStore.Stale(expected, existing.Version);
+            }
+
+            IReadOnlyList<DocumentProblem> wrong = [.. ChannelSecrets.AskAgain(existing?.Document, document, fresh),
+                .. ModemDesk.AlreadyUsed(document, stored.Channels.Values.Where(c => c.Id != id).Select(c => c.Document))];
+            return wrong.Count > 0 ? Invalid(wrong) : null;
         }, http.RequestAborted).ConfigureAwait(false);
         if (!saved.IsSuccess)
         {

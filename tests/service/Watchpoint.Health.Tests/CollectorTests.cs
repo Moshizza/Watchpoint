@@ -367,6 +367,22 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_104_The_modems_that_send_SMS()
+    {
+        var source = new FakeNotifications
+        {
+            Sample = new NotificationSample(0, null, [], null, [new("a", "ready", 64), new("b", "ready", 19), new("c", "pinRefused", null), new("d", "ready", null)]),
+        };
+        var items = await RunAsync(new NotificationsCollector(source));
+        (HealthStatus?, string?) Of(string id) => (items["notifications.modem." + id].Status, items["notifications.modem." + id].Message?.Key);
+        Of("a").ShouldBe((HealthStatus.Ok, null));
+        Of("b").ShouldBe((HealthStatus.Warning, "health.messages.notificationsModemWeak"));
+        Of("c").ShouldBe((HealthStatus.Error, "health.messages.notificationsModem"));
+        Of("d").ShouldBe((HealthStatus.Ok, null), "the signal is not known");
+        items["notifications.modem.c"].Message!.Args["status"].ShouldBe("pinRefused");
+    }
+
+    [Fact]
     public async Task HLT_U_098_The_reader_of_alarm_records_is_behind()
     {
         var source = new FakeNotifier();

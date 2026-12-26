@@ -312,14 +312,14 @@
     },
     "function": {
       "arguments": "La fonction est appelée avec de mauvais arguments.",
-      "unknown": "Cette fonction n'existe pas."
+      "unknown": "Il n'y a pas de fonction {name}."
     },
     "list": {
       "too_large": "La liste est trop grande (1 000 éléments au plus)."
     },
     "member": {
       "not_common": "Cette propriété n'existe pas sur tous les types d'équipement de la règle ; protégez-la avec has(...).",
-      "unknown": "Cette propriété n'existe pas."
+      "unknown": "Il n'y a pas de propriété {name} ici."
     },
     "null": {
       "comparison": "Cette valeur peut être vide ; la comparaison est alors fausse."
@@ -1186,6 +1186,27 @@
     "background": {
       "unsupported": "Ce fichier ne peut pas servir de fond de plan ({reason}, {type}).",
       "too_large": "{limit, select, side {L’image est trop longue : {width} × {height} pixels, au plus {maxSide, number} pixels par côté.} pixels {L’image est trop grande : {width} × {height} pixels, au plus {maxPixels, number} pixels au total.} other {Le dessin SVG est trop grand : au plus {maxBytes, number} octets et {maxNodes, number} éléments.}}"
+    }
+  },
+  "video": {
+    "capability": {
+      "unsupported": "La caméra ou son système ne permet pas cette action."
+    },
+    "camera": {
+      "offline": "La caméra ne répond pas.",
+      "no_provider": "Cet équipement n'a pas de vidéo."
+    },
+    "source": {
+      "failed": "Le système vidéo n'a pas fourni la vidéo."
+    },
+    "recording": {
+      "none": "Il n'y a pas d'enregistrement à ce moment."
+    },
+    "preset": {
+      "not_found": "Cette position prédéfinie n'existe plus."
+    },
+    "snapshot": {
+      "too_large": "L'image est trop grande."
     }
   }
 }

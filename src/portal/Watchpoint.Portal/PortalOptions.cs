@@ -20,6 +20,9 @@ internal sealed class PortalOptions
     /// <summary>All requests per minute and address.</summary>
     public int RequestsPerMinute { get; set; } = 300;
 
+    /// <summary>Licence requests that sites send, per hour and address.</summary>
+    public int SiteRequestsPerHour { get; set; } = 30;
+
     public StaffSignInOptions StaffSignIn { get; set; } = new();
 
     public MailOptions Mail { get; set; } = new();

@@ -128,6 +128,7 @@ internal sealed class CommandDispatch : ICommandQueueSink, IAsyncDisposable
     /// CMD §8 on a recovered partition: <c>Queued</c> commands are queued again in priority order; a <c>Dispatched</c>
     /// command without outcome is queued again as attempt 2 when its definition is idempotent and it was the first attempt,
     /// otherwise it fails with <c>commands.outcome_unknown</c>; <c>AwaitingApproval</c> commands keep waiting (expiry applies).
+    /// A <c>Requested</c> command, whose node ended between its two first records, gets the second one.
     /// </summary>
     public void Recovered(int partition) => Run(partition, emitter =>
     {
@@ -142,6 +143,10 @@ internal sealed class CommandDispatch : ICommandQueueSink, IAsyncDisposable
             else if (command.State == CommandState.Dispatched)
             {
                 Settle(emitter, store, command);
+            }
+            else if (command.State == CommandState.Requested)
+            {
+                emitter.Emit(_s.Codec.FirstState(command, emitter.Now));
             }
         }
 

@@ -347,6 +347,27 @@ public sealed class EvaluatorTests
     }
 
     [Fact]
+    public async Task RGT_U_140_Rights_worked_out_while_they_change_are_not_kept()
+    {
+        using var h = new Harness();
+        h.Calendars.Daily("shift", 8, 18);
+        var u = h.NewUser();
+        await h.Give(u, Harness.Grant(u, View, schedule: "shift"));
+
+        // The first question about the right reads the grants; they are taken away before it is answered.
+        h.Calendars.WhenAsked = () => h.Store.SetCommitted([(u, [])]);
+        h.Allowed(u, View, h.DoorA1).ShouldBeFalse("the answer is of after the change");
+        h.Allowed(u, View, h.DoorA1).ShouldBeFalse("and nothing older is kept");
+        h.Scope(u, View).ContainsDevice(h.DoorA1).ShouldBeFalse();
+
+        // Given back in the same way: it is told from then on.
+        h.Sink.Calls.Clear();
+        await h.Give(u, Harness.Grant(u, View));
+        h.Allowed(u, View, h.DoorA1).ShouldBeTrue();
+        h.Sink.Calls.SelectMany(c => c).ShouldBe([u]);
+    }
+
+    [Fact]
     public async Task RGT_U_021_Cache_invalidated_on_calendar_change_and_schedule_edge()
     {
         using var h = new Harness();

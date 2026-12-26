@@ -21890,6 +21890,47 @@
           }
         }
       },
+      "ModemSettings": {
+        "type": "object",
+        "properties": {
+          "node": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "port": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "baud": {
+            "type": "integer",
+            "format": "int32",
+            "default": 115200
+          },
+          "parity": {
+            "type": "string",
+            "default": "none"
+          },
+          "flowControl": {
+            "type": "string",
+            "default": "none"
+          },
+          "host": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "tcpPort": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0
+          }
+        }
+      },
       "NodeFootprintDto": {
         "required": [
           "components",
@@ -24154,6 +24195,16 @@
               },
               {
                 "$ref": "#/components/schemas/TlsSettings"
+              }
+            ]
+          },
+          "modem": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModemSettings"
               }
             ]
           }
