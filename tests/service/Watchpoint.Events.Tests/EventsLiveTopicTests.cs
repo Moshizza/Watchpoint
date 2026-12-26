@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
@@ -6,9 +7,11 @@ using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Events.Internal;
 using Watchpoint.Events.Internal.Live;
+using Watchpoint.History.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Ids;
 using Watchpoint.Testing.Time;
 using Xunit;
@@ -65,6 +68,110 @@ public sealed class EventsLiveTopicTests
         var next = await sink.NextDeltaAsync();
         Dto((EventLiveItem)next.Item)["kind"]!.GetValue<string>().ShouldBe("doorPosition.forced");
         next.Sequence.ShouldBe(delta.Sequence + 1);
+    }
+
+    [Fact]
+    public async Task EVT_U_047_A_client_gets_the_events_that_the_history_has_not_written_yet_each_one_once()
+    {
+        var stored = T.Row(time: T.Now.AddSeconds(-5));
+        _history.Events.Add(stored);
+        var inner = Topic();
+        var live = new EventsLiveTopic(inner, NullLogger<EventsLiveTopic>.Instance);
+
+        // The history has the first one meanwhile, and what it says counts; the last two are not for this client.
+        inner.Publish(T.Event("battery.low", source: T.Source(), time: stored.ReceivedTime) with { Id = stored.Id });
+        var unstored = T.Event(source: T.Source(), time: T.Now.AddSeconds(-1));
+        inner.Publish(unstored);
+        inner.Publish(T.Event(source: T.Source(TestIds.Device(77))));
+        inner.Publish(T.Event("alarm.raised", EventCategory.Alarm, source: T.Source()));
+
+        var user = new User(new FakeScope(false, T.Door), systemEvents: false, personalData: false);
+        var sink = new Sink();
+        var during = T.Event(source: T.Source(), time: T.Now);
+        _history.OnQuery = () => inner.Publish(during);
+        await using var subscription = (await live.CreateAsync(user, Json("{}"), resumeFrom: null, sink, CancellationToken.None)).Value;
+        await subscription.StartAsync(CancellationToken.None);
+
+        var snapshot = sink.Snapshots.ShouldHaveSingleItem().Cast<EventLiveItem>().ToList();
+        snapshot.Select(i => i.Id).ShouldBe([during.Id, unstored.Id, stored.Id], "the newest first");
+        Dto(snapshot[^1])["kind"]!.GetValue<string>().ShouldBe(stored.Kind);
+
+        // Published after the subscription, but it was in the snapshot: it does not come again.
+        var next = T.Event(source: T.Source());
+        inner.Publish(next);
+        ((EventLiveItem)(await sink.NextDeltaAsync()).Item).Id.ShouldBe(next.Id);
+    }
+
+    [Fact]
+    public async Task EVT_U_048_What_was_recorded_before_the_node_followed_the_log_is_read_from_the_place_where_the_history_ends()
+    {
+        var registry = T.Registry();
+        var log = new UnstoredLog(registry) { Answers = false };
+        var topic = new EventsTopic(
+            new EventJournal(_history, new OperatorNotes(new RecordingLog(), registry, _clock)), _clock,
+            unstored: new UnstoredEvents(log, log, registry, new RecordProjector(registry, new FakeSources(), new FakeCatalog()), NullLogger<UnstoredEvents>.Instance));
+        async Task<IEnumerable<Guid>> SnapshotAsync()
+        {
+            using var subscription = topic.Subscribe(new EventFilter());
+            return (await topic.SnapshotAsync(subscription, new(default, default) { CanViewSystemEvents = true }, CancellationToken.None)).Value.Select(e => e.Id);
+        }
+
+        (await SnapshotAsync()).ShouldBeEmpty("the log does not answer");
+        log.Answers = true;
+        (await SnapshotAsync()).ShouldBe([log.Records[^1].Envelope.Id, log.Records[^2].Envelope.Id], ignoreOrder: true);
+        (await SnapshotAsync()).Count().ShouldBe(2);
+        log.Froms.ShouldBe([42], "read once, after what the history has");
+    }
+
+    [Fact]
+    public void EVT_U_049_The_recent_events_are_limited_in_number_and_age()
+    {
+        var recent = new RecentEvents(_clock);
+        var first = T.Event();
+        recent.Add(first);
+        recent.Add(first);
+        recent.All().ShouldHaveSingleItem();
+        _clock.Advance(RecentEvents.Age + TimeSpan.FromSeconds(1));
+        recent.All().ShouldBeEmpty();
+        for (var i = 0; i < RecentEvents.Capacity + 10; i++)
+        {
+            recent.Add(T.Event());
+        }
+
+        recent.All().Count.ShouldBe(RecentEvents.Capacity);
+    }
+
+    /// <summary>A system stream of which the history has the records up to 41.</summary>
+    private sealed class UnstoredLog(ILogRecordTypeRegistry registry) : IEventLogStatistics, IEventLogReader
+    {
+        public bool Answers { get; set; }
+
+        public List<long> Froms { get; } = [];
+
+        public List<LogRecord> Records { get; } = [.. Enumerable.Range(40, 4).Select(n => new LogRecord(n, new LogEnvelope(
+            Guid.CreateVersion7(), HistoryRecordKinds.SysEvent, T.Now.AddSeconds(n - 50), null, 0, null, null, RecordOrigin.System, RecordCorrelation.None,
+            registry.SerializeBody(HistoryRecordKinds.SysEvent, new SysEventBody("test.live", new Dictionary<string, WpValue>())))))];
+
+        ValueTask<EventLogStatistics?> IEventLogStatistics.ReadAsync(CancellationToken ct) => ValueTask.FromResult(
+            Answers ? new EventLogStatistics(1, 1, 0, null, [new EventLogConsumerStatistics(HistoryConsumers.SystemEvents, 2, 41)], 1, null, TimeSpan.FromDays(1), false) : null);
+
+        public async IAsyncEnumerable<LogRecord> ReadGlobalAsync(LogStream stream, long fromSequence, [EnumeratorCancellation] CancellationToken ct)
+        {
+            await Task.Yield();
+            Froms.Add(fromSequence);
+            foreach (var record in Records.Where(r => r.Sequence >= fromSequence))
+            {
+                yield return record;
+            }
+        }
+
+        public IAsyncEnumerable<LogRecord> ReadPartitionAsync(int partition, long fromSequence, CancellationToken ct) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<LogRecord> ReadPartitionsAsync(IReadOnlySet<int> partitions, long fromSequence, CancellationToken ct) => throw new NotSupportedException();
+
+        public ValueTask<long> GetLastSequenceAsync(CancellationToken ct) => throw new NotSupportedException();
+
+        public ValueTask<long> GetFirstAvailableSequenceAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 
     [Fact]
@@ -127,11 +234,15 @@ public sealed class EventsLiveTopicTests
         _history.Events.Add(T.Row(time: T.Now.AddSeconds(-5)));
         sink.Snapshots.Clear();
         await subscription.ResyncAsync("rightsChanged", CancellationToken.None);
-        sink.Snapshots.ShouldHaveSingleItem().ShouldBeEmpty();
+
+        // Neither the row of the door nor what was published about it; the event of the other device is still there.
+        sink.Snapshots.ShouldHaveSingleItem().Cast<EventLiveItem>().ShouldHaveSingleItem().Id.ShouldBe(((EventLiveItem)first.Item).Id);
         user.Scope = new FakeScope(false, T.Door);
         sink.Snapshots.Clear();
         await subscription.ResyncAsync("rightsChanged", CancellationToken.None);
-        sink.Snapshots.ShouldHaveSingleItem().ShouldHaveSingleItem();
+        var ofTheDoor = sink.Snapshots.ShouldHaveSingleItem().Cast<EventLiveItem>().ToList();
+        ofTheDoor.Count.ShouldBe(2, "as in the history: also what happened while the right was gone");
+        ofTheDoor.ShouldAllBe(i => Dto(i)["source"]!.ToJsonString().Contains(T.Door.Value.ToString(), StringComparison.Ordinal));
     }
 
     [Fact]
