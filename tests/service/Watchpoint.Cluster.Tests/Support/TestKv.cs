@@ -185,11 +185,22 @@ internal sealed class SwitchableKv(IClusterKv inner) : IClusterKv
     /// <summary>Gets the number of conflicts this double answered itself.</summary>
     public int Conflicts => Volatile.Read(ref _conflicts);
 
+    /// <summary>Gets or sets what the answer of an update waits for once the update is stored; <see langword="null"/> for nothing.</summary>
+    public Func<string, Task?>? AnswersAfter { get; set; }
+
+    /// <summary>Gets or sets what a replica that is behind answers to a read; <see langword="null"/> for the current entry.</summary>
+    public Func<string, KvEntry?>? BehindBy { get; set; }
+
     public string Bucket => inner.Bucket;
 
     public ValueTask<KvEntry?> GetAsync(string key, CancellationToken ct)
     {
         Fail();
+        if (BehindBy?.Invoke(key) is { } old)
+        {
+            return new(old);
+        }
+
         return IsolatedLeader && ReadsUncommitted && _inFlight.TryGetValue(key, out var proposed) ? new(proposed) : inner.GetAsync(key, ct);
     }
 
@@ -216,7 +227,13 @@ internal sealed class SwitchableKv(IClusterKv inner) : IClusterKv
         OnUpdate?.Invoke();
         try
         {
-            return await SendUpdateAsync(key, value, expectedRevision, ct).ConfigureAwait(false);
+            var revision = await SendUpdateAsync(key, value, expectedRevision, ct).ConfigureAwait(false);
+            if (AnswersAfter?.Invoke(key) is { } wait)
+            {
+                await wait.WaitAsync(ct).ConfigureAwait(false);
+            }
+
+            return revision;
         }
         finally
         {

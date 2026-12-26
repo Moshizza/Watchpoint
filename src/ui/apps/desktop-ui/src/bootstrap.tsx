@@ -111,8 +111,14 @@ export async function startDesktopUi(env: {
 
   await initI18n({
     culture,
-    fetchTypesBundle: async (c) =>
-      (await api.GET('/api/v1/i18n/types/{culture}', { params: { path: { culture: c } } })).data ?? {},
+    // A refused or failed request must throw: an empty bundle would be kept for good.
+    fetchTypesBundle: async (c) => {
+      const { data } = await api.GET('/api/v1/i18n/types/{culture}', { params: { path: { culture: c } } });
+      if (data === undefined) {
+        throw new Error(`No types bundle for ${c}`);
+      }
+      return data;
+    },
   });
   applyTheme('dark');
   // Resume the session from the stored refresh token; without one the sign-in page shows.
