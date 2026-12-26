@@ -24,7 +24,7 @@ public static class SynopticsEndpoints
         ArgumentNullException.ThrowIfNull(endpoints);
         var group = endpoints.MapGroup("/api/v1/synoptics").WithTags("Synoptics").RequirePermission(View);
         group.MapGet("/", ListAsync).WithPaging().OperationRead().WithName("Synoptics_List").WithSummary("The plans the caller may open");
-        group.MapGet("/web-addresses", (SynopticsSettings settings) => Results.Json(
+        group.MapGet("/web-addresses", ([FromServices] SynopticsSettings settings) => Results.Json(
                 new WebAddressesDto([.. UrlAllowList.Pages(settings.AllowedUrls).Select(a => a.AbsoluteUri)]), ApiJson.Options))
             .OperationRead().Produces<WebAddressesDto>().WithName("Synoptics_WebAddresses").WithSummary("The addresses a web page widget may show");
         group.MapGet("/{id:guid}", GetAsync).OperationRead().WithName("Synoptics_Get").WithSummary("A plan, without what the caller may not see");
