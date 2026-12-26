@@ -1525,7 +1525,9 @@
       "leaveText": "Vos modifications non enregistrées seront perdues.",
       "leave": "Quitter",
       "confirmNeeded": "Cette modification ne peut être publiée qu’après confirmation de votre identité. Enregistrez-la dans un brouillon, puis publiez-le.",
-      "saveInNewDraft": "Enregistrer dans un nouveau brouillon"
+      "saveInNewDraft": "Enregistrer dans un nouveau brouillon",
+      "deletedInDraft": "Supprimé dans le brouillon. Il disparaîtra à la publication du brouillon.",
+      "keep": "Conserver"
     },
     "problems": {
       "title": "Problèmes",
@@ -3595,9 +3597,25 @@
           "friday": "ven.",
           "saturday": "sam.",
           "sunday": "dim."
-        },
-        "newInDraft": "Un nouveau planning se crée dans un brouillon. Choisissez-en ou créez-en un à gauche."
-      }
+        }
+      },
+      "contact": "Contact externe",
+      "contacts": {
+        "title": "Contacts externes",
+        "new": "Nouveau contact",
+        "none": "Il n’y a pas encore de contact. Un contact est quelqu’un sans compte qui reçoit des messages.",
+        "name": "Nom",
+        "email": "E-mail",
+        "phone": "Téléphone",
+        "phoneHint": "Avec l’indicatif du pays : +33612345678.",
+        "language": "Langue",
+        "languageHint": "Les messages qui lui sont envoyés sont rédigés dans cette langue.",
+        "usual": "Habituelle",
+        "timeZone": "Fuseau horaire",
+        "preferredChannels": "Envoyer par",
+        "notes": "Notes"
+      },
+      "newInDraft": "Un nouveau planning ou contact se crée dans un brouillon. Choisissez-en ou créez-en un à gauche."
     }
   },
   "jobs": {

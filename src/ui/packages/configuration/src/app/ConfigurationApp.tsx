@@ -16,6 +16,8 @@ import { connectionObjectType } from '../integrations/connectionType.ts';
 import { integrationRoutes } from '../integrations/routes.tsx';
 import { ChannelEditorPage } from '../notifications/ChannelEditor.tsx';
 import { channelObjectType } from '../notifications/channels.ts';
+import { ContactEditor } from '../notifications/ContactEditor.tsx';
+import { contactObjectType } from '../notifications/contacts.ts';
 import { NotificationsPage } from '../notifications/NotificationsPage.tsx';
 import { RosterEditor } from '../notifications/RosterEditor.tsx';
 import { RosterPlanPage } from '../notifications/RosterPlan.tsx';
@@ -88,6 +90,7 @@ const builtSections: RouteObject[] = [
   { path: 'config/procedures/:id', element: <ProcedureEditor /> },
   { path: 'config/notifications', element: <NotificationsPage /> },
   { path: 'config/notifications/channels/:id', element: <ChannelEditorPage /> },
+  { path: 'config/notifications/contacts/:id', element: <ContactEditor /> },
   { path: 'config/notifications/rosters/:id', element: <RosterEditor /> },
   { path: 'config/notifications/rosters/:id/plan', element: <RosterPlanPage /> },
   { path: 'config/report-templates', element: <TemplatesPage /> },
@@ -166,6 +169,7 @@ export function createConfigurationExtension(options: ConfigurationOptions = {})
     ...alarmObjectTypes,
     channelObjectType,
     rosterObjectType,
+    contactObjectType,
     templateObjectType,
     grantsObjectType,
   ];

@@ -45,7 +45,9 @@ internal sealed class ContactService(NotificationConfigStore store, OutboxStore 
     public async Task<Result> DeleteAsync(ContactId id, UserId actor, CancellationToken ct)
     {
         // Checked with the write: another node may put them into a roster at the same moment.
-        var deleted = await store.DeleteContactAsync(id, stored => RosterService.Uses(stored, id, []) ? Error.Conflict(NotificationErrors.ContactInUse, ("id", id.Value)) : null, ct).ConfigureAwait(false);
+        var deleted = await store.DeleteContactAsync(id, stored => RosterService.Naming(stored, id, []) is { Count: > 0 } rosters
+            ? Error.Conflict(NotificationErrors.ContactInUse, ("id", id.Value), ("reason", string.Join(", ", rosters)))
+            : null, ct).ConfigureAwait(false);
         if (!deleted.IsSuccess)
         {
             return deleted;
@@ -92,7 +94,7 @@ internal sealed class ContactService(NotificationConfigStore store, OutboxStore 
 
         if (document.Email is null && document.Phone is null)
         {
-            problems.Add(new("/email", NotificationErrors.RecipientNoAddress, "missing"));
+            problems.Add(new("/email", NotificationErrors.ContactInvalid, "no_address"));
         }
 
         if (document.TimeZone is { } zone && NodaTime.DateTimeZoneProviders.Tzdb.GetZoneOrNull(zone) is null)

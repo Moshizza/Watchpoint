@@ -882,8 +882,8 @@
     },
     "contact": {
       "not_found": "Contact {id} was not found.",
-      "invalid": "The contact is invalid ({reason}).",
-      "in_use": "Contact {id} is named in an on-call roster. Take it out of the roster first."
+      "invalid": "{reason, select, missing {This is needed.} time_zone {This time zone does not exist.} no_address {A contact needs an e-mail address or a phone number.} other {The contact is invalid. Check the marked fields.}}",
+      "in_use": "This contact is named in on-call rosters: {reason}. Take it out of them first."
     },
     "roster": {
       "not_found": "On-call roster {id} was not found.",

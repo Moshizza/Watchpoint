@@ -1525,7 +1525,9 @@
       "leaveText": "Your unsaved changes are lost.",
       "leave": "Leave",
       "confirmNeeded": "This change can only be published after you confirm your identity. Save it in a draft, then publish the draft.",
-      "saveInNewDraft": "Save in a new draft"
+      "saveInNewDraft": "Save in a new draft",
+      "deletedInDraft": "Deleted in the draft. It is gone when the draft is published.",
+      "keep": "Keep it"
     },
     "problems": {
       "title": "Problems",
@@ -3595,9 +3597,25 @@
           "friday": "Fri",
           "saturday": "Sat",
           "sunday": "Sun"
-        },
-        "newInDraft": "A new roster is made in a draft. Choose or make one on the left."
-      }
+        }
+      },
+      "contact": "External contact",
+      "contacts": {
+        "title": "External contacts",
+        "new": "New contact",
+        "none": "There is no contact yet. A contact is somebody without an account who gets messages.",
+        "name": "Name",
+        "email": "E-mail",
+        "phone": "Phone",
+        "phoneHint": "With the country code: +33612345678.",
+        "language": "Language",
+        "languageHint": "Messages to them are written in it.",
+        "usual": "Usual",
+        "timeZone": "Time zone",
+        "preferredChannels": "Send by",
+        "notes": "Notes"
+      },
+      "newInDraft": "A new roster or contact is made in a draft. Choose or make one on the left."
     }
   },
   "jobs": {
