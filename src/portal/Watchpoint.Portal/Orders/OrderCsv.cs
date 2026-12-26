@@ -12,6 +12,7 @@ namespace Watchpoint.Portal.Orders;
 internal static class OrderCsv
 {
     private static readonly string[] _columns = ["order", "customer", "partner", "model", "until", "site", "product", "quantity"];
+    private const string Countries = "countries"; // the only one that may be missing
 
     public static Outcome<IReadOnlyList<NewOrder>> Read(string text)
     {
@@ -22,7 +23,7 @@ internal static class OrderCsv
         }
 
         var names = header.Fields.Select(f => f.Trim().ToLowerInvariant()).ToList();
-        if (names.Count != _columns.Length || !_columns.All(names.Contains))
+        if (!_columns.All(names.Contains) || names.Except(_columns).Any(n => n != Countries) || names.Distinct().Count() != names.Count)
         {
             return Problems.CsvInvalid with { Lines = [new(header.Line, "columns")] };
         }
@@ -56,7 +57,7 @@ internal static class OrderCsv
             }
             else
             {
-                var head = new NewOrder(Field("order"), Field("customer"), model, until, [], Field("partner") is { Length: > 0 } partner ? partner : null);
+                var head = new NewOrder(Field("order"), Field("customer"), model, until, [], Field("partner") is { Length: > 0 } partner ? partner : null, names.Contains(Countries) ? Field(Countries) : null);
                 var order = orders.TryGetValue(head.Number, out var known) ? known : orders[head.Number] = head with { Lines = new List<NewOrderLine>() };
                 if (order with { Lines = head.Lines } != head)
                 {

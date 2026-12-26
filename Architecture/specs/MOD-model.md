@@ -103,6 +103,11 @@ public enum OverallState { Unknown, Normal, NormalActive, Warning, Offline, Faul
 public enum Risk { Normal, Sensitive, Critical }
 ```
 
+**A group of devices** (place, zone, list) shows the state that comes last in `Disabled`, `Normal`, `NormalActive`, `Unknown`,
+`Maintenance`, `Warning`, `Offline`, `Fault`, `Alarm`. `Unknown` is above the calm states: a place does not look well while a part of
+it is not seen. The properties of one device keep the order of `Severity` (§5.4). The server sends numbers by state; the clients
+take the state of the group from them (`worstState`, UIC).
+
 ### 4.2 Catalogue
 
 ```csharp
