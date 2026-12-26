@@ -882,12 +882,12 @@
     },
     "contact": {
       "not_found": "Le contact {id} est introuvable.",
-      "invalid": "Le contact est invalide ({reason}).",
-      "in_use": "Le contact {id} figure dans un planning d’astreinte. Retirez-le d’abord du planning."
+      "invalid": "{reason, select, missing {Ceci est obligatoire.} time_zone {Ce fuseau horaire n’existe pas.} no_address {Un contact a besoin d’une adresse e-mail ou d’un numéro de téléphone.} other {Le contact est invalide. Vérifiez les champs marqués.}}",
+      "in_use": "Ce contact figure dans des plannings d’astreinte : {reason}. Retirez-le d’abord de ces plannings."
     },
     "roster": {
       "not_found": "Le planning d’astreinte {id} est introuvable.",
-      "invalid": "Le planning d’astreinte est invalide ({reason}).",
+      "invalid": "{reason, select, missing {Ceci est obligatoire.} too_many {Il y en a trop.} time_zone {Ce fuseau horaire n’existe pas.} recipient {Quelqu’un ici n’existe plus ou ne peut pas être indiqué ici.} before_from {Le dernier jour est avant le premier.} calendar {Ce calendrier n’existe pas.} no_usable_address {Aucun message ne peut atteindre quelqu’un ici : au moins un doit avoir une adresse vérifiée et un canal pour elle.} other {Le planning d’astreinte est invalide. Vérifiez les champs marqués.}}",
       "in_use": "Des règles d’alarme utilisent ce planning d’astreinte : {reason}. Modifiez-les d’abord."
     },
     "subscription": {

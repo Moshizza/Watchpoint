@@ -141,6 +141,71 @@ public sealed class RosterTests : IDisposable
     }
 
     [Fact]
+    public async Task NOT_U_123_The_plan_of_some_days_has_every_change_and_the_gaps()
+    {
+        await _h.AddChannelsAsync();
+        var (ada, eve, swap) = (await _h.VerifiedUserAsync("Ada"), await _h.VerifiedUserAsync("Eve"), await _h.VerifiedUserAsync("Sam"));
+        var unverified = _h.Users.Add("Bob", email: "bob@example.com");
+        var id = RosterId.New();
+        var document = new RosterDocument("Guards", null,
+        [
+            new RosterEntryDocument(20, null, [new RosterShift(_everyDay, new(20, 0), new(8, 0))], null, null, [Of(ada)]),
+            new RosterEntryDocument(10, null, [new RosterShift(_everyDay, new(20, 0), new(8, 0))], new(2026, 12, 19), new(2026, 12, 19), [Of(swap)]),
+            new RosterEntryDocument(5, "holidays", null, null, null, [Of(unverified)]),
+        ], [Of(eve)]);
+        _h.Calendar.Periods["holidays"] = (new(2026, 12, 18, 12, 0, 0, TimeSpan.FromHours(1)), new(2026, 12, 18, 13, 30, 0, TimeSpan.FromHours(1)));
+        (await _h.Rosters.SaveAsync(id, document, 0, _actor, Ct)).IsSuccess.ShouldBeTrue();
+
+        async Task<List<string>> PlanAsync(DateOnly from, DateOnly to)
+        {
+            var plan = (await _h.Rosters.PlanAsync(id, from, to, Ct)).Value;
+            (plan.TimeZone, plan.Fallback.Single().Name).ShouldBe(("Europe/Paris", "Eve"));
+            var zone = TimeZoneInfo.FindSystemTimeZoneById(plan.TimeZone);
+            return [.. plan.Days.Select(d => $"{d.Date:MM-dd} " + string.Join(", ", d.Spans.Select(s =>
+                $"{TimeZoneInfo.ConvertTime(s.From, zone):HH:mm}-{TimeZoneInfo.ConvertTime(s.To, zone):HH:mm} {string.Join("+", s.OnDuty.Select(p => p.Name))}{(s.UsesFallback ? "!" : null)}")))];
+        }
+
+        // Nights belong to the day on which they begin, the days show what is of them; "!" = only the fallback is told.
+        (await PlanAsync(new(2026, 12, 18), new(2026, 12, 20))).ShouldBe(
+        [
+            "12-18 00:00-08:00 Ada, 08:00-12:00 !, 12:00-13:30 Bob!, 13:30-20:00 !, 20:00-00:00 Ada",
+            "12-19 00:00-08:00 Ada, 08:00-20:00 !, 20:00-00:00 Sam",
+            "12-20 00:00-08:00 Sam, 08:00-20:00 !, 20:00-00:00 Ada",
+        ]);
+
+        // The day the clock goes forward has 23 hours, and none of them is missing.
+        var spring = (await _h.Rosters.PlanAsync(id, new(2027, 3, 28), new(2027, 3, 28), Ct)).Value.Days.Single();
+        (spring.Spans[^1].To - spring.Spans[0].From).ShouldBe(TimeSpan.FromHours(23));
+        (spring.Spans[0].To - spring.Spans[0].From).ShouldBe(TimeSpan.FromHours(7));
+    }
+
+    [Fact]
+    public async Task NOT_U_123_The_plan_of_the_hour_that_comes_twice_and_the_limit_of_its_days()
+    {
+        await _h.AddChannelsAsync();
+        var ada = await _h.VerifiedUserAsync("Ada");
+        var id = RosterId.New();
+        var document = new RosterDocument("Guards", null, [new RosterEntryDocument(1, null, [new RosterShift(_everyDay, new(2, 0), new(2, 30))], null, null, [Of(ada)])], [Of(ada)]);
+        (await _h.Rosters.SaveAsync(id, document, 0, _actor, Ct)).IsSuccess.ShouldBeTrue();
+        var autumn = (await _h.Rosters.PlanAsync(id, new(2026, 10, 25), new(2026, 10, 25), Ct)).Value.Days.Single();
+        autumn.Spans.Count(s => s.OnDuty.Count == 1).ShouldBe(2, "as for a single instant (NOT-U-053)");
+        foreach (var span in autumn.Spans)
+        {
+            foreach (var at in new[] { span.From, span.To.AddSeconds(-1) })
+            {
+                (await _h.Rosters.OnDutyAsync(id, at, Ct)).Value.OnDuty.Count.ShouldBe(span.OnDuty.Count, $"{at}");
+            }
+        }
+
+        var first = new DateOnly(2026, 12, 1);
+        (await _h.Rosters.PlanAsync(id, first, first.AddDays(61), Ct)).Value.Days.Count.ShouldBe(62);
+        (await _h.Rosters.PlanAsync(id, first, first.AddDays(62), Ct)).Error.Code.Value.ShouldBe(NotificationErrors.RosterInvalid);
+        (await _h.Rosters.PlanAsync(id, first, first.AddDays(-1), Ct)).Error.Code.Value.ShouldBe(NotificationErrors.RosterInvalid);
+        (await _h.Rosters.PlanAsync(id, DateOnly.MaxValue, DateOnly.MaxValue, Ct)).Error.Code.Value.ShouldBe(NotificationErrors.RosterInvalid);
+        (await _h.Rosters.PlanAsync(RosterId.New(), first, first, Ct)).Error.Code.Value.ShouldBe(NotificationErrors.RosterNotFound);
+    }
+
+    [Fact]
     public async Task NOT_U_089_Nobody_on_duty_or_nobody_who_can_be_reached_goes_to_the_fallback()
     {
         await _h.AddChannelsAsync();
@@ -330,9 +395,12 @@ public sealed class RosterTests : IDisposable
 
         await _h.Config.LoadAsync(Ct);
         (await rosterType.LoadAsync(rosterId, Ct))!.Ref.ShouldBe(addRoster.Ref);
-        (await _h.Contacts.DeleteAsync(new ContactId(contact), _actor, Ct)).Error.Code.Value.ShouldBe(NotificationErrors.ContactInUse);
+        var refused = (await _h.Contacts.DeleteAsync(new ContactId(contact), _actor, Ct)).Error;
+        refused.Code.Value.ShouldBe(NotificationErrors.ContactInUse);
+        refused.Args["reason"].ShouldBe("Guards", "the rosters to change first");
         var remove = Entry(contactType.Type, contact, EntryOperation.Delete, null);
-        (await contactType.ValidateAsync(remove, new Draft(remove), Ct)).ShouldHaveSingleItem().Code.ShouldBe(NotificationErrors.ContactInUse);
+        var problem = (await contactType.ValidateAsync(remove, new Draft(remove), Ct)).ShouldHaveSingleItem();
+        (problem.Code, problem.Args["reason"]).ShouldBe((NotificationErrors.ContactInUse, "Guards"));
         (await contactType.ValidateAsync(remove, new Draft(remove, Entry(rosterType.Type, rosterId, EntryOperation.Delete, null)), Ct)).ShouldBeEmpty();
 
         // The erasure of a person is not held up; health says that the roster has no fallback any more.
