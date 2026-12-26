@@ -19,7 +19,7 @@ using FileInfo = Watchpoint.Files.Contracts.FileInfo;
 
 namespace Watchpoint.Alarms.Tests;
 
-/// <summary>The files of comments on alarms (spec ALM §7.4).</summary>
+/// <summary>The files of comments on alarms (spec ALM §7.5).</summary>
 [Trait("layer", "U")]
 [Trait("spec", "ALM")]
 public sealed class AttachmentTests : AlarmRig

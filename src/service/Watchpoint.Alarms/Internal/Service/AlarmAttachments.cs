@@ -12,7 +12,7 @@ using FileInfo = Watchpoint.Files.Contracts.FileInfo;
 namespace Watchpoint.Alarms.Internal.Service;
 
 /// <summary>
-/// The files of comments on alarms (spec ALM §7.4). A file is sent for one alarm and belongs to it from then on: the reference is stored with
+/// The files of comments on alarms (spec ALM §7.5). A file is sent for one alarm and belongs to it from then on: the reference is stored with
 /// the file, so that it is neither collected nor used for another alarm before the comment is written.
 /// </summary>
 internal static class AlarmAttachments
@@ -106,7 +106,7 @@ internal static class AlarmAttachments
 }
 
 /// <summary>
-/// Who may send, open and delete the files of alarms (spec ALM §7.4, FIL §6.1): whoever may comment on the alarm sends, whoever sees the alarm
+/// Who may send, open and delete the files of alarms (spec ALM §7.5, FIL §6.1): whoever may comment on the alarm sends, whoever sees the alarm
 /// opens, and nobody deletes.
 /// </summary>
 /// <param name="runtime">The alarms.</param>
@@ -171,7 +171,7 @@ internal sealed class AlarmAttachmentPolicy(AlarmRuntime runtime, AlarmActionRig
     public ValueTask<bool> CanDeleteAsync(FileInfo file, IReadOnlyList<FileRef> references, ICurrentUser user, CancellationToken ct) => ValueTask.FromResult(false);
 }
 
-/// <summary>Checks the files a comment names (spec ALM §7.4).</summary>
+/// <summary>Checks the files a comment names (spec ALM §7.5).</summary>
 /// <param name="files">The files; <see langword="null"/> without the files module.</param>
 /// <param name="references">The entities that use them.</param>
 /// <param name="time">The clock.</param>

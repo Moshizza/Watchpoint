@@ -10,7 +10,7 @@ using Watchpoint.Kernel.Time;
 namespace Watchpoint.Alarms.Internal.Service;
 
 /// <summary>
-/// Lets go of the files that no comment names and of those of alarms that the retention of the history has removed (spec ALM §7.4), once a day on
+/// Lets go of the files that no comment names and of those of alarms that the retention of the history has removed (spec ALM §7.5), once a day on
 /// one node; the collector of the files module then deletes them.
 /// </summary>
 /// <param name="runtime">The alarms.</param>
