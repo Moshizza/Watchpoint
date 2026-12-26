@@ -11,6 +11,10 @@ internal sealed class FakeLicenceClassResolver : IDeviceLicenceClassResolver
     public Dictionary<TypeRef, LicenceClass> Classes { get; } = [];
 
     public LicenceClass? Resolve(TypeRef type) => Classes.TryGetValue(type, out var value) ? value : null;
+
+    public Dictionary<TypeRef, Category> Categories { get; } = [];
+
+    public Category? CategoryOf(TypeRef type) => Categories.TryGetValue(type, out var value) ? value : null;
 }
 
 internal sealed class FakeMobileUserSightings : IMobileUserSightings

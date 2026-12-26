@@ -196,6 +196,21 @@ flowchart LR
 | MFA | TOTP (authenticator apps), WebAuthn/passkeys and FIDO2 security keys; enforcement per user/group/permission (e.g. MFA required for configuration) |
 | Workstation sign-in | Desktop client can be bound to a workstation identity (certificate issued at enrolment), enabling workstation restrictions and kiosk mode |
 
+### 4.1 Two-step verification at the desktop
+
+After the password, the desktop client asks for the six digits of the authenticator app. A user who has none yet, on a
+site that asks for one (by default: administrators), sets it up at the first sign-in: scan the QR code or type the key,
+enter a first code, then keep the ten **recovery codes**. They are shown once.
+
+Somebody who lost the device has three ways:
+
+1. **A recovery code** instead of the six digits (*Use a recovery code*). Each works once.
+2. **An administrator** resets the two-step verification of the account (*Users → the user → Security → Reset MFA*); the
+   next sign-in starts the set-up again.
+3. **The break-glass account**, when nobody else can sign in as an administrator.
+
+### 4.2 Emergency access
+
 Emergency access: a sealed **break-glass** local administrator account, usable even when the
 directory/IdP is unreachable, with mandatory reason and loud audit + notification.
 

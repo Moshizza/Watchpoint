@@ -223,6 +223,14 @@ public sealed class IdentityConfigDocuments(IIdentityConfiguration identity, IId
     };
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<ConfigDocument>> LoadManyAsync(string type, IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        var wanted = ids.ToHashSet();
+        return await ListAsync(type, ct).Where(d => wanted.Contains(d.Ref.Id)).ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async IAsyncEnumerable<ConfigDocument> ListAsync(string type, [EnumeratorCancellation] CancellationToken ct)
     {
         if (type == IdentityDocuments.UserType)

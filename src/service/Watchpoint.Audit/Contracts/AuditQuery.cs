@@ -23,4 +23,8 @@ public sealed record AuditQuery(
     AuditSeverity? MinSeverity = null,
     Guid? CorrelationId = null,
     string? Text = null,
-    SortDirection Sort = SortDirection.Descending);
+    SortDirection Sort = SortDirection.Descending)
+{
+    /// <summary>Gets who reads the entries, for the names of the objects; <see langword="null"/> for none.</summary>
+    public AuditReader? Reader { get; init; }
+}

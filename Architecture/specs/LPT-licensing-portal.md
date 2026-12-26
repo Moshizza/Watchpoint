@@ -336,6 +336,22 @@ and the portal hands the file out no more. A site that never checks in is not re
 - Data protection: customer contacts' personal data managed under the company's privacy policy
   (export/erase tools for accounts).
 
+### 10.1 Containers
+
+`src/portal/container`: `Dockerfile` (targets `portal` and `signer`), `build.sh`, `prepare.sh`, `compose.yaml`, examples of the settings and of the
+proxy. How to run it: `docs/operations/licensing-portal.md`.
+
+- Base image without shell, pinned by digest; user 1654, read-only file system, no capabilities. What a program keeps is in `/data`.
+- Three networks: `front` (portal; the proxy comes through its gateway, the only known proxy), `database` and `signing` without a way out. The
+  portal listens on 127.0.0.1 only, the signer on no port of the machine.
+- **Secrets are files** in `/run/secrets`, each named like its setting (`Portal__Mail__Password`); this holds for portal, `migrate` and signer. None
+  is in an environment variable or in an image.
+- `migrate` runs as the owner of the database, creates the portal's login the first time, and ends before the portal starts.
+- Health check: the program with the argument `ready`. The portal asks its own `/health/ready`; the signer only connects to its port, which is open
+  once key, certificate and signature file are there.
+- The portal's images have no setting that adds a key. The container tests put a program of their own into the portal's container instead
+  (`tests/portal/Watchpoint.Portal.TestHost`).
+
 ## 11. Observability
 
 | EventId | Level | Message |
@@ -362,6 +378,19 @@ and the portal hands the file out no more. A site that never checks in is not re
 
 Health: `/health/live`, `/health/ready` (the database answers).
 
+With `Portal:Telemetry:Endpoint` the portal sends metrics and traces with OTLP (gRPC); without it nothing leaves. Besides those of ASP.NET Core and
+the runtime:
+
+| Metric | What |
+|---|---|
+| `portal.requests` {status} | Requests that reached a status |
+| `portal.review.duration` {status} | Hours from the arrival to the decision |
+| `portal.signer.answers` {code} | Answers of the signer, with the code of gRPC |
+| `portal.mails.not_sent` | E-mails that were not sent |
+
+No name, address, id, query or path is in them: a trace has the pattern of the path, because the id of a request opens its answer (§8). The
+signer sends nothing.
+
 ## 12. Tests
 
 | Id | Test |
@@ -381,14 +410,14 @@ Health: `/health/live`, `/health/ready` (the database answers).
 | LPT-U-059…066 | Licensing team UI: queue filters/SLA, comparison table, anomaly display, draft diff, approve/reject flows, second approval |
 | LPT-U-067…070 | Sales UI orders, renewals reminders scheduling, reporting views, accessibility checks |
 | LPT-I-001 | Full stack in docker compose (portal, signer with SoftHSM2, PostgreSQL, Mailpit) |
-| LPT-I-002 | Online activation from a real Watchpoint node container (LIC-I-003 counterpart) |
+| LPT-I-002 | Online activation against the containers with the code that a node uses (`Licensing.Format`); a whole node does it in E-060 (T7.05) |
 | LPT-I-003 | Offline file round trip |
 | LPT-I-004 | Rehost with 3/5 footprint changes flagged and approved |
 | LPT-I-005 | Online-validated check-ins and duplicate detection |
 | LPT-I-006 | Signer unreachable → issuance fails cleanly, request stays approved-not-issued, retry |
 | LPT-I-007 | Renewal issuance and site auto-download |
-| LPT-I-008 | Security: OWASP ZAP baseline scan (free) on the UI/API, no high findings |
-| LPT-I-009 | Backup/restore of portal database |
+| LPT-I-008 | Security: OWASP ZAP baseline scan (free) on the UI/API, no finding of risk medium or high |
+| LPT-I-009 | Database, keys and signature file come back from copies on new volumes, with the commands of the operator's page; no number is used twice |
 | LPT-I-010 | Load: 1,000 check-ins/min |
 
 ## 13. Tasks
@@ -416,6 +445,7 @@ Health: `/health/live`, `/health/ready` (the database answers).
 | `Portal:StaffSignIn:Authority`, `ClientId`, `ClientSecret` | None: no staff sign-in |
 | `Portal:StaffSignIn:SecondFactorMethods` | `mfa` (values of `amr`) |
 | `Portal:StaffSignIn:FirstAdministrator` | None (the `sub` of a person) |
+| `Portal:Telemetry:Endpoint` | None: nothing is sent |
 | `Portal:Mail:Host`, `Port`, `User`, `Password`, `From` | None: no e-mail is sent; port 587. Always encrypted |
 
 The signer:

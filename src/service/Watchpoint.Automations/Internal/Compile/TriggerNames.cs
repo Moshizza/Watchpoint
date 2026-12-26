@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Watchpoint.Automations.Contracts;
 using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Expressions.Contracts;
 using Watchpoint.Model.Contracts;
@@ -18,7 +19,7 @@ internal static class TriggerNames
         ArgumentNullException.ThrowIfNull(trigger);
         ArgumentNullException.ThrowIfNull(types);
         Dictionary<string, ExprType> members = new(StringComparer.Ordinal) { ["time"] = ExprType.Timestamp };
-        if (trigger is not Trigger.Manual)
+        if (trigger.HasDevice)
         {
             members["device"] = ExprType.String;
             members["deviceName"] = ExprType.String;
@@ -48,6 +49,14 @@ internal static class TriggerNames
             case Trigger.Manual m:
                 members["user"] = ExprType.String;
                 members["parameters"] = ExprType.ObjectOf(m.Parameters.ToDictionary(p => p.Name, p => p.Type, StringComparer.Ordinal));
+                break;
+            case Trigger.Schedule { When: AutomationTimes.Calendar }:
+                members["edge"] = ExprType.EnumString(["start", "end"]);
+                break;
+            case Trigger.Maintenance:
+                members["change"] = ExprType.EnumString(["started", "ended"]);
+                members["period"] = ExprType.String;
+                members["wholeSite"] = ExprType.Bool;
                 break;
         }
 

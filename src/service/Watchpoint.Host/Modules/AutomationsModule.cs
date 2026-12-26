@@ -3,6 +3,7 @@ using Watchpoint.Events.Contracts;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Hosting;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Maintenance.Contracts;
 using Watchpoint.Pipeline.Contracts;
@@ -26,7 +27,9 @@ public sealed class AutomationsModule : IWatchpointModule
         services.AddSingleton<IAutomationReports, Reports>();
         services.AddSingleton<IAutomationEffects, AutomationEffects>();
         services.AddSingleton<IAutomationHealthSource, Faults>();
-        services.AddSingleton<IAutomationMaintenance>(sp => new Maintenance(sp.GetService<IMaintenanceStatus>(), sp.GetRequiredService<IRegistryReader>()));
+        services.AddSingleton<IAutomationMaintenance>(sp => new Maintenance(sp.GetService<IMaintenanceStatus>(), sp.GetService<IMaintenanceService>(), sp.GetRequiredService<IRegistryReader>()));
+        services.AddSingleton<IAutomationTimes, Times>();
+        services.AddSingleton<ITriggerOwner, TimesOwner>();
         services.AddStartupTask<LoadTask>();
         services.AddStartupTask<StartTask>();
     }
@@ -37,6 +40,41 @@ public sealed class AutomationsModule : IWatchpointModule
     private sealed class Calendars(ICalendarService calendars) : IActiveCalendars
     {
         public bool IsActive(string calendar, DateTimeOffset at) => calendars.IsActive(calendar, at);
+    }
+
+    /// <summary>The times of the automations as time triggers of SCH (AUT §6).</summary>
+    private sealed class Times(ITimeTriggerService triggers) : IAutomationTimes
+    {
+        public const string Owner = "automations";
+
+        public bool CanRead(AutomationTimes times) => times is not AutomationTimes.Cron cron || TimeTriggerService.IsCron(cron.Expression);
+
+        public bool EverCome(AutomationTimes times) => TimeTriggerService.EverFires(SpecOf(times, null));
+
+        // The last time that was missed: the automation decides whether it is too old, and shows it when it is.
+        public IDisposable Register(string key, AutomationTimes times, string timeZone, Func<TimeCame, CancellationToken, ValueTask> came) =>
+            triggers.Register(Owner, key, SpecOf(times, timeZone), MissedPolicy.FireLast, (fired, ct) => came(new TimeCame(fired.ScheduledAt, fired.LeftOut, fired.LeftOutSince), ct));
+
+        private static TriggerSpec SpecOf(AutomationTimes times, string? timeZone) => times switch
+        {
+            AutomationTimes.Cron cron => new TriggerSpec.Cron(cron.Expression, timeZone),
+            AutomationTimes.Calendar calendar => new TriggerSpec.CalendarEdge(calendar.Key,
+                calendar.Edge switch { PeriodSide.Start => EdgeKind.Start, PeriodSide.End => EdgeKind.End, _ => EdgeKind.Both }),
+            AutomationTimes.Sun sun => new TriggerSpec.Sun(sun.Event == SunSide.Sunrise ? SunEvent.Sunrise : SunEvent.Sunset, sun.Offset, null, new GeoPoint(sun.Latitude, sun.Longitude, null)),
+            _ => throw new InvalidOperationException(times.GetType().Name),
+        };
+    }
+
+    /// <summary>Also the automations another node took, and a new time zone of the site (spec SCH §5).</summary>
+    private sealed class TimesOwner(IServiceProvider services) : ITriggerOwner
+    {
+        public string Owner => Times.Owner;
+
+        public Task RegisterTriggersAsync(CancellationToken ct)
+        {
+            Watchpoint.Automations.AutomationsModule.RegisterTimes(services);
+            return Task.CompletedTask;
+        }
     }
 
     /// <summary>The system event about runs that were ended (AUT §7.1).</summary>
@@ -56,14 +94,45 @@ public sealed class AutomationsModule : IWatchpointModule
             }, null, RecordOrigin.System, ct);
     }
 
-    /// <summary>The maintenance periods that pause automations (AUT §7.5): of the whole site, or of a location the automation is in.</summary>
-    private sealed class Maintenance(IMaintenanceStatus? status, IRegistryReader registry) : IAutomationMaintenance
+    /// <summary>The maintenance periods: they start automations (AUT §6) and pause them (AUT §7.5), those of the whole site or of a location the automation is in.</summary>
+    private sealed class Maintenance : IAutomationMaintenance
     {
+        private readonly IMaintenanceStatus? _status;
+        private readonly IMaintenanceService? _periods;
+        private readonly IRegistryReader _registry;
+
+        public Maintenance(IMaintenanceStatus? status, IMaintenanceService? periods, IRegistryReader registry)
+        {
+            (_status, _periods, _registry) = (status, periods, registry);
+            if (status is not null)
+            {
+                status.Changed += _ => Changed?.Invoke();
+            }
+        }
+
+        public event Action? Changed;
+
+        public async Task<IReadOnlyList<MaintenanceHappened>> RecentAsync(DateTimeOffset since, CancellationToken ct)
+        {
+            if (_status is null || _periods is null)
+            {
+                return [];
+            }
+
+            // By their start, the last ones first: a period that ended a moment ago can have started weeks before.
+            var periods = await _periods.HistoryAsync(DateTimeOffset.MinValue, DateTimeOffset.MaxValue, new PageRequest(PageRequest.MaxLimit), ct).ConfigureAwait(false);
+            var active = _status.Active.Select(p => p.Id).ToHashSet();
+            return [.. periods.Items.Where(p => p.IsActive == active.Contains(p.Id)).SelectMany(p => new[]
+            {
+                (Change: MaintenanceEdge.Started, At: (DateTimeOffset?)p.StartedAt, Period: p), (Change: MaintenanceEdge.Ended, At: p.EndedAt, Period: p),
+            }).Where(c => c.At >= since).Select(c => new MaintenanceHappened(c.Period.Id, c.Change, c.At!.Value, c.Period.Scope.WholeSite ? [] : c.Period.Scope.Locations ?? []))];
+        }
+
         public bool Pauses(LocationId? place)
         {
-            var periods = status?.Active.Where(p => p.PauseNonSafetyAutomations).ToList() ?? [];
+            var periods = _status?.Active.Where(p => p.PauseNonSafetyAutomations).ToList() ?? [];
             return periods.Count > 0 && (periods.Exists(p => p.Scope.WholeSite)
-                || (place is { } at && registry.GetAncestors(at).Select(l => l.Id).Append(at).Intersect(periods.SelectMany(p => p.Scope.Locations ?? [])).Any()));
+                || (place is { } at && _registry.GetAncestors(at).Select(l => l.Id).Append(at).Intersect(periods.SelectMany(p => p.Scope.Locations ?? [])).Any()));
         }
     }
 

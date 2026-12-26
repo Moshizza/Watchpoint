@@ -21,7 +21,7 @@ internal sealed class AuditQueryService(IAuditStore store, IAuditLabelResolver l
             return rows.Error;
         }
 
-        var entries = await ToEntriesAsync(rows.Value.Rows, "en", ct).ConfigureAwait(false);
+        var entries = await ToEntriesAsync(rows.Value.Rows, query.Reader, query.Reader?.Language ?? "en", ct).ConfigureAwait(false);
         return new Page<AuditEntry>(entries, rows.Value.NextCursor);
     }
 
@@ -50,19 +50,19 @@ internal sealed class AuditQueryService(IAuditStore store, IAuditLabelResolver l
         return (pageRows, hasMore ? Encode(pageRows[^1]) : null);
     }
 
-    public async Task<AuditEntry?> GetAsync(long id, CancellationToken ct)
+    public async Task<AuditEntry?> GetAsync(long id, AuditReader? reader, CancellationToken ct)
     {
         var row = await store.GetAsync(id, ct).ConfigureAwait(false);
-        return row is null ? null : (await ToEntriesAsync([row], "en", ct).ConfigureAwait(false))[0];
+        return row is null ? null : (await ToEntriesAsync([row], reader, reader?.Language ?? "en", ct).ConfigureAwait(false))[0];
     }
 
-    public async Task<IReadOnlyList<AuditEntry>> ToEntriesAsync(IReadOnlyList<AuditRow> rows, string language, CancellationToken ct)
+    public async Task<IReadOnlyList<AuditEntry>> ToEntriesAsync(IReadOnlyList<AuditRow> rows, AuditReader? reader, string language, CancellationToken ct)
     {
         var parsed = rows.Select(r => (Row: r, Objects: JsonSerializer.Deserialize(r.ObjectsJson, AuditJsonContext.Default.StoredObjectArray) ?? [])).ToList();
         var wanted = parsed.SelectMany(p => p.Objects).Where(o => o.Id.HasValue).Select(o => (o.Type, o.Id!.Value)).Distinct().ToList();
-        var resolved = wanted.Count == 0
-            ? new Dictionary<(string Type, Guid Id), string>()
-            : await labels.ResolveAsync(wanted, ct).ConfigureAwait(false);
+        var resolved = wanted.Count == 0 || reader is null
+            ? new Dictionary<(string Type, Guid Id), AuditObjectLabel>()
+            : await labels.ResolveAsync(wanted, reader, ct).ConfigureAwait(false);
         List<AuditEntry> result = new(parsed.Count);
         foreach (var (row, objects) in parsed)
         {
@@ -78,7 +78,9 @@ internal sealed class AuditQueryService(IAuditStore store, IAuditLabelResolver l
                 row.Id, row.ChainId, row.Sequence, row.OccurredAt, row.RecordedAt, action, labels.ActionLabel(action, language),
                 (AuditOutcome)row.Outcome, (AuditSeverity)row.Severity,
                 JsonSerializer.Deserialize(row.ActorJson, AuditJsonContext.Default.AuditActor)!,
-                [.. objects.Select(o => new AuditObjectRef(o.Type, o.Id, o.Id is { } id && resolved.TryGetValue((o.Type, id), out var label) ? label : null))],
+                [.. objects.Select(o => o.Id is { } id && resolved.TryGetValue((o.Type, id), out var label)
+                    ? new AuditObjectRef(o.Type, id, label.Name) { Deleted = label.Deleted }
+                    : new AuditObjectRef(o.Type, o.Id))],
                 row.Reason, details, row.CorrelationId));
         }
 
