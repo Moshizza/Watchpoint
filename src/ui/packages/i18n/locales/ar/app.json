@@ -196,9 +196,11 @@
       },
       "video": {
         "bookmarkCreated": "تم وضع إشارة مرجعية في تسجيل",
+        "exportApproved": "تمت الموافقة على تصدير تسجيلات",
         "exportCancelled": "تم إلغاء تصدير تسجيلات",
         "exportFailed": "فشل تصدير تسجيلات",
         "exportReady": "تم تصدير تسجيلات",
+        "exportRejected": "رفض الشخص الثاني تصدير تسجيلات",
         "exportRequested": "طُلب تصدير تسجيلات",
         "liveViewed": "تمت مشاهدة الفيديو المباشر",
         "playbackStarted": "تم فتح تسجيل",

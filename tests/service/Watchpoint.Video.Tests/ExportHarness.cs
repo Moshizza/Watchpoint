@@ -41,7 +41,7 @@ internal sealed class ExportHarness : IDbContextFactory<VideoDbContext>, IAsyncD
         Store = new ExportStore(this);
         Passwords = new ExportPasswords(Vault, Store, Time);
         Trail = new ExportAudit(Audit, new FakeNames(), Cameras);
-        Service = new ExportService(Rights, Cameras, Proofs, Store, Passwords, Changes, Trail, Settings, Time);
+        Service = new ExportService(Rights, Cameras, Proofs, Store, Passwords, Changes, Trail, new FakeNames(), Settings, Time);
         Worker = NewWorker();
     }
 

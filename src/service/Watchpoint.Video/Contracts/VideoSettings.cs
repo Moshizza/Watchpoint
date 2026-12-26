@@ -33,6 +33,9 @@ public sealed record VideoSettings
     /// <summary>Gets how many exports of a person run at a time, on the whole site; more of them wait.</summary>
     public int MaxExportsPerUser { get; init; } = 2;
 
+    /// <summary>Gets how long an export waits for a second person.</summary>
+    public TimeSpan ExportApprovalWindow { get; init; } = TimeSpan.FromHours(4);
+
     /// <summary>Checks the values.</summary>
     /// <returns>What is wrong, or <see langword="null"/>.</returns>
     public string? Problem() =>
@@ -44,6 +47,7 @@ public sealed record VideoSettings
         : PtzHoldTime < TimeSpan.FromSeconds(1) || PtzHoldTime > TimeSpan.FromMinutes(10) ? "PtzHoldTime must be between 1 second and 10 minutes."
         : MaxExportDuration < TimeSpan.FromMinutes(1) || MaxExportDuration > TimeSpan.FromDays(1) ? "MaxExportDuration must be between 1 minute and 1 day."
         : MaxExportsPerUser is < 1 or > 100 ? "MaxExportsPerUser must be between 1 and 100."
+        : ExportApprovalWindow < TimeSpan.FromMinutes(1) || ExportApprovalWindow > TimeSpan.FromHours(12) ? "ExportApprovalWindow must be between 1 minute and 12 hours."
         : WebRtcCandidates.FirstOrDefault(c => !IsAddress(c)) is { } bad ? $"WebRtcCandidates: '{bad}' is not host or host:port."
         : null;
 

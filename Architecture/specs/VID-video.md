@@ -273,8 +273,12 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
 writes a little later than now: when it says that it has no recording of an alarm less than 10 s old, it is asked again every 2 s until then.
 
 **Exports**: the recordings of 1 to 16 cameras of one system in one file, made in the background.
-- **Rights**: `video.export`, and `video.playback` with the look back, for every camera. The grant of `video.export` can ask for a reason and for a step-up proof (RGT §5); they are taken together
+- **Rights**: `video.export`, and `video.playback` with the look back, for every camera. The grant of `video.export` can ask for a reason, a step-up proof and a second person (RGT §5); they are taken together
   over the cameras, and the proof is used up last. Refused at once: a range longer than `Video:MaxExportDuration`, a format or a password the system cannot do, cameras of several systems.
+- **The second person** (`awaitingApproval`): never who asked; they have `commands.approve`, `video.export` and the look back for every camera. For everybody else the request is not there. They see
+  the export with its cameras, range and reason and approve it, or refuse it with a reason. The first decision counts; when the export ended meanwhile the
+  answer is `not_pending`. Without a decision, or when the node died before it took effect (nobody can decide again then, and it names no second person), within `Video:ExportApprovalWindow` (4 h) it ends as
+  `video.export.approval.expired`. Until the system begins, the rights of both are asked in every round. Whether there is a password they see, not which.
 - **Where**: a row of `wp_video.exports`. The node that runs the connection makes it (`ExportWorker`, a round every 2 s), one at a time for each connection; when the connection moves or the node
   stops, the next node goes on with what the system has begun. The system is asked **once**: a start that nobody confirmed within 1 min is `video.export.interrupted`.
 - **Without an owner**: a connection that is stopped, disabled or deleted belongs to no node. What needs no system is therefore done by every node, and the first one counts: an export ends when its right is
@@ -290,8 +294,9 @@ writes a little later than now: when it says that it has no recording of an alar
 - **The password** goes from the request into the vault (SEC §6) and from there to the system; then it is deleted, also when the export ends before or is refused. One that a stopped node left without its export is deleted when a node starts. The row, the audit and the answers say that there is
   one. An export whose password is lost before it could be used fails.
 - Audit `video.exportRequested` (cameras, range, format, reason) before the row is there, `video.exportReady` (file, size, SHA-256) before the file is handed out: without the record there is no export.
-  `video.exportFailed` and `video.exportCancelled` say how it ended otherwise; FIL audits the download.
-- A person sees and ends only their own. The live topic `videoExports` has their last 50 and every change, from whichever node.
+  `video.exportApproved` and `video.exportRejected` have the second person as actor and name who asked; every later record names the second person (`decidedBy`). A decision that cannot be recorded
+  did not happen. `video.exportFailed` and `video.exportCancelled` say how it ended otherwise; FIL audits the download.
+- A person sees and ends only their own, and sees those they may decide about. The live topic `videoExports` has both (of their own the last 50) and every change, from whichever node.
 
 ## 11. API
 
@@ -308,6 +313,8 @@ writes a little later than now: when it says that it has no recording of an alar
 | `POST /api/v1/video/cameras/{id}/playback/snapshot` `{ at }` | `video.playback` | → file |
 | `POST /api/v1/video/exports` `{ cameras, from, to, format, password?, reason?, stepUpToken? }` | `video.export` | 202 → export (§10) |
 | `GET /api/v1/video/exports`, `GET …/{id}` | `video.export` | Those of the caller, newest first, paged |
+| `GET /api/v1/video/exports/approvals` | `video.export` | Those that wait for the caller (§10) |
+| `POST /api/v1/video/exports/{id}/approve`, `…/reject` `{ reason }` | `video.export` | The second person decides |
 | `DELETE /api/v1/video/exports/{id}` | `video.export` | Ends one that did not end |
 | `POST /api/v1/video/cameras/{id}/bookmarks` `{ at, text, duration? }` | `video.playback` | |
 | `GET /video/v1/ws` | ticket | Proxied media signalling |
@@ -325,12 +332,14 @@ writes a little later than now: when it says that it has no recording of an alar
 | `Video:SnapshotRetention` | 90 days |
 | `Video:MaxExportDuration` | 2 h (1 min to 1 day) |
 | `Video:MaxExportsPerUser` | 2 |
+| `Video:ExportApprovalWindow` | 4 h (1 min to 12 h) |
 
 Errors: `video.camera.no_provider`, `video.camera.offline`, `video.capability.unsupported`,
 `video.recording.none`, `video.preset.not_found`, `video.snapshot.too_large`, `video.snapshot.limit_reached`, `video.playback.lookback_exceeded`, `video.playback.limit_reached`, `video.ticket.invalid`, `video.ticket.expired`,
 `video.ptz.locked`, `video.limit.reached`, `video.gateway.unavailable`, `video.source.failed`, `video.codec.unsupported`,
 `video.export.failed`, `video.export.right_lost`, `video.export.interrupted`,
-`video.export.limit_reached`, `video.export.not_found`, `video.export.several_systems`, `video.export.too_long`.
+`video.export.limit_reached`, `video.export.not_found`, `video.export.several_systems`, `video.export.too_long`, `video.export.rejected`,
+`video.export.approval.expired`, `video.export.approval.not_pending`, `video.export.approval.self_forbidden`, `video.export.approval.right_lost`.
 
 | EventId | Level | Message |
 |---|---|---|

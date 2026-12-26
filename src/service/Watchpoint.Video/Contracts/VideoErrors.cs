@@ -50,6 +50,25 @@ public static class VideoErrors
     /// <summary>The node stopped while it asked the system: nobody knows whether it began, and it is not asked twice.</summary>
     public const string ExportInterrupted = "video.export.interrupted";
 
+    /// <summary>The second person refused the export.</summary>
+    public const string ExportRejected = "video.export.rejected";
+
+    /// <summary>Nobody decided about the export in time.</summary>
+    public const string ExportApprovalExpired = "video.export.approval.expired";
+
+    /// <summary>The export does not wait for a second person.</summary>
+    public const string ExportApprovalNotPending = "video.export.approval.not_pending";
+
+    /// <summary>Who asked for an export does not approve it.</summary>
+    public const string ExportApprovalSelf = "video.export.approval.self_forbidden";
+
+    /// <summary>The second person lost the right before the export began.</summary>
+    public const string ExportApproverRightLost = "video.export.approval.right_lost";
+
+    internal static Error ExportApprovalNotPendingError() => Error.Conflict(ExportApprovalNotPending);
+
+    internal static Error ExportApprovalSelfError() => Error.Forbidden(ExportApprovalSelf);
+
     internal static Error ExportLimitReachedError(int max) => Error.Create(ErrorKind.TooManyRequests, ExportLimitReached, ("max", max));
 
     internal static Error ExportNotFoundError(Guid id) => Error.NotFound(ExportNotFound, ("id", id.ToString("D")));

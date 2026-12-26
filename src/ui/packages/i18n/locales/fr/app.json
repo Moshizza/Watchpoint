@@ -196,9 +196,11 @@
       },
       "video": {
         "bookmarkCreated": "Signet posé dans un enregistrement",
+        "exportApproved": "Export d'enregistrements approuvé",
         "exportCancelled": "Export d'enregistrements annulé",
         "exportFailed": "Échec d'un export d'enregistrements",
         "exportReady": "Enregistrements exportés",
+        "exportRejected": "Export d'enregistrements refusé par la deuxième personne",
         "exportRequested": "Export d'enregistrements demandé",
         "liveViewed": "Vidéo en direct consultée",
         "playbackStarted": "Enregistrement ouvert",

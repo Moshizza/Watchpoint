@@ -136,6 +136,7 @@ public sealed class GatewayTests : IDisposable
 
         node.Go2rtc.Version = "1.11.0";
         await node.AdvanceUntilAsync(() => node.Monitor.IsUp);
+        await Eventually.UntilAsync(() => node.Logs.WithEventId(3300).Count() > 1, because: "logged just after it is up", ct: Ct);
         node.Logs.WithEventId(3300).Count().ShouldBe(2);
     }
 

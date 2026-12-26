@@ -103,7 +103,10 @@ internal sealed class ExportWorker(
             else if (WhyNot(export, _working.Values.Any(w => w.Export == export.Id)) is not { } error)
             {
                 _refused.Remove(export.Id);
-                left.Add(export);
+                if (export.State != CameraExportState.AwaitingApproval)
+                {
+                    left.Add(export);
+                }
             }
             else if (IsSettled(export, error))
             {
@@ -167,12 +170,12 @@ internal sealed class ExportWorker(
     private bool IsMine(ConnectionId connection) => !ownership.IsClustered || ownership.OwnsConnection(connection);
 
     /// <summary>
-    /// Whether an export is ended for a reason. This node may not have read yet that its person just got the right: in a cluster a refusal counts when it lasts, and until then the
+    /// Whether an export is ended for a reason. This node may not have read yet that a person just got the right: in a cluster a refusal counts when it lasts, and until then the
     /// export does not begin here.
     /// </summary>
     private bool IsSettled(ExportRecord export, string error)
     {
-        if (!ownership.IsClustered || error != VideoErrors.ExportRightLost)
+        if (!ownership.IsClustered || error is not (VideoErrors.ExportRightLost or VideoErrors.ExportApproverRightLost))
         {
             return true;
         }
@@ -185,6 +188,9 @@ internal sealed class ExportWorker(
         !rights.CheckExport(export.Cameras.Select(DeviceId.From), Requester(export), export.From, export.RequestedAt).IsSuccess ? VideoErrors.ExportRightLost
         : time.GetUtcNow() - export.RequestedAt > Longest ? VideoErrors.ExportFailed
         : export.State == CameraExportState.Starting && !working && time.GetUtcNow() - export.StartedAt > StartLost ? VideoErrors.ExportInterrupted
+        : export.State == CameraExportState.AwaitingApproval && time.GetUtcNow() - export.RequestedAt > settings.ExportApprovalWindow ? VideoErrors.ExportApprovalExpired
+        : export.State == CameraExportState.Waiting && export.Approver is { } approver
+            && !rights.MayApprove([.. export.Cameras.Select(DeviceId.From)], new VideoRequester(UserId.From(approver), default, null, string.Empty), export.From, export.RequestedAt) ? VideoErrors.ExportApproverRightLost
         : null;
 
     /// <summary>Takes one that waits, when its system answers and its person has room.</summary>
@@ -361,7 +367,7 @@ internal sealed class ExportWorker(
 
     private async Task EndAsync(ExportRecord export, string error)
     {
-        if (await store.EndAsync(export.Id, CameraExportState.Failed, error, time.GetUtcNow(), CancellationToken.None).ConfigureAwait(false))
+        if (await store.EndAsync(export.Id, CameraExportState.Failed, error, time.GetUtcNow(), CancellationToken.None, error == VideoErrors.ExportApprovalExpired ? CameraExportState.AwaitingApproval : null).ConfigureAwait(false))
         {
             VideoLog.ExportEnded(logger, export.Id, error);
             await audit.EndedAsync(export, "video.exportFailed", error).ConfigureAwait(false);

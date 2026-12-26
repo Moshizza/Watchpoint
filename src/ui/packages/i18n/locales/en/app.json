@@ -196,9 +196,11 @@
       },
       "video": {
         "bookmarkCreated": "Bookmark set in a recording",
+        "exportApproved": "Export of recordings approved",
         "exportCancelled": "Export of recordings cancelled",
         "exportFailed": "Export of recordings failed",
         "exportReady": "Recordings exported",
+        "exportRejected": "Export of recordings refused by the second person",
         "exportRequested": "Export of recordings requested",
         "liveViewed": "Live video viewed",
         "playbackStarted": "Recording opened",

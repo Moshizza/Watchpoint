@@ -93,6 +93,19 @@ internal sealed class ExportStore(IDbContextFactory<VideoDbContext> factory)
         }
     }
 
+    /// <summary>Somebody decides: only one can.</summary>
+    /// <returns><see langword="false"/> when it does not wait for that any more.</returns>
+    public Task<bool> DecideAsync(Guid id, UserId approver, string? reason, CancellationToken ct) =>
+        ChangeAsync(id, CameraExportState.AwaitingApproval, db => db.Where(e => e.Approver == null).ExecuteUpdateAsync(s => s.SetProperty(e => e.Approver, approver.Value).SetProperty(e => e.DecisionReason, reason), ct), ct);
+
+    /// <summary>The decision could not be recorded: it did not happen.</summary>
+    public Task<bool> UndecidedAsync(Guid id, CancellationToken ct) =>
+        ChangeAsync(id, CameraExportState.AwaitingApproval, db => db.ExecuteUpdateAsync(s => s.SetProperty(e => e.Approver, (Guid?)null).SetProperty(e => e.DecisionReason, (string?)null), ct), ct);
+
+    /// <summary>It was approved, and waits for its turn.</summary>
+    public Task<bool> ApprovedAsync(Guid id, CancellationToken ct) =>
+        ChangeAsync(id, CameraExportState.AwaitingApproval, db => db.ExecuteUpdateAsync(s => s.SetProperty(e => e.State, CameraExportState.Waiting), ct), ct);
+
     /// <summary>The system has begun.</summary>
     public Task<bool> BegunAsync(Guid id, string handle, CancellationToken ct) =>
         ChangeAsync(id, CameraExportState.Starting, db => db.ExecuteUpdateAsync(s => s.SetProperty(e => e.State, CameraExportState.Running).SetProperty(e => e.Handle, handle), ct), ct);
@@ -108,13 +121,21 @@ internal sealed class ExportStore(IDbContextFactory<VideoDbContext> factory)
         ChangeAsync(id, CameraExportState.Running, db => db.ExecuteUpdateAsync(s => s.SetProperty(e => e.State, CameraExportState.Ready).SetProperty(e => e.FinishedAt, at).SetProperty(e => e.Progress, 100)
             .SetProperty(e => e.File, file.Id.Value).SetProperty(e => e.Name, file.Name).SetProperty(e => e.Bytes, file.Size).SetProperty(e => e.Sha256, file.Sha256), ct), ct);
 
-    /// <summary>It ends without a file.</summary>
+    /// <summary>The second person refused it.</summary>
     /// <returns><see langword="false"/> when it had ended before.</returns>
-    public async Task<bool> EndAsync(Guid id, CameraExportState state, string? error, DateTimeOffset at, CancellationToken ct)
+    public Task<bool> RejectedAsync(Guid id, DateTimeOffset at, CancellationToken ct) =>
+        ChangeAsync(id, CameraExportState.AwaitingApproval, db => db.ExecuteUpdateAsync(s => s.SetProperty(e => e.State, CameraExportState.Failed).SetProperty(e => e.FinishedAt, at)
+            .SetProperty(e => e.Error, VideoErrors.ExportRejected), ct), ct);
+
+    /// <summary>It ends without a file. A decision that took no effect until then is none.</summary>
+    /// <returns><see langword="false"/> when it had ended before, or is not <paramref name="only"/> any more.</returns>
+    public async Task<bool> EndAsync(Guid id, CameraExportState state, string? error, DateTimeOffset at, CancellationToken ct, CameraExportState? only = null)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        return await db.Exports.Where(e => e.Id == id && e.FinishedAt == null)
-            .ExecuteUpdateAsync(s => s.SetProperty(e => e.State, state).SetProperty(e => e.FinishedAt, at).SetProperty(e => e.Error, error), ct).ConfigureAwait(false) == 1;
+        return await db.Exports.Where(e => e.Id == id && e.FinishedAt == null && (only == null || e.State == only))
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.State, state).SetProperty(e => e.FinishedAt, at).SetProperty(e => e.Error, error)
+                .SetProperty(e => e.Approver, e => e.State == CameraExportState.AwaitingApproval ? null : e.Approver)
+                .SetProperty(e => e.DecisionReason, e => e.State == CameraExportState.AwaitingApproval ? null : e.DecisionReason), ct).ConfigureAwait(false) == 1;
     }
 
     public async Task PasswordGoneAsync(Guid id, CancellationToken ct)

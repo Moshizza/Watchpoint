@@ -1259,7 +1259,14 @@
       "too_long": "The range is too long: at most {minutes, number} minutes.",
       "failed": "The video system made no file, or it could not be fetched.",
       "right_lost": "The export was ended because the right to it was taken away.",
-      "interrupted": "The export was interrupted while it began. Ask for it again."
+      "interrupted": "The export was interrupted while it began. Ask for it again.",
+      "rejected": "The second person refused the export.",
+      "approval": {
+        "expired": "Nobody decided about the export in time.",
+        "not_pending": "This export does not wait for a decision any more.",
+        "self_forbidden": "You asked for this export: somebody else has to approve it.",
+        "right_lost": "The export was ended because the second person lost the right to approve it."
+      }
     },
     "ticket": {
       "invalid": "This link to the video was used already or is not valid. Open the camera again.",
