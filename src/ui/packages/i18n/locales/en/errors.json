@@ -1151,6 +1151,9 @@
       "internal": "The run met an internal error. The log of the service has the details.",
       "version_gone": "The version of the automation this run was on is no longer there or cannot run."
     },
+    "hook": {
+      "not_webhook": "Only an automation that other systems start (webhook) has a secret."
+    },
     "start": {
       "maintenance": "Maintenance pauses the automations at this place.",
       "not_manual": "This automation is started by an event, not by a person.",

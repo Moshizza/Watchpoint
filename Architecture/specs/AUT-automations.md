@@ -91,7 +91,7 @@ something out.
 
 | Category | Blocks (type) |
 |---|---|
-| Triggers | `event` (event path + scope + payload filters), `property` (device/scope + property + condition, edge `becomesTrue`), `alarm` (transition raised/acknowledged/resolved/closed/escalated; rule, priority range, scope), `commandResult` (command, outcome), `schedule` (`when`: `cron`, `calendar` with `edge`, or `sun` with `event`, `offset`, `latitude`, `longitude`; §6), `manual` (with typed parameters; from synoptic button, alarm procedure, menu), `called` (by another automation or an alarm, typed `parameters`; §7.8), `webhook` (inbound, §6.4), `maintenance` (`changes`: started/ended; §6) |
+| Triggers | `event` (event path + scope + payload filters), `property` (device/scope + property + condition, edge `becomesTrue`), `alarm` (transition raised/acknowledged/resolved/closed/escalated; rule, priority range, scope), `commandResult` (command, outcome), `schedule` (`when`: `cron`, `calendar` with `edge`, or `sun` with `event`, `offset`, `latitude`, `longitude`; §6), `manual` (with typed parameters; from synoptic button, alarm procedure, menu), `called` (by another automation or an alarm, typed `parameters`; §7.8), `webhook` (by another system, typed `parameters`; member `request`: the id of the sender; §6), `maintenance` (`changes`: started/ended; §6) |
 | Conditions | `if` (`condition`: an expression, branches `then`/`else`; the groups of the editor are written as one expression), `switch` (`value`: an expression; `cases` with `branch` and `equals`; else `default`) |
 | Actions | `command` (`target` `deviceId` or `selector`; await `accepted|completed|verified`; outputs `succeeded`/`failed`/`total` counts), `raiseAlarm` (`text`, `priority`, `deviceId`; output `alarm`), `updateAlarm` (`alarm`, `priority`, `comment`), `comment` (`alarm`, `text`), `closeAlarm` (`alarm`, `report`), `notify` (`recipients`, `channels`, `subject`, `text`, `priority`): §7.7, `showOnScreens` (synoptic, cameras, popup message → workstations/user groups), `setVirtual` (virtual device property, SCR), `startAutomation` (`automationId`, `parameters`, `await` `started|finished`, `timeout`; output `run`): §7.8, `callScript` (function, typed args, result into variable), `bookmark`, `snapshot`, `setVariable` (`variable`, `value`: an expression). `http` is left out for now (decision T8.01) |
 | Flow | `end` (`status` succeeded/failed, `message`), `wait` (`duration`, shorter than `maxDuration`), `waitUntil` (`condition` + `timeout` → branches `met`/`timeout`), `repeat` (`count` ≤ 100, `body`), `parallel` (`branches`, `join` all/any), `try` (`body` → branches `done`/`failed`); what they do: §7.1b |
@@ -213,9 +213,22 @@ Checked with the documents of all automations as they will be after the draft (`
   - `clientKey` (at most 64 characters): the same user, automation and key within 20 minutes is the same start, on every node. The first record of
     the log counts.
 - Called by another automation or an alarm: §7.8. By a script: with SCR.
-- **Webhook**: `POST /api/v1/automations/hooks/{hookId}` with HMAC-SHA256 signature header
-  (`X-Watchpoint-Signature`, secret per hook in SEC) or shared token; body JSON validated
-  against the hook's parameter schema; rate-limited 60/min per hook.
+- **Webhook**: `POST /api/v1/automations/hooks/{id}` (the id of the automation), a JSON object of at most 64 KB, without sign-in.
+  - **Signature**: header `X-Watchpoint-Signature: t=<unix seconds>,v1=<hex>`, HMAC-SHA256 with the secret of the hook over `<t>.<body>`, the bytes as they
+    are sent. At most 5 minutes old, or as much ahead. There is no shared token; systems that cannot sign: issue #696.
+  - **The same event once**: the same signed request is one start for as long as it is taken at all. So two events with the same content in the same second would be one:
+    a sender that has an id for its events puts it in the header, `t=…,id=<id>,v1=…` (1–64 of `A–Z a–z 0–9 _ -`), and signs `<t>.<id>.<body>`. Then the id alone says which event it
+    is: sent again, also with a new time or another body, it is the same start, for as long as the run is in the history.
+    The id names the event, never a person: it can be in the message of a run (`trigger.request`), which is kept.
+  - **Secret**: `POST …/{id}/hook-secret` makes it (32 random bytes) and shows it once; it is kept in SEC. Another one takes the place of the old one at once. Who makes it can
+    start the automation from outside, so it needs `automations.run` for the place of the automation too, and always a fresh proof; audit `automations.hookSecretMade`. It
+    is not in the document, and is deleted with the automation.
+  - **Parameters**: the members of the body that are declared are checked as for a start by hand; others are left out, because other systems send more than is wanted. A
+    wrong one is refused with its place in the body.
+  - **Refusals**: no such automation, another trigger, off, cannot run, no secret, too old, wrong signature: always the same 401 (`common.unauthenticated`); the reason is in the
+    log (2919). Accepted is 202 without a body: what became of it is in the list of runs.
+  - **Limits**: 60 signed requests a minute for each hook on each node (429); only signed ones count, so nobody else can use them up. Before the signature is looked at, the
+    limits of the API for each address count (API §4.2), and after it those of the automation (§7.2).
 
 ## 7. Engine (T8.01)
 
@@ -374,7 +387,7 @@ After it, `steps.<id>` has `answer`, `answered` (false for the default) and `ans
 - **A person's data** (HIS §12): a search, export or erase is about somebody the access system names, and nothing of them is here. `started_by` and
   `cancelled_by` are operators, that is staff, as in alarms and commands: those requests do not reach them, and the row goes after its 90 days.
 - The lists stay readable while a node cannot confirm the sessions (`.OperationRead()`, API §4); starting and ending do not.
-- **Audit**: `automations.started`, `automations.cancelled`, `automations.held`, `automations.resumed` and `automations.answered` (§7.4), with the run and who did it, without the values: the audit is never erased.
+- **Audit**: `automations.started`, `automations.cancelled`, `automations.held`, `automations.resumed`, `automations.answered` (§7.4) and `automations.hookSecretMade` (§6), with the run and who did it, without the values: the audit is never erased.
 
 ### 7.7 Alarms and messages
 
@@ -474,7 +487,8 @@ Health (HLT §5): `configuration.automations` is an error when an automation tha
 | `POST /api/v1/automation-runs/{runId}/pause|resume` | `automations.control` | §7.5 |
 | `GET /api/v1/automation-tasks` / `POST /api/v1/automation-tasks/{runId}/{number}/answer` | `automations.answer` | The open questions for the caller; the answer (§7.4) |
 | `GET /api/v1/automation-tasks?mine=true` / `POST …/{taskId}/answer` | `automations.answer` | Operator tasks |
-| `POST /api/v1/automations/hooks/{hookId}` | signature/token | Webhook trigger |
+| `POST /api/v1/automations/{id}/hook-secret` | `config.automations.edit` + `automations.run` + proof | Makes the secret of a webhook: `path`, `secret` (§6) |
+| `POST /api/v1/automations/hooks/{id}` | signature | Webhook trigger (§6) |
 | `GET /api/v1/automation-templates` | `config.automations.edit` | Templates |
 
 Live topic `automationRuns` (filter automation ids/status) and `automationTasks` (own).
@@ -490,7 +504,7 @@ Reasons of runs and starts: §7.1, §7.2; `aut.run.internal` for an error of the
 
 Errors: `aut.automation.not_found`, `aut.start.not_manual`, `aut.start.disabled`, `aut.start.cannot_run`, `aut.run.not_found`, `aut.run.not_running`,
 `aut.task.not_found`, `aut.task.already_answered`, `aut.task.not_in_audience`,
-`aut.step.outcome_unknown`, `aut.step.timed_out`, `aut.step.command_failed`, `aut.step.target_invalid`, `aut.step.value_unknown`, `aut.step.effect_unknown`, `aut.step.text_empty`, `aut.step.nobody_notified`, `aut.step.not_answered`, `aut.task.over`, `aut.flow.failed`, `aut.limits.exceeded`, `aut.hook.invalid_signature`.
+`aut.step.outcome_unknown`, `aut.step.timed_out`, `aut.step.command_failed`, `aut.step.target_invalid`, `aut.step.value_unknown`, `aut.step.effect_unknown`, `aut.step.text_empty`, `aut.step.nobody_notified`, `aut.step.not_answered`, `aut.task.over`, `aut.flow.failed`, `aut.limits.exceeded`, `aut.hook.not_webhook`.
 
 | EventId | Level | Message |
 |---|---|---|
@@ -513,6 +527,8 @@ Errors: `aut.automation.not_found`, `aut.start.not_manual`, `aut.start.disabled`
 | 2918 | Warning | Automation {Key} was not started {Count} times from {Since} on, because no node was there at those times; the next one after them was {At} |
 | 2917 | Warning | Automation {Key} raises more than {Limit} alarms within a minute: the others are counted in the last one |
 | 2916 | Error | Automation {Key} run {RunId} failed, and the alarm that says so could not be raised: {Code} |
+| 2919 | Warning | A webhook request for automation {Key} was refused: {Reason} (at most once a minute for each reason) |
+| 2921 | Warning | The webhook secret of the deleted automation {Id} could not be deleted |
 | 2930 | Warning | Automation {Key} cannot run any more: {Problems} |
 | 2931 | Error | The trigger of automation {Key} could not be evaluated for record {RecordId} |
 | 2920 | Information | Operator task {TaskId} answered by {User}: {Answer} |

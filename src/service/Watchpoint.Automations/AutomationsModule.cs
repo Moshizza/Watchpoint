@@ -75,6 +75,7 @@ public static class AutomationsModule
         services.AddSingleton<AutomationControl>();
         services.AddSingleton<OperatorQuestions>();
         services.AddSingleton<IAutomationStarts, AutomationStarts>();
+        services.AddSingleton<AutomationHooks>();
         return services;
     }
 

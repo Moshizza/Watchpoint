@@ -50,6 +50,10 @@ internal static class TriggerNames
                 members["user"] = ExprType.String;
                 members["parameters"] = Parameters();
                 break;
+            case Trigger.Webhook:
+                members["request"] = ExprType.String;
+                members["parameters"] = Parameters();
+                break;
             case Trigger.Called:
                 members["caller"] = ExprType.String;
                 members["callerRun"] = ExprType.String;
