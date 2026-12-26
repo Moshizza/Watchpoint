@@ -24,7 +24,8 @@ internal sealed record MemberValue(
     MemberLoad Load,
     Guid SiteId,
     string? Runtime = null,
-    IReadOnlyList<Guid>? Hosts = null);
+    IReadOnlyList<Guid>? Hosts = null,
+    DateTimeOffset? StandbyUntil = null);
 
 /// <summary>The load in a heartbeat.</summary>
 internal sealed record MemberLoad(double Cpu, long MemoryBytes, int Partitions, int Connections, int Devices, double EventRate, long Backlog = 0);

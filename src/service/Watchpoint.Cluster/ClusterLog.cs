@@ -65,6 +65,44 @@ internal static partial class ClusterLog
     [LoggerMessage(EventId = 3553, Level = LogLevel.Warning, Message = "The event log server did not take the list of the known nodes: the one of before stays in force, tried again")]
     public static partial void PeersNotApplied(ILogger logger, Exception exception);
 
+    /// <summary>Says that the licence does not cover this node, or does again.</summary>
+    public static void StandbyChanged(ILogger logger, bool standby, DateTimeOffset? until)
+    {
+        if (standby)
+        {
+            Standby(logger, until);
+        }
+        else
+        {
+            StandbyEnded(logger);
+        }
+    }
+
+    /// <summary>Says that a node on standby works, or does not any more.</summary>
+    public static void StandbyCovers(ILogger logger, bool covers)
+    {
+        if (covers)
+        {
+            StandbyWorks(logger);
+        }
+        else
+        {
+            StandbyRests(logger);
+        }
+    }
+
+    [LoggerMessage(EventId = 3557, Level = LogLevel.Warning, Message = "The licence does not cover this node: it is on standby and works only when no other node can; it has until {Until} to get a licence")]
+    private static partial void Standby(ILogger logger, DateTimeOffset? until);
+
+    [LoggerMessage(EventId = 3558, Level = LogLevel.Information, Message = "The licence covers this node: it is not on standby any more")]
+    private static partial void StandbyEnded(ILogger logger);
+
+    [LoggerMessage(EventId = 3559, Level = LogLevel.Warning, Message = "No other node can work: this one takes over although it is on standby")]
+    private static partial void StandbyWorks(ILogger logger);
+
+    [LoggerMessage(EventId = 3560, Level = LogLevel.Information, Message = "This node is on standby and has given its work back")]
+    private static partial void StandbyRests(ILogger logger);
+
     [LoggerMessage(EventId = 3556, Level = LogLevel.Information, Message = "The event log server took the list of the known nodes: {Count}")]
     public static partial void PeersApplied(ILogger logger, int count);
 

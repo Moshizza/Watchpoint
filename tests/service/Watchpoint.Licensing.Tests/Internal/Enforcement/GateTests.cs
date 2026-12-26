@@ -257,11 +257,12 @@ public sealed class GateTests : IDisposable
     {
         // Ingest, states, alarms, notifications, commands, video, security, backup and updates are never asked: a new hook
         // of the licence has to be added here on purpose.
+        // INodeStanding (CLU §4.6, architect 2026-12-26): which node of a cluster works first, never whether one works: CLU-U-111.
         var services = new ServiceCollection().AddWatchpointLicensing();
 
         services.Where(s => s.ServiceType.IsInterface && s.ServiceType.Assembly != typeof(LicensingModule).Assembly && s.ServiceType.Assembly.GetName().Name!.StartsWith("Watchpoint", StringComparison.Ordinal))
             .Select(s => s.ServiceType.Name).Where(n => n != "IModuleStorageRegistration").Distinct().Order(StringComparer.Ordinal)
-            .ShouldBe(["IConnectionAdmission", "IHistoryWindow", "ILicenceProjection", "ISessionAdmission"]);
+            .ShouldBe(["IConnectionAdmission", "IHistoryWindow", "ILicenceProjection", "INodeStanding", "ISessionAdmission"]);
     }
 
     [Fact]

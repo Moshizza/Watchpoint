@@ -99,7 +99,7 @@ public interface IClusterMembership
   and KV buckets replicated R3 (two nodes + witness, or ≥ 3 nodes).
 - **Join** (§4.1): an admin creates a join token on an existing node; the new node's setup (`wpctl cluster join <address>`) obtains
   its certificates, the secrets of the cluster, NATS routes, and DB connection settings; then appears `Joining` → `Active` after its first successful heartbeat and
-  licence check (LIC `NodeNotLicensed` → `Standby` for 14 days).
+  licence check (LIC `NodeNotLicensed` → `Standby`, §4.6).
 - **Heartbeat**: each node writes `wp_members.<nodeId>` every 2 s (roles, state, version, load:
   CPU, memory, partitions owned, connections owned, devices, event rate). Members not seen for
   10 s are shown `Unreachable` (their leases expire on their own).
@@ -246,6 +246,25 @@ started. It does not talk to the service, which must not run.
 - **Not ready** (`cluster.join.log_alone`): no token and no join while the event log of the asked node is not the one of a cluster (§4.3), or its routes are
   written by hand (no `peers.json`).
 - The first heartbeat makes the node a member. Work moves to it by the placement (§9).
+
+### 4.6 A node without a licence (T9.01b)
+
+LIC §10 says when the licence does not cover a node (`INodeStanding`, asked at each heartbeat). It is a member like the others, a full server of the event log
+and of the majority, and serves clients (last in the list of nodes), but on **`Standby`**:
+
+- **It works only when no other node can**: no partition, connection or singleton is proposed to it while an `Active` or `Joining` node has the role. When none
+  is left it takes everything, in the first 14 days and after them: **a site does not lose its alarms because of a licence** (architect 2026-12-26).
+- **It gives the work back**: at once when a node with a licence is there and has settled (`SettleDelay`), singletons too.
+- **After the 14 days** it takes over all the same, but its own licence state is `Restricted` (LIC §10: monitoring, alarms and commands go on, the configuration
+  is locked), health shows an error instead of a warning, and no other node joins (`cluster.join.not_licensed`).
+- The takeover is logged (3559) and audited (`cluster.standbyTookOver`). When a licence names the node it is `Active` again by itself.
+- The heartbeat carries `standbyUntil`, so every node can show it.
+
+### 4.7 Clocks (T9.01b)
+
+A lease is safe only while the clocks agree within `Cluster:MaxClockSkew`. Each node compares the time in a heartbeat with the time it arrives; the youngest of
+the last 15 counts, because a heartbeat only gets older on its way, and at least 5 are needed. Health shows the largest offset (HLT §5: over 1 s a warning,
+over 2 s an error). No clock is right by itself: with two nodes both show the offset, with opposite signs.
 
 ## 5. Leases and fencing (T9.01)
 
@@ -519,7 +538,7 @@ module the two join endpoints answer `cluster.disabled`. Node changes, drain, mo
 | `Nats:ServerName` / `ClusterPort` / `Routes` (HST §4) | `Node:Id` / 6222 / written at join |
 
 Errors: `cluster.disabled`, `cluster.no_quorum`, `cluster.join.token_invalid`, `cluster.join.rate_limited`, `cluster.join.no_witness`,
-`cluster.join.node_exists`, `cluster.join.database_local`, `cluster.join.log_alone`, `cluster.node.not_found`,
+`cluster.join.node_exists`, `cluster.join.database_local`, `cluster.join.log_alone`, `cluster.join.not_licensed`, `cluster.node.not_found`,
 `cluster.node.not_drained`, `cluster.node.no_majority_without`, `cluster.lease.held`, `cluster.lease.lost`, `cluster.fence.stale_token`, `cluster.site.mismatch`,
 `cluster.version.incompatible`, `cluster.move.constraint_violation`.
 
@@ -549,6 +568,10 @@ Errors: `cluster.disabled`, `cluster.no_quorum`, `cluster.join.token_invalid`, `
 | 3554 | Critical | This node {Node} was removed from the cluster: the others do not let it in any more |
 | 3555 | Warning | Node {Node} ({Name}) removed from the cluster, out of the majority of the event log: {Counted}. It still knows the secrets of the site |
 | 3556 | Information | The event log server took the list of the known nodes: {Count} |
+| 3557 | Warning | The licence does not cover this node: it is on standby and works only when no other node can; it has until {Until} to get a licence |
+| 3558 | Information | The licence covers this node: it is not on standby any more |
+| 3559 | Warning | No other node can work: this one takes over although it is on standby |
+| 3560 | Information | This node is on standby and has given its work back |
 
 Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quorum` (gauge),
 `watchpoint.cluster.leases.owned` (gauge per node), `watchpoint.cluster.failover.duration`

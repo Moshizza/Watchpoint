@@ -92,6 +92,9 @@ public sealed record NodeInfo(
     /// <summary>Gets the remote integration hosts linked to the node.</summary>
     public IReadOnlyList<Guid> Hosts { get; init; } = [];
 
+    /// <summary>Gets until when a node on <see cref="NodeState.Standby"/> has time to get a licence; <see langword="null"/> when it has one.</summary>
+    public DateTimeOffset? StandbyUntil { get; init; }
+
     /// <summary>Gets a value indicating whether the node can take work of <paramref name="role"/>.</summary>
     /// <param name="role">The role.</param>
     /// <returns><see langword="true"/> when the node is <see cref="NodeState.Active"/> and has the role.</returns>

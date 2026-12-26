@@ -133,7 +133,7 @@ components match").
 | `deviceUnits` | Σ over devices that are **enabled and not orphaned** of the type's licence class weight (full 1, light 0.1, free 0) — decimal, rounded up to 0.1 for display; servers free |
 | `desktopSeats` / `webSeats` | Concurrent sessions by client kind (IDN registry; a desktop session counts once even with several windows) |
 | `mobileUsers` | Distinct users with a mobile session or registered device in the last 30 days (named-user licensing) |
-| `nodes` | Cluster members (1 before M9) |
+| `nodes` | Cluster members that have not left (1 without a cluster) |
 | `remoteHosts` | Paired remote hosts (IHO) that are enabled |
 | features | Package `licence.class`: `included` → always allowed; `standard`/`advanced` → requires `int.<key>` feature in the licence (`licence.featureKey` from the manifest); options `opt.*` checked by modules through `ILicenceGate.IsAllowed("opt.scripting")` |
 
@@ -261,15 +261,19 @@ public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, 
 | TermExpired / trial / demo expired | 30 days | Daily banner + notification | Restricted |
 | OnlineValidationOverdue | until day 30 | Banner from day 23 | Restricted |
 | FootprintMismatch (local node) | 14 days | Banner, full mode | Restricted |
-| NodeNotLicensed (cluster member, M9) | 14 days | Node standby-only (CLU) | Node refused from cluster |
+| NodeNotLicensed (cluster member) | 14 days | The node is on standby: it works only when no other node can (CLU §4.6) | Still so, and `Restricted` on that node; no other node joins. Never out of the cluster: a site keeps its alarms |
 | Missing | none (after trial) | — | Restricted |
 | Tampered | 3 days | Banner, health error; the limits last known | Restricted |
 | ClockRollback | 3 days | Banner | Restricted |
 | FeatureMissing (package/option) | — | New connections of the package and option use refused (`licensing.feature.missing`); existing connections keep running with a banner (they were licensed before or under trial) | — |
 
+**NodeNotLicensed** (T9.01b): the current licence names another member of the cluster (by the footprint it wrote, §8) and not this one; or the cluster has more
+members than `quotas.nodes`: those the licence names come first, then the older ones (by node id). When it names no member at all, the issue is
+`FootprintMismatch`, as on a single node. A trial covers every node. Looked at again when a member joins or leaves.
+
 **Findings**: each issue is stored as a finding with its start (`licence_findings`), so a grace period starts once,
-whichever node evaluates and however often it restarts. `FootprintMismatch` and `ClockRollback` belong to the node they
-are about. A finding is closed when an evaluation no longer raises it, except `Tampered`, which only a valid import
+whichever node evaluates and however often it restarts. `FootprintMismatch`, `ClockRollback` and `NodeNotLicensed`
+belong to the node they are about. A finding is closed when an evaluation no longer raises it, except `Tampered`, which only a valid import
 closes (the edit that was found has been written over by then).
 
 `Tampered` needs a proof, and only these raise it: the stored current licence, read from the database, has a wrong

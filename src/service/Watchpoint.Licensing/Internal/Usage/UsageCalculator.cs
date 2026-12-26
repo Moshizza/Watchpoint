@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Watchpoint.Cluster.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Licensing.Contracts;
@@ -19,6 +20,7 @@ internal sealed class UsageCalculator : IDisposable
     /// <summary>The debounce delay after a REG/IDN/IRT change event (spec LIC §6).</summary>
     public static readonly TimeSpan RecomputeDebounce = TimeSpan.FromSeconds(5);
 
+    private readonly IClusterMembership? _cluster;
     private readonly IRegistryReader _registry;
     private readonly IDeviceLicenceClassResolver _licenceClassResolver;
     private readonly ISessionRegistry _sessions;
@@ -41,6 +43,7 @@ internal sealed class UsageCalculator : IDisposable
     /// <param name="featureUsage">Feature/option keys currently in use.</param>
     /// <param name="time">Time provider (UTC "now" and the debounce timer).</param>
     /// <param name="logger">Logger of a failed recompute.</param>
+    /// <param name="cluster">The members of the cluster, which count as nodes; one without it.</param>
     public UsageCalculator(
         IRegistryReader registry,
         IDeviceLicenceClassResolver licenceClassResolver,
@@ -49,8 +52,10 @@ internal sealed class UsageCalculator : IDisposable
         IRemoteHostsSource remoteHosts,
         IFeatureUsageSource featureUsage,
         TimeProvider time,
-        ILogger<UsageCalculator>? logger = null)
+        ILogger<UsageCalculator>? logger = null,
+        IClusterMembership? cluster = null)
     {
+        _cluster = cluster;
         _logger = logger ?? NullLogger<UsageCalculator>.Instance;
         _registry = registry;
         _licenceClassResolver = licenceClassResolver;
@@ -95,7 +100,7 @@ internal sealed class UsageCalculator : IDisposable
         }
 
         var mobileUsers = await _mobileSightings.CountSinceAsync(now - MobileUserWindow, ct).ConfigureAwait(false);
-        return new Usage(deviceUnits, desktopSeats, webSeats, mobileUsers, Nodes: 1, _remoteHosts.CountEnabled(), _featureUsage.InUse(), now);
+        return new Usage(deviceUnits, desktopSeats, webSeats, mobileUsers, Nodes: Math.Max(1, _cluster?.Members.Count(m => m.State != NodeState.Left) ?? 1), _remoteHosts.CountEnabled(), _featureUsage.InUse(), now);
     }
 
     /// <summary>

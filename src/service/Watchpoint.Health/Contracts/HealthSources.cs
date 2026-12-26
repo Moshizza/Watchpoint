@@ -155,7 +155,14 @@ public interface IPipelineHealthSource
 /// <param name="Servers">The servers that form the majority of the event log, or null when that is not known.</param>
 /// <param name="Removed">The removed nodes nobody has acknowledged: they still know the secrets of the site.</param>
 /// <param name="Copies">The fewest complete copies any stream of the event log has, or null when that is not known.</param>
-public sealed record ClusterSample(int? Servers, IReadOnlyList<RemovedNodeSample> Removed, int? Copies = null);
+/// <param name="Standby">The nodes the licence does not cover.</param>
+public sealed record ClusterSample(int? Servers, IReadOnlyList<RemovedNodeSample> Removed, int? Copies = null, IReadOnlyList<StandbyNodeSample>? Standby = null);
+
+/// <summary>A node on standby (spec CLU §4.6).</summary>
+/// <param name="Id">The node id.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="Until">Until when it has time to get a licence.</param>
+public sealed record StandbyNodeSample(Guid Id, string Name, DateTimeOffset Until);
 
 /// <summary>The event log of the node that founds a cluster (spec CLU §4.3).</summary>
 /// <param name="NotReady">Whether it could not be made ready for a cluster.</param>
