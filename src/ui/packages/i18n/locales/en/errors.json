@@ -691,7 +691,15 @@
     "node": {
       "not_found": "Node {node} was not found in the cluster.",
       "not_drained": "Node {node} still works. Stop it first, then remove it.",
+      "not_active": "Node {node} is not active (state: {state}), so this cannot be done with it now.",
+      "no_other_active": "Node {node} cannot be drained: no other active node has the role {role}, so its work would stop.",
       "no_majority_without": "{name} cannot be removed now: without it only {answering} event log servers answer, and {needed} are needed for a majority. Bring the others back first."
+    },
+    "connection": {
+      "not_found": "Connection {connection} was not found."
+    },
+    "move": {
+      "constraint_violation": "Connection {connection} cannot run on node {node} ({reason}). Check the role and platforms of the node, where the connection may run, and whether it is pinned to another node."
     },
     "lease": {
       "held": "{key} is held by node {owner}.",

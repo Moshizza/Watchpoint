@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Cluster.Internal.Kv;
+using Watchpoint.Cluster.Internal.Placement;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 
@@ -12,7 +13,7 @@ namespace Watchpoint.Cluster.Internal.Membership;
 /// Takes a node that has left, or does not answer, out of the cluster (spec CLU §4.2): the others let its server in no more, it counts no more for the
 /// majority, and it is no member any more. What it learned when it joined it still knows.
 /// </summary>
-internal sealed class NodeRemoval(PeerDirectory peers, IClusterPeers? link, MembershipService membership, IClusterKv members, IAuditSink audit, ILogger logger)
+internal sealed class NodeRemoval(PeerDirectory peers, IClusterPeers? link, MembershipService membership, IClusterKv members, IAuditSink audit, ILogger logger, PlacementOrders? orders = null)
 {
     /// <summary>Removes a node.</summary>
     /// <param name="node">The node.</param>
@@ -65,6 +66,12 @@ internal sealed class NodeRemoval(PeerDirectory peers, IClusterPeers? link, Memb
         catch (KvUnavailableException)
         {
             return ClusterErrors.NoQuorum();
+        }
+
+        if (orders?.IsDrained(node) == true)
+        {
+            // An order that is left names nobody: no reason to say that the removal failed.
+            await orders.ChangeAsync(now => now with { Drains = [.. now.Drains.Where(d => d.Node != node.Value)] }, ct).ConfigureAwait(false);
         }
 
         await audit.WriteAsync(new AuditRecord(new AuditAction("cluster.nodeRemoved"), AuditOutcome.Success, AuditActor.User(actor, actor.ToString("D")),

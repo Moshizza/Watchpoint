@@ -17,7 +17,7 @@ import { GlobalSearch } from './GlobalSearch.tsx';
 import { TabBar } from './TabBar.tsx';
 import { TabView, TabsProvider, operationSide, useTabs, type TabSide } from './tabs.tsx';
 import { UserMenu } from './UserMenu.tsx';
-import { LicenceBanner, useLicenceCode } from './LicenceBanner.tsx';
+import { ClusterBanner, LicenceBanner, useSystemCodes } from './LicenceBanner.tsx';
 import { useLiveStatus } from './useLiveStatus.ts';
 
 function Header({ licence }: { licence: string | undefined }) {
@@ -86,8 +86,10 @@ function ExternalNavigation() {
 
 /** A secondary window (undocked panel): the route alone, without top bar, navigator or panels. */
 function PanelFrame() {
+  const { cluster } = useSystemCodes();
   return (
     <div className="flex h-screen flex-col bg-wp-surface text-wp-text" data-testid="panel-frame">
+      <ClusterBanner code={cluster} />
       <ExtensionBanners />
       <Banner />
       <div className="min-h-0 flex-1 overflow-auto">
@@ -112,7 +114,7 @@ function SideFrame() {
   const bottom = extensions.find((extension) => extension.bottomPanel !== undefined)?.bottomPanel;
   const shown = side === operationSide ? undefined : extensions.find((e) => e.side?.id === side)?.side;
   const navigator = shown?.navigator;
-  const licence = useLicenceCode();
+  const { licence, cluster } = useSystemCodes();
   return (
     <AppShell
       header={<Header licence={licence} />}
@@ -120,6 +122,7 @@ function SideFrame() {
       contextPanel={<ContextPanel />}
       banner={
         <>
+          <ClusterBanner code={cluster} />
           <LicenceBanner code={licence} placement="full" />
           <ExtensionBanners />
         </>

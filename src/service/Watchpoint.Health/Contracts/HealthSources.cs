@@ -156,7 +156,11 @@ public interface IPipelineHealthSource
 /// <param name="Removed">The removed nodes nobody has acknowledged: they still know the secrets of the site.</param>
 /// <param name="Copies">The fewest complete copies any stream of the event log has, or null when that is not known.</param>
 /// <param name="Standby">The nodes the licence does not cover.</param>
-public sealed record ClusterSample(int? Servers, IReadOnlyList<RemovedNodeSample> Removed, int? Copies = null, IReadOnlyList<StandbyNodeSample>? Standby = null);
+public sealed record ClusterSample(int? Servers, IReadOnlyList<RemovedNodeSample> Removed, int? Copies = null, IReadOnlyList<StandbyNodeSample>? Standby = null)
+{
+    /// <summary>Gets the pinned connections that cannot run on their node now and run elsewhere.</summary>
+    public IReadOnlyList<UnmetPinSample> UnmetPins { get; init; } = [];
+}
 
 /// <summary>A node on standby (spec CLU §4.6).</summary>
 /// <param name="Id">The node id.</param>
@@ -170,6 +174,12 @@ public sealed record StandbyNodeSample(Guid Id, string Name, DateTimeOffset Unti
 /// <param name="FreeBytes">The free disk space there was.</param>
 /// <param name="OldLogBytes">The size of the log of before, while it is kept.</param>
 public sealed record FirstNodeSample(bool NotReady, long? NeededBytes, long? FreeBytes, long? OldLogBytes);
+
+/// <summary>A connection that somebody pinned to a node where it cannot run now (spec CLU §9).</summary>
+/// <param name="Connection">The connection.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="Node">The name of the node; its id when the node is no member any more.</param>
+public sealed record UnmetPinSample(Guid Connection, string Name, string Node);
 
 /// <summary>A node that was removed.</summary>
 /// <param name="Id">The node id.</param>
@@ -187,6 +197,12 @@ public interface IClusterHealthSource
 
     /// <summary>Gets what there is to say about the event log of this node, or null.</summary>
     FirstNodeSample? FirstNode => null;
+
+    /// <summary>Gets a value indicating whether this node is drained: it takes no work.</summary>
+    bool IsDrained => false;
+
+    /// <summary>Gets a value indicating whether this node is drained and no other one does the work (spec CLU §10).</summary>
+    bool IsDrainedAlone => false;
 }
 
 /// <summary>The state of a connection or an integration host, as the health dashboard groups them.</summary>

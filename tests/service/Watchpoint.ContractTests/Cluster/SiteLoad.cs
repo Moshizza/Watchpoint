@@ -101,12 +101,12 @@ internal sealed class SiteLoad : IAsyncDisposable
     /// Waits until every event and every command of the load has its records, and says what is wrong with them: an event is in the log, and
     /// again only when it came at the moment a node died (the log and the cursor of a connection are two stores); a command is sent once.
     /// </summary>
-    public async Task<string[]> CheckAsync(IReadOnlyList<DateTimeOffset> deaths, TimeSpan limit)
+    public async Task<string[]> CheckAsync(IReadOnlyList<DateTimeOffset> deaths, TimeSpan limit, bool moves = false)
     {
         var watch = Stopwatch.StartNew();
         while (true)
         {
-            var wrong = await WrongAsync(deaths);
+            var wrong = await WrongAsync(deaths, moves);
             if (wrong.Length == 0 || watch.Elapsed > limit)
             {
                 return wrong;
@@ -116,7 +116,7 @@ internal sealed class SiteLoad : IAsyncDisposable
         }
     }
 
-    private async Task<string[]> WrongAsync(IReadOnlyList<DateTimeOffset> deaths)
+    private async Task<string[]> WrongAsync(IReadOnlyList<DateTimeOffset> deaths, bool moves)
     {
         var log = await _site.ReadLogAsync();
         List<string> wrong = [];
@@ -146,9 +146,11 @@ internal sealed class SiteLoad : IAsyncDisposable
             var sent = records.Count(r => r.Kind == "command.dispatched");
             var ended = records.Any(r => r.Kind == "command.verified")
                 || records.Any(r => r.Kind == "command.failed" && r.Body.GetRawText().Contains("errors.commands.outcome_unknown", StringComparison.Ordinal));
-            if (sent != 1 || !ended)
+
+            // One that was written down as sent when its connection moved, and was not, goes back into the queue. What the system got is counted below.
+            if (sent != (moves ? records.Count(r => r.Kind == "command.queued") : 1) || !ended)
             {
-                wrong.Add($"command {key}: sent {sent} times, {string.Join(' ', records.Select(r => r.Kind))}");
+                wrong.Add($"command {key}: sent {sent} times, {string.Join(' ', records.Select(r => r.Kind == "command.failed" ? r.Kind + r.Body.GetRawText() : r.Kind))}");
             }
         }
 
