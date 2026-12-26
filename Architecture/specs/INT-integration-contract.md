@@ -32,7 +32,7 @@ Watchpoint.Integration.Abstractions/     namespaces follow folders (…Abstracti
 ├── IConnector.cs, ConnectorAttribute.cs, IntegrationJson.cs (source-generated JSON resolver)
 ├── ContractVersion.cs                     public const string Current = "1.0"; parsing and compatibility (§11)
 ├── Features/IServerLocator.cs, IDiscovery.cs, IStateRefresh.cs, ICommandExecutor.cs (+ IBatchCommandExecutor),
-│            IEventCatchUp.cs, ITimeSync.cs, ILookup.cs, IDiagnostics.cs   (IVideoProvider: added by VID, M6)
+│            IEventCatchUp.cs, ITimeSync.cs, ILookup.cs, IDiagnostics.cs   Video/ (IVideoProvider and its types, VID §5)
 ├── Context/IConnectorContext.cs (+ ConnectionInfo), IObservationSink.cs, IDeviceMap.cs, IConnectionStore.cs,
 │           Scheduling.cs (IConnectorScheduler, IRequestGate, IConnectionHealth, IConnectorMetrics),
 │           Secrets.cs (ISecretAccessor, ConnectorSecret), ISecureHttp.cs, IInboundEndpoints.cs (+ InboundAuth)
@@ -154,7 +154,7 @@ not orphan anything, REG §8).
 | `ICommandExecutor` | `ValueTask<ConnectorCommandResult> ExecuteAsync(ConnectorCommand command, CancellationToken ct)` | Command dispatch (CMD) |
 | `IBatchCommandExecutor` | `ValueTask<IReadOnlyList<ConnectorCommandResult>> ExecuteBatchAsync(IReadOnlyList<ConnectorCommand> commands, CancellationToken ct)` | Group commands on batchable commands |
 | `IEventCatchUp` | `ValueTask CatchUpAsync(CancellationToken ct)` — reads missed events from the connector's persisted cursor and reports them | After reconnection, before live events resume |
-| `IVideoProvider` | specified in VID (M6) | Video module |
+| `IVideoProvider` (`Features/Video/`) | Live and playback sources, timeline, PTZ, presets, pictures, exports, bookmarks: [VID §5](VID-video.md) | Video module |
 | `ITimeSync` | `ValueTask<TimeSyncStatus> GetTimeAsync(ct)`, `ValueTask<Result> SetTimeAsync(DateTimeOffset utc, ct)` | Health checks of clock drift; command `health.syncClock` (later) |
 | `ILookup` | `ValueTask<LookupResult> LookupAsync(LookupRequest request, CancellationToken ct)` (e.g. cardholder details by reference) | Operator UI enrichment (with personal-data permission) |
 | `IDiagnostics` | `ValueTask<IReadOnlyList<DiagnosticItem>> GetDiagnosticsAsync(ct)`, `ValueTask<Result<ConnectorMessage>> RunActionAsync(string actionId, JsonElement args, ct)`; the actions are declared in the manifest (`diagnosticActions`, SCM §5.3) | Connection *Diagnostics* tab |

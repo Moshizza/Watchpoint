@@ -24,7 +24,7 @@ Not in scope: recording, video analytics, video walls (later).
 
 | Uses | Used by |
 |---|---|
-| K, HST (child process supervision via IHO `ProcessSupervisor`), IRT (connections implementing `IVideoProvider`), INT, REG (cameras, links), MOD (`video.camera` type), RGT (`video.*` permissions), FIL (snapshots, exports), ALM (Snapshot/Bookmark actions), AUD, SEC (stream credentials), go2rtc (MIT, bundled binary per platform), YARP (MIT, reverse proxy) | UIO (alarm details video, device panels), SYN (camera cones, video tiles), WEB, C-RTSP, C-MILE (M12) |
+| K, HST (child process supervision via IHO `ProcessSupervisor`), IRT (connections implementing `IVideoProvider`), INT, REG (cameras, links), MOD (`video.camera` type), RGT (`video.*` permissions), FIL (snapshots, exports), ALM (Snapshot/Bookmark actions), AUD, SEC (stream credentials), go2rtc (MIT) and FFmpeg (LGPL), programs beside the service | UIO (alarm details video, device panels), SYN (camera cones, video tiles), WEB, C-RTSP, C-MILE (M12) |
 
 ## 3. Layout
 
@@ -36,7 +36,7 @@ Watchpoint.Video/
 ├── Internal/
 │   ├── Gateway/Go2rtcSupervisor.cs (process, config, health), Go2rtcApiClient.cs, GatewayRegistry.cs (per node; edge gateways M9)
 │   ├── Streams/StreamBroker.cs (source resolution, registration, reuse, expiry), TicketService.cs
-│   ├── Proxy/VideoProxyEndpoints.cs (YARP: /video/v1/ws, /video/v1/webrtc)
+│   ├── Proxy/VideoProxyEndpoints.cs (/video/v1/ws)
 │   ├── Ptz/PtzArbiter.cs, Ptz/PtzService.cs
 │   ├── Recording/TimelineService.cs, ExportService.cs, BookmarkService.cs, SnapshotService.cs
 │   ├── Alarms/SnapshotAction.cs, BookmarkAction.cs (ALM action kinds)
@@ -52,23 +52,26 @@ packages/video/src/
 
 ## 4. Media gateway (T6.05)
 
-- **go2rtc** binary shipped per platform in `<install>/go2rtc/` (version pinned per release;
-  licence MIT). One gateway per node in M6; edge gateways on remote hosts later (IHO hosts can run
-  go2rtc too — `GatewayRegistry` abstracts location).
-- `Go2rtcSupervisor` starts it through the IHO `ProcessSupervisor` with a generated YAML config:
-  `api.listen: 127.0.0.1:<port>` (loopback only, random port), `rtsp.listen: 127.0.0.1:<port>`,
-  `webrtc.listen: :<Video:WebRtcPort>` (UDP+TCP, default 8555) with `candidates` = node
-  addresses (`Video:WebRtcCandidates`, default all non-loopback interface addresses), no static
-  streams, `log.level: warn`, `ffmpeg.bin` = bundled **LGPL** FFmpeg build (transcoding only when
-  needed). Health: `GET /api/` every 10 s; restart policy as IHO §6.2.
-- Streams are registered dynamically: `PUT /api/streams?name=<streamKey>&src=<source>`; removed
-  when unused for `Video:StreamIdleTimeout` (60 s after the last viewer leaves).
-- Clients never talk to go2rtc directly: the node exposes **proxy endpoints** (YARP) that
-  validate a ticket, then forward to go2rtc on loopback:
-  - `GET /video/v1/ws?ticket=` → go2rtc `/api/ws?src=<streamKey>` (WebSocket: WebRTC signalling
-    and MSE fallback);
-  - `POST /video/v1/webrtc?ticket=` → go2rtc `/api/webrtc?src=` (WHEP-style SDP exchange).
+Measurements and reasons: [ADR-004](../decisions/ADR-004-media-gateway-go2rtc.md).
+
+- **go2rtc** (MIT) and an **LGPL** build of **FFmpeg** are programs beside the service: `<Paths:Binaries>/go2rtc(.exe)` and `ffmpeg(.exe)`, like `nats-server`.
+  Version, SHA-256 and origin are in `deploy/versions.env`; `tools/ci/fetch-media.sh` gets them. One gateway per node in M6; edge gateways on remote hosts
+  later (`GatewayRegistry` abstracts location).
+- `Go2rtcSupervisor` starts it through the supervisor of HST §7 with a configuration written at every start: only the modules `api, ws, http, rtsp, webrtc, mp4,
+  mjpeg, ffmpeg`; `api.listen: 127.0.0.1:<random port>` with a random password that is asked on loopback too; `api.allow_paths` with the four paths the node
+  uses; no RTSP listener; `webrtc.listen: :<Video:WebRtcPort>` (UDP+TCP, default 8555) with `candidates` = node addresses (`Video:WebRtcCandidates`, default
+  all non-loopback interface addresses) and **no STUN server**; no static streams; `log.level: warn`; `ffmpeg.bin` = the shipped FFmpeg, used for single
+  pictures only. Health: `GET /api` every 10 s.
+- **No transcoding.** H.265 is passed on; a client that cannot show it is told so and may take another profile.
+- Streams are added with `PATCH /api/streams?name=<random>&src=<source>` (`PUT` would write the address into the configuration file); removed when unused for
+  `Video:StreamIdleTimeout` (60 s after the last viewer leaves). Only `rtsp`, `rtsps`, `http` and `https` addresses without spaces and braces are passed on:
+  other kinds can start programs or read files.
+- Clients never talk to go2rtc directly. The node has **one endpoint**, `GET /video/v1/ws?ticket=`: it validates the ticket and connects to go2rtc
+  `/api/ws?src=<stream>` on loopback (WebRTC signalling, and MSE as fallback). It reads the messages: one `webrtc/offer`, `webrtc/candidate` and `mse` go
+  through, everything else ends the connection. There is no WHEP endpoint: without a connection the node could not end the stream.
   Media itself flows by WebRTC (UDP 8555 / TCP 8555) directly between client and go2rtc.
+- **A stream ends with its connection** to the node, whoever closes it. go2rtc goes on with WebRTC when the socket closes, so the node first sends a second
+  offer of the same peer with ICE credentials that nobody has. If go2rtc still lists the viewer 45 s later, the gateway is started again.
 
 ## 5. Video provider contract (T6.05)
 
@@ -77,23 +80,24 @@ Added to INT (`Features/Video/`), implemented by video connectors (C-RTSP, C-MIL
 ```csharp
 public interface IVideoProvider
 {
-    VideoCapabilities GetCapabilities(DeviceHandle camera);   // live, playback, ptz kinds, presets, export, bookmarks, snapshot, audio, privacy masks
+    ValueTask<Result<VideoCapabilities>> GetCapabilitiesAsync(DeviceHandle camera, CancellationToken ct);   // live, sub-stream, playback, ptz kinds, export formats, bookmarks, snapshot, audio, privacy masks
     ValueTask<Result<StreamSource>> GetLiveSourceAsync(DeviceHandle camera, StreamProfile profile /* Main | Sub | Auto */, CancellationToken ct);
     ValueTask<Result<StreamSource>> GetPlaybackSourceAsync(DeviceHandle camera, DateTimeOffset start, double speed, CancellationToken ct);
-    ValueTask<Result<RecordingTimeline>> GetTimelineAsync(DeviceHandle camera, DateTimeOffset from, DateTimeOffset to, CancellationToken ct);
+    ValueTask<Result<RecordingTimeline>> GetTimelineAsync(DeviceHandle camera, DateTimeOffset from, DateTimeOffset until, CancellationToken ct);
     ValueTask<Result> PtzAsync(DeviceHandle camera, PtzOperation operation, CancellationToken ct);
     ValueTask<Result<IReadOnlyList<PtzPreset>>> GetPresetsAsync(DeviceHandle camera, CancellationToken ct);
-    ValueTask<Result<Snapshot>> GetSnapshotAsync(DeviceHandle camera, DateTimeOffset? at, CancellationToken ct);
+    ValueTask<Result<VideoSnapshot>> GetSnapshotAsync(DeviceHandle camera, DateTimeOffset? at, CancellationToken ct);
     ValueTask<Result<VideoExportHandle>> StartExportAsync(VideoExportRequest request, CancellationToken ct);
-    ValueTask<Result<VideoExportStatus>> GetExportStatusAsync(VideoExportHandle handle, CancellationToken ct);   // includes download Stream when ready
+    ValueTask<Result<VideoExportStatus>> GetExportStatusAsync(VideoExportHandle handle, CancellationToken ct);
+    ValueTask<Result<ReadOnlyMemory<byte>>> ReadExportAsync(VideoExportHandle handle, long offset, int count /* ≤ 1 MiB */, CancellationToken ct);
     ValueTask<Result> CreateBookmarkAsync(DeviceHandle camera, DateTimeOffset at, TimeSpan? duration, string text, CancellationToken ct);
 }
 
-public sealed record StreamSource(Uri Url /* rtsp, rtsps, http(s) mjpeg/flv */, StreamCredentials? Credentials,
+public sealed record StreamSource(Uri Url /* rtsp, rtsps, http(s) */, StreamCredentials? Credentials /* never in the Url */,
     DateTimeOffset? ExpiresAt /* short-lived VMS tokens */, string? Codec /* h264 | h265 | mjpeg, if known */, bool Audio);
 public abstract record PtzOperation
 {
-    public sealed record ContinuousMove(double Pan, double Tilt, double Zoom /* −1..1 */) : PtzOperation;
+    public sealed record ContinuousMove(double Pan, double Tilt, double Zoom /* −1..1 */, TimeSpan Limit) : PtzOperation;
     public sealed record Stop : PtzOperation;
     public sealed record GotoPreset(string PresetId) : PtzOperation;
     public sealed record Home : PtzOperation;
@@ -102,17 +106,29 @@ public abstract record PtzOperation
     public sealed record Focus(double Speed) : PtzOperation;
     public sealed record Iris(double Speed) : PtzOperation;
 }
-public sealed record RecordingTimeline(IReadOnlyList<TimeRange> Recordings, IReadOnlyList<TimeRange> Motion, IReadOnlyList<VideoBookmark> Bookmarks);
+public sealed record RecordingTimeline(IReadOnlyList<VideoRange> Recordings, IReadOnlyList<VideoRange> Motion, IReadOnlyList<VideoBookmark> Bookmarks);
 ```
 
+- **Refusals** are the errors of `VideoProviderErrors`; the node shows any other error of a connector as `video.source.failed`, without its arguments. A
+  password is in `StreamSource.Credentials` and in `VideoExportRequest.Password` only; the texts (`ToString`) of these records leave it out, and the path and
+  query of the address too.
+- **`ContinuousMove.Limit`** is a duty of the connector: the camera stands still after it without another operation, also when no node can tell it to. The connector
+  gives the limit to the camera (time-out of an ONVIF continuous move); where the protocol has none, it stops the camera itself.
+- **Sizes**: a picture has at most 5 MiB (`VideoSnapshot.MaxBytes`, as FIL `video.snapshot`), a part of an export 1 MiB. Whoever has the connector refuses a larger
+  picture (`video.snapshot.too_large`), before it travels. Both fit into a message of the integration host (64 MiB). A picture can be larger than a NATS message
+  (4 MB, HST §7.4): the node that runs the connection stores pictures and exports in FIL itself, and only calls without bytes go between nodes.
+- **One encoding** (`VideoCalls`, in `Watchpoint.Integrations.Loading`): a call and its answer are JSON, with the bytes of a picture or of a part of an export
+  beside it. Isolated and remote hosts carry it in the request `video` (IHO §5.2), and the nodes of a cluster between each other. A call names its camera by its
+  key; whoever has the connector takes the device from the device map of the connection, so a device that is not there, or disabled, is `video.camera.no_provider`.
+- **`IConnectionVideoChannel`** (IRT §7.1) runs a call on the connection of this node. A call has 15 s. After that it is refused, without a fault of the
+  connection: one slow camera must not stop the others. A provider that throws is a fault as everywhere.
+
 Standard type `video.camera` (added to SCM library by T6.05): capabilities `health`, `video`
-(properties `recording` boolean, `streaming` enum; attributes `azimuth/fov/range` via REG
-geometry), `ptz` (optional; commands `ptz.gotoPreset {preset}` (normal), `ptz.home`), so that
+(properties `recording` boolean, `streaming` enum available/failed/unknown; azimuth, field of view and range via REG
+geometry), `ptz` (optional; commands `ptz.gotoPreset {preset}` (normal), `ptz.home`), `tamper` (optional), so that
 CMD/automations can drive presets; continuous PTZ goes through §7, not CMD (latency).
 
-Isolated/remote hosts: `IVideoProvider` calls are bridged like other features (IHO §5);
-stream URLs returned must be reachable **by the gateway** (for remote hosts in M9, an edge
-gateway on the host).
+Stream addresses must be reachable **by the gateway of every node** (for remote hosts in M9, an edge gateway on the host).
 
 ## 6. Stream requests and tickets (T6.05)
 
@@ -124,7 +140,7 @@ public interface IVideoService
     Task<Result<RecordingTimeline>> GetTimelineAsync(DeviceId camera, DateTimeOffset from, DateTimeOffset to, VideoRequester requester, CancellationToken ct);
 }
 public sealed record StreamTicket(string Ticket /* 256-bit random, base64url */, DateTimeOffset ExpiresAt /* 30 s to connect */,
-    string WsUrl, string WebRtcUrl, StreamInfo Info /* codec, profile, playback start */);
+    string WsUrl, StreamInfo Info /* codec, profile, playback start */);
 ```
 
 1. Rights (RGT): live → `video.live` on the camera; playback → `video.playback` with
@@ -210,7 +226,7 @@ node); 429-like `video.limit.reached`.
 | `POST /api/v1/video/cameras/{id}/snapshot` `{ at? }` | `video.live` (or playback for past) | → FileInfo |
 | `POST /api/v1/video/exports` | `video.export` | → job |
 | `POST /api/v1/video/cameras/{id}/bookmarks` | `video.playback` | |
-| `GET /video/v1/ws`, `POST /video/v1/webrtc`, `GET /video/v1/ptz` | ticket | Proxied media signalling |
+| `GET /video/v1/ws`, `GET /video/v1/ptz` | ticket | Proxied media signalling |
 | `GET /api/v1/video/gateways` | `admin.health.view` | Gateway status |
 
 ## 12. Settings, errors, observability
@@ -224,7 +240,7 @@ node); 429-like `video.limit.reached`.
 | `Video:MaxExportDuration` | 2 h |
 
 Errors: `video.camera.no_provider`, `video.camera.offline`, `video.capability.unsupported`,
-`video.playback.lookback_exceeded`, `video.ticket.invalid`, `video.ticket.expired`,
+`video.recording.none`, `video.preset.not_found`, `video.snapshot.too_large`, `video.playback.lookback_exceeded`, `video.ticket.invalid`, `video.ticket.expired`,
 `video.ptz.locked`, `video.limit.reached`, `video.gateway.unavailable`, `video.source.failed`,
 `video.export.failed`.
 
@@ -242,7 +258,7 @@ Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.vie
 
 ## 13. Security
 
-- go2rtc API and RTSP bound to loopback; only the WebRTC port is exposed; the proxy validates
+- go2rtc API bound to loopback and behind a password, no RTSP listener; only the WebRTC port is exposed; the proxy validates
   tickets (one-time, short-lived, bound to session and IP) and enforces session revocation.
 - Camera credentials only travel from the provider to go2rtc on loopback; URLs with credentials
   are redacted in logs and diagnostics.

@@ -544,6 +544,24 @@
           "label": "Tester les automatisations sur de vrais équipements",
           "description": "Laisser le test d'une automatisation envoyer des commandes à des équipements de test choisis."
         }
+      },
+      "video": {
+        "live": {
+          "label": "Voir la vidéo en direct",
+          "description": "Voir l'image en direct des caméras et prendre des photos."
+        },
+        "playback": {
+          "label": "Voir les enregistrements",
+          "description": "Lire la vidéo enregistrée et poser des signets (éventuellement sur une durée limitée dans le passé)."
+        },
+        "ptz": {
+          "label": "Orienter les caméras",
+          "description": "Tourner les caméras, zoomer et aller aux positions prédéfinies."
+        },
+        "export": {
+          "label": "Exporter de la vidéo",
+          "description": "Sortir de la vidéo enregistrée du système."
+        }
       }
     },
     "family": {
@@ -552,7 +570,8 @@
         "commands": "Commandes",
         "devices": "Équipements",
         "workspace": "Espace de travail",
-        "automations": "Automatisations"
+        "automations": "Automatisations",
+        "video": "Vidéo"
       },
       "configuration": "Configuration",
       "administration": "Administration",
@@ -1432,6 +1451,7 @@
       "awaitingApproval": "Envoyé pour approbation.",
       "scheduled": "Publication planifiée.",
       "failed": "La publication a échoué.",
+      "merge": "Reprendre les autres modifications",
       "stepUp": "Pour publier ce brouillon, vous devez vous identifier à nouveau."
     },
     "approval": {
@@ -1659,7 +1679,7 @@
         "moveTitle": "Déplacer l'emplacement",
         "moveText": "Déplacer {name} sous {target} ? Il contient {sublocations, plural, =0 {aucun sous-emplacement} one {# sous-emplacement} other {# sous-emplacements}} et {more, select, more {plus de {devices, number} équipements} other {{devices, plural, one {# équipement} other {# équipements}}}}.",
         "moveConfirm": "Déplacer",
-        "notEmpty": "{name} n'est pas vide ({children, plural, one {# sous-emplacement} other {# sous-emplacements}}, {devices, plural, one {# équipement} other {# équipements}}) : impossible de le supprimer.",
+        "notEmpty": "{name} n'est pas vide ({children, plural, one {# sous-emplacement} other {# sous-emplacements}}, {more, select, more {plus de {devices, number} équipements} other {{devices, plural, one {# équipement} other {# équipements}}}}) : impossible de le supprimer.",
         "moveContents": "Déplacer le contenu vers le parent",
         "address": "Adresse"
       },
@@ -2576,6 +2596,8 @@
         "remove": "Retirer"
       },
       "cel": {
+        "didYouMean": "Vouliez-vous dire {suggestion} ?",
+        "use": "Utiliser {suggestion}",
         "loading": "Chargement de l'éditeur…",
         "testDevice": "Tester sur un équipement",
         "pickDevice": "Choisissez un équipement",

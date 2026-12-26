@@ -129,7 +129,7 @@ Rules:
 | PostgreSQL | **17** bundled; 16–18 supported |
 | TimescaleDB | Latest 2.x compatible with the bundled PostgreSQL |
 | NATS server | Latest 2.x (≥ 2.12, [ADR-001](decisions/ADR-001-nats-jetstream-event-log-and-leases.md)) |
-| go2rtc | Latest 1.x |
+| go2rtc, FFmpeg (LGPL build) | go2rtc latest 1.x, FFmpeg latest release series ([ADR-004](decisions/ADR-004-media-gateway-go2rtc.md)) |
 | Docker / Podman | For tests (Testcontainers) and container images |
 
 Exact versions are pinned in `global.json`, `Directory.Packages.props`, `package.json`,
