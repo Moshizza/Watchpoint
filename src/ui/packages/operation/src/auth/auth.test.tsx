@@ -1,6 +1,8 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { formatDateTime } from '@watchpoint/i18n';
+import { describe, expect, it, vi } from 'vitest';
+import { maintenancePollMs } from './MaintenanceMessage.tsx';
 import { problem, renderOperation, tokens } from '../test-support/harness.tsx';
 
 async function signIn(user: ReturnType<typeof userEvent.setup>, password = 'secret') {
@@ -79,11 +81,13 @@ describe('sign-in', () => {
 
   it('UIO-U-002 an active maintenance shows the full-page message', async () => {
     const user = userEvent.setup();
+    const expectedEnd = '2026-12-25T18:00:00Z';
     await renderOperation({
       initialEntries: ['/sign-in'],
       routes: {
         'POST /api/v1/auth/sign-in': () =>
-          problem(503, 'maintenance.active', { args: { startedBy: 'Alice', reason: 'Upgrade', expectedEnd: '18:00' } }),
+          problem(503, 'maintenance.active', { args: { startedBy: 'Alice', reason: 'Upgrade', expectedEnd } }),
+        'GET /api/v1/system/status': () => ({ maintenance: { startedBy: 'Alice', reason: 'Upgrade', expectedEnd } }),
       },
     });
 
@@ -92,7 +96,56 @@ describe('sign-in', () => {
     expect(await screen.findByText('Maintenance in progress')).not.toBeNull();
     expect(screen.getByText(/Alice/)).not.toBeNull();
     expect(screen.getByText(/Upgrade/)).not.toBeNull();
-    expect(screen.getByText(/18:00/)).not.toBeNull();
+    const { timeZone } = Intl.DateTimeFormat().resolvedOptions();
+    // A time for people, in the time zone of the workstation.
+    const shown = formatDateTime(expectedEnd, { culture: 'en', timeZone, style: 'short' });
+    expect(screen.getByText(/^Expected end/).textContent).toContain(shown);
+  });
+
+  it('UIO-U-135 a session closed by a maintenance shows the message, and the form when it is over', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let maintenance: unknown = { startedBy: 'Alice', reason: 'Upgrade', expectedEnd: '2026-12-25T18:00:00Z' };
+      const h = await renderOperation({
+        signedIn: true,
+        initialEntries: ['/explore'],
+        routes: {
+          'GET /api/v1/locations': () => ({ items: [], nextCursor: null }),
+          'GET /api/v1/system/status': () => ({ maintenance }),
+        },
+      });
+      await waitFor(() => expect(screen.queryByLabelText('Login')).toBeNull());
+
+      act(() => {
+        h.sessionEvents.emit('maintenance');
+      });
+      expect(await screen.findByText('Maintenance in progress')).not.toBeNull();
+      expect(await screen.findByText(/Upgrade/)).not.toBeNull();
+      expect(screen.queryByLabelText('Login')).toBeNull();
+
+      maintenance = null;
+      act(() => {
+        vi.advanceTimersByTime(maintenancePollMs);
+      });
+      expect(await screen.findByLabelText('Login')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('UIO-U-136 who keeps access signs in from the message; the password of the refused sign-in is gone', async () => {
+    const user = userEvent.setup();
+    await renderOperation({
+      initialEntries: ['/sign-in'],
+      routes: {
+        'POST /api/v1/auth/sign-in': () => problem(403, 'maintenance.active', { args: { startedBy: 'Alice' } }),
+        'GET /api/v1/system/status': () => ({ maintenance: { startedBy: 'Alice' } }),
+      },
+    });
+    await signIn(user);
+    await user.click(await screen.findByRole('button', { name: 'Sign in with another account' }));
+
+    expect(await screen.findByLabelText('Password')).toHaveProperty('value', '');
   });
 
   it('UIO-U-003 the change-password step shows the policy field errors', async () => {
@@ -190,5 +243,28 @@ describe('session events', () => {
       expect(screen.queryByRole('dialog', { name: 'Session locked' })).toBeNull();
     });
     expect(h.server.requests.filter((r) => r.url.pathname === '/api/v1/auth/sign-in')).toHaveLength(2);
+  });
+
+  it('UIO-U-142 the idle lock asks for the second factor too', async () => {
+    const user = userEvent.setup();
+    let signIns = 0;
+    await renderOperation({
+      signedIn: true,
+      idleLockMs: 150,
+      initialEntries: ['/explore'],
+      routes: {
+        'GET /api/v1/locations': () => ({ items: [], nextCursor: null }),
+        'POST /api/v1/auth/sign-in': () =>
+          ++signIns === 1 ? tokens() : { next: 'mfa', mfaToken: 'm-1', methods: ['totp'] },
+        'POST /api/v1/auth/mfa/verify': () => tokens(),
+      },
+    });
+
+    await user.type(await screen.findByLabelText('Password', {}, { timeout: 2_000 }), 'secret{Enter}');
+    await user.type(await screen.findByLabelText('Code from your authenticator app'), '123456{Enter}');
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Session locked' })).toBeNull();
+    });
   });
 });

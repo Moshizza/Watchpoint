@@ -34,6 +34,32 @@ public sealed class ApiIntegrationTests(ApiNodeFixture node) : IClassFixture<Api
         JsonNode.Parse(await client.GetStringAsync("api/v1/devices?limit=1", Ct))!["items"]![0]!;
 
     [Fact]
+    public async Task API_I_028_The_refreshed_tokens_come_with_the_user()
+    {
+        // A user of its own: the sign-ins of one login are limited (IDN §7.1), and the other tests need those of the administrator.
+        const string login = "api-i-028";
+        const string password = "Kept-After-Restart-1!";
+        using var admin = node.Client(node.AdminToken);
+        var created = await admin.PostAsJsonAsync("api/v1/users", new { login, displayName = "Token owner", password, mustChangePassword = false }, Ct);
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync(Ct));
+
+        using var client = node.Client();
+        var signIn = await client.PostAsJsonAsync("api/v1/auth/sign-in", new { login, password, clientKind = "desktop", clientInstanceId = login }, Ct);
+        signIn.StatusCode.ShouldBe(HttpStatusCode.OK, await signIn.Content.ReadAsStringAsync(Ct));
+        var signed = JsonNode.Parse(await signIn.Content.ReadAsStringAsync(Ct))!;
+
+        // What a client has after a restart: its refresh token and nothing else.
+        var refresh = await client.PostAsJsonAsync("api/v1/auth/refresh",
+            new { refreshToken = signed["refreshToken"]!.GetValue<string>(), clientKind = "desktop", clientInstanceId = login }, Ct);
+
+        refresh.StatusCode.ShouldBe(HttpStatusCode.OK, await refresh.Content.ReadAsStringAsync(Ct));
+        var user = JsonNode.Parse(await refresh.Content.ReadAsStringAsync(Ct))!["user"]!;
+        user["login"]!.GetValue<string>().ShouldBe(login);
+        user["displayName"]!.GetValue<string>().ShouldBe("Token owner");
+        user["id"]!.GetValue<string>().ShouldBe(signed["user"]!["id"]!.GetValue<string>());
+    }
+
+    [Fact]
     public async Task API_I_001_Sign_in_then_GET_devices_with_the_token()
     {
         using var anonymous = node.Client();

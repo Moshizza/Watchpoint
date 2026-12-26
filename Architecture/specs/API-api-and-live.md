@@ -419,7 +419,7 @@ the method ends quietly and leaves no subscription behind. Any other failure, al
   close it. Cut at once, a loaded node loses the reason now and then (T3.17: about 2 of 1,000 under load, none with the delay), and the client reconnects instead of
   showing why. The cut waits for nothing else: a client that does not read holds up every send, the closing message included, and is
   cut at the same moment. Meanwhile the hub refuses its calls (`api.live.connection_closed`).
-- **Maintenance** (MNT, M3) → `Closing("maintenance")` for operation-side sessions.
+- **Maintenance** (MNT, M3) → `Closing("maintenance")` for the sessions that do not keep access (MNT §5.1).
 - Shutdown → `Closing("shutdown")`.
 
 ### 8.7 Live limits

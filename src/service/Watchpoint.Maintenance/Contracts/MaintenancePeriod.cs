@@ -64,7 +64,7 @@ public sealed record ImpactedUser(UserId UserId, string DisplayName);
 /// <summary>The impact of starting a maintenance period over a scope (spec MNT §4, §5.1).</summary>
 /// <param name="OperationSessionsToClose">How many active operation sessions would be closed.</param>
 /// <param name="UsersLockedOut">Users who would lose operation access.</param>
-/// <param name="UsersKeepingAccess">Users who would keep access (configurators, <c>operate.duringMaintenance</c> holders).</param>
+/// <param name="UsersKeepingAccess">Users who would keep access (administrators, holders of <c>operate.duringMaintenance</c> or <c>config.maintenance</c>).</param>
 /// <param name="DevicesAffected">How many devices fall under the scope.</param>
 /// <param name="OpenAlarmsAffected">How many open alarms are on devices under the scope.</param>
 /// <param name="StillRunning">Localisation keys describing what keeps running (events, history, alarms…).</param>
