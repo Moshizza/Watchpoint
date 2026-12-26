@@ -1,13 +1,14 @@
 import { useT } from '@watchpoint/i18n';
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import type { EditorParts } from '../forms/ObjectEditor.tsx';
 import { FieldProblems } from '../forms/ObjectEditor.tsx';
 import { fieldIdOf } from '../shared/problems.ts';
 import { fieldClass } from './fields.tsx';
 import { useCustomFields, useNameText, type CustomFieldTarget } from './queries.ts';
-import type { CustomFieldRecord, DeviceRecord, RegistryValue } from './registryApi.ts';
+import type { Coordinates, CustomFieldRecord, DeviceGeometry, RegistryValue } from './registryApi.ts';
 import { geometryDocument } from './registryTypes.ts';
 import {
+  coordinateMembers,
   geometryMembers,
   geometryProblems,
   geometryTexts,
@@ -296,55 +297,62 @@ export function CustomFieldsForm(props: {
 }
 
 /**
- * Where the device is and what it looks at (UIF-U-055), written to the document's `geometry`: a number in its bounds or empty,
+ * Where a device is and what it looks at (UIF-U-055), or where a place is (UIF-U-183), written to the document's `member`: a number in its bounds or empty,
  * latitude and longitude both or neither. The texts with a problem stay pending and keep save disabled.
  */
 export function GeometryForm(props: {
   parts: EditorParts;
-  device: DeviceRecord;
+  live: DeviceGeometry | Coordinates | null | undefined;
+  /** The member of the document: where a site or location is has only the first two of a device's. */
+  member?: 'geometry' | 'coordinates';
   pending: PendingTexts;
   onPending(next: PendingTexts): void;
+  children?: ReactNode;
 }) {
   const t = useT('app');
-  const geometry = (props.parts.value['geometry'] ?? geometryDocument(props.device.geometry)) as Record<string, number>;
+  const member = props.member ?? 'geometry';
+  const members = member === 'geometry' ? geometryMembers : coordinateMembers;
+  const title = t(`config.registry.device.${member}`);
+  const geometry = (props.parts.value[member] ?? geometryDocument(props.live)) as Record<string, number>;
   const texts = { ...geometryTexts(geometry), ...props.pending } as Record<GeometryMember, string>;
   const problems = geometryProblems(texts);
-  const write = (member: GeometryMember, typed: string) => {
-    const next = { ...texts, [member]: typed };
+  const write = (changed: GeometryMember, typed: string) => {
+    const next = { ...texts, [changed]: typed };
     const wrong = geometryProblems(next);
     // The other coordinate is pending too while it is missing, else save would send half a position.
-    props.onPending(Object.fromEntries(geometryMembers.filter((m) => wrong[m] !== undefined).map((m) => [m, next[m]])));
+    props.onPending(Object.fromEntries(members.filter((m) => wrong[m] !== undefined).map((m) => [m, next[m]])));
     props.parts.setValue({
       ...props.parts.value,
-      geometry: Object.fromEntries(
-        geometryMembers.filter((m) => wrong[m] === undefined && next[m].trim() !== '').map((m) => [m, Number(next[m])]),
+      [member]: Object.fromEntries(
+        members.filter((m) => wrong[m] === undefined && next[m].trim() !== '').map((m) => [m, Number(next[m])]),
       ),
     });
   };
   return (
-    <section aria-label={t('config.registry.device.geometry')} data-testid="geometry" className="flex flex-col gap-2">
-      <h2 className="font-medium">{t('config.registry.device.geometry')}</h2>
-      {geometryMembers.map((member) => {
-        const problem = problems[member];
+    <section aria-label={title} data-testid={member} className="flex flex-col gap-2">
+      <h2 className="font-medium">{title}</h2>
+      {members.map((part) => {
+        const problem = problems[part];
         return (
           <TypedInput
-            key={member}
-            id={fieldIdOf(`/geometry/${member}`)}
-            testId={`geometry-${member}`}
-            label={t(`config.registry.device.${member}`)}
+            key={part}
+            id={fieldIdOf(`/${member}/${part}`)}
+            testId={`${member}-${part}`}
+            label={t(`config.registry.device.${part}`)}
             input="number"
-            text={texts[member]}
+            text={texts[part]}
             checked={false}
             disabled={props.parts.readOnly}
             messages={
-              problem === undefined ? props.parts.messagesAt(`/geometry/${member}`) : [t(problem.key, problem.args)]
+              problem === undefined ? props.parts.messagesAt(`/${member}/${part}`) : [t(problem.key, problem.args)]
             }
             onText={(typed) => {
-              write(member, typed);
+              write(part, typed);
             }}
           />
         );
       })}
+      {props.children}
     </section>
   );
 }

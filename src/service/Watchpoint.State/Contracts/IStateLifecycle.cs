@@ -22,7 +22,7 @@ public interface IStateLifecycle
     /// <summary>Starts writing a snapshot every <c>State:SnapshotInterval</c> (spec STA §8.1).</summary>
     void StartSnapshots();
 
-    /// <summary>Stops the periodic snapshots and writes a final one (spec STA §8.1, shutdown).</summary>
+    /// <summary>Stops the periodic snapshots and writes a final one (spec STA §8.1, shutdown); nothing when the stored state was not read.</summary>
     /// <param name="ct">Cancels the final snapshot.</param>
     /// <returns>A task completing when the final snapshot is written.</returns>
     Task StopAsync(CancellationToken ct);

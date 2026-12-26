@@ -1640,7 +1640,8 @@
         "location": "Location",
         "tag": "Tag",
         "link": "Link",
-        "customField": "Custom field"
+        "customField": "Custom field",
+        "site": "Site"
       },
       "columns": {
         "name": "Name",
@@ -1689,7 +1690,8 @@
         "no": "No",
         "azimuth": "Direction (degrees from north)",
         "fieldOfView": "Field of view (degrees)",
-        "range": "Range (metres)"
+        "range": "Range (metres)",
+        "coordinates": "Coordinates"
       },
       "links": {
         "title": "Links",
@@ -1752,7 +1754,15 @@
         "moveConfirm": "Move",
         "notEmpty": "{name} is not empty ({children, plural, one {# sub-location} other {# sub-locations}}, {more, select, more {more than {devices, number} devices} other {{devices, plural, one {# device} other {# devices}}}}): it cannot be deleted.",
         "moveContents": "Move contents to parent",
-        "address": "Address"
+        "address": "Address",
+        "site": "Site: name, time zone, coordinates",
+        "point": {
+          "own": "This location has coordinates of its own.",
+          "around": "Empty: the coordinates of {name} count ({at}).",
+          "site": "Empty: the coordinates of the site count ({at}).",
+          "none": "Neither this location, nor one around it, nor the site has coordinates.",
+          "forAll": "They count for every location without coordinates of its own."
+        }
       },
       "tags": {
         "new": "New tag",

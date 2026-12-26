@@ -15,6 +15,7 @@ export const registryKeys = {
   devices: (filters: DeviceFilters, pageSize: number) => ['registry', 'devices', filters, pageSize] as const,
   device: (id: string) => ['registry', 'device', id] as const,
   links: (id: string) => ['registry', 'links', id] as const,
+  site: ['registry', 'site'] as const,
   locations: ['registry', 'locations'] as const,
   tags: ['registry', 'tags'] as const,
   tagFamilies: ['registry', 'tagFamilies'] as const,
@@ -55,6 +56,11 @@ export function useAttributeSchema(type: { id: string; version: string | number 
     enabled: type !== undefined,
     staleTime: Infinity,
   });
+}
+
+export function useSiteRecord() {
+  const registry = useRegistryApi();
+  return useQuery({ queryKey: registryKeys.site, queryFn: () => registry.site() });
 }
 
 export function useLocationRecords() {

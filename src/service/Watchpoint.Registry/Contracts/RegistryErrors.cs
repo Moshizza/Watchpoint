@@ -39,6 +39,9 @@ public static class RegistryErrors
     /// <summary>Warning code of a draft that deletes a definition: devices or locations lose their value with it, and a rollback does not bring them back (args <c>key</c>, <c>target</c>, <c>count</c>).</summary>
     public const string CustomFieldValuesDeleted = "registry.custom_field.values_deleted";
 
+    /// <summary>Warning code of a draft that changes the time zone of the site: what follows it from the publish on, and what does not (args <c>from</c>, <c>to</c>).</summary>
+    public const string SiteTimeZoneMoves = "registry.site.time_zone_moves";
+
     /// <summary><c>registry.tag_family.not_found</c>.</summary>
     public static Error TagFamilyNotFound(string id) => Error.NotFound("registry.tag_family.not_found", ("id", id));
 

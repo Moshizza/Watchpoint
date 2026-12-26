@@ -189,6 +189,39 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
     }
 
     [Fact]
+    public async Task CFG_I_032_Coordinates_of_the_site_and_of_a_location_publish_stay_and_roll_back()
+    {
+        await using var node = await StartAsync("i032");
+        await SeedAsync(node);
+        var site = node.Registry.Site.Id.Value;
+        ConfigDocument Live(string type, Guid id) => RegistryDocuments.Load(node.Registry, type, id)!;
+        string PointOf(string type, Guid id) => Live(type, id).Content.GetProperty("coordinates").GetRawText();
+        Task<Draft> EditAsync(Draft draft, string type, Guid id, string content) => SetAsync(node, draft, type, id, EntryOperation.Update, content, Live(type, id).Version);
+
+        PointOf("registry.site", site).ShouldBe("{}");
+        var draft = await EditAsync(await NewDraftAsync(node), "registry.site", site,
+            """{"name":{"default":"HQ"},"timeZone":"Europe/Paris","address":"1 Main Street","coordinates":{"latitude":48.85,"longitude":2.35}}""");
+        draft = await EditAsync(draft, "registry.location", node.Root.Value, """{"name":{"default":"Campus"},"kind":"site","coordinates":{"latitude":48.86,"longitude":2.36}}""");
+        (await PublishAsync(node, draft)).Version.ShouldBe(1);
+        node.Registry.Site.ShouldSatisfyAllConditions(s => s.DefaultTimezone.ShouldBe("Europe/Paris"), s => s.Address.ShouldBe("1 Main Street"),
+            s => s.Coordinates.ShouldBe(new GeoPoint(48.85, 2.35, null)));
+        PointOf("registry.location", node.Root.Value).ShouldBe("""{"latitude":48.86,"longitude":2.36}""");
+        (await node.ScalarAsync<double>("SELECT geo_lon FROM wp_registry.locations WHERE geo_lon IS NOT NULL", Ct)).ShouldBe(2.36);
+
+        // A document that does not know them leaves them; an empty member takes them away.
+        draft = await EditAsync(await NewDraftAsync(node), "registry.site", site, """{"name":{"default":"HQ 2"}}""");
+        draft = await EditAsync(draft, "registry.location", node.Root.Value, """{"name":{"default":"Campus"},"kind":"site","coordinates":{}}""");
+        (await PublishAsync(node, draft)).Version.ShouldBe(2);
+        PointOf("registry.site", site).ShouldBe("""{"latitude":48.85,"longitude":2.35}""");
+        node.Registry.GetLocation(node.Root).Value.Coordinates.ShouldBeNull();
+
+        var rollbackId = (await Versions(node).CreateRollbackDraftAsync(2, _bob, restore: false, Ct)).Value;
+        (await PublishAsync(node, (await Drafts(node).GetAsync(rollbackId, _bob, Ct)).Value, _bob)).Version.ShouldBe(3);
+        PointOf("registry.location", node.Root.Value).ShouldBe("""{"latitude":48.86,"longitude":2.36}""");
+        node.Registry.Site.Address.ShouldBe("1 Main Street");
+    }
+
+    [Fact]
     public async Task CFG_I_001_Publish_across_registry_and_integration_types_in_one_transaction()
     {
         await using var node = await StartAsync("i001irt");

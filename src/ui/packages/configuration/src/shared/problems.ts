@@ -81,11 +81,11 @@ export function applyPatch(document: unknown, patch: readonly PatchOperation[]):
 
 /**
  * Id of the form field showing a JSON pointer: its first segment (`/settings/host` → the settings form's `host`); a custom
- * field or a member of the geometry has an input of its own.
+ * field or a member of the geometry or coordinates has an input of its own.
  */
 export function fieldIdOf(pointer: string | null | undefined): string | undefined {
   const segments = pointerSegments(pointer ?? '');
-  if ((segments[0] === 'customFields' || segments[0] === 'geometry') && segments.length > 1) {
+  if (['customFields', 'geometry', 'coordinates'].includes(segments[0] ?? '') && segments.length > 1) {
     return `field-${segments[0]}-${segments[1] ?? ''}`;
   }
   const key = segments[0] === 'settings' && segments.length > 1 ? segments[1] : segments[0];

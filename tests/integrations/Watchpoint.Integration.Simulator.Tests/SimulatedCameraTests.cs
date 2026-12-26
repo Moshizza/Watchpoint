@@ -129,7 +129,7 @@ public sealed class SimulatedCameraTests
         TestScene.Draw(frame, "cam-0001", CameraView.Home, start);
         (await FirstPictureAsync(client, source.Url, frame)).ShouldBeTrue();
 
-        foreach (var none in new[] { _now.AddMinutes(1), _now.AddDays(-8), new DateTimeOffset(2026, 12, 25, 9, 57, 0, TimeSpan.Zero) })
+        foreach (var none in new[] { _now.AddMinutes(1), _now.AddDays(-8), new DateTimeOffset(2026, 12, 25, 8, 57, 0, TimeSpan.Zero) })
         {
             (await connector.GetPlaybackSourceAsync(Camera(1), none, 1, Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.NoRecording);
         }
@@ -140,7 +140,7 @@ public sealed class SimulatedCameraTests
 
         (await connector.CreateBookmarkAsync(Camera(1), start, null, "Porte", Ct)).IsSuccess.ShouldBeTrue();
         var timeline = (await connector.GetTimelineAsync(Camera(1), new(2026, 12, 25, 7, 0, 0, TimeSpan.Zero), new(2026, 12, 26, 0, 0, 0, TimeSpan.Zero), Ct)).Value;
-        timeline.Recordings.Select(r => (r.From.Hour, r.To.Hour, r.To.Minute)).ShouldBe([(7, 7, 55), (8, 8, 55), (9, 9, 55), (10, 10, 20)]);
+        timeline.Recordings.Select(r => (r.From.Hour, r.To.Hour, r.To.Minute)).ShouldBe([(7, 7, 55), (8, 8, 55), (9, 10, 20)]);
         timeline.Motion.Count.ShouldBe(21);
         timeline.Bookmarks.ShouldBe([new(start, null, "Porte")]);
     }
@@ -161,6 +161,23 @@ public sealed class SimulatedCameraTests
 
         (await connector.GetSnapshotAsync(Camera(3), _now.AddHours(-3).AddMinutes(1), Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.Unsupported);
         (await connector.GetSnapshotAsync(Camera(1), _now.AddDays(-8), Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.NoRecording);
+    }
+
+    [Fact]
+    public async Task SIM_U_051_The_last_hour_is_recorded_at_any_minute()
+    {
+        var now = new DateTimeOffset(2026, 12, 25, 10, 58, 30, TimeSpan.Zero);
+        await using var connector = await StartAsync(new FakeTimeProvider(now));
+        var justNow = now.AddSeconds(-10);
+        (await connector.CreateBookmarkAsync(Camera(1), justNow, null, "Porte", Ct)).IsSuccess.ShouldBeTrue();
+        (await connector.GetSnapshotAsync(Camera(1), justNow, Ct)).IsSuccess.ShouldBeTrue();
+        (await connector.GetPlaybackSourceAsync(Camera(1), justNow, 1, Ct)).IsSuccess.ShouldBeTrue();
+
+        // 9:57 is more than an hour ago, 9:59 is not.
+        (await connector.GetPlaybackSourceAsync(Camera(1), now.AddMinutes(-61.5), 1, Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.NoRecording);
+        (await connector.GetPlaybackSourceAsync(Camera(1), now.AddMinutes(-59.5), 1, Ct)).IsSuccess.ShouldBeTrue();
+        (await connector.GetTimelineAsync(Camera(1), now.AddHours(-2), now, Ct)).Value.Recordings
+            .ShouldBe([new(now.AddHours(-2).AddMinutes(1.5), now.AddMinutes(-63.5)), new(now.AddHours(-1), now)]);
     }
 
     /// <summary>The rows of a PNG file of 320×192, each with its filter byte.</summary>

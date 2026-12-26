@@ -189,7 +189,8 @@ Checked with the documents of all automations as they will be after the draft (`
 - **`schedule`**: `{ when: "cron", cron: "0 18 * * 1-5" }`, `{ when: "calendar", calendar, edge: "start" | "end" | "both" }` or
   `{ when: "sun", event: "sunrise" | "sunset", offset?, latitude, longitude }` (offset at most 12 h either way).
   - Cron is in the time zone of the site. The hour that comes twice in autumn counts once for a fixed time; a time in the hour that is missing in spring
-    runs right after it. Places have no coordinates yet (REG §3), so the document has them.
+    runs right after it. The document has the coordinates itself, also when a place has some (REG §4): what runs
+    stays what was published, and a place that is moved or deleted stops nothing. The editor fills in the point of the place (T8.02).
   - Times that never come (30 February, sunrise at a pole) are refused: `aut.trigger.never`.
   - The node that fires the time triggers of the site (SCH §5) writes the request into `WP_AUT`, as for a start by hand. The id of the run comes from the
     automation and the planned time, so a takeover or a second node that fires the same time again starts it once.

@@ -972,7 +972,8 @@ public interface ISideEffectQueue
 
 - One bounded queue per class (`SideEffects:Capacity:<Class>`, default 10,000) with
   `SideEffects:Workers:<Class>` workers (AlarmAction 4, Notification 4, Snapshot 4,
-  Script 4, Webhook 4, Background 2). Higher classes are never blocked by lower ones.
+  Script 4, Webhook 4, Background 2). No class is blocked by another. `Snapshot` runs the pictures and
+  bookmarks of alarms (ALM §14), which wait for cameras; `AlarmAction` their other actions.
 - Each run has its timeout: the token is cancelled, and a run that ignores it is abandoned so that it
   cannot hold a worker. Failures (exception, timeout) are retried up to `MaxAttempts` with exponential
   back-off (1 s, 2 s, 4 s…, at most 1 min); the final failure is logged (1660) and counted

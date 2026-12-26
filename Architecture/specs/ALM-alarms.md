@@ -608,6 +608,8 @@ of each `alarm.*` record, with its time and detail as in a replay, and the live 
 - Time-dependent conditions (`now`, calendars, `changedAgo`, `quality`) of `OnState` rules are re-evaluated on ticks (the
   pairs are watched), within the tick budget, round-robin; those that read the registry once after each change of it. The
   same goes for the end condition of an open event alarm (T2.08c). A device is watched from its first property or health record on.
+- The time zone of an expression (`now.hour()`) is that of the site at that moment, read at each evaluation: a new one counts from the next tick on, on
+  every node (T1.26).
 - Rules are skipped on devices in maintenance (REG) unless `AlarmRule.EvaluateInMaintenance` (default
   false). Health rules ignore devices whose server is unavailable (STA): the server's own health alarm
   covers them (no flood).
@@ -707,7 +709,8 @@ The database gets the places with their priorities as parts (`IAlarmAuthorizer.S
 
 - Run by `AlarmActionRunner` on the transitions `raised`, `acknowledged`, `resolved`, `closed`,
   `escalated` (`AlarmActionOn`), for the actions of the rule's current version.
-- Executed through the side-effect queue class `AlarmAction` with timeout 30 s; results recorded
+- Executed through the side-effect queue (PIP §9) with timeout 30 s: `Snapshot` and `Bookmark` in the class `Snapshot`, all others in
+  `AlarmAction`, so that a command never waits for cameras that do not answer. The actions of one alarm have no order. Results recorded
   as `alarm.actionExecuted { action (index), on, kind, outcome: succeeded | failed | timedOut, error? }`
   (timeline; record emitted on the alarm's partition, system alarms on the system stream).
   An action that times out is cancelled; an unexpected exception is `failed` with
