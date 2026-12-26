@@ -544,6 +544,24 @@
           "label": "Tester les automatisations sur de vrais équipements",
           "description": "Laisser le test d'une automatisation envoyer des commandes à des équipements de test choisis."
         }
+      },
+      "video": {
+        "live": {
+          "label": "Voir la vidéo en direct",
+          "description": "Voir l'image en direct des caméras et prendre des photos."
+        },
+        "playback": {
+          "label": "Voir les enregistrements",
+          "description": "Lire la vidéo enregistrée et poser des signets (éventuellement sur une durée limitée dans le passé)."
+        },
+        "ptz": {
+          "label": "Orienter les caméras",
+          "description": "Tourner les caméras, zoomer et aller aux positions prédéfinies."
+        },
+        "export": {
+          "label": "Exporter de la vidéo",
+          "description": "Sortir de la vidéo enregistrée du système."
+        }
       }
     },
     "family": {
@@ -552,7 +570,8 @@
         "commands": "Commandes",
         "devices": "Équipements",
         "workspace": "Espace de travail",
-        "automations": "Automatisations"
+        "automations": "Automatisations",
+        "video": "Vidéo"
       },
       "configuration": "Configuration",
       "administration": "Administration",

@@ -1179,5 +1179,26 @@
       "unsupported": "This file cannot be used as a background ({reason}, {type}).",
       "too_large": "{limit, select, side {The picture is too long: {width} × {height} pixels, at most {maxSide, number} pixels a side.} pixels {The picture is too large: {width} × {height} pixels, at most {maxPixels, number} pixels in all.} other {The SVG drawing is too large: at most {maxBytes, number} bytes and {maxNodes, number} elements.}}"
     }
+  },
+  "video": {
+    "capability": {
+      "unsupported": "The camera or its system cannot do this."
+    },
+    "camera": {
+      "offline": "The camera does not answer.",
+      "no_provider": "This device has no video."
+    },
+    "source": {
+      "failed": "The video system did not give the video."
+    },
+    "recording": {
+      "none": "There is no recording at this time."
+    },
+    "preset": {
+      "not_found": "This preset does not exist any more."
+    },
+    "snapshot": {
+      "too_large": "The picture is too large."
+    }
   }
 }
