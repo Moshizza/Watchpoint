@@ -18,6 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="Shouldly" />
@@ -28,5 +29,12 @@
   <ItemGroup>
     <None Update="Stack/*.yaml;Stack/*.py" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
+  <!-- Its generator reads XML comments, which the document does not need, and stumbles over the two classes named Program. -->
+  <Target Name="WithoutOpenApiComments" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <Analyzer Remove="@(Analyzer)" Condition="'%(Filename)' == 'Microsoft.AspNetCore.OpenApi.SourceGenerators'" />
+    </ItemGroup>
+  </Target>
 
 </Project>

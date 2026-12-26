@@ -1,0 +1,125 @@
+{
+  "frame": {
+    "name": "Watchpoint licensing portal",
+    "menu": "Menu",
+    "language": "Language",
+    "skip": "Skip to content",
+    "signOut": "Sign out",
+    "tryAgain": "Try again"
+  },
+  "menu": {
+    "start": "Start",
+    "account": "My account"
+  },
+  "notFound": {
+    "title": "This page does not exist",
+    "back": "Back to the start"
+  },
+  "start": {
+    "title": "Welcome",
+    "hello": "You are signed in as {name}."
+  },
+  "signIn": {
+    "title": "Sign in",
+    "email": "E-mail address",
+    "password": "Password",
+    "go": "Sign in",
+    "forgotten": "Forgot your password?",
+    "codeTitle": "Second factor",
+    "code": "Code",
+    "codeHint": "The six digits from your authenticator app, or one of your recovery codes.",
+    "again": "Start again"
+  },
+  "secondFactor": {
+    "title": "Second factor",
+    "needed": "Your account needs a second factor before you can go on.",
+    "what": "With a second factor, your password alone is not enough to sign in. You need an authenticator app on your phone.",
+    "start": "Set up the second factor",
+    "enterKey": "Enter this key in your authenticator app as a time-based account, then type the code that the app shows.",
+    "open": "Open in the app on this device",
+    "confirm": "Turn on",
+    "codes": "Recovery codes",
+    "codesText": "The second factor is on. Keep these recovery codes in a safe place: each one signs you in once when you do not have your phone. They are not shown again.",
+    "kept": "I have kept these codes",
+    "isOn": "The second factor is on."
+  },
+  "password": {
+    "title": "Choose a password",
+    "new": "New password",
+    "again": "Repeat the password",
+    "rule": "At least 12 characters. Several words are a good choice.",
+    "save": "Save the password",
+    "set": "Your new password is saved.",
+    "toSignIn": "To the sign-in",
+    "newLink": "Ask for a new link",
+    "forgottenTitle": "Forgot your password",
+    "forgottenText": "Enter your e-mail address. We send you a link to choose a new password.",
+    "send": "Send the link",
+    "sent": "If there is an account with this address, a link is on its way. It is valid for 24 hours."
+  },
+  "account": {
+    "password": "Password",
+    "passwordText": "You change your password with a link that we send to your e-mail address.",
+    "passwordLink": "Send me a link"
+  },
+  "people": {
+    "title": "People",
+    "staffTitle": "Staff",
+    "staffText": "An account appears here after the first sign-in with the company account. Give it its roles.",
+    "person": "Person",
+    "name": "Name",
+    "email": "E-mail address",
+    "roles": "Roles",
+    "secondFactor": "Second factor",
+    "state": "Account",
+    "on": "On",
+    "off": "Off",
+    "byProvider": "Company account",
+    "active": "Active",
+    "disabled": "Disabled",
+    "noRole": "None",
+    "more": "Show more",
+    "add": "Add a person",
+    "addText": "The person gets an e-mail with a link to choose a password.",
+    "language": "Language of the e-mails",
+    "invite": "Add and send the invitation",
+    "invited": "The account is there and the invitation is on its way.",
+    "save": "Save",
+    "saved": "Saved.",
+    "own": "This is your own account. Somebody else has to change its roles or disable it.",
+    "disable": "Disabled: this person cannot sign in",
+    "sendLink": "Send a new link for the password",
+    "linkSent": "The link is on its way.",
+    "reset": "Reset the second factor",
+    "resetText": "This ends the second factor, the password and every session of this person. They get a link by e-mail and start again. Do this only when you are sure that it is this person who asks.",
+    "resetYes": "Reset now",
+    "resetNo": "Leave it as it is",
+    "resetDone": "The second factor is reset and a link is on its way."
+  },
+  "role": {
+    "customer": {
+      "admin": "Administrator",
+      "user": "User"
+    },
+    "partner": {
+      "admin": "Administrator",
+      "user": "User"
+    },
+    "staff": {
+      "sales": "Sales",
+      "licensing": "Licensing",
+      "admin": "Administrator",
+      "viewer": "Reader"
+    }
+  },
+  "staff": {
+    "title": "Licensing team",
+    "signIn": "Sign-in for our staff",
+    "go": "Sign in with the company account",
+    "notSet": "The sign-in with the company account is not set up on this portal.",
+    "refused": "The sign-in was refused. Use your company account with a second factor, or ask an administrator.",
+    "toCustomers": "Sign-in for customers and partners",
+    "noRole": "Your account has no role yet. An administrator gives it one.",
+    "roles": "Your roles: {roles}"
+  }
+}

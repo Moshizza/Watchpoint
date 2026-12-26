@@ -2773,6 +2773,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/synoptics/web-addresses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The addresses a web page widget may show */
+        get: operations["Synoptics_WebAddresses"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/synoptics/{id}": {
         parameters: {
             query?: never;
@@ -5044,6 +5061,8 @@ export interface components {
             clientKinds?: null | string[];
             /** Format: double */
             maxLookbackSeconds?: null | number;
+            /** Format: int32 */
+            ptzPriority?: null | number;
         };
         ContactDocument: {
             name: string;
@@ -6325,6 +6344,10 @@ export interface components {
             from: null | number;
             /** Format: int64 */
             to: null | number;
+        };
+        WebAddressesDto: {
+            items: string[];
+            links: string[];
         };
         WebhookSettings: {
             url: string;
@@ -19014,6 +19037,71 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Synoptics_WebAddresses: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebAddressesDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {

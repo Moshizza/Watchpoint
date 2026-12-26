@@ -32,7 +32,7 @@ internal sealed class ClusterLeaseGate(
 
             var other = leases.Find(key);
             var free = other is null || other.Owner == membership.Self || other.ExpiresAt < time.GetUtcNow() - settings.MaxClockSkew;
-            if (free && membership.HasQuorum && membership.State == NodeState.Active)
+            if (free && membership.HasQuorum && (membership.State == NodeState.Active || IsOnlyOne()))
             {
                 var acquired = await renewer.AcquireAsync(key, ct).ConfigureAwait(false);
                 if (acquired.TryGetValue(out var handle, out _))
@@ -45,4 +45,7 @@ internal sealed class ClusterLeaseGate(
             await Task.Delay(settings.RenewInterval, time, ct).ConfigureAwait(false);
         }
     }
+
+    /// <summary>On standby and no node with a licence is there (spec CLU §4.6).</summary>
+    private bool IsOnlyOne() => membership.State == NodeState.Standby && !membership.Members.Any(m => m.State is NodeState.Active or NodeState.Joining);
 }

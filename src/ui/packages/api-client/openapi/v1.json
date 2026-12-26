@@ -911,7 +911,8 @@
             }
           }
         },
-        "x-wp-permission": "config.system.cluster"
+        "x-wp-permission": "config.system.cluster",
+        "x-wp-config": true
       }
     },
     "/api/v1/cluster/nodes/{id}": {
@@ -974,7 +975,8 @@
             }
           }
         },
-        "x-wp-permission": "config.system.cluster"
+        "x-wp-permission": "config.system.cluster",
+        "x-wp-config": true
       }
     },
     "/api/v1/cluster/nodes/{id}/acknowledge-removal": {
@@ -1046,7 +1048,8 @@
             }
           }
         },
-        "x-wp-permission": "config.system.cluster"
+        "x-wp-permission": "config.system.cluster",
+        "x-wp-config": true
       }
     },
     "/api/v1/cluster/join": {
@@ -4442,7 +4445,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/alarm-rules/problems": {
@@ -4613,7 +4617,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       },
       "delete": {
         "tags": [
@@ -4667,7 +4672,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/alarm-rules/validate": {
@@ -4728,7 +4734,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/alarm-rules/scope-preview": {
@@ -4789,7 +4796,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.view"
+        "x-wp-permission": "config.alarms.view",
+        "x-wp-config": true
       }
     },
     "/api/v1/alarm-rules/test-condition": {
@@ -4850,7 +4858,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/alarm-rule-overrides": {
@@ -4954,7 +4963,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/alarm-rule-overrides/{id}": {
@@ -5026,7 +5036,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       },
       "delete": {
         "tags": [
@@ -5080,7 +5091,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/procedures": {
@@ -5184,7 +5196,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/procedures/{id}": {
@@ -5310,7 +5323,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       },
       "delete": {
         "tags": [
@@ -5364,7 +5378,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/alarm-settings": {
@@ -5480,7 +5495,8 @@
             }
           }
         },
-        "x-wp-permission": "config.alarms.edit"
+        "x-wp-permission": "config.alarms.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/packages": {
@@ -11283,6 +11299,58 @@
         "x-wp-permission": "operate.devices.view"
       }
     },
+    "/api/v1/synoptics/web-addresses": {
+      "get": {
+        "tags": [
+          "Synoptics"
+        ],
+        "summary": "The addresses a web page widget may show",
+        "operationId": "Synoptics_WebAddresses",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebAddressesDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "operate.devices.view"
+      }
+    },
     "/api/v1/synoptics/{id}": {
       "get": {
         "tags": [
@@ -12013,7 +12081,8 @@
             }
           }
         },
-        "x-wp-permission": "config.maintenance"
+        "x-wp-permission": "config.maintenance",
+        "x-wp-config": true
       }
     },
     "/api/v1/maintenance/impact": {
@@ -12068,7 +12137,8 @@
             }
           }
         },
-        "x-wp-permission": "config.maintenance"
+        "x-wp-permission": "config.maintenance",
+        "x-wp-config": true
       }
     },
     "/api/v1/maintenance/{id}": {
@@ -12146,7 +12216,8 @@
             }
           }
         },
-        "x-wp-permission": "config.maintenance"
+        "x-wp-permission": "config.maintenance",
+        "x-wp-config": true
       }
     },
     "/api/v1/maintenance/{id}/end": {
@@ -12202,7 +12273,8 @@
             }
           }
         },
-        "x-wp-permission": "config.maintenance"
+        "x-wp-permission": "config.maintenance",
+        "x-wp-config": true
       }
     },
     "/api/v1/maintenance/history": {
@@ -13659,7 +13731,8 @@
             }
           }
         },
-        "x-wp-permission": "config.notifications.edit"
+        "x-wp-permission": "config.notifications.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/notifications/messages/{id}": {
@@ -13715,7 +13788,8 @@
             }
           }
         },
-        "x-wp-permission": "config.notifications.edit"
+        "x-wp-permission": "config.notifications.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/notifications/test": {
@@ -13770,7 +13844,8 @@
             }
           }
         },
-        "x-wp-permission": "config.notifications.edit"
+        "x-wp-permission": "config.notifications.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/notifications/callbacks/{provider}": {
@@ -15120,7 +15195,8 @@
             }
           }
         },
-        "x-wp-permission": "config.notifications.edit"
+        "x-wp-permission": "config.notifications.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/users/{user}/subscriptions/{id}": {
@@ -15195,7 +15271,8 @@
             }
           }
         },
-        "x-wp-permission": "config.notifications.edit"
+        "x-wp-permission": "config.notifications.edit",
+        "x-wp-config": true
       },
       "delete": {
         "tags": [
@@ -15258,7 +15335,8 @@
             }
           }
         },
-        "x-wp-permission": "config.notifications.edit"
+        "x-wp-permission": "config.notifications.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/me/subscriptions": {
@@ -17234,7 +17312,8 @@
             }
           }
         },
-        "x-wp-permission": "config.system.health"
+        "x-wp-permission": "config.system.health",
+        "x-wp-config": true
       }
     },
     "/api/v1/health/log-replacements/{stream}/acknowledge": {
@@ -17299,7 +17378,8 @@
             }
           }
         },
-        "x-wp-permission": "config.system.health"
+        "x-wp-permission": "config.system.health",
+        "x-wp-config": true
       }
     },
     "/api/v1/health/bundles": {
@@ -18352,7 +18432,8 @@
             }
           }
         },
-        "x-wp-permission": "config.users.edit"
+        "x-wp-permission": "config.users.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/users/{id}": {
@@ -18484,7 +18565,8 @@
             }
           }
         },
-        "x-wp-permission": "config.users.edit"
+        "x-wp-permission": "config.users.edit",
+        "x-wp-config": true
       },
       "delete": {
         "tags": [
@@ -18538,7 +18620,8 @@
             }
           }
         },
-        "x-wp-permission": "config.users.edit"
+        "x-wp-permission": "config.users.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/users/{id}/lockout": {
@@ -18660,7 +18743,8 @@
             }
           }
         },
-        "x-wp-permission": "config.users.edit"
+        "x-wp-permission": "config.users.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/users/{id}/unlock": {
@@ -18716,7 +18800,8 @@
             }
           }
         },
-        "x-wp-permission": "config.users.edit"
+        "x-wp-permission": "config.users.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/users/{id}/mfa/reset": {
@@ -18772,7 +18857,8 @@
             }
           }
         },
-        "x-wp-permission": "config.users.edit"
+        "x-wp-permission": "config.users.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/auth/oidc/providers": {
@@ -19077,7 +19163,8 @@
             }
           }
         },
-        "x-wp-permission": "config.users.edit"
+        "x-wp-permission": "config.users.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/identity-providers/{id}": {
@@ -19209,7 +19296,8 @@
             }
           }
         },
-        "x-wp-permission": "config.users.edit"
+        "x-wp-permission": "config.users.edit",
+        "x-wp-config": true
       },
       "delete": {
         "tags": [
@@ -19263,7 +19351,8 @@
             }
           }
         },
-        "x-wp-permission": "config.users.edit"
+        "x-wp-permission": "config.users.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/identity-providers/test": {
@@ -19318,7 +19407,8 @@
             }
           }
         },
-        "x-wp-permission": "config.users.edit"
+        "x-wp-permission": "config.users.edit",
+        "x-wp-config": true
       }
     },
     "/api/v1/workstations/enrolment-codes": {
@@ -20333,6 +20423,13 @@
               "number"
             ],
             "format": "double"
+          },
+          "ptzPriority": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -25601,6 +25698,27 @@
               "integer"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "WebAddressesDto": {
+        "required": [
+          "items",
+          "links"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
