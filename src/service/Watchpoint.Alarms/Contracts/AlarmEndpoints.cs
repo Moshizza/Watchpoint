@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Alarms.Live;
@@ -50,6 +51,24 @@ public static class AlarmPermissions
 /// <summary>The HTTP endpoints of the alarms (spec ALM §8).</summary>
 public static class AlarmEndpoints
 {
+    /// <summary>
+    /// Why somebody may not save a rule for the automations it starts; one that does not compile is refused for that. A proof cannot be given here: such a rule is
+    /// published from a draft, as after every quick edit (spec CFG §7.1).
+    /// </summary>
+    private static Error? Refusal(AlarmRuleService rules, AlarmRule rule, HttpContext http)
+    {
+        if (!rules.Validate(rule).Valid)
+        {
+            return null;
+        }
+
+        var (problems, needsProof) = http.RequestServices.GetRequiredService<Internal.Actions.RuleAutomations>().Check(rule, http.CurrentUser().UserId);
+        return problems.Count > 0 ? CommonErrors.ValidationFailed(problems) : needsProof ? Identity.Contracts.IdentityErrors.StepUpRequired() : null;
+    }
+
+    private static Error? Refusal(Procedure procedure, HttpContext http) =>
+        http.RequestServices.GetRequiredService<Internal.Actions.RuleAutomations>().Check(procedure) is { Count: > 0 } problems ? CommonErrors.ValidationFailed(problems) : null;
+
     /// <summary>Maps the endpoints.</summary>
     /// <param name="endpoints">The route builder.</param>
     /// <returns>The same builder.</returns>
@@ -90,8 +109,9 @@ public static class AlarmEndpoints
             .RequirePermission(AlarmPermissions.ConfigView).WithName("AlarmRules_Get").WithSummary("One rule");
         rules.MapPost("/", async (AlarmRule? body, AlarmRuleService s, HttpContext h) =>
             body is null ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")]))
+                : Refusal(s, body, h) is { } refused ? HttpResults.Problem(refused)
                 : HttpResults.From(await s.SaveAsync(body, create: true, h.RequestAborted).ConfigureAwait(false), r => HttpResults.CreatedVersioned("/api/v1/alarm-rules/" + r.Id.Value, r, r.Version)))
-            .RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmRules_Create").WithSummary("Create a rule");
+            .RequirePermission(AlarmPermissions.ConfigEdit).ConfigurationEndpoint().WithName("AlarmRules_Create").WithSummary("Create a rule");
         rules.MapPatch("/{id:guid}", async (Guid id, AlarmRule? body, AlarmRuleService s, HttpContext h) =>
         {
             if (body is null)
@@ -99,36 +119,41 @@ public static class AlarmEndpoints
                 return HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")]));
             }
 
+            if (Refusal(s, body, h) is { } refused)
+            {
+                return HttpResults.Problem(refused);
+            }
+
             return HttpResults.From(await s.SaveAsync(body with { Id = AlarmRuleId.From(id) }, create: false, h.ExpectedVersion(), h.RequestAborted).ConfigureAwait(false), r => HttpResults.Versioned(r, r.Version));
-        }).RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmRules_Replace").WithSummary("Replace a rule (the whole document)");
+        }).RequirePermission(AlarmPermissions.ConfigEdit).ConfigurationEndpoint().WithName("AlarmRules_Replace").WithSummary("Replace a rule (the whole document)");
         rules.MapDelete("/{id:guid}", async (Guid id, AlarmRuleService s, HttpContext h) =>
             HttpResults.From(await s.DeleteAsync(AlarmRuleId.From(id), h.RequestAborted).ConfigureAwait(false), () => Results.NoContent()))
-            .RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmRules_Delete").WithSummary("Delete a rule");
+            .RequirePermission(AlarmPermissions.ConfigEdit).ConfigurationEndpoint().WithName("AlarmRules_Delete").WithSummary("Delete a rule");
         rules.MapPost("/validate", (AlarmRule? body, AlarmRuleService s) =>
             body is null ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")])) : Results.Json(s.Validate(body), ApiJson.Options))
-            .RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmRules_Validate").WithSummary("Compile a rule without saving it");
+            .RequirePermission(AlarmPermissions.ConfigEdit).ConfigurationEndpoint().WithName("AlarmRules_Validate").WithSummary("Compile a rule without saving it");
         rules.MapPost("/scope-preview", (RuleScope? body, RuleTools t) =>
             body is null ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")])) : Results.Json(t.Preview(body), ApiJson.Options))
-            .RequirePermission(AlarmPermissions.ConfigView).WithName("AlarmRules_ScopePreview").WithSummary("Count the devices a scope matches, with the first 50 by name");
+            .RequirePermission(AlarmPermissions.ConfigView).ConfigurationEndpoint().WithName("AlarmRules_ScopePreview").WithSummary("Count the devices a scope matches, with the first 50 by name");
         rules.MapPost("/test-condition", (TestConditionBody? body, RuleTools t) =>
             body is not { Expression: { } expression, DeviceId: { } device }
                 ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt(body?.Expression is null ? "/expression" : "/deviceId")]))
                 : HttpResults.From(t.Test(expression, DeviceId.From(device)), r => Results.Json(r, ApiJson.Options)))
-            .RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmRules_TestCondition").WithSummary("Evaluate an expression with the current values of a device");
+            .RequirePermission(AlarmPermissions.ConfigEdit).ConfigurationEndpoint().WithName("AlarmRules_TestCondition").WithSummary("Evaluate an expression with the current values of a device");
 
         var overrides = endpoints.MapGroup("/api/v1/alarm-rule-overrides").WithTags("Alarm rules");
         overrides.MapGet("/", (AlarmRuleService s) => Results.Json(s.Overrides(), ApiJson.Options)).RequirePermission(AlarmPermissions.ConfigView).WithName("AlarmOverrides_List").WithSummary("List overrides");
         overrides.MapPost("/", async (RuleOverride? body, AlarmRuleService s, HttpContext h) =>
             body is null ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")]))
                 : HttpResults.From(await s.SaveOverrideAsync(body, create: true, h.RequestAborted).ConfigureAwait(false), o => Results.Json(o, ApiJson.Options, statusCode: StatusCodes.Status201Created)))
-            .RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmOverrides_Create").WithSummary("Create an override");
+            .RequirePermission(AlarmPermissions.ConfigEdit).ConfigurationEndpoint().WithName("AlarmOverrides_Create").WithSummary("Create an override");
         overrides.MapPatch("/{id:guid}", async (Guid id, RuleOverride? body, AlarmRuleService s, HttpContext h) =>
             body is null ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")]))
                 : HttpResults.From(await s.SaveOverrideAsync(body with { Id = id }, create: false, h.RequestAborted).ConfigureAwait(false), o => Results.Json(o, ApiJson.Options)))
-            .RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmOverrides_Replace").WithSummary("Replace an override");
+            .RequirePermission(AlarmPermissions.ConfigEdit).ConfigurationEndpoint().WithName("AlarmOverrides_Replace").WithSummary("Replace an override");
         overrides.MapDelete("/{id:guid}", async (Guid id, AlarmRuleService s, HttpContext h) =>
             HttpResults.From(await s.DeleteOverrideAsync(id, h.RequestAborted).ConfigureAwait(false), () => Results.NoContent()))
-            .RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmOverrides_Delete").WithSummary("Delete an override");
+            .RequirePermission(AlarmPermissions.ConfigEdit).ConfigurationEndpoint().WithName("AlarmOverrides_Delete").WithSummary("Delete an override");
 
         var procedures = endpoints.MapGroup("/api/v1/procedures").WithTags("Alarm rules");
         procedures.MapGet("/", (Internal.Procedures.ProcedureService s) => Results.Json(s.List(), ApiJson.Options))
@@ -137,8 +162,9 @@ public static class AlarmEndpoints
             .RequirePermission(AlarmPermissions.ConfigView).WithName("Procedures_Get").WithSummary("One procedure");
         procedures.MapPost("/", async (Procedure? body, Internal.Procedures.ProcedureService s, HttpContext h) =>
             body is null ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")]))
+                : Refusal(body, h) is { } refused ? HttpResults.Problem(refused)
                 : HttpResults.From(await s.SaveAsync(body, create: true, h.RequestAborted).ConfigureAwait(false), p => HttpResults.CreatedVersioned("/api/v1/procedures/" + p.Id.Value, p, p.Version)))
-            .RequirePermission(AlarmPermissions.ConfigEdit).WithName("Procedures_Create").WithSummary("Create a procedure");
+            .RequirePermission(AlarmPermissions.ConfigEdit).ConfigurationEndpoint().WithName("Procedures_Create").WithSummary("Create a procedure");
         procedures.MapPatch("/{id:guid}", async (Guid id, Procedure? body, Internal.Procedures.ProcedureService s, HttpContext h) =>
         {
             if (body is null)
@@ -146,11 +172,16 @@ public static class AlarmEndpoints
                 return HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")]));
             }
 
+            if (Refusal(body, h) is { } refused)
+            {
+                return HttpResults.Problem(refused);
+            }
+
             return HttpResults.From(await s.SaveAsync(body with { Id = ProcedureId.From(id) }, create: false, h.ExpectedVersion(), h.RequestAborted).ConfigureAwait(false), p => HttpResults.Versioned(p, p.Version));
-        }).RequirePermission(AlarmPermissions.ConfigEdit).WithName("Procedures_Replace").WithSummary("Replace a procedure (a new version)");
+        }).RequirePermission(AlarmPermissions.ConfigEdit).ConfigurationEndpoint().WithName("Procedures_Replace").WithSummary("Replace a procedure (a new version)");
         procedures.MapDelete("/{id:guid}", async (Guid id, Internal.Procedures.ProcedureService s, AlarmRuleService rules, HttpContext h) =>
             HttpResults.From(await s.DeleteAsync(ProcedureId.From(id), rules.UsingProcedure, h.RequestAborted).ConfigureAwait(false), () => Results.NoContent()))
-            .RequirePermission(AlarmPermissions.ConfigEdit).WithName("Procedures_Delete").WithSummary("Delete a procedure no rule uses");
+            .RequirePermission(AlarmPermissions.ConfigEdit).ConfigurationEndpoint().WithName("Procedures_Delete").WithSummary("Delete a procedure no rule uses");
 
         endpoints.MapGet("/api/v1/alarm-rule-templates", async (IEnumerable<IAlarmRuleTemplateSource> sources, AlarmRuleService s, TemplateStates states, HttpContext h) =>
                 Results.Json(Templates(sources, s, await states.GetAsync(h.RequestAborted).ConfigureAwait(false)), ApiJson.Options))
@@ -162,7 +193,7 @@ public static class AlarmEndpoints
         settings.MapPut("/", async (SettingsDto? body, AlarmSettings alarms, HttpContext h) =>
             HttpResults.From(await alarms.SaveBandsAsync(body?.Bands, h.ExpectedVersion(), h.RequestAborted).ConfigureAwait(false),
                 saved => HttpResults.Versioned(new SettingsDto([.. saved.Bands]), saved.Version)))
-            .RequirePermission(AlarmPermissions.ConfigEdit).Versioned().WithName("AlarmSettings_Put").WithSummary("Replace the priority bands");
+            .RequirePermission(AlarmPermissions.ConfigEdit).ConfigurationEndpoint().Versioned().WithName("AlarmSettings_Put").WithSummary("Replace the priority bands");
         return endpoints;
     }
 

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Shouldly;
+using Watchpoint.Testing.Async;
 using Watchpoint.Video.Contracts;
 using Watchpoint.Video.Internal.Gateway;
 using Xunit;
@@ -82,9 +83,11 @@ public sealed class GatewayTests : IDisposable
     [InlineData(8555, 60, 32, "user@host", "WebRtcCandidates")]
     [InlineData(8555, 60, 32, "host/path", "WebRtcCandidates")]
     [InlineData(8555, 60, 32, "[2001:db8::1]:8555", null)]
-    public void VID_U_001_Settings_are_checked(int port, int idle, int streams, string? candidate, string? wrong)
+    [InlineData(8555, 60, 32, null, "PtzHoldTime", 0)]
+    [InlineData(8555, 60, 32, null, "PtzHoldTime", 601)]
+    public void VID_U_001_Settings_are_checked(int port, int idle, int streams, string? candidate, string? wrong, int hold = 30)
     {
-        var problem = new VideoSettings { WebRtcPort = port, StreamIdleTimeout = TimeSpan.FromSeconds(idle), MaxStreamsPerUser = streams, WebRtcCandidates = candidate is null ? [] : [candidate] }.Problem();
+        var problem = new VideoSettings { PtzHoldTime = TimeSpan.FromSeconds(hold), WebRtcPort = port, StreamIdleTimeout = TimeSpan.FromSeconds(idle), MaxStreamsPerUser = streams, WebRtcCandidates = candidate is null ? [] : [candidate] }.Problem();
 
         if (wrong is null)
         {
@@ -225,15 +228,16 @@ public sealed class GatewayTests : IDisposable
     [Fact]
     public async Task VID_U_035_A_gateway_that_starts_again_gets_its_streams_back()
     {
-        await using var node = new VideoHarness();
+        // Greeted before the watch begins: a ticket given while the streams are registered at a start is registered a second time.
+        await using var node = await VideoHarness.StartAsync();
         node.Monitor.Start();
-        await node.AdvanceUntilAsync(() => node.Monitor.IsUp);
+        await Eventually.UntilAsync(() => node.Go2rtc.Starts == 1, ct: Ct);
         await node.TicketAsync();
         var streams = node.Go2rtc.Streams.ToDictionary();
 
+        // The watch is told and does not wait for its time.
         node.Go2rtc.Crash();
-        node.Go2rtc.Streams.ShouldBeEmpty();
-        await node.AdvanceUntilAsync(() => node.Go2rtc.Streams.Count > 0);
+        await node.AdvanceUntilAsync(() => node.Go2rtc.Calls.Count > 1);
 
         node.Go2rtc.Streams.ShouldBe(streams);
         node.Go2rtc.Calls.ShouldBe(["put", "put"]);

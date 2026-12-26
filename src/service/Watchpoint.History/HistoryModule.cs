@@ -13,6 +13,7 @@ using Watchpoint.History.Internal.Policies;
 using Watchpoint.History.Internal.Queries;
 using Watchpoint.History.Internal.Storage;
 using Watchpoint.History.Internal.Writers;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.History;
@@ -53,6 +54,7 @@ public static class HistoryModule
         services.AddSingleton<HistoryConfigSignal>();
         services.AddSingleton<PolicyResolver>();
         services.AddSingleton<LagMonitor>();
+        services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>(); // a cluster replaces it
         services.AddSingleton<ConsumerRunner>();
         services.AddSingleton<HistoryWriters>();
         services.AddSingleton<IHistoryQueries, HistoryQueries>();

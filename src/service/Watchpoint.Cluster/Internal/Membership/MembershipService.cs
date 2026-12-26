@@ -40,8 +40,10 @@ internal sealed class MembershipService : IClusterMembership
     private readonly Func<string?> _joinBlocked;
     private readonly Func<NodeLoad> _load;
     private readonly Func<IReadOnlyList<Guid>> _hosts;
+    private readonly Func<DateTimeOffset?> _standby;
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, Member> _members = [];
+    private DateTimeOffset? _standbyUntil;
     private NodeState _state = NodeState.Joining;
     private string? _blockedReason;
     private long _lastFailureLog = long.MinValue;
@@ -58,8 +60,10 @@ internal sealed class MembershipService : IClusterMembership
         ILogger logger,
         Func<string?>? joinBlocked = null,
         Func<NodeLoad>? load = null,
-        Func<IReadOnlyList<Guid>>? hosts = null)
+        Func<IReadOnlyList<Guid>>? hosts = null,
+        Func<DateTimeOffset?>? standbyUntil = null)
     {
+        _standby = standbyUntil ?? (() => null);
         _kv = kv;
         _self = self;
         _settings = settings;
@@ -69,6 +73,7 @@ internal sealed class MembershipService : IClusterMembership
         _joinBlocked = joinBlocked ?? (() => null);
         _load = load ?? (() => NodeLoad.Empty);
         _hosts = hosts ?? (() => []);
+        Clocks = new PeerClocks(settings, time);
         quorum.Changed += OnQuorumChanged;
     }
 
@@ -80,6 +85,9 @@ internal sealed class MembershipService : IClusterMembership
 
     public bool HasQuorum => _quorum.HasQuorum;
 
+    /// <summary>Gets the clocks of the other nodes.</summary>
+    public PeerClocks Clocks { get; }
+
     /// <summary>Gets this node's state.</summary>
     public NodeState State
     {
@@ -87,7 +95,19 @@ internal sealed class MembershipService : IClusterMembership
         {
             lock (_gate)
             {
-                return _state;
+                return _state == NodeState.Active && _standbyUntil is not null ? NodeState.Standby : _state;
+            }
+        }
+    }
+
+    /// <summary>Gets until when this node has time to get a licence, while it is on standby.</summary>
+    public DateTimeOffset? StandbyUntil
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _standbyUntil;
             }
         }
     }
@@ -149,10 +169,18 @@ internal sealed class MembershipService : IClusterMembership
 
         Volatile.Write(ref _blockedReason, null);
         var now = _time.GetUtcNow();
+        var standby = _standby();
         NodeState state;
         lock (_gate)
         {
+            if ((_standbyUntil is null) != (standby is null))
+            {
+                ClusterLog.StandbyChanged(_logger, standby is not null, standby);
+            }
+
+            _standbyUntil = standby;
             state = _state == NodeState.Isolated ? NodeState.Active : _state;
+            state = state == NodeState.Active && standby is not null ? NodeState.Standby : state;
         }
 
         var info = Describe(state, now);
@@ -265,7 +293,9 @@ internal sealed class MembershipService : IClusterMembership
             return;
         }
 
-        Observe(info, _time.GetUtcNow());
+        var now = _time.GetUtcNow();
+        Clocks.Seen(info, now);
+        Observe(info, now);
     }
 
     /// <summary>Marks the members not seen for <see cref="ClusterSettings.UnreachableAfter"/> as unreachable.</summary>
@@ -350,7 +380,8 @@ internal sealed class MembershipService : IClusterMembership
             new MemberLoad(info.Load.Cpu, info.Load.MemoryBytes, info.Load.Partitions, info.Load.Connections, info.Load.Devices, info.Load.EventRate, info.Load.Backlog),
             info.SiteId,
             info.Runtime,
-            info.Hosts),
+            info.Hosts,
+            info.StandbyUntil),
         ClusterJsonContext.Default.MemberValue);
 
     internal static NodeInfo? Decode(KvEntry entry)
@@ -371,6 +402,7 @@ internal sealed class MembershipService : IClusterMembership
                 SiteId = value.SiteId,
                 Runtime = value.Runtime ?? string.Empty,
                 Hosts = value.Hosts ?? [],
+                StandbyUntil = value.StandbyUntil,
             };
         }
         catch (JsonException)
@@ -394,6 +426,7 @@ internal sealed class MembershipService : IClusterMembership
             SiteId = _self.SiteId,
             Runtime = _self.Runtime,
             Hosts = _hosts(),
+            StandbyUntil = state == NodeState.Standby ? _standbyUntil : null,
         };
 
     private void Observe(NodeInfo info, DateTimeOffset now)
@@ -460,7 +493,7 @@ internal sealed class MembershipService : IClusterMembership
                 _state = hasQuorum ? NodeState.Active : NodeState.Isolated;
                 if (_members.TryGetValue(_self.Id.Value, out var member))
                 {
-                    member.Info = member.Info with { State = _state };
+                    member.Info = member.Info with { State = hasQuorum && _standbyUntil is not null ? NodeState.Standby : _state };
                     self = member.View;
                 }
             }

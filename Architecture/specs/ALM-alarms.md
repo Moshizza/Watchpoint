@@ -442,6 +442,22 @@ An automation (AUT §7.7) raises alarms without a rule of the site: `IAutomation
   service and needs none.
 - `IAlarmService.FinishAsync` acknowledges, when nobody has, and closes; `SetPriorityAsync` changes the priority (`alarm.priorityChanged`). For automations only: no endpoint.
 
+### 7.5 Files of comments
+
+A comment may have files: photos and PDF documents (`alarm.attachment`, FIL §4), at most 10 (`alarms.comment.attachments_too_many`).
+
+- **A file is sent for one open alarm** (`ownerModule=alarms`, `entityType=alarm`, `entityId=<alarm>`, FIL §6.1), by whoever may comment on it (§7.3). The
+  reference to the alarm is stored in one transaction with the file: from then on the file belongs to that alarm and to no other, and it is not collected.
+- **At most 20 files of a person wait for a comment** on one alarm; the next one is refused with `alarms.attachment.too_many_waiting` (409), also when a
+  resumable upload ends.
+- **A comment names files its author sent for the same alarm in the last 6 days** (the daily round below looks at those of
+  7 days). Any other one is refused at `/attachments/<n>` with `alarms.comment.attachment_invalid`, whatever the reason, and nothing is written. The
+  right to comment is asked first.
+- **Whoever sees the alarm opens its files** (§13): an open one by its audience and the right of now, a closed one as in the history, inside its window.
+  For everybody else the file is not there (`files.file.not_found`).
+- **Nobody deletes a file by hand.** Once a day one node (lease `alarm-attachments`) takes the reference from the files older than 7 days that no comment
+  names, or whose alarm is neither open nor in the history any more; the collector of FIL then deletes them. When the history does not answer, nothing is taken.
+
 ## 8. Queries and live topic (T2.10)
 
 ```csharp
@@ -640,7 +656,7 @@ public sealed record ProcedureAnswer(JsonElement Value, UserId By, DateTimeOffse
 
 Parameters per kind: Question `{ choices: [{ value, label }] }`; Input `{ type: "text" | "number" |
 "choice" | "photo", choices? }`; Call `{ contactSource: "location" | "fixed", phone?, intercomDevice? }`;
-Action `{ command: { path, arguments } | automation: id }`; Wait `{ duration }`. Answers validated
+Action `{ command: { path, arguments } | automation: id, parameters? }`; Wait `{ duration }`. Answers validated
 per kind; a step skipped by branching is not mandatory. Close is refused while mandatory reachable
 steps are unanswered (`alarms.procedure.incomplete` with step ids); auto-close waits for them too.
 The alarm stores the procedure version used (an override's procedure wins over the rule's).
@@ -652,7 +668,8 @@ per kind (checklist 1–50 items; question ≥ 2 choices; call: location, or fix
 device; action: command XOR automation; wait 0 < duration ≤ PT24H) → `alarms.procedure.invalid` with field
 errors. Answer values (1–2000 chars): instruction `done`; checklist all item indexes, comma-separated;
 question/choice input a choice value; number input a number; photo input a file reference; call `called`;
-action the accepted command id (the UI sends the command through CMD with the operator's rights); wait
+action the accepted command id, or the id of the run (the UI sends the command through CMD, or starts the automation as every start by hand (AUT §6), with the operator's
+rights, a proof when it needs one, and the alarm and the step as client key); wait
 `waited`. Otherwise `alarms.procedure.answer_invalid` (with `expected`). Call steps with
 `contactSource: location` get `contact` (nearest location with an address: name, address) merged into
 their parameters in the detail DTO; REG has no phone field yet, so `phone` is empty.
@@ -679,7 +696,7 @@ The database gets the places with their priorities as parts (`IAlarmAuthorizer.S
 | Kind | Parameters | Behaviour |
 |---|---|---|
 | Command | `{ target: "source" \| { deviceId } \| { selector: { types?, categories?, locationsSubtree?, servers?, tagsAll?, tagsAny? } }, command, arguments? }` | CMD request with issuer `AlarmAction` (identity = §15); correlation alarm id; reason `alarm <rule key>`. Outcome = the request's (accepted / refused); the command itself is tracked by CMD |
-| Automation | `{ automationId, parameters }` | AUT (M8); before M8 ignored with warning |
+| Automation | `{ automationId, parameters? }` | Asks AUT (§7.8) for a run of an automation with the trigger `called`, under the action identity (§15), which needs `automations.run` for its place. The outcome is the request's; whether it runs is in the list of runs. The id of the run comes from the alarm, its change and the action, so the same one starts it once. A run that changed the alarm is handed on, for the rule against loops |
 | Notify | `{ channels, recipients, template }` | Not run here: the transition's record asks for it and it is sent from the log (§14.1). `IAlarmNotifyActions` gives the actions of the rules to NOT, which keeps a roster that one of them names (NOT §10) |
 | Snapshot | `{ cameras: "linked" \| [ids] }` | VID (M6); before: ignored with warning |
 | Popup | `{ userGroups?, workstations? }` | Live `Notice` `alarm.popup` to the sessions that see the alarm, members of `userGroups` when given. Every node shows it to its own sessions: the others when they read the `alarm.actionExecuted` record of the popup, with the audience of the rule as it is then (§9.1). `workstations` is not applied until sessions carry their workstation (WKS) |
@@ -693,7 +710,16 @@ The database gets the places with their priorities as parts (`IAlarmAuthorizer.S
   (timeline; record emitted on the alarm's partition, system alarms on the system stream).
   An action that times out is cancelled; an unexpected exception is `failed` with
   `alarms.action.failed`; a `source` command of a system alarm fails with `alarms.action.no_source`.
-- **Unavailable kinds** (no handler registered: Automation, Snapshot, Bookmark, Script before their
+- **Automations: a rule is no way around the checks of their publish.** Whoever saves a rule, directly or in a draft, also one that is off (an override can switch it
+  on):
+  - names an automation that is there, has the trigger `called` and takes these parameters (`aut.call.not_called`, field errors);
+  - has `automations.run` for its place (`alarms.action.automation_forbidden`);
+  - gives a proof when the automation, or anything it starts, needs one (AUT §5.2). `POST` and `PATCH /alarm-rules` cannot carry one and answer
+    `identity.stepup.required`; the publish of a draft can (CFG §7.1).
+  A procedure names an automation with the trigger `manual`; rights and proof are asked when an operator starts it. What a rule or a procedure starts is not deleted
+  (reference). When the automation is changed later so that it no longer starts for a rule or a procedure, whoever changes it is warned, with their names
+  (`IAlarmAutomationUses`, AUT §5.2); published all the same, the action fails, and the timeline says so.
+- **Unavailable kinds** (no handler registered: Snapshot, Bookmark, Script before their
   modules; Command without CMD or IDN) are ignored with warning 2631, counted
   (`outcome=unavailable`), and not recorded on the timeline. A module adds its kind by
   registering an `IAlarmActionHandler`.
@@ -749,11 +775,11 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 `alarms.close.report_required`, `alarms.close.condition_active`, `alarms.procedure.incomplete`,
 `alarms.procedure.step_unknown`, `alarms.procedure.answer_invalid`, `alarms.shelve.too_long`,
 `alarms.transfer.target_invalid`, `alarms.transfer.target_cannot_see`, `alarms.batch.too_large`, `alarms.forbidden`, `alarms.shelve.duration_invalid`,
-`alarms.comment.length`, `alarms.rule.escalation_invalid`, `alarms.rule.title_invalid`,
+`alarms.comment.length`, `alarms.comment.attachments_too_many` (arg `max`), `alarms.comment.attachment_invalid`, `alarms.attachment.too_many_waiting` (arg `max`), `alarms.rule.escalation_invalid`, `alarms.rule.title_invalid`,
 `alarms.override.invalid`, `alarms.override.scope_invalid`, `alarms.procedure.not_found`,
 `alarms.procedure.invalid` (with field errors: `steps_range`, `step_id_invalid`, `step_id_duplicate`,
 `branch_unknown`, `branch_cycle`, `parameters_invalid`), `alarms.procedure.in_use`,
-`alarms.rule.action_invalid`, `alarms.action.no_source`, `alarms.action.timeout`,
+`alarms.rule.action_invalid`, `alarms.action.automation_forbidden`, `alarms.action.no_source`, `alarms.action.timeout`,
 `alarms.action.unavailable`, `alarms.action.failed` (the last four: `error` of `alarm.actionExecuted`).
 
 ## 17. Observability
@@ -787,6 +813,8 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2651 | Warning | Reading the alarm records for notifications ({Consumer}) stopped and will go on |
 | 2652 | Warning | The timeline of alarm {AlarmId} does not say what became of a notification ({Outcome}) |
 | 2653 | Warning | The notifications of alarm {AlarmId} could not be stored; they wait and are tried again |
+| 2654 | Warning | The files of alarms that are no longer needed are looked for again tomorrow: the history does not answer ({Code}) |
+| 2655 | Warning | The files of alarms that are no longer needed could not be let go; it is tried again tomorrow |
 
 Metrics: `watchpoint.alarms.active` (gauge by band, state), `watchpoint.alarms.raised` (counter by
 rule), `watchpoint.alarms.ack.latency` (histogram s, raised→ack), `watchpoint.alarms.eval.duration`

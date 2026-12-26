@@ -75,6 +75,7 @@ public static class AutomationsModule
         // Starts by hand and the end of runs (AUT §7.6), on every node.
         services.AddSingleton<AutomationControl>();
         services.AddSingleton<OperatorQuestions>();
+        services.AddSingleton<IAutomationStarts, AutomationStarts>();
         return services;
     }
 

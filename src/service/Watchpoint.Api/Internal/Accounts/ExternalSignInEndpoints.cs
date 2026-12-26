@@ -29,12 +29,12 @@ internal static class ExternalSignInEndpoints
         var providers = endpoints.MapGroup("/api/v1/identity-providers").WithTags("Identity providers");
         providers.MapGet("/", ListProvidersAsync).RequirePermission(AuthEndpoints.UsersView).WithName("IdentityProviders_List").WithSummary("LDAP and OIDC providers");
         providers.MapGet("/{id:guid}", GetProviderAsync).RequirePermission(AuthEndpoints.UsersView).WithName("IdentityProviders_Get").WithSummary("One provider");
-        providers.MapPost("/", CreateProviderAsync).RequirePermission(UsersEdit).WithName("IdentityProviders_Create").WithSummary("Create a provider (administrators)");
-        providers.MapPost("/test", TestProviderAsync).RequirePermission(UsersEdit).Heavy().WithName("IdentityProviders_Test")
+        providers.MapPost("/", CreateProviderAsync).RequirePermission(UsersEdit).ConfigurationEndpoint().WithName("IdentityProviders_Create").WithSummary("Create a provider (administrators)");
+        providers.MapPost("/test", TestProviderAsync).RequirePermission(UsersEdit).ConfigurationEndpoint().Heavy().WithName("IdentityProviders_Test")
             .WithSummary("Test the settings of a provider, saved or not (administrators, audited); with id and without secret the stored one is used");
-        providers.MapPut("/{id:guid}", UpdateProviderAsync).RequirePermission(UsersEdit).Versioned().WithName("IdentityProviders_Update")
+        providers.MapPut("/{id:guid}", UpdateProviderAsync).RequirePermission(UsersEdit).ConfigurationEndpoint().Versioned().WithName("IdentityProviders_Update")
             .WithSummary("Replace a provider; secret omitted keeps it, empty removes it");
-        providers.MapDelete("/{id:guid}", DeleteProviderAsync).RequirePermission(UsersEdit).WithName("IdentityProviders_Delete").WithSummary("Delete a provider and its account links");
+        providers.MapDelete("/{id:guid}", DeleteProviderAsync).RequirePermission(UsersEdit).ConfigurationEndpoint().WithName("IdentityProviders_Delete").WithSummary("Delete a provider and its account links");
     }
 
     internal sealed record ExchangeBody(string? ExchangeCode, string? ClientKind, string? ClientInstanceId, string? WorkstationId, string? Side = null,

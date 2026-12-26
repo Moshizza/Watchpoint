@@ -94,6 +94,9 @@ export interface DraftObject {
   liveVersion?: number | null;
 }
 
+/** Names of objects by id, as far as the reader may see them; `deleted` for the last name of one that is gone (CFG §7.5). */
+export type ObjectNames = Readonly<Record<string, { name: string; deleted: boolean }>>;
+
 export interface DiffChange {
   path: string;
   before?: unknown;
@@ -114,6 +117,7 @@ export interface DraftDiffEntry {
 export interface DraftDiff {
   items: DraftDiffEntry[];
   hiddenEntries?: number;
+  names?: ObjectNames;
 }
 
 export interface VersionInfo {
@@ -131,6 +135,7 @@ export interface VersionInfo {
 export interface VersionDetail {
   version: VersionInfo;
   diff: { ref: ObjectRef; operation: EntryOperation; changes: DiffChange[] }[];
+  names?: ObjectNames;
 }
 
 export interface PublishOutcome {
@@ -146,6 +151,7 @@ export interface Rebase {
   base?: unknown;
   live?: unknown;
   mine?: unknown;
+  names?: ObjectNames;
 }
 
 export interface SoftLock {

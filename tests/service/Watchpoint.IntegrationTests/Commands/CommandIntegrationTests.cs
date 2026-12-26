@@ -436,6 +436,9 @@ public sealed class CommandIntegrationTests(PostgresContainerFixture postgres)
             public ValueTask<ConnectorCommandResult> ExecuteAsync(ConnectionId connection, ConnectorCommand command, CancellationToken ct) =>
                 inner.ExecuteAsync(connection, command, ct);
 
+            public Task<Result<ConnectorCommandResult>> MoveCameraAsync(ConnectionId connection, ConnectorCommand command, ulong? fencingToken, PtzCaller caller, CancellationToken ct) =>
+                inner.MoveCameraAsync(connection, command, fencingToken, caller, ct);
+
             public ValueTask<IReadOnlyList<ConnectorCommandResult>> ExecuteBatchAsync(ConnectionId connection, IReadOnlyList<ConnectorCommand> commands, CancellationToken ct)
             {
                 sizes.Enqueue(commands.Count);

@@ -286,6 +286,14 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
         return [.. rows.Select(r => new FileRef(file, r.OwnerModule, r.EntityType, r.EntityId, r.Role.Length == 0 ? null : r.Role))];
     }
 
+    public async Task<IReadOnlyList<FileInfo>> FilesOfAsync(string ownerModule, string entityType, Guid entityId, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var used = db.References.Where(r => r.OwnerModule == ownerModule && r.EntityType == entityType && r.EntityId == entityId).Select(r => r.FileId);
+        var rows = await db.Files.AsNoTracking().Where(f => f.State == (short)FileState.Available && used.Contains(f.Id)).ToListAsync(ct).ConfigureAwait(false);
+        return [.. rows.Where(f => categories.Find(f.Category) is not null).Select(f => ToInfo(f, categories.Find(f.Category)!))];
+    }
+
     private async Task<Result<FileInfo>> StoreAsync(NewFile file, Stream content, string? expectedSha256, Guid? session,
         CancellationToken ct)
     {

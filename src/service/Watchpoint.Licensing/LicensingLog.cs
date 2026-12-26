@@ -26,4 +26,10 @@ internal static partial class LicensingLog
 
     [LoggerMessage(EventId = 3423, Level = LogLevel.Warning, Message = "The licence state could not be stored")]
     public static partial void StateNotStored(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 3424, Level = LogLevel.Warning, Message = "A notice about the licence ({Kind}) could not be sent; it is tried again")]
+    public static partial void NoticeNotSent(ILogger logger, Contracts.LicenceNoticeKind kind, Exception? exception);
+
+    [LoggerMessage(EventId = 3425, Level = LogLevel.Error, Message = "The notices about the licence could not be looked at")]
+    public static partial void NoticesFailed(ILogger logger, Exception exception);
 }

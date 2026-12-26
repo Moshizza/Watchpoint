@@ -10,8 +10,8 @@ using Watchpoint.Registry.Contracts;
 
 namespace Watchpoint.Video.Internal.Streams;
 
-/// <summary>A camera and the provider of its connection.</summary>
-internal sealed record CameraProvider(DeviceHandle Handle, IVideoProvider Provider);
+/// <summary>A camera, its connection and the provider there.</summary>
+internal sealed record CameraProvider(ConnectionId Connection, DeviceHandle Handle, IVideoProvider Provider);
 
 /// <summary>Finds the provider of a camera.</summary>
 internal interface ICameras
@@ -38,7 +38,7 @@ internal sealed class Cameras(IRegistryReader registry, IConnectionManager conne
     private static readonly HashSet<string> _shown = new(StringComparer.Ordinal)
     {
         VideoProviderErrors.NoProvider, VideoProviderErrors.Unsupported, VideoProviderErrors.Offline, VideoProviderErrors.SourceFailed, VideoProviderErrors.NoRecording,
-        VideoProviderErrors.PictureTooLarge, VideoProviderErrors.PresetNotFound,
+        VideoProviderErrors.PictureTooLarge, VideoProviderErrors.PresetNotFound, PtzErrors.Locked,
     };
 
     public Result<CameraProvider> Find(DeviceId camera)
@@ -54,7 +54,7 @@ internal sealed class Cameras(IRegistryReader registry, IConnectionManager conne
         }
 
         var handle = new DeviceHandle(new(server.NativeId, device.NativeId), device.Type.Id.Value, device.Type.Version.ToString(), new Dictionary<string, WpValue>(), []);
-        return new CameraProvider(handle, VideoCalls.Remote(async (call, ct) =>
+        return new CameraProvider(server.ConnectionId, handle, VideoCalls.Remote(async (call, ct) =>
         {
             var answer = await channel.CallAsync(server.ConnectionId, call, ct).ConfigureAwait(false);
             return answer.TryGetValue(out var message, out var refused) ? message : VideoCalls.Refuse(refused);

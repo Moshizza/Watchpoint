@@ -101,13 +101,13 @@ public static class AuditEndpoints
             return HttpResults.Problem(error);
         }
 
-        var page = await audit.QueryAsync(query, p.Page, http.RequestAborted).ConfigureAwait(false);
+        var page = await audit.QueryAsync(query with { Reader = Reader(http) }, p.Page, http.RequestAborted).ConfigureAwait(false);
         return HttpResults.From(page, x => ApiResults.Page([.. x.Items.Select(ToDto)], x.NextCursor));
     }
 
     private static async Task<IResult> GetAsync(long id, HttpContext http, [FromServices] IAuditQuery audit)
     {
-        var entry = await audit.GetAsync(id, http.RequestAborted).ConfigureAwait(false);
+        var entry = await audit.GetAsync(id, Reader(http), http.RequestAborted).ConfigureAwait(false);
         return entry is null ? HttpResults.Problem(AuditErrors.EntryNotFound(id)) : ApiResults.Ok(ToDto(entry));
     }
 
@@ -161,6 +161,8 @@ public static class AuditEndpoints
         });
         return ApiResults.Accepted(job);
     }
+
+    private static AuditReader Reader(HttpContext http) => new(http.CurrentUser().UserId.Value, http.CurrentUser().Language);
 
     private static string? Query(HttpContext http, string name) => http.Request.Query.TryGetValue(name, out var v) && !StringValues.IsNullOrEmpty(v) ? v.ToString() : null;
 

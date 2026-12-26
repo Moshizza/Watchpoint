@@ -184,6 +184,11 @@ public sealed record DeviceQuery(
 // Aligned in T1.19 (the code's ServerQuery/LocationQuery keep their single-value T1.07 shape).
 ```
 
+**Pages of devices.** The order of all devices is worked out once for a revision and a sort, and kept with the snapshot (the default one, and at most three
+others); a first page that holds all that match sorts only those. The cursor holds the place in the order: the sort keys and the id of the last device. The
+next page goes on there, also when that device was renamed or deleted meanwhile. A cursor that cannot be read begins at the beginning.
+100,000 devices in pages of 1,000: 0.2 s for the first reading of a revision, 15 ms for the next.
+
 ## 6. Public contract — writing
 
 ```csharp

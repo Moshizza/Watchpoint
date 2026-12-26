@@ -13,6 +13,7 @@ namespace Watchpoint.Video.Internal.Streams;
 internal sealed class VideoRights(IRightsEvaluator evaluator, TimeProvider time)
 {
     public static readonly PermissionCode Live = PermissionCode.FromTrusted("video.live");
+    public static readonly PermissionCode Ptz = PermissionCode.FromTrusted("video.ptz");
     private static readonly PermissionCode _view = PermissionCode.FromTrusted("operate.devices.view");
 
     /// <summary>Whether the person may do something with a camera.</summary>

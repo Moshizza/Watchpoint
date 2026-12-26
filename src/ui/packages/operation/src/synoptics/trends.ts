@@ -61,7 +61,12 @@ export function useTrends(
   items: readonly DrawItem[],
   devices: ReadonlyMap<string, DeviceStateView>,
   connected: boolean,
-): { readonly trends: ReadonlyMap<string, Trend>; readonly show: Show } {
+): {
+  readonly trends: ReadonlyMap<string, Trend>;
+  /** The lowest and highest value of the lines of an item. */
+  readonly ranges: ReadonlyMap<string, { readonly min: number; readonly max: number }>;
+  readonly show: Show;
+} {
   const api = useApiClient();
   const [batches, setBatches] = useState<readonly Batch[]>([]);
   const [epoch, setEpoch] = useState(0);
@@ -71,9 +76,20 @@ export function useTrends(
   const lines = useMemo(
     () =>
       items.flatMap((item) =>
-        item.trend !== undefined && item.device !== undefined && item.value !== undefined
-          ? [{ id: item.id, device: item.device, property: item.value.property, ...item.trend }]
-          : [],
+        item.widget?.kind === 'chart'
+          ? // The lines of a chart share its scale, and are asked for when it is on the screen.
+            item.widget.series.map((line, i) => ({
+              id: `${item.id}/${String(i)}`,
+              owner: item.id,
+              device: line.device,
+              property: line.property,
+              minutes: 1_440,
+              min: undefined,
+              max: undefined,
+            }))
+          : item.trend !== undefined && item.device !== undefined && item.value !== undefined
+            ? [{ id: item.id, owner: item.id, device: item.device, property: item.value.property, ...item.trend }]
+            : [],
       ),
     [items],
   );
@@ -123,8 +139,8 @@ export function useTrends(
         const fresh = new Map<number, Line[]>();
         const again = new Map<number, Line[]>();
         const done = new Set<string>();
-        for (const { key, id, minutes, device, property } of followable) {
-          const to = asked.has(key) ? (back.has(key) ? again : undefined) : shown.has(id) ? fresh : undefined;
+        for (const { key, owner, minutes, device, property } of followable) {
+          const to = asked.has(key) ? (back.has(key) ? again : undefined) : shown.has(owner) ? fresh : undefined;
           if (to !== undefined && !done.has(key)) {
             done.add(key);
             to.set(minutes, [...(to.get(minutes) ?? []), { device, property }]);
@@ -170,7 +186,7 @@ export function useTrends(
     setBatches(batches.filter((_, i) => !gone[i]));
   }
 
-  const trends = useMemo(() => {
+  const drawing = useMemo(() => {
     const history = new Map<string, Sample[]>();
     answers.forEach((answer, i) => {
       for (const line of answer.data?.series ?? []) {
@@ -184,6 +200,8 @@ export function useTrends(
     });
     const now = Math.max(clock, ...answers.map((a) => a.at));
     const trends = new Map<string, Trend>();
+    const ranges = new Map<string, { min: number; max: number }>();
+    const drawn: { id: string; past: Sample[]; samples: Sample[]; bucket: number; line: (typeof lines)[number] }[] = [];
     for (const line of lines) {
       const key = keyOf(line.device, line.property, line.minutes);
       const past = history.get(key);
@@ -207,9 +225,24 @@ export function useTrends(
         samples = [...samples, { time: now, value }];
         live.set(key, samples);
       }
-      trends.set(line.id, trendOf(past, samples, { ...line, bucket, now }));
+      drawn.push({ id: line.id, past, samples, bucket, line });
+      const values = [...past, ...samples].flatMap((s) => (s.value === undefined ? [] : [s.value]));
+      if (values.length > 0) {
+        const was = ranges.get(line.owner);
+        ranges.set(line.owner, {
+          min: Math.min(was?.min ?? Infinity, ...values),
+          max: Math.max(was?.max ?? -Infinity, ...values),
+        });
+      }
     }
-    return trends;
+    for (const { id, past, samples, bucket, line } of drawn) {
+      const shared = ranges.get(line.owner);
+      trends.set(
+        id,
+        trendOf(past, samples, { ...line, min: line.min ?? shared?.min, max: line.max ?? shared?.max, bucket, now }),
+      );
+    }
+    return { trends, ranges };
   }, [answers, batches, lines, devices, connected, clock, live]);
-  return { trends, show };
+  return { ...drawing, show };
 }

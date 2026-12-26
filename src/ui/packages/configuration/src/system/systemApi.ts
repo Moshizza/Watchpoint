@@ -130,7 +130,8 @@ export interface AuditEntry {
     ipAddress: string | null;
     via: string | null;
   };
-  objects: { type: string; id: string | null; label: string | null }[];
+  /** `label`: the name, for a reader who may see the object; the last one when it is `deleted`. */
+  objects: { type: string; id: string | null; label: string | null; deleted?: boolean }[];
   reason: string | null;
   details: unknown;
   correlationId: string | null;

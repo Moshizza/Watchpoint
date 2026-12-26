@@ -84,8 +84,8 @@ Measurements and reasons: [ADR-004](../decisions/ADR-004-media-gateway-go2rtc.md
   offer of the same peer with ICE credentials that nobody has. If go2rtc still lists the viewer 45 s later (it takes about 30 s by
   itself to forget one), the gateway is started again: log 3303, and `video.forcedRestarts` in health.
 
-- **Open** (T6.05): go2rtc on Windows and macOS (its interface is a Unix socket there too) and a real camera are not tried; cameras whose connection runs on
-  another node show as offline until part 4b.
+- **Open** (T6.05): go2rtc on Windows and macOS (its interface is a Unix socket there too) and a real camera are not tried; nor are two
+  whole nodes with a go2rtc each and a camera on one of them (for the scenarios).
 
 ## 5. Video provider contract (T6.05)
 
@@ -142,8 +142,8 @@ Standard type `video.camera` (added to SCM library by T6.05): capabilities `heal
 geometry), `ptz` (optional; commands `ptz.gotoPreset {preset}` (normal), `ptz.home`), `tamper` (optional), so that
 CMD/automations can drive presets; continuous PTZ goes through §7, not CMD (latency).
 
-In a cluster the node the client is connected to serves the stream. Until the calls between nodes are there (T6.05, part 4b), it does so only for connections it
-runs itself; others are `video.camera.offline`.
+In a cluster the node the client is connected to serves the stream: its go2rtc connects to the camera. It asks the node that runs the connection for the source
+(IRT §7.7). While no node runs the connection the camera is `video.camera.offline`.
 
 Stream addresses must be reachable **by the gateway of every node** (for remote hosts in M9, an edge gateway on the host).
 
@@ -188,17 +188,35 @@ node); 429-like `video.limit.reached`.
 
 ## 7. PTZ arbiter (T6.05)
 
-- PTZ requests (`POST /api/v1/video/cameras/{id}/ptz`, or WebSocket channel
-  `/video/v1/ptz?ticket=` for continuous moves at up to 10 messages/s) need `video.ptz`.
-- **Arbitration** per camera: a user takes the PTZ lock on first move; the lock lasts while
-  moves continue + `Video:PtzHoldTime` (default 30 s idle). Another user's request: allowed if
-  their **PTZ priority** is higher (priority = user setting 1–10, default 5; per-camera override;
-  automations/alarm actions priority 8), otherwise refused with `video.ptz.locked { by, until }`
-  shown in the UI. Equal priority → first holder keeps it.
-- Continuous moves are auto-stopped if no update arrives within 1 s (dead-man), protecting
-  against lost connections.
-- Presets/home also available as CMD commands (alarm actions, automations) and respect the lock
-  (automation priority).
+**One lock for each camera of the site**, in memory on the node that runs the connection of the camera (`IPtzChannel`, IRT §7.8). A node that is asked for a camera of
+another node checks the right (`video.ptz`, §6) and passes the operation on with who asks and their priority. Moves by hand and the commands `ptz.gotoPreset` and
+`ptz.home` (CMD: people, automations, scripts, alarm actions) pass the same lock; there is no other way to move a camera.
+
+- **Who has it.** Whoever moves the camera first has it until they have not moved it for `Video:PtzHoldTime` (default 30 s), or let go. Somebody with a **higher**
+  priority takes it. An equal one does not: `video.ptz.locked { by, until }`. The same person does from another session.
+- **Priority** 1–10. A person: `ptzPriority` of their grants of `video.ptz` for this camera, the highest of several, 5 without one (RGT §3). Who may only send commands
+  to the camera counts as 1: they move it when nobody has it. Automations, scripts and alarm actions 8; an automation for the safety of life (`lifeSafety`) 10. A person
+  gets 9 or 10 only on purpose, and only from somebody who has it (RGT §10).
+- **A continuous move ends 1 s after the last word**, whoever fell silent: the client, its connection or its node. The clock runs on the node that has the lock; the stop
+  is an operation of its own (log 1909 when the camera does not take it). The same limit goes to the connector (§5, `ContinuousMove.Limit`, INT-C-042), so the
+  camera also stops when that node or its connection fails.
+- **The connection moves to another node**: its locks and clocks are gone, the camera stops by the limit in the connector, and the next node starts without a holder and
+  sends nothing until somebody asks. A question carries the lease of the connection (CLU §5); a node with another lease refuses.
+- An operation that was overtaken on its way (each has a number for its source) is left out: a move that arrives after the stop does not start the camera again.
+- **One operation**: `POST …/ptz` `{ action, … }`, `action` one of `move` (`pan`, `tilt`, `zoom`), `stop`, `preset` (`preset`), `home`, `centre` (`x`, `y`, `factor`), `area`
+  (`x`, `y`, `width`, `height`), `focus`, `iris` (`speed`), `release` (let go). A `move` ends after 1 s.
+- **To go on moving**: `POST …/ptz/ticket` gives a ticket (§6: once, 30 s, this session, this address, this node) for `GET /video/v1/ptz?ticket=`, a WebSocket for one
+  camera. It is not good for watching, nor the other way round. The client sends the same objects; at most 10 moves a second reach the camera, of what comes faster the newest
+  counts, and a stop takes the place of a move that waits. A message that is wrong ends the connection.
+  - The node sends `{ type: "state", by, until, mine }` at the start and whenever that changes. It looks every second and at every operation, so whoever loses the camera
+    knows within a second, also when they do nothing, and at once when they move it. What was refused is `{ type: "error", error }`.
+  - The right is asked at every operation, the session, the right and the camera every second as for a stream (§6). **However the connection ends, what the client moves stops
+    at once**; who lost the right also lets go.
+  - A person has at most `Video:MaxStreamsPerUser` such connections, counted apart from the streams.
+- While the node cannot read who was signed out, no camera is moved by a request (IDN §6.2); an open connection goes on until its access token is over.
+- **Audit**, on the node with the lock: `video.ptzTaken` for each new holder (with who lost it) and `video.ptzRefused` once for each person who was refused while the
+  same holder had the camera; not one for each move. When the audit cannot take the record (its queue is full and its file cannot be written), that is an error in the
+  log (1910) and what was done stays done: the caller hears what became of the move.
 
 ## 8. Video UI (T6.06)
 
@@ -247,11 +265,14 @@ node); 429-like `video.limit.reached`.
 | `POST /api/v1/video/cameras/{id}/playback` `{ start, speed }` | `video.playback` | → ticket |
 | `GET /api/v1/video/cameras/{id}/timeline?from=&to=` | `video.playback` | Timeline |
 | `GET /api/v1/video/cameras/{id}/capabilities` | `video.live` | |
-| `POST /api/v1/video/cameras/{id}/ptz` / `GET …/presets` | `video.ptz` | |
+| `POST /api/v1/video/cameras/{id}/ptz` | `video.ptz` | One operation (§7) |
+| `POST /api/v1/video/cameras/{id}/ptz/ticket` | `video.ptz` | → ticket for `GET /video/v1/ptz` |
+| `GET /api/v1/video/cameras/{id}/presets` | `video.ptz` | Saved positions `{ items: [{ id, name }] }` |
 | `POST /api/v1/video/cameras/{id}/snapshot` `{ at? }` | `video.live` (or playback for past) | → FileInfo |
 | `POST /api/v1/video/exports` | `video.export` | → job |
 | `POST /api/v1/video/cameras/{id}/bookmarks` | `video.playback` | |
-| `GET /video/v1/ws`, `GET /video/v1/ptz` | ticket | Proxied media signalling |
+| `GET /video/v1/ws` | ticket | Proxied media signalling |
+| `GET /video/v1/ptz` | ticket | Moving one camera (§7) |
 | `GET /api/v1/video/gateways` | `admin.health.view` | Gateway status |
 
 ## 12. Settings, errors, observability
@@ -281,7 +302,6 @@ Errors: `video.camera.no_provider`, `video.camera.offline`, `video.capability.un
 | 3313 | Warning | Streams could not be tidied: {Error} |
 | 3314 | Warning | The media gateway did not confirm the end of a stream of camera {Camera}; it is watched |
 | 3315 | Error | The watch over the media gateway failed and goes on: {Error} |
-| 3320 | Information | PTZ lock on {Camera} taken by {User} (priority {Priority}) |
 | 3330 | Information | Export {ExportId} for {Cameras} cameras ready ({Bytes} bytes) |
 
 Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.viewers` (gauge),
@@ -291,7 +311,7 @@ Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.vie
 
 - go2rtc's interface is a Unix socket only the service's user reaches, behind a password; no RTSP listener; only the WebRTC port is exposed; the proxy validates
   tickets (one-time, short-lived, bound to session and IP) and enforces session revocation.
-- Camera credentials only travel from the provider to go2rtc over its socket; addresses of streams are in no log,
+- Camera credentials only travel from the provider to go2rtc over its socket, and between the nodes of a cluster sealed with a key only the nodes have (SEC §6.5); addresses of streams are in no log,
   error, answer, audit record or file. A ticket is in no log either, also at `Debug`: the path is logged, never the query (API §10).
 - Bundled FFmpeg is an LGPL build (no GPL components) — licence check in CI (DEP).
 

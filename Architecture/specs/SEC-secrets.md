@@ -192,7 +192,18 @@ bootstrap file, then delete the old key.
 - `Export`: what every node shares: the master key, `site-ca.key` and the bootstrap secrets the database settings name. Not `node-tls.key`,
   `node-link.key` or `nats.token`, which each node has for itself, and nothing else of the bootstrap file. The caller encrypts it for the new node.
 
+`JoinedNodeSecrets.Write` is the other side, for `wpctl` (CLU §4.5): it keeps the master key with the provider of the new node (`file`, `dpapi`; with
+`environment` it must be set already, and be the same) and writes the shared secrets and the two own keys sealed under it. A master key that is there is never
+replaced.
+
 So every node of a cluster can issue and renew certificates; the CA key is kept as on the first node, under the master key.
+
+### 6.5 Messages between nodes (T6.05)
+
+`INodeSeal`: `Seal`/`Open` for a message between nodes that can hold a secret (the password of a camera, VID §5). AES-256-GCM with a key derived from the
+master key (HKDF-SHA256, label `watchpoint node messages v1`), never the master key itself; a message opens only under its own name (AAD). It does not depend on how
+the event log servers are connected: routes written by hand have no TLS (HST §7.4). It says that a node of the cluster made the message, not when: whoever uses it puts a time
+and a one-time value into the message.
 
 ## 7. Site certificates
 

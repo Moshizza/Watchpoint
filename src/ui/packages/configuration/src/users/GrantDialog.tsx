@@ -28,6 +28,7 @@ const constraintFields: Record<string, (keyof GrantConstraints)[]> = {
   PriorityRange: ['priorityMin', 'priorityMax'],
   ClientKinds: ['clientKinds'],
   MaxLookback: ['maxLookbackSeconds'],
+  PtzPriority: ['ptzPriority'],
 };
 
 /** Client kinds a grant may be restricted to (IDN `ClientKind`). */
