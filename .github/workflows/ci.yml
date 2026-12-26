@@ -367,12 +367,13 @@ jobs:
         with:
           fetch-depth: 0
 
-      # gitleaks CLI (MIT) from its official image; scans the full history.
+      # gitleaks CLI (MIT) from its official image; scans the full history of the checked-out commit. By default it reads every branch,
+      # and the checkout fetches them all: a finding on one branch would then fail the pull requests of all others.
       - name: gitleaks
         run: >
           docker run --rm -v "$PWD:/repo" -w /repo
           ghcr.io/gitleaks/gitleaks:v8.30.1
-          git --redact --verbose --exit-code 1 --config .gitleaks.toml /repo
+          git --redact --verbose --exit-code 1 --config .gitleaks.toml --log-opts="--full-history HEAD" /repo
 
   semgrep:
     name: Static analysis (Semgrep CE)
