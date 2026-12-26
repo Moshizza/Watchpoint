@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using Watchpoint.Licensing.Format;
@@ -152,6 +153,12 @@ public sealed class StackTests(StackFixture stack) : IClassFixture<StackFixture>
     [Fact]
     public async Task LPT_I_008_A_scan_with_ZAP_finds_nothing_serious()
     {
+        // The other tests name things with 32 random hex digits, and ZAP takes thirteen decimal ones in a row for the number of a credit card.
+        // One such name is always there. The portal's own ids have hyphens and never have so many.
+        const string LooksLikeACard = "aaaaaaaa4111111111111111aaaaaaaa";
+        var named = await stack.Portal.AddOrganisationAsync(OrganisationKind.Customer);
+        await stack.Portal.WithDbAsync(db => db.Organisations.Where(o => o.Id == named.Id).ExecuteUpdateAsync(o => o.SetProperty(x => x.Name, LooksLikeACard), PortalHarness.Ct));
+        await SiteAsync(stack.Portal, named);
         using var viewer = await stack.Portal.SignedInAsync(null, Roles.StaffViewer);
         var cookie = viewer.Cookies.GetCookieHeader(new Uri(PortalHarness.Address));
         var hook = Path.Combine(AppContext.BaseDirectory, "Stack", "zap_hook.py");
@@ -165,7 +172,19 @@ public sealed class StackTests(StackFixture stack) : IClassFixture<StackFixture>
         var alerts = report.RootElement.GetProperty("site").EnumerateArray().SelectMany(s => s.GetProperty("alerts").EnumerateArray()).ToList();
         TestContext.Current.TestOutputHelper!.WriteLine(string.Join('\n', alerts.Select(a => $"{a.GetProperty("riskdesc").GetString()}: {a.GetProperty("name").GetString()} ({a.GetProperty("count").GetString()})")));
         report.RootElement.GetProperty("site").GetArrayLength().ShouldBeGreaterThan(0, "it reached the portal");
-        alerts.ShouldAllBe(a => a.GetProperty("riskcode").GetString() != "3" && a.GetProperty("riskcode").GetString() != "2");
+        var cards = alerts.Where(a => a.GetProperty("pluginid").GetString() == "10062").SelectMany(a => a.GetProperty("instances").EnumerateArray()).ToList();
+        cards.ShouldContain(i => LooksLikeACard.Contains(i.GetProperty("evidence").GetString()!));
+        foreach (var card in cards)
+        {
+            var page = new Uri(card.GetProperty("uri").GetString()!).PathAndQuery;
+            using var answer = await viewer.SendAsync(HttpMethod.Get, page);
+            var number = card.GetProperty("evidence").GetString()!;
+            var names = Regex.Matches(await answer.Content.ReadAsStringAsync(PortalHarness.Ct), $"[0-9a-f]*{Regex.Escape(number)}[0-9a-f]*");
+            names.ShouldNotBeEmpty();
+            names.ShouldAllBe(name => name.Length == 32, $"{number} in {page}");
+        }
+
+        alerts.Where(a => a.GetProperty("pluginid").GetString() != "10062").ShouldAllBe(a => a.GetProperty("riskcode").GetString() != "3" && a.GetProperty("riskcode").GetString() != "2");
     }
 
     [Fact]
@@ -193,10 +212,10 @@ public sealed class StackTests(StackFixture stack) : IClassFixture<StackFixture>
         await stack.ComposeAsync("run --rm migrate");
         await stack.ComposeAsync("exec -T postgres pg_restore --username=portal_owner --dbname=portal --clean --if-exists --exit-on-error < portal.dump");
         await stack.ComposeAsync("up --detach --wait");
+        Npgsql.NpgsqlConnection.ClearAllPools();
         (await stack.ComposeAsync("logs --no-log-prefix signer")).ShouldNotContain("\"Id\":6053");
         await stack.ComposeAsync("cp portal:/data/. - > keys-after.tar");
-        await stack.BashAsync("tar --list --file keys.tar | grep xml && diff <(tar -tvf keys.tar | sort) <(tar -tvf keys-after.tar | sort)");
-        Npgsql.NpgsqlConnection.ClearAllPools();
+        await stack.BashAsync("tar --list --file keys.tar | grep xml && diff <(tar --extract --to-stdout --file keys.tar | sort) <(tar --extract --to-stdout --file keys-after.tar | sort)");
 
         (await site.AnswerAsync(first)).GetProperty("licence").GetString().ShouldBe(licence);
         (await stack.Portal.WithDbAsync(db => db.Requests.CountAsync(r => r.Id == lost, PortalHarness.Ct))).ShouldBe(0);
