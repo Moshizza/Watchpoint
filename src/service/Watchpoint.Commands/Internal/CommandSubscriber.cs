@@ -31,6 +31,9 @@ internal sealed class CommandSubscriber(CommandProcessor processor, IServiceProv
     public void OnFollowed(PartitionContext context, IReadOnlyList<LogRecord> records)
     {
         ArgumentNullException.ThrowIfNull(context);
+
+        // Also a node without a partition can run a connection, and sends its commands.
+        _ = _dispatch.Value;
         processor.OnRecords(context.Partition, records, recovering: true, followed: true);
     }
 
@@ -39,6 +42,7 @@ internal sealed class CommandSubscriber(CommandProcessor processor, IServiceProv
     public void OnFollowedTick(PartitionContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        _ = _dispatch.Value;
         processor.OnFollowedTick(context.Partition, context.Now);
     }
 
