@@ -136,7 +136,10 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
   Plans and symbols are **soft references** (CFG §4): deleting a device, a location or a linked plan is never blocked by a
   plan, which then says what is missing; an import maps them and warns.
 - **Addresses.** A `url` of a link or web page widget is `http(s)`, without user information, and at or below an entry of
-  `Synoptics:AllowedUrls`. The Markdown `text` widget takes no links, images, HTML or addresses. No document holds markup:
+  `Synoptics:AllowedUrls`. A web page widget takes https only; the viewer asks for the listed addresses
+  (`GET /synoptics/web-addresses`) and checks again, so one taken off the list shows a notice, as does our own origin. The
+  UI's content security policy names exactly the https origins of the list in `frame-src` (none: no entry). The frame has
+  `sandbox="allow-scripts allow-forms"` (never `allow-same-origin`, popups or top navigation) and no referrer. The Markdown `text` widget takes no links, images, HTML or addresses. No document holds markup:
   drawings and images are files of the file store.
 - **Expressions** compile with the engine of EXP and its limits, at most 500 characters, on the element's own device only
   (no `refs`), and yield a boolean.

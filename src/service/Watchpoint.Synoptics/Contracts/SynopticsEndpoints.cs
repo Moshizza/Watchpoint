@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Watchpoint.Synoptics.Internal;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -23,6 +24,9 @@ public static class SynopticsEndpoints
         ArgumentNullException.ThrowIfNull(endpoints);
         var group = endpoints.MapGroup("/api/v1/synoptics").WithTags("Synoptics").RequirePermission(View);
         group.MapGet("/", ListAsync).WithPaging().OperationRead().WithName("Synoptics_List").WithSummary("The plans the caller may open");
+        group.MapGet("/web-addresses", (SynopticsSettings settings) => Results.Json(
+                new WebAddressesDto([.. UrlAllowList.Pages(settings.AllowedUrls).Select(a => a.AbsoluteUri)]), ApiJson.Options))
+            .OperationRead().Produces<WebAddressesDto>().WithName("Synoptics_WebAddresses").WithSummary("The addresses a web page widget may show");
         group.MapGet("/{id:guid}", GetAsync).OperationRead().WithName("Synoptics_Get").WithSummary("A plan, without what the caller may not see");
         group.MapGet("/for-location/{id:guid}", ForLocationAsync).OperationRead().WithName("Synoptics_ForLocation")
             .WithSummary("The plan of the location, or of the nearest one above");
@@ -40,6 +44,8 @@ public static class SynopticsEndpoints
             .WithSummary("Makes an uploaded file a background, as a job");
         return endpoints;
     }
+
+    internal sealed record WebAddressesDto(IReadOnlyList<string> Items);
 
     private static async Task<IResult> ListAsync(HttpContext http, [FromServices] IServiceProvider services,
         [FromQuery] Guid? location = null, [FromQuery] string? kind = null, [FromQuery] string? text = null)

@@ -6,7 +6,8 @@ export type Widget =
   | { readonly kind: 'counters'; readonly location: string }
   /** `devices` empty: every alarm the caller sees. */
   | { readonly kind: 'alarms'; readonly devices: readonly string[] }
-  | { readonly kind: 'video' };
+  | { readonly kind: 'video' }
+  | { readonly kind: 'web'; readonly url: string };
 
 export function widgetOf(e: Fields): Widget | undefined {
   if (e.type !== 'widget') {
@@ -15,6 +16,10 @@ export function widgetOf(e: Fields): Widget | undefined {
   switch (e.widget) {
     case 'clock':
       return { kind: 'clock' };
+    case 'webPage': {
+      const url = str(e.url);
+      return url === undefined ? undefined : { kind: 'web', url };
+    }
     case 'videoTile':
       return { kind: 'video' };
     case 'stateCounters': {
@@ -33,4 +38,27 @@ export function widgetOf(e: Fields): Widget | undefined {
     default:
       return undefined;
   }
+}
+
+/**
+ * Whether a web page may be shown (spec SYN §4): https, at or below an address the server lists, and never of our own
+ * origin. The server checked it when the plan was published; the list may have changed since.
+ */
+export function mayShow(url: string, allowed: readonly string[], own: string): boolean {
+  const read = (value: string) => {
+    try {
+      return new URL(value);
+    } catch {
+      return undefined;
+    }
+  };
+  const page = url.includes('\\') ? undefined : read(url);
+  if (page === undefined || page.protocol !== 'https:' || page.username !== '' || page.origin === own) {
+    return false;
+  }
+  return allowed.some((entry) => {
+    const root = read(entry);
+    const path = root?.pathname.replace(/\/+$/, '') ?? '';
+    return root?.origin === page.origin && (path === '' || page.pathname === path || page.pathname.startsWith(`${path}/`));
+  });
 }

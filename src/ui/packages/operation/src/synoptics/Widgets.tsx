@@ -11,7 +11,7 @@ import { useOperation } from '../app/context.tsx';
 import { toBadgeState } from '../shared/states.ts';
 import type { DrawItem } from './drawList.ts';
 import type { View } from './stage.ts';
-import type { Widget } from './widgets.ts';
+import { mayShow, type Widget } from './widgets.ts';
 
 /** The most alarms one list shows. */
 const listed = 20;
@@ -62,6 +62,8 @@ function One(props: { widget: Widget; label: string; counts: ReadonlyMap<string,
       <Counters counts={props.counts.get(widget.location)} />
     ) : widget.kind === 'alarms' && extensions.some((e) => e.id === 'alarms') ? (
       <Alarms devices={widget.devices} />
+    ) : widget.kind === 'web' ? (
+      <WebPage url={widget.url} title={props.label || t('synoptics.widget.web')} />
     ) : (
       <p className="text-wp-text-muted">{t(widget.kind === 'video' ? 'synoptics.noVideo' : 'synoptics.later')}</p>
     );
@@ -69,6 +71,26 @@ function One(props: { widget: Widget; label: string; counts: ReadonlyMap<string,
     <section dir={dir} aria-label={props.label || t(`synoptics.widget.${widget.kind}`)}>
       {body}
     </section>
+  );
+}
+
+/** Another site in a box of its own: scripts yes, but no way out of the frame and nothing of ours. */
+function WebPage({ url, title }: { url: string; title: string }) {
+  const t = useT('app');
+  const list = useApiQuery<{ items: string[] }>('/api/v1/synoptics/web-addresses');
+  if (list.data === undefined) {
+    return <p role="status">{t('synoptics.loading')}</p>;
+  }
+  return mayShow(url, list.data.items, window.location.origin) ? (
+    <iframe
+      className="h-full w-full border-0"
+      title={title}
+      src={url}
+      sandbox="allow-scripts allow-forms"
+      referrerPolicy="no-referrer"
+    />
+  ) : (
+    <p className="text-wp-text-muted">{t('synoptics.webNotAllowed')}</p>
   );
 }
 

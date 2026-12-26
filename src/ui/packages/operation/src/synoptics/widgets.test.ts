@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { widgetOf } from './widgets.ts';
+import { mayShow, widgetOf } from './widgets.ts';
 
 describe('widgets', () => {
   it('SYN-U-049 knows the widgets drawn over the plan, and shows no list it could not filter', () => {
@@ -15,6 +15,23 @@ describe('widgets', () => {
     });
     expect(widgetOf({ type: 'widget', widget: 'alarmList', filter: { locations: ['l'] } })).toBeUndefined();
     expect(widgetOf({ type: 'shape' })).toBeUndefined();
+  });
+
+  it('SYN-U-050 shows a page only when it is https, listed and not of our own origin', () => {
+    const list = ['https://intranet.example/wiki', 'https://node.example/'];
+    const own = 'https://node.example';
+    expect(mayShow('https://intranet.example/wiki/doors', list, own)).toBe(true);
+    for (const url of [
+      'http://intranet.example/wiki',
+      'https://intranet.example/wikipedia',
+      'https://intranet.example/wiki/../admin',
+      'https://evil.test/wiki',
+      'https://node.example/app',
+      'https://user@intranet.example/wiki',
+      'javascript:alert(1)',
+    ]) {
+      expect(mayShow(url, list, own), url).toBe(false);
+    }
   });
 
   it('SYN-U-051 puts a tile in the place of video', () => {
