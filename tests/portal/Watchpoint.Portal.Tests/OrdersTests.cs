@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Portal.Accounts;
 using Watchpoint.Portal.Orders;
+using Watchpoint.Portal.Storage;
 using Xunit;
 
 namespace Watchpoint.Portal.Tests;
@@ -280,7 +281,10 @@ public sealed class OrdersTests(PortalDatabase database)
     private static async Task<int?> UseAsync(PortalHarness portal, string code, string installation)
     {
         await using var scope = portal.Services.CreateAsyncScope();
-        return (await scope.ServiceProvider.GetRequiredService<OrderService>().UseCodeAsync(code, installation, PortalHarness.Ct))?.Number;
+        var orders = scope.ServiceProvider.GetRequiredService<OrderService>();
+        return await orders.FindCodeAsync(code, installation, PortalHarness.Ct) is { } good && await orders.BindCodeAsync(good, installation, PortalHarness.Ct)
+            ? await scope.ServiceProvider.GetRequiredService<PortalDbContext>().OrderSites.Where(s => s.Id == good.OrderSiteId).Select(s => (int?)s.Number).SingleAsync(PortalHarness.Ct)
+            : null;
     }
 
     private static async Task<(string? Code, string Lines)> RefusedLinesAsync(Browser browser, string path, object body)

@@ -17,6 +17,7 @@ using Watchpoint.Notifications;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Channels;
 using Watchpoint.Notifications.Internal.Channels;
+using Watchpoint.Notifications.Internal.Channels.Sms.Modem;
 using Watchpoint.Notifications.Internal.Channels.Webhook;
 using Watchpoint.Notifications.Internal.Outbox;
 using Watchpoint.Notifications.Internal.Storage;
@@ -46,6 +47,8 @@ internal sealed class NotificationsNode : IAsyncDisposable
     public OutboxStore Outbox => Provider.GetRequiredService<OutboxStore>();
 
     public DeliveryWorker Worker => Provider.GetRequiredService<DeliveryWorker>();
+
+    public ModemDesk Modems => Provider.GetRequiredService<ModemDesk>();
 
     public MemoryVault Vault => (MemoryVault)Provider.GetRequiredService<ISecretVault>();
 
@@ -158,6 +161,8 @@ internal sealed class NotificationsNode : IAsyncDisposable
             throw new NotSupportedException();
 
         public IVisibleScope GetVisibleScope(UserId user, PermissionCode permission, DateTimeOffset now) => throw new NotSupportedException();
+
+        public IReadOnlyList<PriorityScope> GetPriorityScopes(UserId user, PermissionCode permission, DateTimeOffset now) => throw new NotSupportedException();
 
         public IReadOnlyList<GrantExplanation> Explain(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now) => throw new NotSupportedException();
     }

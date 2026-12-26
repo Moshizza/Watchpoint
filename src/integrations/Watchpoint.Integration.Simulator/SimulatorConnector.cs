@@ -240,12 +240,7 @@ public sealed class SimulatorConnector : ConnectorBase,
         }
         else if (_remoteTransport != null)
         {
-            var msg = new Dictionary<string, object?>
-            {
-                ["t"] = "catchUp",
-                ["afterSeq"] = _cursor.CatchUpAfter,
-            };
-            await _remoteTransport.SendMessageAsync(msg, ct);
+            await _remoteTransport.CatchUpAsync(ct);
         }
     }
 

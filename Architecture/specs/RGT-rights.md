@@ -81,7 +81,7 @@ Grant patterns: a grant's permission may end with `.*` (all permissions under th
 | Family | Codes (scope kind) |
 |---|---|
 | operation.devices | `operate.devices.view` (Devices), `operate.personalData.view` (Devices), `operate.history.view` (Devices; property series in reports, RPT §5 — alarms and commands follow `alarms.view` and `commands.viewAll`, HIS §7.1), `operate.events.view` (Devices), `operate.events.export` (Devices), `operate.notes.create` (Locations) |
-| operation.alarms | `alarms.view` (Devices; constraint PriorityRange), `alarms.acknowledge`, `alarms.comment`, `alarms.transfer`, `alarms.shelve` (MaxDuration), `alarms.close`, `alarms.closeWithoutReport`, `alarms.mute` (None), `admin.systemEvents.view` (System), `operate.notifications.subscribe` (None, M5) |
+| operation.alarms | `alarms.view`, `alarms.acknowledge`, `alarms.comment`, `alarms.transfer`, `alarms.shelve` (also MaxDuration), `alarms.close`, `alarms.closeWithoutReport` (all Devices; constraint PriorityRange), `alarms.mute` (None), `admin.systemEvents.view` (System), `operate.notifications.subscribe` (None, M5) |
 | operation.commands | Generated: `commands.<capability>.<command>` for every capability command in MOD (Devices; constraints RequireReason, RequireFourEyes, RequireStepUp, ClientKinds), plus `commands.approve` (Devices), `commands.viewAll` (Devices), `commands.cancelAny` (Devices), `commands.priority.critical` (None) |
 | operation.video (M6) | `video.live`, `video.playback` (MaxLookback), `video.export`, `video.ptz`, `video.unmask` |
 | operation.workspace | `operate.workspaces.save` (None), `operate.workspaces.publish` (None), `operate.duringMaintenance` (None; Sensitive — operation side stays available during maintenance mode, MNT) |
@@ -142,6 +142,7 @@ public interface IRightsEvaluator
     bool HasPermission(UserId user, PermissionCode permission, DateTimeOffset now);   // any matching active grant anywhere
     AuthorizationDecision Authorize(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now);
     IVisibleScope GetVisibleScope(UserId user, PermissionCode permission, DateTimeOffset now);
+    IReadOnlyList<PriorityScope> GetPriorityScopes(UserId user, PermissionCode permission, DateTimeOffset now); // the priorities per place (§6.1)
     IReadOnlyList<GrantExplanation> Explain(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now); // "why"
 }
 
@@ -190,6 +191,7 @@ Performance:
   checks after the first computation; target p99 < 5 µs warm.
 - Caches invalidated on: grants change (user), registry change affecting scope membership
   (location moves, tags, server, type), calendar change, schedule edge (`ValidUntil`).
+  An entry is worked out without a lock and kept only if nothing changed meanwhile; otherwise it is worked out again.
 - **Scope post-filters** (`IVisibleScopePostFilter`, registered by other modules — MNT location
   maintenance in M3): applied after grant evaluation for non-administrators; a filter may remove
   devices/locations and declares its own invalidation (`Changed` event).
@@ -209,7 +211,13 @@ Performance:
 - `ICommandAuthorizer` (CMD §5 step 6): `Authorize(user, "commands.<cap>.<cmd>", Device)` →
   allowed + constraints (reason, four-eyes, step-up, client kinds). Script/automation identities are
   evaluated like users.
-- ALM visibility: `alarms.view` decision with `PriorityRange` constraint.
+- ALM visibility: the `alarms.view` decision for the place of the alarm, with its `PriorityRange` (ALM §13). For a query over many alarms `GetPriorityScopes` gives the same answer
+  as parts: devices (or all), whether what has no device belongs to it, and the priorities. A device that moves to a place with another range changes the rights of the user.
+- `IAlarmAuthorizer` (ALM §7.3), in the host: the right of each action on an alarm, for its device or the system, with `PriorityRange` and `MaxDuration`; the
+  members of a group. **Upgrade note** (T3.18b): whoever works on alarms needs the grants of the table in ALM §7.3, for example `alarms.*`. There are no built-in roles:
+  look at the grants of the operators, and at the template users they are copied from, before the upgrade.
+- **No stand-in decides in the product.** A module may have one for when the module that decides is not there; the host replaces each of them. RGT-U-135 composes the host and
+  fails when a decision about rights or admission is left to a stand-in, or when a new deciding service is not in its list.
 - `IConfigurationAuthorizer` (CFG §5): §6.2.
 
 ### 6.2 Configuration (T3.02g)
@@ -249,6 +257,7 @@ public sealed record UserGroup(UserGroupId Id, LocalizedName Name, string? Descr
   extend validity, force password change, sign out, MFA reset), rights-copy targets, alarm
   audiences, notification recipients, escalation targets, handover.
 - Members can be added by `config.users.edit` holders or the group's managers.
+- Who joins or leaves a group may see other alarms (ALM §13): `rights.changed` names them as for a change of grants, on every node that reads the change (§11.1).
 - CFG object type `rights.userGroup`. API: `GET/POST/PATCH/DELETE /api/v1/user-groups…`,
   `POST /api/v1/user-groups/{id}/bulk { action, parameters }` (job).
 
