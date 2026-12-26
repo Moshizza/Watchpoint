@@ -1114,11 +1114,14 @@
     },
     "step": {
       "stopped": "Cette étape s'est arrêtée parce que l'étape qui la contient s'est terminée.",
-      "target_invalid": "La valeur de la cible ne désigne aucun équipement, emplacement, serveur ni étiquette.",
+      "target_invalid": "La valeur de la cible ne désigne aucun équipement, emplacement, serveur, étiquette ni alarme.",
       "value_unknown": "La valeur de la variable est inconnue ou d'un autre type.",
       "timed_out": "Tous les équipements n'ont pas répondu à temps.",
       "command_failed": "Au moins un équipement n'a pas exécuté la commande.",
-      "outcome_unknown": "Le service s'est arrêté pendant cette étape. On ne sait pas si la commande a été envoyée ; elle n'a donc pas été renvoyée."
+      "outcome_unknown": "Le service s'est arrêté pendant cette étape. On ne sait pas si la commande a été envoyée ; elle n'a donc pas été renvoyée.",
+      "effect_unknown": "On ne sait pas si cela a été fait : aucune réponse n'est arrivée à temps.",
+      "text_empty": "Le texte est vide : ce que nomment ses variables n'a pas de valeur.",
+      "nobody_notified": "Le message n'a atteint personne : aucun destinataire n'a de canal utilisable."
     },
     "run": {
       "maintenance": "La maintenance a retenu cette exécution trop longtemps ; elle a été arrêtée au lieu de reprendre. Ce qu'elle avait commencé n'est pas terminé.",

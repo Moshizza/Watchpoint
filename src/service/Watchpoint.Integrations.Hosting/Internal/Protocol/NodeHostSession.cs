@@ -390,16 +390,9 @@ internal sealed class NodeHostSession
                         touched.Add(instance);
                     }
 
-                    if (instance.HeldTotal != before && item.Target() is { } target)
+                    if (instance.HeldTotal != before)
                     {
-                        var key = (instance, target.Server, target.Device);
-                        held ??= [];
-                        if (!held.TryGetValue(key, out var items))
-                        {
-                            held[key] = items = [];
-                        }
-
-                        items.Add((uint)i);
+                        Hold(instance, item, i);
                     }
                 }
             }
@@ -409,6 +402,16 @@ internal sealed class NodeHostSession
             {
                 var counts = await instance.FlushSinkAsync(ct).ConfigureAwait(false);
                 ack.Counts.Add(new SinkCounts { InstanceId = instance.InstanceId, Accepted = counts.Accepted, Rejected = counts.Rejected, UnknownDevices = counts.UnknownDevices });
+            }
+
+            // In a cluster a flush does not wait for a partition that has no owner now: its items are named apart too.
+            for (var i = 0; i < batch.Items.Count; i++)
+            {
+                var item = batch.Items[i];
+                if (item.Target() is { } target && touched.Find(t => t.InstanceId == item.InstanceId) is { } instance && instance.IsOnItsWay(target.Server, target.Device))
+                {
+                    Hold(instance, item, i);
+                }
             }
 
             foreach (var items in held?.Values ?? Enumerable.Empty<List<uint>>())
@@ -421,6 +424,26 @@ internal sealed class NodeHostSession
             foreach (var ((instance, server, device), items) in held ?? [])
             {
                 _ = SettleAsync(batch.Batch, instance, server, device, items);
+            }
+
+            void Hold(RemoteConnector instance, Observation item, int index)
+            {
+                if (item.Target() is not { } target)
+                {
+                    return;
+                }
+
+                var key = (instance, target.Server, target.Device);
+                held ??= [];
+                if (!held.TryGetValue(key, out var items))
+                {
+                    held[key] = items = [];
+                }
+
+                if (!items.Contains((uint)index))
+                {
+                    items.Add((uint)index);
+                }
             }
         }
     }

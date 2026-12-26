@@ -488,6 +488,31 @@ public sealed class HostLinkTests
     }
 
     [Fact]
+    public async Task IHO_U_070_Reports_of_a_partition_without_an_owner_are_named_apart_and_delay_no_others()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var probe = new ProbeConnector();
+        await using var harness = await HostHarness.StartAsync(_ => probe);
+        var stuck = new DeviceKey("srv", "stuck");
+        await using var connector = harness.Connector();
+        using var inner = HostHarness.Context();
+        var node = new HoldingSink(inner.Sink, stuck) { WaitsForOwner = true };
+        (await connector.InitializeAsync(new CountingContext(inner) { SinkOverride = node }, ct)).IsSuccess.ShouldBeTrue();
+        var sink = probe.Context!.Sink;
+
+        sink.ReportEvent(stuck, "p.happened");
+        sink.ReportEvent(_door, "p.happened");
+        var waiting = sink.FlushAsync([stuck], ct).AsTask();
+        await sink.FlushAsync([_door], ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
+        sink.ReportEvent(_door, "p.happened");
+        await sink.FlushAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
+        waiting.IsCompleted.ShouldBeFalse("the report is not in the event log: a crash now loses it");
+
+        node.Settle();
+        await waiting.WaitAsync(TimeSpan.FromSeconds(10), ct);
+    }
+
+    [Fact]
     public async Task IHO_U_052_A_flush_for_a_held_device_is_cancelled_when_the_connection_stops()
     {
         var ct = TestContext.Current.CancellationToken;
