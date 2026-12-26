@@ -839,7 +839,8 @@
       "title": "الصيانة جارية",
       "initiator": "بدأها {startedBy}",
       "reason": "السبب: {reason}",
-      "expectedEnd": "النهاية المتوقعة: {expectedEnd}"
+      "expectedEnd": "النهاية المتوقعة: {expectedEnd}",
+      "otherAccount": "تسجيل الدخول بحساب آخر"
     }
   },
   "changePassword": {

@@ -349,6 +349,24 @@ public sealed class LiveConnectionTests
     }
 
     [Fact]
+    public async Task API_U_105_A_maintenance_closes_only_the_connections_that_lose_access()
+    {
+        var closing = SessionId.New();
+        await using var mine = new LiveHarness([], session: closing);
+        await using var other = new LiveHarness([]);
+        var connections = new LiveConnections(mine.Options, mine.Metrics);
+        connections.TryAdd(mine.Connection).ShouldBeTrue();
+        connections.TryAdd(new LiveConnection("c2", other.User, DateTimeOffset.MaxValue, other.Client, () => { }, new LiveDependencies(new Dictionary<string, ILiveTopic>(), other.Options, other.Time, other.Sessions, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, other.Metrics, LiveHarness.Epoch))).ShouldBeTrue();
+
+        connections.MaintenanceStarted(_ => false);
+        connections.MaintenanceStarted(session => session == closing);
+
+        await mine.Client.WaitForAsync(m => m.OfType<ClosingMessage>().Any(), "closing");
+        mine.Client.Of<ClosingMessage>().Single().Reason.ShouldBe("maintenance");
+        other.Client.Of<ClosingMessage>().ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task API_U_095_The_closing_message_gets_a_short_time_to_arrive_before_the_cut()
     {
         await using var h = new LiveHarness([]);

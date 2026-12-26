@@ -839,7 +839,8 @@
       "title": "Maintenance in progress",
       "initiator": "Started by {startedBy}",
       "reason": "Reason: {reason}",
-      "expectedEnd": "Expected end: {expectedEnd}"
+      "expectedEnd": "Expected end: {expectedEnd}",
+      "otherAccount": "Sign in with another account"
     }
   },
   "changePassword": {

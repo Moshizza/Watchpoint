@@ -1,10 +1,11 @@
-import { useCulture, useT, formatDateTime } from '@watchpoint/i18n';
+import { useCulture, useT } from '@watchpoint/i18n';
 import { formatWpValue, unitSymbol, type PropertyState, type WpValue } from '@watchpoint/model';
 import { useDeviceState } from '@watchpoint/live';
 import { ErrorView, PropertyValue } from '@watchpoint/ui';
 import { useErrorText } from '../shared/errors.ts';
 import { splitPropertyPath, useTypesText } from '../shared/names.ts';
 import { useDevice, useDeviceRestState } from '../shared/queries.ts';
+import { useSiteTime, useSiteTimeZone } from '../shared/siteTime.ts';
 import { StaleNote } from '../shared/StaleNote.tsx';
 import { useLiveStale } from '../shell/useLiveStatus.ts';
 
@@ -12,13 +13,12 @@ import { useLiveStale } from '../shell/useLiveStatus.ts';
 const measurementUnit = (unit: WpValue | undefined) =>
   unit?.k === 'str' && unit.v !== '' ? { unit: unitSymbol(unit.v) } : undefined;
 
-const when = (iso: string | null, culture: string) =>
-  iso === null || iso === '' ? '' : formatDateTime(iso, { culture, timeZone: 'UTC', style: 'short' });
-
 /** Overview tab: properties by capability, health, last events (spec UIO §6). */
 export function Overview(props: { deviceId: string }) {
   const t = useT('app');
   const { culture } = useCulture();
+  const when = useSiteTime();
+  const timeZone = useSiteTimeZone();
   const text = useTypesText();
   const state = useDeviceState(props.deviceId);
   const rest = useDeviceRestState(props.deviceId);
@@ -34,6 +34,10 @@ export function Overview(props: { deviceId: string }) {
   const groups = new Map<string, [string, PropertyState][]>();
   for (const [path, property] of Object.entries(state.properties)) {
     const { capabilityId } = splitPropertyPath(path);
+    if (capabilityId === 'health') {
+      // It has its own section below, from the health of the state.
+      continue;
+    }
     groups.set(capabilityId, [...(groups.get(capabilityId) ?? []), [path, property]]);
   }
   const events = Object.entries(rest.data?.lastEvents ?? {}).sort(([, a], [, b]) => b.time.localeCompare(a.time));
@@ -72,6 +76,7 @@ export function Overview(props: { deviceId: string }) {
                     <PropertyValue
                       value={formatted}
                       isStale={quality === 'stale'}
+                      timeZone={timeZone}
                       {...(property.lastSeen ? { lastSeen: property.lastSeen } : {})}
                     />
                     {(quality === 'uncertain' || quality === 'bad') && (
@@ -80,8 +85,8 @@ export function Overview(props: { deviceId: string }) {
                       </span>
                     )}
                   </dd>
-                  <dd className="text-xs text-wp-text-muted" title={when(property.receivedTime, culture)}>
-                    {when(property.sourceTime ?? property.receivedTime, culture)}
+                  <dd className="text-xs text-wp-text-muted" title={when(property.receivedTime)}>
+                    {when(property.sourceTime ?? property.receivedTime)}
                   </dd>
                 </div>
               );
@@ -108,7 +113,7 @@ export function Overview(props: { deviceId: string }) {
             )}
           </dd>
           <dt>{t('device.health.lastContact')}</dt>
-          <dd>{when(state.health.lastContact, culture)}</dd>
+          <dd>{when(state.health.lastContact)}</dd>
         </dl>
       </section>
 
@@ -128,7 +133,7 @@ export function Overview(props: { deviceId: string }) {
               const { capabilityId, propertyId } = splitPropertyPath(name);
               return (
                 <li key={name} data-severity={event.severity}>
-                  {text(`capabilities.${capabilityId}.events.${propertyId}.name`, name)} — {when(event.time, culture)}
+                  {text(`capabilities.${capabilityId}.events.${propertyId}.name`, name)} — {when(event.time)}
                 </li>
               );
             })}
