@@ -262,12 +262,12 @@ the sender or an editor of the whole site.
 |---|---|
 | Click device | Device popover (UIO `DeviceSummaryCard` with commands); `onClick=page` opens device tab; `video` opens VID tile |
 | Double-click device | Device page |
-| Right-click / long-press | Context menu: acknowledge alarms of device, show video, open in new window (desktop), copy link |
+| Right-click / long-press / menu key | Context menu of a device, kept inside the drawing: acknowledge those of its alarms the caller may (else disabled with the reason), open in a new window (desktop); show video (with VID) and copy link (with deep links, §8) come later |
 | Click zone / link | Navigate (push history). A zone or link of a location opens its first plan, else says there is none; links to a workspace or web address come later |
 | Command button | A click opens a card with the same button as elsewhere (CMD confirmations, reason, four-eyes), only when the caller may run the command; `arguments` are not asked for, `confirm` is added to the confirmation, which still names the command and device. A `group` target comes later |
 | Wheel / pinch | Zoom around pointer; keyboard `+`/`-`/`0` (fit), arrows pan |
-| Tab | Focus cycles through interactive elements in reading order (logical, RTL-aware); Enter activates |
-| Search (Ctrl+F) | Device/label search within the document → centre and pulse |
+| Tab | The drawing takes the keys that zoom and move it; the list beside it holds one control per interactive element, row by row from the side the language starts at; Enter does what a click does |
+| Search (Ctrl+F while the plan has the focus, or its button) | Device/label search within the document → centre and pulse for 5 s (a still ring with reduced motion) |
 
 ### 7.4 Plans that change while open
 
