@@ -23,6 +23,12 @@ internal sealed class PortalOptions
     /// <summary>Licence requests that sites send, per hour and address.</summary>
     public int SiteRequestsPerHour { get; set; } = 30;
 
+    /// <summary>A licence with more device units than this needs the approval of two people. None: one is enough.</summary>
+    public int? SecondApprovalAbove { get; set; }
+
+    /// <summary>Reviewers are told when a site runs a version below this one.</summary>
+    public string? OldestVersion { get; set; }
+
     public StaffSignInOptions StaffSignIn { get; set; } = new();
 
     public MailOptions Mail { get; set; } = new();

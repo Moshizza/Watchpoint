@@ -183,6 +183,8 @@ message Request {
     uint64 cancel = 30;
     // T4.01g: ends an instance that does not end by itself (hosts that say ends_instances in Hello).
     EndInstance end_instance = 26;
+    // T6.05: a call of IVideoProvider (VID §5); only connectors that report the feature get one.
+    VideoMessage video = 27;
   }
 }
 
@@ -284,6 +286,13 @@ message Lookup {
   DeviceKey device = 3;
 }
 
+// A call of IVideoProvider or its answer: JSON (VID §5, the encoding the nodes of a cluster use too), and the bytes of a picture or an export.
+// It can hold the password of a stream.
+message VideoMessage {
+  bytes json = 1;
+  bytes data = 2;
+}
+
 message Reply {
   uint64 request_id = 1;
   oneof body {
@@ -301,6 +310,7 @@ message Reply {
     TimeStatus time = 20;
     ResultValue result = 21;
     EndInstanceReply ended = 22;
+    VideoMessage video = 23;
   }
 }
 

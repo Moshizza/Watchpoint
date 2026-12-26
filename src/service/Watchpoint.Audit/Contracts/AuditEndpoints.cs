@@ -31,6 +31,9 @@ public static class AuditEndpoints
         return endpoints;
     }
 
+    /// <summary>What <c>sort</c> may be (spec AUD §9): always by time, newest or oldest first.</summary>
+    private static readonly HashSet<string> _orders = ["asc", "desc"];
+
     internal sealed record VerificationBody(string? ChainId, long? From, long? To);
 
     internal sealed record EntryDto(
@@ -92,7 +95,7 @@ public static class AuditEndpoints
     private static async Task<IResult> QueryAsync(HttpContext http, [FromServices] IAuditQuery audit)
     {
         var bound = Bind(http);
-        var paging = http.Paging();
+        var paging = http.Paging(_orders);
         if (!bound.TryGetValue(out var query, out var error) || !paging.TryGetValue(out var p, out error))
         {
             return HttpResults.Problem(error);

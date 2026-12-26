@@ -156,6 +156,31 @@ public sealed class EngineBehaviourTests
     }
 
     [Fact]
+    public void SIM_U_049_Stress_is_the_same_load_at_any_time()
+    {
+        var workday = new DateTimeOffset(2026, 11, 10, 10, 0, 0, TimeSpan.Zero);
+        var sundayNight = new DateTimeOffset(2026, 11, 8, 2, 0, 0, TimeSpan.Zero);
+
+        // The same seed: the same site twice.
+        Passages(SiteActivity.Stress, sundayNight).ShouldBe(Passages(SiteActivity.Stress, workday));
+        Passages(SiteActivity.Stress, sundayNight).ShouldBeGreaterThan(1000);
+        Passages(SiteActivity.Busy, sundayNight).ShouldBeLessThan(Passages(SiteActivity.Busy, workday) / 3, "the others follow the hours");
+
+        static int Passages(SiteActivity activity, DateTimeOffset start)
+        {
+            var site = new SimulatedSite(new SimulatorSettings(Profile: SiteProfile.Custom, Doors: 20, Activity: activity, TimeZone: "UTC", Seed: 12345));
+            var passages = 0;
+            site.EventEmitted += e => passages += e.Event == "accessEvents.granted" ? 1 : 0;
+            for (var second = 0; second < 1800; second++)
+            {
+                site.Tick(TimeSpan.FromSeconds(1), start.AddSeconds(second));
+            }
+
+            return passages;
+        }
+    }
+
+    [Fact]
     public void SIM_U_012_Area_arming_schedule()
     {
         var settings = new SimulatorSettings(Profile: SiteProfile.Office, Activity: SiteActivity.Calm);

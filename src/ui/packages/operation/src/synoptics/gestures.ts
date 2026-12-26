@@ -32,6 +32,10 @@ export function createGestures(to: Gestures) {
   return {
     /** The finger of a long press is lifted like any other: the tap it makes is not one. */
     longPressed: () => pressed,
+    /** A mouse press is a new gesture too: on a machine with both, the click after a long press must count. */
+    mouseDown() {
+      pressed = false;
+    },
     start(touches: readonly Point[]) {
       release();
       pressed = false;

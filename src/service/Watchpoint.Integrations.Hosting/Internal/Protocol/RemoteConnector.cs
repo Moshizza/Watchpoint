@@ -36,6 +36,9 @@ internal static class RequestTimeouts
     /// <summary>Longer than the node's own limit of a diagnostic action (90 s), which decides first.</summary>
     public static readonly TimeSpan RunDiagnostic = TimeSpan.FromSeconds(100);
 
+    /// <summary>Longer than the node's own limit of a video call (15 s), which decides first.</summary>
+    public static readonly TimeSpan Video = TimeSpan.FromSeconds(20);
+
     /// <summary>Margin after a command's deadline (cancellation is sent at the deadline).</summary>
     public static readonly TimeSpan CommandMargin = TimeSpan.FromSeconds(5);
 
@@ -50,6 +53,7 @@ internal static class RequestTimeouts
         Request.KindOneofCase.Describe or Request.KindOneofCase.Discover => Describe,
         Request.KindOneofCase.Test => Test,
         Request.KindOneofCase.RunDiagnostic => RunDiagnostic,
+        Request.KindOneofCase.Video => Video,
         _ => Refresh,
     };
 }
@@ -59,7 +63,7 @@ internal static class RequestTimeouts
 /// forwards the connector calls as host requests, and serves the host's context traffic with the node services of the
 /// context it was initialized with (sink, device map, store, secrets, health, metrics, logging).
 /// </summary>
-internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost host, HostingOptions options, TimeProvider time, ILogger logger)
+internal sealed partial class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost host, HostingOptions options, TimeProvider time, ILogger logger)
     : IConnector, ICommandExecutor, IBatchCommandExecutor, IStateRefresh, IEventCatchUp, IDiagnostics, IDiscovery, ILookup, ITimeSync, IReportedFeatures, IHostedInstance
 {
     private IReadOnlySet<string> _features = new HashSet<string>(StringComparer.Ordinal);
@@ -433,6 +437,9 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost
 
     /// <summary>Gets the node sink's count of held reports (<see cref="IHeldReportSink.HeldTotal"/>); 0 for a sink that holds none.</summary>
     internal long HeldTotal => (_context?.Sink as IHeldReportSink)?.HeldTotal ?? 0;
+
+    /// <summary>Whether reports of the target are still on their way to the event log (<see cref="IHeldReportSink.IsOnItsWay"/>).</summary>
+    internal bool IsOnItsWay(string server, string? device) => _context?.Sink is IHeldReportSink sink && sink.IsOnItsWay(server, device);
 
     /// <summary>Completes when the node's sink holds no report of the target any more and what it delivered is durable.</summary>
     internal Task SettleAsync(string server, string? device) =>

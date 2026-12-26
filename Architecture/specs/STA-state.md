@@ -236,7 +236,8 @@ public sealed record StateChange(Guid EntityId, long Sequence, IReadOnlyList<Pro
 
 - `Query` asks REG for device ids matching `Devices` (with `Within` for rights), then filters
   by state/condition in memory and pages. For `States`/`Where`-only queries over all devices,
-  a query that looks at 50,000 entities takes < 20 ms and allocates < 128 bytes for each (STA-U-031).
+  a query that looks at 50,000 entities allocates < 128 bytes for each and takes about 80 ms today; the aim is < 20 ms
+  (STA-U-031, #641).
 - `Query` returns `Result<Page<DeviceState>>`, not a bare `Page` (fixed in T1.11: §5's sketch
   returned a bare `Page<DeviceState>`, but `state.query.invalid_condition` — raised when `Where`
   names a property no known type declares — has nowhere else to surface from an `IStateReader`

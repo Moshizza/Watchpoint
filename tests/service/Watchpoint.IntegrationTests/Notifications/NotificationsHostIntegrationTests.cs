@@ -157,6 +157,12 @@ public sealed class NotificationsHostIntegrationTests(NotificationsNodeFixture n
         (night["onDuty"]![0]!["name"]!.GetValue<string>(), night["usesFallback"]!.GetValue<bool>()).ShouldBe(("Guard", false));
         (await Send(HttpMethod.Get, path + "/on-duty?at=2026-12-18T12:00:00Z")).Body!["usesFallback"]!.GetValue<bool>().ShouldBeTrue();
 
+        var plan = (await Send(HttpMethod.Get, path + "/plan?from=2026-12-17&to=2026-12-18")).Body!;
+        plan["timeZone"]!.GetValue<string>().ShouldBe("Europe/Paris");
+        plan["days"]!.AsArray().Select(d => $"{d!["date"]!.GetValue<string>()}:" + string.Join(',', d["spans"]!.AsArray().Select(s => s!["usesFallback"]!.GetValue<bool>() ? "-" : s["onDuty"]![0]!["name"]!.GetValue<string>())))
+            .ShouldBe(["2026-12-17:-,Guard", "2026-12-18:Guard,-"]);
+        (await Send(HttpMethod.Get, path + "/plan?from=2026-12-17&to=2027-03-17")).Status.ShouldBe(HttpStatusCode.BadRequest);
+
         (await Send(HttpMethod.Put, path, Roster(guard), 7)).Status.ShouldBe(HttpStatusCode.PreconditionFailed);
         (await Send(HttpMethod.Put, path, Roster(guard), 1)).Status.ShouldBe(HttpStatusCode.OK);
         (await Send(HttpMethod.Delete, "notification-contacts/" + contact["id"]!.GetValue<Guid>())).Status.ShouldBe(HttpStatusCode.Conflict);

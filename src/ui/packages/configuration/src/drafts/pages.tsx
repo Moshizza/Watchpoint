@@ -130,7 +130,7 @@ export function VersionsPage() {
               </td>
               <td>{formatDateTime(version.publishedAt, { culture, timeZone, style: 'short' })}</td>
               <td>
-                <bdi>{version.author}</bdi>
+                <bdi>{version.authorName ?? version.author}</bdi>
               </td>
               <td>
                 <bdi>{version.comment ?? ''}</bdi>

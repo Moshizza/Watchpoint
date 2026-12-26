@@ -102,6 +102,7 @@ public static class IntegrationsServiceCollectionExtensions
         services.AddSingleton<Live.IConnectionStatusFeed, Live.ConnectionManagerStatusFeed>();
         services.AddLiveTopic<Live.ConnectionsTopic>();
         services.AddSingleton<IConnectionCommandChannel>(sp => sp.GetRequiredService<ConnectionManager>());
+        services.AddSingleton<IConnectionVideoChannel>(sp => sp.GetRequiredService<ConnectionManager>());
         services.AddSingleton<IConnectionsLifecycle>(sp => sp.GetRequiredService<ConnectionManager>());
 
         // Resolved on first use: the manager depends on the catalogue and the ingest, which depend on these.
