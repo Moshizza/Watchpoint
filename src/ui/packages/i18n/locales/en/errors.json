@@ -47,7 +47,8 @@
       "type_major_change": "Device {nativeId} changed type from {from} to {to}; the change must be confirmed."
     },
     "site": {
-      "not_initialised": "The site is not set up yet."
+      "not_initialised": "The site is not set up yet.",
+      "time_zone_moves": "The time zone changes from {from} to {to}. From the publish on, the times on the screens, automations at fixed times, alarm rules, calendars and on-call rosters without a time zone of their own and new reports follow it. Report schedules that exist keep theirs."
     },
     "tag": {
       "duplicate_key": "A tag with the key {key} already exists.",

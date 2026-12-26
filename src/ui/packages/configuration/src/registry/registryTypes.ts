@@ -4,15 +4,18 @@ import {
   registryApi,
   type CustomFieldKind,
   type CustomFieldRecord,
+  type Coordinates,
   type DeviceGeometry,
   type DeviceRecord,
   type LinkRecord,
   type LocationRecord,
+  type SiteRecord,
   type TagRecord,
 } from './registryApi.ts';
 
 /** CFG types of the registry editors (CFG §5, `ModuleObjectTypes.Registry`). */
 export const registryTypes = {
+  site: 'registry.site',
   device: 'registry.device',
   location: 'registry.location',
   tag: 'registry.tag',
@@ -34,7 +37,17 @@ const uuid = { type: 'string', 'x-wp-ui': { custom: true } } as const;
 const tags = { type: 'array', items: { type: 'string' }, 'x-wp-ui': { custom: true } } as const;
 
 /** The schemas of the registry documents (same rules as the server's, CFG §5); typed fields have custom parts. */
-export const registrySchemas: Record<'device' | 'location' | 'tag' | 'link' | 'customField', ObjectSchema> = {
+export const registrySchemas: Record<'site' | 'device' | 'location' | 'tag' | 'link' | 'customField', ObjectSchema> = {
+  site: {
+    type: 'object',
+    required: ['name'],
+    properties: {
+      name,
+      timeZone: { type: 'string', maxLength: 64, 'x-wp-ui': { custom: true } },
+      address: { type: 'string', maxLength: 500, 'x-wp-ui': { custom: true } },
+      coordinates: { type: 'object', 'x-wp-ui': { custom: true } },
+    },
+  },
   device: {
     type: 'object',
     required: ['type', 'serverId', 'locationId'],
@@ -61,6 +74,7 @@ export const registrySchemas: Record<'device' | 'location' | 'tag' | 'link' | 'c
       kind: { type: 'string', enum: [...locationKinds], 'x-wp-ui': { custom: true } },
       timeZone: { type: 'string', maxLength: 64, 'x-wp-ui': { custom: true } },
       address: { type: 'string', maxLength: 500, 'x-wp-ui': { custom: true } },
+      coordinates: { type: 'object', 'x-wp-ui': { custom: true } },
       customFields: { type: 'object', 'x-wp-ui': { custom: true } },
     },
   },
@@ -111,7 +125,7 @@ const valueTypeOf: Record<CustomFieldKind, ValueType> = {
 export const valueTypeOfKind = (kind: CustomFieldKind): ValueType => valueTypeOf[kind];
 
 /** The members of a geometry that are set. */
-export const geometryDocument = (geometry: DeviceGeometry | null): Record<string, number> =>
+export const geometryDocument = (geometry: DeviceGeometry | Coordinates | null | undefined): Record<string, number> =>
   Object.fromEntries(
     Object.entries(geometry ?? {}).filter((member): member is [string, number] => typeof member[1] === 'number'),
   );
@@ -138,6 +152,16 @@ export function deviceDocument(device: DeviceRecord): Record<string, unknown> {
   );
 }
 
+/** The `registry.site` document of the site. */
+export function siteDocument(site: SiteRecord): Record<string, unknown> {
+  return {
+    name: site.name,
+    timeZone: site.defaultTimezone,
+    ...(site.address == null ? {} : { address: site.address }),
+    coordinates: geometryDocument(site.coordinates),
+  };
+}
+
 /** The `registry.location` document of a location. */
 export function locationDocument(location: LocationRecord): Record<string, unknown> {
   return {
@@ -146,6 +170,7 @@ export function locationDocument(location: LocationRecord): Record<string, unkno
     ...(location.parentId === null ? {} : { parentId: location.parentId }),
     ...(location.tz === null ? {} : { timeZone: location.tz }),
     ...(location.address === null ? {} : { address: location.address }),
+    coordinates: geometryDocument(location.coordinates),
     // A document without the member leaves the values as they are.
     ...(location.customFields === undefined ? {} : { customFields: location.customFields }),
   };
@@ -227,6 +252,18 @@ export const deviceObjectType: ConfigObjectType = {
   label: nameLabel,
 };
 
+export const siteObjectType: ConfigObjectType = {
+  type: registryTypes.site,
+  labelKey: 'config.registry.types.site',
+  route: () => '/config/locations/site',
+  read: async (api) => {
+    const site = await registryApi(api).site();
+    return { content: siteDocument(site), version: site.version };
+  },
+  schema: registrySchemas.site,
+  label: nameLabel,
+};
+
 export const locationObjectType: ConfigObjectType = {
   type: registryTypes.location,
   labelKey: 'config.registry.types.location',
@@ -280,6 +317,7 @@ export const customFieldObjectType: ConfigObjectType = {
 
 /** The registry types the configuration extension handles (UIF §8). */
 export const registryObjectTypes: readonly ConfigObjectType[] = [
+  siteObjectType,
   deviceObjectType,
   locationObjectType,
   tagObjectType,

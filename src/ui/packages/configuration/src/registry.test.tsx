@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { expectNoUntranslatedText } from '@watchpoint/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DevicesTable } from './registry/DevicesGrid.tsx';
-import { dataTransfer, device, devicesData, renderRegistry } from './test-support/registry.tsx';
+import { dataTransfer, device, devicesData, locationsData, renderRegistry } from './test-support/registry.tsx';
 import { draftOf } from './test-support/fixtures.tsx';
 
 type Harness = Awaited<ReturnType<typeof renderRegistry>>;
@@ -692,7 +692,102 @@ describe('locations', () => {
       parentId: 'bldg',
       timeZone: 'Europe/Paris',
       address: '1 Main Street',
+      coordinates: {},
       customFields: {},
+    });
+    expectNoUntranslatedText(editor);
+  });
+
+  it('UIF-U-183 coordinates of a location: both or none, empty takes them away', async () => {
+    const at = { latitude: 48.85, longitude: 2.35 };
+    const h = await renderRegistry({
+      initialEntries: ['/config/locations/lobby'],
+      draft: draftOf(),
+      locations: locationsData.map((l) => (l.id === 'lobby' ? { ...l, coordinates: at } : l)),
+    });
+    const section = await screen.findByTestId('coordinates');
+    const input = (name: string) => within(section).getByLabelText(name) as HTMLInputElement;
+    await waitFor(() => {
+      expect([input('Latitude').value, input('Longitude').value]).toEqual(['48.85', '2.35']);
+      expect(input('Latitude').disabled).toBe(false);
+    });
+    expect(within(section).getAllByRole('textbox')).toHaveLength(2);
+    const user = userEvent.setup();
+    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    await user.clear(input('Latitude'));
+    expect(plain(within(section).getByTestId('coordinates-latitude').textContent)).toContain('This field is required.');
+    expect(save.disabled).toBe(true);
+    await user.clear(input('Longitude'));
+    await user.click(save);
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    expect(h.stored[0]?.content).toMatchObject({ coordinates: {} });
+  });
+
+  it('UIF-U-184 the point that counts: own, of the location around, of the site, none', async () => {
+    const campusAt = { latitude: 48.85, longitude: 2.35 };
+    const shown = async (campus: boolean, site: boolean) => {
+      const h = await renderRegistry({
+        initialEntries: ['/config/locations/lobby'],
+        draft: draftOf(),
+        locations: locationsData.map((l) => (campus && l.id === 'campus' ? { ...l, coordinates: campusAt } : l)),
+        site: site ? { coordinates: { latitude: 1, longitude: 2 } } : {},
+      });
+      return h;
+    };
+    const line = () => plain(screen.getByTestId('point-that-counts').textContent);
+    const first = await shown(true, true);
+    await waitFor(() => {
+      expect(line()).toBe('Empty: the coordinates of Campus count (48.85, 2.35).');
+    });
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Latitude'), '10');
+    // Half a position counts for nothing yet.
+    expect(screen.queryByTestId('point-that-counts')).toBeNull();
+    await user.type(screen.getByLabelText('Longitude'), '20');
+    expect(line()).toBe('This location has coordinates of its own.');
+    first.unmount();
+    const second = await shown(false, true);
+    await waitFor(() => {
+      expect(line()).toBe('Empty: the coordinates of the site count (1, 2).');
+    });
+    second.unmount();
+    await shown(false, false);
+    await waitFor(() => {
+      expect(line()).toBe('Neither this location, nor one around it, nor the site has coordinates.');
+    });
+  });
+
+  it('UIF-U-185 the site: opened from the locations, edited in the draft', async () => {
+    const h = await renderRegistry({ initialEntries: ['/config/locations'], draft: draftOf() });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('link', { name: 'Site: name, time zone, coordinates' }));
+    const editor = await screen.findByTestId('object-editor');
+    const zone = (await within(editor).findByLabelText('Time zone')) as HTMLSelectElement;
+    await waitFor(() => {
+      expect(zone.value).toBe('Europe/Paris');
+    });
+    // The site always has a time zone.
+    expect([...zone.options].some((o) => o.value === '')).toBe(false);
+    await user.selectOptions(zone, 'Asia/Tokyo');
+    await user.type(within(editor).getByLabelText('Address'), '1 Main Street');
+    await user.type(within(editor).getByLabelText('Latitude'), '35.7');
+    await user.type(within(editor).getByLabelText('Longitude'), '139.7');
+    await user.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    expect(h.stored[0]).toMatchObject({
+      ref: { type: 'registry.site', id: 'site' },
+      operation: 'update',
+      baseVersion: 2,
+      content: {
+        name: { default: 'HQ', translations: {} },
+        timeZone: 'Asia/Tokyo',
+        address: '1 Main Street',
+        coordinates: { latitude: 35.7, longitude: 139.7 },
+      },
     });
     expectNoUntranslatedText(editor);
   });
