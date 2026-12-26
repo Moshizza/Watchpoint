@@ -192,6 +192,10 @@ bootstrap file, then delete the old key.
 - `Export`: what every node shares: the master key, `site-ca.key` and the bootstrap secrets the database settings name. Not `node-tls.key`,
   `node-link.key` or `nats.token`, which each node has for itself, and nothing else of the bootstrap file. The caller encrypts it for the new node.
 
+`JoinedNodeSecrets.Write` is the other side, for `wpctl` (CLU §4.5): it keeps the master key with the provider of the new node (`file`, `dpapi`; with
+`environment` it must be set already, and be the same) and writes the shared secrets and the two own keys sealed under it. A master key that is there is never
+replaced.
+
 So every node of a cluster can issue and renew certificates; the CA key is kept as on the first node, under the master key.
 
 ## 7. Site certificates

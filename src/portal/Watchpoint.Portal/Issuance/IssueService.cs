@@ -18,7 +18,7 @@ internal sealed record Revocation(string Reason);
 
 /// <summary>Has the licences of approved requests signed, hands them out and takes them back (spec LPT §7).</summary>
 internal sealed partial class IssueService(
-    PortalDbContext db, SiteRegister sites, SignerClient signer, ProductReader product, MailQueue mails, TimeProvider time, ILogger<IssueService> logger)
+    PortalDbContext db, SiteRegister sites, SignerClient signer, ProductReader product, MailQueue mails, PortalMeter meter, TimeProvider time, ILogger<IssueService> logger)
 {
     private const int PageSize = 100;
     private const int LongestReason = 500;
@@ -41,6 +41,7 @@ internal sealed partial class IssueService(
 
         var draft = await db.LicenceDrafts.AsNoTracking().SingleAsync(d => d.RequestId == id, ct);
         var answer = await signer.SignAsync(draft.Payload, ct);
+        meter.Answered(answer.Reason);
         if (answer.Signature is not { } signature)
         {
             LogNotSigned(id, answer.Reason);
@@ -82,6 +83,7 @@ internal sealed partial class IssueService(
         db.Record(time.GetUtcNow(), actor.UserId, "licence.issued", id, installation.CustomerId, new { draft.LicenceId, draft.Version, answer.KeyId });
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        meter.Reached(RequestStatus.Issued);
         LogIssued(id, draft.LicenceId, draft.Version);
         if (await db.Users.Where(u => u.Id == request.UploadedBy && u.DisabledAt == null).Select(u => new { u.Email, u.Language }).SingleOrDefaultAsync(ct) is { Email: { } address } requester)
         {
