@@ -285,7 +285,7 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.portal == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       SOLUTION: src/portal/Portal.slnx
     steps:
@@ -302,7 +302,7 @@ jobs:
           key: nuget-portal-${{ runner.os }}-${{ hashFiles('src/portal/**/packages.lock.json', 'tests/portal/**/packages.lock.json') }}
           restore-keys: nuget-portal-${{ runner.os }}-
 
-      # A hardware token in software, for the test of the signer (LPT-U-046).
+      # A hardware token in software, for the tests of the signer (LPT-U-046, LPT-I-001…010).
       - name: SoftHSM
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends softhsm2=2.6.1-2.2ubuntu3
 
