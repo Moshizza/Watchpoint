@@ -39,6 +39,9 @@ internal interface IPublishStore
     /// <summary>The last applied entry of an object at or before <paramref name="version"/>.</summary>
     Task<AppliedEntry?> ObjectAtAsync(ConfigObjectRef obj, long version, CancellationToken ct);
 
+    /// <summary>The last applied entry of each of the objects; one that was never published is absent.</summary>
+    Task<IReadOnlyList<AppliedEntry>> LastAsync(IReadOnlyCollection<ConfigObjectRef> objects, CancellationToken ct);
+
     /// <summary>The applied entry that gave an object the version <paramref name="objectVersion"/> (the base of a three-way merge, §8).</summary>
     Task<AppliedEntry?> RevisionAsync(ConfigObjectRef obj, long objectVersion, CancellationToken ct);
 }

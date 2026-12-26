@@ -58,7 +58,7 @@ internal sealed class FakeAudit : IAuditQuery, IAuditSink
         return Task.FromResult<Result<Page<AuditEntry>>>(new Page<AuditEntry>([.. Entries.Where(e => e.OccurredAt >= query.From && e.OccurredAt < query.To).Take(page.Limit)], null));
     }
 
-    public Task<AuditEntry?> GetAsync(long id, CancellationToken ct) => throw new NotSupportedException();
+    public Task<AuditEntry?> GetAsync(long id, AuditReader? reader, CancellationToken ct) => throw new NotSupportedException();
 
     public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
     {

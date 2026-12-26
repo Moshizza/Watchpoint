@@ -118,6 +118,7 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
             b.Property(e => e.Message).HasColumnName("message");
             b.Property(e => e.NextPollAt).HasColumnName("next_poll_at");
             b.Property(e => e.Failures).HasColumnName("failures");
+            b.Property(e => e.TellUntil).HasColumnName("tell_until");
         });
 
         modelBuilder.Entity<InstallationKeyRecord>(b =>
@@ -272,6 +273,9 @@ internal sealed class LicenceRequestRecord
     public DateTimeOffset? NextPollAt { get; set; }
 
     public int Failures { get; set; }
+
+    /// <summary>Until when the answer is still to be told (spec LIC §10); none = told, or nothing to tell.</summary>
+    public DateTimeOffset? TellUntil { get; set; }
 }
 
 /// <summary>Which secret holds the installation's private key, and its public key; a single row.</summary>

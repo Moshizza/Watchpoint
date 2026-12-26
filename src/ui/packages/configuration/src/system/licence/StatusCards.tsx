@@ -1,7 +1,7 @@
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
 import { ShieldAlert } from 'lucide-react';
 import { useUserTimeZone } from '../../drafts/PublishDialog.tsx';
-import { usageNames, type LicenceStatus, type UnitsForecast } from './licenceApi.ts';
+import { type UnitShare, usageNames, type LicenceStatus, type UnitsForecast } from './licenceApi.ts';
 
 const dayMs = 24 * 60 * 60 * 1000;
 const cardClass = 'flex flex-col gap-2 rounded border border-wp-border bg-wp-surface p-3';
@@ -110,6 +110,44 @@ function Features({ status }: { status: LicenceStatus }) {
   );
 }
 
+/** The device units by class or by category; the parts add up to the total above them. */
+function Units({ by, shares, number }: { by: 'class' | 'category'; shares: UnitShare[]; number: Intl.NumberFormat }) {
+  const t = useT('app');
+  const name = (id: string) =>
+    by === 'class' || id === 'unknown' ? t(`config.licence.units.${id}`) : t(`config.alarms.categories.${id}`);
+  if (shares.length === 0) {
+    return null;
+  }
+  return (
+    <table className="mt-3 text-sm" data-testid={`licence-units-${by}`}>
+      <thead>
+        <tr className="text-start text-wp-text-muted">
+          <th scope="col" className="pe-4 text-start font-normal">
+            {t(`config.licence.units.by.${by}`)}
+          </th>
+          <th scope="col" className="pe-4 text-end font-normal">
+            {t('config.licence.units.devices')}
+          </th>
+          <th scope="col" className="text-end font-normal">
+            {t('config.licence.units.units')}
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {shares.map((share) => (
+          <tr key={share.name}>
+            <th scope="row" className="pe-4 text-start font-normal">
+              {name(share.name)}
+            </th>
+            <td className="pe-4 text-end">{number.format(share.devices)}</td>
+            <td className="text-end">{number.format(share.units)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 /** Use against quotas, what the current draft would add, the nodes' hardware match and the features. */
 export function UsageCards({ status, forecast }: { status: LicenceStatus; forecast: UnitsForecast | undefined }) {
   const t = useT('app');
@@ -137,6 +175,8 @@ export function UsageCards({ status, forecast }: { status: LicenceStatus; foreca
             ))}
           </tbody>
         </table>
+        <Units by="class" shares={usage.unitsByClass} number={number} />
+        <Units by="category" shares={usage.unitsByCategory} number={number} />
         {forecast === undefined || forecast.added === 0 ? null : (
           <p className="text-sm" data-testid="licence-forecast">
             {t('config.licence.forecast', {

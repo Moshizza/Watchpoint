@@ -19,9 +19,21 @@ public sealed record Usage(
     IReadOnlySet<string> Features,
     DateTimeOffset EvaluatedAt)
 {
+    /// <summary>Gets <see cref="DeviceUnits"/> by licence class (<c>full</c>, <c>light</c>, <c>free</c>).</summary>
+    public IReadOnlyList<UnitShare> UnitsByClass { get; init; } = [];
+
+    /// <summary>Gets <see cref="DeviceUnits"/> by the category of the device type, <c>unknown</c> when the type is not known.</summary>
+    public IReadOnlyList<UnitShare> UnitsByCategory { get; init; } = [];
+
     /// <summary>An empty usage snapshot, for a node with nothing configured yet.</summary>
     public static Usage Empty(DateTimeOffset at) => new(0m, 0, 0, 0, 1, 0, new HashSet<string>(StringComparer.Ordinal), at);
 }
+
+/// <summary>A part of the device units (spec LIC §6).</summary>
+/// <param name="Name">The class or category.</param>
+/// <param name="Devices">The devices counted.</param>
+/// <param name="Units">Their units.</param>
+public sealed record UnitShare(string Name, int Devices, decimal Units);
 
 /// <summary>The quotas a <see cref="Usage"/> value is checked against (spec LIC §6); a <see langword="null"/> limit is unlimited.</summary>
 /// <param name="DeviceUnits">Device unit limit.</param>

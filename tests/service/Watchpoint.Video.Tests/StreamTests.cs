@@ -1,6 +1,7 @@
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Features.Video;
 using Watchpoint.Integrations.Testing;
+using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Ids;
 using Watchpoint.Video.Contracts;
 using Watchpoint.Video.Internal.Streams;
@@ -91,12 +92,23 @@ public sealed class StreamTests
     }
 
     [Fact]
+    public async Task VID_U_004_The_node_drops_what_nobody_uses_by_itself()
+    {
+        await using var node = await VideoHarness.StartAsync();
+        node.Broker.Start();
+        await node.TicketAsync();
+
+        await node.AdvanceUntilAsync(() => node.Broker.Count == 0);
+
+        await Eventually.UntilAsync(() => node.Go2rtc.Streams.Count == 0, ct: Ct);
+    }
+
+    [Fact]
     public async Task VID_U_006_A_source_is_renewed_ten_seconds_before_it_ends()
     {
         await using var node = await VideoHarness.StartAsync();
         var live = node.Cameras.Provider;
         live.Source = live.Source with { ExpiresAt = node.Time.GetUtcNow().AddSeconds(40) };
-        node.Broker.Start();
         await node.TicketAsync();
 
         live.Source = live.Source with { Url = new Uri("rtsp://10.0.0.5/next"), ExpiresAt = node.Time.GetUtcNow().AddHours(1) };

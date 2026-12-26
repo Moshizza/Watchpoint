@@ -25,6 +25,8 @@ internal sealed class SmartSymbolObjectType(SynopticDocuments documents, Synopti
 
     public Task<ConfigDocument?> LoadAsync(Guid id, CancellationToken ct) => documents.LoadAsync(Type, id, ct);
 
+    public Task<IReadOnlyList<ConfigDocument>> LoadManyAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) => documents.LoadManyAsync(Type, ids, ct);
+
     public IAsyncEnumerable<ConfigDocument> ListAsync(ConfigListQuery query, CancellationToken ct)
     {
         var all = documents.ListAsync(Type, ct);

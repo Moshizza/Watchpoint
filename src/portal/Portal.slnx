@@ -11,6 +11,7 @@
     <Project Path="Watchpoint.Portal.Signer/Watchpoint.Portal.Signer.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="../../tests/portal/Watchpoint.Portal.TestHost/Watchpoint.Portal.TestHost.csproj" />
     <Project Path="../../tests/portal/Watchpoint.Portal.Tests/Watchpoint.Portal.Tests.csproj" />
   </Folder>
 </Solution>
