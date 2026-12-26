@@ -28,7 +28,7 @@ internal sealed class AlarmService(AlarmRuntime runtime, IPartitionOperations op
     /// <summary>How long an answer waits until this node has read what another node wrote.</summary>
     internal static readonly TimeSpan ShownWithin = TimeSpan.FromSeconds(2);
 
-    private readonly AlarmAttachmentCheck _attachments = new(files, references);
+    private readonly AlarmAttachmentCheck _attachments = new(files, references, time);
 
     /// <inheritdoc />
     public Task<Result> AcknowledgeAsync(AlarmId id, AlarmActor actor, CancellationToken ct) =>

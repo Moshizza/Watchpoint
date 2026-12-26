@@ -429,7 +429,7 @@ A comment may have files: photos and PDF documents (`alarm.attachment`, FIL §4)
   reference to the alarm is stored in one transaction with the file: from then on the file belongs to that alarm and to no other, and it is not collected.
 - **At most 20 files of a person wait for a comment** on one alarm; the next one is refused with `alarms.attachment.too_many_waiting` (409), also when a
   resumable upload ends.
-- **A comment names files its author sent for the same alarm.** Any other one is refused at `/attachments/<n>` with `alarms.comment.attachment_invalid`,
+- **A comment names files its author sent for the same alarm in the last 6 days** (the daily round below looks at those of 7 days). Any other one is refused at `/attachments/<n>` with `alarms.comment.attachment_invalid`,
   whatever the reason, and nothing is written. The right to comment is asked first.
 - **Whoever sees the alarm opens its files** (§13): an open one by its audience and the right of now, a closed one as in the history, inside its window.
   For everybody else the file is not there (`files.file.not_found`).

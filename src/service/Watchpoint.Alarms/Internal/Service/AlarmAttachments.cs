@@ -32,6 +32,12 @@ internal static class AlarmAttachments
     /// <summary>The most files a person has sent for one alarm and not named in a comment yet.</summary>
     public const int MaxWaiting = 20;
 
+    /// <summary>
+    /// How old a file may be when a comment names it: a day younger than the files the daily round looks at, which does not know a comment before it
+    /// is in the history.
+    /// </summary>
+    public static readonly TimeSpan MaxWait = TimeSpan.FromDays(6);
+
     /// <summary>How far the time an alarm was raised at may be from its first record: the event may be older, and clocks may differ.</summary>
     private static readonly TimeSpan _around = TimeSpan.FromDays(30);
 
@@ -168,7 +174,8 @@ internal sealed class AlarmAttachmentPolicy(AlarmRuntime runtime, AlarmActionRig
 /// <summary>Checks the files a comment names (spec ALM §7.4).</summary>
 /// <param name="files">The files; <see langword="null"/> without the files module.</param>
 /// <param name="references">The entities that use them.</param>
-internal sealed class AlarmAttachmentCheck(IFileStore? files, IFileReferences? references)
+/// <param name="time">The clock.</param>
+internal sealed class AlarmAttachmentCheck(IFileStore? files, IFileReferences? references, TimeProvider time)
 {
     /// <summary>Whether a comment of this person on this alarm may name these files.</summary>
     /// <param name="alarm">The alarm.</param>
@@ -204,5 +211,6 @@ internal sealed class AlarmAttachmentCheck(IFileStore? files, IFileReferences? r
         && file.State == FileState.Available
         && file.Category.Code == AlarmAttachments.Category
         && file.CreatedBy == user
+        && time.GetUtcNow() - file.CreatedAt < AlarmAttachments.MaxWait
         && AlarmAttachments.AlarmOf(await references.GetAsync(id, ct).ConfigureAwait(false)) == alarm;
 }
