@@ -3310,6 +3310,18 @@
         "trial": "Trial",
         "demo": "Demonstration"
       },
+      "units": {
+        "by": {
+          "class": "Class",
+          "category": "Category"
+        },
+        "devices": "Devices",
+        "units": "Units",
+        "full": "Full (1 unit)",
+        "light": "Light (0.1 unit)",
+        "free": "Free",
+        "unknown": "Unknown type"
+      },
       "quota": {
         "deviceUnits": "Device units",
         "desktopSeats": "Desktop seats",

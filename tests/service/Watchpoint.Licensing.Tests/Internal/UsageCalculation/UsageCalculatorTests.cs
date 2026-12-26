@@ -45,6 +45,29 @@ public class UsageCalculatorTests
     }
 
     [Fact]
+    public async Task LIC_U_146_Units_by_class_and_by_category_add_up_to_the_total()
+    {
+        var registry = new FakeRegistryReader();
+        var classes = new FakeLicenceClassResolver { Classes = { [FullType] = LicenceClass.Full, [LightType] = LicenceClass.Light, [FreeType] = LicenceClass.Free } };
+        classes.Categories[FullType] = Category.AccessControl;
+        classes.Categories[LightType] = Category.AccessControl;
+        foreach (var type in new[] { FullType, LightType, LightType, FreeType })
+        {
+            registry.Devices.Add(FakeRegistryReader.MakeDevice(type: type));
+        }
+
+        registry.Devices.Add(FakeRegistryReader.MakeDevice(enabled: false, type: FullType));
+        using var calculator = new UsageCalculator(registry, classes, new FakeSessionRegistry(), new FakeMobileUserSightings(), new FakeRemoteHostsSource(),
+            new FakeFeatureUsageSource(), TestTime.CreateProvider());
+
+        var usage = await calculator.ComputeAsync(TestContext.Current.CancellationToken);
+
+        usage.DeviceUnits.ShouldBe(1.2m);
+        usage.UnitsByClass.ShouldBe([new("full", 1, 1m), new("light", 2, 0.2m), new("free", 1, 0m)]);
+        usage.UnitsByCategory.ShouldBe([new("accessControl", 3, 1.2m), new("unknown", 1, 0m)]);
+    }
+
+    [Fact]
     public async Task LIC_U_022_Disabled_devices_do_not_count()
     {
         var (calculator, registry, _, _, _, _, _) = Build();
