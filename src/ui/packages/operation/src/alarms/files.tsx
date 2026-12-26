@@ -3,7 +3,7 @@ import { ProblemToast } from '@watchpoint/ui';
 import { useEffect, useRef, useState } from 'react';
 import { useAlarmText } from './text.ts';
 
-/** What a comment may have (ALM §7.4, FIL §4). The server checks the same again. */
+/** What a comment may have (ALM §7.5, FIL §4). The server checks the same again. */
 export const maxFiles = 10;
 export const maxFileBytes = 20 * 1024 * 1024;
 export const fileTypes = ['image/png', 'image/jpeg', 'application/pdf'];

@@ -99,7 +99,7 @@ test('E-010 forced door alarm, full lifecycle', async () => {
   expect(await tonesSince(page, acknowledgedAt + 1_000), 'no tone after acknowledgement').toEqual([]);
   // A colleague comments: the operator reads their name too.
   await admin.comment(id, 'Seen');
-  // The operator adds a photo to a comment of their own (ALM §7.4).
+  // The operator adds a photo to a comment of their own (ALM §7.5).
   await details
     .getByTestId('comment-file-picker')
     .setInputFiles({ name: 'door.png', mimeType: 'image/png', buffer: photo });
