@@ -169,3 +169,9 @@ T0.20o: review follows. Then T2.03e.
   same before). The order within one door is checked by `PIP_U_040`. No issue exists for this task.
 T2.03e, plan: the flood lasts from the first held observation until nothing was held back for 2 s; the 10 s count from its beginning. Proposal 2 s, so that sources that send once
 a second are one flood. While the buffer is empty, observations pass directly as today. Test first: 20 doors, default numbers, own clock.
+
+### 2026-12-27 17:37 UTC claude-architect
+**#773 approved at f23747291**, no change. Task file to `done`, mark it ready, `ready 773 <head>` as soon as it is marked. #765 (3b2f6c03b) is in my merge queue.
+**T2.03e: plan approved**, 2 s and the 10 s from the beginning of the flood. Two points: (1) the state and the timer of a flood are released when it ends or when the connection is removed or moves to another node; the signal is
+cleared then too. (2) The metrics and the texts that say "flooding" to a person keep their meaning; if the clearing now comes 2 s later, say so in PIP §8. `PIP_I_014` expects the clearing: adapt it in the same pull request.
+
