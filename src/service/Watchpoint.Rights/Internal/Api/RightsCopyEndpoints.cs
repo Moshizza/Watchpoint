@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -9,6 +10,7 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Contracts.RightsCopy;
 using Watchpoint.Rights.Internal.Configuration;
+using Watchpoint.Rights.Internal.Escalation;
 
 namespace Watchpoint.Rights.Internal.Api;
 
@@ -66,7 +68,25 @@ internal static class RightsCopyEndpoints
 
             return ApiResults.Ok(new { items = drift.GetMany(users).Select(d => DriftDto.Of(d.Key, d.Value)).OrderBy(d => d.User) });
         }).RequirePermission("config.rights.view").WithName("Rights_Drift").WithSummary("Drift of users copied from a template");
+
+        api.MapGet("/users/beyond-giver", (string? kind, Guid? user, int? limit, string? cursor, [FromServices] BeyondGiver list) =>
+        {
+            if (KindOf(kind) is not { } wanted)
+            {
+                return HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.NotAllowedAt("/query/kind", [.. Enum.GetValues<BeyondGiverKind>().Select(NameOf)])]));
+            }
+
+            return PageRequest.Create(limit, cursor).TryGetValue(out var page, out var error)
+                ? HttpResults.From(list.List(wanted, user is { } u ? UserId.From(u) : null, page), r => ApiResults.Ok(BeyondGiverDto.Of(r)))
+                : HttpResults.Problem(error);
+        }).RequirePermission("config.rights.view").ConfigurationEndpoint().WithName("Rights_BeyondGiver")
+            .WithSummary("Grants beyond what their giver has now: kind=beyondGiver (default), giverGone or service");
     }
+
+    private static BeyondGiverKind? KindOf(string? kind) =>
+        kind is null ? BeyondGiverKind.BeyondGiver : Enum.GetValues<BeyondGiverKind>().Select(k => (BeyondGiverKind?)k).FirstOrDefault(k => NameOf(k!.Value) == kind);
+
+    private static string NameOf(BeyondGiverKind kind) => JsonNamingPolicy.CamelCase.ConvertName(kind.ToString());
 
     private static IResult Applied(CopyOperation op) => op.AwaitingDraft is not null
         ? Results.Json(OperationDto.Of(op), ApiJson.Options, statusCode: StatusCodes.Status202Accepted)
@@ -125,5 +145,14 @@ internal static class RightsCopyEndpoints
     {
         public static DriftDto Of(UserId user, DriftInfo d) => new(user.Value, d.Status.ToString(), d.Template?.Value, d.LastOperation, d.ManualAdditions,
             d.MissingFromTemplate, d.ChangedFromTemplate);
+    }
+
+    private sealed record BeyondGiverItemDto(Guid User, Guid? Giver, string? Reason, GrantDto Grant);
+
+    private sealed record BeyondGiverDto(IReadOnlyList<BeyondGiverItemDto> Items, string? NextCursor, IReadOnlyDictionary<string, int> Totals)
+    {
+        public static BeyondGiverDto Of(BeyondGiverResult r) => new(
+            [.. r.Page.Items.Select(e => new BeyondGiverItemDto(e.Grant.User.Value, e.Grant.CreatedBy == default ? null : e.Grant.CreatedBy.Value, e.Reason, GrantDto.Of(e.Grant)))],
+            r.Page.NextCursor, r.Totals.ToDictionary(t => NameOf(t.Key), t => t.Value));
     }
 }
