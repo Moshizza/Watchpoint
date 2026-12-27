@@ -636,36 +636,37 @@ public sealed class SystemAlarmTests : AlarmRig
     public async Task ALM_U_280_A_system_alarm_a_node_first_sees_when_it_gains_the_partition_gives_one_popup(bool stored)
     {
         var gained = AlarmFunctions.SystemPartition(SystemRule(Locked, "locked").Id);
-        var former = new Run(this);
-        var before = SysEvent(1, "identity.accountLocked", 1);
-        await former.EventsAsync(before);
-        List<LogRecord> stream = [before, .. former.Written(2)];
-        var acknowledged = former.Runtime.Partitions.SelectMany(p => p.All).Single();
-
-        // At the start of the node the first alarm is old.
-        var ownership = new Ownership { [gained] = 1 };
-        var node = new Run(this, ownership);
         var popups = new List<AlarmId>();
-        node.Runtime.Raised += alarm => popups.Add(alarm.Id);
-        await node.RecoverAsync(stream);
-        popups.ShouldBeEmpty();
-        node.Alarms.Count.ShouldBe(1);
+        Run Started(Ownership ownership)
+        {
+            var run = new Run(this, ownership);
+            run.Runtime.Raised += alarm => popups.Add(alarm.Id);
+            return run;
+        }
 
-        // Another node closes it and raises the next one; this node gains the partition before it has read that.
-        former.Runtime.Publish(new FakeEmitter(gained, _t0, []), former.Runtime.Partition(gained).Acknowledge(acknowledged.Id, _op, _t0.AddSeconds(2)).Value);
-        former.Runtime.Publish(new FakeEmitter(gained, _t0, []), former.Runtime.Partition(gained).Close(acknowledged.Id, _op, "seen", _t0.AddSeconds(3)).Value);
-        stream.AddRange(former.Written(3));
-        var next = SysEvent(stream.Count + 1, "identity.accountLocked", 4);
-        await former.EventsAsync(next);
-        stream.AddRange([next, .. former.Written(stream.Count + 2)]);
+        var ownership = new Ownership();
+        var node = Started(ownership);
+        await node.RecoverAsync([]);
+
+        // Another node raises it; this node gains the partition before it has read that.
+        var former = new Run(this);
+        var raised = SysEvent(1, "identity.accountLocked", 1);
+        await former.EventsAsync(raised);
+        List<LogRecord> stream = [raised, .. former.Written(2)];
         ownership[gained] = 2;
         await node.RecoverAsync(stream, stored ? former.Snapshot() : null);
+        popups.ShouldBe([node.Runtime.Partitions.SelectMany(p => p.All).Single().Id]);
 
-        var alarm = node.Runtime.Partitions.SelectMany(p => p.All).Single(a => a.IsOpen);
-        popups.ShouldBe([alarm.Id]);
         ownership[gained] = 3;
         await node.RecoverAsync(stream, stored ? former.Snapshot() : null);
-        popups.ShouldBe([alarm.Id]);
+        popups.Count.ShouldBe(1);
+
+        // For a node that starts now, it is old.
+        popups.Clear();
+        var late = Started(new Ownership { [gained] = 4 });
+        await late.RecoverAsync(stream, stored ? former.Snapshot() : null);
+        late.Alarms.Count.ShouldBe(1);
+        popups.ShouldBeEmpty();
     }
 
     [Fact]

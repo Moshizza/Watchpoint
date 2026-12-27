@@ -574,7 +574,7 @@ the position is not in the stream, both sequences go to the new one, so no syste
 **Open lists** (T1.25g). A stored snapshot and a replay set alarms without a transition, so nothing is sent for each of them. When the
 partitions recovered together are complete (`OnPartitionsRecovered`, PIP §7.4), and when the replay of `WP_SYS` has restored system
 alarms, every open subscription of the `alarms` topic gets **one** fresh snapshot, without a resync: the list stays on screen until it is
-replaced. An alarm that another node closed meanwhile leaves the list the same way. Restored alarms give no popup.
+replaced. An alarm that another node closed meanwhile leaves the list the same way. Alarms restored at the start of a node give no popup; after a takeover see §9.1.
 
 **A lost or restored event log** (PIP §5.6). The alarms in memory stay as they are, open ones open, also those the new log knows nothing
 of. Every transition record carries the alarm (state, counts, times, who acknowledged, owner, escalation level) and its title arguments
@@ -599,6 +599,10 @@ of each `alarm.*` record, with its time and detail as in a replay, and the live 
 - **One popup per alarm and node.** The popup of a rule's display goes out when the `alarm.raised` record is in the log, not when the alarm is
   raised: until then the node may lose the partition, and the next one raises the alarm again. It waits 2 s at most (`RaisedAlarms`): when the
   log is slower, the popup comes without it, and the record that comes later shows none.
+- **First seen at a takeover** (T9.02z3). A node that gains a partition before it has read the last records of the former owner gets their alarms from the stored snapshot or the
+  replay. When the partition is complete, each alarm that is `Active` and that this node did not hold before gives its popup, once (`UnseenAlarms`): the node holds every alarm it
+  announced and every one older than its start, so no times of two nodes are compared. One acknowledged, shelved or ended meanwhile gives none. A `Popup` **action** (§14) whose
+  record was not read before the takeover is not repeated.
 - **Only what is shown listens to the transitions.** `AlarmRuntime.Transitioned` also tells those of other nodes; what acts on an alarm must
   not listen (ALM-U-200).
 - **What never reached the log.** The lists show a transition at once. When another node runs the partition before its record is written, the
