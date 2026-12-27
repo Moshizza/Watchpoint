@@ -12,6 +12,7 @@ const type: TypeDefinition = {
   capabilities: { measurement: {} },
   properties: { 'measurement.value': { valueType: 'decimal' } },
   events: {},
+  attributes: { type: 'object', properties: { max: { type: 'number' } } },
 };
 
 const device = (value: string | null, quality = 'good') =>
@@ -54,5 +55,11 @@ describe('expressions of a plan', () => {
       );
       expect([source, look.failed, look.badge]).toEqual([source, true, undefined]);
     }
+  });
+
+  it('SYN-U-188 goes on with a stored expression that takes an attribute for a text, and takes its real type too', () => {
+    expect(run('device.overall == "normal" || device.attributes.max == "3"', device('1'))).toBe(true);
+    expect(run('device.overall == "normal" || device.attributes.max > 3', device('1'))).toBe(true);
+    expect(() => run('device.overall == "normal" || device.attributes.max > "a" + 1', device('1'))).toThrow();
   });
 });

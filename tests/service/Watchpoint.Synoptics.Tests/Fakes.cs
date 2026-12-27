@@ -27,6 +27,9 @@ internal sealed class FakeRegistry : IRegistryReader
 
     public Site Site => throw new NotSupportedException();
 
+    /// <summary>Gets how often a device was read.</summary>
+    public int DeviceReads { get; private set; }
+
     public event EventHandler<RegistryChangedEventArgs>? Changed;
 
     public void Remove(DeviceId device) => Devices.Remove(device);
@@ -63,7 +66,11 @@ internal sealed class FakeRegistry : IRegistryReader
         return ancestors;
     }
 
-    public Result<Device> GetDevice(DeviceId id) => Devices.TryGetValue(id, out var d) ? d : Error.NotFound("registry.device.not_found");
+    public Result<Device> GetDevice(DeviceId id)
+    {
+        DeviceReads++;
+        return Devices.TryGetValue(id, out var d) ? d : Error.NotFound("registry.device.not_found");
+    }
 
     public IReadOnlyList<Location> GetLocationTree() => throw new NotSupportedException();
 
@@ -76,6 +83,8 @@ internal sealed class FakeRegistry : IRegistryReader
     public IReadOnlyList<Device> GetChildren(DeviceId parent) => throw new NotSupportedException();
 
     public IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both) => throw new NotSupportedException();
+
+    public Result<DeviceLink> GetLink(LinkId id) => throw new NotSupportedException();
 
     public Page<Device> QueryDevices(DeviceQuery query, PageRequest page) => new(
         [.. Devices.Values.Where(d => (query.LocationsSubtree is not { } within || within.Any(l => d.LocationId == l || GetAncestors(d.LocationId).Any(a => a.Id == l)))
@@ -173,6 +182,9 @@ internal sealed class FakeFiles : IFileStore, IFileReferences
 
     public int Opens { get; set; }
 
+    /// <summary>Gets how often the facts of a file were read.</summary>
+    public int InfoReads { get; private set; }
+
     public Guid Put(byte[] content, string contentType, string category = "synoptic.plan", UserId? by = null, string name = "f")
     {
         var id = Add(category, contentType, by);
@@ -197,10 +209,14 @@ internal sealed class FakeFiles : IFileStore, IFileReferences
 
     public IReadOnlyList<Guid> Of(string type, Guid entity) => [.. References.GetValueOrDefault(("synoptics", type, entity), []).Select(r => r.File.Value)];
 
-    public Task<Result<FileInfo>> GetInfoAsync(FileId id, CancellationToken ct) => Task.FromResult(_files.TryGetValue(id.Value, out var file)
-        ? (Result<FileInfo>)new FileInfo(id, Names.GetValueOrDefault(id.Value, "f"), file.ContentType, Contents.TryGetValue(id.Value, out var bytes) ? bytes.Length : 1, new string('0', 64), new FileCategory(file.Category, "synoptics", 1, new HashSet<string>()),
-            Senders.TryGetValue(id.Value, out var sender) ? sender : null, "test", DateTimeOffset.UnixEpoch, null, new Dictionary<string, string>(), FileState.Available)
-        : Error.NotFound("files.file.not_found"));
+    public Task<Result<FileInfo>> GetInfoAsync(FileId id, CancellationToken ct)
+    {
+        InfoReads++;
+        return Task.FromResult(_files.TryGetValue(id.Value, out var file)
+            ? (Result<FileInfo>)new FileInfo(id, Names.GetValueOrDefault(id.Value, "f"), file.ContentType, Contents.TryGetValue(id.Value, out var bytes) ? bytes.Length : 1, new string('0', 64), new FileCategory(file.Category, "synoptics", 1, new HashSet<string>()),
+                Senders.TryGetValue(id.Value, out var sender) ? sender : null, "test", DateTimeOffset.UnixEpoch, null, new Dictionary<string, string>(), FileState.Available)
+            : Error.NotFound("files.file.not_found"));
+    }
 
     public Task<Result> ReplaceForEntityAsync(string ownerModule, string entityType, Guid entityId, IReadOnlyList<FileRef> references,
         DbConnection? connection, DbTransaction? transaction, CancellationToken ct)

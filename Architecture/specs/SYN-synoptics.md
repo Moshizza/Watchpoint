@@ -112,6 +112,8 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
 - Conditions: `state` (overall states), `property` + `in`/`equals`/`gt`/`lt`, or `expression`
   (CEL subset via EXP, checked at save: syntax, types, cost ≤ 1,000 steps). First matching rule
   per visual channel (fill, stroke, icon, blink, badge, visibility) wins; type defaults last.
+- A stored expression whose attributes do not fit (T2.08d, EXP §4.5) goes on as before in the client. While the published plan holds it for the same device, or when a rollback
+  brings it back, saving the plan gives a warning (`synoptics.expression.invalid`); a new one is an error.
 - Expressions evaluated in the client with the TS evaluator over live values; errors at runtime
   → rule ignored and element flagged in diagnostics (never thrown).
 
@@ -423,7 +425,7 @@ parts: `synoptics.map.tiles_missing`. Backgrounds: `synoptics.background.unsuppo
 | SYN-U-018 | Smart symbol library object type validation |
 | SYN-U-019 | API list filters and thumbnails |
 | SYN-U-020 | Rollback restores previous document and references |
-| SYN-U-021…025 | Error translations, permissions per endpoint, soft lock behaviour, document read migrations logged once, large document (20,000 elements) validation < 2 s |
+| SYN-U-021…025 | Error translations, permissions per endpoint, soft lock behaviour, document read migrations logged once, large document (20,000 elements): validation takes < 24 KB for each element, reads a file used many times once and a device at most three times for each element; < 2 s with `WATCHPOINT_STRICT_TIMING=1` only (TST §4.7) |
 | SYN-U-026 | TS migrations parity with shared fixtures |
 | SYN-U-027 | Renderer: each element type renders from fixture documents (Konva test canvas snapshot) |
 | SYN-U-028 | ElementBoundary isolates a throwing element |

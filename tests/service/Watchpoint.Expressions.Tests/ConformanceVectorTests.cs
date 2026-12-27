@@ -27,6 +27,9 @@ public class ConformanceVectorTests
     private static readonly ExpressionCompiler _compiler = new();
     private static readonly ParameterSchema _emptySchema = new(JsonDocument.Parse("{}").RootElement);
 
+    private static readonly string[] _outputs = ["type", "ast", "diagnostics", "result", "evalError"];
+    private static readonly string[] _given = ["ast", "result", "evalError"];
+
     private static readonly JsonSerializerOptions _json = new()
     {
         WriteIndented = false,
@@ -62,7 +65,7 @@ public class ConformanceVectorTests
                 var actual = Run(vector, env);
                 if (update)
                 {
-                    foreach (var key in new[] { "type", "ast", "diagnostics", "result", "evalError" })
+                    foreach (var key in _outputs)
                     {
                         vector.Remove(key);
                         if (actual[key] is { } value)
@@ -73,7 +76,7 @@ public class ConformanceVectorTests
                 }
                 else
                 {
-                    foreach (var key in new[] { "type", "ast", "diagnostics", "result", "evalError" })
+                    foreach (var key in _outputs)
                     {
                         if (!JsonNode.DeepEquals(vector[key], actual[key]))
                         {
@@ -87,6 +90,35 @@ public class ConformanceVectorTests
             {
                 File.WriteAllText(file, WriteVectors(vectors));
             }
+        }
+
+        count.ShouldBeGreaterThanOrEqualTo(400);
+        failures.ShouldBeEmpty(string.Join(Environment.NewLine, failures));
+    }
+
+    /// <summary>
+    /// What is stored goes on with its attributes unchecked when they do not fit any more (spec EXP §4.5): checking less never changes what an expression gives. The vectors of the
+    /// environment <c>attributes-unchecked</c> hold what the version before T2.08d gave.
+    /// </summary>
+    [Fact]
+    public void EXP_U_064_An_expression_gives_the_same_with_its_attributes_unchecked()
+    {
+        var directory = FindVectorsDirectory();
+        var environments = new Dictionary<string, ExpressionEnvironment>(StringComparer.Ordinal);
+        var failures = new List<string>();
+        var count = 0;
+        foreach (var vector in Directory.GetFiles(directory, "*.json").SelectMany(f => JsonNode.Parse(File.ReadAllText(f))!.AsArray()).Select(v => v!.AsObject()).Where(v => v["ast"] is not null))
+        {
+            var name = (string?)vector["env"] ?? "empty";
+            if (!environments.TryGetValue(name, out var env))
+            {
+                environments[name] = env = LoadEnvironment(Path.Combine(directory, "environments", name + ".json"), attributesUnchecked: true);
+            }
+
+            count++;
+            var actual = Run(vector, env);
+            failures.AddRange(_given.Where(key => !JsonNode.DeepEquals(vector[key], actual[key]))
+                .Select(key => $"{vector["id"]} {key}: expected {vector[key]?.ToJsonString(_json) ?? "none"}, got {actual[key]?.ToJsonString(_json) ?? "none"}"));
         }
 
         count.ShouldBeGreaterThanOrEqualTo(400);
@@ -210,7 +242,7 @@ public class ConformanceVectorTests
             : new ExprType(kind);
     }
 
-    private static ExpressionEnvironment LoadEnvironment(string path)
+    private static ExpressionEnvironment LoadEnvironment(string path, bool attributesUnchecked = false)
     {
         var root = JsonNode.Parse(File.ReadAllText(path))!.AsObject();
         var types = new Dictionary<string, DeviceTypeDefinition>(StringComparer.Ordinal);
@@ -268,6 +300,7 @@ public class ConformanceVectorTests
             Variables = variables,
             KnownCalendars = calendars,
             Functions = functions,
+            AttributesUnchecked = attributesUnchecked || ((bool?)root["attributesUnchecked"] ?? false),
         };
     }
 
@@ -314,7 +347,7 @@ public class ConformanceVectorTests
             Properties = properties,
             Commands = new Dictionary<CommandPath, CommandDefinition>(),
             Events = new Dictionary<EventPath, EventDefinition>(),
-            Attributes = _emptySchema,
+            Attributes = node["attributes"] is { } attributes ? new ParameterSchema(JsonDocument.Parse(attributes.ToJsonString()).RootElement) : _emptySchema,
             AllowedChildTypes = [],
             LicenceClass = LicenceClass.Full,
             Display = new TypeDisplay(id, id, string.Empty),

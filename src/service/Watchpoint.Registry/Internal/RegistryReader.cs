@@ -92,6 +92,9 @@ internal sealed class RegistryReader : IRegistryReader
         return links.ToList();
     }
 
+    public Result<DeviceLink> GetLink(LinkId id) =>
+        Snapshot.LinksById.TryGetValue(id, out var link) ? link : RegistryErrors.LinkNotFound(id.Value.ToString());
+
     public Page<Server> QueryServers(ServerQuery query, PageRequest page)
     {
         var items = Snapshot.Servers.Values.AsEnumerable();

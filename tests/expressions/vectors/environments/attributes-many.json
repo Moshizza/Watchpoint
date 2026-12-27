@@ -1,0 +1,35 @@
+{
+  "types": {
+    "x.many": {
+      "capabilities": [],
+      "properties": {},
+      "attributes": {
+        "type": "object",
+        "properties": {
+          "k01": { "type": "string" },
+          "k02": { "type": "string" },
+          "k03": { "type": "string" },
+          "k04": { "type": "string" },
+          "k05": { "type": "string" },
+          "k06": { "type": "string" },
+          "k07": { "type": "string" },
+          "k08": { "type": "string" },
+          "k09": { "type": "string" },
+          "k10": { "type": "string" },
+          "k11": { "type": "string" },
+          "k12": { "type": "string" },
+          "k13": { "type": "string" },
+          "k14": { "type": "string" },
+          "k15": { "type": "string" },
+          "k16": { "type": "string" },
+          "k17": { "type": "string" },
+          "k18": { "type": "string" },
+          "k19": { "type": "string" },
+          "k20": { "type": "string" },
+          "k21": { "type": "string" }
+        }
+      }
+    }
+  },
+  "device": ["x.many"]
+}

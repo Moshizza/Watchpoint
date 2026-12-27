@@ -49,6 +49,8 @@ export interface DeviceTypeInfo {
   readonly capabilities: readonly string[];
   /** Properties by `capability.member`, in definition order. */
   readonly properties: Readonly<Record<string, PropertyInfo>>;
+  /** The attributes the type declares, by key (`attributesOf` reads them from its schema). */
+  readonly attributes: Readonly<Record<string, PropertyInfo>>;
   /** Type ids of the type and its ancestors (`device.isA`). */
   readonly lineage?: readonly string[];
 }
@@ -67,4 +69,6 @@ export interface ExpressionEnvironment {
   /** Known calendar keys; when empty every key is accepted. */
   readonly knownCalendars?: readonly string[];
   readonly functions?: Readonly<Record<string, ExprFunction>>;
+  /** Checks neither the keys nor the types of attributes: only for something stored that does not compile otherwise (EXP §4.5). */
+  readonly attributesUnchecked?: boolean;
 }

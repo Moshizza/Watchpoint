@@ -26,6 +26,9 @@ internal sealed class FakeRegistryReader : IRegistryReader
 
     public long Revision { get; private set; }
 
+    /// <summary>How many devices the queries looked at so far.</summary>
+    public int DevicesRead { get; private set; }
+
     public Site Site { get; }
 
     public event EventHandler<RegistryChangedEventArgs>? Changed;
@@ -71,13 +74,19 @@ internal sealed class FakeRegistryReader : IRegistryReader
 
     public IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both) => [];
 
+    public Result<DeviceLink> GetLink(LinkId id) => RegistryErrors.LinkNotFound(id.Value.ToString());
+
     public Page<Device> QueryDevices(DeviceQuery query, PageRequest page)
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(page);
         return Paginate(
-            _deviceIds,
-            id => _devices[id],
+            query.Ids is { Count: > 0 } named ? [.. named.Select(i => i.Value).Where(_devices.ContainsKey)] : _deviceIds,
+            id =>
+            {
+                DevicesRead++;
+                return _devices[id];
+            },
             d => d.Id.Value,
             d => (query.Servers is not { } servers || servers.Contains(d.ServerId))
                 && (query.LocationsSubtree is not { } locations || locations.Contains(d.LocationId))

@@ -52,6 +52,9 @@ internal sealed class PartitionStateStore(int partition, PartitionAggregates agg
     /// <summary>Gets the number of entities currently held.</summary>
     public int Count => _entities.Count;
 
+    /// <summary>Gets every entity, read one by one while the writer goes on: no lock and no copy, unlike <see cref="Snapshot"/>.</summary>
+    public IEnumerable<KeyValuePair<Guid, DeviceState>> Entities => _entities;
+
     /// <summary>Attempts to get the state of an entity.</summary>
     public bool TryGet(Guid id, out DeviceState state) => _entities.TryGetValue(id, out state!);
 

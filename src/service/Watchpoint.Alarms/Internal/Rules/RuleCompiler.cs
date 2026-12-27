@@ -90,6 +90,11 @@ internal sealed record RuleCompilation(CompiledRule? Compiled, IReadOnlyList<Rul
     /// <summary>Gets the types a stored rule was compiled without, because they lack members it names; it runs for the others.</summary>
     public IReadOnlyList<TypeId> LeftOut { get; init; } = [];
 
+    /// <summary>
+    /// Gets the stored expressions that compile only with their attributes unchecked (EXP §4.5), by JSON pointer; they give what they always gave.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> AttributesUnchecked { get; init; } = new Dictionary<string, string>();
+
     /// <summary>Gets a value indicating whether the rule is valid.</summary>
     public bool Success => Compiled is not null && Problems.Count == 0;
 }
@@ -112,35 +117,41 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
     /// The rule is stored already: a calendar that is missing in a condition is no reason to stop it (<c>inSchedule</c> is false, the rest of the
     /// condition still counts); it is reported as faulty (SCH §8). A new or changed rule is refused.
     /// </param>
+    /// <param name="mayGoOn">
+    /// Whether an expression goes on with its attributes unchecked when it does not compile with their types (EXP §4.5): because it is stored like that. <see langword="null"/>:
+    /// every one of a stored rule, none of a new or changed one.
+    /// </param>
     /// <returns>The compilation.</returns>
-    public RuleCompilation Compile(AlarmRule rule, IReadOnlySet<string>? otherKeys = null, Func<string, bool>? calendarExists = null, bool stored = false)
+    public RuleCompilation Compile(AlarmRule rule, IReadOnlySet<string>? otherKeys = null, Func<string, bool>? calendarExists = null, bool stored = false,
+        Func<string, bool>? mayGoOn = null)
     {
+        mayGoOn ??= _ => stored;
         ArgumentNullException.ThrowIfNull(rule);
         IReadOnlyList<DeviceTypeDefinition> types = rule.Scope.IsEmpty ? [] : environment.TypesInScope(rule.Scope);
-        var result = Compile(rule, types, otherKeys, calendarExists, stored);
+        var result = Compile(rule, types, otherKeys, calendarExists, stored, mayGoOn);
         if (!stored || result.Success || !rule.Scope.NamesPlaces || types.Count < 2)
         {
             return result;
         }
 
         // ALM §4.2: a device added to a room never stops a stored rule; it goes on for the types that compile.
-        var kept = types.Where(t => Compile(rule, [t], otherKeys, calendarExists, stored).Success).ToList();
+        var kept = types.Where(t => Compile(rule, [t], otherKeys, calendarExists, stored, mayGoOn).Success).ToList();
         if (kept.Count == 0 || kept.Count == types.Count)
         {
             return result;
         }
 
-        var narrowed = Compile(rule with { Scope = rule.Scope with { Types = [.. kept.Select(t => t.Ref.Id)] } }, kept, otherKeys, calendarExists, stored);
+        var narrowed = Compile(rule with { Scope = rule.Scope with { Types = [.. kept.Select(t => t.Ref.Id)] } }, kept, otherKeys, calendarExists, stored, mayGoOn);
         return narrowed.Success ? narrowed with { LeftOut = [.. types.Except(kept).Select(t => t.Ref.Id)] } : result;
     }
 
     private RuleCompilation Compile(AlarmRule rule, IReadOnlyList<DeviceTypeDefinition> types, IReadOnlySet<string>? otherKeys, Func<string, bool>? calendarExists,
-        bool stored)
+        bool stored, Func<string, bool> mayGoOn)
     {
         calendarExists ??= environment.Calendars.Contains;
         var calendars = new CalendarNames(calendarExists, stored);
+        var expressions = new RuleExpressions(mayGoOn);
         var problems = new List<RuleProblem>();
-        var expressions = new Dictionary<string, CompiledExpression>(StringComparer.Ordinal);
         if (!KeyPattern().IsMatch(rule.Key))
         {
             problems.Add(Problem(AlarmErrors.RuleKeyInvalid, "/key"));
@@ -231,11 +242,14 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
         }
 
         CheckTrigger(rule.Trigger, types, plain, problems, expressions, calendars);
-        return new RuleCompilation(problems.Count == 0 ? new CompiledRule(rule, expressions, types) : null, problems, calendars.Named);
+        return new RuleCompilation(problems.Count == 0 ? new CompiledRule(rule, expressions.ByPath, types) : null, problems, calendars.Named)
+        {
+            AttributesUnchecked = expressions.Unchecked,
+        };
     }
 
     private void CheckTrigger(RuleTrigger trigger, IReadOnlyList<DeviceTypeDefinition> types, ExpressionEnvironment plain, List<RuleProblem> problems,
-        Dictionary<string, CompiledExpression> expressions, CalendarNames calendars)
+        RuleExpressions expressions, CalendarNames calendars)
     {
         switch (trigger)
         {
@@ -271,7 +285,7 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
         }
     }
 
-    private void CheckSequence(RuleTrigger.OnSequence q, IReadOnlyList<DeviceTypeDefinition> types, List<RuleProblem> problems, Dictionary<string, CompiledExpression> expressions,
+    private void CheckSequence(RuleTrigger.OnSequence q, IReadOnlyList<DeviceTypeDefinition> types, List<RuleProblem> problems, RuleExpressions expressions,
         CalendarNames calendars)
     {
         if (q.Steps.Count is < 2 or > 5 || q.Within <= TimeSpan.Zero)
@@ -294,7 +308,7 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
     }
 
     private void End(EndMode end, string path, IReadOnlyList<DeviceTypeDefinition> types, ExpressionEnvironment plain, List<RuleProblem> problems,
-        Dictionary<string, CompiledExpression> expressions, CalendarNames calendars)
+        RuleExpressions expressions, CalendarNames calendars)
     {
         switch (end)
         {
@@ -324,7 +338,7 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
     }
 
     private void Payload(string? condition, string path, IReadOnlyList<string> kinds, IReadOnlyList<DeviceTypeDefinition> types, List<RuleProblem> problems,
-        Dictionary<string, CompiledExpression> expressions, CalendarNames calendars)
+        RuleExpressions expressions, CalendarNames calendars)
     {
         if (condition is null)
         {
@@ -345,10 +359,16 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
         Expression(condition, path, Env(types, definition), problems, expressions, calendars);
     }
 
-    private void Expression(string source, string path, ExpressionEnvironment env, List<RuleProblem> problems, Dictionary<string, CompiledExpression> expressions,
+    private void Expression(string source, string path, ExpressionEnvironment env, List<RuleProblem> problems, RuleExpressions expressions,
         CalendarNames calendars)
     {
         var result = compiler.Compile(source, env, ExpectedType.Bool);
+        if (!result.Success && expressions.MayGoOn(source) && compiler.Compile(source, Unchecked(env), ExpectedType.Bool) is { Success: true } asBefore)
+        {
+            result = asBefore;
+            expressions.Unchecked[path] = source;
+        }
+
         foreach (var diagnostic in result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error))
         {
             problems.Add(Problem(AlarmErrors.RuleExpressionInvalid, path, ("code", diagnostic.Code), ("start", diagnostic.Start), ("length", diagnostic.Length)));
@@ -356,7 +376,7 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
 
         if (result.Success)
         {
-            expressions[path] = result.Expression!;
+            expressions.ByPath[path] = result.Expression!;
             foreach (var calendar in result.Expression!.ReferencedCalendars.Distinct(StringComparer.Ordinal))
             {
                 calendars.CheckInExpression(calendar, path, problems);
@@ -377,6 +397,14 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
     /// <param name="types">The device types the expression is checked against.</param>
     /// <returns>The compilation.</returns>
     public CompileResult CompileExpression(string source, IReadOnlyList<DeviceTypeDefinition> types) => compiler.Compile(source, Env(types, null), ExpectedType.Any);
+
+    private static ExpressionEnvironment Unchecked(ExpressionEnvironment env) => new()
+    {
+        DeviceTypes = env.DeviceTypes,
+        Event = env.Event,
+        Functions = env.Functions,
+        AttributesUnchecked = true,
+    };
 
     private static ExpressionEnvironment Env(IReadOnlyList<DeviceTypeDefinition> types, EventDefinition? definition) => new()
     {
@@ -447,6 +475,17 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
 
     [GeneratedRegex("^[a-z][a-zA-Z0-9.-]{1,99}$")]
     private static partial Regex KeyPattern();
+
+    /// <summary>The expressions of a rule by JSON pointer.</summary>
+    private sealed class RuleExpressions(Func<string, bool> mayGoOn)
+    {
+        public bool MayGoOn(string source) => mayGoOn(source);
+
+        public Dictionary<string, CompiledExpression> ByPath { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Those that compile only with their attributes unchecked.</summary>
+        public Dictionary<string, string> Unchecked { get; } = new(StringComparer.Ordinal);
+    }
 
     /// <summary>The calendars a rule names, checked where they stand.</summary>
     private sealed class CalendarNames(Func<string, bool> exists, bool stored)

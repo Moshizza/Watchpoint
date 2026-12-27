@@ -191,6 +191,8 @@ public sealed class DeviceFieldTests
 
         public IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both) => [];
 
+        public Result<DeviceLink> GetLink(LinkId id) => RegistryErrors.LinkNotFound(id.Value.ToString());
+
         public IReadOnlyList<DeviceState> GetMany(IReadOnlyCollection<Guid> entityIds) => throw new NotSupportedException();
 
         public Result<Page<DeviceState>> Query(StateQuery query, PageRequest page) => throw new NotSupportedException();
