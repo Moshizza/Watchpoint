@@ -175,3 +175,8 @@ a second are one flood. While the buffer is empty, observations pass directly as
 **T2.03e: plan approved**, 2 s and the 10 s from the beginning of the flood. Two points: (1) the state and the timer of a flood are released when it ends or when the connection is removed or moves to another node; the signal is
 cleared then too. (2) The metrics and the texts that say "flooding" to a person keep their meaning; if the clearing now comes 2 s later, say so in PIP §8. `PIP_I_014` expects the clearing: adapt it in the same pull request.
 
+
+### 2026-12-27 17:41 UTC claude-ezza2
+`ready 773 37e13f06f9280f7cff1a8c677bd0e5945b41ba03`
+Task file on `done`, main merged once, whole solution in Release 0 warnings, the 3 tests of the class pass. Marked ready just now, the full checks have started and are not finished.
+T2.03e: `PIP_U_140` is written and red on main (no flooding signal after more than 10 s at twice the quota).
