@@ -41,6 +41,12 @@ const DEVICE_MEMBERS = [
   'maintenance',
   'enabled',
 ];
+/** What every device has: `has(...)` may ask for it. */
+const HAS_ALWAYS = new Set([
+  ...DEVICE_MEMBERS.filter((m) => m !== 'health' && m !== 'attributes'),
+  'health.connectivity',
+  'health.faults',
+]);
 const FUNCTIONS = [
   'size',
   'has',
@@ -295,7 +301,18 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
     return ExprTypes.unknown;
   };
 
+  const isUnavailable = (name: string, start: number, length: number): boolean => {
+    if (env.unavailable?.includes(name) !== true) {
+      return false;
+    }
+    report(ExpressionErrors.MemberUnavailable, { name }, start, length);
+    return true;
+  };
+
   const checkDeviceMember = (member: string, start: number, length: number): ExprType => {
+    if (isUnavailable(member, start, length)) {
+      return ExprTypes.unknown;
+    }
     switch (member) {
       case 'health':
       case 'attributes':
@@ -332,6 +349,9 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
   };
 
   const checkDevicePath = (path: string[], start: number, length: number): ExprType => {
+    if (isUnavailable(path[0] ?? '', start, length)) {
+      return ExprTypes.unknown;
+    }
     if (path.length === 2 && path[0] === 'health') {
       if (path[1] === 'connectivity') {
         return ExprTypes.string;
@@ -457,6 +477,56 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
       );
     }
     return target.kind === 'list' ? (target.itemType ?? ExprTypes.unknown) : ExprTypes.unknown;
+  };
+
+  const checkHas = (arg: AstNode): void => {
+    const path = buildMemberPath(arg);
+    const first = path?.[1];
+    if (path === undefined || path[0] !== 'device' || first === undefined) {
+      // Anything else is never "there": the condition would silently be false.
+      if (env.attributesUnchecked !== true) {
+        const expected = 'device.capability or device.capability.property';
+        report(ExpressionErrors.FunctionArguments, { name: 'has', expected }, arg.start, arg.length);
+      }
+      return;
+    }
+    const propPath = path.length === 3 ? makePropertyPath(first, path[2] ?? '') : undefined;
+    if (propPath !== undefined) {
+      referencedProperties.push(propPath);
+    }
+    if (!isUnavailable(first, arg.start, arg.length)) {
+      checkHasName(first, path.slice(1).join('.'), arg);
+    }
+  };
+
+  /** What `has(...)` asks for must be something one of the types can have; otherwise it is always false. */
+  const checkHasName = (first: string, name: string, arg: AstNode): void => {
+    if (env.attributesUnchecked === true || env.deviceTypes.length === 0 || HAS_ALWAYS.has(name)) {
+      return;
+    }
+    const known = new Set(
+      first === 'attributes'
+        ? env.deviceTypes.flatMap((t) => Object.keys(t.attributes).map((key) => `attributes.${key}`))
+        : name.includes('.')
+          ? env.deviceTypes.flatMap((t) => Object.keys(t.properties))
+          : [],
+    );
+    const capabilities = new Set(env.deviceTypes.flatMap((t) => t.capabilities));
+    if (known.has(name) || capabilities.has(name)) {
+      return;
+    }
+    // The properties of the capability it names; without one, the capabilities.
+    const near = new Set([...known].filter((k) => k.startsWith(`${first}.`)));
+    report(
+      ExpressionErrors.HasUnknown,
+      {
+        name,
+        known: knownKeys(near.size > 0 || first === 'attributes' ? near : capabilities),
+        suggestions: findSuggestions(name, new Set([...known, ...capabilities])).join(', '),
+      },
+      arg.start,
+      arg.length,
+    );
   };
 
   const isStringLiteral = (node: AstNode | undefined): node is AstNode & { kind: 'string'; value: string } =>
@@ -585,15 +655,7 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
           argCount('has', 1, start, length);
           return ExprTypes.bool;
         }
-        {
-          const path = buildMemberPath(first);
-          if (path !== undefined && path.length === 3 && path[0] === 'device') {
-            const propPath = makePropertyPath(path[1] ?? '', path[2] ?? '');
-            if (propPath !== undefined) {
-              referencedProperties.push(propPath);
-            }
-          }
-        }
+        checkHas(first);
         return ExprTypes.bool;
       case 'int':
       case 'decimal':
@@ -622,6 +684,9 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
         }
         return ExprTypes.timestamp;
       case 'inSchedule': {
+        if (isUnavailable(name, start, length)) {
+          return ExprTypes.bool;
+        }
         if (args.length !== 1 || !isStringLiteral(first)) {
           report(ExpressionErrors.FunctionArguments, { name, expected: 'calendar key string literal' }, start, length);
           return ExprTypes.bool;

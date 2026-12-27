@@ -1,9 +1,13 @@
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
+using TestIds = Watchpoint.Testing.Ids.TestIds;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Expressions;
+using Watchpoint.Expressions.Contracts;
 using Watchpoint.Synoptics.Contracts;
 using Watchpoint.Testing.Async;
-using TestIds = Watchpoint.Testing.Ids.TestIds;
+using Watchpoint.Testing.Shared;
 using Xunit;
 using static Watchpoint.Synoptics.Tests.Harness;
 
@@ -144,6 +148,37 @@ public sealed class ValidationTests : IDisposable
         refused.ShouldAllBe(p => p.Code == SynopticErrors.DocumentInvalid);
         var property = _h.DoorElement(1, more: ("visibleWhen", new JsonObject { ["property"] = "doorPosition.colour", ["equals"] = "red" }));
         (await _h.ProblemsAsync(Plan(property))).ShouldHaveSingleItem().Code.ShouldBe(SynopticErrors.PropertyUnknown);
+    }
+
+    [Fact]
+    public void SYN_U_195_A_new_plan_is_accepted_only_with_what_a_plan_knows()
+    {
+        var compiler = new ServiceCollection().AddWatchpointExpressions().BuildServiceProvider().GetRequiredService<IExpressionCompiler>();
+        foreach (var v in DeviceVectors.Read(DateTimeOffset.UnixEpoch).Vectors)
+        {
+            compiler.Compile(v.Source, ExpressionEnvironment.ForSynoptic([v.Type]), ExpectedType.Bool).Success.ShouldBe(v.NewPlan, v.Id);
+        }
+    }
+
+    [Theory]
+    [InlineData("'x' in device.tags", "tags", "expr.member.unavailable")]
+    [InlineData("'x' in device.location", "location", "expr.member.unavailable")]
+    [InlineData("!device.enabled", "enabled", "expr.member.unavailable")]
+    [InlineData("has(device.maintenance)", "maintenance", "expr.member.unavailable")]
+    [InlineData("device.attributes.wing == 'north'", "attributes", "expr.member.unavailable")]
+    [InlineData("inSchedule('night')", "inSchedule", "expr.member.unavailable")]
+    [InlineData("has(device.typo)", "typo", "expr.has.unknown")]
+    public async Task SYN_U_196_What_a_plan_does_not_know_is_refused_by_name_and_stays_a_warning_when_published(string expression, string name, string diagnostic)
+    {
+        var plan = Plan(_h.DoorElement(1, more: ("appearance", new JsonArray(new JsonObject { ["when"] = new JsonObject { ["expression"] = expression }, ["badge"] = "x" }))));
+
+        var refused = (await _h.ProblemsAsync(plan)).ShouldHaveSingleItem();
+        refused.Severity.ShouldBe(ProblemSeverity.Error);
+        refused.Args["name"].ShouldBe(name);
+        refused.Args["diagnostic"].ShouldBe(diagnostic);
+
+        _h.Publish(plan);
+        (await _h.ProblemsAsync(plan, EntryOperation.Update)).ShouldHaveSingleItem().Severity.ShouldBe(ProblemSeverity.Warning);
     }
 
     [Fact]

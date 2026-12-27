@@ -97,7 +97,7 @@ error = false`).
 | `s.lower()`, `s.upper()` | string → string | Invariant culture |
 | `s.matches(re)` | string → bool | Regex compiled once at check time; .NET `RegexOptions.NonBacktracking` / JS `u` flag; patterns limited to a portable subset (no backreferences, no lookaround) — validated at check time |
 | `x in list` | T, list<T> → bool | |
-| `has(device.capability)` / `has(device.capability.property)` | → bool | For a capability: true if the type of the device has it, also while no value is known or the device has no state yet. For a property: true if a value is known. A name the type does not have gives false. The same in rules, flows and plans (T2.08f) |
+| `has(device.capability)` / `has(device.capability.property)` | → bool | For a capability: true if the type of the device has it, also while no value is known or the device has no state yet. For a property: true if a value is known. What none of the device types in question has is `expr.has.unknown`, and anything but a member of `device` is `expr.function.arguments`: it would always be false (T2.08g). The same in rules, flows and plans (T2.08f) |
 | `int(x)`, `decimal(x)`, `string(x)` | conversions | `int(21.7) = 21` (truncation); `string(enum)` identity |
 | `duration("PT10S")` | string literal → duration | ISO 8601; **literal argument only** (checked) |
 | `timestamp("2026-01-01T00:00:00Z")` | literal → timestamp | |
@@ -150,13 +150,29 @@ is checked like an enum property, `number` is decimal, `array` a list.
   set it is null, as an unknown value (§4.3). One that no type declares is `expr.attribute.unknown`, also
   when a connector reports it; the message names the attributes there are. Without device types nothing is checked.
 - **Stored**: an expression that is stored can stop fitting: until T2.08d every attribute was checked as a string, and a later version of a type can give an attribute
-  another type or drop it. It is then compiled again with `ExpressionEnvironment.AttributesUnchecked`, which checks neither key nor type of attributes; when that succeeds
+  another type or drop it. It is then compiled again with `ExpressionEnvironment.AttributesUnchecked`, which checks neither key nor type of attributes, nor what `has(...)` asks for (T2.08g); when that succeeds
   it goes on and gives what it always gave, because the evaluation looks at values, not at checked types (EXP-U-064). Its module reports it (ALM §4.2, AUT §5, SYN §4.2).
   It is refused only when the expression itself changes: a draft, a publish and an import keep it with a warning where it is stored like that, a rollback keeps any. New text
   is always checked with the real types.
 - **Default** (T2.08e): the `default` of the schema is not applied. An attribute that is not set is null, also with a default: what the equipment really uses is not known here,
   and nobody sees the default as the value of the device. An expression can give a value itself: `has(device.attributes.x) ? device.attributes.x : …`.
 - A value is compared as it is stored: a connector that reports a duration as a string gives a string, which no comparison with a duration holds for.
+
+**What each place offers (T2.08g).** What is the same is held together by the shared device vectors (§9).
+
+| Member | Alarm rules and automations (service) | Plans (browser) |
+|---|---|---|
+| `<cap>.<prop>` | the last value, whatever its quality | the same while it is current (quality `good` or `uncertain`, device and server reachable); otherwise the condition is **undecided** |
+| `has(device.cap)`, `isA`, `type`, `name` | yes, also without a state | yes |
+| `has(device.cap.prop)` | a value is known, whatever its quality | the same |
+| `quality(…)`, `changedAgo(…)` | yes; null for a property never reported; `stale` while the server is unavailable; never below 0 | the same; `now` moves every 10 s |
+| `overall`, `health.*` | yes; null without a state | yes |
+| `attributes`, `tags`, `location`, `maintenance`, `enabled` | yes, also without a state | **not available** |
+| `inSchedule(…)` | yes | **not available** |
+
+- **Undecided** (plans): nothing is said, so the appearance rule does not apply and the element stays visible. A device without a state yet leaves every condition undecided.
+- **Not available**: `ExpressionEnvironment.Unavailable`. A new text with such a member is refused by name (`expr.member.unavailable`). A plan published with one can still be saved, with a warning;
+  that condition stays undecided.
 
 `event` members: `event.kind` (string), `event.severity` (string), `event.payload.<field>`
 (typed from the event definition), `event.sourceTime` (timestamp).
@@ -244,6 +260,8 @@ target, not a unit-test assertion (TST §4.7: unit tests never measure wall-cloc
 | `expr.syntax.chained_comparison` | — | "Comparisons cannot be chained. Use `a < b && b < c`." |
 | `expr.member.unknown` | `name`, `on`, `suggestions` | "`{on}` has no `{name}`. Did you mean {suggestions}?" |
 | `expr.member.not_common` | `name`, `types` | "Not every device in this rule has `{name}` (missing on {types}). Wrap it in `has(...)`." |
+| `expr.member.unavailable` | `name` | "{name} cannot be used here: it is not known where this expression runs." |
+| `expr.has.unknown` | `name`, `known` (as below: the properties of the capability, or the capabilities), `suggestions` | "No device type here has {name}, so this would never be true. What there is: {known}." |
 | `expr.attribute.unknown` | `name`, `known` (at most 20, sorted, `–` for none), `suggestions` | "The device types have no attribute {name}. Known attributes: {known}." |
 | `expr.attribute.types_differ` | `name`, `types` | "The device types have this attribute with different types ({types}). Limit the rule to types where it is the same." |
 | `expr.type.mismatch` | `op`, `left`, `right` | "Cannot compare {left} with {right}. Use a value of the same kind, for example a number." |
@@ -334,8 +352,9 @@ the diff. Target: ≥ 400 vectors covering every grammar rule, operator, type ru
 limit and diagnostic (873 at T2.07). Both test suites load all vectors; a vector failing in
 one implementation fails CI (`EXP-C-001`).
 
-`tests/expressions/devices/*.json` (T2.08f) say what `device` itself answers: types, their values and expressions with the result. The device objects of alarm rules, automations and plans each run them
-(ALM-U-273, AUT-U-182, SYN-U-194). `refusedAlone`: refused when only the type of the vector is in question, as in a plan.
+`tests/expressions/devices/members.json` (T2.08f, T2.08g) says what `device` itself answers: types, devices with their state and expressions with the result. The device objects of alarm rules, automations and plans each run them
+(ALM-U-273, AUT-U-182, SYN-U-194). `ownType`: compiled for the type of the device only; `stored`: refused as new text; `newPlan`: refused in a new plan (SYN-U-195); `plan`: what a plan gives when that is
+not `result`.
 
 ## 10. Tests
 

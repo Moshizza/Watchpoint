@@ -53,6 +53,7 @@ interface Fixture {
   functions?: Record<string, { argumentCount: number; result: ExprType }>;
   calendars?: string[];
   attributesUnchecked?: boolean;
+  unavailable?: string[];
 }
 
 function loadEnvironment(name: string): ExpressionEnvironment {
@@ -79,6 +80,7 @@ function loadEnvironment(name: string): ExpressionEnvironment {
     functions: fixture.functions ?? {},
     knownCalendars: fixture.calendars ?? [],
     attributesUnchecked: fixture.attributesUnchecked ?? false,
+    unavailable: fixture.unavailable ?? [],
   };
 }
 

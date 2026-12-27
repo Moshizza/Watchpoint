@@ -296,8 +296,25 @@ internal sealed class TypeChecker
         return ExprType.Unknown;
     }
 
+    /// <summary>Whether a member or function is not known where the expression runs; that is an error.</summary>
+    private bool IsUnavailable(string name, int start, int length)
+    {
+        if (!_environment.Unavailable.Contains(name))
+        {
+            return false;
+        }
+
+        _diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, ExpressionErrors.MemberUnavailable, new Dictionary<string, object?> { ["name"] = name }, start, length));
+        return true;
+    }
+
     private ExprType CheckDeviceMember(string member, int start, int length)
     {
+        if (IsUnavailable(member, start, length))
+        {
+            return ExprType.Unknown;
+        }
+
         switch (member)
         {
             case "health":
@@ -356,6 +373,11 @@ internal sealed class TypeChecker
 
     private ExprType CheckDevicePath(List<string> path, int start, int length)
     {
+        if (IsUnavailable(path[0], start, length))
+        {
+            return ExprType.Unknown;
+        }
+
         if (path.Count == 2 && path[0] == "health")
         {
             if (path[1] == "connectivity")
@@ -825,6 +847,9 @@ internal sealed class TypeChecker
 
                 return ExprType.Timestamp;
 
+            case "inSchedule" when IsUnavailable(name, start, length):
+                return ExprType.Bool;
+
             case "inSchedule":
                 if (args.Count != 1 || args[0] is not LiteralNode { Kind: WpValueKind.String } calLit)
                 {
@@ -936,29 +961,73 @@ internal sealed class TypeChecker
             return ExprType.Bool;
         }
 
-        var arg = args[0];
-        var path = BuildMemberPath(arg);
-        if (path is not null && path.Count >= 2 && path[0] == "device")
+        if (BuildMemberPath(args[0]) is not ["device", _, ..] path)
         {
-            if (path.Count == 3)
+            // Anything else is never "there": the condition would silently be false.
+            if (!_environment.AttributesUnchecked)
             {
-                // device.<cap>.<prop>
-                if (TryMakePropertyPath(path[1], path[2], out var pPath))
-                {
-                    _referencedProperties.Add(pPath);
-                }
-            }
-
-            var name = string.Join('.', path.Skip(1));
-            if (_environment.DeviceTypes.Any(t => t.Capabilities.Keys.Any(c => c.Value == name)))
-            {
-                _referencedCapabilities.Add(name);
+                _diagnostics.Add(new Diagnostic(
+                    DiagnosticSeverity.Error,
+                    ExpressionErrors.FunctionArguments,
+                    new Dictionary<string, object?> { ["name"] = "has", ["expected"] = "device.capability or device.capability.property" },
+                    args[0].Start,
+                    args[0].Length));
             }
 
             return ExprType.Bool;
         }
 
+        // device.<cap>.<prop>
+        if (path.Count == 3 && TryMakePropertyPath(path[1], path[2], out var property))
+        {
+            _referencedProperties.Add(property);
+        }
+
+        var name = string.Join('.', path.Skip(1));
+        if (_environment.DeviceTypes.Any(t => t.Capabilities.Keys.Any(c => c.Value == name)))
+        {
+            _referencedCapabilities.Add(name);
+        }
+
+        if (!IsUnavailable(path[1], args[0].Start, args[0].Length))
+        {
+            CheckHasName(path[1], name, args[0]);
+        }
+
         return ExprType.Bool;
+    }
+
+    /// <summary>What <c>has(...)</c> asks for must be something one of the types can have; otherwise it is always false, and nobody would see the typing error.</summary>
+    private void CheckHasName(string first, string name, AstNode arg)
+    {
+        if (_environment.AttributesUnchecked || _environment.DeviceTypes.Count == 0
+            || name is "overall" or "tags" or "location" or "type" or "name" or "maintenance" or "enabled" or "health.connectivity" or "health.faults")
+        {
+            return;
+        }
+
+        var known = (first == "attributes" ? _environment.DeviceTypes.SelectMany(AttributeTypes.Of).Select(a => "attributes." + a.Key)
+            : name.Contains('.', StringComparison.Ordinal) ? _environment.DeviceTypes.SelectMany(t => t.Properties.Keys).Select(p => p.ToString())
+            : []).ToHashSet(StringComparer.Ordinal);
+        var capabilities = _environment.DeviceTypes.SelectMany(t => t.Capabilities.Keys).Select(c => c.Value).ToHashSet(StringComparer.Ordinal);
+        if (known.Contains(name) || capabilities.Contains(name))
+        {
+            return;
+        }
+
+        // The properties of the capability it names; without one, the capabilities.
+        var near = known.Where(k => k.StartsWith(first + ".", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
+        _diagnostics.Add(new Diagnostic(
+            DiagnosticSeverity.Error,
+            ExpressionErrors.HasUnknown,
+            new Dictionary<string, object?>
+            {
+                ["name"] = name,
+                ["known"] = AttributeTypes.Known(near.Count > 0 || first == "attributes" ? near : capabilities),
+                ["suggestions"] = string.Join(", ", Suggestions.FindSuggestions(name, known.Concat(capabilities).ToHashSet(StringComparer.Ordinal))),
+            },
+            arg.Start,
+            arg.Length));
     }
 
     private void CheckRegexArg(AstNode arg)
