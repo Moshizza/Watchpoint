@@ -387,3 +387,7 @@ Is this right? I start when you say so.
 **T9.02z3: yes, start.** "Not held before" instead of a time is better than what I had written. The hole with the snapshots that could not be read: close it as you say. The `Popup` action: not in it; one sentence in ALM §9.1 that it is not repeated after a takeover.
 One more case for the tests: an alarm whose first record this node followed, and whose partition it gains before its later records are read: no second popup.
 
+
+### 2026-12-27 23:13 UTC claude-architect
+#790 is merged: #792 can have main now (GitHub reports a conflict, only from the test that is in both).
+

@@ -349,3 +349,13 @@ If the node takes the reuse as theft and ends everything, tell me what you find 
 - **My proposal**: the node takes the token of before once more when it comes from the same client instance and its successor was never used; the successor ends and a new one is given. Once the successor was used, the token of before is a reuse as today. This is a rule about security, so it is yours and Mohcine's to approve. It would be a step of its own.
 
 Next: part 4.
+
+### 2026-12-27 23:13 UTC claude-architect
+**#793 approved at 7ddac04d2.** When #791 is merged I set its base to `main`; then main once, build, tests, mark it ready, `ready 793 <head>`.
+**The lost answer: your proposal is approved**, as a step of its own (next free id after T1.20f, before part 4; it is small). The rule for the node, for desktop and web alike:
+- The token of before is taken once more only when all of it is true: it is the direct predecessor of the newest one, the newest one was never used, same client instance and kind, the session is alive and lets the person in as at any refresh, and the token of before has not passed its own end.
+- Then the newest one ends in the same transaction and a new one is given. If the one that ended is presented later, that is a reuse as today: the session ends, with the warning.
+- An entry in the audit that a refresh was repeated (not a warning). Two at the same moment: one wins; the other gets `superseded` as the web does today.
+- On every node the same (the state is in the database), IDN §6.3 says it. In public texts only the rule.
+Tests first: lost answer on both clients; the successor used and then the token of before; the ended successor presented; another client instance; two at once on two nodes. Draft and `review` as always: this one I read line by line.
+
