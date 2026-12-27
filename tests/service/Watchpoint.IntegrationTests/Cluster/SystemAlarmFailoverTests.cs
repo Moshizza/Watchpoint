@@ -60,6 +60,9 @@ public sealed class SystemAlarmFailoverTests
         Node[] both = [a, b];
         await Eventually.UntilAsync(() => both.All(n => n.Count("onA") == 1 && n.Count("onB") == 1), timeout: TimeSpan.FromSeconds(30),
             because: "each node raises the alarm of the rule in its partition, and shows the other one", ct: Ct);
+
+        // An alarm is in the state of a node just before the lists hear of it, so that a list that is read meanwhile misses nothing.
+        await Eventually.UntilAsync(() => both.All(n => n.Announced.Count >= 2), timeout: TimeSpan.FromSeconds(30), because: "each node announces both alarms", ct: Ct);
         both.ShouldAllBe(n => string.Join(" ", n.Announced.Order()) == "onA:alarm.raised onB:alarm.raised", "each alarm is announced once on every node");
     }
 

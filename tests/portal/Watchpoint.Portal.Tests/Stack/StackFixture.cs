@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
@@ -170,6 +171,30 @@ public sealed class StackFixture : IAsyncLifetime
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    /// <summary>
+    /// A free port that nobody gets by chance, for a program that takes it only after a while: it is below the range from which the system gives
+    /// ports to connections and to <see cref="FreePort"/>.
+    /// </summary>
+    public static int LastingPort()
+    {
+        const int Lowest = 10_000;
+        var given = int.Parse(File.ReadAllText("/proc/sys/net/ipv4/ip_local_port_range").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[0], CultureInfo.InvariantCulture);
+        while (true)
+        {
+            var port = RandomNumberGenerator.GetInt32(Lowest, given);
+            using var listener = new TcpListener(IPAddress.Any, port);
+            try
+            {
+                listener.Start();
+                return port;
+            }
+            catch (SocketException ex) when (ex.SocketErrorCode == SocketError.AddressAlreadyInUse)
+            {
+                // Taken: another one.
+            }
+        }
     }
 
     private static async ValueTask<Stream> ConnectAsync(int port, CancellationToken ct)
