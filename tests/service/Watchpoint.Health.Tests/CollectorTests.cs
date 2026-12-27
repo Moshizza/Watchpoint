@@ -292,6 +292,19 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_108_File_copies_of_this_node()
+    {
+        var sample = new FilesSample([], 0, 0);
+        (await new FileCopiesCollector(_node, new FakeFiles(sample)).CollectAsync(T0, Ct)).ShouldBeEmpty("a single node makes no copies");
+        foreach (var problem in new[] { null, "fileCopiesDiskFull" })
+        {
+            var item = (await new FileCopiesCollector(_node, new FakeFiles(sample) { Copies = new FileCopiesSample(problem) }).CollectAsync(T0, Ct)).ShouldHaveSingleItem();
+            (item.ItemId, item.Category).ShouldBe(($"node.{_node.Id:N}.fileCopies", HealthCategories.Files));
+            (item.State, item.Message?.Key).ShouldBe(problem is null ? (HealthStatus.Ok, null) : (HealthStatus.Warning, "health.messages.fileCopiesDiskFull"));
+        }
+    }
+
+    [Fact]
     public async Task HLT_U_010_Security()
     {
         var source = new FakeSecurity(new SecuritySample(
@@ -586,6 +599,8 @@ public sealed class CollectorTests
 
     private sealed class FakeFiles(FilesSample sample) : IFilesHealthSource
     {
+        public FileCopiesSample? Copies { get; init; }
+
         public ValueTask<FilesSample> SampleAsync(CancellationToken ct) => ValueTask.FromResult(sample);
     }
 

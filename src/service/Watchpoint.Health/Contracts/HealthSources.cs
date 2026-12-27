@@ -314,9 +314,16 @@ public sealed record FileCategorySample(string Category, long UsedBytes, long? Q
 /// <param name="Problem">A health message key when the store has stopped collecting, else null.</param>
 public sealed record FilesSample(IReadOnlyList<FileCategorySample> Categories, int IntegrityIssues, long ReplicationBacklog, string? Problem = null);
 
+/// <summary>The copies this node keeps of the site's files.</summary>
+/// <param name="Problem">A health message key when it takes none now, else null.</param>
+public sealed record FileCopiesSample(string? Problem);
+
 /// <summary>Measures the file storage.</summary>
 public interface IFilesHealthSource
 {
+    /// <summary>Gets the copies this node keeps, or null on a single node.</summary>
+    FileCopiesSample? Copies { get; }
+
     /// <summary>Measures now.</summary>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The sample.</returns>

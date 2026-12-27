@@ -158,6 +158,26 @@ internal sealed class FilesCollector(IFilesHealthSource? source) : IHealthCollec
     }
 }
 
+/// <summary>The copies this node keeps of the site's files (HLT §5, FIL §8): a warning when it takes none.</summary>
+internal sealed class FileCopiesCollector(HealthNode node, IFilesHealthSource? source) : IHealthCollector
+{
+    public string Name => "FileCopies";
+
+    public string Category => HealthCategories.Files;
+
+    public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        IReadOnlyList<HealthReading> readings = source?.Copies is { } copies
+            ?
+            [
+                new($"node.{node.Id:N}.fileCopies", Category, Texts.Item("fileCopies", ("node", node.Name)), [], copies.Problem is null ? HealthStatus.Ok : HealthStatus.Warning,
+                    copies.Problem is null ? null : Texts.Says(copies.Problem), "health.files.integrity"),
+            ]
+            : [];
+        return ValueTask.FromResult(readings);
+    }
+}
+
 /// <summary>Security (HLT §5): certificate expiry, audit chain status (a failure is an error), failed sign-ins.</summary>
 internal sealed class SecurityCollector(HealthNode node, ISecurityHealthSource? source) : IHealthCollector
 {

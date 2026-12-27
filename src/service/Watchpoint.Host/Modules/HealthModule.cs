@@ -138,11 +138,13 @@ public sealed class HealthModule : IWatchpointModule
     /// <summary>The licence state and quota usage (spec LIC) as the licence collector reads them.</summary>
     internal sealed class FilesSource(IFileStatistics files) : IFilesHealthSource
     {
+        public FileCopiesSample? Copies => files.Copies is { } copies ? new FileCopiesSample(copies.Problem) : null;
+
         public async ValueTask<FilesSample> SampleAsync(CancellationToken ct)
         {
             var statistics = await files.SampleAsync(ct).ConfigureAwait(false);
             return new FilesSample([.. statistics.Categories.Select(c => new FileCategorySample(c.Category, c.UsedBytes, c.QuotaBytes))],
-                statistics.IntegrityIssues, ReplicationBacklog: 0, statistics.Problem);
+                statistics.IntegrityIssues, statistics.CopiesMissing ?? 0, statistics.Problem);
         }
     }
 

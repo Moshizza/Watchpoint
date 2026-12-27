@@ -129,4 +129,10 @@ internal static partial class ClusterLog
 
     [LoggerMessage(EventId = 3555, Level = LogLevel.Warning, Message = "Node {Node} ({Name}) removed from the cluster, out of the majority of the event log: {Counted}. It still knows the secrets of the site")]
     public static partial void NodeRemoved(ILogger logger, Guid node, string name, bool counted);
+
+    [LoggerMessage(EventId = 3561, Level = LogLevel.Warning, Message = "The bucket {Bucket} that carries files between the nodes does not answer, it is made again: {Reason}")]
+    public static partial void FileBucketRenewed(ILogger logger, string bucket, string reason);
+
+    [LoggerMessage(EventId = 3562, Level = LogLevel.Information, Message = "Parts of a file that was not sent stay in the bucket {Bucket} for an hour at most: {Reason}")]
+    public static partial void FilePartsLeft(ILogger logger, string bucket, string reason);
 }

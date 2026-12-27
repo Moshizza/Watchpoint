@@ -26,6 +26,25 @@ internal static class FilesLocks
             .ExecuteUpdateAsync(s => s.SetProperty(b => b.Revision, b => b.Revision + 1), ct).ConfigureAwait(false);
     }
 
+    /// <summary>The node has this content, and its hash was right. Under <see cref="LockBlobAsync"/>.</summary>
+    public static Task HaveBlobAsync(this FilesDbContext db, Guid node, string sha256, DateTimeOffset now, CancellationToken ct) =>
+        SetBlobAsync(db, node, sha256, now, null, ct);
+
+    /// <summary>The node does not have this content and does not ask for it.</summary>
+    public static Task ForgetBlobAsync(this FilesDbContext db, Guid node, string sha256, CancellationToken ct) =>
+        SetBlobAsync(db, node, sha256, null, null, ct);
+
+    /// <summary>The node asks the others for this content.</summary>
+    public static async Task WantBlobAsync(this FilesDbContext db, Guid node, string sha256, DateTimeOffset now, CancellationToken ct)
+    {
+        await db.LockBlobAsync(node, sha256, ct).ConfigureAwait(false);
+        await SetBlobAsync(db, node, sha256, null, now, ct).ConfigureAwait(false);
+    }
+
+    private static Task<int> SetBlobAsync(FilesDbContext db, Guid node, string sha256, DateTimeOffset? stored, DateTimeOffset? wanted, CancellationToken ct) =>
+        db.Blobs.Where(b => b.Node == node && b.Sha256 == sha256)
+            .ExecuteUpdateAsync(s => s.SetProperty(b => b.StoredAt, stored).SetProperty(b => b.WantedAt, wanted), ct);
+
     /// <summary>Locks a file that is not deleted.</summary>
     public static async Task<bool> TryLockFileAsync(this FilesDbContext db, Guid id, CancellationToken ct) =>
         await db.Files.Where(f => f.Id == id && f.State == (short)Contracts.FileState.Available)

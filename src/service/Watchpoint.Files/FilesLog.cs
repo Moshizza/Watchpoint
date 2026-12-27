@@ -42,4 +42,19 @@ internal static partial class FilesLog
 
     [LoggerMessage(EventId = 2333, Level = LogLevel.Information, Message = "Removed {Count} unfinished uploads")]
     public static partial void UnfinishedRemoved(ILogger logger, int count);
+
+    [LoggerMessage(EventId = 2337, Level = LogLevel.Warning, Message = "Content {Sha256} could not be {What} for a copy, tried again: {Reason}")]
+    public static partial void CopyFailed(ILogger logger, string sha256, string what, string reason);
+
+    [LoggerMessage(EventId = 2338, Level = LogLevel.Warning, Message = "Content {Sha256} is not on this disk any more, or is damaged: it is fetched from another node")]
+    public static partial void CopyLost(ILogger logger, string sha256);
+
+    [LoggerMessage(EventId = 2339, Level = LogLevel.Debug, Message = "The other nodes cannot be reached for file copies: {Reason}")]
+    public static partial void CopiesUnreachable(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 2340, Level = LogLevel.Error, Message = "This node takes no more copies of files: the free disk space is at the reserve")]
+    public static partial void CopiesHeld(ILogger logger);
+
+    [LoggerMessage(EventId = 2341, Level = LogLevel.Error, Message = "Copying files failed, tried again")]
+    public static partial void CopyStepFailed(ILogger logger, Exception exception);
 }

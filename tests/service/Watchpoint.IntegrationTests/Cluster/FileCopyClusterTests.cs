@@ -1,0 +1,241 @@
+using System.Diagnostics.CodeAnalysis;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using NATS.Client.Core;
+using NATS.Client.JetStream;
+using Shouldly;
+using Watchpoint.Cluster.Contracts;
+using Watchpoint.Cluster.Internal.Files;
+using Watchpoint.Files.Contracts;
+using Watchpoint.Host.Modules;
+using Watchpoint.Hosting;
+using Watchpoint.IntegrationTests.Integrations;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.IntegrationTests.Storage;
+using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Containers;
+using Xunit;
+
+namespace Watchpoint.IntegrationTests.Cluster;
+
+/// <summary>Files on every node, with real event log servers and PostgreSQL (spec CLU §10, FIL §8).</summary>
+[Trait("layer", "I")]
+[Trait("spec", "CLU")]
+[Collection(SerialTiming.Name)]
+[SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test naming convention")]
+public sealed class FileCopyClusterTests(PostgresContainerFixture postgres)
+{
+    private const string Category = "test.blob";
+    private const string Bucket = "t_files";
+
+    private static readonly TimeSpan _patience = TimeSpan.FromSeconds(60);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task CLU_I_014_A_file_written_on_one_node_is_read_on_another_after_the_first_one_died()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(3, Ct);
+        var members = new Members();
+        await using var a = await ConnectionNode.StartAsync(postgres, "clu-i014", Options(nats.Urls, members), Ct);
+        await using var b = await a.StartSecondAsync(Options(nats.Urls, members), Ct);
+        var (filesA, filesB) = (Register(a), Register(b));
+
+        // Read on the other node at once: that is an upload followed by an import there (CFG §10.1).
+        var first = Content(3_000_000, 1);
+        var one = await PutAsync(filesA, first);
+        (await ReadAsync(filesB, one)).ShouldBe(first);
+
+        // The server that has the bucket dies, then the node that has the file.
+        var bucketOn = await ServerOfAsync(nats, "OBJ_" + Bucket);
+        nats.Kill(bucketOn);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var second = Content(3_000_000, 2);
+        var two = await PutAsync(filesA, second);
+        await Eventually.UntilAsync(() => File.Exists(PathOf(b, two)), timeout: _patience, because: "every node has a copy without anybody reading it", ct: Ct);
+        TestContext.Current.TestOutputHelper?.WriteLine($"The copy was there {watch.Elapsed.TotalSeconds:0} s after a server died.");
+        members.Leave(a.Services.GetRequiredService<NodeSettings>().Node.Id);
+
+        (await ReadAsync(filesB, two)).ShouldBe(second);
+        (await ReadAsync(filesB, one)).ShouldBe(first);
+
+        // Nothing stays on the way.
+        await using var transport = Transport(nats.Urls, members, () => NodeId.New());
+        await Eventually.UntilAsync(async () => (await transport.ListAsync(Ct))?.Sizes.Count == 0, timeout: _patience, because: "the bucket is empty", ct: Ct);
+    }
+
+    [Fact]
+    public async Task CLU_I_033_The_bucket_keeps_to_its_limit_and_gives_what_was_put_in()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(1, Ct);
+        var members = new Members();
+        await using var a = Transport(nats.Urls, members, () => NodeId.New());
+        await using var b = Transport(nats.Urls, members, () => NodeId.New());
+        var news = new TaskCompletionSource();
+        b.News += () => news.TrySetResult();
+
+        (await a.ListAsync(Ct))!.Sizes.ShouldBeEmpty();
+        (await b.ListAsync(Ct))!.Capacity.ShouldBe(ObjectStoreTransport.SmallestBucket);
+        var content = Content(1_000_000, 3);
+        await a.SendAsync("x", new MemoryStream(content), Ct);
+        await Eventually.UntilAsync(
+            async () =>
+            {
+                await a.NotifyAsync(Ct);
+                return news.Task.IsCompleted;
+            },
+            timeout: _patience, because: "the other node hears of it", ct: Ct);
+
+        (await b.ListAsync(Ct))!.Sizes.ShouldBe(new Dictionary<string, long> { ["x"] = content.Length });
+        await using (var read = (await b.OpenAsync("x", Ct))!)
+        {
+            var bytes = new MemoryStream();
+            await read.CopyToAsync(bytes, Ct);
+            bytes.ToArray().ShouldBe(content);
+        }
+
+        // Closed in the middle: it waits for nobody.
+        await using (var read = (await b.OpenAsync("x", Ct))!)
+        {
+            await read.ReadExactlyAsync(new byte[10], Ct);
+        }
+
+        await b.RemoveAsync("x", Ct);
+        await a.RemoveAsync("x", Ct);
+        (await a.OpenAsync("x", Ct)).ShouldBeNull();
+        (await a.ListAsync(Ct))!.Sizes.ShouldBeEmpty();
+
+        // More than the bucket holds is refused; the event log on the same servers keeps its room.
+        var refused = await Should.ThrowAsync<NatsException>(async () => await a.SendAsync("large", new Zeros(ObjectStoreTransport.SmallestBucket + 1), Ct));
+        TestContext.Current.TestOutputHelper?.WriteLine(refused.Message);
+        await using (var client = new NatsConnection(NatsOpts.Default with { Url = nats.Urls }))
+        {
+            (await new NatsJSContext(client).GetStreamAsync("OBJ_" + Bucket, cancellationToken: Ct)).Info.State.Bytes.ShouldBeLessThan(1_000_000, "half an object takes no room");
+        }
+
+        (await a.ListAsync(Ct))!.Sizes.ShouldBeEmpty();
+    }
+
+    private static NodeOptions Options(string urls, Members members) => new(
+        [new FilesModule()],
+        new Dictionary<string, string?> { ["Files:MinFreeBytes"] = "0" },
+        services => services.AddSingleton<IFileTransport>(sp => Transport(urls, members, () => NodeId.From(sp.GetRequiredService<NodeSettings>().Node.Id), sp.GetRequiredService<ILoggerFactory>())));
+
+    private static ObjectStoreTransport Transport(string urls, Members members, Func<NodeId> self, ILoggerFactory? logs = null)
+    {
+        var id = self();
+        if (logs is not null)
+        {
+            members.Join(id);
+        }
+
+        var settings = new ClusterSettings { BucketPrefix = "t_", FileTransportBytes = ObjectStoreTransport.SmallestBucket };
+        return new ObjectStoreTransport(() => NatsOpts.Default with { Url = urls }, settings, new Seen(id, members), TimeProvider.System,
+            (logs ?? Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance).CreateLogger("files"))
+        {
+            RenewAfter = TimeSpan.FromSeconds(5),
+        };
+    }
+
+    private static IFileStore Register(ConnectionNode node)
+    {
+        node.Services.GetRequiredService<IFileCategories>().Register(new FileCategory(Category, "test", 10_000_000, new HashSet<string> { "application/octet-stream" }));
+        return node.Services.GetRequiredService<IFileStore>();
+    }
+
+    private static async Task<Watchpoint.Files.Contracts.FileInfo> PutAsync(IFileStore files, byte[] bytes) =>
+        (await files.PutAsync(new NewFile("a.bin", "application/octet-stream", Category, null, "test"), new MemoryStream(bytes), Ct)).Value;
+
+    private static async Task<byte[]> ReadAsync(IFileStore files, Watchpoint.Files.Contracts.FileInfo file)
+    {
+        var opened = await files.OpenAsync(file.Id, null, Ct);
+        opened.IsSuccess.ShouldBeTrue(opened.IsSuccess ? null : opened.Error.Code.Value);
+        await using var content = opened.Value;
+        var bytes = new MemoryStream();
+        await content.Stream.CopyToAsync(bytes, Ct);
+        return bytes.ToArray();
+    }
+
+    private static string PathOf(ConnectionNode node, Watchpoint.Files.Contracts.FileInfo file) =>
+        Path.Combine(node.Data, "files", "blobs", file.Sha256[..2], file.Sha256[2..4], file.Sha256);
+
+    private static async Task<int> ServerOfAsync(NatsTestCluster nats, string stream)
+    {
+        await using var client = new NatsConnection(NatsOpts.Default with { Url = nats.Urls });
+        var leader = (await new NatsJSContext(client).GetStreamAsync(stream, cancellationToken: Ct)).Info.Cluster!.Leader!;
+        return Enumerable.Range(0, nats.Size).Single(i => leader == NatsTestCluster.Name(i));
+    }
+
+    private static byte[] Content(int length, int seed)
+    {
+        var bytes = new byte[length];
+        new Random(seed).NextBytes(bytes);
+        return bytes;
+    }
+
+    /// <summary>The nodes that run.</summary>
+    private sealed class Members
+    {
+        private volatile IReadOnlyList<NodeInfo> _all = [];
+
+        public IReadOnlyList<NodeInfo> All => _all;
+
+        public void Join(NodeId id) => _all =
+            [.. _all, new NodeInfo(id, "n", new HashSet<NodeRole>(), NodeState.Active, "1.0.0", [], "linux", DateTimeOffset.UtcNow, NodeLoad.Empty)];
+
+        public void Leave(Guid id) => _all = [.. _all.Where(m => m.Id.Value != id)];
+    }
+
+    private sealed class Seen(NodeId self, Members members) : IClusterMembership
+    {
+        public event Action<MembershipChange>? Changed
+        {
+            add { }
+            remove { }
+        }
+
+        public event Action<bool>? QuorumChanged
+        {
+            add { }
+            remove { }
+        }
+
+        public NodeId Self => self;
+
+        public IReadOnlyList<NodeInfo> Members => members.All;
+
+        public bool HasQuorum => true;
+    }
+
+    private sealed class Zeros(long length) : Stream
+    {
+        private long _left = length;
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get; set; }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var read = (int)Math.Min(count, _left);
+            _left -= read;
+            return read;
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+}

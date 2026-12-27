@@ -11,7 +11,16 @@ internal sealed class FileStoreStatus
     /// <summary>The sweep of blobs without a row would have removed a large part of them.</summary>
     public const string SweepHeld = "fileSweepHeld";
 
+    /// <summary>This node takes no copies: its disk is at the reserve.</summary>
+    public const string CopiesDiskFull = "fileCopiesDiskFull";
+
+    /// <summary>The nodes cannot send each other files.</summary>
+    public const string CopiesUnreachable = "fileCopiesUnreachable";
+
     public string? Problem { get; set; }
+
+    /// <summary>Why this node takes no copies of the other nodes' files.</summary>
+    public string? CopyProblem { get; set; }
 
     /// <summary>What <c>Files:AdoptStore</c> must say to accept the directory as it is.</summary>
     public string? AdoptValue { get; set; }
