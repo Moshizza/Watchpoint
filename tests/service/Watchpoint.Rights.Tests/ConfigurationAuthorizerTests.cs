@@ -132,6 +132,31 @@ public sealed class ConfigurationAuthorizerTests : IDisposable
     }
 
     [Fact]
+    public async Task RGT_U_149_The_check_of_a_link_reads_no_device_however_many_there_are()
+    {
+        var user = await UserAsync(new GrantScope(LocationsSubtree: [_h.BuildingA]));
+        for (var n = 0; n < 200; n++)
+        {
+            _h.Registry.AddDevice(1_000 + n, _h.BuildingA, _h.Server1, TypeId.FromTrusted("ac.door"));
+            _h.Registry.Links.Add(new DeviceLink(LinkId.New(), LinkKind.CameraViews, _h.CameraA, n % 2 == 0 ? _h.DoorA1 : _h.DoorB, 1));
+        }
+
+        // What the evaluator reads for itself is read before.
+        _h.Registry.Raise();
+        (await MayAsync(user, DeviceEntry(_h.DoorA1, _h.BuildingA))).ShouldBeTrue();
+        var direct = new RegistryWriteAuthorizer(_h.Evaluator, _h.Registry, _h.Time);
+        var before = _h.Registry.DevicesRead;
+
+        foreach (var link in _h.Registry.Links)
+        {
+            (await MayAsync(user, Delete(Link, link.Id.Value))).ShouldBe(link.To == _h.DoorA1);
+            direct.MayApply(user, new RegistryChangeBatch([new RegistryChange.DeleteLink(link.Id)])).ShouldBe(link.To == _h.DoorA1);
+        }
+
+        (_h.Registry.DevicesRead - before).ShouldBe(0);
+    }
+
+    [Fact]
     public async Task RGT_U_100_The_grants_decide_who_holds_a_configuration_permission()
     {
         var limited = await UserAsync(new GrantScope(LocationsSubtree: [_h.BuildingA]));

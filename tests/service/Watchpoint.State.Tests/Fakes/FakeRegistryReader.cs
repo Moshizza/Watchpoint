@@ -71,6 +71,8 @@ internal sealed class FakeRegistryReader : IRegistryReader
 
     public IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both) => [];
 
+    public Result<DeviceLink> GetLink(LinkId id) => RegistryErrors.LinkNotFound(id.Value.ToString());
+
     public Page<Device> QueryDevices(DeviceQuery query, PageRequest page)
     {
         ArgumentNullException.ThrowIfNull(query);
