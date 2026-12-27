@@ -43,7 +43,7 @@ Watchpoint.Configuration/
 │   ├── Storage/ConfigDbContext.cs (wp_config + migration), PostgresDraftRepository.cs, PostgresPublishStore.cs, ConfigJson.cs
 │   ├── Versions/VersionService.cs, JsonDiff.cs, ThreeWayMerge.cs
 │   ├── Locks/SoftLockService.cs (+ in-memory store); Storage/PostgresSoftLockStore.cs (wp_config.locks)
-│   ├── ImportExport/ImportExportService.cs, BundleExporter.cs, BundleImporter.cs, TabularImporter.cs, TableFiles.cs (CSV/XLSX), JsonPointers.cs
+│   ├── ImportExport/ImportExportService.cs, BundleExporter.cs, BundleImporter.cs, BundlePackage.cs (ZIP), BundleFiles.cs, BundleUploadPolicy.cs, TabularImporter.cs, TableFiles.cs (CSV/XLSX), JsonPointers.cs
 │   └── QuickEdit.cs
 │   ├── Api/ConfigApiDtos.cs, DraftsTopic.cs (+ DraftChangeFeed, NotifyingDraftRepository)   REST DTOs and the `drafts` live topic (T3.02d)
 ├── ConfigurationEndpoints.cs        REST API (T3.02d)
@@ -374,7 +374,7 @@ Changes to a draft name the draft version the editor read in `If-Match` (`Versio
 | `GET /api/v1/config/versions` (paged; `type`, `objectId`, `from`, `to`) · `GET …/{version}` | Versions (caller views at least one type) · entries and diff of the objects the caller may view |
 | `POST …/{version}/rollback {restore?}` · `GET …/{version}/objects/{type}/{id}` | Rollback / restore draft (`201`) · document right after the version |
 | `GET`/`POST /api/v1/config/locks/{type}/{id}` · `POST …/locks/{lockId}/renew` · `DELETE …/locks/{lockId}` · `POST …/locks/{type}/{id}/break {reason}` | §9 (renew/release only by the holder; `204` when no lock); a lock names its holder (`userName`), as a version its author (`authorName`): who configures may not list the users |
-| `POST /api/v1/config/export` · `POST /api/v1/config/import {bundle, mode, dryRun, mapping, draftName}` | Bundle file · import report (§10.1) |
+| `POST /api/v1/config/export` · `POST /api/v1/config/import {bundle or file, mode, dryRun, mapping, draftName}` | Bundle file (JSON, or ZIP with files) · import report (§10.1) |
 | `GET`/`POST /api/v1/config/tables/{type}?format=csv|xlsx` (`culture`, `dryRun`) | Table file · table import of the request body (§10.2) |
 
 The `drafts` topic (`DraftsTopic`, fed by a decorator of `IDraftRepository`) accepts `{}` (the caller's drafts and those awaiting
@@ -616,6 +616,7 @@ without it). Breaking is logged (1320).
 - Export: selection by types and ids, or "everything under location X" (with dependencies:
   devices, links, rules scoped there, synoptics…). Secrets are never exported (fields exported as
   `{ "$secretRequired": true }`).
+- Files (T6.01c): the files the exported documents use go with them, each once; the types say which (`GetFiles`, §4). See below.
 - Import: creates a draft. Modes: **same site** (ids kept: updates existing objects) or **other
   site** (new ids generated; references re-mapped; name-based matching for objects that must
   exist in the target (device types, calendars by key, tags by key) with a mapping report). A
@@ -643,7 +644,38 @@ T3.03 details (`IImportExportService`, `ConfigBundleJson`):
   creates, updates, unchanged, matched and conflicts. Not a dry run: a new draft (owner = the user) gets the entries in one
   change (`DraftService.AddEntriesAsync`: same rules per entry as `SetEntry`); drafts up to `ValidationChunkSize` entries are
   validated at once, larger ones through the validation job. Bundle errors: `config.import.invalid_bundle` (args `reason`:
-  `json`, `format`, `version`, `objects`, `object` + `index`, `unknown_type`, `duplicate`). Log 1321.
+  `json`, `format`, `version`, `objects`, `object` + `index`, `unknown_type`, `duplicate`, `files`, `zip`, `entries`). Log 1321.
+
+**Files (T6.01c, `BundlePackage`, `BundleFiles`).** A selection that uses no file is the JSON above, version 1, as before; such bundles import
+as before, whatever node wrote them. With files the export is a ZIP (`application/zip`): `bundle.json`, which is the same document with
+`"version": 2` and the list below, and one entry `files/<id>` for each file.
+
+```json
+"files": [ { "id": "…", "category": "synoptic.plan", "name": "floor.png", "contentType": "image/png", "size": 1234, "sha256": "…" },
+           { "id": "…", "category": "synoptic.plan", "missing": true } ]
+```
+
+- **Export.** Whoever may see a document may see its files (§4). A file that was gone, or is not of the category the document needs, is
+  listed as `missing` and imports like a file that is not there: the module names it in the draft. When only such files are used the bundle is
+  version 1. Content that cannot be read now (`files.blob.elsewhere`, `files.blob.missing`) is `config.export.file_unavailable` before the first
+  byte is sent (args `document`, `file`). The ZIP is written while it is sent; nothing is kept on the node.
+- **Sending it.** The ZIP is uploaded like any file (category `config.import`, FIL §4: 1 day; whoever may edit a type may send one, only
+  the sender sees it), then `POST /config/import { file, mode, dryRun, mapping, draftName }` with its id, first as a dry run. The body with
+  `bundle` stays for version 1; a version 2 there is `invalid_bundle` (`files`).
+- **Limits.** ZIP and unpacked content 2 GB, 1,000 files, `bundle.json` 32 MB: `config.bundle.too_large` (`maxFiles`, `maxMegabytes`),
+  for an export as well. Each file also has the limit of its category.
+- **A bundle is not trusted.** The end record of the ZIP is checked before its directory is read (no 64-bit form, no comment, nothing between
+  or after, `reason` = `zip`). The entries are exactly those of the list (`entries`); no name in it is used as a path. The size and the
+  SHA-256 of a file must be those of the list.
+- **Import.** Every document must have its files: else `config.import.file_missing`; a file that is not as listed is
+  `config.import.file_changed`; one the file store refuses is `config.import.file_refused` (`reason`: `type`, `size`, `name`, `infected`,
+  `category`, `content`). All three name the `document` and the `file`. A full disk, a full quota or an absent scanner is told as it is.
+  Needs the edit permission of the types and the category's rule for files that come this way (FIL §6.1 `CanImport`).
+- A file the site has already (same category and content, one the user may read; the same id first) is used again; the others go through
+  `IFileStore.PutAsync` with every check of an upload, each content once. The new ids replace the old ones in every document. On the
+  same site a file that was lost comes back, and the documents that use it are updates. `files` in the report counts what is stored.
+- A dry run checks the same and keeps nothing. The files are stored before the draft and without a reference; the draft references them in
+  the transaction of its entries (§4). So an import that is refused, stopped or discarded leaves files that the file store collects (FIL §7).
 
 ### 10.2 Tabular (CSV/XLSX)
 
@@ -690,7 +722,8 @@ Errors: `config.draft.not_found`, `config.draft.not_open`, `config.draft.too_lar
 `config.reference.in_use`, `config.publish.invalid`, `config.publish.conflict`,
 `config.publish.in_progress`, `config.approval.required`, `config.approval.self_forbidden`,
 `config.lock.held_by`, `config.lock.not_supported`, `config.import.invalid_bundle`,
-`config.import.unmapped_reference`, `config.version.not_found`, `config.licence.quota_exceeded`, `config.secret.invalid`,
+`config.import.unmapped_reference`, `config.import.file_missing`, `config.import.file_changed`, `config.import.file_refused`,
+`config.export.file_unavailable`, `config.bundle.too_large` (T6.01c), `config.version.not_found`, `config.licence.quota_exceeded`, `config.secret.invalid`,
 `config.publish.not_supported`, `config.publish.failed`, `config.publish.interrupted` (T3.02g), `config.approval.rejected` (T3.02), `config.lock.not_found`,
 `config.import.invalid_table`, `config.secret.required` (T3.03), the fix codes
 `config.fix.remove_field`, `config.fix.set_default`, `config.fix.set_nearest`, and `api.client_kind.not_allowed` (§6.1, API §5.3:

@@ -35,7 +35,7 @@ public sealed class TileArchiveValidatorTests
     }
 
     [Fact]
-    public async Task SYN_U_187_A_tile_archive_from_elsewhere_holds_what_one_made_here_does()
+    public async Task SYN_U_189_A_tile_archive_from_elsewhere_holds_what_one_made_here_does()
     {
         _pyramid.Count.ShouldBeGreaterThan(6);
         (await AcceptedAsync(Archive())).ShouldBeTrue();
@@ -54,7 +54,7 @@ public sealed class TileArchiveValidatorTests
     [InlineData("rest", 0)]
     [InlineData("cut", 0)]
     [InlineData("header only", 0)]
-    public async Task SYN_U_188_An_archive_with_anything_else_in_it_is_refused(string what, int at)
+    public async Task SYN_U_190_An_archive_with_anything_else_in_it_is_refused(string what, int at)
     {
         var archive = Archive();
         var last = BinaryPrimitives.ReadInt64LittleEndian(archive.AsSpan(20 + ((_pyramid.Count - 1) * 12)));
