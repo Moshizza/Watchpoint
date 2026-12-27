@@ -711,24 +711,32 @@ public class ExpressionsTests
 
         var expression = res.Expression!;
 
-        // Warm up: JIT and tiered compilation allocate on the first calls.
-        for (var i = 0; i < 1000; i++)
-        {
-            expression.Evaluate(ctx);
-        }
-
         const int iterations = 10_000;
-        var trueCount = 0;
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < iterations; i++)
+        (long Allocated, int True) Round()
         {
-            if (expression.Evaluate(ctx).AsCondition())
+            var trueCount = 0;
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < iterations; i++)
             {
-                trueCount++;
+                if (expression.Evaluate(ctx).AsCondition())
+                {
+                    trueCount++;
+                }
             }
+
+            return (GC.GetAllocatedBytesForCurrentThread() - before, trueCount);
         }
 
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        // Warm up: until a whole round allocates nothing.
+        const int maxRounds = 5_000;
+        var rounds = 1;
+        while (Round().Allocated > 0)
+        {
+            rounds++.ShouldBeLessThan(maxRounds, $"every round of {iterations} evaluations allocated");
+        }
+
+        TestContext.Current.TestOutputHelper!.WriteLine($"EXP-U-040: warm after {rounds} rounds");
+        var (allocated, trueCount) = Round();
 
         // Any per-evaluation heap object costs at least 24 bytes, i.e. >= 240,000 bytes here. A few
         // hundred bytes total can come from the runtime itself (tiered JIT, on-stack replacement),
