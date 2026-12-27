@@ -208,24 +208,20 @@ public sealed class PlatformTests
     }
 
     [Fact]
-    public async Task API_U_027_HSTS_only_in_Production()
+    public async Task API_U_027_No_HSTS_unless_it_was_switched_on()
     {
-        static async Task<HttpContext> HttpsGet(ApiHost host) => await host.Server.SendAsync(c =>
+        foreach (var production in new[] { true, false })
         {
-            c.Request.Method = "GET";
-            c.Request.Scheme = "https";
-            c.Request.Host = new HostString("node.example.com");
-            c.Request.Path = "/api/v1/system/info";
-        }, Ct);
-
-        await using (var production = await ApiHost.StartAsync(_ => { }, production: true))
-        {
-            (await HttpsGet(production)).Response.Headers.StrictTransportSecurity.ToString().ShouldStartWith("max-age=");
-        }
-
-        await using (var development = await ApiHost.StartAsync(_ => { }))
-        {
-            (await HttpsGet(development)).Response.Headers.ContainsKey("Strict-Transport-Security").ShouldBeFalse();
+            await using var host = await ApiHost.StartAsync(_ => { }, production: production);
+            var context = await host.Server.SendAsync(c =>
+            {
+                c.Request.Method = "GET";
+                c.Request.Scheme = "https";
+                c.Request.Host = new HostString("node.example.com");
+                c.Request.Path = "/api/v1/system/info";
+            }, Ct);
+            context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+            context.Response.Headers.ContainsKey("Strict-Transport-Security").ShouldBeFalse();
         }
     }
 

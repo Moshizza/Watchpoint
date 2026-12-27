@@ -423,6 +423,13 @@
       "insecure_transport": "Les mots de passe circuleraient sans protection sur le réseau : utilisez TLS, ou autorisez-le explicitement.",
       "certificate_invalid": "Ce certificat n’est pas valide (PEM)."
     },
+    "client_kind": {
+      "disabled": "Le client web est désactivé sur ce site."
+    },
+    "web": {
+      "network_not_allowed": "Le client web ne peut pas être utilisé depuis ce réseau.",
+      "sso_only": "Dans le client web, connectez-vous avec le compte de votre organisation."
+    },
     "csrf": {
       "invalid": "Cette requête a été refusée car il n'a pas été possible de vérifier qu'elle vient de cette page ; rechargez la page."
     },

@@ -335,7 +335,7 @@ EVT §7.1). History stores events, health events, system events and operator not
   `events_hourly` (§10), but only for who sees everything, because the aggregate knows no rights.
 - **Series**: raw points are limited to 10,000, buckets to 10,000: above that `history.query.too_many_points` (`max`), "ask for a
   bucket". Bucketed numeric values: min, average, max, count.
-- Statement timeout `History:QueryTimeout` (30 s) per query (`set_config('statement_timeout', …, true)` in a transaction), a timeout
+- Statement timeout `History:QueryTimeout` (30 s; a request of a web session `History:WebQueryTimeout`, 15 s, never longer) per query (`set_config('statement_timeout', …, true)` in a transaction), a timeout
   is `history.query.timeout`.
 
 ### 7.1 REST endpoints (T5.01c)
@@ -552,7 +552,7 @@ all are jobs (API §5.6), because each reads all history: compressed rows have n
 ## 13. Settings, errors, observability
 
 Settings: `History:BatchSize` (5,000; 1–10,000), `History:LagWarning` (`PT5M`; PT1S–P1D), `History:QueryTimeout`
-(`PT30S`; PT1S–PT10M), `History:Archive:Enabled` and `:Path` (§11), retention settings (§8, in `wp_historyconfig.settings`, not `appsettings`). Fixed by the
+(`PT30S`; PT1S–PT10M), `History:WebQueryTimeout` (`PT15S`; PT1S–PT10M), `History:Archive:Enabled` and `:Path` (§11), retention settings (§8, in `wp_historyconfig.settings`, not `appsettings`). Fixed by the
 module (tests shorten them): consumer `MaxWait` 1 s, retry back-off 1 s → 60 s, policy override reload 1 min, last-stored cache
 500,000 keys, schema upkeep every 6 h, retention re-applied every 24 h (a fixed interval, not pinned to 03:30 site time), privacy purge every 1 h (rest between two days at most 30 s),
 fallback aggregate jobs tick every 15 min.

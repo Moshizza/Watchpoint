@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Identity.Contracts;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -11,8 +12,8 @@ namespace Watchpoint.Api.Internal.Platform;
 
 /// <summary>
 /// Static hosting of the UI bundles on the node (spec DSK §5): <c>/app/desktop/</c> and <c>/app/web/</c> from the
-/// install's <c>ui/</c> folder, with a strict CSP and cache headers; <c>/</c> redirects to the desktop bundle in
-/// Development only. The bundles are public code: all authorisation stays server-side.
+/// install's <c>ui/</c> folder, with a strict CSP and cache headers; <c>/</c> redirects to the web client, in
+/// Development to the desktop bundle. The bundles are public code: all authorisation stays server-side.
 /// </summary>
 internal static partial class UiHosting
 {
@@ -27,18 +28,49 @@ internal static partial class UiHosting
         "accelerometer=(), autoplay=(self), bluetooth=(), camera=(), clipboard-read=(), display-capture=(), fullscreen=(self), " +
         "geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=(), xr-spatial-tracking=()";
 
-    private static readonly (string Path, string Folder)[] _bundles = [("/app/desktop", "desktop"), ("/app/web", "web")];
+    private static readonly (string Path, string Folder)[] _bundles = [("/app/desktop", "desktop"), (WebClientOptions.AppPath, "web")];
 
-    public static void Use(IApplicationBuilder app, string? uiRoot, bool isProduction)
+    /// <summary>
+    /// HSTS (spec WEB §7) when switched on, for the public address only: a browser that opens a node by another name, with a certificate it
+    /// does not know, would otherwise be locked out of it for a year.
+    /// </summary>
+    public static void UseHsts(IApplicationBuilder app, WebClientOptions web)
+    {
+        if (!web.Hsts || web.PublicUrl is not { } url)
+        {
+            return;
+        }
+
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.IsHttps && string.Equals(context.Request.Host.Host, url.IdnHost, StringComparison.OrdinalIgnoreCase))
+            {
+                context.Response.Headers.StrictTransportSecurity = "max-age=31536000";
+            }
+
+            await next(context);
+        });
+    }
+
+    public static void Use(IApplicationBuilder app, string? uiRoot, bool isProduction, WebClientOptions web)
     {
         var root = string.IsNullOrWhiteSpace(uiRoot) ? Path.Combine(AppContext.BaseDirectory, "ui") : Path.GetFullPath(uiRoot);
+        var webIndex = Path.Combine(root, "web", "index.html");
+        var start = !isProduction ? "/app/desktop/" : web.Enabled && File.Exists(webIndex) ? WebClientOptions.AppPath + "/" : null;
         app.Use(async (context, next) =>
         {
             var path = context.Request.Path;
-            if (!isProduction && path == "/" && HttpMethods.IsGet(context.Request.Method))
+            if (start is not null && path == "/" && HttpMethods.IsGet(context.Request.Method))
             {
-                context.Response.Redirect("/app/desktop/");
+                context.Response.Redirect(start);
                 return;
+            }
+
+            // A page of the web client (a link of a notification, a reload): the app shows it, the node knows index.html only.
+            if (HttpMethods.IsGet(context.Request.Method) && path.StartsWithSegments(WebClientOptions.AppPath, StringComparison.Ordinal, out var page)
+                && page.Value is { Length: > 1 } route && !route.StartsWith("/assets/", StringComparison.Ordinal) && !Path.HasExtension(route))
+            {
+                context.Request.Path = WebClientOptions.AppPath + "/index.html";
             }
 
             if (path.StartsWithSegments("/app", StringComparison.Ordinal))
@@ -55,7 +87,7 @@ internal static partial class UiHosting
 
         var contentTypes = new FileExtensionContentTypeProvider();
         contentTypes.Mappings[".webmanifest"] = "application/manifest+json";
-        foreach (var (requestPath, folder) in _bundles)
+        foreach (var (requestPath, folder) in _bundles.Where(b => web.Enabled || b.Path != WebClientOptions.AppPath))
         {
             var directory = Path.Combine(root, folder);
             if (!Directory.Exists(directory))

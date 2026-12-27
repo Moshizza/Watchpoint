@@ -85,7 +85,7 @@ internal sealed class LiveSessionEventSink(ILiveHubControl control) : ISessionEv
 {
     public ValueTask PublishSessionRevokedAsync(SessionId sessionId, UserId userId, string reason, CancellationToken ct)
     {
-        control.SessionRevoked(sessionId);
+        control.SessionClosed(sessionId, LiveClosings.Of(reason));
         return ValueTask.CompletedTask;
     }
 }

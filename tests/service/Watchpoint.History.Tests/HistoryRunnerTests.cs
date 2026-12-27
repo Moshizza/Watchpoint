@@ -146,6 +146,7 @@ public sealed class HistoryRunnerTests
         }
 
         Should.Throw<InvalidOperationException>(() => HistoryModule.ReadSettings(Config(("History:LagWarning", "5 minutes")))).Message.ShouldContain("History:LagWarning");
+        HistoryModule.ReadSettings(Config(("History:WebQueryTimeout", "PT7S"))).WebQueryTimeout.ShouldBe(TimeSpan.FromSeconds(7));
         Should.Throw<InvalidOperationException>(() => HistoryModule.ReadSettings(Config(("History:QueryTimeout", "PT0S")))).Message.ShouldContain("History:QueryTimeout");
     }
 

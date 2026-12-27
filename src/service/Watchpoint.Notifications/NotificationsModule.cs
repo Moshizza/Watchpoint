@@ -55,6 +55,12 @@ public static class NotificationsModule
         if (configuration is not null)
         {
             options.Bind(configuration.GetSection(NotificationsOptions.Section));
+
+            // The links lead to the web client's address unless another one is named (spec WEB §7, NOT §6.2).
+            if (configuration["Web:PublicUrl"] is { Length: > 0 } url)
+            {
+                options.PostConfigure(o => o.PublicWebUrl ??= url.Trim().TrimEnd('/') + WebClientOptions.AppPath);
+            }
         }
 
         services.TryAddSingleton(TimeProvider.System);

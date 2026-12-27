@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
+using Microsoft.AspNetCore.Http;
+using Watchpoint.Api.Contracts;
 using Watchpoint.History.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
@@ -12,7 +14,7 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.History.Internal.Queries;
 
 /// <summary>The queries of history (spec HIS §7): validates, restricts to the caller's scope, pages by keyset, maps rows.</summary>
-internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKeyLookup, HistorySettings settings) : IHistoryQueries
+internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKeyLookup, HistorySettings settings, IHttpContextAccessor? http = null) : IHistoryQueries
 {
     /// <summary>The longest range of an events query.</summary>
     public const int MaxEventDays = HistoryRange.MaxDays;
@@ -22,6 +24,8 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
 
     /// <summary>The most raw points of a series.</summary>
     public const int MaxSeriesPoints = 10_000;
+
+    private TimeSpan Timeout => settings.TimeoutFor(http?.HttpContext?.Features.Get<ICurrentUser>() is { IsAuthenticated: true } user ? user.ClientKind : null);
 
     public Task<Result<Page<JournalEvent>>> QueryEventsAsync(EventQuery query, PageRequest page, CancellationToken ct) => GuardedAsync<Page<JournalEvent>>(
         async () =>
@@ -46,14 +50,14 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
                 return new Page<JournalEvent>([], null);
             }
 
-            var rows = await store.QueryEventsAsync(filter.Rows, page.Limit + 1, settings.QueryTimeout, ct).ConfigureAwait(false);
+            var rows = await store.QueryEventsAsync(filter.Rows, page.Limit + 1, Timeout, ct).ConfigureAwait(false);
             return HistoryCursor.ToPage(rows, page.Limit, r => r.Time, r => r.Id, ToJournalEvent);
         });
 
     public Task<Result<IReadOnlyList<AlarmTimelineEntry>>> GetAlarmTimelineAsync(AlarmId id, CancellationToken ct) => GuardedAsync<IReadOnlyList<AlarmTimelineEntry>>(
         async () =>
         {
-            var rows = await store.GetAlarmTimelineAsync(id.Value, settings.QueryTimeout, ct).ConfigureAwait(false);
+            var rows = await store.GetAlarmTimelineAsync(id.Value, Timeout, ct).ConfigureAwait(false);
             return rows.Select(r => new AlarmTimelineEntry(r.Time, r.RecordId, r.Kind, r.ActorUser, r.ActorSession, r.ClientKind, HistoryJson.Parse(r.BodyJson))).ToList();
         });
 
@@ -79,7 +83,7 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
                 return new Page<AlarmHistoryRow>([], null);
             }
 
-            var rows = await store.QueryAlarmsAsync(Filter(query, scope, parts, after), page.Limit + 1, settings.QueryTimeout, ct).ConfigureAwait(false);
+            var rows = await store.QueryAlarmsAsync(Filter(query, scope, parts, after), page.Limit + 1, Timeout, ct).ConfigureAwait(false);
             return HistoryCursor.ToPage(rows, page.Limit, r => r.Time, r => r.Id, ToAlarmRow, binding);
         });
 
@@ -109,7 +113,7 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
             return nothingVisible || alarms.VisibleRules is { Count: 0 } || parts is { Count: 0 }
                 ? Array.Empty<HistoryAlarmStatsRow>()
                 : Result.Success(await store.AlarmStatsAsync(
-                    new HistoryAlarmStatsRequest(Filter(alarms, scope, parts, null), query.Period, query.TimeZone, query.GroupBy, bands, query.Limit), settings.QueryTimeout, ct).ConfigureAwait(false));
+                    new HistoryAlarmStatsRequest(Filter(alarms, scope, parts, null), query.Period, query.TimeZone, query.GroupBy, bands, query.Limit), Timeout, ct).ConfigureAwait(false));
         });
 
     public Task<Result<IReadOnlyList<HistoryEventStatsRow>>> QueryEventStatsAsync(EventStatsQuery query, CancellationToken ct) => GuardedAsync<IReadOnlyList<HistoryEventStatsRow>>(
@@ -128,7 +132,7 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
             return filter.Rows is null
                 ? Array.Empty<HistoryEventStatsRow>()
                 : Result.Success(await store.EventStatsAsync(new HistoryEventStatsRequest(filter.Rows, query.SourcesOnly, query.Period, query.TimeZone, query.GroupBy, query.Limit),
-                    settings.QueryTimeout, ct).ConfigureAwait(false));
+                    Timeout, ct).ConfigureAwait(false));
         });
 
     public Task<Result<Page<CommandHistoryRow>>> QueryCommandsAsync(CommandHistoryQuery query, PageRequest page, CancellationToken ct) => GuardedAsync<Page<CommandHistoryRow>>(
@@ -155,7 +159,7 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
             var filter = new HistoryCommandFilter(
                 query.From, query.To, query.Devices?.Select(d => d.Value).ToList(), query.IssuerUser?.Value, query.States?.Select(x => (short)x).ToList(),
                 query.Path, query.MinRisk, query.LocationsSubtree?.Select(l => l.Value).ToList(), scope, query.Descending, after, query.OwnUser?.Value, query.Issuers?.Select(u => u.Value).ToList());
-            var rows = await store.QueryCommandsAsync(filter, page.Limit + 1, settings.QueryTimeout, ct).ConfigureAwait(false);
+            var rows = await store.QueryCommandsAsync(filter, page.Limit + 1, Timeout, ct).ConfigureAwait(false);
             return HistoryCursor.ToPage(rows, page.Limit, r => r.Time, r => r.Id, ToCommandRow, binding);
         });
 
@@ -173,7 +177,7 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
             }
 
             var request = new HistorySeriesRequest(query.Device.Value, query.Path.Value, query.From, query.To, query.Bucket, MaxSeriesPoints + 1);
-            var rows = await store.QuerySeriesAsync(request, settings.QueryTimeout, ct).ConfigureAwait(false);
+            var rows = await store.QuerySeriesAsync(request, Timeout, ct).ConfigureAwait(false);
             if (rows.Count > MaxSeriesPoints)
             {
                 return HistoryErrors.TooManyPoints(MaxSeriesPoints);
@@ -225,7 +229,7 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
             }
 
             var request = new HistoryCountRequest(query.Table!, query.From, query.To, query.Bucket, query.GroupBy, filters, scope);
-            var rows = await store.CountAsync(request, settings.QueryTimeout, ct).ConfigureAwait(false);
+            var rows = await store.CountAsync(request, Timeout, ct).ConfigureAwait(false);
             return rows.Select(r => new BucketCount(r.Bucket, r.Group, r.Count)).ToList();
         });
 

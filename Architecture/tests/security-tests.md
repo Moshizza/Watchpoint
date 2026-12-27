@@ -22,7 +22,7 @@ in `docs/security/evidence/<release>/`). All tools listed are free.
 | Id | Area | Test |
 |---|---|---|
 | S-001 | Transport | All listeners TLS 1.2+ (1.3 preferred), no weak ciphers (testssl.sh grade ≥ A) on HTTPS, NATS cluster routes, gRPC host/federation links |
-| S-002 | Transport | HSTS, CSP, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, frame-ancestors on all UI paths (DSK §5, WEB §7) |
+| S-002 | Transport | HSTS (when switched on), CSP, X-Content-Type-Options, Referrer-Policy, Permissions-Policy, frame-ancestors on all UI paths (DSK §5, WEB §7) |
 | S-003 | Transport | mTLS required on NATS routes, integration hosts, script host pipe ACLs, federation links; unauthenticated peers refused |
 | S-004 | AuthN | Brute force: lockout and rate limits on sign-in, pairing, setup, webhooks endpoints |
 | S-005 | AuthN | Token lifetimes, refresh rotation and theft detection (IDN), revocation propagation < 2 s |

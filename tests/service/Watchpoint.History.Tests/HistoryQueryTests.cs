@@ -12,6 +12,10 @@ using Watchpoint.Registry.Contracts;
 using Watchpoint.Storage.Contracts;
 using Xunit;
 
+using Microsoft.AspNetCore.Http;
+using Watchpoint.Api.Contracts;
+using Watchpoint.Identity.Contracts;
+
 namespace Watchpoint.History.Tests;
 
 [Trait("layer", "U")]
@@ -228,6 +232,33 @@ public sealed class HistoryQueryTests
         // A statement timeout of the database is an error value, not an exception.
         _store.EventQuery = (_, _) => throw new HistoryQueryTimeoutException();
         (await queries.QueryEventsAsync(Events(), new PageRequest(10), Ct)).ShouldFailWith("history.query.timeout").Kind.ShouldBe(ErrorKind.Unavailable);
+    }
+
+    [Fact]
+    public async Task WEB_U_018_A_request_of_the_web_client_has_half_the_time()
+    {
+        var http = new HttpContextAccessor();
+        var queries = new HistoryQueries(_store, _registry, _settings, http);
+        async Task<TimeSpan> TimeoutOfAsync(HistoryQueries asked)
+        {
+            (await asked.QueryEventsAsync(Events(), new PageRequest(10), Ct)).ShouldBeSuccess();
+            return _store.EventTimeouts[^1];
+        }
+
+        // Background work: nobody asks.
+        (await TimeoutOfAsync(queries)).ShouldBe(TimeSpan.FromSeconds(30));
+        foreach (var (kind, seconds) in new[] { (ClientKind.Web, 15), (ClientKind.Desktop, 30), (ClientKind.Mobile, 30), (ClientKind.Api, 30) })
+        {
+            // What the request says about itself counts for nothing: the kind is that of the session.
+            http.HttpContext = new DefaultHttpContext();
+            http.HttpContext.Request.Headers["X-Watchpoint-Client"] = kind == ClientKind.Web ? "desktop" : "web";
+            http.HttpContext.Features.Set<ICurrentUser>(new SeriesUser { ClientKind = kind });
+            (await TimeoutOfAsync(queries)).ShouldBe(TimeSpan.FromSeconds(seconds), kind.ToString());
+        }
+
+        // Never longer than the others have.
+        http.HttpContext!.Features.Set<ICurrentUser>(new SeriesUser { ClientKind = ClientKind.Web });
+        (await TimeoutOfAsync(new HistoryQueries(_store, _registry, _settings with { QueryTimeout = TimeSpan.FromSeconds(5) }, http))).ShouldBe(TimeSpan.FromSeconds(5));
     }
 
     [Theory]
