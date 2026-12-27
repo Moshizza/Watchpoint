@@ -618,7 +618,11 @@
     "state": {
       "batch_too_large": "Too many state changes at once ({count}, at most {max})."
     },
-    "unavailable": "The database is unavailable ({store}); try again later."
+    "unavailable": "The database is unavailable ({store}); try again later.",
+    "version": {
+      "nodes_too_old": "These nodes run on a version that is too old to work with version {program}: {nodes}. Update or stop them first.",
+      "program_too_old": "This program is version {program}, but the database was migrated by version {database}. Install version {database}, or restore a backup made with {program}."
+    }
   },
   "rights": {
     "client_kind": "You are not allowed to do this from this application.",

@@ -116,6 +116,8 @@ internal sealed class PostgresProvider(PostgresDataSources sources, TimeProvider
 
     public IRevisionStore CreateRevisionStore(DatabaseDefinition db) => new PostgresRevisionStore(sources.Get(db));
 
+    public IVersionStore CreateVersionStore(DatabaseDefinition db) => new PostgresVersionStore(sources.Get(db));
+
     /// <summary>The statements of a script without comments after a statement, functions or literals that hold a semicolon.</summary>
     internal static IEnumerable<string> Statements(string script) =>
         string.Join('\n', script.ReplaceLineEndings("\n").Split('\n').Where(line => !line.TrimStart().StartsWith("--", StringComparison.Ordinal)))

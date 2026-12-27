@@ -104,7 +104,7 @@ public sealed class StorageStartupTests
     private static StorageStartup Startup(FakeStorageProvider provider, TestClock clock, LogCollector logs, params (string, string?)[] settings)
     {
         var holder = Holder(Settings(settings), true, provider);
-        var runner = new MigrationRunner(holder, [], new NoMigrator(), Logger<MigrationRunner>(logs));
+        var runner = new MigrationRunner(holder, [], new NoMigrator(), new StorageProgram(Guid.NewGuid(), "node-1", new Version(1, 2)), new DatabaseGate(), Logger<MigrationRunner>(logs));
         return new StorageStartup(holder, runner, clock, Logger<StorageStartup>(logs));
     }
 

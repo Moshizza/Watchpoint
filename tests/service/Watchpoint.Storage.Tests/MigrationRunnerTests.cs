@@ -11,6 +11,9 @@ namespace Watchpoint.Storage.Tests;
 [Trait("spec", "STO")]
 public sealed class MigrationRunnerTests
 {
+    private static readonly Guid _node = Guid.NewGuid();
+    private readonly DatabaseGate _gate = new();
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -22,7 +25,7 @@ public sealed class MigrationRunnerTests
 
         await runner.RunAsync(Ct);
 
-        provider.Events.ShouldBe(["lock default", "bootstrap default [wp_alpha,wp_beta,wp_gamma]", "migrate Alpha", "migrate Beta", "migrate Gamma", "install revisions", "unlock default"]);
+        provider.Events.ShouldBe(["lock default", "enter 1.2", "bootstrap default [wp_alpha,wp_beta,wp_gamma]", "migrate Alpha", "migrate Beta", "migrate Gamma", "install revisions", "unlock default"]);
     }
 
     [Fact]
@@ -39,17 +42,77 @@ public sealed class MigrationRunnerTests
         ex.Error.Args["module"].ShouldBe("Beta");
         ex.Error.Args["migration"].ShouldBe("20260101_Second");
         ex.ExitCode.ShouldBe(StorageStartupException.Software);
-        provider.Events.ShouldBe(["lock default", "bootstrap default [wp_alpha,wp_beta,wp_gamma]", "migrate Alpha", "migrate Beta", "unlock default"]);
+        provider.Events.ShouldBe(["lock default", "enter 1.2", "bootstrap default [wp_alpha,wp_beta,wp_gamma]", "migrate Alpha", "migrate Beta", "unlock default"]);
         logs.WithEventId(1211).ShouldHaveSingleItem().Properties["Module"].ShouldBe("Beta");
         logs.WithEventId(1210).ShouldHaveSingleItem().Properties["Module"].ShouldBe("Alpha");
     }
 
-    private static MigrationRunner Runner(FakeStorageProvider provider, IModuleMigrator migrator, params IModuleStorageRegistration[] registrations) =>
+    [Theory]
+    [InlineData("1.4.0.0")]
+    [InlineData("2.0.0.0")]
+    public async Task CLU_U_075_A_program_that_does_not_understand_the_database_changes_nothing(string database)
+    {
+        using var logs = new LogCollector();
+        var provider = new FakeStorageProvider();
+        provider.Versions.Database = Version.Parse(database);
+
+        var ex = await Should.ThrowAsync<StorageStartupException>(() => Runner(provider, new RecordingMigrator(provider.Events), logs, Registration("Alpha", 1)).RunAsync(Ct));
+
+        (ex.Error.Code.Value, ex.ExitCode).ShouldBe((StorageErrors.ProgramTooOldCode, StorageStartupException.Software));
+        (ex.Error.Args["program"], ex.Error.Args["database"]).ShouldBe(("1.2", database));
+        provider.Events.ShouldBe(["lock default", "unlock default"]);
+        _gate.Opened.IsCompleted.ShouldBeFalse("nobody else writes either");
+        logs.WithEventId(1227).ShouldHaveSingleItem().RenderedMessage.ShouldContain($"Install Watchpoint {database}");
+    }
+
+    [Theory]
+    [InlineData(null, "1.2")]
+    [InlineData("0.3", "1.2")]
+    [InlineData("1.0", "1.2")]
+    [InlineData("1.2", "1.2")]
+    [InlineData("1.3", "1.3")]
+    public async Task CLU_U_075_A_database_of_any_older_version_or_the_next_one_is_used(string? database, string after)
+    {
+        var provider = new FakeStorageProvider();
+        provider.Versions.Database = database is null ? null : Version.Parse(database);
+
+        // Its own entry of before the update, and nodes of the neighbouring versions.
+        provider.Versions.Running.AddRange([new(_node, "node-1", new Version(1, 0)), new(Guid.NewGuid(), "node-2", new Version(1, 1)), new(Guid.NewGuid(), "node-3", new Version(1, 3))]);
+
+        await Runner(provider, new RecordingMigrator(provider.Events), Registration("Alpha", 1)).RunAsync(Ct);
+
+        provider.Events.ShouldContain("migrate Alpha");
+        _gate.Opened.IsCompleted.ShouldBeTrue();
+        provider.Versions.Database.ShouldBe(Version.Parse(after), "an older program does not set it back");
+    }
+
+    [Fact]
+    public async Task CLU_U_076_A_database_is_not_migrated_under_a_running_node_that_would_not_understand_it()
+    {
+        using var logs = new LogCollector();
+        var provider = new FakeStorageProvider();
+        provider.Versions.Database = new Version(1, 1);
+        provider.Versions.Running.AddRange([new(Guid.NewGuid(), "node-2", new Version(1, 0)), new(Guid.NewGuid(), "node-3", new Version(1, 1))]);
+        var runner = Runner(provider, new RecordingMigrator(provider.Events), logs, Registration("Alpha", 1));
+
+        var ex = await Should.ThrowAsync<StorageStartupException>(() => runner.RunAsync(Ct));
+
+        (ex.Error.Code.Value, ex.ExitCode).ShouldBe((StorageErrors.NodesTooOldCode, StorageStartupException.TempFail));
+        ex.Error.Args["nodes"].ShouldBe("node-2 (1.0)");
+        provider.Events.ShouldBe(["lock default", "unlock default"]);
+        logs.WithEventId(1228).ShouldHaveSingleItem();
+
+        provider.Versions.Running.RemoveAt(0);
+        await runner.RunAsync(Ct);
+        provider.Events.ShouldContain("migrate Alpha");
+    }
+
+    private MigrationRunner Runner(FakeStorageProvider provider, IModuleMigrator migrator, params IModuleStorageRegistration[] registrations) =>
         Runner(provider, migrator, new LogCollector(), registrations);
 
-    private static MigrationRunner Runner(FakeStorageProvider provider, IModuleMigrator migrator, LogCollector logs,
+    private MigrationRunner Runner(FakeStorageProvider provider, IModuleMigrator migrator, LogCollector logs,
         params IModuleStorageRegistration[] registrations) =>
-        new(Holder(Settings(), true, provider), registrations, migrator, Logger<MigrationRunner>(logs));
+        new(Holder(Settings(), true, provider), registrations, migrator, new StorageProgram(_node, "node-1", new Version(1, 2)), _gate, Logger<MigrationRunner>(logs));
 
     private static ModuleStorageRegistration<TestModuleContext> Registration(string module, int order) =>
         new ModuleStorageRegistration<TestModuleContext>(module, new Dictionary<string, Type> { ["postgres"] = typeof(TestModuleContext) }, order);

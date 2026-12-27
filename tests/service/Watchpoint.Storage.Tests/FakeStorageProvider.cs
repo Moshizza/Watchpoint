@@ -54,6 +54,15 @@ internal sealed class FakeStorageProvider(string id = "postgres", bool schemas =
     /// <summary>The revisions, scripted.</summary>
     public FakeRevisionStore Revisions { get; } = new();
 
+    /// <summary>The versions, scripted.</summary>
+    public FakeVersionStore Versions { get; } = new();
+
+    public IVersionStore CreateVersionStore(DatabaseDefinition db)
+    {
+        Versions.Events = Events;
+        return Versions;
+    }
+
     public IRevisionStore CreateRevisionStore(DatabaseDefinition db)
     {
         Revisions.Events = Events;
@@ -88,5 +97,39 @@ internal sealed class FakeStorageProvider(string id = "postgres", bool schemas =
             provider.Events.Add($"unlock {key}");
             return ValueTask.CompletedTask;
         }
+    }
+}
+
+/// <summary>The versions of a database without a database.</summary>
+internal sealed class FakeVersionStore : IVersionStore
+{
+    public List<string> Events { get; set; } = [];
+
+    public Version? Database { get; set; }
+
+    public List<StorageProgram> Running { get; } = [];
+
+    public Exception? Fails { get; set; }
+
+    public Task<DatabaseVersions> ReadAsync(Guid node, CancellationToken ct) =>
+        Task.FromResult(new DatabaseVersions(Database, [.. Running.Where(r => r.Node != node)]));
+
+    public Task EnterAsync(StorageProgram program, CancellationToken ct)
+    {
+        Events.Add($"enter {program.Version}");
+        Database = Database is null || Database < program.Version ? program.Version : Database;
+        return Task.CompletedTask;
+    }
+
+    public Task<Version?> BeatAsync(StorageProgram program, CancellationToken ct)
+    {
+        Events.Add("beat");
+        return Fails is null ? Task.FromResult(Database) : throw Fails;
+    }
+
+    public Task LeaveAsync(Guid node, CancellationToken ct)
+    {
+        Events.Add("leave");
+        return Fails is null ? Task.CompletedTask : throw Fails;
     }
 }

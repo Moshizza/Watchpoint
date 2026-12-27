@@ -20,6 +20,12 @@ public static class StorageErrors
     /// <summary><c>storage.migration.lock_timeout</c>.</summary>
     public const string MigrationLockTimeoutCode = "storage.migration.lock_timeout";
 
+    /// <summary><c>storage.version.program_too_old</c>.</summary>
+    public const string ProgramTooOldCode = "storage.version.program_too_old";
+
+    /// <summary><c>storage.version.nodes_too_old</c>.</summary>
+    public const string NodesTooOldCode = "storage.version.nodes_too_old";
+
     /// <summary><c>storage.concurrency.conflict</c>.</summary>
     public const string ConcurrencyConflictCode = "storage.concurrency.conflict";
 
@@ -55,6 +61,20 @@ public static class StorageErrors
     /// <returns>The error.</returns>
     public static Error MigrationFailed(string module, string migration) =>
         Error.Create(ErrorKind.Internal, MigrationFailedCode, ("module", module), ("migration", migration));
+
+    /// <summary>The database was migrated by a version that this program does not understand.</summary>
+    /// <param name="program">The version of this program.</param>
+    /// <param name="database">The version of the database.</param>
+    /// <returns>The error.</returns>
+    public static Error ProgramTooOld(string program, string database) =>
+        Error.Create(ErrorKind.Conflict, ProgramTooOldCode, ("program", program), ("database", database));
+
+    /// <summary>Nodes that run now would not understand the database after this program has migrated it.</summary>
+    /// <param name="program">The version of this program.</param>
+    /// <param name="nodes">The nodes with their versions.</param>
+    /// <returns>The error.</returns>
+    public static Error NodesTooOld(string program, string nodes) =>
+        Error.Create(ErrorKind.Conflict, NodesTooOldCode, ("program", program), ("nodes", nodes));
 
     /// <summary>The migration lock could not be acquired in time.</summary>
     /// <param name="database">The database key.</param>

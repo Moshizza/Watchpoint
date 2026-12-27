@@ -1,13 +1,16 @@
 using Microsoft.Extensions.Logging;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Storage.Internal;
 
-/// <summary>Migration procedure (spec STO §6.3): per database lock → bootstrap → module migrations in order → release.</summary>
+/// <summary>Migration procedure (spec STO §6.3): per database lock → versions → bootstrap → module migrations in order → release.</summary>
 internal sealed class MigrationRunner(
     StoreMapHolder holder,
     IEnumerable<IModuleStorageRegistration> registrations,
     IModuleMigrator migrator,
+    StorageProgram program,
+    DatabaseGate gate,
     ILogger<MigrationRunner> logger)
 {
     /// <summary>How long a node waits for another node's migrations.</summary>
@@ -33,7 +36,8 @@ internal sealed class MigrationRunner(
         var configuration = map.Database(StoreKind.Configuration);
         var ordered = registrations.OrderBy(r => r.Order).ThenBy(r => r.Module, StringComparer.Ordinal).ToList();
 
-        foreach (var db in map.UsedDatabases)
+        // The configuration database first: it says whether this program may write at all.
+        foreach (var db in map.UsedDatabases.OrderBy(d => d.Key != configuration.Key))
         {
             var provider = map.ProviderOf(db);
             var isConfiguration = string.Equals(db.Key, configuration.Key, StringComparison.Ordinal);
@@ -42,6 +46,11 @@ internal sealed class MigrationRunner(
                 ?? throw new StorageStartupException(StorageErrors.MigrationLockTimeout(db.Key), StorageStartupException.Software);
             await using (handle.ConfigureAwait(false))
             {
+                if (isConfiguration)
+                {
+                    await EnterAsync(provider.CreateVersionStore(db), ct).ConfigureAwait(false);
+                }
+
                 var schemas = isConfiguration ? ordered.Select(r => provider.Naming.SchemaFor(r.Module)).ToList() : [];
                 var stores = map.Bindings.Where(b => b.DatabaseKey == db.Key).Select(b => b.Kind).ToList();
                 await provider.BootstrapAsync(db, schemas, stores, ct).ConfigureAwait(false);
@@ -59,6 +68,31 @@ internal sealed class MigrationRunner(
                 await provider.CreateRevisionStore(db).InstallAsync(ConfigurationParts.Tables, ct).ConfigureAwait(false);
             }
         }
+    }
+
+    /// <summary>
+    /// Refuses before anything is written. A database of any older version is migrated, as after a restore, unless a node runs on it that would not
+    /// understand it afterwards. The version is written before the first migration: one that stops half way has changed the database as well.
+    /// </summary>
+    private async Task EnterAsync(IVersionStore store, CancellationToken ct)
+    {
+        var versions = await store.ReadAsync(program.Node, ct).ConfigureAwait(false);
+        if (versions.Database is { } database && database > program.Version && !VersionCompatibility.WorkTogether(database, program.Version))
+        {
+            StorageLog.ProgramTooOld(logger, program.Version, database);
+            throw new StorageStartupException(StorageErrors.ProgramTooOld(program.Version.ToString(), database.ToString()), StorageStartupException.Software);
+        }
+
+        var old = versions.Running.Where(r => r.Version < program.Version && !VersionCompatibility.WorkTogether(r.Version, program.Version)).ToList();
+        if (old.Count > 0)
+        {
+            var nodes = string.Join(", ", old.Select(r => $"{r.Name} ({r.Version})"));
+            StorageLog.NodesTooOld(logger, program.Version, nodes);
+            throw new StorageStartupException(StorageErrors.NodesTooOld(program.Version.ToString(), nodes), StorageStartupException.TempFail);
+        }
+
+        await store.EnterAsync(program, ct).ConfigureAwait(false);
+        gate.Open();
     }
 
     private async Task MigrateModuleAsync(IModuleStorageRegistration registration, CancellationToken ct)

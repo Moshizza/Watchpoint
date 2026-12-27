@@ -84,6 +84,11 @@ public interface IStorageProvider
     /// <param name="db">The database of the configuration store.</param>
     /// <returns>The revisions.</returns>
     IRevisionStore CreateRevisionStore(DatabaseDefinition db);
+
+    /// <summary>Creates the versions kept on <paramref name="db"/> (spec STO §6.3).</summary>
+    /// <param name="db">The database of the configuration store.</param>
+    /// <returns>The versions.</returns>
+    IVersionStore CreateVersionStore(DatabaseDefinition db);
 }
 
 /// <summary>Connection pool statistics.</summary>
