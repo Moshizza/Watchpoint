@@ -1048,8 +1048,8 @@ describe('import and export', () => {
     await screen.findByText('Camera 1');
     const user = userEvent.setup();
     await user.click(screen.getByRole('checkbox', { name: named('Select Camera 1') }));
-    const dialog = await openDialog(user, 'JSON bundle');
-    await user.click(within(dialog).getByRole('button', { name: named('Export 1 object as JSON') }));
+    const dialog = await openDialog(user, 'Bundle');
+    await user.click(within(dialog).getByRole('button', { name: named('Export 1 object') }));
     await waitFor(() => {
       expect(saved).toHaveLength(1);
     });
@@ -1060,7 +1060,7 @@ describe('import and export', () => {
     expect(saved[0]?.name).toBe('watchpoint-config.json');
 
     await user.upload(
-      within(dialog).getByLabelText('Bundle file (JSON)'),
+      within(dialog).getByLabelText('Bundle file (JSON or ZIP)'),
       file(JSON.stringify(bundle), 'b.json', 'application/json'),
     );
     const summary = await within(dialog).findByTestId('bundle-summary');
@@ -1074,5 +1074,124 @@ describe('import and export', () => {
       { bundle, dryRun: true },
       { bundle, dryRun: false },
     ]);
+  });
+
+  const zipRoutes = (
+    seen: string[],
+    refused?: Response,
+  ): NonNullable<NonNullable<Parameters<typeof renderRegistry>[0]>['routes']> => ({
+    'POST /api/v1/files/uploads': () => ({ uploadId: 'u1', chunkSize: 4, fileId: null }),
+    'PUT /api/v1/files/uploads/{id}': ({ request }) => {
+      seen.push(request.headers.get('Content-Range') ?? '');
+      return {};
+    },
+    'POST /api/v1/files/uploads/{id}/complete': () =>
+      refused ?? new Response(JSON.stringify({ jobId: 'j1' }), { status: 202 }),
+    'GET /api/v1/jobs/{id}': () => ({ jobId: 'j1', status: 'succeeded' }),
+    'GET /api/v1/files/uploads/{id}': () => ({ uploadId: 'u1', chunkSize: 4, fileId: 'f1' }),
+    'DELETE /api/v1/files/uploads/{id}': () => {
+      seen.push('cancelled');
+      return new Response(null, { status: 204 });
+    },
+    'POST /api/v1/config/import': ({ body }) => ({
+      items: [],
+      creates: 1,
+      updates: 0,
+      unchanged: 0,
+      matched: 0,
+      conflicts: 0,
+      files: 2,
+      unmappedReferences: [],
+      secrets: [],
+      draft: (body as { dryRun: boolean }).dryRun ? null : 'd9',
+    }),
+    'GET /api/v1/drafts/{id}': () => draftOf({ id: 'd9' }),
+  });
+
+  it('UIF-U-194 a bundle with files is sent once, in pieces, for the check and the import', async () => {
+    const seen: string[] = [];
+    const h = await renderRegistry({ initialEntries: ['/config/devices'], routes: zipRoutes(seen) });
+    await screen.findByText('Camera 1');
+    const user = userEvent.setup();
+    const dialog = await openDialog(user, 'Bundle');
+    await user.upload(
+      within(dialog).getByLabelText('Bundle file (JSON or ZIP)'),
+      file('PK 34567890', 'plans.zip', 'application/zip'),
+    );
+    await within(dialog).findByTestId('bundle-summary');
+    expect(plain(dialog.textContent)).toContain('2 files are stored with it.');
+    expect(seen).toEqual(['bytes 0-3/11', 'bytes 4-7/11', 'bytes 8-10/11']);
+    expect(h.server.requests.find((r) => r.url.pathname === '/api/v1/files/uploads')?.body).toEqual({
+      name: 'plans.zip',
+      category: 'config.import',
+      size: 11,
+      contentType: 'application/zip',
+    });
+    await user.click(within(dialog).getByRole('button', { name: 'Apply to a new draft' }));
+    await waitFor(() => {
+      expect(h.storage.data.get('config.activeDraft.user-1')).toBe('d9');
+    });
+    expect(h.server.requests.filter((r) => r.url.pathname === '/api/v1/config/import').map((r) => r.body)).toEqual([
+      { file: 'f1', dryRun: true },
+      { file: 'f1', dryRun: false },
+    ]);
+  });
+
+  it('UIF-U-195 an upload that is refused is cancelled and says why', async () => {
+    const seen: string[] = [];
+    const problem = new Response(JSON.stringify({ code: 'files.quota.exceeded', args: { limit: 1 } }), { status: 422 });
+    const h = await renderRegistry({ initialEntries: ['/config/devices'], routes: zipRoutes(seen, problem) });
+    await screen.findByText('Camera 1');
+    const user = userEvent.setup();
+    const dialog = await openDialog(user, 'Bundle');
+    await user.upload(
+      within(dialog).getByLabelText('Bundle file (JSON or ZIP)'),
+      file('PK 3', 'plans.zip', 'application/zip'),
+    );
+    await within(dialog).findByRole('alert');
+    expect(seen.at(-1)).toBe('cancelled');
+    expect(h.server.requests.some((r) => r.url.pathname === '/api/v1/config/import')).toBe(false);
+  });
+
+  it.each([
+    ['a piece is on its way', 'PUT /api/v1/files/uploads/{id}', 'bytes 0-3/11'],
+    ['its job runs', 'GET /api/v1/jobs/{id}', 'bytes 8-10/11'],
+  ])('UIF-U-196 closing the dialog while %s stops the upload', async (_, route, last) => {
+    const seen: string[] = [];
+    const routes = zipRoutes(seen);
+    const usual = routes[route];
+    let waiting = false;
+    let go: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (go = resolve));
+    routes[route] = async (request) => {
+      const answer = await usual?.(request);
+      waiting = true;
+      await gate;
+      return route.startsWith('GET') ? { jobId: 'j1', status: 'running' } : (answer ?? {});
+    };
+    const h = await renderRegistry({ initialEntries: ['/config/devices'], routes });
+    await screen.findByText('Camera 1');
+    const user = userEvent.setup();
+    const dialog = await openDialog(user, 'Bundle');
+    await user.upload(
+      within(dialog).getByLabelText('Bundle file (JSON or ZIP)'),
+      file('PK 34567890', 'plans.zip', 'application/zip'),
+    );
+    await waitFor(() => {
+      expect(waiting).toBe(true);
+    });
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByTestId('import-export')).toBeNull();
+    });
+    go();
+
+    await waitFor(() => {
+      expect(seen.at(-1)).toBe('cancelled');
+    });
+    expect(seen.at(-2)).toBe(last);
+    expect(h.server.requests.filter((r) => r.url.pathname.startsWith('/api/v1/jobs/')).length).toBeLessThan(2);
+    expect(h.server.requests.some((r) => r.url.pathname === '/api/v1/config/import')).toBe(false);
   });
 });
