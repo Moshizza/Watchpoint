@@ -17,6 +17,9 @@ internal sealed class FileStoreStatus
     /// <summary>The nodes cannot send each other files.</summary>
     public const string CopiesUnreachable = "fileCopiesUnreachable";
 
+    /// <summary>Ends when the node has prepared the store at its start.</summary>
+    public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     public string? Problem { get; set; }
 
     /// <summary>Why this node takes no copies of the other nodes' files.</summary>

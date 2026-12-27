@@ -41,6 +41,14 @@ internal static class FilesLocks
         await SetBlobAsync(db, node, sha256, null, now, ct).ConfigureAwait(false);
     }
 
+    /// <summary>The same, unless the node got it meanwhile, for example with an upload.</summary>
+    public static async Task WantMissingBlobAsync(this FilesDbContext db, Guid node, string sha256, DateTimeOffset since, CancellationToken ct)
+    {
+        await db.LockBlobAsync(node, sha256, ct).ConfigureAwait(false);
+        await db.Blobs.Where(b => b.Node == node && b.Sha256 == sha256 && b.StoredAt == null)
+            .ExecuteUpdateAsync(s => s.SetProperty(b => b.WantedAt, since), ct).ConfigureAwait(false);
+    }
+
     private static Task<int> SetBlobAsync(FilesDbContext db, Guid node, string sha256, DateTimeOffset? stored, DateTimeOffset? wanted, CancellationToken ct) =>
         db.Blobs.Where(b => b.Node == node && b.Sha256 == sha256)
             .ExecuteUpdateAsync(s => s.SetProperty(b => b.StoredAt, stored).SetProperty(b => b.WantedAt, wanted), ct);

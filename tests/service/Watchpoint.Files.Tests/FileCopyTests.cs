@@ -236,6 +236,14 @@ public sealed class FileCopyTests : IDisposable
         File.Exists(_b.PathOf(bad)).ShouldBeFalse();
         _way.Sent.ShouldBe([good.Sha256]);
 
+        // The right content is put back by hand: found within the hour, without a restart.
+        await File.WriteAllBytesAsync(_a.PathOf(bad), Png(200, 2), Ct);
+        await SettleAsync(_a, _b);
+        File.Exists(_b.PathOf(bad)).ShouldBeFalse();
+        _h.Clock.Advance(TimeSpan.FromHours(1));
+        await SettleAsync(_a, _b);
+        File.Exists(_b.PathOf(bad)).ShouldBeTrue();
+
         // The disk of the second node is replaced by an empty one.
         Directory.Delete(_b.Directory, recursive: true);
         await SettleAsync(_a, _b);

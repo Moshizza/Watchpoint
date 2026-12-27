@@ -106,6 +106,14 @@ public static class FilesModule
         return services.GetRequiredService<StoreIdentity>().CheckAsync(ct);
     }
 
+    /// <summary>Lets this node copy files from and to the others, after the other steps of the start; nothing on a single node.</summary>
+    /// <param name="services">The node service provider.</param>
+    public static void StartCopies(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.GetRequiredService<FileStoreStatus>().Started.TrySetResult();
+    }
+
     private static FilesSettings ReadSettings(IConfigurationSection section, string directory, NodeId node)
     {
         var minFree = Bytes(section, "MinFreeBytes") ?? FilesSettings.DefaultMinFreeBytes;

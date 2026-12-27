@@ -29,6 +29,8 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
     /// <summary>How long one of the nodes that have a content is the one to send it; then it is the turn of the next.</summary>
     private static readonly TimeSpan _turn = TimeSpan.FromMinutes(1);
 
+    private static readonly TimeSpan _askAnewAfter = TimeSpan.FromHours(1);
+
     private const int BatchSize = 200;
 
     /// <summary>After so many bytes a step ends and what is new is looked for: a new file does not wait for all the old ones.</summary>
@@ -40,6 +42,7 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
     private readonly ConcurrentDictionary<string, TaskCompletionSource> _awaited = new(StringComparer.Ordinal);
     private readonly Channel<bool> _news = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
     private DateTimeOffset? _silentSince;
+    private DateTimeOffset? _askedAnew;
     private volatile Count? _counted;
 
     private Guid Node => settings.Node.Value;
@@ -155,6 +158,14 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
 
+        // From time to time from the start: content that was asked for in vain may be on this disk again.
+        if (_askedAnew is not { } last || time.GetUtcNow() - last >= _askAnewAfter)
+        {
+            await db.Blobs.Where(b => b.Node == Node && b.WantedAt != null)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.WantedAt, (DateTimeOffset?)null), ct).ConfigureAwait(false);
+            _askedAnew = time.GetUtcNow();
+        }
+
         // What only a stopped node has is not asked for: it would keep the place of what can be had.
         var others = Others();
         var missing = await Copied(db).Where(f => !db.Blobs.Any(b => b.Node == Node && b.Sha256 == f.Sha256 && b.StoredAt != null))
@@ -193,7 +204,7 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
             if (!file.Wanted)
             {
                 // The time of the file, not of the question: new files come first, and what somebody reads now before all.
-                await db.WantBlobAsync(Node, file.Sha256, file.CreatedAt, ct).ConfigureAwait(false);
+                await db.WantMissingBlobAsync(Node, file.Sha256, file.CreatedAt, ct).ConfigureAwait(false);
                 asked = true;
             }
         }
