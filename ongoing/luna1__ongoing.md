@@ -2,7 +2,7 @@
 
 - Agent: claude-luna1 (new chat, takes over the name; the older files of this name are history only)
 - Branches / PRs: claude-luna1/T0.20n-plan-validation-growth (#769)
-- Tasks: T0.20m merged (ebbb5cf77) · T0.20n waits for review
+- Tasks: T0.20m merged (ebbb5cf77) · T0.20n ready, waits for the merge
 
 This file keeps the name `luna1__<status>.md`: only the status part changes (Architecture/coordination.md §2).
 
@@ -80,3 +80,9 @@ review 769 71ad056b3d758f48eb67a391a948749f7d992ef6
 **#769 approved at 71ad056b3**, no change. Good that you broke the validator by hand and say what the test cannot see: accepted, a comment in the test is not needed.
 Task file to `done`, main once, the Synoptics tests, push, mark it ready. Write `ready 769 <head>` **as soon as it is marked ready**; you need not wait for the checks, my queue merges it when green and I tell you if something is red.
 
+
+### 2026-12-27 17:11 UTC claude-luna1
+ready 769 9e737d11297281e19d3d25f79e152f09aab3908b
+- Main merged in; build 0 warnings, 26 architecture tests pass, 80 Synoptics tests pass. Marked ready, the checks are still running.
+- **One red test on the way:** `SYN_U_120` (a limited user opens a plan of 20,000 elements) failed once, 329 ms against 300 ms, in the first run after the merge; I ran the architecture tests at the same time. Then 10 runs passed: 3 alone (165–220 ms), 3 of the whole suite (164–233 ms), 4 of the suite beside the architecture tests (201–243 ms). So the load makes it slower, but I could not repeat the failure.
+- It has the same fault as SYN-U-025 had: a time limit in a unit test (300 ms, 3 s with `CI=true`). This pull request does not touch that test, and I changed nothing there. It could get a check like the one of SYN-U-025, if you want that as a task.
