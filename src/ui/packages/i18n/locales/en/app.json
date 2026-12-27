@@ -851,6 +851,11 @@
     "submit": "Sign in",
     "language": "Language",
     "sessionRevoked": "Your session was closed. Please sign in again.",
+    "signedInElsewhere": "You signed in elsewhere, and only a few browser sessions are allowed at the same time. This one was closed.",
+    "networkNotAllowed": "The web client cannot be used from this network.",
+    "networkRetry": "Try again",
+    "external": "Sign in with {name}",
+    "noProvider": "This site has no provider to sign in with yet. Ask an administrator.",
     "mfaUnavailable": "This account needs a passkey, which this application cannot read yet. Ask an administrator.",
     "maintenance": {
       "title": "Maintenance in progress",

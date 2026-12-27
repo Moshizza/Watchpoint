@@ -120,7 +120,7 @@ Behaviour:
 - Ignores deltas with sequence ≤ the last snapshot; one ≤ the last applied delta was overtaken, so the client subscribes
   again for a fresh snapshot, with a back-off (API §8.4, T1.25d). Applies snapshot chunks in order; on `Resync`,
   clears local state and waits for the new snapshot.
-- `Closing` reasons: `sessionRevoked`/`maintenance` → stop reconnecting and notify the app
+- `Closing` reasons: `sessionRevoked`/`signedInElsewhere`/`networkNotAllowed`/`maintenance` → stop reconnecting and notify the app
   (sign-out or maintenance screen); `tokenExpired` → refresh then reconnect; `overloaded`/
   `shutdown` → reconnect with back-off.
 

@@ -57,7 +57,10 @@ export interface AuthProvider {
   ): Promise<{ result: SignInResult; recoveryCodes: readonly string[] }>;
   /** Completes a sign-in that answered `changePassword`. */
   changePassword(changeToken: string, newPassword: string): Promise<SignInResult>;
-  signOut(): Promise<void>;
+  /** Signs in with the one-time code an external provider's sign-in came back with (spec IDN §9). */
+  exchangeExternal(exchangeCode: string): Promise<SignInResult>;
+  /** `ended`: the node has ended the session already; only this client forgets it, and asks the node nothing. */
+  signOut(options?: { ended?: boolean }): Promise<void>;
   readonly session: SessionInfo | undefined;
   subscribe(listener: (session: SessionInfo | undefined) => void): () => void;
 }
@@ -69,6 +72,8 @@ export interface AuthProvider {
 export interface PlatformTokenStore {
   /** Web only: the value of the readable cookie; `undefined` when there is no session to go on with. */
   csrfToken?(): string | undefined;
+  /** Web only: runs a refresh while no other tab of the browser does; the tabs share the cookie. */
+  exclusive?<T>(run: () => Promise<T>): Promise<T>;
   loadRefreshToken(): Promise<string | undefined>;
   saveRefreshToken(token: string | undefined): Promise<void>;
 }
@@ -228,7 +233,7 @@ export function createAuthProvider(
   };
 
   const refresh = (): Promise<boolean> => {
-    refreshing ??= doRefresh().finally(() => {
+    refreshing ??= (store.exclusive?.(doRefresh) ?? doRefresh()).finally(() => {
       refreshing = undefined;
     });
     return refreshing;
@@ -296,9 +301,18 @@ export function createAuthProvider(
         })) as OutcomeBody,
       );
     },
-    async signOut() {
+    async exchangeExternal(exchangeCode) {
+      restored = true;
+      return outcome(
+        (await api.request('POST', '/api/v1/auth/oidc/exchange', {
+          body: { exchangeCode, ...identity(), ...named() },
+          anonymous: true,
+        })) as OutcomeBody,
+      );
+    },
+    async signOut(how) {
       try {
-        if (accessToken !== undefined) {
+        if (accessToken !== undefined && how?.ended !== true) {
           await api.request('POST', '/api/v1/auth/sign-out', {});
         }
       } finally {

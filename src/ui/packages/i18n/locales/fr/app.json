@@ -851,6 +851,11 @@
     "submit": "Se connecter",
     "language": "Langue",
     "sessionRevoked": "Votre session a été fermée. Veuillez vous reconnecter.",
+    "signedInElsewhere": "Vous vous êtes connecté ailleurs, et le nombre de sessions de navigateur simultanées est limité. Celle-ci a été fermée.",
+    "networkNotAllowed": "Le client web ne peut pas être utilisé depuis ce réseau.",
+    "networkRetry": "Réessayer",
+    "external": "Se connecter avec {name}",
+    "noProvider": "Ce site n'a pas encore de fournisseur de connexion. Demandez à un administrateur.",
     "mfaUnavailable": "Ce compte demande une clé d’accès, que cette application ne sait pas encore lire. Adressez-vous à un administrateur.",
     "maintenance": {
       "title": "Maintenance en cours",

@@ -85,6 +85,7 @@ export interface OperationPlatform {
 | Site header | Site name from `/system/info`; desktop shows the selected connection profile (DSK) |
 | Language selector | en / fr / ar, switches immediately (RTL for ar), remembered per workstation |
 | Login, password | Required; password field with show/hide; Enter submits |
+| Providers | Web client only (WEB §4): a button for each; without password sign-in (`webSsoOnly`) no login and password |
 | Errors | `translateError` (e.g. "Login or password incorrect.", "Account locked until 10:42.") |
 | Steps | `next: changePassword` → change password form with policy hints from field errors; `next: mfa`, `next: mfaEnrolment` → §4.1.1. The idle lock has the same steps |
 | Maintenance | Error `maintenance.active` → full-page message with initiator, reason, expected end (time zone of the workstation); the same when a maintenance closes the session. It asks `GET /system/status` every 30 s and gives the form back, without the password, at the end; *Sign in with another account* gives it back at once, for who keeps access (MNT §5.4) |
@@ -114,7 +115,7 @@ Layout per [desktop client §3.1](../../docs/clients/desktop-client.md#31-main-w
 | Global search (Ctrl+K) | Searches devices (REG text), locations; results grouped; Enter opens |
 | User menu | Language, theme (dark/light/high contrast), time display (user vs site time zone), about (versions), sign out |
 | Connection banner | From `LiveClient` status and REST failures: red banner "Connection to the server lost — reconnecting… Last update 10:41:05"; all live values show a stale marker while disconnected |
-| Session events | `Closing(sessionRevoked)` → sign-in page with message; idle lock (SessionPolicy.IdleLock) → lock overlay requiring password (re-sign-in reusing the session if still valid) |
+| Session events | `Closing(sessionRevoked)`, `Closing(signedInElsewhere)` → sign-in page with message; `Closing(networkNotAllowed)` → WEB §4; idle lock (SessionPolicy.IdleLock) → lock overlay requiring password (re-sign-in reusing the session if still valid) |
 | Preferences | Panel sizes, last route, favourites stored through `platform.storage` per user id |
 
 ## 5. Device explorer (part 1)

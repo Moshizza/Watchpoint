@@ -14,6 +14,8 @@ export interface OperationAppProps extends Omit<OperationServices, 'extensions' 
   /** Memory history for tests and the desktop shell; the browser history otherwise. */
   initialEntries?: string[];
   queryClient?: QueryClient;
+  /** The path the app is served at, for the browser history (`/app/web`). */
+  basename?: string;
 }
 
 /** Root of the operation UI: providers and the route tree. The hosting app supplies the platform adapter. */
@@ -31,6 +33,7 @@ export function OperationApp(props: OperationAppProps) {
     navigation,
     initialEntries,
     queryClient,
+    basename,
   } = props;
   const liveStatus = useMemo(() => suppliedStatus ?? createLiveStatusFeed(), [suppliedStatus]);
   const services = useMemo<OperationServices>(
@@ -55,8 +58,10 @@ export function OperationApp(props: OperationAppProps) {
   const manager = useMemo(() => createDeviceStateManager({ client: live }), [live]);
   const router = useMemo(() => {
     const routes = createOperationRoutes();
-    return initialEntries === undefined ? createBrowserRouter(routes) : createMemoryRouter(routes, { initialEntries });
-  }, [initialEntries]);
+    return initialEntries === undefined
+      ? createBrowserRouter(routes, basename === undefined ? {} : { basename })
+      : createMemoryRouter(routes, { initialEntries });
+  }, [initialEntries, basename]);
 
   return (
     <OperationContext.Provider value={services}>
