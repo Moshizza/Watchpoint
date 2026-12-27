@@ -62,8 +62,13 @@ export interface AuthProvider {
   subscribe(listener: (session: SessionInfo | undefined) => void): () => void;
 }
 
-/** Provided by the app: the desktop keeps the refresh token in the OS keychain; the web keeps none. */
+/**
+ * Provided by the app: the desktop keeps the refresh token in the OS keychain. The web client never has it (spec WEB §4): the
+ * browser keeps it in a cookie that no script can read, and `csrfToken` gives the value that goes with it.
+ */
 export interface PlatformTokenStore {
+  /** Web only: the value of the readable cookie; `undefined` when there is no session to go on with. */
+  csrfToken?(): string | undefined;
   loadRefreshToken(): Promise<string | undefined>;
   saveRefreshToken(token: string | undefined): Promise<void>;
 }
@@ -84,7 +89,8 @@ export interface AuthProviderOptions {
 interface TokensBody {
   accessToken: string;
   accessExpiresAt: string;
-  refreshToken: string;
+  /** `null` for the web client: the node sets a cookie. */
+  refreshToken: string | null;
   sessionId: string;
   user?: SessionUser | null;
 }
@@ -98,6 +104,9 @@ interface OutcomeBody {
 }
 
 const refreshMarginMs = 60_000;
+/** Another tab renewed the shared cookie at the same moment: the new one is there after its answer. */
+const otherTabMs = 250;
+const superseded = 'identity.refresh.superseded';
 
 /** Creates the authentication provider: tokens live in memory only; single-flight refresh (spec UIC §6). */
 export function createAuthProvider(
@@ -120,7 +129,7 @@ export function createAuthProvider(
     workstationId: client.workstationId ?? null,
   });
   const named = () => (client.workstationName === undefined ? {} : { workstationName: client.workstationName });
-  // The web keeps its refresh token in memory only; desktop and mobile persist it through the platform store.
+  // The web client's refresh token is a cookie; desktop and mobile persist it through the platform store.
   const persists = client.kind !== 'web';
 
   const publish = (next: SessionInfo | undefined) => {
@@ -141,9 +150,9 @@ export function createAuthProvider(
 
   const accept = async (tokens: TokensBody): Promise<SessionInfo> => {
     accessToken = tokens.accessToken;
-    refreshToken = tokens.refreshToken;
+    refreshToken = tokens.refreshToken ?? undefined;
     if (persists) {
-      await store.saveRefreshToken(tokens.refreshToken);
+      await store.saveRefreshToken(refreshToken);
     }
     const next: SessionInfo = {
       sessionId: tokens.sessionId,
@@ -168,6 +177,30 @@ export function createAuthProvider(
     }
   };
 
+  const requestRefresh = async (): Promise<TokensBody> => {
+    if (persists) {
+      return (await api.request('POST', '/api/v1/auth/refresh', {
+        body: { refreshToken, ...identity() },
+        anonymous: true,
+      })) as TokensBody;
+    }
+    const send = async () =>
+      (await api.request('POST', '/api/v1/auth/refresh', {
+        body: identity(),
+        headers: { 'X-Watchpoint-Csrf': store.csrfToken?.() ?? '' },
+        anonymous: true,
+      })) as TokensBody;
+    try {
+      return await send();
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.code !== superseded) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, otherTabMs));
+      return send();
+    }
+  };
+
   const doRefresh = async (): Promise<boolean> => {
     if (!restored) {
       restored = true;
@@ -175,21 +208,17 @@ export function createAuthProvider(
         refreshToken = await store.loadRefreshToken();
       }
     }
-    if (refreshToken === undefined) {
+    if (persists ? refreshToken === undefined : store.csrfToken?.() === undefined) {
       return false;
     }
     try {
-      await accept(
-        (await api.request('POST', '/api/v1/auth/refresh', {
-          body: { refreshToken, ...identity() },
-          anonymous: true,
-        })) as TokensBody,
-      );
+      await accept(await requestRefresh());
       return true;
     } catch (error) {
       // 5xx: the node cannot check the session now (e.g. database down, spec IDN §6.2). The session is not over: the
       // access token still opens the operation side until it ends, and the refresh token works again afterwards.
-      if (error instanceof ApiError && error.status >= 500) {
+      // The same when other tabs of the browser were first twice in a row: the session goes on with their cookie.
+      if (error instanceof ApiError && (error.status >= 500 || error.code === superseded)) {
         return false;
       }
       await clear();

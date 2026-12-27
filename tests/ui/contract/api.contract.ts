@@ -340,16 +340,18 @@ test('X-UIC-API-C-003 auth provider sign-in, refresh rotation and sign-out again
   expect(await refreshStatus(node.url, desktop, secondRefresh ?? '')).toBe(401);
   expect(await refreshStatus(node.url, desktop, firstRefresh ?? '')).toBe(401);
 
-  // Web: the refresh token stays in memory; refresh still rotates the session's tokens.
+  // Web: the refresh token is a cookie the page never sees; a refresh rotates it, the sign-out takes it back.
   const web = await signIn(node.url, 'web');
   expect(web.auth.session?.clientKind).toBe('web');
   const webAccess = await web.auth.getAccessToken();
   expect(await web.auth.refresh()).toBe(true);
   expect(await web.auth.getAccessToken()).not.toBe(webAccess);
+  expect(web.cookies()).toContain('__Host-wp_rt');
   expect(web.savedRefreshToken()).toBeUndefined();
   expect(((await web.api.request('GET', '/api/v1/auth/me')) as { session: { id: string } }).session.id).toBe(
     web.auth.session?.sessionId,
   );
   await web.auth.signOut();
   expect(web.auth.session).toBeUndefined();
+  expect(web.cookies()).toEqual([]);
 });

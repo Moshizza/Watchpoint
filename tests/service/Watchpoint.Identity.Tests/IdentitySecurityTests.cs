@@ -267,6 +267,38 @@ public sealed class IdentitySecurityTests : IDisposable
     }
 
     [Fact]
+    public async Task IDN_U_195_Tabs_of_one_browser_refresh_at_the_same_moment_and_the_session_goes_on()
+    {
+        await _harness.UserDirectory.CreateAsync(new NewUser("tabs.user", "Tabs User"), Password, _systemCtx, Ct);
+        var web = new ClientContext(ClientKind.Web, "browser-1");
+        var signed = (SignInOutcome.Signed)(await _harness.CreateAuthService().SignInLocalAsync(new SignInRequest("tabs.user", Password, web), Ct)).Value;
+        var token = signed.Tokens.RefreshToken;
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(
+            () => _harness.RefreshStore.RotateRefreshTokenAsync(token, web, Ct), Ct)));
+
+        // One gets the new token; the others get nothing, and come again with the cookie that one set.
+        var next = results.Single(r => r.IsSuccess).Value.NewToken;
+        results.Where(r => !r.IsSuccess).ShouldAllBe(r => r.Error.Code.Value == "identity.refresh.superseded");
+        _harness.SessionRegistry.IsRevoked(signed.Tokens.Session).ShouldBeFalse();
+        var later = (await _harness.RefreshStore.RotateRefreshTokenAsync(next, web, Ct)).Value.NewToken;
+
+        // Only the same browser is taken for another tab: anybody else with a used token ends the session, at once.
+        // The same token after ten seconds is a reuse too.
+        _harness.Clock.Advance(TimeSpan.FromSeconds(10));
+        (await _harness.RefreshStore.RotateRefreshTokenAsync(next, web, Ct)).Error.Code.Value.ShouldBe("identity.refresh.superseded");
+        _harness.Clock.Advance(TimeSpan.FromSeconds(1));
+        (await _harness.RefreshStore.RotateRefreshTokenAsync(next, web, Ct)).Error.Code.Value.ShouldBe("identity.refresh.reused");
+        _harness.SessionRegistry.IsRevoked(signed.Tokens.Session).ShouldBeTrue();
+        (await _harness.RefreshStore.RotateRefreshTokenAsync(later, web, Ct)).IsSuccess.ShouldBeFalse();
+
+        var second = (SignInOutcome.Signed)(await _harness.CreateAuthService().SignInLocalAsync(new SignInRequest("tabs.user", Password, web), Ct)).Value;
+        (await _harness.RefreshStore.RotateRefreshTokenAsync(second.Tokens.RefreshToken, web, Ct)).IsSuccess.ShouldBeTrue();
+        (await _harness.RefreshStore.RotateRefreshTokenAsync(second.Tokens.RefreshToken, web with { ClientInstanceId = "browser-2" }, Ct)).Error.Code.Value.ShouldBe("identity.refresh.reused");
+        _harness.SessionRegistry.IsRevoked(second.Tokens.Session).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task IDN_U_108_Rotation_by_another_node_is_detected_through_the_concurrency_token()
     {
         await _harness.UserDirectory.CreateAsync(new NewUser("node.user", "Node User"), Password, _systemCtx, Ct);

@@ -356,9 +356,23 @@ Sign-in algorithm:
 - Binding: refresh requires the same `ClientInstanceId` and client kind as the session; a browser
   request (`BrowserOrigin`) can only refresh a Web session (`identity.refresh.invalid`, nothing
   rotated or revoked).
-- Web client: refresh token in a cookie `wp_rt` (HttpOnly, Secure, SameSite=Strict, Path
-  `/api/v1/auth`); other clients receive it in the response body and store it in OS secure
-  storage.
+- **Web client**: the refresh token is only in the cookie `__Host-wp_rt` (HttpOnly, Secure,
+  SameSite=Strict, Path `/`, which the prefix requires); every answer has `refreshToken: null`.
+  Other clients receive it in the response body and store it in OS secure storage.
+  - The cookie ends with the browser session; the server's lifetimes above apply as well.
+  - Only `POST /auth/refresh` with `clientKind=web` reads it, and takes no token from the body
+    (`common.validation.failed`); for other client kinds the cookie is ignored. No other endpoint
+    accepts it as proof of who somebody is (X-API-IDN-C-003).
+  - The cookie `__Host-wp_csrf` (same attributes, readable by the page) holds a value derived from
+    the refresh token. A refresh must send it in the header `X-Watchpoint-Csrf`; a missing or
+    different value, or a `Sec-Fetch-Site` other than `same-origin`, → 403 `identity.csrf.invalid`,
+    and nothing changes. The node needs no knowledge of the address the browser uses.
+  - Both cookies are replaced by each refresh, and deleted by the sign-out and by a refresh
+    refused with 401. Any other failure leaves them.
+  - **Tabs** of a browser share the cookie. The token a web session rotated at most 10 s ago, sent
+    again by the same `ClientInstanceId`, → 409 `identity.refresh.superseded`: it gives no token and
+    revokes nothing, and the client comes again with the new cookie. After that, or from another
+    client instance, it is a reuse. A race between two nodes is answered the same way.
 
 ```csharp
 public sealed record Session(SessionId Id, UserId UserId, ClientKind ClientKind, string ClientInstanceId,
@@ -478,7 +492,7 @@ the creation fails (e.g. the password of the variable does not meet the policy) 
 | Method and path | Auth | Description |
 |---|---|---|
 | `POST /api/v1/auth/sign-in` | anonymous | Body `{ login, password, clientKind, clientInstanceId, workstationId?, side?, workstationName? }` (`workstationName`: §12) (`side`: `operation` default, or `configuration` — Desktop only, ignored otherwise, MNT §5.1-5.2) → `200 { accessToken, accessExpiresAt, refreshToken?, refreshExpiresAt, sessionId, user }` or `200 { "next": "mfa", mfaToken, methods }` or `200 { "next": "changePassword", changeToken }`; errors 401 with codes |
-| `POST /api/v1/auth/refresh` | refresh token (body or cookie) | Body also takes `side?` (re-declared each refresh, same rules) → new pair, with `user` like every answer that gives tokens |
+| `POST /api/v1/auth/refresh` | refresh token (body; web: cookie, §6.3) | Body also takes `side?` (re-declared each refresh, same rules) → new pair, with `user` like every answer that gives tokens |
 | `POST /api/v1/auth/sign-out` | access token | Revokes the current session |
 | `POST /api/v1/auth/change-password` | access token or `changeToken` | `{ current?, new }` |
 | `GET /api/v1/auth/me` | access token | Current user, session, effective permissions summary (RGT, M3) |
