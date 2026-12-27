@@ -227,19 +227,28 @@ BEGIN
 END $$;
 
 -- The times in which a value was not known (spec HIS §5.1). path: '' the whole device or server, not reachable; '#disabled' the same, disabled;
--- else a property. The entity 00000000-… stands for everything: no node recorded.
+-- '#moved' the time before the device came to its server; else a property. The entity 00000000-… stands for everything: no node recorded.
 CREATE TABLE IF NOT EXISTS wp_history.value_gaps (
   entity_id uuid        NOT NULL,
   path      text        NOT NULL,
   started   timestamptz NOT NULL,
   ended     timestamptz NULL,      -- null while it lasts
-  seq       bigint      NOT NULL,  -- of the record that began it, or 0
   PRIMARY KEY (entity_id, path, started)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS value_gaps_open ON wp_history.value_gaps (entity_id, path) WHERE ended IS NULL;
 
--- Up to when history has recorded; one row.
+-- One row: up to when history has recorded, when a node last ran, and the place in the event log up to which value_gaps is made.
 CREATE TABLE IF NOT EXISTS wp_history.recorded (
-  only_one boolean     PRIMARY KEY DEFAULT true CHECK (only_one),
-  seen     timestamptz NOT NULL
+  only_one   boolean     PRIMARY KEY DEFAULT true CHECK (only_one),
+  seen       timestamptz NOT NULL,
+  alive      timestamptz NOT NULL,
+  generation int         NOT NULL DEFAULT 0,
+  seq        bigint      NOT NULL DEFAULT 0
+);
+
+-- Where a device belongs (its servers and connection, as one id); home is null for a deleted one.
+CREATE TABLE IF NOT EXISTS wp_history.device_homes (
+  device_id uuid        PRIMARY KEY,
+  home      uuid        NULL,
+  changed   timestamptz NOT NULL
 );

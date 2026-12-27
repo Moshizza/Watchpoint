@@ -129,11 +129,12 @@ internal sealed class HistorySeriesReader(
             if (read.TryGetValue(out var points, out var error))
             {
                 var (device, path) = (one.Query.Device.Value, one.Query.Path.Value);
-                var unknown = one.Entities.SelectMany(e => gaps[(e, HistoryGaps.Unreachable)].Concat(gaps[(e, HistoryGaps.Disabled)])).Concat(gaps[(device, path)])
+                var unknown = one.Entities.SelectMany(e => gaps[(e, HistoryGaps.Unreachable)].Concat(gaps[(e, HistoryGaps.Disabled)])).Concat(gaps[(device, path)]).Concat(gaps[(device, HistoryGaps.Moved)])
                     .Select(g => (g.Started, g.Ended ?? DateTimeOffset.MaxValue));
+                var moved = gaps[(device, HistoryGaps.Moved)].Select(g => g.Ended).FirstOrDefault();
                 lines[one.Index] = lines[one.Index] with
                 {
-                    Points = CarriedValues.Fill(points, earlier.TryGetValue((device, path), out var before) ? before : null, unknown, from, until, bucket, one.Holds),
+                    Points = CarriedValues.Fill(points, earlier.TryGetValue((device, path), out var before) ? before : null, unknown, from, until, bucket, moved, one.Holds),
                 };
             }
             else

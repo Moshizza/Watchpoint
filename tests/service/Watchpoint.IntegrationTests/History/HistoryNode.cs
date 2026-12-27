@@ -78,6 +78,7 @@ internal sealed class HistoryNode : IAsyncDisposable
         RetryDelayMin = TimeSpan.FromMilliseconds(100),
         RetryDelayMax = TimeSpan.FromMilliseconds(500),
         LagWarning = TimeSpan.FromSeconds(1),
+        RecordedInterval = TimeSpan.FromMilliseconds(500),
     };
 
     public static Task<HistoryNode> CreateAsync(PostgresDatabase database, PipelineNode pipeline, HistorySettings? settings = null) =>
@@ -98,7 +99,7 @@ internal sealed class HistoryNode : IAsyncDisposable
         var registry = Pipeline.Registry;
         var enrichment = new DictionaryEnrichment(Devices);
         var policies = new PolicyResolver(new NoCatalog(), Store, Settings, TimeProvider.System);
-        var gaps = new GapRecorder(Store);
+        var gaps = new GapRecorder(Store, TimeProvider.System);
         var watch = new RecordingWatch(Store, gaps, Settings, TimeProvider.System, _loggers.CreateLogger<RecordingWatch>());
         var writers = new HistoryWriters(registry, enrichment, new NoCatalog(), Store, policies, new LastStoredCache(1000), _loggers, null, gaps, watch);
         var lag = new LagMonitor(Settings, TimeProvider.System, _metrics, _loggers.CreateLogger<LagMonitor>(), Pipeline.Writer, registry);

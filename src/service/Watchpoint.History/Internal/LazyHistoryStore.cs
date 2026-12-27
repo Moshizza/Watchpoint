@@ -55,12 +55,18 @@ internal sealed class LazyHistoryStore(Func<IHistoryStore> create, HistoryConfig
 
     public Task<HistoryKnown> QueryKnownAsync(HistoryKnownRequest request, TimeSpan timeout, CancellationToken ct) => Inner.QueryKnownAsync(request, timeout, ct);
 
-    public Task WriteGapsAsync(IReadOnlyList<HistoryGapEnd> ends, IReadOnlyList<HistoryGap> gaps, CancellationToken ct) => Inner.WriteGapsAsync(ends, gaps, ct);
+    public Task<HistoryGapState> BeginGapsAsync(DateTimeOffset now, CancellationToken ct) => Inner.BeginGapsAsync(now, ct);
 
-    public Task<IReadOnlyList<(Guid EntityId, string Path)>> GetOpenGapsAsync(CancellationToken ct) => Inner.GetOpenGapsAsync(ct);
+    public Task<IReadOnlyList<(Guid EntityId, string Path)>?> WriteGapsAsync(HistoryGapChange change, CancellationToken ct) => Inner.WriteGapsAsync(change, ct);
 
-    public Task RecordedAsync(DateTimeOffset until, DateTimeOffset runningSince, TimeSpan tolerance, CancellationToken ct) =>
-        Inner.RecordedAsync(until, runningSince, tolerance, ct);
+    public Task<IReadOnlyDictionary<Guid, Guid?>> GetHomesAsync(CancellationToken ct) => Inner.GetHomesAsync(ct);
+
+    public Task WriteHomesAsync(IReadOnlyList<HistoryHome> homes, DateTimeOffset at, CancellationToken ct) => Inner.WriteHomesAsync(homes, at, ct);
+
+    public Task ResumedAsync(DateTimeOffset runningSince, DateTimeOffset? lastBefore, TimeSpan tolerance, CancellationToken ct) =>
+        Inner.ResumedAsync(runningSince, lastBefore, tolerance, ct);
+
+    public Task RecordedAsync(DateTimeOffset until, DateTimeOffset now, CancellationToken ct) => Inner.RecordedAsync(until, now, ct);
 
     public Task<IReadOnlyList<HistoryAlarmStatsRow>> AlarmStatsAsync(HistoryAlarmStatsRequest request, TimeSpan timeout, CancellationToken ct) =>
         Inner.AlarmStatsAsync(request, timeout, ct);

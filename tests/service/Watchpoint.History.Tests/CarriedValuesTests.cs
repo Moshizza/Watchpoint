@@ -15,14 +15,14 @@ public sealed class CarriedValuesTests
     private static SeriesPoint Stored(int minute, decimal value, decimal? last = null) => new(At(minute), null, value, value, value, 1, last ?? value, At(minute));
 
     private static string Line(IEnumerable<SeriesPoint> stored, (decimal, DateTimeOffset)? earlier = null, (double From, double To)[]? gaps = null, double from = 0, double until = 6,
-        TimeSpan? holds = null) =>
-        string.Join(' ', CarriedValues.Fill([.. stored], earlier, (gaps ?? []).Select(g => (At(g.From), At(g.To))), At(from), At(until), _bucket, holds)
+        TimeSpan? holds = null, double? moved = null) =>
+        string.Join(' ', CarriedValues.Fill([.. stored], earlier, (gaps ?? []).Select(g => (At(g.From), At(g.To))), At(from), At(until), _bucket, moved is { } m ? At(m) : null, holds)
             .Select(b => $"{(b.Time - At(0)).TotalMinutes:0}:{b.Avg:0}{(b.Carried ? "c" : "")}"));
 
     [Fact(DisplayName = "HIS_U_081: a bucket without a stored value has the last one before, as minimum, average and maximum, with count 0 and marked")]
     public void HIS_U_081_carried()
     {
-        var filled = CarriedValues.Fill([new SeriesPoint(At(1), null, 1, 2, 4, 3, 3, At(1.9)), Stored(4, 9)], null, [], At(0), At(6), _bucket, null);
+        var filled = CarriedValues.Fill([new SeriesPoint(At(1), null, 1, 2, 4, 3, 3, At(1.9)), Stored(4, 9)], null, [], At(0), At(6), _bucket, null, null);
 
         filled.ShouldBe(
         [
@@ -43,11 +43,11 @@ public sealed class CarriedValuesTests
         Line([], (5, At(-1)), from: 0.5, until: 2).ShouldBe("0:5c 1:5c");
     }
 
-    [Fact(DisplayName = "HIS_U_083: a time in which the value was not known stays a gap; a bucket in which it was known for a part has the value")]
+    [Fact(DisplayName = "HIS_U_083: a bucket at whose end the value was not known is a gap; one at whose end it was known again has it")]
     public void HIS_U_083_gaps()
     {
         // Lost in the middle of bucket 1, back in the middle of bucket 4.
-        Line([Stored(0, 5)], gaps: [(1.5, 4.5)]).ShouldBe("0:5 1:5c 4:5c 5:5c");
+        Line([Stored(0, 5)], gaps: [(1.5, 4.5)]).ShouldBe("0:5 4:5c 5:5c");
 
         // Exactly on the edges of buckets.
         Line([Stored(0, 5)], gaps: [(1, 3)]).ShouldBe("0:5 3:5c 4:5c 5:5c");
@@ -55,7 +55,8 @@ public sealed class CarriedValuesTests
         // The device is lost while its server still is, and the server comes back first: together they leave nothing of buckets 1 to 3.
         Line([Stored(0, 5)], gaps: [(2.5, 4), (1, 2.7)]).ShouldBe("0:5 4:5c 5:5c");
 
-        // Shorter than a bucket: the value was known around it.
+        // Shorter than a bucket it shows only when it covers the end of one.
+        Line([Stored(0, 5)], gaps: [(2.2, 2.8), (3.9, 4.1)]).ShouldBe("0:5 1:5c 2:5c 4:5c 5:5c");
         Line([Stored(0, 5)], gaps: [(2.2, 2.8), (3.1, 3.2), (3.1, 3.15)]).ShouldBe("0:5 1:5c 2:5c 3:5c 4:5c 5:5c");
 
         // One that lasts, and one from before the period.
@@ -77,6 +78,14 @@ public sealed class CarriedValuesTests
         Line([Stored(0, 5)], until: 2).ShouldBe("0:5 1:5c");
         Line([Stored(0, 5), Stored(4, 6)], until: 2).ShouldBe("0:5 1:5c 4:6");
         Line([], (5, At(-1)), until: -1).ShouldBeEmpty();
+    }
+
+    [Fact(DisplayName = "HIS_U_093: a value stored before the device was moved, or deleted and created again, does not hold after it")]
+    public void HIS_U_093_moved()
+    {
+        Line([Stored(0, 5), Stored(4, 8)], gaps: [(-9_000, 2.5)], moved: 2.5).ShouldBe("0:5 4:8 5:8c");
+        Line([], (5, At(-10)), [(-9_000, -5)], moved: -5).ShouldBeEmpty();
+        Line([], (5, At(-10)), [(-9_000, -15)], moved: -15).ShouldBe("0:5c 1:5c 2:5c 3:5c 4:5c 5:5c");
     }
 
     [Fact(DisplayName = "HIS_U_087: a property that gets stale holds its value only for that long after it was stored")]

@@ -97,7 +97,7 @@ public sealed class HistorySeriesHttpTests(ApiNodeFixture node) : IClassFixture<
                 INSERT INTO wp_history.property_changes (time, device_id, path, v_num, quality, record_id)
                 SELECT @from + v.minutes * interval '1 minute', d.id, 'measurement.value', v.value, 0, gen_random_uuid()
                 FROM (VALUES (-1000, 10), (70, 20)) v(minutes, value), (VALUES (@seen), (@hidden)) d(id);
-                INSERT INTO wp_history.value_gaps VALUES (@server, '', @from + interval '150 minutes', @from + interval '270 minutes', 0);
+                INSERT INTO wp_history.value_gaps VALUES (@server, '', @from + interval '150 minutes', @from + interval '270 minutes');
                 """, connection);
             seed.Parameters.AddWithValue("from", from);
             seed.Parameters.AddWithValue("everything", HistoryGaps.Everything);
@@ -111,9 +111,9 @@ public sealed class HistorySeriesHttpTests(ApiNodeFixture node) : IClassFixture<
         using var client = node.Client(partial);
         foreach (var (bucket, expected) in new[]
         {
-            (3600, "0:10c 1:20 2:20c 4:20c 5:20c"),
+            (3600, "0:10c 1:20 4:20c 5:20c"),
             (1800, "0:10c 0.5:10c 1:20 1.5:20c 2:20c 4.5:20c 5:20c 5.5:20c"),
-            (7200, "0:20 2:20c 4:20c"),
+            (7200, "0:20 4:20c"),
         })
         {
             using var read = await client.PostAsJsonAsync("api/v1/history/series",

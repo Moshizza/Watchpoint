@@ -12,8 +12,20 @@ public static class HistoryGaps
     /// <summary>The path of a gap of the whole device or server: it was disabled, so what it reported was dropped.</summary>
     public const string Disabled = "#disabled";
 
+    /// <summary>
+    /// The path of the time before a device was moved to another server or connection, or deleted and created again: nothing is known of it, and
+    /// a value stored in it does not hold after its end. A device has one at most.
+    /// </summary>
+    public const string Moved = "#moved";
+
     /// <summary>The entity of a gap of everything: no node recorded, or gaps were not recorded yet.</summary>
     public static readonly Guid Everything = Guid.Empty;
+
+    /// <summary>
+    /// A gap that begins less than this after the one before it began goes on with that one: a device that is lost and back all the time has at most one
+    /// row in this time.
+    /// </summary>
+    public static readonly TimeSpan Merged = TimeSpan.FromMinutes(5);
 }
 
 /// <summary>A time in which a value was not known.</summary>
@@ -21,15 +33,42 @@ public static class HistoryGaps
 /// <param name="Path">The property, or a path of <see cref="HistoryGaps"/> for the whole entity.</param>
 /// <param name="Started">When it began.</param>
 /// <param name="Ended">When it ended; <see langword="null"/> while it lasts.</param>
-/// <param name="Sequence">The log sequence of the record that began it, or 0.</param>
-public sealed record HistoryGap(Guid EntityId, string Path, DateTimeOffset Started, DateTimeOffset? Ended, long Sequence);
+public sealed record HistoryGap(Guid EntityId, string Path, DateTimeOffset Started, DateTimeOffset? Ended);
 
-/// <summary>The end of a gap stored earlier.</summary>
+/// <summary>The end of the gap that lasts.</summary>
 /// <param name="EntityId">The device or server.</param>
 /// <param name="Path">The path of the gap.</param>
 /// <param name="Time">When it ended.</param>
-/// <param name="Sequence">The log sequence of the record that ended it, or 0. It ends a gap that began in an earlier record, whatever the clocks of two nodes say.</param>
-public sealed record HistoryGapEnd(Guid EntityId, string Path, DateTimeOffset Time, long Sequence);
+public sealed record HistoryGapEnd(Guid EntityId, string Path, DateTimeOffset Time);
+
+/// <summary>A place in the event log: a replaced log begins a new generation, in which the sequences start again (spec PIP §5.6).</summary>
+/// <param name="Generation">The generation.</param>
+/// <param name="Sequence">The sequence.</param>
+public readonly record struct HistoryLogPosition(int Generation, long Sequence)
+{
+    /// <summary>Whether this place comes after another one.</summary>
+    /// <param name="other">The other place.</param>
+    /// <returns><see langword="true"/> when it does.</returns>
+    public bool IsAfter(HistoryLogPosition other) => (Generation, Sequence).CompareTo((other.Generation, other.Sequence)) > 0;
+}
+
+/// <summary>What the stored gaps say now.</summary>
+/// <param name="Open">The entity and path of every gap that lasts.</param>
+/// <param name="Position">The place in the event log up to which the gaps are made.</param>
+public sealed record HistoryGapState(IReadOnlyList<(Guid EntityId, string Path)> Open, HistoryLogPosition Position);
+
+/// <summary>A change of the gaps, made from the state it names.</summary>
+/// <param name="Expected">The place the stored gaps are expected to be made up to.</param>
+/// <param name="Position">The place they are made up to afterwards.</param>
+/// <param name="Ends">The ends of gaps stored earlier; applied first.</param>
+/// <param name="Gaps">The new gaps.</param>
+public sealed record HistoryGapChange(HistoryLogPosition Expected, HistoryLogPosition Position, IReadOnlyList<HistoryGapEnd> Ends, IReadOnlyList<HistoryGap> Gaps);
+
+/// <summary>Where a device belongs, to notice that it is not the same one any more.</summary>
+/// <param name="DeviceId">The device.</param>
+/// <param name="Home">What stands for its servers and connection; <see langword="null"/> when it was deleted.</param>
+/// <param name="Moved">Whether it had another one before: what was stored so far says nothing about it from now on.</param>
+public sealed record HistoryHome(Guid DeviceId, Guid? Home, bool Moved);
 
 /// <summary>What was known about some properties before and during a period.</summary>
 /// <param name="Items">The devices and properties.</param>
@@ -47,6 +86,9 @@ public sealed record HistoryEarlierValue(Guid DeviceId, string Path, DateTimeOff
 
 /// <summary>The answer to a <see cref="HistoryKnownRequest"/>.</summary>
 /// <param name="Earlier">The value before the period, for the items that have one.</param>
-/// <param name="Gaps">The gaps that touch the period, by start: those of the entities, of their items and of everything.</param>
+/// <param name="Gaps">
+/// The gaps that touch the period, by start: those of the entities, of their items and of everything; of the path <see cref="HistoryGaps.Moved"/>
+/// also those that ended before it.
+/// </param>
 /// <param name="RecordedUntil">The time up to which history says it has recorded; <see langword="null"/> when it never said so.</param>
 public sealed record HistoryKnown(IReadOnlyList<HistoryEarlierValue> Earlier, IReadOnlyList<HistoryGap> Gaps, DateTimeOffset? RecordedUntil);

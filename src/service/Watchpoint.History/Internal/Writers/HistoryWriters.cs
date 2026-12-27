@@ -87,7 +87,7 @@ internal sealed class HistoryWriters(
         void Skipped(string consumer, LogRecord record, string reason) =>
             HistoryLog.RecordSkipped(logger, consumer, record.Envelope.Id, record.Envelope.Kind, reason);
 
-        var gaps = gapRecorder ?? new Gaps.GapRecorder(store);
+        var gaps = gapRecorder ?? new Gaps.GapRecorder(store, TimeProvider.System);
         var properties = new PropertyWriter(registry, enrichment, policies, cache, personal, store, gaps, logger, "his-properties");
         IReadOnlyList<HistoryConsumerDefinition> definitions =
         [

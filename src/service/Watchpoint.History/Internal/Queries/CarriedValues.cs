@@ -12,8 +12,8 @@ namespace Watchpoint.History.Internal.Queries;
 internal sealed record SeriesBucket(DateTimeOffset Time, decimal Min, decimal Avg, decimal Max, int Count, bool Carried);
 
 /// <summary>
-/// Says which value held in the buckets of a series that have none stored (spec HIS §7.1): the last one before, when it was known for a
-/// part of the bucket. In a bucket in which it was not known at any time there is nothing: a gap.
+/// Says which value held in the buckets of a series that have none stored (spec HIS §7.1): the last one before, when it was known at the end of
+/// the bucket. A bucket at whose end it was not known has nothing: a gap.
 /// </summary>
 internal static class CarriedValues
 {
@@ -27,10 +27,11 @@ internal static class CarriedValues
     /// <param name="from">The start of the period.</param>
     /// <param name="until">Where the value is last known: the end of the period, now, or the time up to which history has recorded.</param>
     /// <param name="bucket">The width of a bucket.</param>
+    /// <param name="moved">A value stored before this does not hold; <see langword="null"/> when none ends so.</param>
     /// <param name="holds">How long a value holds at most without being stored again; <see langword="null"/> when until the next one.</param>
     /// <returns>The buckets with a value, by time.</returns>
     public static IReadOnlyList<SeriesBucket> Fill(IReadOnlyList<SeriesPoint> stored, (decimal Value, DateTimeOffset At)? earlier,
-        IEnumerable<(DateTimeOffset Started, DateTimeOffset Ended)> gaps, DateTimeOffset from, DateTimeOffset until, TimeSpan bucket, TimeSpan? holds)
+        IEnumerable<(DateTimeOffset Started, DateTimeOffset Ended)> gaps, DateTimeOffset from, DateTimeOffset until, TimeSpan bucket, DateTimeOffset? moved, TimeSpan? holds)
     {
         var unknown = Joined(gaps);
         List<SeriesBucket> filled = [];
@@ -56,30 +57,30 @@ internal static class CarriedValues
         // The buckets from where the last one ended up to the next stored one.
         void Carry(DateTimeOffset next)
         {
-            if (held is not { } value)
+            if (held is not { } value || value.At < moved)
             {
                 return;
             }
 
-            var end = holds is { } most && value.At + most < until ? value.At + most : until;
-            for (var start = Floor(time, bucket); start < next && start < end; start += bucket)
+            for (var start = Floor(time, bucket); start < next && start < until; start += bucket)
             {
-                if (IsKnown(start > from ? start : from, start + bucket < end ? start + bucket : end))
+                var end = start + bucket < until ? start + bucket : until;
+                if (IsKnownAt(end) && !(value.At + holds < end))
                 {
                     filled.Add(new SeriesBucket(start, value.Value, value.Value, value.Value, 0, true));
                 }
             }
         }
 
-        // The gaps do not touch each other, so one that covers all of a part is a single one.
-        bool IsKnown(DateTimeOffset start, DateTimeOffset end)
+        // Just before that time, which is the first one of the next bucket.
+        bool IsKnownAt(DateTimeOffset end)
         {
-            while (gap < unknown.Count && unknown[gap].Ended <= start)
+            while (gap < unknown.Count && unknown[gap].Ended < end)
             {
                 gap++;
             }
 
-            return start < end && (gap == unknown.Count || unknown[gap].Started > start || unknown[gap].Ended < end);
+            return gap == unknown.Count || unknown[gap].Started >= end;
         }
     }
 

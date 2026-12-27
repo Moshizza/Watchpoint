@@ -37,76 +37,125 @@ public sealed class HistoryKnownTests(PostgresContainerFixture postgres, NatsCon
         }
     }
 
-    [Theory(DisplayName = "HIS_I_053: gaps: written twice they stay single, an end counts by the log when clocks disagree, and a pause of every node is a gap")]
+    [Theory(DisplayName = "HIS_I_053: gaps: made once from the log however many nodes write, an old end does not close a newer gap, many short ones are one in five minutes, and they go with the oldest number")]
     [InlineData(true)]
     [InlineData(false)]
     public async Task HIS_I_053_gaps(bool timescale)
     {
         var (store, cs) = await StoreAsync(timescale, ThisHour.AddDays(-3));
         await store.EnsureAggregatesSchemaAsync(Ct);
-        var (door, server, lamp) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        var (door, server) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         var t = ThisHour.AddDays(-2);
-        HistoryGap[] first = [new(door, "", t, t.AddMinutes(5), 1), new(door, "", t.AddMinutes(8), null, 3), new(server, "", t, null, 2), new(door, Path, t, null, 4)];
+        (await store.BeginGapsAsync(ThisHour.AddDays(-3), Ct)).ShouldSatisfyAllConditions(s => s.Open.ShouldBeEmpty(), s => s.Position.ShouldBe(default));
+        HistoryLogPosition At(long sequence, int generation = 0) => new(generation, sequence);
 
-        await store.WriteGapsAsync([], first, Ct);
-        await store.WriteGapsAsync([], first, Ct);
-        (await store.GetOpenGapsAsync(Ct)).ShouldBe([(door, ""), (server, ""), (door, Path)], ignoreOrder: true);
+        (await store.WriteGapsAsync(new(default, At(4), [], [new(door, "", t, t.AddMinutes(5)), new(door, "", t.AddMinutes(8), null), new(server, "", t, null), new(door, Path, t, null)]), Ct))
+            .ShouldBe([(door, ""), (server, ""), (door, Path)], ignoreOrder: true);
 
-        // The node that saw the server return has a clock one second behind. The end of the door's first gap, read again, does not end the second one.
-        await store.WriteGapsAsync([new(server, "", t.AddSeconds(-1), 9), new(door, "", t.AddMinutes(5), 2)], [], Ct);
-        (await store.GetOpenGapsAsync(Ct)).ShouldBe([(door, ""), (door, Path)], ignoreOrder: true);
+        // A second node that was at the same place comes too late: nothing of it is stored, and it finds what the first one stored.
+        (await store.WriteGapsAsync(new(default, At(3), [new(door, "", t.AddMinutes(9))], [new(server, Path, t, null)]), Ct)).ShouldBeNull();
+        var state = await store.BeginGapsAsync(ThisHour, Ct);
+        state.Position.ShouldBe(At(4));
+        state.Open.ShouldBe([(door, ""), (server, ""), (door, Path)], ignoreOrder: true);
 
-        // One that lasts is not begun twice; two in the same millisecond are the later one.
-        await store.WriteGapsAsync([], [new(door, "", t.AddMinutes(9), null, 5), new(lamp, "", t, t, 6), new(lamp, "", t, null, 8)], Ct);
-        (await GapsAsync(store, [door, server, lamp], t.AddMinutes(-1), t.AddHours(1))).ShouldBe(
-            [(door, "", 0, 5), (door, "", 8, null), (server, "", 0, 0), (door, Path, 0, null), (lamp, "", 0, null)], ignoreOrder: true);
+        // The node that saw the server return has a clock one second behind. An end from minutes before the door's gap is one of an old copy of the log.
+        (await store.WriteGapsAsync(new(At(4), At(1, 1), [new(server, "", t.AddSeconds(-1)), new(door, "", t.AddMinutes(5))], []), Ct)).ShouldBe([(door, "")]);
 
-        // A replaced log is read a second time: the end closed the gap that begins after it, whose own record comes next.
-        await store.WriteGapsAsync([], [new(server, "", t, null, 1)], Ct);
-        (await store.GetOpenGapsAsync(Ct)).ShouldContain((server, ""));
-        await store.WriteGapsAsync([new(server, "", t, 2)], [], Ct);
+        // Back, and lost again within five minutes of the last time: one gap. Later than that it is another one.
+        (await store.WriteGapsAsync(new(At(1, 1), At(2, 1), [new(door, "", t.AddMinutes(9))], []), Ct)).ShouldBeEmpty();
+        (await store.WriteGapsAsync(new(At(2, 1), At(3, 1), [], [new(door, "", t.AddMinutes(12), t.AddMinutes(12.5)), new(door, "", t.AddMinutes(30), null)]), Ct)).ShouldBe([(door, "")]);
+        (await GapsAsync(store, [door, server], t.AddMinutes(-1), t.AddHours(1))).ShouldBe(
+            [(door, "", 0, 5), (door, "", 8, 12.5), (door, "", 30, null), (server, "", 0, 0), (door, Path, 0, null)], ignoreOrder: true);
 
         // Only those that touch the period, and only of who was asked for.
         (await GapsAsync(store, [door], t.AddMinutes(5), t.AddMinutes(8))).ShouldBe([(door, Path, 0, null)]);
 
-        // Recording goes on every half minute; a restart after two minutes is no gap, one after an hour is.
-        var tolerance = TimeSpan.FromMinutes(2.5);
-        await store.RecordedAsync(t, t.AddDays(-2), tolerance, Ct);
-        await store.RecordedAsync(t.AddMinutes(3), t.AddMinutes(2), tolerance, Ct);
-        await store.RecordedAsync(t.AddMinutes(70), t.AddMinutes(63), tolerance, Ct);
-        await store.RecordedAsync(t.AddMinutes(60), t.AddMinutes(63), tolerance, Ct);
-        var known = await store.QueryKnownAsync(new HistoryKnownRequest([(lamp, Path)], [], t.AddMinutes(-1), t.AddHours(2)), TimeSpan.FromSeconds(10), Ct);
-        known.RecordedUntil.ShouldBe(t.AddMinutes(70));
-        known.Gaps.ShouldBe([new HistoryGap(HistoryGaps.Everything, "", t.AddMinutes(3), t.AddMinutes(63), 0)]);
-
-        // Kept as long as any number of a property, and then dropped; one that lasts stays.
+        // Kept as long as any number of a property, then dropped. One that lasts stays, unless its device is gone for as long.
         await store.ApplyRetentionAsync(Retention(raw: 1, hours: 30), t.AddDays(2), _noArchive, Ct);
         (await CountAsync(cs, "SELECT count(*) FROM wp_history.value_gaps WHERE ended IS NOT NULL")).ShouldBe(4);
         await store.ApplyRetentionAsync(Retention(raw: 1, hours: 30), t.AddDays(31), _noArchive, Ct);
         (await CountAsync(cs, "SELECT count(*) FROM wp_history.value_gaps WHERE ended IS NOT NULL")).ShouldBe(0);
-        (await store.GetOpenGapsAsync(Ct)).Count.ShouldBe(3);
+        (await store.BeginGapsAsync(ThisHour, Ct)).Open.Count.ShouldBe(2);
+        await store.WriteHomesAsync([new(door, null, false)], t, Ct);
+        await store.ApplyRetentionAsync(Retention(raw: 1, hours: 30), t.AddDays(31), _noArchive, Ct);
+        (await store.BeginGapsAsync(ThisHour, Ct)).Open.ShouldBeEmpty();
+        (await store.GetHomesAsync(Ct)).ShouldBeEmpty();
     }
 
-    [Fact(DisplayName = "HIS_I_054: a site that has history from before gaps were recorded knows nothing of that time, and who is offline now")]
+    [Fact(DisplayName = "HIS_I_054: a site that has history from before gaps were recorded knows nothing of that time, and who is offline now; that is found once, when a node begins to record")]
     public async Task HIS_I_054_first_start()
     {
         var before = ThisHour.AddDays(-3);
         var (store, cs) = await StoreAsync(timescale: true, before);
         var (gone, back) = (Guid.CreateVersion7(), Guid.CreateVersion7());
         await ExecuteAsync(cs, $"""
-            DROP TABLE wp_history.value_gaps; DROP TABLE wp_history.recorded;
             INSERT INTO wp_history.events (time, id, seq, kind, category, severity, entity_id, origin_type, payload, title_key, title_args)
             SELECT '{before:O}'::timestamptz + n * interval '1 hour', gen_random_uuid(), n, kind, 0, 0, id::uuid, 0, '{"{}"}', '', '{"{}"}'
             FROM (VALUES (1, 'health.wentOffline', '{back}'), (2, 'health.cameOnline', '{back}'), (3, 'health.cameOnline', '{gone}'), (4, 'health.wentOffline', '{gone}')) v(n, kind, id)
             """);
+        var request = new HistoryKnownRequest([(back, Path)], [back, gone], before, ThisHour.AddHours(2));
+        (await store.QueryKnownAsync(request, TimeSpan.FromSeconds(10), Ct)).RecordedUntil.ShouldBeNull();
 
-        await store.EnsureSchemaAsync(ThisHour, Ct);
-        await store.EnsureSchemaAsync(ThisHour.AddHours(1), Ct);
+        (await store.BeginGapsAsync(ThisHour, Ct)).Open.ShouldBe([(gone, "")]);
+        (await store.WriteGapsAsync(new(default, new(0, 9), [new(gone, "", ThisHour)], []), Ct)).ShouldBeEmpty();
+        (await store.BeginGapsAsync(ThisHour.AddHours(1), Ct)).Open.ShouldBeEmpty();
 
-        (await store.GetOpenGapsAsync(Ct)).ShouldBe([(gone, "")]);
-        var known = await store.QueryKnownAsync(new HistoryKnownRequest([(back, Path)], [back, gone], before, ThisHour.AddHours(2)), TimeSpan.FromSeconds(10), Ct);
+        var known = await store.QueryKnownAsync(request, TimeSpan.FromSeconds(10), Ct);
         known.RecordedUntil.ShouldBe(ThisHour);
-        known.Gaps.Select(g => (g.EntityId, g.Started > before, g.Ended)).ShouldBe([(HistoryGaps.Everything, false, ThisHour), (gone, true, null)]);
+        known.Gaps.Select(g => (g.EntityId, g.Started > before, g.Ended)).ShouldBe([(HistoryGaps.Everything, false, ThisHour), (gone, true, ThisHour)]);
+    }
+
+    [Fact(DisplayName = "HIS_I_059: a pause of every node is a gap of everything; a short one, one the log has records of, and a node that ran all the time are none")]
+    public async Task HIS_I_059_pauses()
+    {
+        var (store, _) = await StoreAsync(timescale: false, ThisHour);
+        var t = ThisHour.AddDays(-1);
+        await store.BeginGapsAsync(t, Ct);
+        var tolerance = TimeSpan.FromMinutes(2.5);
+        async Task<List<(double, double?)>> PausesAsync() => [.. (await store.QueryKnownAsync(new HistoryKnownRequest([(Guid.NewGuid(), Path)], [], t.AddMinutes(1), t.AddDays(1)), TimeSpan.FromSeconds(10), Ct))
+            .Gaps.Select(g => ((g.Started - t).TotalMinutes, (g.Ended - t)?.TotalMinutes))];
+
+        // A restart of two minutes; then a node takes over that has run for long.
+        await store.RecordedAsync(t.AddMinutes(10), t.AddMinutes(10), Ct);
+        await store.ResumedAsync(t.AddMinutes(12), null, tolerance, Ct);
+        await store.RecordedAsync(t.AddMinutes(20), t.AddMinutes(20), Ct);
+        await store.ResumedAsync(t.AddMinutes(-90), null, tolerance, Ct);
+
+        // The database was away for the last ten minutes before a restart: the log went on.
+        await store.ResumedAsync(t.AddMinutes(31), t.AddMinutes(30), tolerance, Ct);
+        (await PausesAsync()).ShouldBeEmpty();
+
+        // Off for an hour, half of which the log knows better.
+        await store.RecordedAsync(t.AddMinutes(35), t.AddMinutes(40), Ct);
+        await store.ResumedAsync(t.AddMinutes(100), t.AddMinutes(70), tolerance, Ct);
+        (await PausesAsync()).ShouldBe([(70, 100)]);
+
+        // An older time does not take it back.
+        await store.RecordedAsync(t.AddMinutes(5), t.AddMinutes(5), Ct);
+        (await store.QueryKnownAsync(new HistoryKnownRequest([], [], t, ThisHour), TimeSpan.FromSeconds(10), Ct)).RecordedUntil.ShouldBe(t.AddMinutes(35));
+    }
+
+    [Theory(DisplayName = "HIS_I_060: a device that was moved: nothing is known of before, also asked for a later period, and the hour of the move is read from the raw rows")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HIS_I_060_moved(bool timescale)
+    {
+        var (store, cs) = await StoreAsync(timescale, ThisHour.AddDays(-3));
+        await store.EnsureAggregatesSchemaAsync(Ct);
+        var device = DeviceId.New();
+        var hour = ThisHour.AddHours(-20);
+        var (moved, after) = (hour.AddMinutes(30), hour.AddMinutes(31));
+        await store.WritePropertyChangesAsync([Row(device, hour.AddMinutes(10), 1), Row(device, after, 2)], Ct);
+        await RefreshAsync(store, cs, timescale, hour.AddHours(2));
+        await store.WriteHomesAsync([new(device.Value, Guid.NewGuid(), true)], moved.AddHours(-9), Ct);
+        await store.WriteHomesAsync([new(device.Value, Guid.NewGuid(), true)], moved, Ct);
+
+        var known = await store.QueryKnownAsync(new HistoryKnownRequest([(device.Value, Path)], [device.Value], hour.AddHours(5), ThisHour), TimeSpan.FromSeconds(10), Ct);
+        known.Gaps.ShouldHaveSingleItem().Ended.ShouldBe(moved);
+        known.Earlier.ShouldBe([new HistoryEarlierValue(device.Value, Path, after, 2)]);
+        var read = await store.QuerySeriesAsync(new HistorySeriesRequest(device.Value, Path, hour, hour.AddHours(3), TimeSpan.FromHours(1), 10), TimeSpan.FromSeconds(10), Ct);
+        read.ShouldHaveSingleItem().ShouldSatisfyAllConditions(r => r.Count.ShouldBe(2), r => r.Last.ShouldBe(2), r => r.LastAt.ShouldBe(after));
+        (await store.GetHomesAsync(Ct)).Keys.ShouldBe([device.Value]);
     }
 
     [Theory(DisplayName = "HIS_I_055: buckets of an hour or more hold every stored row, also of hours the aggregate does not have, and the last value of each")]
@@ -165,7 +214,7 @@ public sealed class HistoryKnownTests(PostgresContainerFixture postgres, NatsCon
             [(old.Value, 1m), (recent.Value, 3m), (bad.Value, null), (dropped.Value, 7m)], ignoreOrder: true);
     }
 
-    [Fact(DisplayName = "HIS_I_057: health records of the event log become gaps, single after the consumer read them twice, and the time in which the node was off is one of everything")]
+    [Fact(DisplayName = "HIS_I_057: health records of the event log become gaps, across a restart, and the time in which the node was off is one of everything")]
     public async Task HIS_I_057_end_to_end()
     {
         await postgres.StartAsync(Ct);
@@ -181,13 +230,16 @@ public sealed class HistoryKnownTests(PostgresContainerFixture postgres, NatsCon
 
         await pipeline.Writer.AppendAsync([Health(node, door, Connectivity.Online), Health(node, door, Connectivity.Unknown)], Ct);
         (await node.WaitForCountAsync($"SELECT count(*) FROM wp_history.value_gaps WHERE entity_id = '{door.Value}' AND ended IS NULL", 1, TestTimeouts.Container, Ct)).ShouldBe(1);
+
+        // The batch is acknowledged by then: read again, its records would say that the node ran a moment ago.
+        (await node.WaitForCountAsync($"SELECT count(*) FROM wp_history.recorded WHERE alive > '{DateTimeOffset.UtcNow.AddSeconds(1):O}'", 1, TestTimeouts.Container, Ct)).ShouldBe(1);
         await service.StopAsync(Ct);
 
         // The node was off for an hour.
-        await node.ExecuteAsync("UPDATE wp_history.recorded SET seen = now() - interval '1 hour'", Ct);
+        await node.ExecuteAsync("UPDATE wp_history.recorded SET seen = now() - interval '1 hour', alive = now() - interval '1 hour'", Ct);
         await node.StartServiceAsync(ct: Ct);
         await pipeline.Writer.AppendAsync([Health(node, door, Connectivity.Online)], Ct);
-        (await node.WaitForCountAsync($"SELECT count(*) FROM wp_history.value_gaps WHERE entity_id = '{door.Value}' AND ended > started", 1, TestTimeouts.Container, Ct)).ShouldBe(1);
+        (await node.WaitForCountAsync($"SELECT count(*) FROM wp_history.value_gaps WHERE entity_id = '{door.Value}' AND ended >= started", 1, TestTimeouts.Container, Ct)).ShouldBe(1);
         (await node.CountAsync($"SELECT count(*) FROM wp_history.value_gaps WHERE entity_id = '{door.Value}'", Ct)).ShouldBe(1);
         (await node.WaitForCountAsync("SELECT count(*) FROM wp_history.recorded WHERE seen > now() - interval '2 minutes'", 1, TestTimeouts.Container, Ct)).ShouldBe(1);
         (await node.CountAsync($"SELECT count(*) FROM wp_history.value_gaps WHERE entity_id = '{HistoryGaps.Everything}' AND ended - started > interval '59 minutes' AND started > now() - interval '2 hours'", Ct)).ShouldBe(1);

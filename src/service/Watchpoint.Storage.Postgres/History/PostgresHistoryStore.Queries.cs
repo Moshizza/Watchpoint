@@ -226,7 +226,9 @@ internal sealed partial class PostgresHistoryStore
             $"""
             WITH hours AS MATERIALIZED (
               SELECT bucket, min, avg, max, last, count, bucket AS last_at FROM wp_history.{HistoryAggregates.PropertyHourly}
-              WHERE device_id = @device AND path = @path AND bucket >= @from AND bucket <= least(@to, now() - {AggregateSettles}) - INTERVAL '1 hour'),
+              WHERE device_id = @device AND path = @path AND bucket >= @from AND bucket <= least(@to, now() - {AggregateSettles}) - INTERVAL '1 hour'
+                AND NOT EXISTS (SELECT 1 FROM wp_history.value_gaps g -- the exact time of its last value matters then
+                                WHERE g.entity_id = @device AND g.path = '#moved' AND g.ended > bucket AND g.ended < bucket + INTERVAL '1 hour')),
             runs AS MATERIALIZED (
               SELECT greatest(min(h), @from) AS start, least(max(h) + INTERVAL '1 hour', @to) AS stop
               FROM (SELECT h, h - row_number() OVER (ORDER BY h) * INTERVAL '1 hour' AS run

@@ -125,20 +125,56 @@ internal sealed class FakeHistoryStore : IHistoryStore
 
     public List<HistoryAlarmStatsRequest> AlarmStatsRequests { get; } = [];
 
-    public List<(IReadOnlyList<HistoryGapEnd> Ends, IReadOnlyList<HistoryGap> Gaps)> GapWrites { get; } = [];
+    public List<HistoryGapChange> GapWrites { get; } = [];
 
-    /// <summary>The gaps that last when a node begins to record.</summary>
-    public List<(Guid EntityId, string Path)> OpenGaps { get; } = [];
+    /// <summary>The gaps that last.</summary>
+    public HashSet<(Guid EntityId, string Path)> OpenGaps { get; } = [];
 
-    public List<(DateTimeOffset Until, DateTimeOffset RunningSince)> Recorded { get; } = [];
+    /// <summary>The place in the log the gaps are made up to; another node may set it.</summary>
+    public HistoryLogPosition GapPosition { get; set; }
+
+    public Dictionary<Guid, Guid?> Homes { get; } = [];
+
+    public List<(HistoryHome Home, DateTimeOffset At)> HomeWrites { get; } = [];
+
+    public List<(DateTimeOffset Until, DateTimeOffset Now)> Recorded { get; } = [];
+
+    public List<(DateTimeOffset RunningSince, DateTimeOffset? LastBefore)> Resumed { get; } = [];
 
     public Task<HistoryKnown> QueryKnownAsync(HistoryKnownRequest request, TimeSpan timeout, CancellationToken ct) => throw new NotSupportedException();
 
-    public Task WriteGapsAsync(IReadOnlyList<HistoryGapEnd> ends, IReadOnlyList<HistoryGap> gaps, CancellationToken ct) => Write(() => GapWrites.Add((ends, gaps)), 0);
+    public Task<HistoryGapState> BeginGapsAsync(DateTimeOffset now, CancellationToken ct) => Task.FromResult(new HistoryGapState([.. OpenGaps], GapPosition));
 
-    public Task<IReadOnlyList<(Guid EntityId, string Path)>> GetOpenGapsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<(Guid, string)>>([.. OpenGaps]);
+    public async Task<IReadOnlyList<(Guid EntityId, string Path)>?> WriteGapsAsync(HistoryGapChange change, CancellationToken ct)
+    {
+        if (change.Expected != GapPosition)
+        {
+            return null;
+        }
 
-    public Task RecordedAsync(DateTimeOffset until, DateTimeOffset runningSince, TimeSpan tolerance, CancellationToken ct) => Write(() => Recorded.Add((until, runningSince)), 0);
+        await Write(() => GapWrites.Add(change), 0);
+        OpenGaps.ExceptWith(change.Ends.Select(e => (e.EntityId, e.Path)));
+        OpenGaps.UnionWith(change.Gaps.Where(g => g.Ended is null).Select(g => (g.EntityId, g.Path)));
+        GapPosition = change.Position;
+        return [.. change.Gaps.Where(g => g.Ended is null).Select(g => (g.EntityId, g.Path))];
+    }
+
+    public Task<IReadOnlyDictionary<Guid, Guid?>> GetHomesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyDictionary<Guid, Guid?>>(Homes);
+
+    public Task WriteHomesAsync(IReadOnlyList<HistoryHome> homes, DateTimeOffset at, CancellationToken ct) => Write(
+        () =>
+        {
+            foreach (var home in homes)
+            {
+                HomeWrites.Add((home, at));
+                Homes[home.DeviceId] = home.Home;
+            }
+        },
+        0);
+
+    public Task ResumedAsync(DateTimeOffset runningSince, DateTimeOffset? lastBefore, TimeSpan tolerance, CancellationToken ct) => Write(() => Resumed.Add((runningSince, lastBefore)), 0);
+
+    public Task RecordedAsync(DateTimeOffset until, DateTimeOffset now, CancellationToken ct) => Write(() => Recorded.Add((until, now)), 0);
 
     public Task<IReadOnlyList<HistoryAlarmStatsRow>> AlarmStatsAsync(HistoryAlarmStatsRequest request, TimeSpan timeout, CancellationToken ct)
     {

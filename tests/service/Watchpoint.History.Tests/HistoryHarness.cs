@@ -107,7 +107,7 @@ internal sealed class HistoryHarness : IDisposable
 
     public CommandFolder CommandFolder() => new(Enrichment);
 
-    public PropertyWriter PropertyWriter() => new(Registry, Enrichment, Policies, Cache, new PersonalFields(Catalog), Store, new GapRecorder(Store), _loggers.CreateLogger("test"), "his-properties");
+    public PropertyWriter PropertyWriter() => new(Registry, Enrichment, Policies, Cache, new PersonalFields(Catalog), Store, new GapRecorder(Store, Time), _loggers.CreateLogger("test"), "his-properties");
 
     public LogRecord Record<TBody>(long sequence, string kind, TBody body, DeviceId? device = null, ServerId? server = null, DateTimeOffset? ts = null,
         RecordOrigin? origin = null, RecordCorrelation? correlation = null, DateTimeOffset? source = null, bool global = false)

@@ -35,11 +35,12 @@ internal sealed class PropertyWriter(
         foreach (var record in records)
         {
             var envelope = record.Envelope;
+            var position = new HistoryLogPosition(record.Generation, record.Sequence);
             if (envelope.Kind == RecordKinds.Health && (envelope.Dev?.Value ?? envelope.Srv?.Value) is { } entity)
             {
                 if (Body<HealthRecordBody>(record) is { } health)
                 {
-                    known.Add(new(entity, HistoryGaps.Unreachable, health.Connectivity is Connectivity.Online or Connectivity.Degraded, envelope.Ts, record.Sequence));
+                    known.Add(new(entity, HistoryGaps.Unreachable, health.Connectivity is Connectivity.Online or Connectivity.Degraded, envelope.Ts, position));
                 }
 
                 continue;
@@ -61,7 +62,7 @@ internal sealed class PropertyWriter(
             if (source is not null && policies.IsNumber(source.TypeRef, body.Path))
             {
                 // With mode "none" the value is not known from its first change on: until then the one stored before holds.
-                known.Add(new(device.Value, body.Path, body.Quality == Quality.Good && columns.Num is not null && policy.Mode != HistoryMode.None, envelope.Ts, record.Sequence));
+                known.Add(new(device.Value, body.Path, body.Quality == Quality.Good && columns.Num is not null && policy.Mode != HistoryMode.None, envelope.Ts, position));
             }
 
             if (policy.Mode is HistoryMode.None or HistoryMode.Periodic)

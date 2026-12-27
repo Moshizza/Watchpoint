@@ -116,7 +116,7 @@ internal sealed class ConsumerRunner(
             }
         }
 
-        definition.Watch?.Begun(batch.Records[0].Envelope.Ts);
+        definition.Watch?.Begun(batch.Records);
         var started = time.GetTimestamp();
         var retry = settings.RetryDelayMin;
         // What was written before the log was replaced is read a second time (PIP §5.6): its age says nothing about a lag, and a lag
@@ -154,7 +154,7 @@ internal sealed class ConsumerRunner(
             }
         }
 
-        definition.Watch?.Written(batch.Records[^1].Envelope.Ts, batch.Records.Count >= settings.BatchSize);
+        definition.Watch?.Written(batch.Records, batch.Records.Count >= settings.BatchSize);
         await AckAsync(batch, ct).ConfigureAwait(false);
         metrics.BatchDuration(definition.Name, time.GetElapsedTime(started));
         lag.Processed(definition.Name, batch.Records[^1].Envelope.Ts);

@@ -143,7 +143,7 @@ public sealed class HistorySeriesTests
         world.History.Points = [new SeriesPoint(At(2), null, 7, 7, 7, 1, 7, At(2))];
         world.History.Known = new HistoryKnown(
             [new HistoryEarlierValue(door, Kept, At(-5_000), 5)],
-            [new HistoryGap(SeriesRegistry.Above.Value, HistoryGaps.Unreachable, At(3), At(4), 1), new HistoryGap(Guid.NewGuid(), HistoryGaps.Unreachable, At(0), null, 2)],
+            [new HistoryGap(SeriesRegistry.Above.Value, HistoryGaps.Unreachable, At(3), At(4)), new HistoryGap(Guid.NewGuid(), HistoryGaps.Unreachable, At(0), null)],
             At(6) - world.Harness.Settings.RecordedTolerance);
 
         var lines = (await world.Read((door, Kept), (HistoryHarness.Door2.Value, Kept), (door, Kept))).ShouldBeSuccess();
