@@ -28,8 +28,11 @@ public static class HistorySeriesEndpoints
     /// <summary>The request: <paramref name="Bucket"/> in seconds.</summary>
     internal sealed record SeriesRequestDto(IReadOnlyList<SeriesItemDto>? Items, DateTimeOffset From, DateTimeOffset To, int Bucket);
 
-    /// <summary>A bucket that holds values; one without has no point, which is a gap.</summary>
-    internal sealed record SeriesPointDto(DateTimeOffset Time, decimal Min, decimal Avg, decimal Max, int Count);
+    /// <summary>
+    /// A bucket in which the value was known; any other has no point, which is a gap. <paramref name="Carried"/>: nothing was stored in it, the
+    /// value stored before still held.
+    /// </summary>
+    internal sealed record SeriesPointDto(DateTimeOffset Time, decimal Min, decimal Avg, decimal Max, int Count, bool Carried);
 
     /// <summary>The line of one item: its points, or why there are none.</summary>
     internal sealed record SeriesLineDto(Guid Device, string Property, IReadOnlyList<SeriesPointDto>? Points,
@@ -48,7 +51,7 @@ public static class HistorySeriesEndpoints
             body.From, body.To, body.Bucket, http.RequestAborted).ConfigureAwait(false);
         return HttpResults.From(read, lines => Results.Json(
             new SeriesResponseDto([.. lines.Select(l => new SeriesLineDto(l.Device, l.Property,
-                l.Points is null ? null : [.. l.Points.Select(p => new SeriesPointDto(p.Time, p.Min!.Value, p.Avg!.Value, p.Max!.Value, p.Count))],
+                l.Points is null ? null : [.. l.Points.Select(p => new SeriesPointDto(p.Time, p.Min, p.Avg, p.Max, p.Count, p.Carried))],
                 l.Points is null ? HistoryErrors.SeriesNotFoundCode : null))]),
             ApiJson.Options));
     }

@@ -7,6 +7,7 @@ using Watchpoint.History.Tests.Fakes;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Model.Contracts;
+using Watchpoint.Storage.Contracts;
 using Xunit;
 
 namespace Watchpoint.History.Tests;
@@ -133,6 +134,41 @@ public sealed class HistorySeriesTests
         }
     }
 
+    [Fact(DisplayName = "HIS_U_092: carried values: one question for all lines, only of what the reader may have; the gaps of the servers above count; not past now or what is recorded")]
+    public async Task HIS_U_092_carried_in_the_answer()
+    {
+        using var world = new World();
+        var door = HistoryHarness.Door.Value;
+        world.Harness.Time.GetUtcNow().ShouldBe(At(60));
+        world.History.Points = [new SeriesPoint(At(2), null, 7, 7, 7, 1, 7, At(2))];
+        world.History.Known = new HistoryKnown(
+            [new HistoryEarlierValue(door, Kept, At(-5_000), 5)],
+            [new HistoryGap(SeriesRegistry.Above.Value, HistoryGaps.Unreachable, At(3), At(4)), new HistoryGap(Guid.NewGuid(), HistoryGaps.Unreachable, At(0), null)],
+            At(6) - world.Harness.Settings.RecordedTolerance);
+
+        var lines = (await world.Read((door, Kept), (HistoryHarness.Door2.Value, Kept), (door, Kept))).ShouldBeSuccess();
+
+        var asked = world.History.KnownAsked.ShouldHaveSingleItem();
+        asked.Items.ShouldBe([(door, Kept)]);
+        asked.Entities.ShouldBe([door, HistoryHarness.Server.Value, SeriesRegistry.Above.Value, HistoryGaps.Everything], ignoreOrder: true);
+        foreach (var line in new[] { lines[0], lines[2] })
+        {
+            line.Points!.Select(p => (p.Time, p.Avg, p.Carried)).ShouldBe([(At(0), 5, true), (At(1), 5, true), (At(2), 7, false), (At(4), 7, true), (At(5), 7, true)]);
+        }
+
+        lines[1].Points.ShouldBeNull();
+
+        // History records now, and the period goes on after now.
+        world.History.Known = new HistoryKnown([new HistoryEarlierValue(door, Kept, At(-5_000), 5)], [], At(60));
+        world.History.Points = [new SeriesPoint(At(20), null, 7, 7, 7, 1, 7, At(21))];
+        (await world.Reader.ReadAsync(world.User, [(door, Kept)], At(0), At(90), 600, TestContext.Current.CancellationToken)).ShouldBeSuccess().Single().Points!
+            .Select(p => p.Time).ShouldBe([At(0), At(10), At(20), At(30), At(40), At(50)]);
+
+        // A site that never recorded what is not known says nothing about it.
+        world.History.Known = world.History.Known with { RecordedUntil = null };
+        (await world.Read((door, Kept))).ShouldBeSuccess().Single().Points!.Select(p => p.Time).ShouldBe([At(20)]);
+    }
+
     private sealed class World : IDisposable
     {
         private readonly HistoryHarness _h = new(null,
@@ -141,7 +177,7 @@ public sealed class HistorySeriesTests
 
         public World()
         {
-            Reader = new HistorySeriesReader(History, new SeriesRegistry(), _h.Catalog, _h.Policies, new PersonalFields(_h.Catalog), _h.Settings, _h.Time);
+            Reader = new HistorySeriesReader(History, History, new SeriesRegistry(), _h.Catalog, _h.Policies, new PersonalFields(_h.Catalog), _h.Settings, _h.Time);
             User = new SeriesUser(HistoryHarness.Door);
         }
 

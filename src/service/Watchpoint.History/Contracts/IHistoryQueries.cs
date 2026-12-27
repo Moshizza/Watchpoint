@@ -394,7 +394,9 @@ public sealed record SeriesQuery(DeviceId Device, PropertyPath Path, DateTimeOff
 /// <param name="Avg">The bucket average.</param>
 /// <param name="Max">The bucket maximum.</param>
 /// <param name="Count">The number of stored values.</param>
-public sealed record SeriesPoint(DateTimeOffset Time, WpValue? Value, decimal? Min, decimal? Avg, decimal? Max, int Count);
+/// <param name="Last">The last number of the bucket, which holds after it; <see langword="null"/> when that value was not known.</param>
+/// <param name="LastAt">When it was stored; in an hour read from the aggregate the start of the hour.</param>
+public sealed record SeriesPoint(DateTimeOffset Time, WpValue? Value, decimal? Min, decimal? Avg, decimal? Max, int Count, decimal? Last = null, DateTimeOffset? LastAt = null);
 
 /// <summary>A count query (reports, dashboards).</summary>
 /// <param name="Table"><c>events</c>, <c>alarms</c> or <c>commands</c>.</param>

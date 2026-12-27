@@ -1,5 +1,6 @@
 using Watchpoint.Api.Contracts;
 using Watchpoint.History.Contracts;
+using Watchpoint.History.Internal.Queries;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
@@ -10,11 +11,21 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.History.Tests.Fakes;
 
 /// <summary>Answers the same points for every series and remembers what was asked.</summary>
-internal sealed class SeriesHistory : IHistoryQueries
+internal sealed class SeriesHistory : IHistoryQueries, IKnownValues
 {
     public List<SeriesQuery> Asked { get; } = [];
 
     public IReadOnlyList<SeriesPoint> Points { get; set; } = [];
+
+    public List<HistoryKnownRequest> KnownAsked { get; } = [];
+
+    public HistoryKnown Known { get; set; } = new([], [], null);
+
+    public Task<Result<HistoryKnown>> QueryKnownAsync(HistoryKnownRequest request, CancellationToken ct)
+    {
+        KnownAsked.Add(request);
+        return Task.FromResult(Result.Success(Known));
+    }
 
     /// <summary>What a query waits for before it answers.</summary>
     public Func<CancellationToken, Task> Before { get; set; } = _ => Task.CompletedTask;
@@ -69,17 +80,31 @@ internal sealed class SeriesUser(params DeviceId[] devices) : ICurrentUser, IVis
     public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult<IVisibleScope>(this);
 }
 
-/// <summary>Knows the two doors of the harness; only <see cref="GetDevice"/> works.</summary>
+/// <summary>Knows the two doors of the harness; their server and the one above; what else there is does not work.</summary>
 internal sealed class SeriesRegistry : IRegistryReader
 {
-    public long Revision => 1;
+    public long Revision { get; set; } = 1;
+
+    public IReadOnlyList<DeviceId> Disabled { get; set; } = [];
+
+    public IReadOnlyList<DeviceId> Deleted { get; set; } = [];
+
+    /// <summary>The server of the doors, and the connection of <see cref="HistoryHarness.Server"/>.</summary>
+    public ServerId Server { get; set; } = HistoryHarness.Server;
+
+    public ConnectionId Connection { get; set; }
 
     public Site Site => throw new NotSupportedException();
 
-    public event EventHandler<RegistryChangedEventArgs>? Changed
+    public event EventHandler<RegistryChangedEventArgs>? Changed;
+
+    /// <summary>How often all devices were read.</summary>
+    public int Compared { get; private set; }
+
+    public void Change()
     {
-        add { }
-        remove { }
+        Revision++;
+        Changed?.Invoke(this, null!);
     }
 
     public Result<Device> GetDevice(DeviceId id) => id == HistoryHarness.Door || id == HistoryHarness.Door2
@@ -93,7 +118,12 @@ internal sealed class SeriesRegistry : IRegistryReader
 
     public IReadOnlyList<Location> GetAncestors(LocationId id) => throw new NotSupportedException();
 
-    public Result<Server> GetServer(ServerId id) => throw new NotSupportedException();
+    /// <summary>The server above the server of the doors.</summary>
+    public static ServerId Above { get; } = Watchpoint.Testing.Ids.TestIds.Server(9);
+
+    public Result<Server> GetServer(ServerId id) => id == HistoryHarness.Server || id == Above
+        ? ServerOf(id, id == Above ? null : Above)
+        : Error.Create(ErrorKind.NotFound, "registry.server.not_found");
 
     public Result<Device> FindDeviceByNativeId(ServerId server, string nativeId) => throw new NotSupportedException();
 
@@ -105,9 +135,13 @@ internal sealed class SeriesRegistry : IRegistryReader
 
     public Result<DeviceLink> GetLink(LinkId id) => throw new NotSupportedException();
 
-    public Page<Device> QueryDevices(DeviceQuery query, PageRequest page) => throw new NotSupportedException();
+    public Page<Device> QueryDevices(DeviceQuery query, PageRequest page)
+    {
+        Compared++;
+        return new([.. new[] { HistoryHarness.Door, HistoryHarness.Door2 }.Except(Deleted).Select(d => GetDevice(d).Value with { ServerId = Server, Enabled = !Disabled.Contains(d) })], null);
+    }
 
-    public Page<Server> QueryServers(ServerQuery query, PageRequest page) => throw new NotSupportedException();
+    public Page<Server> QueryServers(ServerQuery query, PageRequest page) => new([GetServer(HistoryHarness.Server).Value with { ConnectionId = Connection }, GetServer(Above).Value], null);
 
     public IReadOnlyList<Tag> GetTags() => throw new NotSupportedException();
 
@@ -116,4 +150,7 @@ internal sealed class SeriesRegistry : IRegistryReader
     public IReadOnlyList<CustomFieldDefinition> GetCustomFields(CustomFieldTarget target) => throw new NotSupportedException();
 
     public DeviceEnrichment GetEnrichment(DeviceId id) => throw new NotSupportedException();
+
+    private static Server ServerOf(ServerId id, ServerId? parent) => new(
+        id, HistoryHarness.DoorType, default, parent, "server", null, "Server", default, [], new Dictionary<string, Kernel.Values.WpValue>(), true, false, 0);
 }

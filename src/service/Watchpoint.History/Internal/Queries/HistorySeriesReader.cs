@@ -7,11 +7,12 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Registry.Contracts;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.History.Internal.Queries;
 
 /// <summary>One line of an answer; <see cref="Points"/> is <see langword="null"/> when there is nothing to be had for the caller.</summary>
-internal sealed record SeriesLine(Guid Device, string Property, IReadOnlyList<SeriesPoint>? Points);
+internal sealed record SeriesLine(Guid Device, string Property, IReadOnlyList<SeriesBucket>? Points);
 
 /// <summary>
 /// The recorded numbers of several properties for one reader (spec HIS §7.1). The right is the one reports check: the device within
@@ -19,7 +20,7 @@ internal sealed record SeriesLine(Guid Device, string Property, IReadOnlyList<Se
 /// does not have, one that is not a number, is not recorded or may hold personal data, so that none of these can be told apart.
 /// </summary>
 internal sealed class HistorySeriesReader(
-    IHistoryQueries history, IRegistryReader registry, ITypeCatalog types, PolicyResolver policies, PersonalFields personal, HistorySettings settings,
+    IHistoryQueries history, IKnownValues known, IRegistryReader registry, ITypeCatalog types, PolicyResolver policies, PersonalFields personal, HistorySettings settings,
     TimeProvider time,
     IHistoryWindow? window = null)
 {
@@ -92,16 +93,33 @@ internal sealed class HistorySeriesReader(
         await policies.RefreshAsync(ct).ConfigureAwait(false);
         var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(Permission), ct).ConfigureAwait(false);
         var lines = new SeriesLine[items.Count];
-        List<(int Index, SeriesQuery Query)> wanted = new(items.Count);
+        List<Wanted> wanted = new(items.Count);
         for (var i = 0; i < items.Count; i++)
         {
             var (id, property) = items[i];
             lines[i] = new SeriesLine(id, property, null);
-            if (Recorded(scope, DeviceId.From(id), property) is { } path)
+            if (Recorded(scope, DeviceId.From(id), property) is var (device, definition))
             {
-                wanted.Add((i, new SeriesQuery(DeviceId.From(id), path, from, to, bucket)));
+                wanted.Add(new Wanted(i, new SeriesQuery(DeviceId.From(id), definition.Path, from, to, bucket), Entities(device), definition.StaleAfter));
             }
         }
+
+        if (wanted.Count == 0)
+        {
+            return lines;
+        }
+
+        // For all lines at once, before their buckets: a value stored in between is then in a bucket, never carried over by an older one.
+        var request = new HistoryKnownRequest([.. wanted.Select(w => (w.Query.Device.Value, w.Query.Path.Value)).Distinct()], [.. wanted.SelectMany(w => w.Entities).Distinct()], from, to, bucket);
+        if (!(await known.QueryKnownAsync(request, ct).ConfigureAwait(false)).TryGetValue(out var around, out var unread))
+        {
+            return unread;
+        }
+
+        var now = time.GetUtcNow();
+        var until = Earliest(to, now, around.RecordedUntil + settings.RecordedTolerance ?? from);
+        var gaps = around.Gaps.ToLookup(g => (g.EntityId, g.Path));
+        var earlier = around.Earlier.Where(e => e.Value is not null).ToDictionary(e => (e.DeviceId, e.Path), e => (e.Value!.Value, e.Time));
 
         Error? failed = null;
         var options = new ParallelOptions { MaxDegreeOfParallelism = Parallelism, CancellationToken = ct };
@@ -110,8 +128,14 @@ internal sealed class HistorySeriesReader(
             var read = await history.QuerySeriesAsync(one.Query, stop).ConfigureAwait(false);
             if (read.TryGetValue(out var points, out var error))
             {
-                // A bucket without a number is a gap: it has no point, never a zero.
-                lines[one.Index] = lines[one.Index] with { Points = [.. points.Where(p => p is { Min: not null, Avg: not null, Max: not null, Count: > 0 })] };
+                var (device, path) = (one.Query.Device.Value, one.Query.Path.Value);
+                var unknown = one.Entities.SelectMany(e => gaps[(e, HistoryGaps.Unreachable)].Concat(gaps[(e, HistoryGaps.Disabled)])).Concat(gaps[(device, path)]).Concat(gaps[(device, HistoryGaps.Moved)])
+                    .Select(g => (g.Started, g.Ended ?? DateTimeOffset.MaxValue));
+                var moved = gaps[(device, HistoryGaps.Moved)].Select(g => g.Ended).FirstOrDefault();
+                lines[one.Index] = lines[one.Index] with
+                {
+                    Points = CarriedValues.Fill(points, earlier.TryGetValue((device, path), out var before) ? before : null, unknown, from, until, bucket, moved, one.Holds),
+                };
             }
             else
             {
@@ -123,14 +147,40 @@ internal sealed class HistorySeriesReader(
         return failed is null ? lines : failed;
     }
 
-    /// <summary>The path of a number that is recorded and that the reader may see; else <see langword="null"/>.</summary>
-    private PropertyPath? Recorded(IVisibleScope scope, DeviceId id, string property) =>
+    /// <summary>The device and the definition of a property the reader may have a series of; <see langword="null"/> for every other one.</summary>
+    private (Device Device, PropertyDefinition Definition)? Recorded(IVisibleScope scope, DeviceId id, string property) =>
         (scope.IsEverything || scope.Devices?.Contains(id) == true)
         && registry.GetDevice(id).TryGetValue(out var device, out _)
         && types.Get(device.Type).TryGetValue(out var type, out _)
         && type.Properties.Values.FirstOrDefault(p => p.Path.Value == property) is { ValueType: "integer" or "decimal" } definition
         && policies.Resolve(id, device.Type, property).Mode != HistoryMode.None
         && personal.OfProperty(property).Count == 0
-            ? definition.Path
+            ? (device, definition)
             : null;
+
+    /// <summary>Whose gaps are those of the device: its own, those of its server and of the servers above, and those of everything.</summary>
+    private List<Guid> Entities(Device device)
+    {
+        List<Guid> ids = [device.Id.Value, HistoryGaps.Everything];
+        for (ServerId? id = device.ServerId; id is { } server && !ids.Contains(server.Value); id = registry.GetServer(server).TryGetValue(out var found, out _) ? found.ParentId : null)
+        {
+            ids.Add(server.Value);
+        }
+
+        return ids;
+    }
+
+    private static DateTimeOffset Earliest(params ReadOnlySpan<DateTimeOffset> times)
+    {
+        var first = times[0];
+        foreach (var other in times)
+        {
+            first = other < first ? other : first;
+        }
+
+        return first;
+    }
+
+    /// <summary>A line that is read: its place in the answer, whose gaps count, and how long a value holds without news of it (<c>staleAfter</c>).</summary>
+    private sealed record Wanted(int Index, SeriesQuery Query, IReadOnlyList<Guid> Entities, TimeSpan? Holds);
 }

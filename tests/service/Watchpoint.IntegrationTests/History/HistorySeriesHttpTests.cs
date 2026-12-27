@@ -5,6 +5,7 @@ using Npgsql;
 using Shouldly;
 using Watchpoint.IntegrationTests.Api;
 using Watchpoint.IntegrationTests.Reports;
+using Watchpoint.Storage.Contracts;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.History;
@@ -27,7 +28,8 @@ public sealed class HistorySeriesHttpTests(ApiNodeFixture node) : IClassFixture<
         var door = devices.First(d => d!.ToJsonString().Contains("\"ac.door", StringComparison.Ordinal))!["id"]!.GetValue<Guid>();
         var (seen, hidden) = (analogs[0], analogs[1]);
 
-        // Two days ago, where the simulator has written nothing: two values in the first minute, none in the second, one in the third.
+        // Two days ago, where the simulator has written nothing: two values in the first minute, none in the second, in which
+        // the device was not reachable, one in the third.
         var now = DateTimeOffset.UtcNow.AddDays(-2);
         var from = new DateTimeOffset(now.UtcTicks - (now.UtcTicks % TimeSpan.TicksPerMinute), TimeSpan.Zero);
         await using (var connection = new NpgsqlConnection(node.ConnectionString))
@@ -36,7 +38,8 @@ public sealed class HistorySeriesHttpTests(ApiNodeFixture node) : IClassFixture<
             await using var seed = new NpgsqlCommand("""
                 INSERT INTO wp_history.property_changes (time, device_id, path, v_num, quality, record_id)
                 SELECT @from + v.after * interval '1 second', d.id, 'measurement.value', v.value, 0, gen_random_uuid()
-                FROM (VALUES (5, 10), (10, 20), (130, 30)) v(after, value), (VALUES (@seen), (@hidden)) d(id)
+                FROM (VALUES (5, 10), (10, 20), (130, 30)) v(after, value), (VALUES (@seen), (@hidden)) d(id);
+                INSERT INTO wp_history.value_gaps SELECT id, '', @from + interval '1 minute', @from + interval '2 minutes' FROM (VALUES (@seen), (@hidden)) d(id)
                 """, connection);
             seed.Parameters.AddWithValue("from", from);
             seed.Parameters.AddWithValue("seen", seen);
@@ -74,5 +77,61 @@ public sealed class HistorySeriesHttpTests(ApiNodeFixture node) : IClassFixture<
 
         using var fine = await client.PostAsJsonAsync("api/v1/history/series", new { items = new[] { new { device = seen, property = "measurement.value" } }, from = from.AddDays(-1), to = from, bucket = 1 }, Ct);
         (await fine.Content.ReadAsStringAsync(Ct)).ShouldContain("history.query.too_many_points");
+    }
+
+    [Fact(DisplayName = "HIS_I_058: a bucket without a stored value has the one that held, marked, also the one from before the period; a lost server is a gap, and nothing is said for the time after now")]
+    public async Task HIS_I_058_carried()
+    {
+        using var admin = node.Client(node.AdminToken);
+        var devices = JsonNode.Parse(await admin.GetStringAsync("api/v1/devices?limit=200", Ct))!["items"]!.AsArray();
+        var analogs = devices.Where(d => d!.ToJsonString().Contains("\"generic.analog-input", StringComparison.Ordinal)).ToArray();
+        var (seen, server, hidden) = (analogs[^1]!["id"]!.GetValue<Guid>(), analogs[^1]!["serverId"]!.GetValue<Guid>(), analogs[^2]!["id"]!.GetValue<Guid>());
+        // On an even hour, where a bucket of two hours begins.
+        var now = DateTimeOffset.UtcNow.AddDays(-4);
+        var from = new DateTimeOffset(now.UtcTicks - (now.UtcTicks % (2 * TimeSpan.TicksPerHour)), TimeSpan.Zero);
+
+        // Gaps are recorded since a day before. One value the day before, one in the second hour; the server is lost from half past the third to half past the fifth.
+        await using (var connection = new NpgsqlConnection(node.ConnectionString))
+        {
+            await connection.OpenAsync(Ct);
+            await using var seed = new NpgsqlCommand("""
+                UPDATE wp_history.value_gaps SET ended = @from - interval '1 day' WHERE entity_id = @everything AND started < @from - interval '1 day';
+                INSERT INTO wp_history.property_changes (time, device_id, path, v_num, quality, record_id)
+                SELECT @from + v.minutes * interval '1 minute', d.id, 'measurement.value', v.value, 0, gen_random_uuid()
+                FROM (VALUES (-1000, 10), (70, 20)) v(minutes, value), (VALUES (@seen), (@hidden)) d(id);
+                INSERT INTO wp_history.value_gaps VALUES (@server, '', @from + interval '150 minutes', @from + interval '270 minutes');
+                """, connection);
+            seed.Parameters.AddWithValue("from", from);
+            seed.Parameters.AddWithValue("everything", HistoryGaps.Everything);
+            seed.Parameters.AddWithValue("seen", seen);
+            seed.Parameters.AddWithValue("hidden", hidden);
+            seed.Parameters.AddWithValue("server", server);
+            await seed.ExecuteNonQueryAsync(Ct);
+        }
+
+        var partial = await ReportsNodeFixture.UserAsync(node, admin, "series-carried", [new { permission = "operate.history.view", scope = new { devices = new[] { seen } } }], Ct);
+        using var client = node.Client(partial);
+        foreach (var (bucket, expected) in new[]
+        {
+            (3600, "0:10c 1:20 4:20c 5:20c"),
+            (1800, "0:10c 0.5:10c 1:20 1.5:20c 2:20c 4.5:20c 5:20c 5.5:20c"),
+            (7200, "0:20 4:20c"),
+        })
+        {
+            using var read = await client.PostAsJsonAsync("api/v1/history/series",
+                new { items = new[] { seen, hidden }.Select(device => new { device, property = "measurement.value" }), from, to = from.AddHours(6), bucket }, Ct);
+            var text = await read.Content.ReadAsStringAsync(Ct);
+            read.StatusCode.ShouldBe(HttpStatusCode.OK, text);
+            var lines = JsonNode.Parse(text)!["series"]!.AsArray();
+            string.Join(' ', lines[0]!["points"]!.AsArray().Select(p => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                $"{(p!["time"]!.GetValue<DateTimeOffset>() - from).TotalHours:0.#}:{p["avg"]!.GetValue<decimal>():0}{(p["carried"]!.GetValue<bool>() ? "c" : "")}"))).ShouldBe(expected);
+            lines[1]!["points"].ShouldBeNull();
+        }
+
+        // The period goes on after now.
+        using var ahead = await client.PostAsJsonAsync("api/v1/history/series",
+            new { items = new[] { new { device = seen, property = "measurement.value" } }, from = DateTimeOffset.UtcNow.AddMinutes(-10), to = DateTimeOffset.UtcNow.AddHours(1), bucket = 60 }, Ct);
+        var last = JsonNode.Parse(await ahead.Content.ReadAsStringAsync(Ct))!["series"]![0]!["points"]!.AsArray()[^1]!["time"]!.GetValue<DateTimeOffset>();
+        last.ShouldBeInRange(DateTimeOffset.UtcNow.AddMinutes(-3), DateTimeOffset.UtcNow);
     }
 }

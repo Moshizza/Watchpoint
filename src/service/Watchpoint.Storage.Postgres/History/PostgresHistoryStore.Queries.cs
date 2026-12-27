@@ -159,6 +159,9 @@ internal sealed partial class PostgresHistoryStore
         return await ReadAsync(sql, q, timeout, ReadCommand, ct).ConfigureAwait(false);
     }
 
+    /// <summary>After this an hour of <c>property_hourly</c> does not change any more: what a refresh looks back (spec HIS §10).</summary>
+    private const string AggregateSettles = "INTERVAL '3 hours'";
+
     public async Task<IReadOnlyList<HistorySeriesRow>> QuerySeriesAsync(HistorySeriesRequest request, TimeSpan timeout, CancellationToken ct)
     {
         var q = new QueryBuilder();
@@ -193,17 +196,21 @@ internal sealed partial class PostgresHistoryStore
         q.Param("bucket", bucket, NpgsqlDbType.Interval);
         q.Param("origin", _binOrigin, NpgsqlDbType.TimestampTz);
         return await ReadAsync(
-            $"SELECT date_bin(@bucket, time, @origin) AS b, min(v_num), avg(v_num), max(v_num), count(*) FROM wp_history.property_changes {filter} GROUP BY 1 ORDER BY 1 LIMIT @limit",
+            $"SELECT date_bin(@bucket, time, @origin) AS b, min(v_num), avg(v_num), max(v_num), count(*), {LastNumber}, max(time) FROM wp_history.property_changes {filter} GROUP BY 1 ORDER BY 1 LIMIT @limit",
             q,
             timeout,
-            r => new HistorySeriesRow(Time(r, 0), null, null, null, null, Nullable<decimal>(r, 1), Nullable<decimal>(r, 2), Nullable<decimal>(r, 3), checked((int)r.GetInt64(4))),
+            SeriesBucket,
             ct).ConfigureAwait(false);
     }
 
+    /// <summary>The number of the last row of a group; null when it has none or its quality was not good.</summary>
+    private const string LastNumber = "(array_agg(CASE WHEN quality = 0 THEN v_num END ORDER BY time DESC, record_id DESC))[1]";
+
     /// <summary>
-    /// Serves a bucketed series of 1 h or a multiple of it from <c>property_hourly</c> instead of the raw table (spec HIS §10).
-    /// For an exact 1 h bucket the aggregate rows are read directly; for a wider one they are re-aggregated, weighting the
-    /// average by each hourly bucket's own count so the result matches computing it from raw rows.
+    /// Serves a bucketed series of 1 h or a multiple of it from <c>property_hourly</c> (spec HIS §10): the hours are re-aggregated, weighting the
+    /// average by each hour's own count, so the result matches computing it from raw rows. An hour the aggregate does not have is read from the raw
+    /// table: the last hours, which it gets later, those the period covers in part, and those whose rows came after it was refreshed. All runs of
+    /// such hours are read by one statement, each through the index; an hour without rows costs a look into it.
     /// </summary>
     private async Task<IReadOnlyList<HistorySeriesRow>> QuerySeriesFromHourlyAsync(HistorySeriesRequest request, TimeSpan bucket, TimeSpan timeout, CancellationToken ct)
     {
@@ -213,26 +220,39 @@ internal sealed partial class PostgresHistoryStore
         q.Param("from", Utc(request.From), NpgsqlDbType.TimestampTz);
         q.Param("to", Utc(request.To), NpgsqlDbType.TimestampTz);
         q.Param("limit", request.Limit, NpgsqlDbType.Integer);
-        const string Filter = "WHERE device_id = @device AND path = @path AND bucket >= @from AND bucket < @to";
-        HistorySeriesRow Map(DbDataReader r) =>
-            new(Time(r, 0), null, null, null, null, Nullable<decimal>(r, 1), Nullable<decimal>(r, 2), Nullable<decimal>(r, 3), checked((int)r.GetInt64(4)));
-        if (bucket == HistoryAggregates.HourlyBucket)
-        {
-            return await ReadAsync(
-                $"SELECT bucket, min, avg, max, count FROM wp_history.{HistoryAggregates.PropertyHourly} {Filter} ORDER BY bucket LIMIT @limit",
-                q, timeout, Map, ct).ConfigureAwait(false);
-        }
-
         q.Param("bucket", bucket, NpgsqlDbType.Interval);
         q.Param("origin", _binOrigin, NpgsqlDbType.TimestampTz);
         return await ReadAsync(
             $"""
-            SELECT date_bin(@bucket, bucket, @origin) AS b, min(min) AS mn,
-                   CASE WHEN sum(count) > 0 THEN sum(avg * count) / sum(count) ELSE NULL END AS av, max(max) AS mx, sum(count) AS n
-            FROM wp_history.{HistoryAggregates.PropertyHourly} {Filter} GROUP BY 1 ORDER BY 1 LIMIT @limit
+            WITH hours AS MATERIALIZED (
+              SELECT bucket, min, avg, max, last, count, bucket AS last_at FROM wp_history.{HistoryAggregates.PropertyHourly}
+              WHERE device_id = @device AND path = @path AND bucket >= @from AND bucket <= least(@to, now() - {AggregateSettles}) - INTERVAL '1 hour'
+                AND NOT EXISTS (SELECT 1 FROM wp_history.value_gaps g -- the exact time of its last value matters then
+                                WHERE g.entity_id = @device AND g.path = '#moved' AND g.ended > bucket AND g.ended < bucket + INTERVAL '1 hour')),
+            runs AS MATERIALIZED (
+              SELECT greatest(min(h), @from) AS start, least(max(h) + INTERVAL '1 hour', @to) AS stop
+              FROM (SELECT h, h - row_number() OVER (ORDER BY h) * INTERVAL '1 hour' AS run
+                    FROM generate_series(date_bin('1 hour', @from, @origin), @to, INTERVAL '1 hour') h
+                    WHERE h < @to AND NOT EXISTS (SELECT 1 FROM hours WHERE bucket = h)) missing
+              GROUP BY run),
+            raw AS (
+              SELECT date_bin('1 hour', p.time, @origin) AS bucket, min(p.v_num) AS min, avg(p.v_num) AS avg, max(p.v_num) AS max,
+                     {LastNumber} AS last, count(p.v_num) AS count, max(p.time) AS last_at
+              FROM runs CROSS JOIN LATERAL (
+                SELECT time, v_num, quality, record_id FROM wp_history.property_changes
+                WHERE device_id = @device AND path = @path AND time >= runs.start AND time < runs.stop
+                  AND time >= @from AND time < @to) p -- known when it is planned: only the chunks of the period are looked at
+              GROUP BY 1 HAVING count(p.v_num) > 0)
+            SELECT date_bin(@bucket, bucket, @origin) AS b, min(min), sum(avg * count) / sum(count), max(max), sum(count)::bigint,
+                   (array_agg(last ORDER BY bucket DESC))[1], max(last_at)
+            FROM (SELECT * FROM hours UNION ALL SELECT * FROM raw) one GROUP BY 1 ORDER BY 1 LIMIT @limit
             """,
-            q, timeout, Map, ct).ConfigureAwait(false);
+            q, timeout, SeriesBucket, ct).ConfigureAwait(false);
     }
+
+    private static HistorySeriesRow SeriesBucket(DbDataReader r) => new(
+        Time(r, 0), null, null, null, null, Nullable<decimal>(r, 1), Nullable<decimal>(r, 2), Nullable<decimal>(r, 3), checked((int)r.GetInt64(4)),
+        Nullable<decimal>(r, 5), Time(r, 6));
 
     public async Task<IReadOnlyList<HistoryAlarmStatsRow>> AlarmStatsAsync(HistoryAlarmStatsRequest request, TimeSpan timeout, CancellationToken ct)
     {
