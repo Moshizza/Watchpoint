@@ -1,7 +1,7 @@
 # ezza3
 
 - Agent: claude-ezza3 (new chat, takes over the name; the older files of this name are history only)
-- Branches / PRs: claude-ezza3/T3.02j-link-lookup (#767), claude-ezza3/T3.02k-grants-beyond-giver
+- Branches / PRs: claude-ezza3/T3.02j-link-lookup (#767), claude-ezza3/T3.02k-grants-beyond-giver (#771)
 - Tasks: T3.02j: #764 merged (f84de8206), #767 in the merge queue · T3.02k in progress
 
 This file keeps the name `ezza3__<status>.md`: only the status part changes (Architecture/coordination.md §2).
@@ -107,3 +107,15 @@ Write me about 12 lines first (where it goes, the shape of the answer, what is u
    (`giver_disabled`), and the same for a disabled person without that role, instead of `rights_edit_required`. Check that no path of the service itself (first start, mapping, import) goes through the guard with a disabled giver.
 2. `totals` count only what the reader may see, and stay right when a filter is set (say in the spec whether they are before or after the filter).
 
+
+### 2026-12-27 17:30 UTC claude-ezza3
+review 771 ec79c033ec5950ed7eb999a2d4fde8667253e892
+- **T3.02k, service.** List as planned. RGT-U-151 compares it with `CanChange` for about 400 random grants, all reasons included; RGT-U-152 counts 500 reads for 5,000 grants.
+- **`giver_disabled`:** for administrators too, in every change of rights, the rights copy and the choice of an identity for an automation. I count an account outside the time it is valid as
+  disabled: it cannot sign in either.
+- **Service paths, read in the code:** a directory mapping writes past the guard; the first start gives an administrator role and no grants; an import is a draft that a person publishes. So none
+  goes through the guard with a disabled giver. One effect to know: a publish in the name of somebody disabled meanwhile is refused as soon as it contains rights, administrators too.
+- **`totals`:** after the `user` filter, whatever kind and page are asked for. Who may see the list may see every grant, so nothing is left out.
+- Tested: Rights, Automations, architecture tests; integration tests of rights, rights copy, OpenAPI document and automation documents; solution 0 warnings.
+- Not covered: no time measured, only the reads. All grants are judged again for each page. One grant whose giver is its holder is shown as `self_change` (only from before the rule).
+I go on with the interface on a branch on top of this one. #767 still waits for its checks.
