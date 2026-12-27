@@ -1,9 +1,11 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Watchpoint.Api.Internal.Live;
 using Watchpoint.Identity.Contracts;
@@ -47,7 +49,11 @@ public static class LiveServiceCollectionExtensions
             o.KeepAliveInterval = TimeSpan.FromSeconds(15);
             o.ClientTimeoutInterval = TimeSpan.FromSeconds(30);
             o.SupportedProtocols = options.AllowJsonProtocol ? ["messagepack", "json"] : ["messagepack"];
+            o.AddFilter<LiveRefusalFilter>();
         }).AddMessagePackProtocol();
+        services.AddSingleton<LiveRefusalFilter>();
+        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<HubConnectionHandler<LiveHub>>(
+            sp, new LiveRefusalLoggerFactory(sp.GetRequiredService<ILoggerFactory>())));
         return services;
     }
 

@@ -277,6 +277,10 @@ public sealed record SubscribeResult(string SubscriptionId, bool Resumed, long S
     string FeedEpoch /* the serving process's sequence domain; empty when refused */);
 ```
 
+A method refuses a call with a `HubException` whose message is the error code. That is expected (a person signs out while the page
+still subscribes), so it is written as event 2037 at Debug and the error that SignalR writes for it is left out. Every other
+exception of a hub method, also a `HubException` without a code, stays an error in the log.
+
 ### 8.3 Server → client messages
 
 ```csharp
@@ -488,6 +492,7 @@ the method ends quietly and leaves no subscription behind. Any other failure, al
 | 2034 | Warning | Site discovery: the multicast DNS socket cannot receive; it is opened again |
 | 2035 | Debug | Site discovery: the multicast DNS socket cannot be opened again yet |
 | 2036 | Debug | Site discovery: a datagram could not be handled |
+| 2037 | Debug | Live connection {ConnectionId}: call of {Method} refused with {Code} |
 
 Metrics (`Watchpoint.Api`): `watchpoint.api.requests` (counter by `route`, `status`),
 `watchpoint.api.request.duration` (histogram by `route`), `watchpoint.api.live.connections`

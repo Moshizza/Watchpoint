@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Api.Internal.Live;
@@ -151,6 +152,63 @@ public sealed class LiveHubTests
         // In steps: the timer of the cut starts in the background, maybe after the first one. All together less than the life of the token.
         await Real.AdvanceUntilAsync(host.Time, LiveConnection.ClosingGrace, () => connections.Count == 0, maxSteps: 2_000);
         connections.Count.ShouldBe(0, "cut");
+    }
+
+    [Fact]
+    public async Task API_U_107_A_refused_call_writes_no_error_to_the_log()
+    {
+        await using var host = await StartAsync();
+        await using var connection = Connect(host, host.Tokens.Issue(admin: false, ClientKind.Desktop));
+        await connection.StartAsync(Ct);
+        var connections = host.Services.GetRequiredService<LiveConnections>();
+        await Eventually.UntilAsync(() => connections.Count == 1, because: "connected", ct: Ct);
+
+        var garbage = await Should.ThrowAsync<HubException>(() => connection.InvokeAsync("RenewToken", "nope", Ct));
+        connections.Get(connection.ConnectionId!).ShouldNotBeNull().Close("sessionRevoked");
+        var closing = await Should.ThrowAsync<HubException>(() => connection.InvokeAsync<SubscribeResult>("Subscribe", new SubscriptionRequest("echo", """{"n":2}""", null, "late"), Ct));
+
+        garbage.Message.ShouldEndWith("HubException: identity.token.invalid");
+        closing.Message.ShouldEndWith("HubException: api.live.connection_closed");
+        host.Logs.Entries.Where(e => e.Level >= LogLevel.Warning).ShouldBeEmpty();
+        var refused = host.Logs.Entries.Where(e => e.EventId == 2037).ToList();
+        refused.Select(e => e.Level).ShouldBe([LogLevel.Debug, LogLevel.Debug]);
+        refused[0].RenderedMessage.ShouldContain("RenewToken");
+        refused[0].RenderedMessage.ShouldContain("identity.token.invalid");
+        refused[1].RenderedMessage.ShouldContain("Subscribe");
+        refused[1].RenderedMessage.ShouldContain("api.live.connection_closed");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task API_U_108_An_unexpected_exception_in_a_hub_method_is_still_an_error(bool hubException)
+    {
+        Exception fault = hubException ? new HubException("Something is wrong.") : new InvalidOperationException("Something is wrong.");
+        await using var host = await ApiHost.StartAsync(_ => { }, services: s => s.AddSingleton<ILiveTopic>(new FaultyTopic(fault)));
+        await using var connection = Connect(host, host.Tokens.Issue(admin: false, ClientKind.Desktop));
+        await connection.StartAsync(Ct);
+
+        await Should.ThrowAsync<HubException>(() => connection.InvokeAsync<SubscribeResult>("Subscribe", new SubscriptionRequest("faulty", "{}", null, null), Ct));
+
+        var error = host.Logs.Entries.Where(e => e.Level == LogLevel.Error).ShouldHaveSingleItem();
+        error.Exception.ShouldBeSameAs(fault);
+        host.Logs.Entries.ShouldNotContain(e => e.EventId == 2037);
+    }
+
+    private sealed class FaultyTopic(Exception fault) : ILiveTopic
+    {
+        public string Name => "faulty";
+
+        public Watchpoint.Kernel.Ids.PermissionCode? Permission => null;
+
+        public bool Coalescable => true;
+
+        public int? MaxPerConnection => null;
+
+        public IReadOnlyList<Type> ItemTypes => [typeof(TestDelta)];
+
+        public ValueTask<Watchpoint.Kernel.Results.Result<ILiveSubscription>> CreateAsync(Watchpoint.Api.Contracts.ICurrentUser user, System.Text.Json.JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct) =>
+            throw fault;
     }
 
     private sealed class EchoTopic : ILiveTopic
