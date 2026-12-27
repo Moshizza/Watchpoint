@@ -1,12 +1,12 @@
 import { createApiWithAuth, type AuthProvider } from '@watchpoint/api-client';
 import { initI18n } from '@watchpoint/i18n';
-import { createLiveClient } from '@watchpoint/live';
+import { createSessionLive } from '@watchpoint/live';
 import { OperationApp, createLiveStatusFeed, createSessionEvents } from '@watchpoint/operation';
 import { applyTheme } from '@watchpoint/ui';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { webExtensions } from './extensions.ts';
-import { askWhileDown, keepLive } from './keepLive.ts';
+import { askWhileDown } from './askWhileDown.ts';
 import { basename, clientInstanceId, createWebPlatform } from './platform/WebPlatform.ts';
 
 /** en, fr or ar: the language chosen in this browser, else the browser's own. */
@@ -38,8 +38,7 @@ export async function startWebClient(root: HTMLElement, browser: Window & typeof
   const culture = cultureOf(platform.storage.get('wp.language'), browser.navigator.language);
   const sessionEvents = createSessionEvents();
   const refusedNetwork = () => {
-    stream.ended();
-    void live.stop();
+    stream.end();
     sessionEvents.emit('networkNotAllowed');
   };
   const { api, auth } = createApiWithAuth({
@@ -61,25 +60,11 @@ export async function startWebClient(root: HTMLElement, browser: Window & typeof
   });
 
   const liveStatus = createLiveStatusFeed('disconnected');
-  let failed = false;
-  const live = createLiveClient({
+  const stream = createSessionLive({
     url: `${origin}/hub/v1?v=1`,
     auth,
-    onStatus: (status) => {
-      // Between the attempts to get a first connection the page goes on saying that it has no live data.
-      if (status !== 'connecting' || !failed) {
-        failed = false;
-        liveStatus.set(status);
-      }
-    },
-    onClosing: (reason) => {
-      stream.ended();
-      sessionEvents.emit(reason);
-    },
-  });
-  const stream = keepLive(auth, live, () => {
-    failed = true;
-    liveStatus.set('disconnected');
+    onStatus: (status) => liveStatus.set(status),
+    onClosing: (reason) => sessionEvents.emit(reason),
   });
   askWhileDown(liveStatus, () => (stream.running() ? api.request('GET', '/api/v1/auth/me', {}) : Promise.resolve()));
   reloadForAnotherUser(auth, () => browser.location.reload());
@@ -104,7 +89,7 @@ export async function startWebClient(root: HTMLElement, browser: Window & typeof
         platform={platform}
         api={api}
         auth={auth}
-        live={live}
+        live={stream.live}
         liveStatus={liveStatus}
         sessionEvents={sessionEvents}
         extensions={webExtensions}

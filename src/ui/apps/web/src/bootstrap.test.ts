@@ -2,7 +2,8 @@ import type { SessionInfo } from '@watchpoint/api-client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cultureOf, reloadForAnotherUser } from './bootstrap.tsx';
 import { createLiveStatusFeed } from '@watchpoint/operation';
-import { askMs, askWhileDown, keepLive, restartMs } from './keepLive.ts';
+import { keepLive, restartMs } from '@watchpoint/live';
+import { askMs, askWhileDown } from './askWhileDown.ts';
 
 function sessions() {
   const listeners: ((session: SessionInfo | undefined) => void)[] = [];

@@ -1,6 +1,5 @@
 import type { AuthProvider } from '@watchpoint/api-client';
-import type { LiveClient } from '@watchpoint/live';
-import type { LiveStatusFeed } from '@watchpoint/operation';
+import { createLiveClient, type LiveClient, type LiveClientOptions } from './client.ts';
 
 /** How long to wait before the live stream is started again when its first connection failed (also: too many tabs, API §8.7). */
 export const restartMs = 5000;
@@ -58,28 +57,43 @@ export function keepLive(
   };
 }
 
-/** How often the node is asked while the live stream is down. */
-export const askMs = 10_000;
+export interface SessionLive {
+  live: LiveClient;
+  /** Ends the stream until the next session, or refresh: the node will not take it now. */
+  end(): void;
+  running(): boolean;
+}
 
 /**
- * Asks the node something small while the live stream is down. A refused connection does not say why; the answer to a request
- * does, for instance that this network is not allowed (spec WEB §7).
+ * The live client of an app, run by its session: started with it, started again when the first connection failed, stopped with it.
+ * Between the attempts to get a first connection the status stays `disconnected`, so that the page goes on saying that there is
+ * no live data.
  */
-export function askWhileDown(feed: Pick<LiveStatusFeed, 'get' | 'subscribe'>, ask: () => Promise<unknown>): void {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const update = () => {
-    if (['connected', 'connecting'].includes(feed.get().status)) {
-      clearTimeout(timer);
-      timer = undefined;
-      return;
-    }
-    timer ??= setTimeout(() => {
-      timer = undefined;
-      void ask()
-        .catch(() => undefined)
-        .finally(update);
-    }, askMs);
+export function createSessionLive(options: LiveClientOptions): SessionLive {
+  let failed = false;
+  const live = createLiveClient({
+    ...options,
+    onStatus: (status) => {
+      if (status !== 'connecting' || !failed) {
+        failed = false;
+        options.onStatus?.(status);
+      }
+    },
+    onClosing: (reason) => {
+      stream.ended();
+      options.onClosing?.(reason);
+    },
+  });
+  const stream = keepLive(options.auth, live, () => {
+    failed = true;
+    options.onStatus?.('disconnected');
+  });
+  return {
+    live,
+    end: () => {
+      stream.ended();
+      void live.stop();
+    },
+    running: stream.running,
   };
-  feed.subscribe(update);
-  update();
 }

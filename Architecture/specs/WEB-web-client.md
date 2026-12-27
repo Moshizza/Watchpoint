@@ -29,7 +29,7 @@ src/ui/apps/web/
 └── src/
     ├── main.tsx, bootstrap.tsx  OperationApp with WebPlatform, browser history under /app/web
     ├── extensions.ts            operation screens of this client (video joins with T6.06)
-    ├── keepLive.ts              one live stream for the session
+    ├── askWhileDown.ts          asks the node why the live stream is down
     ├── platform/WebPlatform.ts  OperationPlatform implementation (§4)
     ├── auth/CookieTokenStore.ts refresh via HttpOnly cookie, access token in memory
     ├── notifications/BrowserNotifications.ts, SoundUnlock.ts
@@ -57,7 +57,8 @@ refreshes all the same and the node sorts it out (IDN §6.3). When another perso
 **External providers** (IDN §9): a button for each on the sign-in page; the sign-in comes back to `/app/web/auth/callback`.
 
 **When the node ends it**: `signedInElsewhere` → sign-in page with one sentence. `networkNotAllowed`, or the same code on any
-request → one sentence and *Try again*, which goes on with the session. A lost live stream does not say why, so the page asks
+request → one sentence and *Try again*, which goes on with the session. It stays while the network is refused, and says so when the node
+does not answer; when there is no session any more, also after a reload, the sign-in form is there. A lost live stream does not say why, so the page asks
 the node every 10 s while it is down. A tab beyond the four live connections of a session (API §8.7) says that it has no
 connection and tries every 5 s.
 

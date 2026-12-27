@@ -2,6 +2,7 @@ import { createAuthProvider } from '@watchpoint/api-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLiveClient } from './client.ts';
 import type { ConnectionRequest, HubConnectionLike } from './connection.ts';
+import { createSessionLive, restartMs } from './keepLive.ts';
 import { FakeHub } from './testing.ts';
 
 /** A hub that is open from the end of `start` to `stop`, and asks for the token when it connects, as SignalR does. */
@@ -39,8 +40,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** The real live client on the real authentication provider, started and stopped as the desktop does it (DSK §3). */
-function desktop() {
+/**
+ * The real live client on the real authentication provider: started on every change of the session, or `kept` by it as the
+ * desktop and the web client do it.
+ */
+function desktop(kept = false) {
   let tokens = 0;
   let session = 's1';
   const body = () => ({
@@ -57,7 +61,9 @@ function desktop() {
   );
   const hubs: CountedHub[] = [];
   const hooks: { made?: (hub: CountedHub) => void } = {};
-  const live = createLiveClient({
+  const statuses: string[] = [];
+  const options = {
+    onStatus: (status: string) => statuses.push(status),
     url: 'https://wp.test/hub/v1?v=1',
     auth,
     createConnection: (request: ConnectionRequest): HubConnectionLike => {
@@ -66,14 +72,18 @@ function desktop() {
       hubs.push(hub);
       return hub;
     },
-  });
-  auth.subscribe((next) => void (next === undefined ? live.stop() : live.start()).catch(() => undefined));
+  };
+  const live = kept ? createSessionLive(options).live : createLiveClient(options);
+  if (!kept) {
+    auth.subscribe((next) => void (next === undefined ? live.stop() : live.start()).catch(() => undefined));
+  }
   const settle = () => vi.advanceTimersByTimeAsync(0);
   return {
     auth,
     hubs,
     hooks,
     live,
+    statuses,
     settle,
     open: () => hubs.filter((hub) => hub.open).length,
     refresh: async () => {
@@ -178,5 +188,41 @@ describe('UIC-U-077 one live connection for a session', () => {
 
     expect(open()).toBe(1);
     expect(live.status).toBe('connected');
+  });
+});
+
+describe('UIC-U-078 the live stream of an app', () => {
+  it('UIC-U-078 a first connection that failed is tried again after 5 s, and until then the page says so', async () => {
+    const { hubs, hooks, live, open, refresh, statuses } = desktop(true);
+    hooks.made = (hub) => {
+      hub.connecting = hubs.length < 2 ? Promise.reject(new Error('no answer')) : undefined;
+    };
+    await refresh();
+    expect(open()).toBe(0);
+    await vi.advanceTimersByTimeAsync(restartMs);
+    expect(hubs).toHaveLength(2);
+    expect(statuses).toEqual(['connecting', 'disconnected', 'disconnected']);
+
+    await vi.advanceTimersByTimeAsync(restartMs);
+    expect(restartMs).toBe(5000);
+    expect(open()).toBe(1);
+    expect(live.status).toBe('connected');
+    expect(statuses.at(-1)).toBe('connected');
+  });
+
+  it('UIC-U-078 refreshes make no second connection, and none is made after the session', async () => {
+    const { auth, hubs, open, refresh, settle } = desktop(true);
+    for (let i = 0; i < 4; i++) {
+      await refresh();
+    }
+    await vi.advanceTimersByTimeAsync(480_000);
+    expect(hubs).toHaveLength(1);
+    expect(hubs[0]?.calls('RenewToken')).toHaveLength(1);
+
+    await auth.signOut();
+    await settle();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(hubs).toHaveLength(1);
+    expect(open()).toBe(0);
   });
 });

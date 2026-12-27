@@ -119,6 +119,8 @@ Behaviour:
 - One connection for a session (T1.20e): `start()` for the same session gives a refreshed token to the connection there is
   (`RenewToken`), so an app may call it on every change of the session. Another session replaces the connection and closes
   the one before. After a first connect that failed, `start()` makes a new one.
+- `createSessionLive` runs the live client for an app: started with the session, stopped with it, and a first connection that
+  failed is tried again every 5 s; until then the status is `disconnected`.
 - On reconnect, re-subscribes every active subscription with `ResumeFrom = lastSequence`.
 - Ignores deltas with sequence ≤ the last snapshot; one ≤ the last applied delta was overtaken, so the client subscribes
   again for a fresh snapshot, with a back-off (API §8.4, T1.25d). Applies snapshot chunks in order; on `Resync`,
