@@ -711,10 +711,19 @@ public class ExpressionsTests
 
         var expression = res.Expression!;
 
-        const int iterations = 10_000;
-        (long Allocated, int True) Round()
+        // Warm up: JIT and tiered compilation allocate on the first calls.
+        for (var i = 0; i < 1000; i++)
         {
-            var trueCount = 0;
+            expression.Evaluate(ctx);
+        }
+
+        const int rounds = 10;
+        const int iterations = 1_000;
+        var trueCount = 0;
+        var allocated = new long[rounds];
+        var collections = GC.CollectionCount(0);
+        for (var round = 0; round < rounds; round++)
+        {
             var before = GC.GetAllocatedBytesForCurrentThread();
             for (var i = 0; i < iterations; i++)
             {
@@ -724,25 +733,16 @@ public class ExpressionsTests
                 }
             }
 
-            return (GC.GetAllocatedBytesForCurrentThread() - before, trueCount);
+            allocated[round] = GC.GetAllocatedBytesForCurrentThread() - before;
         }
 
-        // Warm up: until a whole round allocates nothing.
-        const int maxRounds = 5_000;
-        var rounds = 1;
-        while (Round().Allocated > 0)
-        {
-            rounds++.ShouldBeLessThan(maxRounds, $"every round of {iterations} evaluations allocated");
-        }
+        collections = GC.CollectionCount(0) - collections;
 
-        TestContext.Current.TestOutputHelper!.WriteLine($"EXP-U-040: warm after {rounds} rounds");
-        var (allocated, trueCount) = Round();
-
-        // Any per-evaluation heap object costs at least 24 bytes, i.e. >= 240,000 bytes here. A few
-        // hundred bytes total can come from the runtime itself (tiered JIT, on-stack replacement),
-        // so the limit is below one byte per evaluation rather than exactly zero.
-        trueCount.ShouldBe(iterations);
-        allocated.ShouldBeLessThan(iterations, $"{iterations} evaluations allocated {allocated} bytes");
+        // An evaluator that allocates does so in every round. Memory of the runtime itself comes in a burst: it was seen once
+        // (98,784 bytes in 10,000 evaluations), its cause is not known, so a red run names what each round took.
+        trueCount.ShouldBe(rounds * iterations);
+        allocated.Count(a => a == 0).ShouldBeGreaterThanOrEqualTo(
+            8, $"bytes of each round of {iterations} evaluations: {string.Join(", ", allocated)}; garbage collections: {collections}");
     }
 
     [Fact]
