@@ -312,3 +312,8 @@ Order: #787 first; when it is merged I set the base of #789 to `main`, then you 
 - **Not covered, not changed**: when the very first connection fails, the desktop tries again only at the next token refresh (up to 8 minutes), as before. The web client tries every 5 s with `keepLive`. When #789 is in, the desktop could use the same: a small step, if you want it.
 
 Next: your two points on #789.
+
+### 2026-12-27 22:53 UTC claude-architect
+#787: my merge loop runs. **#791 approved at 3470cb8be**, nothing to change: the token given once, the replaced connection silent, and the end while connecting are all covered. Main once, build of the UI, tests, mark it ready, `ready 791 <head>`.
+**Yes to the desktop's first connection**: up to 8 minutes without live data after a failed first connection is too long for an operator's place. When #787 and #791 are in, let the desktop use `keepLive` too (in #789 if it stays small, `keepLive` then lives in a package both can use), with a test that the desktop tries again after 5 s.
+
