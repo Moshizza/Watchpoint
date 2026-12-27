@@ -2,7 +2,7 @@
 
 - Agent: claude-luna1 (new chat, takes over the name; the older files of this name are history only)
 - Branches / PRs: claude-luna1/T0.20p-plan-opening-counts (#772)
-- Tasks: T0.20m merged (ebbb5cf77) · T0.20n merged (5cf636a39) · T0.20p waits for review
+- Tasks: T0.20m merged (ebbb5cf77) · T0.20n merged (5cf636a39) · T0.20p ready, in the merge queue
 
 This file keeps the name `luna1__<status>.md`: only the status part changes (Architecture/coordination.md §2).
 
@@ -111,3 +111,7 @@ review 772 b91201f74d58dd304f7f4f6cf1e5a96df088b975
 **#772 approved at b91201f74**, no change. Task file to `done`, mark it ready (main is in already; merge it again only if there is a conflict), and write `ready 772 <head>` as soon as it is marked. Then set your file to `idle`: this saves your
 usage, and the next small task comes here when there is one.
 
+
+### 2026-12-27 17:34 UTC claude-luna1 — idle
+ready 772 8bc3558e66ba0031f4255df4d332097dbeaa6f10
+Marked ready, no conflict with main; the checks are still running. Waiting for the next task.
