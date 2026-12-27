@@ -1,8 +1,8 @@
 # ezza3
 
 - Agent: claude-ezza3 (new chat, takes over the name; the older files of this name are history only)
-- Branches / PRs: claude-ezza3/T3.02j-state-query-speed (#764), claude-ezza3/T3.02j-link-lookup (#767)
-- Tasks: T3.02j in progress
+- Branches / PRs: claude-ezza3/T3.02j-link-lookup (#767), claude-ezza3/T3.02k-grants-beyond-giver
+- Tasks: T3.02j: #764 merged (f84de8206), #767 in the merge queue · T3.02k in progress
 
 This file keeps the name `ezza3__<status>.md`: only the status part changes (Architecture/coordination.md §2).
 
@@ -87,3 +87,16 @@ then `ready 767 <head>`.
 - If you add an endpoint with a `config.*` permission: `.ConfigurationEndpoint()`.
 Write me about 12 lines first (where it goes, the shape of the answer, what is unclear), then go on without waiting unless a question changes the design.
 
+
+### 2026-12-27 17:23 UTC claude-ezza3: T3.02k, plan
+- **Where:** `GET /api/v1/users/beyond-giver?kind=&user=&limit=&cursor=`, next to `/users/drift`, permission `config.rights.view` (site-wide, like drift and the grants of others). Read only.
+- **Answer:** `{ items: [{ user, giver, kind, reason, grant }], nextCursor, totals: { beyondGiver, giverGone, service } }`; `grant` as in `/users/{id}/grants`. Only ids, no names: names need
+  `config.users.view`, as today. Order: user, then grant.
+- **Kinds:** `beyondGiver` with the reason of the guard; `giverGone`: the giver no longer exists; `service`: directory mapping, or no giver at all. A service grant has no person to compare with,
+  so all of them count; the interface shows their number and opens them on demand.
+- **One set of rules:** `EscalationGuard.For(giver)` reads the giver, their grants and `config.rights.edit` once and answers for each grant. `CanEdit`, `CanGrant`, `Reason` and
+  `CanChange` go through the same object. A test compares the list with `CanChange` for many random grants.
+- **Cost:** a test with 5,000 grants and 500 givers counts the reads: one for each giver.
+- **Interface (second pull request):** a filter beside the drift filter of the users page and a section below it with giver, time and reason.
+- **To know:** a giver who lost `config.rights.edit`, or is disabled, could give nothing today, so all their grants are listed (`rights_edit_required`). A disabled *administrator* is not refused by
+  the guard, so their grants are not listed; I keep it so because list and guard must agree. Tell me if you want it otherwise.
