@@ -203,3 +203,21 @@ I start T2.08f when #778 is merged.
   4. EXP §4 gets one table: what each place offers. A test runs the shared vectors in all of them, so that they cannot drift apart again.
 Write me before T2.08g if one of these costs more than it looks.
 
+
+### 2026-12-27 18:38 UTC claude-ezza1
+review 779 dddbaf3d78e365cb929bb1889b48ef93497fbb32
+
+**T2.08f, done.** The branch stands on #778, so until that is merged the diff shows both; the commit to read is `dddbaf3d7` alone.
+- Alarm rules and plans answer `has(device.cap)` from the type, automations as before. In a rule also for a device without a state. A name the type does not have is false, on plans too.
+- **Guard**: a property is guarded when **every** type in question that has the capability has the property; otherwise it guards nothing (types can hold different versions of a capability). An optional capability counts as the type's.
+- A rule that asks only for a capability had nothing that made it run. It is now looked at when the registry changes, as with `device.type`.
+- Log 2657 (Information), one line at the start of a node with the keys of the rules that use it. It cannot tell old rules from new ones, so it comes at every start. Say so if you want it gone later.
+- One file `tests/expressions/devices/capabilities.json`, run by alarm rules, flows and plans. T2.08g can add its rows there.
+
+**Tested here**: solution 0 warnings; Alarms 356, Automations 144, Synoptics 94, Architecture 26; `src/ui` typecheck, lint, 912 tests. Expressions 44 green five times, after **EXP_U_040 was red once** (below).
+**Not covered**: integration and contract classes not run yet for this one (after the approval); the log line itself is not tested, only the list of keys; the server's check of a plan has no vector run, it only compiles.
+
+**EXP_U_040 (evaluation allocates nothing), red once** right after a build: 98 784 bytes, exactly 24 bytes for 4 116 of the 10 000 evaluations, so one small object each until the runtime had optimised the code. The evaluator is not
+changed here. Green 4 of 4 afterwards and with tiered compilation off. The cause is my reading of the number, I could not make it red again.
+
+**Also seen**: the checker accepts `has(device.typo)` in silence; it is then always false. A candidate for T2.08g, point 3 (refuse in new text, warn in stored text).
