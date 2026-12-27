@@ -5,6 +5,7 @@ using Watchpoint.Portal.Accounts;
 using Watchpoint.Portal.Audit;
 using Watchpoint.Portal.Issuance;
 using Watchpoint.Portal.Orders;
+using Watchpoint.Portal.Renewals;
 using Watchpoint.Portal.Requests;
 using Watchpoint.Portal.Sites;
 using Watchpoint.Portal.Storage;
@@ -115,7 +116,7 @@ internal sealed partial class ReviewService(
 
     /// <summary>
     /// Starts a renewal without a new request of the site: a request of the team with what the site sent for the licence that it has,
-    /// hardware included. From here on it is a request like any other. A site whose licence was taken back has nothing to renew.
+    /// hardware included. From here on it is a request like any other. A site whose present licence was taken back has nothing to renew.
     /// </summary>
     public async Task<Outcome<StartedRenewal>> RenewAsync(Actor actor, string installationId, CancellationToken ct)
     {
@@ -130,9 +131,9 @@ internal sealed partial class ReviewService(
             return Problems.RequestWaiting;
         }
 
-        var last = await (from licence in db.Licences
+        var last = await (from licence in db.CurrentLicences()
                           join request in db.Requests on licence.RequestId equals request.Id
-                          where licence.InstallationId == installationId && !db.Licences.Any(l => l.InstallationId == installationId && (l.Version > licence.Version || l.RevokedAt != null))
+                          where licence.InstallationId == installationId
                           select request).AsNoTracking().SingleOrDefaultAsync(ct);
         if (last is null)
         {

@@ -353,7 +353,7 @@ and the portal hands the file out no more. A site that never checks in is not re
 - **Renewal without a new request**: the button on the site's page makes a request of the team with what the site sent for its present licence,
   hardware included. It is reviewed, approved and signed as any other (§6.3, §7), with the lines of the renewal order, which leads to
   the site from then on. The administrators of the customer and its partners get an e-mail; a site that contacts the portal gets the licence with its next
-  check-in. Not while another request of the site waits, and not when its licence was taken back. When the hardware or the use changed, the site sends a request.
+  check-in. Not while another request of the site waits, and not when its present licence was taken back. When the hardware or the use changed, the site sends a request.
 - **Reports**, for all of the staff: the licences in use by edition, version of the product and country (a subscription that is over is
   not in use; a perpetual licence is, also without support), the sites that end within 7, 30 or 90 days, and for twelve months (UTC) the requests received,
   approved, and rejected or returned, with the median of the time to decide. The version of a site is that of its last request.

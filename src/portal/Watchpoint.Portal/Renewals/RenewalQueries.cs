@@ -10,8 +10,7 @@ internal static class RenewalQueries
     public static IReadOnlyList<int> Steps { get; } = [7, 30, 90];
 
     /// <summary>The licence that each installation has now: its newest, unless it was taken back.</summary>
-    public static IQueryable<IssuedLicence> CurrentLicences(this PortalDbContext db) => db.Licences
-        .Where(l => l.RevokedAt == null && !db.Licences.Any(newer => newer.InstallationId == l.InstallationId && newer.Version > l.Version));
+    public static IQueryable<IssuedLicence> CurrentLicences(this PortalDbContext db) => db.NewestLicences().Where(l => l.RevokedAt == null);
 
     /// <summary>Those of them that a customer pays for and that end from today until that many days from now.</summary>
     public static IQueryable<IssuedLicence> EndingLicences(this PortalDbContext db, DateOnly today, int days)

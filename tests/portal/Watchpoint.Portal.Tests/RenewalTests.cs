@@ -186,6 +186,12 @@ public sealed class RenewalTests(PortalDatabase database)
         (await team.StatusAsync(HttpMethod.Post, $"licences/{licence.LicenceId}/revoke", new { reason = "Not paid" })).ShouldBe(HttpStatusCode.NoContent);
         (await team.StatusAsync(HttpMethod.Post, address)).ShouldBe(HttpStatusCode.NotFound);
 
+        // Only the present licence counts: with a new one after that, it goes on.
+        var next = await SendAsync(site);
+        (await team.StatusAsync(HttpMethod.Post, $"requests/{next}/assign", new { revision = 0 })).ShouldBe(HttpStatusCode.NoContent);
+        (await team.StatusAsync(HttpMethod.Post, $"requests/{next}/approve", new { revision = 1, lines, type = "hardwareBound" })).ShouldBe(HttpStatusCode.NoContent);
+        (await team.StatusAsync(HttpMethod.Post, address)).ShouldBe(HttpStatusCode.OK);
+
         using var sales = await portal.SignedInAsync(null, Roles.StaffSales);
         (await sales.StatusAsync(HttpMethod.Post, address)).ShouldBe(HttpStatusCode.Forbidden);
         site.Dispose();
