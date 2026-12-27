@@ -10,9 +10,10 @@ internal sealed class RightsDelegation(IGrantStore grants, IRightsUserLookup use
     /// <inheritdoc />
     public DelegationRefusal? Check(UserId actor, UserId identity)
     {
-        if (users.Find(actor) is not { } a)
+        var giver = guard.For(actor);
+        if (giver.Unable is { } unable)
         {
-            return new DelegationRefusal(null, "actor_unknown");
+            return new DelegationRefusal(null, unable);
         }
 
         if (users.Find(identity) is not { } chosen)
@@ -20,7 +21,7 @@ internal sealed class RightsDelegation(IGrantStore grants, IRightsUserLookup use
             return new DelegationRefusal(null, "identity_unknown");
         }
 
-        if (a.Administrator)
+        if (giver.Administrator)
         {
             return null;
         }
@@ -32,7 +33,7 @@ internal sealed class RightsDelegation(IGrantStore grants, IRightsUserLookup use
 
         foreach (var grant in grants.GetGrants(identity))
         {
-            if (guard.Reason(actor, grant) is { } reason)
+            if (giver.Reason(grant) is { } reason)
             {
                 return new DelegationRefusal(grant.Permission, reason);
             }

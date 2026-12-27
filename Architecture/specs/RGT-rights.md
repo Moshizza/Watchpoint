@@ -45,7 +45,7 @@ Watchpoint.Rights/
 │   ├── Copy/RightsCopyService.cs, CopyEngine.cs (combine, diff, fields, warnings), ScopeTranslator.cs, CopyJson.cs, ICopyDirectory.cs
 │   ├── Configuration/GrantsObjectType.cs, GrantsDocument.cs, RightsConfigApplier.cs (CFG applier of `rights.grants`)
 │   ├── Drift/DriftService.cs
-│   ├── Escalation/EscalationGuard.cs
+│   ├── Escalation/EscalationGuard.cs, BeyondGiver.cs
 │   ├── Api/RightsEndpoints.cs, RightsCopyEndpoints.cs
 │   ├── Adapters/CommandAuthorizer.cs, CurrentUserPermissions.cs
 │   └── Storage/RightsDbContext.cs (+ Postgres subclass), RightsSync.cs, RightsRefresher.cs (§11.1)
@@ -419,7 +419,8 @@ action.
   when no administrator exists, `wpctl reset-admin` (IDN) creates one.
 - Removing grants from others is allowed with `config.rights.edit` (no containment needed).
 
-Denial reasons (`rights.escalation.denied` arg `reason`): `actor_unknown`, `rights_edit_required`,
+Denial reasons (`rights.escalation.denied` arg `reason`): `actor_unknown`, `giver_disabled` (disabled or outside the time the account is valid:
+nobody like that can give anything, administrators neither, T3.02k), `rights_edit_required`,
 `permission_not_held`, `schedule_not_held`, `scope_wider`, `constraints_weaker`. The guard runs in
 the rights copy (per grant, skip), in `PUT /users/{id}/grants` and in `RightsConfigApplier` (every
 CFG publish of `rights.grants`) on the grants **added** by the
@@ -429,6 +430,22 @@ change.
 who chose it. So who chooses it must be able to give it every grant it has, by the rules above (permission, scope, schedule, constraints);
 `config.rights.edit` is not needed, because nothing is granted. Only an administrator may choose an administrator. The first grant that
 fails is named with its reason.
+
+### 10.1 Grants beyond what their giver has now (T3.02k)
+
+The guard looks at the moment of giving. `GET /users/beyond-giver` shows which grants their giver could not give **now**: they lost rights since, or
+the grant is from before a change of the rules. Such a grant is not wrong (people change jobs), nothing is taken away by itself, and the list only reads.
+
+- `BeyondGiver` asks the `EscalationGuard` about every grant as if its giver gave it today (`EscalationGuard.For(giver)`). There is no second set of rules:
+  the list and a change of rights always say the same (RGT-U-151). `reason` is the denial reason above, or `self_change` when the giver is who has the grant.
+- What a giver has is read once, however many grants they gave (RGT-U-152).
+- A giver whose right to edit rights is limited by a calendar is judged at the moment of reading: outside those hours their grants are listed
+  (`rights_edit_required`). The interface says "at this moment" for that reason.
+- `kind`: `beyondGiver` (default); `giverGone`, the giver no longer exists; `service`, given by a directory mapping or by no person at all, so there is nobody to
+  compare with. The last two are all grants of their sort, without a reason.
+- Order: user, then grant. `user` limits the list to one user. `totals` counts the grants of every kind **after** the `user` filter and whatever `kind` and page
+  are asked for. Who may see the list (`config.rights.view`, for the whole site) may see every grant, so items and totals leave nothing out.
+- Users are named by id: their names need `config.users.view`, as everywhere.
 
 ## 11. Data (`wp_rights`)
 
@@ -480,6 +497,7 @@ written: published, directly, by a rights copy or by a directory mapping at a si
 | `POST /api/v1/rights-copy/operations/{id}/undo` / `reapply-preview` | `config.rights.edit` | |
 | `GET /api/v1/rights-copy/compare?a=&b=` | `config.rights.view` | |
 | `GET /api/v1/users/drift?ids=` | `config.rights.view` | Drift per user |
+| `GET /api/v1/users/beyond-giver?kind=&user=` | `config.rights.view`, desktop | Grants beyond what their giver has now (§10.1): `{ items: [{ user, giver, reason, grant }], nextCursor, totals }` |
 
 ## 13. Errors
 
