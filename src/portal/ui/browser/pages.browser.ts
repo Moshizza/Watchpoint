@@ -139,6 +139,12 @@ test('LPT-I-011 a customer signs in, sees its sites, sends a request and invites
   // An address opened directly, and the page of the staff, which is not for a customer.
   await page.goto('/account');
   await expect(page.getByRole('heading', { name: 'My account' })).toBeVisible();
+  await page.getByLabel(/^Before a licence/).uncheck();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await accessible(page, 'account');
+  await page.reload();
+  await expect(page.getByLabel(/^Before a licence/)).not.toBeChecked();
   expect(files.filter((file) => file.includes('staff'))).toEqual([]);
   await page.goto('/staff/people');
   await expect(page.getByRole('heading', { name: 'Sites' })).toBeVisible();
@@ -204,7 +210,7 @@ test('LPT-I-011 a reviewer takes a request and approves it', async ({ context, p
   await page.getByRole('button', { name: 'Approve' }).click();
   await expect(page.getByText('Licence issued', { exact: true })).toBeVisible();
 
-  for (const name of ['Sites', 'Licences', 'Notices']) {
+  for (const name of ['Sites', 'Licences', 'Notices', 'Reports']) {
     await page.getByRole('navigation').getByRole('link', { name }).click();
     await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
     await expect(page.getByText('Loading')).toHaveCount(0);
@@ -214,6 +220,13 @@ test('LPT-I-011 a reviewer takes a request and approves it', async ({ context, p
   await page.getByRole('row').filter({ hasText: 'Waits for the browser' }).getByRole('link').click();
   await page.getByRole('link', { name: 'Take the licence back' }).click();
   await accessible(page, 'take back');
+
+  // Its renewal needs nothing from the site.
+  await page.goBack();
+  await page.getByRole('button', { name: 'Start a renewal' }).click();
+  await expect(page.getByText('Started by our team for a renewal')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Use and licence' })).toBeVisible();
+  await accessible(page, 'renewal');
   expect(wrong).toEqual([]);
 });
 
@@ -291,7 +304,7 @@ for (const [language, colorScheme, title] of [
   ['ar', 'light', 'تسجيل الدخول'],
   ['fr', 'dark', 'Connexion'],
 ] as const) {
-  test(`LPT-I-011 the pages in ${language}, ${colorScheme}, on a phone`, async ({ browser }) => {
+  test(`LPT-I-011 LPT-U-070 the pages in ${language}, ${colorScheme}, on a phone`, async ({ browser }) => {
     const context = await browser.newContext({ locale: language, colorScheme, viewport: { width: 360, height: 740 } });
     const wrong = await watch(context);
     const page = await context.newPage();

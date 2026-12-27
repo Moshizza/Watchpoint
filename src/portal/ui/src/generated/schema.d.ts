@@ -684,6 +684,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/installations/{id}/renewal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["startRenewal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/flags": {
         parameters: {
             query?: never;
@@ -794,6 +810,54 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["revokeLicence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/renewals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listRenewals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getNotifications"];
+        put: operations["setNotifications"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -976,6 +1040,18 @@ export interface components {
             roles: string[];
             permissions: components["schemas"]["Permission"][];
         };
+        MonthView: {
+            /** Format: date */
+            month: string;
+            /** Format: int32 */
+            received: number;
+            /** Format: int32 */
+            approved: number;
+            /** Format: int32 */
+            refused: number;
+            /** Format: double */
+            medianHours: null | number;
+        };
         NewComment: {
             text: string;
             /** @default false */
@@ -1029,6 +1105,10 @@ export interface components {
             language: string;
             roles: string[];
         };
+        NotificationSettings: {
+            renewals: boolean;
+            licences: boolean;
+        };
         OrderItemView: {
             /** Format: int32 */
             line: number;
@@ -1045,6 +1125,7 @@ export interface components {
             used: boolean;
             items: components["schemas"]["OrderItemView"][];
             code?: null | string;
+            installationId?: null | string;
         };
         OrderView: {
             /** Format: uuid */
@@ -1113,6 +1194,39 @@ export interface components {
             revision: number;
             message: string;
         };
+        RenewalCount: {
+            /** Format: int32 */
+            days: number;
+            /** Format: int32 */
+            sites: number;
+        };
+        RenewalRow: {
+            installationId: string;
+            siteName: string;
+            /** Format: uuid */
+            customerId: string;
+            customerName: string;
+            licenceId: string;
+            edition: string;
+            model: components["schemas"]["LicenceModelKind"];
+            /** Format: date */
+            until: string;
+            waiting: boolean;
+        };
+        ReportShare: {
+            name: null | string;
+            /** Format: int32 */
+            sites: number;
+        };
+        ReportView: {
+            /** Format: int32 */
+            sites: number;
+            editions: components["schemas"]["ReportShare"][];
+            versions: components["schemas"]["ReportShare"][];
+            countries: components["schemas"]["ReportShare"][];
+            renewals: components["schemas"]["RenewalCount"][];
+            months: components["schemas"]["MonthView"][];
+        };
         /** @enum {unknown} */
         RequestKind: "activation" | "modification" | "rehost" | "renewal";
         RequestReceipt: {
@@ -1162,6 +1276,7 @@ export interface components {
             /** Format: int32 */
             revision: number;
             uploaded: boolean;
+            byTeam: boolean;
             hasCode: boolean;
             currentLicenceId: null | string;
             site: components["schemas"]["RequestSite"];
@@ -1218,6 +1333,10 @@ export interface components {
         };
         StageView: {
             stage: components["schemas"]["SessionStage"];
+        };
+        StartedRenewal: {
+            /** Format: uuid */
+            requestId: string;
         };
         Take: {
             /** Format: int32 */
@@ -2288,6 +2407,28 @@ export interface operations {
             };
         };
     };
+    startRenewal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartedRenewal"];
+                };
+            };
+        };
+    };
     listFlags: {
         parameters: {
             query?: never;
@@ -2389,6 +2530,91 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Revocation"];
+            };
+        };
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportView"];
+                };
+            };
+        };
+    };
+    listRenewals: {
+        parameters: {
+            query?: {
+                after?: string;
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RenewalRow"][];
+                };
+            };
+        };
+    };
+    getNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationSettings"];
+                };
+            };
+        };
+    };
+    setNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationSettings"];
             };
         };
         responses: {

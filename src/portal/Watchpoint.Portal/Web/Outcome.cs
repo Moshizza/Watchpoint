@@ -51,6 +51,7 @@ internal static class Problems
     public static readonly Problem RequestRefused = new(StatusCodes.Status422UnprocessableEntity, "portal.request.refused");
     public static readonly Problem TooManyRequests = new(StatusCodes.Status429TooManyRequests, "portal.request.too_many");
     public static readonly Problem Forbidden = new(StatusCodes.Status403Forbidden, "portal.forbidden");
+    public static readonly Problem RequestWaiting = new(StatusCodes.Status409Conflict, "portal.request.waiting");
     public static readonly Problem LinesInvalid = new(StatusCodes.Status400BadRequest, "portal.request.lines_invalid");
     public static readonly Problem OwnOrder = new(StatusCodes.Status409Conflict, "portal.request.own_order");
     public static readonly Problem KeyNotConfirmed = new(StatusCodes.Status409Conflict, "portal.request.key_not_confirmed");

@@ -104,7 +104,7 @@ internal static class SiteSetup
     }
 
     /// <summary>What the signer will do: the licence is only a text here.</summary>
-    public static Task<int> IssueAsync(this PortalHarness portal, TestSite site, Guid request, string licence, int version = 1) => portal.WithDbAsync(async db =>
+    public static Task<int> IssueAsync(this PortalHarness portal, TestSite site, Guid request, string licence, int version = 1, DateOnly? until = null, LicenceModelKind model = LicenceModelKind.Perpetual, string edition = "professional") => portal.WithDbAsync(async db =>
     {
         if (await db.Licences.AnyAsync(l => l.RequestId == request, PortalHarness.Ct))
         {
@@ -114,7 +114,7 @@ internal static class SiteSetup
             request = again.RequestId;
         }
 
-        db.Licences.Add(new IssuedLicence { LicenceId = licence, Version = version, InstallationId = site.InstallationId, RequestId = request, Document = $"{licence} v{version}", IssuedAt = portal.Time.GetUtcNow() });
+        db.Licences.Add(new IssuedLicence { LicenceId = licence, Version = version, InstallationId = site.InstallationId, RequestId = request, Edition = edition, Model = model, Until = until ?? new DateOnly(2030, 1, 1), Document = $"{licence} v{version}", IssuedAt = portal.Time.GetUtcNow() });
         return await db.SaveChangesAsync(PortalHarness.Ct);
     });
 

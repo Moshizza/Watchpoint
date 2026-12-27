@@ -10,6 +10,7 @@ import { NewPerson, People, Person } from '../shared/People.tsx';
 import { OrderPage, Orders } from '../shared/Orders.tsx';
 import { RequestPage, Requests } from '../shared/Requests.tsx';
 import { SitePage, Sites } from '../shared/Sites.tsx';
+import { Notifications } from './Notifications.tsx';
 import { Upload } from './Upload.tsx';
 import { SecondFactorSetup } from '../shared/SecondFactorSetup.tsx';
 import { may, useMe } from '../shared/session.tsx';
@@ -100,6 +101,7 @@ function Account() {
         <h2 className="font-semibold">{t('secondFactor.title')}</h2>
         {on ? <Done>{t('secondFactor.isOn')}</Done> : <SecondFactorSetup onDone={() => setOn(true)} />}
       </section>
+      <Notifications />
     </>
   );
 }

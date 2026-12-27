@@ -1483,6 +1483,36 @@
         }
       }
     },
+    "/api/v1/installations/{id}/renewal": {
+      "post": {
+        "tags": [
+          "Watchpoint.Portal.Tests"
+        ],
+        "operationId": "startRenewal",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartedRenewal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/flags": {
       "get": {
         "tags": [
@@ -1670,6 +1700,107 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/Revocation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        }
+      }
+    },
+    "/api/v1/reports": {
+      "get": {
+        "tags": [
+          "Watchpoint.Portal.Tests"
+        ],
+        "operationId": "getReport",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/reports/renewals": {
+      "get": {
+        "tags": [
+          "Watchpoint.Portal.Tests"
+        ],
+        "operationId": "listRenewals",
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RenewalRow"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications": {
+      "get": {
+        "tags": [
+          "Watchpoint.Portal.Tests"
+        ],
+        "operationId": "getNotifications",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationSettings"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Watchpoint.Portal.Tests"
+        ],
+        "operationId": "setNotifications",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationSettings"
               }
             }
           },
@@ -2377,6 +2508,42 @@
         },
         "additionalProperties": false
       },
+      "MonthView": {
+        "required": [
+          "month",
+          "received",
+          "approved",
+          "refused",
+          "medianHours"
+        ],
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "format": "date"
+          },
+          "received": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "approved": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "refused": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "medianHours": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
       "NewComment": {
         "required": [
           "text"
@@ -2553,6 +2720,22 @@
         },
         "additionalProperties": false
       },
+      "NotificationSettings": {
+        "required": [
+          "renewals",
+          "licences"
+        ],
+        "type": "object",
+        "properties": {
+          "renewals": {
+            "type": "boolean"
+          },
+          "licences": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "OrderItemView": {
         "required": [
           "line",
@@ -2612,6 +2795,12 @@
             }
           },
           "code": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "installationId": {
             "type": [
               "null",
               "string"
@@ -2896,6 +3085,138 @@
         },
         "additionalProperties": false
       },
+      "RenewalCount": {
+        "required": [
+          "days",
+          "sites"
+        ],
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sites": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RenewalRow": {
+        "required": [
+          "installationId",
+          "siteName",
+          "customerId",
+          "customerName",
+          "licenceId",
+          "edition",
+          "model",
+          "until",
+          "waiting"
+        ],
+        "type": "object",
+        "properties": {
+          "installationId": {
+            "type": "string"
+          },
+          "siteName": {
+            "type": "string"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customerName": {
+            "type": "string"
+          },
+          "licenceId": {
+            "type": "string"
+          },
+          "edition": {
+            "type": "string"
+          },
+          "model": {
+            "$ref": "#/components/schemas/LicenceModelKind"
+          },
+          "until": {
+            "type": "string",
+            "format": "date"
+          },
+          "waiting": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReportShare": {
+        "required": [
+          "name",
+          "sites"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sites": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReportView": {
+        "required": [
+          "sites",
+          "editions",
+          "versions",
+          "countries",
+          "renewals",
+          "months"
+        ],
+        "type": "object",
+        "properties": {
+          "sites": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "editions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportShare"
+            }
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportShare"
+            }
+          },
+          "countries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReportShare"
+            }
+          },
+          "renewals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RenewalCount"
+            }
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthView"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "RequestKind": {
         "enum": [
           "activation",
@@ -3062,6 +3383,7 @@
           "request",
           "revision",
           "uploaded",
+          "byTeam",
           "hasCode",
           "currentLicenceId",
           "site",
@@ -3084,6 +3406,9 @@
             "format": "int32"
           },
           "uploaded": {
+            "type": "boolean"
+          },
+          "byTeam": {
             "type": "boolean"
           },
           "hasCode": {
@@ -3316,6 +3641,19 @@
         "properties": {
           "stage": {
             "$ref": "#/components/schemas/SessionStage"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StartedRenewal": {
+        "required": [
+          "requestId"
+        ],
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "additionalProperties": false

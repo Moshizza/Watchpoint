@@ -1,3 +1,5 @@
+using Watchpoint.Licensing.Format;
+
 namespace Watchpoint.Portal.Sites;
 
 /// <summary>A site's installation, known from its first request that was accepted.</summary>
@@ -12,6 +14,9 @@ internal sealed class Installation
     public required string Name { get; set; }
 
     public string? Country { get; set; }
+
+    /// <summary>The version of the product that the last request came from.</summary>
+    public required string WatchpointVersion { get; set; }
 
     /// <summary>The key of the first request. Another one takes its place only when a person approved it (§6.3).</summary>
     public required byte[] PublicKey { get; set; }
@@ -72,6 +77,14 @@ internal sealed class IssuedLicence
     public required string InstallationId { get; init; }
 
     public Guid RequestId { get; init; }
+
+    /// <summary>What reminders and reports ask for, as it is in the licence.</summary>
+    public required string Edition { get; init; }
+
+    public required LicenceModelKind Model { get; init; }
+
+    /// <summary>The last day of the support (perpetual) or of the licence (the others), in UTC.</summary>
+    public required DateOnly Until { get; init; }
 
     /// <summary>The text of the <c>.wplic</c>.</summary>
     public required string Document { get; init; }

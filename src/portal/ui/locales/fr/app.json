@@ -64,7 +64,12 @@
   "account": {
     "password": "Mot de passe",
     "passwordText": "Vous changez votre mot de passe avec un lien envoyé à votre adresse e-mail.",
-    "passwordLink": "M’envoyer un lien"
+    "passwordLink": "M’envoyer un lien",
+    "mails": "E-mails",
+    "mailRenewals": "Avant la fin d’une licence ou de son support (90, 30 et 7 jours)",
+    "mailLicences": "Quand une licence est prête",
+    "mailsSave": "Enregistrer",
+    "mailsSaved": "Enregistré."
   },
   "people": {
     "title": "Personnes",
@@ -225,7 +230,8 @@
     "withoutCode": "Aucun",
     "productVersion": "Version de Watchpoint",
     "nodes": "Noms des serveurs",
-    "text": "Message du site"
+    "text": "Message du site",
+    "byTeam": "Lancée par notre équipe pour un renouvellement"
   },
   "comments": {
     "title": "Commentaires",
@@ -258,7 +264,8 @@
     "codeUsed": "Code utilisé",
     "codeOpen": "Code pas encore utilisé",
     "codeEnds": "Le code d’activation se termine par",
-    "search": "Numéro de la commande ou nom du client"
+    "search": "Numéro de la commande ou nom du client",
+    "toSite": "Aller au site qui l’utilise"
   },
   "queue": {
     "title": "Examen",
@@ -381,7 +388,9 @@
     "isDuplicate": "Cette installation est signalée comme fonctionnant en double. Ses contacts en sont informés.",
     "isNotDuplicate": "Si la même installation fonctionne à deux endroits, signalez-le ici. Ses contacts en sont alors informés.",
     "duplicate": "Elle fonctionne en double",
-    "notDuplicate": "Elle ne fonctionne pas en double"
+    "notDuplicate": "Elle ne fonctionne pas en double",
+    "renew": "Lancer un renouvellement",
+    "renewText": "Un renouvellement ne demande pas de nouvelle demande du site : il utilise ce que le site a envoyé pour sa licence actuelle. Vous choisissez les lignes de la commande de renouvellement pendant l’examen."
   },
   "codes": {
     "text": "Ces codes ne s’affichent que maintenant. Le portail ne les conserve pas : enregistrez-les ou transmettez-les avant de quitter cette page.",
@@ -532,12 +541,36 @@
         "approved": "Demande de licence approuvée",
         "assigned": "Demande de licence prise en charge ou rendue",
         "correctionAsked": "Correction demandée",
-        "rejected": "Demande de licence rejetée"
+        "rejected": "Demande de licence rejetée",
+        "renewalStarted": "Renouvellement lancé par l’équipe"
       },
       "serviceAccount": {
         "created": "Programme ajouté",
         "disabled": "Jeton d’un programme supprimé"
       }
     }
+  },
+  "reports": {
+    "title": "Rapports",
+    "renewals": "Renouvellements à venir",
+    "within": "Se termine dans",
+    "days": "{days} jours",
+    "daysWith": "{days} jours : {sites}",
+    "noRenewals": "Aucune licence et aucun support ne se termine dans ce délai.",
+    "ends": "Se termine le",
+    "request": "Demande",
+    "waiting": "Attend l’équipe",
+    "inUse": "Licences utilisées",
+    "sites": "Sites avec une licence : {count}",
+    "number": "Sites",
+    "unknown": "Inconnu",
+    "months": "Demandes par mois",
+    "monthsText": "Selon le mois d’arrivée de la demande. La moitié des décisions a pris moins de temps que la médiane, l’autre moitié davantage.",
+    "month": "Mois",
+    "received": "Reçues",
+    "approved": "Approuvées",
+    "refused": "Rejetées ou renvoyées",
+    "median": "Délai médian de décision",
+    "hours": "{hours} h"
   }
 }

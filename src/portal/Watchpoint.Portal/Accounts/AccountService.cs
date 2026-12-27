@@ -24,6 +24,9 @@ internal sealed record NewUser(Guid OrganisationId, string Email, string Display
 
 internal sealed record UserChange(string DisplayName, string Language, IReadOnlyList<string> Roles, bool Disabled);
 
+/// <summary>Which e-mails a person gets. <paramref name="Renewals"/> go to administrators only.</summary>
+internal sealed record NotificationSettings(bool Renewals, bool Licences);
+
 /// <summary>Organisations and accounts (spec LPT §4). What a person cannot see is answered as not found.</summary>
 internal sealed class AccountService(PortalDbContext db, UserManager<PortalUser> users, SessionStore sessions, MailQueue mails, TimeProvider time)
 {
@@ -128,6 +131,15 @@ internal sealed class AccountService(PortalDbContext db, UserManager<PortalUser>
         [.. (await db.UsersOf(actor).AsNoTracking()
             .Where(u => (organisationId == null || u.OrganisationId == organisationId) && (!staff || u.OrganisationId == null) && (after == null || u.Id > after))
             .OrderBy(u => u.Id).Take(PageSize).ToListAsync(ct)).Select(View)];
+
+    public async Task<Outcome<NotificationSettings>> NotificationsAsync(Actor actor, CancellationToken ct) =>
+        await db.Users.Where(u => u.Id == actor.UserId && u.OrganisationId != null).Select(u => new NotificationSettings(u.RenewalMails, u.LicenceMails)).SingleOrDefaultAsync(ct) is { } settings
+            ? settings : Problems.NotFound;
+
+    public async Task<Outcome<None>> SetNotificationsAsync(Actor actor, NotificationSettings settings, CancellationToken ct) =>
+        await db.Users.Where(u => u.Id == actor.UserId && u.OrganisationId != null)
+            .ExecuteUpdateAsync(u => u.SetProperty(x => x.RenewalMails, settings.Renewals).SetProperty(x => x.LicenceMails, settings.Licences), ct) == 1
+            ? default(None) : Problems.NotFound;
 
     public async Task<Outcome<UserView>> UserAsync(Actor actor, Guid id, CancellationToken ct) =>
         await db.UsersOf(actor).AsNoTracking().SingleOrDefaultAsync(u => u.Id == id, ct) is { } user ? View(user) : Problems.NotFound;

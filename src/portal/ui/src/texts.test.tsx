@@ -42,7 +42,7 @@ describe('texts', () => {
     const named = sources.flatMap((file) =>
       [
         ...readFileSync(file, 'utf8').matchAll(
-          /['"`]((?:frame|menu|start|sites|licence|requests|comments|upload|orders|queue|review|checks|licences|revoke|flags|siteWork|signIn|secondFactor|password|account|people|staff|notFound|role|codes|orderNew|orderImport|orderCancel|codeReplace|wrongLine|products|organisations|programs|audit)\.[\w.]+)['"`]/g,
+          /['"`]((?:frame|menu|start|sites|licence|requests|comments|upload|orders|queue|review|checks|licences|revoke|flags|siteWork|signIn|secondFactor|password|account|people|staff|notFound|role|codes|orderNew|orderImport|orderCancel|codeReplace|wrongLine|products|organisations|programs|audit|reports)\.[\w.]+)['"`]/g,
         ),
       ].map((match) => match[1] ?? ''),
     );

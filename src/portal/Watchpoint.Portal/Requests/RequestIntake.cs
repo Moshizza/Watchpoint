@@ -21,7 +21,6 @@ internal sealed partial class RequestIntake(PortalDbContext db, OrderService ord
 {
     private const int MostOpen = 5;
     private const int MostInADay = 10;
-    private static readonly RequestStatus[] _open = [RequestStatus.Submitted, RequestStatus.InReview, RequestStatus.Approved];
 
     /// <summary>
     /// Stores a request. A site that did not get the answer sends the same again and gets the same answer. Whatever is wrong with the
@@ -59,7 +58,7 @@ internal sealed partial class RequestIntake(PortalDbContext db, OrderService ord
         // Requests with another key have a limit of their own: nobody can use up the one of a site whose id became known.
         var (now, otherKey) = (time.GetUtcNow(), installation is not null && !installation.PublicKey.AsSpan().SequenceEqual(key));
         var before = db.Requests.Where(r => r.InstallationId == id && r.OtherKey == otherKey);
-        if (await before.CountAsync(r => _open.Contains(r.Status), ct) >= MostOpen
+        if (await before.CountAsync(r => RequestStates.Waiting.Contains(r.Status), ct) >= MostOpen
             || await before.CountAsync(r => r.ReceivedAt > now.AddDays(-1), ct) >= MostInADay)
         {
             return Problems.TooManyRequests;
@@ -72,7 +71,7 @@ internal sealed partial class RequestIntake(PortalDbContext db, OrderService ord
 
         if (installation is null)
         {
-            db.Installations.Add(new Installation { Id = id, CustomerId = customer.Value, Name = request.Site.Name, Country = request.Site.Country, PublicKey = key, FirstSeenAt = now });
+            db.Installations.Add(new Installation { Id = id, CustomerId = customer.Value, Name = request.Site.Name, Country = request.Site.Country, WatchpointVersion = request.WatchpointVersion, PublicKey = key, FirstSeenAt = now });
         }
         else if (otherKey)
         {
@@ -80,7 +79,7 @@ internal sealed partial class RequestIntake(PortalDbContext db, OrderService ord
         }
         else
         {
-            (installation.Name, installation.Country) = (request.Site.Name, request.Site.Country);
+            (installation.Name, installation.Country, installation.WatchpointVersion) = (request.Site.Name, request.Site.Country, request.WatchpointVersion);
         }
 
         db.Requests.Add(new LicenceRequest

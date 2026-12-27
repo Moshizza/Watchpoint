@@ -14,6 +14,7 @@ import { Licences, Revoke } from './Licences.tsx';
 import { CancelOrder, ImportOrders, NewOrder, ReplaceCode } from './OrderWork.tsx';
 import { NewOrganisation, OfOrganisation, OrganisationPage, Organisations } from './Organisations.tsx';
 import { EditProduct, Products } from './Products.tsx';
+import { Reports } from './Reports.tsx';
 import { Queue } from './Queue.tsx';
 import { ReviewPage } from './Review.tsx';
 import { SiteWork } from './SiteWork.tsx';
@@ -74,6 +75,7 @@ function SignedIn() {
         ...(may(me, 'readOrders') ? [{ to: '/orders', label: t('orders.title') }] : []),
         ...(may(me, 'readOrganisations') ? [{ to: '/customers', label: t('organisations.title') }] : []),
         ...(sells ? [{ to: '/products', label: t('products.title') }] : []),
+        ...(may(me, 'readReports') ? [{ to: '/reports', label: t('reports.title') }] : []),
         ...(people ? [{ to: '/people', label: t('people.staffTitle') }] : []),
         ...(may(me, 'writeSettings') ? [{ to: '/programs', label: t('programs.title') }] : []),
         ...(may(me, 'readAudit') ? [{ to: '/audit', label: t('audit.title') }] : []),
@@ -150,6 +152,7 @@ function SignedIn() {
             <Route path="/products/change/:code" element={<EditProduct />} />
           </>
         )}
+        {may(me, 'readReports') && <Route path="/reports" element={<Reports />} />}
         {may(me, 'writeSettings') && <Route path="/programs" element={<Programs />} />}
         {may(me, 'readAudit') && <Route path="/audit" element={<Audit />} />}
         <Route path="*" element={<NotFound />} />

@@ -249,13 +249,26 @@ internal sealed class MailBox : IMailSender
 {
     private readonly BlockingCollection<Mail> _mails = [];
 
-    public Task SendAsync(Mail mail, CancellationToken ct)
+    /// <summary>The mail server is away.</summary>
+    public bool Away { get; set; }
+
+    /// <summary>The mail server answers only when this is done.</summary>
+    public Task Slow { get; set; } = Task.CompletedTask;
+
+    public async Task SendAsync(Mail mail, CancellationToken ct)
     {
+        await Slow.WaitAsync(ct);
+        if (Away)
+        {
+            throw new IOException("away");
+        }
+
         _mails.Add(mail, ct);
-        return Task.CompletedTask;
     }
 
     public int Count => _mails.Count;
+
+    public Mail? TryTake(TimeSpan wait) => _mails.TryTake(out var mail, (int)wait.TotalMilliseconds, PortalHarness.Ct) ? mail : null;
 
     public Mail Take() => _mails.TryTake(out var mail, 10_000, PortalHarness.Ct) ? mail : throw new InvalidOperationException("No e-mail came.");
 
