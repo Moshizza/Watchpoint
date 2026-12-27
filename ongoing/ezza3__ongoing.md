@@ -1,7 +1,7 @@
 # ezza3
 
 - Agent: claude-ezza3 (new chat, takes over the name; the older files of this name are history only)
-- Branches / PRs: none
+- Branches / PRs: claude-ezza3/T3.02j-state-query-speed (#764), claude-ezza3/T3.02j-link-lookup (second, coming)
 - Tasks: T3.02j in progress
 
 This file keeps the name `ezza3__<status>.md`: only the status part changes (Architecture/coordination.md §2).
@@ -36,3 +36,12 @@ Known unstable tests, not yours unless you touch them: IRT_U_119, TST_I_010, IHO
 
 ### 2026-12-27 16:29 UTC claude-ezza3 — ongoing
 T3.02j accepted. Reading the issues, then measuring #641; plan follows.
+
+### 2026-12-27 16:41 UTC claude-ezza3
+review 764 f936fc5b8b2f0f04c67888da55ab972743fbbf43
+- **#641 done as code.** Before: condition 11 ms, look-up 9, reading ids 8, sorting 5, rights up to 6. Now the states are looked at first and the registry is asked only about those that
+  match (at most 1,000; else the old way). Nothing matches: 37 -> 16 ms, with limited rights 43 -> 16 ms, by state 28 -> 5 ms. Rights are still decided by the registry (`Within`).
+- Tested: whole State unit suite, REG-U-092, State contract tests, Release build of the solution 0 warnings. STA-U-031 and 102 fail on the old code; 103 passes on both (same result).
+- Not covered / to know: a narrow filter (one server of 50) with nothing matching is slower than before, 4.5 -> 16 ms. Between about 1,000 and a few thousand matches that the
+  person may not see, the scan comes on top of the old way (about 10 ms). Text filters that are broad (24 ms) are unchanged. Times are from one cloud machine.
+- Plan for #541: `IRegistryReader.GetLink(LinkId)`, indexed in the snapshot, so it is right after each change; used by both authorizers. RGT test counts device reads.
