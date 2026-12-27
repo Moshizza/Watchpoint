@@ -25,6 +25,9 @@ internal sealed class FileStoreStatus
     /// <summary>Why this node takes no copies of the other nodes' files.</summary>
     public string? CopyProblem { get; set; }
 
+    /// <summary>The files this node lacks because they are larger than what can be on the way between the nodes.</summary>
+    public long CopiesTooLarge { get; set; }
+
     /// <summary>What <c>Files:AdoptStore</c> must say to accept the directory as it is.</summary>
     public string? AdoptValue { get; set; }
 

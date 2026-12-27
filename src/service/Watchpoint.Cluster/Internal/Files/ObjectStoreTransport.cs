@@ -62,26 +62,14 @@ internal sealed class ObjectStoreTransport(Func<NatsOpts> natsOptions, ClusterSe
         try
         {
             var bucket = await OpenAsync(ct).ConfigureAwait(false);
-            var sizes = new Dictionary<string, long>(StringComparer.Ordinal);
             using var limit = Limit(ct);
 
-            // Not the client's own list: on an empty bucket it waits for the first object (3.3.2).
+            // One question for all: with many small files on a slow line one for each took so long that a bucket that works seemed dead.
+            // Not the client's own list either: on an empty bucket it waits for the first object (3.3.2).
             var info = await JetStream().GetStreamAsync(Stream, new StreamInfoRequest { SubjectsFilter = MetaSubject + ">" }, limit.Token).ConfigureAwait(false);
-            foreach (var subject in info.Info.State.Subjects?.Keys ?? [])
-            {
-                var name = Encoding.UTF8.GetString(Base64Url.DecodeFromChars(subject.AsSpan(MetaSubject.Length)));
-                try
-                {
-                    sizes[name] = (long)(await bucket.Store.GetInfoAsync(name, cancellationToken: limit.Token).ConfigureAwait(false)).Size;
-                }
-                catch (NatsObjNotFoundException)
-                {
-                    // Removed meanwhile.
-                }
-            }
-
             _failingSince = null;
-            return new FilesUnderway(bucket.Capacity, info.Info.State.Bytes, sizes);
+            var hashes = (info.Info.State.Subjects?.Keys ?? []).Select(s => Encoding.UTF8.GetString(Base64Url.DecodeFromChars(s.AsSpan(MetaSubject.Length))));
+            return new FilesUnderway(bucket.Capacity, info.Info.State.Bytes, hashes.ToHashSet(StringComparer.Ordinal));
         }
         catch (Exception ex) when (ex is NatsException or TimeoutException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
@@ -133,6 +121,8 @@ internal sealed class ObjectStoreTransport(Func<NatsOpts> natsOptions, ClusterSe
         }
         catch (NatsObjNotFoundException)
         {
+            // The list names it as long as the note that it was removed is there.
+            await ForgetAsync(sha256, ct).ConfigureAwait(false);
             return null;
         }
 
@@ -145,15 +135,20 @@ internal sealed class ObjectStoreTransport(Func<NatsOpts> natsOptions, ClusterSe
         try
         {
             await bucket.Store.DeleteAsync(sha256, ct).ConfigureAwait(false);
-
-            // The client leaves a note that it was here; with many small files these would soon be most of the bucket.
-            var subject = MetaSubject + Convert.ToBase64String(Encoding.UTF8.GetBytes(sha256)).Replace('+', '-').Replace('/', '_');
-            await JetStream().PurgeStreamAsync(Stream, new StreamPurgeRequest { Filter = subject }, ct).ConfigureAwait(false);
         }
         catch (NatsObjNotFoundException)
         {
             // Another node was faster.
         }
+
+        await ForgetAsync(sha256, ct).ConfigureAwait(false);
+    }
+
+    // The client leaves a note that an object was here; with many small files these would soon be most of the bucket.
+    private async Task ForgetAsync(string sha256, CancellationToken ct)
+    {
+        var subject = MetaSubject + Convert.ToBase64String(Encoding.UTF8.GetBytes(sha256)).Replace('+', '-').Replace('/', '_');
+        await JetStream().PurgeStreamAsync(Stream, new StreamPurgeRequest { Filter = subject }, ct).ConfigureAwait(false);
     }
 
     public async ValueTask NotifyAsync(CancellationToken ct)

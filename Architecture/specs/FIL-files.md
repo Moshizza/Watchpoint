@@ -307,8 +307,7 @@ served as attachments only.
 ## 8. Copies on every node
 
 In a cluster every node has its own copy of every file, so that a file is still there when the node that took it is gone. The database says which
-files exist and which node has which content (`blobs.stored_at`); each node compares that with what it has, at once when a file is stored and every 30 s,
-and gets what it lacks. `IFileTransport` (CLU §10) only carries content between the nodes; what is on the way can be lost at any time. A single node has no
+files exist and which node has which content (`blobs.stored_at`); each node compares that with what it has and gets what it lacks. `IFileTransport` (CLU §10) only carries content between the nodes; what is on the way can be lost at any time. A single node has no
 transport and copies nothing (`NoopReplicator`; a lost blob → `files.blob.missing`, health error).
 
 1. A node **asks** for content it lacks (`blobs.wanted_at`), when a running node has it and there is room for it on its disk.
@@ -318,20 +317,28 @@ transport and copies nothing (`NoopReplicator`; a lost blob → `files.blob.miss
    exists. A crash in between leaves nothing that looks like a file. Content that is not right is taken off the way and sent again.
 4. What nobody asks for any more is **taken off the way**.
 
+- **How often**: at news of a stored file and every 30 s a node looks at the files of the last 2 minutes; news that come during a look become one more look. All
+  files are looked at every 10 minutes, and when a node comes or goes: 2,000 files in one question, from the newest to the oldest, waiting while 200 contents are asked for (new
+  files may add 200 more). So no question grows with the number of files. Measured with 500,000 files on 3 nodes (PostgreSQL 17 in a container): a look at news 8 to 10 ms,
+  whether nothing, 1,000 or all files are missing; a look at all files 7 to 11 s in 251 steps, its slowest question 79 ms; the count for health 1.4 ms.
 - **What is copied**: available files up to 1 GB, not in a category with `Replicated: false`. Never content that is quarantined, failed its integrity check or
   is deleted, not even when another file with the same content is good. An upload has no file before it was checked, so it is not copied either.
 - **Order**: what somebody wants to read now, then new files before old ones.
 - **Rate**: a node reads for copies at most `Files:CopyBytesPerSecond`, sending and receiving together, on a connection of its own.
+- **Too large for the way**: a file larger than what the bucket could be made for (CLU §10) is not asked for and holds up no other. Health counts these files
+  (`fileCopiesTooLarge`); with a larger bucket they are copied after the next look at all files.
 - **Disk**: a node stops asking when a copy would touch the reserve (`Files:MinFreeBytes`) and says so in health (`fileCopiesDiskFull`); it goes on by itself when
   there is room.
 - **Reading** a file whose copy is not there yet asks for it first and waits up to 10 s, then `files.blob.elsewhere` (503, args `node`); it comes all the same, and
   the next question finds it. Content that no running node has is answered at once.
 - **What was there before** (a node that joins a cluster, an update) counts as a copy once it was read and its hash was right. When the directory of a node is
   another one (§7), its copies are looked at anew.
-- **Health** (HLT §5): the copies that running nodes lack (`files.replicationBacklog`), and per node `node.<id>.fileCopies`, a warning when it takes none: disk, or
-  the nodes could not reach each other for 5 minutes (`fileCopiesUnreachable`).
+- **Health** (HLT §5): the files that running nodes lack (`files.replicationBacklog`), as each node counted them at its last look at all files (`stores.copies_missing`, at
+  most 10 minutes old, 1 minute while copies arrive), and per node `node.<id>.fileCopies`, a warning when it takes none: disk, or
+  the nodes could not reach each other for 5 minutes (`fileCopiesUnreachable`), or files are too large for the way.
 - **Not yet** (T9.03, part 5b): files over 1 GB stay on the node that stored them; the integrity check reads only what its node stored; a purge removes the content
-  on that node, and the copies elsewhere go with the sweep for blobs without a row (§7).
+  on that node, and the copies elsewhere go with the sweep for blobs without a row (§7). So **a purged file stays on the other nodes for up to 7 days**: part 5b
+  must come before a release.
 
 Upload sessions stay on the node that took them: another one answers `files.blob.elsewhere` for their chunks.
 

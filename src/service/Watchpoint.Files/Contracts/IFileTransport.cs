@@ -47,5 +47,5 @@ public interface IFileTransport
 /// <summary>What is on the way between the nodes.</summary>
 /// <param name="Capacity">The most bytes that can be on the way at once.</param>
 /// <param name="Used">The bytes taken now, also by what is half sent.</param>
-/// <param name="Sizes">The size of each content by its hash.</param>
-public sealed record FilesUnderway(long Capacity, long Used, IReadOnlyDictionary<string, long> Sizes);
+/// <param name="Hashes">The hash of each content.</param>
+public sealed record FilesUnderway(long Capacity, long Used, IReadOnlySet<string> Hashes);

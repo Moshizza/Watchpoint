@@ -316,7 +316,8 @@ public sealed record FilesSample(IReadOnlyList<FileCategorySample> Categories, i
 
 /// <summary>The copies this node keeps of the site's files.</summary>
 /// <param name="Problem">A health message key when it takes none now, else null.</param>
-public sealed record FileCopiesSample(string? Problem);
+/// <param name="TooLarge">The files it lacks because they are too large to be sent.</param>
+public sealed record FileCopiesSample(string? Problem, long TooLarge = 0);
 
 /// <summary>Measures the file storage.</summary>
 public interface IFilesHealthSource

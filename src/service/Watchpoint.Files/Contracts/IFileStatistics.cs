@@ -14,7 +14,8 @@ public interface IFileStatistics
 
 /// <summary>The copies this node keeps.</summary>
 /// <param name="Problem">Why it takes none now, as a health message key; <see langword="null"/> when all is well.</param>
-public sealed record FileCopyState(string? Problem);
+/// <param name="TooLarge">The files it lacks because they are larger than what can be on the way between the nodes.</param>
+public sealed record FileCopyState(string? Problem, long TooLarge = 0);
 
 /// <summary>What the file store holds.</summary>
 /// <param name="Categories">Usage per registered category.</param>

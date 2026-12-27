@@ -302,6 +302,9 @@ public sealed class CollectorTests
             (item.ItemId, item.Category).ShouldBe(($"node.{_node.Id:N}.fileCopies", HealthCategories.Files));
             (item.State, item.Message?.Key).ShouldBe(problem is null ? (HealthStatus.Ok, null) : (HealthStatus.Warning, "health.messages.fileCopiesDiskFull"));
         }
+
+        var large = (await new FileCopiesCollector(_node, new FakeFiles(sample) { Copies = new FileCopiesSample(null, 3) }).CollectAsync(T0, Ct)).ShouldHaveSingleItem();
+        (large.State, large.Message?.Key).ShouldBe((HealthStatus.Warning, "health.messages.fileCopiesTooLarge"));
     }
 
     [Fact]

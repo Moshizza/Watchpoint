@@ -61,6 +61,7 @@ internal class FilesDbContext(DbContextOptions options, StorageContextInfo info)
 
             b.HasIndex(e => e.Sha256);
             b.HasIndex(e => new { e.Category, e.CreatedAt });
+            b.HasIndex(e => e.CreatedAt);
             b.HasIndex(e => e.ExpiresAt);
         });
 
@@ -134,6 +135,7 @@ internal class FilesDbContext(DbContextOptions options, StorageContextInfo info)
             b.HasKey(e => e.Node);
             b.Property(e => e.Node).HasColumnName("node_id").ValueGeneratedNever();
             b.Property(e => e.StoreId).HasColumnName("store_id");
+            b.Property(e => e.CopiesMissing).HasColumnName("copies_missing");
         });
 
         modelBuilder.Entity<CategoryUsageRecord>(b =>
@@ -260,4 +262,7 @@ internal sealed class StoreRecord
     public Guid Node { get; set; }
 
     public Guid StoreId { get; set; }
+
+    /// <summary>The contents this node lacked when it last looked.</summary>
+    public long CopiesMissing { get; set; }
 }

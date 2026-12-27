@@ -61,7 +61,7 @@ public sealed class FileCopyClusterTests(PostgresContainerFixture postgres)
 
         // Nothing stays on the way.
         await using var transport = Transport(nats.Urls, members, () => NodeId.New());
-        await Eventually.UntilAsync(async () => (await transport.ListAsync(Ct))?.Sizes.Count == 0, timeout: _patience, because: "the bucket is empty", ct: Ct);
+        await Eventually.UntilAsync(async () => (await transport.ListAsync(Ct))?.Hashes.Count == 0, timeout: _patience, because: "the bucket is empty", ct: Ct);
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class FileCopyClusterTests(PostgresContainerFixture postgres)
         var news = new TaskCompletionSource();
         b.News += () => news.TrySetResult();
 
-        (await a.ListAsync(Ct))!.Sizes.ShouldBeEmpty();
+        (await a.ListAsync(Ct))!.Hashes.ShouldBeEmpty();
         (await b.ListAsync(Ct))!.Capacity.ShouldBe(ObjectStoreTransport.SmallestBucket);
         var content = Content(1_000_000, 3);
         await a.SendAsync("x", new MemoryStream(content), Ct);
@@ -86,7 +86,7 @@ public sealed class FileCopyClusterTests(PostgresContainerFixture postgres)
             },
             timeout: _patience, because: "the other node hears of it", ct: Ct);
 
-        (await b.ListAsync(Ct))!.Sizes.ShouldBe(new Dictionary<string, long> { ["x"] = content.Length });
+        (await b.ListAsync(Ct))!.Hashes.ShouldBe(["x"]);
         await using (var read = (await b.OpenAsync("x", Ct))!)
         {
             var bytes = new MemoryStream();
@@ -100,10 +100,22 @@ public sealed class FileCopyClusterTests(PostgresContainerFixture postgres)
             await read.ReadExactlyAsync(new byte[10], Ct);
         }
 
+        // Many small ones: one question finds them all, and nothing of them stays.
+        for (var i = 0; i < 300; i++)
+        {
+            await a.SendAsync($"small-{i}", new MemoryStream([1]), Ct);
+        }
+
+        (await b.ListAsync(Ct))!.Hashes.Count.ShouldBe(301);
+        for (var i = 0; i < 300; i++)
+        {
+            await b.RemoveAsync($"small-{i}", Ct);
+        }
+
         await b.RemoveAsync("x", Ct);
         await a.RemoveAsync("x", Ct);
         (await a.OpenAsync("x", Ct)).ShouldBeNull();
-        (await a.ListAsync(Ct))!.Sizes.ShouldBeEmpty();
+        (await a.ListAsync(Ct))!.Hashes.ShouldBeEmpty();
 
         // More than the bucket holds is refused; the event log on the same servers keeps its room.
         var refused = await Should.ThrowAsync<NatsException>(async () => await a.SendAsync("large", new Zeros(ObjectStoreTransport.SmallestBucket + 1), Ct));
@@ -113,7 +125,7 @@ public sealed class FileCopyClusterTests(PostgresContainerFixture postgres)
             (await new NatsJSContext(client).GetStreamAsync("OBJ_" + Bucket, cancellationToken: Ct)).Info.State.Bytes.ShouldBeLessThan(1_000_000, "half an object takes no room");
         }
 
-        (await a.ListAsync(Ct))!.Sizes.ShouldBeEmpty();
+        (await a.ListAsync(Ct))!.Hashes.ShouldBeEmpty();
     }
 
     private static NodeOptions Options(string urls, Members members) => new(

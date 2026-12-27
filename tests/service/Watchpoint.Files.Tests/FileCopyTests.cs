@@ -41,6 +41,7 @@ public sealed class FileCopyTests : IDisposable
     {
         var bytes = Png(200, 7);
         var file = await _a.PutAsync(bytes);
+        await _b.Copies.StepAsync(Ct);
         (await _b.Copies.CountMissingAsync(Ct)).ShouldBe(1);
 
         await SettleAsync(_a, _b);
@@ -50,6 +51,7 @@ public sealed class FileCopyTests : IDisposable
         content.Stream.Length.ShouldBe(bytes.Length);
         _way.Objects.ShouldBeEmpty();
         _h.Clock.Advance(TimeSpan.FromMinutes(1));
+        await SettleAsync(_a, _b);
         (await _b.Copies.CountMissingAsync(Ct)).ShouldBe(0);
         (await _a.Copies.StepAsync(Ct) || await _b.Copies.StepAsync(Ct)).ShouldBeFalse("there is nothing left to do");
     }
@@ -236,11 +238,11 @@ public sealed class FileCopyTests : IDisposable
         File.Exists(_b.PathOf(bad)).ShouldBeFalse();
         _way.Sent.ShouldBe([good.Sha256]);
 
-        // The right content is put back by hand: found within the hour, without a restart.
+        // The right content is put back by hand: found after some minutes, without a restart.
         await File.WriteAllBytesAsync(_a.PathOf(bad), Png(200, 2), Ct);
         await SettleAsync(_a, _b);
         File.Exists(_b.PathOf(bad)).ShouldBeFalse();
-        _h.Clock.Advance(TimeSpan.FromHours(1));
+        _h.Clock.Advance(FileCopies.LookAllAfter);
         await SettleAsync(_a, _b);
         File.Exists(_b.PathOf(bad)).ShouldBeTrue();
 
@@ -302,9 +304,109 @@ public sealed class FileCopyTests : IDisposable
         File.Exists(_b.PathOf(file)).ShouldBeTrue();
     }
 
-    private static async Task SettleAsync(params Node[] nodes)
+    [Fact]
+    public async Task FIL_U_038_A_file_larger_than_the_way_is_left_out_and_said_and_holds_up_no_other()
     {
-        for (var i = 0; i < 20; i++)
+        _way.Capacity = 300;
+        var old = await _a.PutAsync(Png(200, 1));
+        List<string> large = [];
+        for (var i = 0; i < 5; i++)
+        {
+            _h.Clock.Advance(TimeSpan.FromMinutes(1));
+            large.Add((await _a.PutAsync(Png(400, (byte)(10 + i)))).Sha256);
+        }
+
+        await SettleAsync(_a, _b);
+
+        _way.Sent.ShouldBe([old.Sha256]);
+        (_b.Status.CopiesTooLarge, _b.Status.CopyProblem).ShouldBe((5, null));
+        await using (var db = await _h.Factory.CreateDbContextAsync(Ct))
+        {
+            (await db.Blobs.CountAsync(b => b.WantedAt != null, Ct)).ShouldBe(0, "nobody is asked for what cannot come");
+        }
+
+        // The bucket is made again with more room.
+        _way.Capacity = 10_000;
+        _h.Clock.Advance(FileCopies.LookAllAfter);
+        await SettleAsync(_a, _b);
+        _h.Clock.Advance(TimeSpan.FromMinutes(1));
+        await SettleAsync(_a, _b);
+        _way.Sent.Skip(1).ShouldBe(large, ignoreOrder: true);
+        (_b.Status.CopiesTooLarge, await _b.Copies.CountMissingAsync(Ct)).ShouldBe((0, 0));
+    }
+
+    [Fact]
+    public async Task FIL_U_039_More_files_than_a_page_all_come_and_a_new_one_does_not_wait_for_them()
+    {
+        const int Count = FileCopies.PageSize + 300;
+        var first = await _a.PutAsync(Png(200, 1));
+        await using (var db = await _h.Factory.CreateDbContextAsync(Ct))
+        {
+            var row = await db.Files.AsNoTracking().SingleAsync(Ct);
+            for (var i = 0; i < Count; i++)
+            {
+                var bytes = BitConverter.GetBytes(i);
+                var sha256 = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
+                var path = Path.Combine(_a.Directory, "blobs", sha256[..2], sha256[2..4], sha256);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                await File.WriteAllBytesAsync(path, bytes, Ct);
+                var copy = db.Entry(row).CurrentValues.Clone().ToObject() as Internal.Storage.FileRecord;
+                (copy!.Id, copy.Sha256, copy.Size, copy.CreatedAt) = (Guid.CreateVersion7(), sha256, bytes.Length, row.CreatedAt.AddHours(-1).AddSeconds(-i));
+                db.Files.Add(copy);
+                db.Blobs.Add(new Internal.Storage.BlobRecord { Node = _a.Id.Value, Sha256 = sha256, StoredAt = row.CreatedAt });
+            }
+
+            await db.SaveChangesAsync(Ct);
+        }
+
+        _way.Capacity = 10_000_000;
+        for (var i = 0; i < 2; i++)
+        {
+            await _b.Copies.StepAsync(Ct);
+        }
+
+        (await _b.Copies.CountMissingAsync(Ct)).ShouldBe(Count + 1, "what is not asked for yet counts as well");
+        var added = await _a.PutAsync(Png(200, 2));
+        await _b.Copies.StepAsync(Ct);
+        await using (var db = await _h.Factory.CreateDbContextAsync(Ct))
+        {
+            (await db.Blobs.AnyAsync(b => b.Sha256 == added.Sha256 && b.WantedAt != null, Ct)).ShouldBeTrue("the old ones do not hold it up");
+            (await db.Blobs.CountAsync(b => b.WantedAt != null, Ct)).ShouldBeLessThanOrEqualTo(FileCopies.MaxAsked + 1);
+        }
+
+        await SettleAsync(100, _a, _b);
+
+        _way.Sent.Distinct().Count().ShouldBe(Count + 2);
+        File.Exists(_b.PathOf(first)).ShouldBeTrue();
+        _h.Clock.Advance(TimeSpan.FromMinutes(1));
+        await SettleAsync(_a, _b);
+        (await _b.Copies.CountMissingAsync(Ct)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task FIL_U_040_Nothing_is_kept_of_somebody_who_waited_in_vain()
+    {
+        var file = await _a.PutAsync(Png(200, 1));
+        var one = _b.Copies.FetchMissingAsync(file.Sha256, Ct).AsTask();
+        using var gone = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var other = _b.Copies.FetchMissingAsync(file.Sha256, gone.Token).AsTask();
+        await _h.Clock.WaitForTimersAsync(2, Ct);
+        await gone.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(other);
+        _b.Copies.AwaitedCount.ShouldBe(1, "the first one still waits");
+
+        _h.Clock.Advance(FileCopies.FetchTimeout);
+
+        await one;
+        _b.Copies.AwaitedCount.ShouldBe(0);
+    }
+
+    private static Task SettleAsync(params Node[] nodes) => SettleAsync(20, nodes);
+
+    private static async Task SettleAsync(int rounds, params Node[] nodes)
+    {
+        var idle = 0;
+        for (var i = 0; i < rounds; i++)
         {
             var worked = false;
             foreach (var node in nodes)
@@ -312,8 +414,9 @@ public sealed class FileCopyTests : IDisposable
                 worked |= await node.Copies.StepAsync(Ct);
             }
 
-            // A request alone is not work: one more round answers it.
-            if (!worked && i > 1)
+            // A request alone is not work: the next round answers it.
+            idle = worked ? 0 : idle + 1;
+            if (idle == 2)
             {
                 return;
             }
@@ -385,7 +488,7 @@ public sealed class FileCopyTests : IDisposable
         public Action? Opened { get; set; }
 
         public ValueTask<FilesUnderway?> ListAsync(CancellationToken ct) =>
-            ValueTask.FromResult(Reachable ? new FilesUnderway(Capacity, Objects.Values.Sum(o => (long)o.Length), Objects.ToDictionary(o => o.Key, o => (long)o.Value.Length)) : null);
+            ValueTask.FromResult(Reachable ? new FilesUnderway(Capacity, Objects.Values.Sum(o => (long)o.Length), Objects.Keys.ToHashSet()) : null);
 
         public async ValueTask SendAsync(string sha256, Stream content, CancellationToken ct)
         {
