@@ -88,6 +88,9 @@ cookies need `https`; browsers make an exception for `localhost` (development).
 | `Web:PublicUrl` | null | The address people open, `https://host[:port]` without a path (`http` for the own machine only). The links of notifications lead to `<url>/app/web` unless `Notifications:PublicWebUrl` names another address (NOT §13) |
 | `Web:Hsts` | false | HSTS for `Web:PublicUrl`, which must be `https` |
 
+The kind of a client is what the client says it is. So `Web:AllowedNetworks` rules the web client and does not replace the site's firewall: who must
+not reach a node at all is kept away by the network.
+
 A wrong value or an unknown key stops the start, as in IDN §7.1.
 
 - **One address** in front of the nodes is the rule for the web client: the cookie of a session belongs to

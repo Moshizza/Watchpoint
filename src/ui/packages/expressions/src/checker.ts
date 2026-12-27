@@ -128,7 +128,7 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
   const referencedCalendars: string[] = [];
   const nodeTypes = new Map<AstNode, ExprType>();
   let usesNow = false;
-  /** The properties `has(...)` found before the part being checked. */
+  /** The properties and capabilities `has(...)` found before the part being checked. */
   let guarded: ReadonlySet<string> = new Set();
   const variables = env.variables ?? {};
   const refs = env.refs ?? {};
@@ -381,6 +381,12 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
     return common;
   };
 
+  /** `has(...)` asked for the property, or for its capability and every type with that has the property. */
+  const isGuarded = (capability: string, property: string): boolean =>
+    guarded.has(property) ||
+    (guarded.has(capability) &&
+      env.deviceTypes.every((t) => !t.capabilities.includes(capability) || Object.hasOwn(t.properties, property)));
+
   const checkDeviceTypesPath = (
     types: readonly DeviceTypeInfo[],
     path: string[],
@@ -414,7 +420,7 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
       unknownMember(propPath, targetName, candidates, start, length);
       return ExprTypes.unknown;
     }
-    if (without.length > 0 && !(targetName === 'device' && guarded.has(propPath))) {
+    if (without.length > 0 && !(targetName === 'device' && isGuarded(path[0] ?? '', propPath))) {
       report(
         ExpressionErrors.MemberNotCommon,
         { name: propPath, types: without.map((t) => t.id).join(', ') },

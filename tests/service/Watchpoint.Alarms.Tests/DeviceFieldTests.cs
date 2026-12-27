@@ -14,6 +14,7 @@ using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.State.Contracts;
+using Watchpoint.Testing.Shared;
 using Xunit;
 
 namespace Watchpoint.Alarms.Tests;
@@ -71,6 +72,37 @@ public sealed class DeviceFieldTests
         _world.Position("open", Quality.Good, Ids.T0.AddSeconds(5), serverUnavailable: true);
         Holds("device.quality(\"doorPosition.position\") == \"stale\" && device.changedAgo(\"doorPosition.position\") == duration(\"PT0S\")").ShouldBeTrue();
         new StateDeviceSource(_world, _world, _world).Find(Ids.D2, Ids.T0).ShouldBeNull("neither the registry nor the state knows it");
+    }
+
+    [Fact]
+    public void ALM_U_273_The_shared_device_vectors_hold_in_rules_with_and_without_a_state()
+    {
+        var file = DeviceVectors.Read("capabilities.json");
+        foreach (var (id, type, state, source, result) in file.Vectors)
+        {
+            _world.Type = type;
+            _world.State = state;
+            Evaluate(source, file.Types).AsCondition().ShouldBe(result, id);
+        }
+
+        // What a type has needs no state.
+        _world.Type = file.Types[0];
+        _world.State = null;
+        Evaluate("has(device.lockable) && !has(device.lockable.lockState)", file.Types).AsCondition().ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ALM_U_274_A_rule_on_a_capability_alone_is_looked_at_when_the_registry_changes()
+    {
+        var door = _world.Type;
+        _world.Type = door with { Capabilities = new Dictionary<CapabilityId, CapabilityUseDefinition>() };
+        Load(new RuleTrigger.OnState("has(device.doorPosition)"));
+        _h.Evaluator.Process(new AlarmInput.HealthInput(Ids.D1, Connectivity.Online, [], Ids.T0)).ShouldBeEmpty();
+
+        // The next version of the type has it: nothing happens to the door.
+        _world.Type = door;
+        _h.Facts.Revision++;
+        Raises(_h.Evaluator.Process(Harness.Tick(1))).ShouldHaveSingleItem();
     }
 
     [Fact]
@@ -135,9 +167,9 @@ public sealed class DeviceFieldTests
 
     private WpValue Value(string expression) => Evaluate(expression).Value;
 
-    private EvalResult Evaluate(string expression)
+    private EvalResult Evaluate(string expression, IReadOnlyList<DeviceTypeDefinition>? types = null)
     {
-        var compiled = _compiler.Compile(expression, new ExpressionEnvironment { DeviceTypes = [Types.DoorType()] }, ExpectedType.Any);
+        var compiled = _compiler.Compile(expression, new ExpressionEnvironment { DeviceTypes = types ?? [Types.DoorType()] }, ExpectedType.Any);
         compiled.Success.ShouldBeTrue(string.Join("; ", compiled.Diagnostics.Select(d => d.Code)));
         var source = _h.DeviceSource!;
         var result = compiled.Expression!.Evaluate(new EvaluationContext(Ids.T0, SiteTimeZone.FromIana("UTC").Value, Ids.D1, source.Find(Ids.D1, Ids.T0), null, _h.Calendars, source));
@@ -164,6 +196,10 @@ public sealed class DeviceFieldTests
             new Dictionary<string, WpValue> { ["wing"] = WpValue.String("north") }, new Dictionary<CustomFieldId, WpValue>(), new HashSet<CapabilityId>(), null, true, false, false,
             DateTimeOffset.UnixEpoch, 1);
 
+        public DeviceTypeDefinition Type { get; set => (field, Device) = (value, Device with { Type = value.Ref }); } = Types.DoorType();
+
+        public DeviceState? State { set => _state = value is null ? null : value with { EntityId = Ids.D1.Value }; }
+
         public long Revision => 1;
 
         public Site Site => throw new NotSupportedException();
@@ -180,7 +216,7 @@ public sealed class DeviceFieldTests
 
         public Result<DeviceState> Get(Guid entityId) => _state is { } s && entityId == Ids.D1.Value ? s : Error.NotFound("state.not_found");
 
-        public Result<DeviceTypeDefinition> Get(TypeRef type) => Types.DoorType();
+        public Result<DeviceTypeDefinition> Get(TypeRef type) => Type;
 
         public Result<Device> GetDevice(DeviceId id) => id == Device.Id ? Device : Error.NotFound("registry.device.not_found");
 
