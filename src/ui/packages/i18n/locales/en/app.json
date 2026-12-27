@@ -1405,7 +1405,8 @@
       "enable": "Click to enable alarm sounds"
     },
     "popup": {
-      "notification": "{band} alarm: {title}"
+      "notification": "{band} alarm: {title}",
+      "locked": "There is a new alarm. Unlock Watchpoint to see it."
     },
     "heading": "Alarms"
   },
@@ -4611,6 +4612,48 @@
       "signedOut": "You were signed out.",
       "cameraGone": "This camera was removed or is switched off in Watchpoint.",
       "failed": "The video cannot be shown."
+    },
+    "wall": {
+      "layout": "Layout",
+      "free": "Not saved",
+      "shape": "Tiles",
+      "shapes": {
+        "1": "1",
+        "2x2": "2 × 2",
+        "3x3": "3 × 3",
+        "4x4": "4 × 4",
+        "1+5": "1 large and 5",
+        "1+7": "1 large and 7",
+        "custom": "Custom"
+      },
+      "columns": "Columns",
+      "rows": "Rows",
+      "saveAs": "Save as…",
+      "save": "Save",
+      "name": "Name of the layout",
+      "remove": "Delete layout",
+      "removeText": "The layout “{name}” is deleted. The cameras are not.",
+      "window": "Open in a new window",
+      "noLayout": "This layout does not exist here.",
+      "empty": "Drop a camera here or choose one",
+      "choose": "Choose the camera of tile {number, number}",
+      "pick": "Cameras",
+      "search": "Search cameras",
+      "none": "No camera found.",
+      "noCamera": "This is no camera, and none is linked to it.",
+      "unknown": "Unknown camera",
+      "tile": "Tile {number, number}: {camera}",
+      "tools": "Tools of {camera}",
+      "stream": "Stream",
+      "streams": {
+        "auto": "By size",
+        "main": "Main stream",
+        "sub": "Small stream"
+      },
+      "whole": "Whole picture",
+      "full": "Full screen",
+      "leaveFull": "Leave full screen",
+      "clear": "Remove from the tile"
     }
   }
 }

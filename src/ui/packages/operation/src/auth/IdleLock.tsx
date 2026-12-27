@@ -1,21 +1,26 @@
 import type { SignInResult } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
-import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useOperation } from '../app/context.tsx';
 import { useErrorText } from '../shared/errors.ts';
+import { coverPage } from './covered.ts';
 import { SignInStep, type PendingSignIn } from './SignInStep.tsx';
 import { buttonClass, inputClass } from './styles.ts';
 import { useSession } from './useSession.ts';
 
 const activityEvents = ['pointerdown', 'keydown', 'wheel'] as const;
 
-/** Locks the screen after `idleLockMs` without input; unlocking asks for the password again (spec UIO §4.2). */
-export function IdleLock() {
+/**
+ * Locks the screen after `idleLockMs` without input; unlocking asks for the password again (spec UIO §4.2). Nothing of the page is on the
+ * screen meanwhile: no picture, no name.
+ */
+export function IdleLock(props: { locked: boolean; onLocked(locked: boolean): void }) {
+  const { locked, onLocked: setLocked } = props;
   const t = useT('app');
   const { auth, idleLockMs } = useOperation();
   const session = useSession();
   const errorText = useErrorText();
-  const [locked, setLocked] = useState(false);
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string>();
   const [step, setStep] = useState<PendingSignIn>();
@@ -29,7 +34,7 @@ export function IdleLock() {
         setLocked(true);
       }, idleLockMs);
     }
-  }, [idleLockMs]);
+  }, [idleLockMs, setLocked]);
 
   useEffect(() => {
     if (locked) {
@@ -50,6 +55,19 @@ export function IdleLock() {
       }
     };
   }, [arm, locked]);
+
+  const cover = useMemo(() => document.createElement('div'), []);
+  useLayoutEffect(() => {
+    if (!locked) {
+      return undefined;
+    }
+    document.body.append(cover);
+    const uncover = coverPage(cover);
+    return () => {
+      uncover();
+      cover.remove();
+    };
+  }, [locked, cover]);
 
   const restart = useCallback(() => {
     setStep(undefined);
@@ -84,12 +102,12 @@ export function IdleLock() {
     }
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={t('lock.title')}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-wp-bg/95"
+      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-wp-bg"
     >
       <div className="w-full max-w-sm space-y-3 rounded-lg border border-wp-border bg-wp-surface p-6">
         <h2 className="text-lg font-semibold">{t('lock.title')}</h2>
@@ -129,6 +147,7 @@ export function IdleLock() {
           </form>
         )}
       </div>
-    </div>
+    </div>,
+    cover,
   );
 }

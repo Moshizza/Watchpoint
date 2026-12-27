@@ -1405,7 +1405,8 @@
       "enable": "Cliquez pour activer les sons d'alarme"
     },
     "popup": {
-      "notification": "Alarme {band} : {title}"
+      "notification": "Alarme {band} : {title}",
+      "locked": "Il y a une nouvelle alarme. Déverrouillez Watchpoint pour la voir."
     },
     "heading": "Alarmes"
   },
@@ -4611,6 +4612,48 @@
       "signedOut": "Vous avez été déconnecté.",
       "cameraGone": "Cette caméra a été supprimée ou est désactivée dans Watchpoint.",
       "failed": "La vidéo ne peut pas être affichée."
+    },
+    "wall": {
+      "layout": "Disposition",
+      "free": "Non enregistrée",
+      "shape": "Mosaïque",
+      "shapes": {
+        "1": "1",
+        "2x2": "2 × 2",
+        "3x3": "3 × 3",
+        "4x4": "4 × 4",
+        "1+5": "1 grande et 5",
+        "1+7": "1 grande et 7",
+        "custom": "Personnalisée"
+      },
+      "columns": "Colonnes",
+      "rows": "Lignes",
+      "saveAs": "Enregistrer sous…",
+      "save": "Enregistrer",
+      "name": "Nom de la disposition",
+      "remove": "Supprimer la disposition",
+      "removeText": "La disposition « {name} » est supprimée. Les caméras restent.",
+      "window": "Ouvrir dans une nouvelle fenêtre",
+      "noLayout": "Cette disposition n’existe pas ici.",
+      "empty": "Déposez une caméra ici ou choisissez-en une",
+      "choose": "Choisir la caméra de la case {number, number}",
+      "pick": "Caméras",
+      "search": "Rechercher des caméras",
+      "none": "Aucune caméra trouvée.",
+      "noCamera": "Ce n’est pas une caméra et aucune n’y est liée.",
+      "unknown": "Caméra inconnue",
+      "tile": "Case {number, number} : {camera}",
+      "tools": "Outils de {camera}",
+      "stream": "Flux",
+      "streams": {
+        "auto": "Selon la taille",
+        "main": "Flux principal",
+        "sub": "Flux réduit"
+      },
+      "whole": "Image entière",
+      "full": "Plein écran",
+      "leaveFull": "Quitter le plein écran",
+      "clear": "Retirer de la case"
     }
   }
 }

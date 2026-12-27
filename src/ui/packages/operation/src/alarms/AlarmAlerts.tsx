@@ -12,6 +12,7 @@ import {
 import { useOperation } from '../app/context.tsx';
 import { usePermissions } from '../permissions/permissions.ts';
 import type { SoundHandle } from '../platform.ts';
+import { useLocked } from '../shared/locked.ts';
 import { usePreferences } from '../shared/preferences.ts';
 import { useAlarms } from './AlarmsContext.tsx';
 import { bandRank, isUnacknowledged, type AlarmItem } from './model.ts';
@@ -124,10 +125,12 @@ export function AlarmAlerts(props: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [muted, mutedUntil, now]);
 
+  const locked = useLocked();
+
   // New alarms: one sound for the most urgent band, one pop-up for the most urgent alarm at or above the threshold.
-  const latest = useRef({ audible, leader, platform, open, text, preferences });
+  const latest = useRef({ audible, leader, platform, open, text, preferences, locked });
   useEffect(() => {
-    latest.current = { audible, leader, platform, open, text, preferences };
+    latest.current = { audible, leader, platform, open, text, preferences, locked };
   });
   useEffect(() => {
     if (!live.ready) {
@@ -167,8 +170,10 @@ export function AlarmAlerts(props: { children: ReactNode }) {
         current.open(alarm.id);
       } else if (hidden && host.showOsNotification !== undefined) {
         host.showOsNotification(
-          words.t('alarms.popup.notification', { band: words.band(alarm.band), title: words.title(alarm) }),
-          words.state(alarm.state),
+          current.locked
+            ? words.t('alarms.popup.locked')
+            : words.t('alarms.popup.notification', { band: words.band(alarm.band), title: words.title(alarm) }),
+          current.locked ? '' : words.state(alarm.state),
           `/alarms/${alarm.id}`,
         );
       } else {
