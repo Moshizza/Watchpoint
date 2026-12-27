@@ -47,6 +47,9 @@ public sealed record ClusterSettings
     /// <summary>Gets when work that is held moves to another node (spec CLU §9).</summary>
     public RebalanceSettings Rebalance { get; init; } = new();
 
+    /// <summary>Gets the most bytes of files that are on the way between the nodes at once (spec CLU §10), when the bucket is made.</summary>
+    public long FileTransportBytes { get; init; } = 2L * 1024 * 1024 * 1024;
+
     /// <summary>Gets the local deadline of a lease: last successful renewal + TTL − clock skew (spec CLU §5).</summary>
     public TimeSpan LocalValidity => LeaseTtl - MaxClockSkew;
 
@@ -81,6 +84,7 @@ public sealed record ClusterSettings
             "Cluster:QuorumLossTimeout must be longer than RenewInterval and shorter than LeaseTtl − MaxClockSkew.");
         Require(UnreachableAfter > HeartbeatInterval, "Cluster:UnreachableAfter must be longer than HeartbeatInterval.");
         Require(Replicas is 1 or 3 or 5, "Cluster:Replicas must be 1, 3 or 5.");
+        Require(FileTransportBytes >= Internal.Files.ObjectStoreTransport.SmallestBucket, "Cluster:FileTransportBytes must be 268435456 (256 MB) or more.");
         Require(RenewalConcurrency > 0, "Cluster:RenewalConcurrency must be positive.");
         Require(SettleDelay >= TimeSpan.Zero && TakeoverGrace >= TimeSpan.Zero, "Cluster:SettleDelay and Cluster:TakeoverGrace must not be negative.");
         Require(Rebalance.Interval > TimeSpan.Zero && Rebalance.Rest >= TimeSpan.Zero, "Cluster:Rebalance:Interval must be positive and Cluster:Rebalance:Rest not negative.");

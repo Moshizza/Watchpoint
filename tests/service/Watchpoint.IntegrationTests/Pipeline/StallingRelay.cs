@@ -13,6 +13,7 @@ internal sealed class StallingRelay : IAsyncDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly List<Task> _tasks = [];
     private volatile TaskCompletionSource _open = Opened();
+    private volatile Tuple<string, TaskCompletionSource>? _stallOn;
     private int _unsubscribed;
     private long _askedAt = Stopwatch.GetTimestamp();
 
@@ -35,6 +36,16 @@ internal sealed class StallingRelay : IAsyncDisposable
     public void Stall() => _open = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public void Resume() => _open.TrySetResult();
+
+    /// <summary>Holds back what the server sends from the moment a client asks for something with this text.</summary>
+    /// <param name="request">A part of the subject of the request.</param>
+    /// <returns>Completes when a client has asked.</returns>
+    public Task StallOnAsync(string request)
+    {
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _stallOn = Tuple.Create(request, asked);
+        return asked.Task;
+    }
 
     public async ValueTask DisposeAsync()
     {
@@ -82,6 +93,14 @@ internal sealed class StallingRelay : IAsyncDisposable
             {
                 var sent = Encoding.ASCII.GetString(buffer, 0, read);
                 Interlocked.Add(ref _unsubscribed, sent.Split("UNSUB ").Length - 1);
+                if (_stallOn is { } stall && sent.Contains(stall.Item1, StringComparison.Ordinal))
+                {
+                    // Before the server has it, so before it can answer.
+                    _stallOn = null;
+                    Stall();
+                    stall.Item2.TrySetResult();
+                }
+
                 if (sent.Contains("$JS.API.CONSUMER.MSG.NEXT.", StringComparison.Ordinal))
                 {
                     Interlocked.Exchange(ref _askedAt, Stopwatch.GetTimestamp());

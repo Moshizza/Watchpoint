@@ -28,7 +28,7 @@ Not in scope: multi-site links (FED).
 
 | Uses | Used by |
 |---|---|
-| K, HST, PIP (NATS connection, JetStream KV/Object Store, partition workers), STO (cluster DB tables), SEC (node certificates, cluster join, shared signing keys distribution), IRT/IHO (connection runtimes, hosts), CMD (dispatch fencing), FIL (`IFileReplicator`), LIC (node licensing), AUD | PIP (partition ownership), IRT (connection ownership), CMD, ALM/AUT/SCH/NOT/RPT (singletons), API (node list, `front` role), HLT, DEP (rolling upgrades) |
+| K, HST, PIP (NATS connection, JetStream KV/Object Store, partition workers), STO (cluster DB tables), SEC (node certificates, cluster join, shared signing keys distribution), IRT/IHO (connection runtimes, hosts), CMD (dispatch fencing), FIL (`IFileTransport`), LIC (node licensing), AUD | PIP (partition ownership), IRT (connection ownership), CMD, ALM/AUT/SCH/NOT/RPT (singletons), API (node list, `front` role), HLT, DEP (rolling upgrades) |
 
 ## 3. Layout
 
@@ -49,7 +49,7 @@ Watchpoint.Cluster/
 │   ├── ClusterRuntime.cs (IClusterLifecycle), ClusterMetrics.cs, ClusterHealthCheck.cs, ClusterWriteGate.cs
 │   ├── Placement/PlacementEngine.cs, LeasePlacement.cs, LoadReporter.cs, Rebalancer.cs                   (T9.03)
 │   ├── Drain/DrainService.cs                                                              (T9.03)
-│   ├── Files/ObjectStoreReplicator.cs (FIL IFileReplicator over JetStream Object Store)
+│   ├── Files/ObjectStoreTransport.cs (FIL IFileTransport over JetStream Object Store)
 │   └── Storage/ClusterDbContext.cs                                                     (open item below)
 ├── ClusterModule.cs (AddWatchpointCluster), ClusterLog.cs
 ```
@@ -537,9 +537,14 @@ public interface IPlacementSource                                               
 - **Client node list**: `/auth/sign-in` and `/auth/refresh` responses include `nodes: [{ url,
   roles }]` (front nodes) — UIC live client reconnect logic tries them in order of last success;
   API `GET /api/v1/cluster/nodes/public`. Optional virtual IP/DNS documented in deployment.
-- **File replication**: `ObjectStoreReplicator` stores blobs in JetStream Object Store bucket
-  `wp_files` (R3, chunked) on `OnStoredAsync`, fetches missing ones on demand; large exports
-  (> 1 GB) are replicated lazily (on read) to save bandwidth.
+- **File copies**: every node keeps a copy of every file up to 1 GB in its own file directory; who has what, who asks and in which order
+  is FIL §8. The cluster only carries the content (`ObjectStoreTransport`, FIL `IFileTransport`): the JetStream Object Store bucket `wp_files` on a
+  connection of its own, one object per content, named by its SHA-256, taken away as soon as nobody asks for it.
+  - One copy (R1), at most `Cluster:FileTransportBytes` and at most an hour old: nothing in it is needed. When the servers cannot reserve that much, half
+    of it, down to 256 MB; below that nothing is sent and health says so. The event log has its room first. A bucket that does not answer for a minute
+    while the node has a majority (its only server stopped) is deleted and made again elsewhere.
+  - A witness has no file directory and keeps no copies. Content that is on its way can pass through its event log server.
+  - The nodes tell each other that there is something to do on `wp_files.news`; a message that gets lost costs at most half a minute.
 
 ## 11. PostgreSQL HA (T9.04)
 
@@ -587,6 +592,7 @@ module the endpoints that change something answer `cluster.disabled`. T9.03 adds
 | `Cluster:HeartbeatInterval` / `UnreachableAfter` | 2 s / 10 s |
 | `Cluster:SettleDelay` / `TakeoverGrace` (§6) | 4 s / 4 s |
 | `Cluster:Replicas` / `BucketPrefix` / `RenewalConcurrency` | 3 / `wp_` / 256 |
+| `Cluster:FileTransportBytes` | 2 GB, at least 256 MB; files on their way between the nodes (§10), read when the bucket is made |
 | `Nats:ServerName` / `ClusterPort` / `Routes` (HST §4) | `Node:Id` / 6222 / written at join |
 
 Errors: `cluster.disabled`, `cluster.no_quorum`, `cluster.join.token_invalid`, `cluster.join.rate_limited`, `cluster.join.no_witness`,
@@ -629,6 +635,8 @@ Errors: `cluster.disabled`, `cluster.no_quorum`, `cluster.join.token_invalid`, `
 | 3558 | Information | The licence covers this node: it is not on standby any more |
 | 3559 | Warning | No other node can work: this one takes over although it is on standby |
 | 3560 | Information | This node is on standby and has given its work back |
+| 3561 | Warning | The bucket {Bucket} that carries files between the nodes does not answer, it is made again |
+| 3562 | Information | Parts of a file that was not sent stay in the bucket {Bucket} for an hour at most |
 
 Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quorum` (gauge),
 `watchpoint.cluster.leases.owned` (gauge per node), `watchpoint.cluster.failover.duration`
@@ -649,7 +657,7 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 | CLU-U-053…060 | Client reconnect lists; live stream resume after node loss; auth tokens valid on all nodes |
 | CLU-U-061…068 | Placement: eligibility (roles, pins, OS, remote host affinity), scores, determinism, rebalance thresholds and move limits, no moves during floods |
 | CLU-U-069…074 | Drain handover zero-gap order; undrain; remove node |
-| CLU-U-079…080 | Object Store file replicator store/fetch, lazy large files |
+| CLU-U-079…080 | A file stored on one node gets to the others and nothing stays on the way; large files only when somebody asks |
 | CLU-U-081 | Node with a foreign `Site:Id` (REG §4 R1 mismatch) stays not ready (reason `siteId`) and does not join |
 | CLU-U-082 | R3 lane throughput measured (PIP §5.4): records/s per partition and over 64 partitions written to the test output; below 2,000/s per partition the atomic-batch path is required before T9.02 |
 | CLU-U-083 | A lease KV answering conflicts while the node is isolated (no majority) does not keep or regain quorum: only committed writes count (T9.02c) |

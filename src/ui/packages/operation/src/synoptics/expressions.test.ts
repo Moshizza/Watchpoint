@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { toView } from '@watchpoint/live';
 import type { DeviceState } from '@watchpoint/model';
 import { describe, expect, it } from 'vitest';
@@ -55,6 +58,57 @@ describe('expressions of a plan', () => {
       );
       expect([source, look.failed, look.badge]).toEqual([source, true, undefined]);
     }
+  });
+
+  it('SYN-U-194 gives what the shared device vectors say, as rules and flows of the service do', () => {
+    const file = JSON.parse(
+      readFileSync(
+        join(dirname(fileURLToPath(import.meta.url)), '../../../../../../tests/expressions/devices/capabilities.json'),
+        'utf8',
+      ),
+    ) as {
+      types: Record<
+        string,
+        { capabilities: string[]; properties: Record<string, { valueType: string; enumValues?: string[] }> }
+      >;
+      values: Record<string, Record<string, unknown>>;
+      vectors: { id: string; type: string; source: string; result: boolean; refusedAlone?: true }[];
+    };
+    const got = file.vectors.map((v) => {
+      const of = file.types[v.type];
+      if (of === undefined) {
+        throw new Error(v.type);
+      }
+      const definition: TypeDefinition = {
+        ...type,
+        ref: { id: v.type, version: '1.0.0' },
+        capabilities: Object.fromEntries(of.capabilities.map((c) => [c, {}])),
+        properties: Object.fromEntries(
+          Object.entries(of.properties).map(([path, p]) => [
+            path,
+            { valueType: p.valueType, enumValues: (p.enumValues ?? []).map((code) => ({ code })) },
+          ]),
+        ),
+      };
+      const properties = Object.fromEntries(
+        Object.entries(file.values[v.type] ?? {}).map(([path, value]) => [path, { value, quality: 'good' }]),
+      );
+      const state = { ...device(null), typeId: v.type, properties };
+      let result: boolean | undefined | string;
+      try {
+        result = evaluate({
+          device: toView(state as unknown as DeviceState),
+          type: definition,
+          now: 0,
+          siteTimeZone: 'UTC',
+        })(v.source);
+      } catch {
+        result = 'refused';
+      }
+      return [v.id, result];
+    });
+    // A plan compiles for the type of the one device: a property this type does not have is an error there (EXP §4.5).
+    expect(got).toEqual(file.vectors.map((v) => [v.id, v.refusedAlone === true ? 'refused' : v.result]));
   });
 
   it('SYN-U-188 goes on with a stored expression that takes an attribute for a text, and takes its real type too', () => {

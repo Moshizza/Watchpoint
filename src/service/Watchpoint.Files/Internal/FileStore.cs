@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Files.Internal.Blobs;
+using Watchpoint.Files.Internal.Copies;
 using Watchpoint.Files.Internal.Lifecycle;
 using Watchpoint.Files.Internal.Storage;
 using Watchpoint.Files.Internal.Validation;
@@ -17,7 +18,7 @@ namespace Watchpoint.Files.Internal;
 
 internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, LocalBlobStore blobs, IFileCategories categories,
     IFileReplicator replicator, IEnumerable<IFileValidator> validators, IFileScanner scanner, IAuditSink audit, FilesSettings settings,
-    FileStoreStatus status, TimeProvider time, ILogger<FileStore> logger) : IFileStore, IFileReferences, IFileStatistics
+    FileStoreStatus status, TimeProvider time, ILogger<FileStore> logger, FileCopies? copies = null) : IFileStore, IFileReferences, IFileStatistics
 {
     private const int MaxNameLength = 255;
     private const int MaxMetadataEntries = 20;
@@ -156,6 +157,8 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
         return Result.Success();
     }
 
+    public FileCopyState? Copies => copies is null ? null : new FileCopyState(status.CopyProblem, status.CopiesTooLarge);
+
     public async Task<FilesStatistics> SampleAsync(CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
@@ -163,7 +166,10 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
             .GroupBy(f => f.Category).Select(g => new { g.Key, Bytes = g.Sum(f => f.Size) }).ToDictionaryAsync(g => g.Key, g => g.Bytes, ct)
             .ConfigureAwait(false);
         var issues = await db.Files.CountAsync(f => f.IntegrityFailed && f.State != (short)FileState.Deleted, ct).ConfigureAwait(false);
-        return new FilesStatistics([.. ((FileCategories)categories).All().Select(c => new FileUsage(c.Code, used.GetValueOrDefault(c.Code), QuotaOf(c)))], issues + status.Missing.Count, status.Problem);
+        return new FilesStatistics([.. ((FileCategories)categories).All().Select(c => new FileUsage(c.Code, used.GetValueOrDefault(c.Code), QuotaOf(c)))], issues + status.Missing.Count, status.Problem)
+        {
+            CopiesMissing = copies is null ? null : await copies.CountMissingAsync(ct).ConfigureAwait(false),
+        };
     }
 
     public async Task<Result<FileInfo>> CopyAsync(FileId id, string targetCategory, string? newName, CancellationToken ct)
@@ -525,6 +531,7 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
             // a blob without a row, which the collector removes.
             await db.LockBlobAsync(row.Node, row.Sha256, ct).ConfigureAwait(false);
             blobs.Commit(temp);
+            await db.HaveBlobAsync(row.Node, row.Sha256, time.GetUtcNow(), ct).ConfigureAwait(false);
             db.Files.Add(row);
 
             // In the same transaction: a completion cut off after this cannot make a second file.
@@ -581,7 +588,8 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
         var remote = await replicator.FetchMissingAsync(row.Sha256, ct).ConfigureAwait(false);
         if (remote is null)
         {
-            return null;
+            // Not there, or put in its place meanwhile.
+            return blobs.TryOpen(row.Sha256);
         }
 
         await using (remote.ConfigureAwait(false))

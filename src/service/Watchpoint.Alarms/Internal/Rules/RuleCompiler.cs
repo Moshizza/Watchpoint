@@ -72,7 +72,7 @@ internal sealed partial record CompiledRule(AlarmRule Rule, IReadOnlyDictionary<
 
     private static bool UsesTime(CompiledExpression e) => e.UsesNow || e.ReferencedCalendars.Count > 0 || TimeReference().IsMatch(e.Source);
 
-    private static bool UsesRegistry(CompiledExpression e) => RegistryReference().IsMatch(e.Source);
+    private static bool UsesRegistry(CompiledExpression e) => e.ReferencedCapabilities.Count > 0 || RegistryReference().IsMatch(e.Source);
 
     [GeneratedRegex(@"\bdevice\s*\.\s*(changedAgo|quality)\b")]
     private static partial Regex TimeReference();
