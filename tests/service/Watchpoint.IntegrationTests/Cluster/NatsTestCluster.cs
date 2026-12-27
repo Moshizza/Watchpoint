@@ -403,7 +403,7 @@ internal sealed class NatsTestCluster : IAsyncDisposable
 
     private static int[] FreePorts(int count) => [.. Enumerable.Range(0, count).Select(_ => TestPorts.Free())];
 
-    private static string Name(int node) => string.Create(CultureInfo.InvariantCulture, $"n{node}");
+    public static string Name(int node) => string.Create(CultureInfo.InvariantCulture, $"n{node}");
 
     private string ConfigPath(int node) => Path.Combine(_folder, Name(node) + ".conf");
 
