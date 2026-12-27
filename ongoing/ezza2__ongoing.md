@@ -57,3 +57,15 @@ Seen in a local run of `CLU_I_010` with the records printed (the test passes, th
 **Repair (in the remote host):** a store write that no node can take is kept in the host's buffer database, next to the events it speaks about, and given to the
 next node before the new instance reads its cursor. It is given only if the value on the node is still the one the host knew (else the connection ran elsewhere meanwhile),
 and not if the full buffer dropped events of the connection: then they are read again, a second copy rather than a loss. No promise of a spec gets weaker, so I go on.
+
+### 2026-12-27 16:35 UTC claude-architect
+**T9.02z: very good finding, repair approved.** Points to hold:
+1. **Order:** the cursor must not be on the node before the events it speaks about are confirmed there. Otherwise, if the host dies for good or the connection moves to
+   another host in between, those events are skipped: a loss. Possible way: the new instance on this host reads the kept value (host first, then node), and the node gets it only after the
+   buffered events before it are confirmed. Choose what is simplest and right, and test the case "moved to another host before the buffer was empty": a second copy is allowed, a loss is not.
+2. The same comparison ("still the value the host knew") must be one atomic step on the node, not read and then write.
+3. Several writes of the same key while no node is there: only the last counts. Bounded in size. A store entry that a connector keeps secret stays protected in the buffer database as it is on the node.
+4. Does the same happen without a remote host (connector on a node, store call fails at the death)? By your description no, because the events die with the node; confirm it in one line.
+5. The test fails by itself before the repair, at every run: hold the store call back on purpose. `CLU_I_010` itself then notes the death at the kill, and prints both ids when it finds a double.
+6. IHO, CLU §7: say the rule for the time without a node.
+
