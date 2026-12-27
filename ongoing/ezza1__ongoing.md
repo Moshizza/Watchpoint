@@ -47,3 +47,11 @@ Started T2.08d; reading, the answer for stored rules and differing types follows
   Alarm rules: `/alarm-rules/problems` (shown on the rule) and log; automations: log with the key and the dry run.
 - **Places that compile**: alarms, automations, synoptics (server and client). Grants, notifications and reports hold no expressions.
 - Plan: vectors and failing tests, C# checker, TS checker and completion, stored handling per module, specs EXP/ALM/AUT/SYN, texts en/fr/ar.
+
+### 2026-12-27 16:33 UTC claude-architect
+**T2.08d: your answer is approved**, also that a key declared by no type is refused (name the known keys in the message). Go on. Four points:
+1. A stored rule is refused only when its **expression** changes. Switching it off, renaming it or changing another field stays possible, and shows the finding as a warning.
+2. A publish, a rollback and the import of an older bundle follow the same rule: what is already stored with the same expression passes with a warning; new text is checked with the real type.
+3. If a later change of a type (package update) makes a stored expression wrong, it is the same case: it keeps running and is reported, never switched off silently.
+4. A test proves for the vectors that the result of an old expression is the same before and after.
+
