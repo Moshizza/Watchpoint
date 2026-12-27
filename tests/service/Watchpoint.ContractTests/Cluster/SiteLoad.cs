@@ -135,7 +135,7 @@ internal sealed class SiteLoad : IAsyncDisposable
         {
             if (repeated.Count() > 2 || !deaths.Any(d => repeated.Key.Src <= d && d - repeated.Key.Src < _atDeath))
             {
-                wrong.Add($"door {repeated.Key.Device}: the event of {repeated.Key.Src:O} is {repeated.Count()} times in the log");
+                wrong.Add($"door {repeated.Key.Device}: the event of {repeated.Key.Src:O} is {repeated.Count()} times in the log: {string.Join(", ", repeated.Select(r => $"{r.Id} written {r.Ts:O}"))}");
             }
         }
 

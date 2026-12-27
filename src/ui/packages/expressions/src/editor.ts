@@ -1,4 +1,5 @@
 import type { AstNode } from './ast.ts';
+import { mapAttributeType } from './attributes.ts';
 import { buildMemberPath, check, mapPropertyType } from './checker.ts';
 import type { CompiledExpression } from './compile.ts';
 import { type Token, tokenize } from './lexer.ts';
@@ -110,6 +111,12 @@ const propertyLabel = (t: TFunction, cap: string, prop: string): string =>
   tr(t, `types:capabilities.${cap}.properties.${prop}.name`, prop);
 const enumLabel = (t: TFunction, cap: string, prop: string, code: string): string =>
   tr(t, `types:capabilities.${cap}.properties.${prop}.values.${code}`, code);
+
+/** The name of an attribute from the first type that declares it, as the forms show it (SCM §3.2). */
+function attributeLabel(t: TFunction, types: readonly DeviceTypeInfo[], key: string): string {
+  const type = types.find((candidate) => Object.hasOwn(candidate.attributes, key));
+  return type === undefined ? key : tr(t, `types:types.${type.id}.attributes.${key}.name`, key);
+}
 
 /** Lower case without diacritics, for matching typed text against translated labels. */
 function fold(text: string): string {
@@ -234,9 +241,11 @@ export function complete(source: string, offset: number, env: ExpressionEnvironm
       return undefined;
     }
     const path = `${cap}.${prop}`;
+    const isAttribute = lhs?.chain[0] === 'device' && cap === 'attributes';
     const codes: string[] = [];
     for (const type of from.types) {
-      for (const code of type.properties[path]?.enumValues ?? []) {
+      const info = isAttribute ? type.attributes[prop] : type.properties[path];
+      for (const code of info?.enumValues ?? []) {
         if (!codes.includes(code)) {
           codes.push(code);
         }
@@ -247,8 +256,8 @@ export function complete(source: string, offset: number, env: ExpressionEnvironm
         insertText: quote(code),
         label: code,
         kind: 'enumValue',
-        documentation: enumLabel(t, cap, prop, code),
-        detail: propertyLabel(t, cap, prop),
+        documentation: isAttribute ? code : enumLabel(t, cap, prop, code),
+        detail: isAttribute ? attributeLabel(t, from.types, prop) : propertyLabel(t, cap, prop),
       });
     }
     return items;
@@ -300,6 +309,19 @@ export function complete(source: string, offset: number, env: ExpressionEnvironm
     }
     if (chain?.length === 2 && chain[0] === 'device' && chain[1] === 'health') {
       members(HEALTH_MEMBERS, 'deviceMembers');
+      return items;
+    }
+    if (chain?.length === 2 && chain[0] === 'device' && chain[1] === 'attributes') {
+      const keys = new Map(env.deviceTypes.flatMap((type) => Object.entries(type.attributes)));
+      for (const [key, info] of keys) {
+        add({
+          insertText: key,
+          label: key,
+          kind: 'property',
+          documentation: attributeLabel(t, env.deviceTypes, key),
+          detail: kindName(t, mapAttributeType(info)),
+        });
+      }
       return items;
     }
     if (chain?.length === 1 && chain[0] === 'event') {
@@ -484,6 +506,9 @@ export function hover(source: string, offset: number, env: ExpressionEnvironment
       const from = chain === undefined ? undefined : typesOfChain(env, chain);
       const [cap, prop] = from?.rest ?? [];
       if (from !== undefined && cap !== undefined && prop !== undefined && from.rest.length === 2) {
+        if (chain?.[0] === 'device' && cap === 'attributes') {
+          return { ...base, title: attributeLabel(t, from.types, prop), description: `${cap}.${prop}` };
+        }
         return { ...base, title: propertyLabel(t, cap, prop), description: `${cap}.${prop}` };
       }
       if (from !== undefined && cap !== undefined && from.rest.length === 1) {

@@ -1,6 +1,7 @@
 export const packageName = '@watchpoint/expressions';
 
 export * from './ast.ts';
+export * from './attributes.ts';
 export * from './checker.ts';
 export * from './compile.ts';
 export * from './decimal.ts';

@@ -88,7 +88,7 @@ public sealed class ConfigAuditTrailTests
 
         sink.Records.Clear();
         await trail.LockBrokenAsync(new SoftLock(Guid.NewGuid(), Location(1), bob, _at, _at.AddMinutes(5)), alice, "urgent", Ct);
-        await trail.ImportedAsync(version.Draft, alice, "csv", [Location(1), Location(2)], Ct);
+        await trail.ImportedAsync(version.Draft, alice, "csv", [Location(1), Location(2)], null, Ct);
         await trail.ExportedAsync(alice, "bundle", [Location(1)], Ct);
         await trail.ChangedDirectlyAsync(alice, [Location(1), Location(2)], "works", Ct);
         sink.Records.Select(r => (r.Action.Value, r.Reason, r.CorrelationId, r.Objects.Count)).ShouldBe(
@@ -97,6 +97,11 @@ public sealed class ConfigAuditTrailTests
         sink.Records[1].Details!.Value.GetProperty("types").GetProperty(Location(1).Type).GetInt32().ShouldBe(2);
         sink.Records[2].Details!.Value.GetProperty("format").GetString().ShouldBe("bundle");
         sink.Records.ShouldAllBe(r => AuditAction.IsValid(r.Action.Value) && r.Severity == AuditSeverity.Sensitive);
+        sink.Records[1].Details!.Value.TryGetProperty("filesStored", out _).ShouldBeFalse();
+
+        await trail.ImportedAsync(version.Draft, alice, "bundle", [Location(1)], new ImportedFiles(2, 3), Ct);
+        var files = sink.Records[^1].Details!.Value;
+        (files.GetProperty("filesStored").GetInt32(), files.GetProperty("filesReused").GetInt32()).ShouldBe((2, 3));
     }
 
     private sealed class Sink : IAuditSink

@@ -142,12 +142,12 @@ internal sealed record ImportItemDto(RefDto Source, RefDto Target, ImportAction 
 /// <summary>An import report (spec CFG §10.1).</summary>
 internal sealed record ImportReportDto(
     IReadOnlyList<ImportItemDto> Items, int Creates, int Updates, int Unchanged, int Matched, int Conflicts, IReadOnlyList<ProblemDto> UnmappedReferences,
-    IReadOnlyList<SecretToProvideDto> Secrets, Guid? Draft)
+    IReadOnlyList<SecretToProvideDto> Secrets, Guid? Draft, int Files)
 {
     public static ImportReportDto Of(ImportReport report) => new(
         [.. report.Items.Select(i => new ImportItemDto(RefDto.Of(i.Source), RefDto.Of(i.Target), i.Action, i.Conflict))],
         report.Creates, report.Updates, report.Unchanged, report.Matched, report.Conflicts, [.. report.UnmappedReferences.Select(ProblemDto.Of)],
-        [.. report.Secrets.Select(s => new SecretToProvideDto(RefDto.Of(s.Ref), s.Path))], report.Draft?.Value);
+        [.. report.Secrets.Select(s => new SecretToProvideDto(RefDto.Of(s.Ref), s.Path))], report.Draft?.Value, report.Files);
 }
 
 /// <summary>A secret the importer must provide.</summary>
@@ -199,5 +199,5 @@ internal sealed record RollbackBody(bool? Restore);
 /// <summary>Body of <c>POST /config/export</c>.</summary>
 internal sealed record ExportBody(IReadOnlyList<string>? Types, IReadOnlyList<RefDto>? Objects, Guid? UnderLocation, bool? IncludeDependencies);
 
-/// <summary>Body of <c>POST /config/import</c>: the bundle and the options.</summary>
-internal sealed record ImportBody(JsonElement Bundle, ImportMode? Mode, bool? DryRun, IReadOnlyDictionary<Guid, Guid>? Mapping, JsonElement? DraftName);
+/// <summary>Body of <c>POST /config/import</c>: the bundle, or the uploaded ZIP of a bundle with files, and the options.</summary>
+internal sealed record ImportBody(JsonElement? Bundle, Guid? File, ImportMode? Mode, bool? DryRun, IReadOnlyDictionary<Guid, Guid>? Mapping, JsonElement? DraftName);

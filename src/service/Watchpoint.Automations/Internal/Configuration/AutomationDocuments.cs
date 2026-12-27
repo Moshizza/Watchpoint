@@ -70,7 +70,8 @@ internal sealed class AutomationDocuments(IAutomationStore store, FlowCompiler c
             return [];
         }
 
-        var compilation = Compile(entry.Ref.Id, content, draft);
+        var live = draft.IsRollback ? null : await store.FindAsync(entry.Ref.Id, ct).ConfigureAwait(false);
+        var compilation = Compile(entry.Ref.Id, content, draft, draft.IsRollback ? FlowCompiler.Stored : live is null ? null : compiler.Compile(live.Id, Of(live).Content, _ => true, FlowCompiler.Stored).Unchecked.Contains);
         List<Problem> problems = [.. compilation.Problems];
         if (AutomationReader.KeyOf(content) is { } key && await KeyTakenAsync(entry.Ref.Id, key, draft, ct).ConfigureAwait(false))
         {
@@ -83,7 +84,7 @@ internal sealed class AutomationDocuments(IAutomationStore store, FlowCompiler c
             problems.AddRange(identities.Check(automation, draft.Actor).Problems);
             problems.AddRange(AutomationCalls.Check(compilation, others.Find));
             problems.AddRange(identities.CheckCalls(automation, others.Find));
-            if (others.NamedBy(automation.Id).Where(c => others.Find(AutomationId.From(c.Id))!.Enabled && !AutomationCalls.Fits(Compile(c.Id, c.Content, draft), automation)).ToList() is { Count: > 0 } broken)
+            if (others.NamedBy(automation.Id).Where(c => others.Find(AutomationId.From(c.Id))!.Enabled && !AutomationCalls.Fits(Compile(c.Id, c.Content, draft, FlowCompiler.Stored), automation)).ToList() is { Count: > 0 } broken)
             {
                 problems.Add(Fields.Error(AutomationErrors.CallBreaksCaller, "/trigger",
                     ("automations", string.Join(", ", broken.Select(c => others.Find(AutomationId.From(c.Id))!.Name.Default).Order(StringComparer.Ordinal)))));
@@ -118,11 +119,12 @@ internal sealed class AutomationDocuments(IAutomationStore store, FlowCompiler c
     /// <param name="id">The automation.</param>
     /// <param name="content">The document.</param>
     /// <param name="draft">The draft it belongs to, for the calendars it creates or deletes.</param>
+    /// <param name="mayGoOn">Which expressions go on with their attributes unchecked (<see cref="FlowCompiler"/>).</param>
     /// <returns>The compilation.</returns>
-    public Compilation Compile(Guid id, JsonElement content, IDraftView draft)
+    public Compilation Compile(Guid id, JsonElement content, IDraftView draft, Func<string, bool>? mayGoOn = null)
     {
         ArgumentNullException.ThrowIfNull(draft);
-        return compiler.Compile(id, content, key => calendars.Exists(key, draft.Entries));
+        return compiler.Compile(id, content, key => calendars.Exists(key, draft.Entries), mayGoOn);
     }
 
     /// <summary>The refusal of a second automation with a key.</summary>
@@ -211,7 +213,7 @@ internal sealed class AutomationCalendars(IAutomationStore store, FlowCompiler c
     /// <returns>The references.</returns>
     public IReadOnlyList<CalendarReference> Of(Guid id, JsonElement content)
     {
-        var compilation = compiler.Compile(id, content, _ => true);
+        var compilation = compiler.Compile(id, content, _ => true, FlowCompiler.Stored);
         return compilation.Automation is { } automation
             ? [.. compilation.Calendars.Select(c => new CalendarReference(c, AutomationDocuments.Type, id, automation.Name.Default, ViewPermission))]
             : [];

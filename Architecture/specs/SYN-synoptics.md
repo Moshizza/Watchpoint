@@ -112,6 +112,8 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
 - Conditions: `state` (overall states), `property` + `in`/`equals`/`gt`/`lt`, or `expression`
   (CEL subset via EXP, checked at save: syntax, types, cost ≤ 1,000 steps). First matching rule
   per visual channel (fill, stroke, icon, blink, badge, visibility) wins; type defaults last.
+- A stored expression whose attributes do not fit (T2.08d, EXP §4.5) goes on as before in the client. While the published plan holds it for the same device, or when a rollback
+  brings it back, saving the plan gives a warning (`synoptics.expression.invalid`); a new one is an error.
 - Expressions evaluated in the client with the TS evaluator over live values; errors at runtime
   → rule ignored and element flagged in diagnostics (never thrown).
 
@@ -150,8 +152,8 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
   what the plan shows now, and by `synoptics/publish/<changeSetId>`, never removed, so that every version a rollback can
   return to keeps its files. While a draft can be published it references the files its documents use (CFG §4).
 - Every node reads the published documents from the database: there is no cache to keep in step.
-- Export bundles carry no files yet: a plan with a background imported on another site is refused with the missing file
-  named (issue #551).
+- Export bundles carry the files of the plans (CFG §10.1), background tiles included; an import stores them and puts their new
+  ids into the documents. Bringing them needs `config.synoptics.edit`, also for `synoptic.tiles`, which nobody uploads.
 
 ### 5.2 Reading (T6.01)
 
@@ -184,7 +186,7 @@ draft (its owner and whoever saved one of its entries, CFG §4 `Editors`; an inv
 `config.synoptics.edit`. A plan file the published version does not use yet must be readable by one of them, else it is
 `synoptics.binding.file_missing`.
 
-**Files** (`synoptic.plan`, `synoptic.symbol`, `synoptic.tiles` which only the background job writes, FIL §6.1): upload with `config.synoptics.edit`; read by the sender, by
+**Files** (`synoptic.plan`, `synoptic.symbol`, `synoptic.tiles` which only the background job writes or a bundle brings, FIL §6.1): upload with `config.synoptics.edit`; read by the sender, by
 `config.synoptics.view` over the site, and by whoever may open or configure a published plan that shows the file; delete by
 the sender or an editor of the whole site.
 
@@ -204,7 +206,9 @@ the sender or an editor of the whole site.
     decoded); a picture that does not decode to its end is `synoptics.background.unsupported` (`broken`). The orientation
     the file states (a photograph) is applied first: width and height are those a browser shows. Tiles of 512 px,
     level 0 the whole picture in one tile, halved per level (SkiaSharp), in one generated `*.wptiles` file of category
-    `synoptic.tiles` (header, fixed-width index, PNG tiles).
+    `synoptic.tiles` (header, fixed-width index, PNG tiles). An archive that comes in a bundle is read before it is kept
+    (`TileArchiveValidator`): the header, an index without gaps, for each tile a PNG header of exactly the size it must have, and
+    nothing after the last tile; else `files.content.invalid` (`check` = `tiles`).
   - **SVG** (already sanitised by FIL): kept as vector (`kind: svg`) up to 5 MB and 50,000 elements, else refused; the same
     holds when a document is validated. It is never rendered on the server, and a client shows it as a picture only, never
     as part of its page.
@@ -421,7 +425,7 @@ parts: `synoptics.map.tiles_missing`. Backgrounds: `synoptics.background.unsuppo
 | SYN-U-018 | Smart symbol library object type validation |
 | SYN-U-019 | API list filters and thumbnails |
 | SYN-U-020 | Rollback restores previous document and references |
-| SYN-U-021…025 | Error translations, permissions per endpoint, soft lock behaviour, document read migrations logged once, large document (20,000 elements) validation < 2 s |
+| SYN-U-021…025 | Error translations, permissions per endpoint, soft lock behaviour, document read migrations logged once, large document (20,000 elements): validation takes < 24 KB for each element, reads a file used many times once and a device at most three times for each element; < 2 s with `WATCHPOINT_STRICT_TIMING=1` only (TST §4.7) |
 | SYN-U-026 | TS migrations parity with shared fixtures |
 | SYN-U-027 | Renderer: each element type renders from fixture documents (Konva test canvas snapshot) |
 | SYN-U-028 | ElementBoundary isolates a throwing element |

@@ -195,6 +195,9 @@ internal interface IConnectionStoreRepository
     Task SetAsync(ConnectionId id, string key, byte[] value, CancellationToken ct);
 
     Task DeleteAsync(ConnectionId id, string key, CancellationToken ct);
+
+    /// <summary>Writes (or deletes: <see langword="null"/>) the entry in one step while it is still <paramref name="expected"/> (<see langword="null"/>: there is none); returns whether it was.</summary>
+    Task<bool> ReplaceAsync(ConnectionId id, string key, byte[]? expected, byte[]? value, CancellationToken ct);
 }
 
 /// <summary>JSON forms of the connection columns.</summary>
@@ -493,6 +496,41 @@ internal sealed class EfConnectionStoreRepository(IDbContextFactory<Integrations
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         await db.ConnectionStore.Where(s => s.ConnectionId == id.Value && s.Key == key).ExecuteDeleteAsync(ct).ConfigureAwait(false);
     }
+
+    public async Task<bool> ReplaceAsync(ConnectionId id, string key, byte[]? expected, byte[]? value, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var now = time.GetUtcNow();
+        if (expected is not null)
+        {
+            var row = db.ConnectionStore.Where(s => s.ConnectionId == id.Value && s.Key == key && s.Value == expected);
+            return await (value is null
+                ? row.ExecuteDeleteAsync(ct)
+                : row.ExecuteUpdateAsync(u => u.SetProperty(s => s.Value, value).SetProperty(s => s.UpdatedAt, now), ct)).ConfigureAwait(false) == 1;
+        }
+
+        if (value is null)
+        {
+            return !await db.ConnectionStore.AnyAsync(s => s.ConnectionId == id.Value && s.Key == key, ct).ConfigureAwait(false);
+        }
+
+        db.ConnectionStore.Add(new ConnectionStoreRecord { ConnectionId = id.Value, Key = key, Value = value, UpdatedAt = now });
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (DbUpdateException) when (!ct.IsCancellationRequested)
+        {
+            // Another writer was first (the primary key), or the write failed.
+            if (await db.ConnectionStore.AsNoTracking().AnyAsync(s => s.ConnectionId == id.Value && s.Key == key, ct).ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            throw;
+        }
+    }
 }
 
 /// <summary>In-memory persistence (unit tests, and nodes without a database).</summary>
@@ -634,5 +672,29 @@ internal sealed partial class InMemoryConnectionRepository : IConnectionReposito
         }
 
         return Task.CompletedTask;
+    }
+
+    public Task<bool> ReplaceAsync(ConnectionId id, string key, byte[]? expected, byte[]? value, CancellationToken ct)
+    {
+        lock (_lock)
+        {
+            var current = _store.GetValueOrDefault((id, key));
+            if (current is null != expected is null || (current is not null && !current.AsSpan().SequenceEqual(expected)))
+            {
+                return Task.FromResult(false);
+            }
+
+            StoreWrites++;
+            if (value is null)
+            {
+                _store.Remove((id, key));
+            }
+            else
+            {
+                _store[(id, key)] = value;
+            }
+
+            return Task.FromResult(true);
+        }
     }
 }

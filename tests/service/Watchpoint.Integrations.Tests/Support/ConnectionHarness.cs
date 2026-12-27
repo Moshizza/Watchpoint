@@ -799,6 +799,8 @@ internal sealed class FakeRegistry : IRegistryReader, IRegistryWriter, IInventor
 
     public IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both) => throw new NotSupportedException();
 
+    public Result<DeviceLink> GetLink(LinkId id) => throw new NotSupportedException();
+
     public Page<Server> QueryServers(ServerQuery query, PageRequest page) => throw new NotSupportedException();
 
     public IReadOnlyList<Tag> GetTags() => [];

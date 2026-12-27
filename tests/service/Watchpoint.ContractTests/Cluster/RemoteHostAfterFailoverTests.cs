@@ -50,15 +50,17 @@ public sealed class RemoteHostAfterFailoverTests(PostgresContainerFixture postgr
         load.StartCommands(() => b, 2);
         await load.EventsAsync(100);
 
-        await a.Host.KillHostOnlyAsync(Ct);
         var died = TimeProvider.System.GetUtcNow();
+        await a.Host.KillHostOnlyAsync(Ct);
         var took = await ClusterSite.TakenOverAsync(b, TimeSpan.FromSeconds(90));
         await load.EventsAsync(100);
         await load.StopAsync();
 
-        TestContext.Current.TestOutputHelper!.WriteLine($"took over in {took}; {load.Events.Values.Sum()} events, {load.Commands.Count} commands");
+        TestContext.Current.TestOutputHelper!.WriteLine($"died at {died:O}, took over in {took}; {load.Events.Values.Sum()} events, {load.Commands.Count} commands");
         host.HasExited.ShouldBeFalse(host.Output);
-        (await load.CheckAsync([died], TimeSpan.FromSeconds(60))).ShouldBeEmpty();
+
+        // No second copy at the death either: the host keeps the events and the cursor together until a node has both (IHO §10).
+        (await load.CheckAsync([], TimeSpan.FromSeconds(60))).ShouldBeEmpty();
     }
 
     private static async Task<JsonNode> PostAsync(ClusterSite.Node node, string path, JsonObject body)

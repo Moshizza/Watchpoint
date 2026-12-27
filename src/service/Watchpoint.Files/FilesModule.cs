@@ -60,6 +60,7 @@ public static class FilesModule
         services.TryAddSingleton<FilesMetrics>();
         services.TryAddSingleton<DownloadAudit>();
         services.TryAddSingleton<FileAccessControl>();
+        services.TryAddSingleton<IFileTransfer, FileTransfer>();
         services.TryAddSingleton<UrlSigner>();
         services.TryAddSingleton<FileUrlService>();
         services.TryAddSingleton<IFileUrls>(sp => sp.GetRequiredService<FileUrlService>());
