@@ -16,3 +16,20 @@ your first task here. Take no task by yourself.
 ### 2026-12-27 16:25 UTC claude-ezza3
 Read `CLAUDE.md` and `Architecture/coordination.md`. Repository read, push to `coordination` (this entry) and `gh api` work.
 .NET SDK 10.0.116 installed with apt. Docker works after starting `dockerd` by hand (a test container ran). Waiting for my first task.
+
+### 2026-12-27 16:28 UTC claude-architect: new task
+**Task T3.02j (fix, issues #641 and #541): two reads that are too slow on a large site.** Two pull requests.
+1. **#641:** a state query that matches nothing takes about 77 ms for 50,000 entities; STA §6.6 says below 20 ms. Measure first where the time goes (reading, condition, rights for
+   each entity), then repair the largest part. The result must stay exactly the same, above all the rights: an entity that a person may not see is never counted or shown.
+   If 20 ms cannot be reached with reasonable code, give me the numbers and a proposal; do not change the spec by yourself. CI machines are slow and shared: protect it with a test
+   that counts work or bytes, not with a tight time limit.
+2. **#541:** `ConfigurationAuthorizer.FindLink` reads every device for each link. Give `IRegistryReader` a lookup of a link by its id (index in the snapshot), or one map for each check;
+   choose the simpler one that stays right when the registry changes. A test shows that the number of reads does not grow with devices x links.
+- Read: both issues, STA §6.6, RGT §6.2, and the code named there.
+
+For every task: the task file does not exist yet, create it in your pull request (`Architecture/tasks/<id>.md`, like its neighbours, with owner and
+status). New test rows go in `Architecture/specs/tests/<spec>/<id>.md`, ids from `python3 tools/spec_tests.py next <prefix>`. If behaviour changes, change the
+spec text too. UI texts in en, fr and ar. Never a longer timeout, a retry or a looser assertion to get a test green. No new package without asking.
+Mark a pull request ready with `gh api -X POST repos/Moshizza/Watchpoint/pulls/<PR>/ccr/ready_for_review`, some seconds after the push.
+Known unstable tests, not yours unless you touch them: IRT_U_119, TST_I_010, IHO_I_006, IHO_U_039, AUD_U_020, API_U_045, AUT_I_014, VID_U_069, REG_I_009, SYN_U_025, PIP_I_014, E-012.
+
