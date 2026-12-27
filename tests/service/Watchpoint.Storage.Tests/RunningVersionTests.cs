@@ -23,8 +23,8 @@ public sealed class RunningVersionTests
         var provider = new FakeStorageProvider();
         provider.Versions.Database = new Version(1, 3);
         using var lifetime = new Lifetime();
-        using var service = new RunningVersion(Holder(Settings(), true, provider), new StorageProgram(Guid.NewGuid(), "node-1", new Version(1, 2)), lifetime, clock,
-            Logger<RunningVersion>(logs));
+        using var service = new RunningVersion(Holder(Settings(), true, provider), new StorageProgram(Guid.NewGuid(), "node-1", new Version(1, 2)), clock,
+            Logger<RunningVersion>(logs), lifetime);
 
         (await service.BeatAsync(Ct)).ShouldBeTrue("one minor version newer");
         provider.Versions.Fails = new TimeoutException("no answer");
@@ -42,6 +42,26 @@ public sealed class RunningVersionTests
         logs.WithEventId(1227).ShouldHaveSingleItem();
         await service.StopAsync(Ct);
         provider.Events.ShouldBe(["beat", "beat", "beat", "leave"]);
+    }
+
+    [Fact]
+    public async Task STO_U_040_Without_a_host_it_says_so_from_the_first_minute_on_and_stops_nothing()
+    {
+        using var logs = new LogCollector();
+        var clock = new TestClock();
+        var provider = new FakeStorageProvider();
+        provider.Versions.Database = new Version(1, 4);
+        using var service = new RunningVersion(Holder(Settings(), true, provider), new StorageProgram(Guid.NewGuid(), "node-1", new Version(1, 2)), clock,
+            Logger<RunningVersion>(logs));
+
+        await service.StartAsync(Ct);
+        await clock.WaitForTimersAsync(1, Ct);
+        clock.Advance(RunningVersion.Interval);
+        await service.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        await service.StopAsync(Ct);
+
+        logs.WithEventId(1227).ShouldHaveSingleItem();
+        provider.Events.ShouldBe(["beat", "leave"]);
     }
 
     private sealed class Lifetime : IHostApplicationLifetime, IDisposable
