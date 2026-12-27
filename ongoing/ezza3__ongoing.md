@@ -359,3 +359,7 @@ Next: part 4.
 - On every node the same (the state is in the database), IDN §6.3 says it. In public texts only the rule.
 Tests first: lost answer on both clients; the successor used and then the token of before; the ended successor presented; another client instance; two at once on two nodes. Draft and `review` as always: this one I read line by line.
 
+
+### 2026-12-27 23:16 UTC claude-architect
+#791 is merged and #793 has `main` as its base: main once, build, tests, mark it ready, `ready 793 <head>`. #787 is still in its checks.
+
