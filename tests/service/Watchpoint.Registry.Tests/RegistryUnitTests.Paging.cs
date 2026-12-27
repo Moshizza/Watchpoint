@@ -106,4 +106,26 @@ public partial class RegistryUnitTests
         Read(new DeviceQuery(Ids: ids, Within: seen, Servers: [servers[0]])).ShouldBe(devices.Skip(10).Take(10).Where((_, i) => i % 2 == 0).Select(d => d.Id));
         Read(new DeviceQuery(Ids: ids, Within: new HashSet<DeviceId>())).ShouldBeEmpty();
     }
+
+    [Fact]
+    public async Task REG_U_093_A_link_is_found_by_its_id_as_the_last_change_left_it()
+    {
+        var server = new Server(ServerId.New(), new TypeRef(TypeId.FromTrusted("generic.server"), SemVersion.Parse("1.0.0").Value), ConnectionId.New(), null, "srv", null, "V", Root.Id, [],
+            new Dictionary<string, WpValue>(), true, false, 0);
+        Device[] doors = [Door("a", server.Id), Door("b", server.Id), Door("c", server.Id)];
+        var link = new DeviceLink(LinkId.New(), LinkKind.Controls, doors[0].Id, doors[1].Id, 0);
+
+        async Task Apply(params RegistryChange[] changes) =>
+            (await _writer.ApplyAsync(new RegistryChangeBatch(changes), _context, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+
+        _reader.GetLink(link.Id).Error.Code.Value.ShouldBe("registry.link.not_found");
+        await Apply([new RegistryChange.UpsertServer(server), .. doors.Select(d => new RegistryChange.UpsertDevice(d)), new RegistryChange.UpsertLink(link)]);
+        _reader.GetLink(link.Id).Value.To.ShouldBe(doors[1].Id);
+
+        await Apply(new RegistryChange.UpsertLink(_reader.GetLink(link.Id).Value with { To = doors[2].Id }));
+        _reader.GetLink(link.Id).Value.To.ShouldBe(doors[2].Id);
+
+        await Apply(new RegistryChange.DeleteDevice(doors[2].Id, DeleteChildren: false));
+        _reader.GetLink(link.Id).IsSuccess.ShouldBeFalse("it went with its device");
+    }
 }
