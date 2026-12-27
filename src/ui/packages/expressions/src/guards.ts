@@ -3,7 +3,7 @@ import type { AstNode } from './ast.ts';
 const NONE: ReadonlySet<string> = new Set();
 
 /**
- * The properties (`cap.prop`) that are there because of `has(...)` while a condition is not `excluded` (EXP §4.5), as C#
+ * The properties (`cap.prop`) and capabilities (`cap`) that are there because of `has(...)` while a condition is not `excluded` (EXP §4.5), as C#
  * `Guards`. An unknown condition (§4.3) is neither true nor false, so the question is what holds while it is not false,
  * or not true.
  */
@@ -20,6 +20,9 @@ export function guardedUnless(condition: AstNode, excluded: boolean): ReadonlySe
         property?.type !== 'MemberAccess'
       ) {
         return NONE;
+      }
+      if (property.target.type === 'Identifier') {
+        return property.target.name === 'device' ? new Set([property.member]) : NONE;
       }
       const capability = property.target;
       return capability.type === 'MemberAccess' &&

@@ -14,8 +14,11 @@ import type { Evaluate } from './appearance.ts';
 
 const text = (v: string): Value => fromWire({ k: 'str', v });
 
+/** The members of `device` that are no capability (EXP §4.5). */
+const MEMBERS = new Set(['overall', 'attributes', 'tags', 'location', 'type', 'name', 'maintenance', 'enabled']);
+
 /** `missing` is told of what is asked and not known here; the evaluator takes what follows for a failure. */
-function objectOf(device: DeviceStateView, missing: () => Value): ExprObject {
+function objectOf(device: DeviceStateView, type: TypeDefinition, missing: () => Value): ExprObject {
   const read = (path: string): Value => {
     switch (path) {
       case 'overall':
@@ -34,7 +37,9 @@ function objectOf(device: DeviceStateView, missing: () => Value): ExprObject {
   };
   return {
     getMember: read,
-    hasMember: (path) => read(path).k !== 'null',
+    // Whether the type has a capability is known without a value.
+    hasMember: (path) =>
+      path.includes('.') || MEMBERS.has(path) ? read(path).k !== 'null' : Object.hasOwn(type.capabilities, path),
     callMethod: (name, args) => {
       const [path] = args;
       if (name === 'quality' && path?.k === 'str') {
@@ -89,7 +94,7 @@ export function createEvaluator() {
       const result = expression.evaluate({
         now: sources.now,
         siteTimeZone: sources.siteTimeZone,
-        getVariable: (name) => (name === 'device' ? objectOf(device, missing) : undefined),
+        getVariable: (name) => (name === 'device' ? objectOf(device, type, missing) : undefined),
         inSchedule: () => {
           asked = true;
           return false;
