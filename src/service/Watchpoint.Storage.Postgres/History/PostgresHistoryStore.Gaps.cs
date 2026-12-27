@@ -32,10 +32,15 @@ internal sealed partial class PostgresHistoryStore
         q.Param("paths", request.Items.Select(i => i.Path).Append(HistoryGaps.Unreachable).Append(HistoryGaps.Disabled).Append(HistoryGaps.Moved).Distinct(StringComparer.Ordinal).ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Text);
         q.Param("from", Utc(request.From), NpgsqlDbType.TimestampTz);
         q.Param("to", Utc(request.To), NpgsqlDbType.TimestampTz);
+        q.Param("bucket", request.Bucket, NpgsqlDbType.Interval);
+        q.Param("origin", _binOrigin, NpgsqlDbType.TimestampTz);
         var gaps = await ReadAsync(
             """
             SELECT entity_id, path, started, ended FROM wp_history.value_gaps
-            WHERE entity_id = ANY(@entities) AND path = ANY(@paths) AND started < @to AND (ended IS NULL OR ended > @from OR path = '#moved') ORDER BY started
+            WHERE entity_id = ANY(@entities) AND path = ANY(@paths) AND started < @to AND (ended IS NULL OR path = '#moved' OR (ended > @from AND (
+              ended >= date_bin(@bucket, started, @origin) + @bucket OR
+              ended > date_bin(@bucket, least(@to, now(), (SELECT seen FROM wp_history.recorded)), @origin))))
+            ORDER BY started
             """,
             q,
             timeout,

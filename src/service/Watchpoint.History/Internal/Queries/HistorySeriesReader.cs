@@ -110,7 +110,7 @@ internal sealed class HistorySeriesReader(
         }
 
         // For all lines at once, before their buckets: a value stored in between is then in a bucket, never carried over by an older one.
-        var request = new HistoryKnownRequest([.. wanted.Select(w => (w.Query.Device.Value, w.Query.Path.Value)).Distinct()], [.. wanted.SelectMany(w => w.Entities).Distinct()], from, to);
+        var request = new HistoryKnownRequest([.. wanted.Select(w => (w.Query.Device.Value, w.Query.Path.Value)).Distinct()], [.. wanted.SelectMany(w => w.Entities).Distinct()], from, to, bucket);
         if (!(await known.QueryKnownAsync(request, ct).ConfigureAwait(false)).TryGetValue(out var around, out var unread))
         {
             return unread;

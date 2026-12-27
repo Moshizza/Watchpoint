@@ -174,14 +174,16 @@ starts once the migrations have run.
 -- value_gaps: the times in which a value was not known (§5.1); a plain table
 CREATE TABLE wp_history.value_gaps (
   entity_id uuid NOT NULL,          -- device or server; 00000000-… = everything
-  path text NOT NULL,               -- '' the whole entity, not reachable; '#disabled' the same, disabled; else a property
+  path text NOT NULL,               -- '' the whole entity, not reachable; '#disabled' the same, disabled; '#moved' before it was moved; else a property
   started timestamptz NOT NULL, ended timestamptz NULL,   -- null while it lasts
-  seq bigint NOT NULL,              -- log sequence of the record that began it, or 0
   PRIMARY KEY (entity_id, path, started)
 );
 CREATE UNIQUE INDEX ON wp_history.value_gaps (entity_id, path) WHERE ended IS NULL;
--- recorded: up to when history has recorded; one row
-CREATE TABLE wp_history.recorded (only_one boolean PRIMARY KEY DEFAULT true, seen timestamptz NOT NULL);
+-- recorded, one row: up to when history has recorded, when a node last ran, the place in the log up to which value_gaps is made
+CREATE TABLE wp_history.recorded (only_one boolean PRIMARY KEY DEFAULT true, seen timestamptz NOT NULL, alive timestamptz NOT NULL,
+  generation int NOT NULL DEFAULT 0, seq bigint NOT NULL DEFAULT 0);
+-- device_homes: where a device belongs (its servers and connection as one id); null for a deleted one
+CREATE TABLE wp_history.device_homes (device_id uuid PRIMARY KEY, home uuid NULL, changed timestamptz NOT NULL);
 ```
 
 The privacy purge (§12) keeps three small tables in `wp_history`: `personal_fields (kind, field)`, `purged_days (table_name, day, rows,
@@ -289,18 +291,36 @@ where there is no gap, the last stored value held.
 | Device or server not reachable (path `''`) | a `health` record with `offline` or `unknown`: also what a lost, stopped or faulted connection reports for its root server (IRT §7.2) | one with `online` or `degraded` |
 | A number that is not good (path = property) | a `property` record with a quality other than `good`, or without a number | a good number |
 | A number that is not kept (path = property) | the first change while the policy is `none`: until then the stored one held | the first change that is kept |
-| Device or server disabled (`#disabled`) | the registry says so (compared when it changed, within 30 s): its reports are dropped, so no record tells | enabled or deleted |
-| Everything (entity `00000000-…`) | no node recorded: the last `recorded.seen` | the start of the node that records next |
+| Device or server disabled (`#disabled`) | the registry says so: its reports are dropped, so no record tells | enabled or deleted |
+| Device moved (`#moved`, one row a device) | the beginning of time | its server, a server above it or its connection became another one, or it was deleted and is there again with its id (a restored configuration). A value stored before **never** holds after it |
+| Everything (entity `00000000-…`) | no node ran | the start of the node that records next |
 
-- The journal is no source for this: it has no event for `unknown`, which is what a lost connection is (EVT §5).
-- `his-properties` reads both kinds, so that values and gaps are never ahead of each other. It remembers which gaps last, so only a change is
-  written; who gains the consumer reads them from the table. Gaps are written before the rows of a batch, and writing a batch again changes nothing.
-- An end closes a gap that began earlier by the clock **or** by the log sequence: after a failover the clocks of two nodes may differ a little.
-- **`recorded.seen`** is written every 30 s by the node that reads `his-properties`: now, or while records wait for the database the time of the
-  oldest. A pause of more than 2.5 min before the start of the node is a gap of everything: a crash leaves no other trace. A failover is shorter and is none.
-- **First start with this table**: nobody recorded gaps before, so everything before it is one gap; devices and servers whose last health event is
-  `wentOffline` are not reachable. A site keeps its old series as they were, with gaps where nothing is stored.
-- Kept as long as the longer of raw values and aggregates (§8), whichever limit is changed.
+The journal is no source for this: it has no event for `unknown`, which is what a lost connection is (EVT §5).
+
+- **Made once, from the log in its order.** `his-properties` reads `property` and `health`, so values and gaps are never ahead of each other. A change of
+  the gaps and the place in the log it is made up to (`recorded.generation`, `seq`) are stored in one transaction, which first compares the place it
+  started from. So a record read again, or late, or by a second node during a takeover changes nothing; a node that was overtaken reads what the other
+  one stored and judges again. A takeover in the middle of a gap goes on with it. Gaps are written before the rows of a batch.
+- A copy of a replaced log is of a new generation and is applied again, to the same rows: an end from more than 10 s before the gap that lasts does not
+  close it. (Two nodes' clocks differ by less, CLU §4.7; a gap never ends before it began.)
+- **At most one gap in 5 minutes** for a device, server or property: one that begins less than 5 min after the one before **began** goes on with that one.
+  So a device that is lost and back all the time has at most 288 rows a day (315,000 or 50 MB in three years, if it never rests), and looks lost for up to
+  5 min longer than it was.
+- **Devices are compared with the registry** when it changes, on the node that reads the consumer, with the time of the change. `device_homes` keeps for
+  each device one id for its servers and connection (50,000 devices: written the first time in 0.7 s). A change made in the seconds in which no node reads has the time at which the next one begins.
+- **A pause of every node.** Every 30 s the node that reads the consumer writes `recorded.alive` (now) and `recorded.seen` (up to when the log is written:
+  now, or while records wait for the database the time of the oldest). It is one update of one row, 2,880 a day. After a start, and once it has read
+  what the log still held, a node looks back: when `alive` and the newest record from before its start are both more than 2.5 min before it, that time is
+  a gap of everything. So neither a restart nor a takeover makes a gap when a node ran on, nor does a database that was away while the log went on.
+  **What stays unseen**: a crash or restart of less than 2.5 min, and the time a connection needs to come back after a crash (nothing reported it lost).
+  After a longer crash the gap begins up to 30 s early.
+- **First start with this table**: nobody recorded gaps before, so everything before it is one gap: a site keeps its old series as they were. Devices and
+  servers whose last health event is `wentOffline` are not reachable; one that was `unknown` since before is not found. This reads the health events of the
+  site and is done by the node when it begins to record, not by the schema; until then nothing is carried. Measured with
+  500,000 health events of 20,000 devices in 348 chunks: 2 s, once.
+- **Retention**: a gap goes when it ended longer ago than the longer limit of raw values and aggregates (§8); a deleted device goes with the ones that last
+  after the same time. The table holds ids and times, no personal data: the privacy purge and the requests of a person (§12) have nothing to do in it. It is
+  not archived (§11): the archived rows are those that were stored, and an archive that waits does not keep gaps.
 - **Not in it**: a value that became stale (`staleAfter`, STA §6.2) has no record; §7.1 limits how long it is carried. A device that a connector no
   longer hears from but does not report as offline looks reachable, here as in the state.
 
@@ -399,21 +419,31 @@ EVT §7.1). History stores events, health events, system events and operator not
   limit of the whole request (`history.query.timeout`).
 - **Carried values** (T5.01e). A bucket without a stored value has the one that held: `carried: true`, `count: 0`, and `min`, `avg` and `max` all
   are the last value stored before, because that is all it had. It is within the threshold of the policy (§6), like every value of history.
-  - A bucket has a point when the value was known for **a part** of it (§5.1: the gaps of the device, of its server and the servers above, of the
-    property and of everything). So a connection lost in the middle of a bucket makes a gap from the next bucket on. An outage of two buckets or
-    more always shows, one shorter than a bucket does not: it does not either in a bucket with a stored value.
+  - It counts whether the value was known **at the end** of the bucket (§5.1: the gaps of the device, of its server and the servers above, of the property
+    and of everything): the newest state wins. A connection lost in the middle of a bucket makes that bucket a gap; one that came back in it does not.
+  - An outage shorter than a bucket may not show; one as long as a bucket always does. A bucket with a stored value always has a point.
   - The value from **before the period** counts too, looked for as far back as history keeps it: a level value has its last row anywhere. First the raw
     rows (index device, path, time), then the last value of an hour of `property_hourly`, which is kept longer. Is there none, the line begins with
     the first stored value. If the last one was not good, there is none.
   - Nothing is carried past now, `to`, or `recorded.seen` + 2.5 min. When history lags, the line ends where it has got to.
   - A property with `staleAfter` holds a value for that long after it was stored, no longer.
-  - **Rights** are those of the period: only items the caller may read are looked up. The answer does not say when the value was stored. With a restricted
-    history window (LIC §10) a value from before the window is used like any other: it says what held inside.
+  - **Rights** are those of the period: only items the caller may read are looked up. A value may be older than the restricted history window (LIC §10) or any
+    other longest look back: it says what held inside. **The answer never says that it is older than that, or since when it holds.**
   - `IHistoryQueries.QuerySeriesAsync` gives stored values only; reports (RPT) count those.
-  - **Cost**: three queries more for the whole request (values before, gaps, `recorded`), however many buckets and items. Medians on TimescaleDB with 2.9 million rows in 90
-    compressed days, of the queries of one request, before → after: 100 items over a day (864 s) 51 → 259 ms; 100 items over 2 days (1 h) 32 → 168 ms;
-    10 busy items over 31 days (1 h) 18 → 97 ms, over 366 days (12 h) 17 → 204 ms; 10 level ones over 31 days 5 → 44 ms. Most of it is planning, which
-    grows with the number of chunks of the raw table: a raw retention of years makes it slower. One device lost every 2 minutes for 89 days: 64,000 gaps in 44 ms.
+  - **Cost**: three queries more for the whole request (values before, gaps, `recorded`), however many buckets and items. Of the gaps only those are read that
+    last over the end of a bucket, so never more of a device than buckets. Medians on TimescaleDB with 2.9 million rows in 90 compressed days, of all the
+    queries of one request, before → after:
+
+    | Request | Before | After |
+    |---|---|---|
+    | 100 items, 1 day, 864 s | 74 ms | 288 ms |
+    | 100 items, 2 days, 1 h | 42 ms | 188 ms |
+    | 10 items that change every 5 min, 31 days, 1 h | 23 ms | 121 ms |
+    | the same, 366 days, 12 h | 30 ms | 255 ms |
+    | 10 level items (one row, 80 days ago), 31 days, 1 h | 7 ms | 60 ms |
+    | 10 items of devices lost every 5 min for three years, 366 days, 12 h | 29 ms | 423 ms |
+
+    Most of it is planning, which grows with the number of chunks of the raw table: a raw retention of years makes it slower.
 - **A time range is required** (`HistoryRange`): at most 31 days, or 366 days when the request names its devices, which an index answers.
   Longer: `history.query.range_too_large` with `maxDays`. `from` in the future, or `to` not after `from`: `history.query.invalid`.
   `raisedAt` is the range of the single read.

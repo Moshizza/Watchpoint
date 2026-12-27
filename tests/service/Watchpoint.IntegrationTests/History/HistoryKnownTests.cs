@@ -20,6 +20,8 @@ public sealed class HistoryKnownTests(PostgresContainerFixture postgres, NatsCon
 {
     private const string Path = "temperature.value";
 
+    private static readonly TimeSpan _minute = TimeSpan.FromMinutes(1);
+
     private static readonly HistoryArchiveUse _noArchive = new(Guid.NewGuid(), false, null);
 
     private readonly List<IAsyncDisposable> _owned = [];
@@ -93,7 +95,7 @@ public sealed class HistoryKnownTests(PostgresContainerFixture postgres, NatsCon
             SELECT '{before:O}'::timestamptz + n * interval '1 hour', gen_random_uuid(), n, kind, 0, 0, id::uuid, 0, '{"{}"}', '', '{"{}"}'
             FROM (VALUES (1, 'health.wentOffline', '{back}'), (2, 'health.cameOnline', '{back}'), (3, 'health.cameOnline', '{gone}'), (4, 'health.wentOffline', '{gone}')) v(n, kind, id)
             """);
-        var request = new HistoryKnownRequest([(back, Path)], [back, gone], before, ThisHour.AddHours(2));
+        var request = new HistoryKnownRequest([(back, Path)], [back, gone], before, ThisHour.AddHours(2), _minute);
         (await store.QueryKnownAsync(request, TimeSpan.FromSeconds(10), Ct)).RecordedUntil.ShouldBeNull();
 
         (await store.BeginGapsAsync(ThisHour, Ct)).Open.ShouldBe([(gone, "")]);
@@ -105,6 +107,30 @@ public sealed class HistoryKnownTests(PostgresContainerFixture postgres, NatsCon
         known.Gaps.Select(g => (g.EntityId, g.Started > before, g.Ended)).ShouldBe([(HistoryGaps.Everything, false, ThisHour), (gone, true, ThisHour)]);
     }
 
+    [Fact(DisplayName = "HIS_I_061: of a device that is lost all the time only the gaps over the end of a bucket are read, and those of the newest bucket")]
+    public async Task HIS_I_061_gaps_that_matter()
+    {
+        var (store, cs) = await StoreAsync(timescale: false, ThisHour);
+        var door = Guid.CreateVersion7();
+        var from = ThisHour.AddDays(-2);
+        await store.BeginGapsAsync(ThisHour.AddDays(-3), Ct);
+
+        // Every 5 min for 20 s, once over the end of the fourth hour, once until that of the sixth. History has recorded until half past the tenth.
+        await store.WriteGapsAsync(new(default, new(0, 1), [], [.. Enumerable.Range(0, 24 * 12).Select(i => new HistoryGap(door, "", from.AddMinutes(5 * i), from.AddMinutes(5 * i).AddSeconds(20)))]), Ct);
+        await ExecuteAsync(cs, $"""
+            UPDATE wp_history.value_gaps SET ended = started + interval '6 minutes' WHERE entity_id = '{door}' AND started = '{from.AddMinutes(235):O}';
+            UPDATE wp_history.value_gaps SET ended = started + interval '5 minutes' WHERE entity_id = '{door}' AND started = '{from.AddMinutes(355):O}';
+            """);
+        await store.RecordedAsync(from.AddMinutes(630), from.AddMinutes(630), Ct);
+
+        async Task<List<double>> StartsAsync(DateTimeOffset to) => [.. (await store.QueryKnownAsync(new HistoryKnownRequest([(door, Path)], [door], from, to, TimeSpan.FromHours(1)), TimeSpan.FromSeconds(10), Ct))
+            .Gaps.Where(g => g.EntityId == door).Select(g => (g.Started - from).TotalMinutes)];
+
+        (await StartsAsync(from.AddHours(9))).ShouldBe([235, 355]);
+        (await StartsAsync(from.AddHours(8.5))).ShouldBe([235, 355, 480, 485, 490, 495, 500, 505]);
+        (await StartsAsync(ThisHour)).ShouldBe([235, 355, .. Enumerable.Range(120, 168).Select(i => 5.0 * i)]);
+    }
+
     [Fact(DisplayName = "HIS_I_059: a pause of every node is a gap of everything; a short one, one the log has records of, and a node that ran all the time are none")]
     public async Task HIS_I_059_pauses()
     {
@@ -112,7 +138,7 @@ public sealed class HistoryKnownTests(PostgresContainerFixture postgres, NatsCon
         var t = ThisHour.AddDays(-1);
         await store.BeginGapsAsync(t, Ct);
         var tolerance = TimeSpan.FromMinutes(2.5);
-        async Task<List<(double, double?)>> PausesAsync() => [.. (await store.QueryKnownAsync(new HistoryKnownRequest([(Guid.NewGuid(), Path)], [], t.AddMinutes(1), t.AddDays(1)), TimeSpan.FromSeconds(10), Ct))
+        async Task<List<(double, double?)>> PausesAsync() => [.. (await store.QueryKnownAsync(new HistoryKnownRequest([(Guid.NewGuid(), Path)], [], t.AddMinutes(1), t.AddDays(1), _minute), TimeSpan.FromSeconds(10), Ct))
             .Gaps.Select(g => ((g.Started - t).TotalMinutes, (g.Ended - t)?.TotalMinutes))];
 
         // A restart of two minutes; then a node takes over that has run for long.
@@ -132,7 +158,7 @@ public sealed class HistoryKnownTests(PostgresContainerFixture postgres, NatsCon
 
         // An older time does not take it back.
         await store.RecordedAsync(t.AddMinutes(5), t.AddMinutes(5), Ct);
-        (await store.QueryKnownAsync(new HistoryKnownRequest([], [], t, ThisHour), TimeSpan.FromSeconds(10), Ct)).RecordedUntil.ShouldBe(t.AddMinutes(35));
+        (await store.QueryKnownAsync(new HistoryKnownRequest([], [], t, ThisHour, _minute), TimeSpan.FromSeconds(10), Ct)).RecordedUntil.ShouldBe(t.AddMinutes(35));
     }
 
     [Theory(DisplayName = "HIS_I_060: a device that was moved: nothing is known of before, also asked for a later period, and the hour of the move is read from the raw rows")]
@@ -150,7 +176,7 @@ public sealed class HistoryKnownTests(PostgresContainerFixture postgres, NatsCon
         await store.WriteHomesAsync([new(device.Value, Guid.NewGuid(), true)], moved.AddHours(-9), Ct);
         await store.WriteHomesAsync([new(device.Value, Guid.NewGuid(), true)], moved, Ct);
 
-        var known = await store.QueryKnownAsync(new HistoryKnownRequest([(device.Value, Path)], [device.Value], hour.AddHours(5), ThisHour), TimeSpan.FromSeconds(10), Ct);
+        var known = await store.QueryKnownAsync(new HistoryKnownRequest([(device.Value, Path)], [device.Value], hour.AddHours(5), ThisHour, _minute), TimeSpan.FromSeconds(10), Ct);
         known.Gaps.ShouldHaveSingleItem().Ended.ShouldBe(moved);
         known.Earlier.ShouldBe([new HistoryEarlierValue(device.Value, Path, after, 2)]);
         var read = await store.QuerySeriesAsync(new HistorySeriesRequest(device.Value, Path, hour, hour.AddHours(3), TimeSpan.FromHours(1), 10), TimeSpan.FromSeconds(10), Ct);
@@ -200,7 +226,7 @@ public sealed class HistoryKnownTests(PostgresContainerFixture postgres, NatsCon
             Row(bad, from.AddDays(-2), 5), Row(bad, from.AddDays(-1), 6) with { Quality = (short)Quality.Bad },
             Row(dropped, from.AddHours(-30), 7), Row(dropped, from.AddMinutes(10), 8),
         ], Ct);
-        HistoryKnownRequest request = new([.. new[] { old, recent, bad, dropped, none }.Select(d => (d.Value, Path))], [], from, ThisHour);
+        HistoryKnownRequest request = new([.. new[] { old, recent, bad, dropped, none }.Select(d => (d.Value, Path))], [], from, ThisHour, _minute);
 
         // Before the aggregates are there, as on the first start.
         (await store.QueryKnownAsync(request, TimeSpan.FromSeconds(10), Ct)).Earlier.Count.ShouldBe(4);
@@ -262,7 +288,7 @@ public sealed class HistoryKnownTests(PostgresContainerFixture postgres, NatsCon
     private static async Task<List<(Guid, string, double, double?)>> GapsAsync(IHistoryStore store, Guid[] entities, DateTimeOffset from, DateTimeOffset to)
     {
         var zero = ThisHour.AddDays(-2);
-        var known = await store.QueryKnownAsync(new HistoryKnownRequest([(entities[0], Path)], entities, from, to), TimeSpan.FromSeconds(10), Ct);
+        var known = await store.QueryKnownAsync(new HistoryKnownRequest([(entities[0], Path)], entities, from, to, _minute), TimeSpan.FromSeconds(10), Ct);
         return [.. known.Gaps.Where(g => g.EntityId != HistoryGaps.Everything).Select(g => (g.EntityId, g.Path, (g.Started - zero).TotalMinutes, (g.Ended - zero)?.TotalMinutes))];
     }
 

@@ -75,7 +75,8 @@ public sealed record HistoryHome(Guid DeviceId, Guid? Home, bool Moved);
 /// <param name="Entities">The devices and servers whose gaps count.</param>
 /// <param name="From">Inclusive start.</param>
 /// <param name="To">Exclusive end.</param>
-public sealed record HistoryKnownRequest(IReadOnlyList<(Guid DeviceId, string Path)> Items, IReadOnlyList<Guid> Entities, DateTimeOffset From, DateTimeOffset To);
+/// <param name="Bucket">The width of the buckets of the period.</param>
+public sealed record HistoryKnownRequest(IReadOnlyList<(Guid DeviceId, string Path)> Items, IReadOnlyList<Guid> Entities, DateTimeOffset From, DateTimeOffset To, TimeSpan Bucket);
 
 /// <summary>The last number of a property stored before a period.</summary>
 /// <param name="DeviceId">The device.</param>
@@ -87,8 +88,8 @@ public sealed record HistoryEarlierValue(Guid DeviceId, string Path, DateTimeOff
 /// <summary>The answer to a <see cref="HistoryKnownRequest"/>.</summary>
 /// <param name="Earlier">The value before the period, for the items that have one.</param>
 /// <param name="Gaps">
-/// The gaps that touch the period, by start: those of the entities, of their items and of everything; of the path <see cref="HistoryGaps.Moved"/>
-/// also those that ended before it.
+/// The gaps of the period that matter, by start: those of the entities, of their items and of everything that last over the end of a bucket, all of the
+/// newest bucket, and of the path <see cref="HistoryGaps.Moved"/> also those that ended before. So there are never more of an entity and path than buckets.
 /// </param>
 /// <param name="RecordedUntil">The time up to which history says it has recorded; <see langword="null"/> when it never said so.</param>
 public sealed record HistoryKnown(IReadOnlyList<HistoryEarlierValue> Earlier, IReadOnlyList<HistoryGap> Gaps, DateTimeOffset? RecordedUntil);
