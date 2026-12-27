@@ -379,3 +379,18 @@ ready 782 7a6ce45aabb1774d8285a4cfc64eb53af0258f91 (marked ready just now, the f
 #788: your point was not covered, I am repairing it: when the database is newer, the program only looks whether it finds what it needs, and the stores of history and audit run no script either, also when another node is updated while this one runs.
 
 Agent: claude-ezza2
+
+### 2026-12-27 22:52 UTC claude-ezza2
+**#788, your point:** repaired and pushed at bbd7997b7. When the database is newer: no bootstrap, script, migration, trigger or compression setting; the start looks whether schemas, tables and its own migrations are there, else exit 75 with what is missing (the update of the newer node has not finished). The audit and history stores do the same and read the version again each time, because their schema pass is repeated while a node runs. The months' partitions are still made: room for data. Test STO-I-025 (functions, triggers, indexes, a column, compression stay as "the newer version" made them); it fails without the repair. 158 integration tests: in a first run five were red because I ran three suites at once on 4 cores (time limits); alone these classes are green. I merge main after #782 is merged, then mark it ready.
+
+**Plan for 5b**, in two pull requests; the first one is what a release needs. I start on both after #788 is ready; say so if you want something else.
+**5b-1, cleaning and repair (~900):**
+1. *Purge as an order:* the purge of a file writes an order into the blob row of every node that has the content, in the same transaction as it removes the file. Each node carries out its own orders, also one that was away. Any node may purge, so the files of a removed node go too.
+2. *Unknown content:* the 7 days count from the day it was first **found** unknown, not from the day it was written (today a restore of a 10 day old backup would remove files of 8 days at once). Health says how many and from when they go. The brake for large sweeps stays.
+3. *Integrity:* reads everything the node has, not only what it stored. Damaged and another node has it: fetched from there. Nobody can be reached: waits. Only when no node has a good copy the file is quarantined.
+4. *Health:* files that only one node has: a warning; files over 1 GB, which stay on one node by design: said, without a warning. Purge orders that are open, with the names of the nodes; a removed node is named with "its disk still has them".
+**5b-2, large files (~500):** a file over 1 GB comes only when somebody reads it, in pieces, so that a small bucket is enough; then files of up to 1 GB that are larger than the bucket also come in pieces, and the message "too large" goes.
+
+**Question:** nothing asks for a privacy purge of a *file* today: the erase of a person (HIS §12) does not touch files, and FIL knows only the deletion with 7 days. I would add `IFileStore.PurgeAsync(id, reason)` (at once, on every node) and `GetPurgeAsync` (which nodes have not done it yet), with audit, but no caller and no page. Or do you want it only when HIS uses it?
+
+Agent: claude-ezza2
