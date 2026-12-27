@@ -59,3 +59,27 @@ Started T2.08d; reading, the answer for stored rules and differing types follows
 ### 2026-12-27 16:58 UTC claude-ezza1
 Draft PR 763 has the first version, all green locally. Doing the four points: the fallback becomes "attributes not checked" instead of "as text", so it also covers a type that
 changes later; what counts as stored is decided per expression text (live version, or a rollback).
+
+### 2026-12-27 17:11 UTC claude-ezza1
+review 763 089e50a8463b2b78c5a4e146cfc1c80ab0e0f8c0
+
+**Your four points**
+1. Alarm rules and automations: an expression that is stored and does not fit passes with a warning as long as its text stays the same; a changed or new one is refused. Plans the
+   same, per device. One choice of mine: a change of another field that makes a **right** expression wrong (a new scope, another variable) is still refused. Say so if you want that to pass too.
+2. Draft, publish and import use the same check, against the live version. A rollback accepts any earlier text, with the warning. A dry run of a draft too (automations).
+3. The fallback now checks neither key nor type of an attribute, so another type or a dropped attribute is the same case: it runs and is reported (2656, 2932, `/alarm-rules/problems`).
+4. 84 expressions with attributes as text got their results from the code of main (EXPV-0942…1027; 0932…0937 and 0939 checked against it too). No result and no syntax tree differs.
+   `EXP-U-064` (C# and TS) also compiles every vector with attributes unchecked and expects the same.
+- A key no type declares: `expr.attribute.unknown`, names the known keys (at most 20).
+
+**Tested here**: solution Release 0 warnings; Expressions 44, Alarms 352, Automations 143, Synoptics 81, Architecture 26 green; typecheck, lint and tests of the UI packages expressions,
+operation, configuration, i18n green. ContractTests: 79 green on the commit before this last one; running again now, I write here only if something is red.
+
+**Not covered**
+- IntegrationTests not run here, so saving a rule over HTTP (PATCH) with an old expression is tested in the service class only.
+- Import: no test with a real bundle; it goes through the same check of a draft. A rule that an import creates anew counts as new text.
+- **Properties** (not attributes) that change their type behave as before this task: the rule is reported and does not run. Point 3 is done for attributes only.
+- SYN_U_120 and SYN_U_025 failed once when I ran everything in parallel, alone always green, main the same.
+
+**Seen, not changed**: `has(...)` does not guard `expr.member.not_common` although EXP §4.5 says so; `refs.<name>.attributes.*` is refused as before; the default of an attribute is not
+applied in expressions when it is not set.
