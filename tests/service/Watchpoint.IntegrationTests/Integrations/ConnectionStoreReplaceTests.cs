@@ -37,7 +37,7 @@ public sealed class ConnectionStoreReplaceTests(PostgresContainerFixture postgre
             return stored;
         }
 
-        var first = await RaceAsync([]);
+        var first = await RaceAsync([[]]);
         await repository.SetAsync(id, "cursor", [1], Ct);
         await RaceAsync(SHA256.HashData([1]), SHA256.HashData(first));
 
