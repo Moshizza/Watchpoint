@@ -1,6 +1,7 @@
 {
   "unavailable": [
     "device",
-    "inSchedule"
+    "inSchedule",
+    "event"
   ]
 }

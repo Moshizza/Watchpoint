@@ -150,7 +150,7 @@ is checked like an enum property, `number` is decimal, `array` a list.
   set it is null, as an unknown value (§4.3). One that no type declares is `expr.attribute.unknown`, also
   when a connector reports it; the message names the attributes there are. Without device types nothing is checked.
 - **Stored**: an expression that is stored can stop fitting: until T2.08d every attribute was checked as a string, and a later version of a type can give an attribute
-  another type or drop it. It is then compiled again with `ExpressionEnvironment.AttributesUnchecked`, which checks neither key nor type of attributes, nor what `has(...)` asks for (T2.08g); when that succeeds
+  another type or drop it. It is then compiled again with `ExpressionEnvironment.AttributesUnchecked`, which checks neither key nor type of attributes, nor what `has(...)`, `quality(...)` and `changedAgo(...)` name (T2.08g); when that succeeds
   it goes on and gives what it always gave, because the evaluation looks at values, not at checked types (EXP-U-064). Its module reports it (ALM §4.2, AUT §5, SYN §4.2).
   It is refused only when the expression itself changes: a draft, a publish and an import keep it with a warning where it is stored like that, a rollback keeps any. New text
   is always checked with the real types.
@@ -165,10 +165,12 @@ is checked like an enum property, `number` is decimal, `array` a list.
 | `<cap>.<prop>` | the last value, whatever its quality | the same while it is current (quality `good` or `uncertain`, device and server reachable); otherwise the condition is **undecided** |
 | `has(device.cap)`, `isA`, `type`, `name` | yes, also without a state | yes |
 | `has(device.cap.prop)` | a value is known, whatever its quality | the same |
-| `quality(…)`, `changedAgo(…)` | yes; null for a property never reported; `stale` while the server is unavailable; never below 0 | the same; `now` moves every 10 s |
+| `quality("<cap>.<prop>")`, `changedAgo("<cap>.<prop>")` | yes; a text that names no property of the types is `expr.member.unknown`; null for a property never reported; `stale` while the server is unavailable; never below 0 | the same; `now` moves every 10 s |
 | `overall`, `health.*` | yes; null without a state | yes |
 | `attributes`, `tags`, `location`, `maintenance`, `enabled` | yes, also without a state | **not available** |
 | `inSchedule(…)` | yes | **not available** |
+| `event.*` | rules on an event | **not available** |
+| `device` of an element without a device | – | **not available** (`name` is `device`) |
 
 - **Undecided** (plans): nothing is said, so the appearance rule does not apply and the element stays visible. A device without a state yet leaves every condition undecided.
 - **Not available**: `ExpressionEnvironment.Unavailable`. A new text with such a member is refused by name (`expr.member.unavailable`). A plan published with one can still be saved, with a warning;

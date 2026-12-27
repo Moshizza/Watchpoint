@@ -167,7 +167,9 @@ public sealed class ValidationTests : IDisposable
     [InlineData("has(device.maintenance)", "maintenance", "expr.member.unavailable")]
     [InlineData("device.attributes.wing == 'north'", "attributes", "expr.member.unavailable")]
     [InlineData("inSchedule('night')", "inSchedule", "expr.member.unavailable")]
+    [InlineData("event.kind == 'x'", "event", "expr.member.unavailable")]
     [InlineData("has(device.typo)", "typo", "expr.has.unknown")]
+    [InlineData("device.quality('lockable.typo') == 'good'", "lockable.typo", "expr.member.unknown")]
     public async Task SYN_U_198_What_a_plan_does_not_know_is_refused_by_name_and_stays_a_warning_when_published(string expression, string name, string diagnostic)
     {
         var plan = Plan(_h.DoorElement(1, more: ("appearance", new JsonArray(new JsonObject { ["when"] = new JsonObject { ["expression"] = expression }, ["badge"] = "x" }))));
@@ -176,6 +178,18 @@ public sealed class ValidationTests : IDisposable
         refused.Severity.ShouldBe(ProblemSeverity.Error);
         refused.Args["name"].ShouldBe(name);
         refused.Args["diagnostic"].ShouldBe(diagnostic);
+
+        _h.Publish(plan);
+        (await _h.ProblemsAsync(plan, EntryOperation.Update)).ShouldHaveSingleItem().Severity.ShouldBe(ProblemSeverity.Warning);
+    }
+
+    [Fact]
+    public async Task SYN_U_199_The_device_of_an_element_that_shows_none_is_refused()
+    {
+        var plan = Plan(Element("text", 1, ("text", new JsonObject { ["en"] = "Hall" }), ("x", 10), ("y", 10), ("visibleWhen", new JsonObject { ["expression"] = "device.overall == 'alarm'" })));
+
+        var refused = (await _h.ProblemsAsync(plan)).ShouldHaveSingleItem();
+        (refused.Severity, refused.Args["name"], refused.Args["diagnostic"]).ShouldBe((ProblemSeverity.Error, "device", "expr.member.unavailable"));
 
         _h.Publish(plan);
         (await _h.ProblemsAsync(plan, EntryOperation.Update)).ShouldHaveSingleItem().Severity.ShouldBe(ProblemSeverity.Warning);

@@ -32,6 +32,7 @@
     "location",
     "maintenance",
     "enabled",
-    "inSchedule"
+    "inSchedule",
+    "event"
   ]
 }

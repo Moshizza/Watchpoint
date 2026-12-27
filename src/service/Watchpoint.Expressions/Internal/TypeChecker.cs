@@ -146,6 +146,11 @@ internal sealed class TypeChecker
 
             if (id.Name == "event")
             {
+                if (IsUnavailable("event", member.Start, member.Length))
+                {
+                    return ExprType.Unknown;
+                }
+
                 return CheckEventMember(member.Member, member.Start, member.Length);
             }
 
@@ -291,6 +296,11 @@ internal sealed class TypeChecker
 
         if (path[0] == "event")
         {
+            if (IsUnavailable("event", start, length))
+            {
+                return ExprType.Unknown;
+            }
+
             return CheckEventPath(path.Skip(1).ToList(), start, length);
         }
 

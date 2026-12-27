@@ -256,6 +256,9 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
         return checkDeviceMember(member.member, member.start, member.length);
       }
       if (target.name === 'event') {
+        if (isUnavailable('event', member.start, member.length)) {
+          return ExprTypes.unknown;
+        }
         return checkEventMember(member.member);
       }
       if (target.name === 'refs') {
@@ -298,6 +301,9 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
       return ExprTypes.unknown;
     }
     if (path[0] === 'event') {
+      if (isUnavailable('event', start, length)) {
+        return ExprTypes.unknown;
+      }
       return path.length === 3 && path[1] === 'payload' ? ExprTypes.string : ExprTypes.unknown;
     }
     return ExprTypes.unknown;
@@ -505,7 +511,12 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
   const checkPropertyName = (method: string, arg: AstNode): void => {
     if (!isStringLiteral(arg)) {
       if (env.attributesUnchecked !== true) {
-        report(ExpressionErrors.FunctionArguments, { name: method, expected: 'capability.property' }, arg.start, arg.length);
+        report(
+          ExpressionErrors.FunctionArguments,
+          { name: method, expected: 'capability.property' },
+          arg.start,
+          arg.length,
+        );
       }
       return;
     }

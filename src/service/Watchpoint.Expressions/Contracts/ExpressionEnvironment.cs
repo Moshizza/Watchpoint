@@ -24,16 +24,16 @@ public sealed class ExpressionEnvironment
     public bool AttributesUnchecked { get; init; }
 
     /// <summary>
-    /// Gets the members of <c>device</c> (or <c>device</c> itself, where there is none), and the function <c>inSchedule</c>, that the place where the expression runs does not know (spec EXP §4.5): using one is an error, because it
+    /// Gets the members of <c>device</c> (or <c>device</c> itself, where there is none), <c>event</c> and the function <c>inSchedule</c>, that the place where the expression runs does not know (spec EXP §4.5): using one is an error, because it
     /// would do nothing.
     /// </summary>
     public IReadOnlySet<string> Unavailable { get; init; } = new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>What a plan does not know: its expressions run in the browser, which has the state and the type of a device, but not its registry entry or the calendars.</summary>
-    private static readonly HashSet<string> _notInPlans = new(StringComparer.Ordinal) { "attributes", "tags", "location", "maintenance", "enabled", "inSchedule" };
+    private static readonly HashSet<string> _notInPlans = new(StringComparer.Ordinal) { "attributes", "tags", "location", "maintenance", "enabled", "inSchedule", "event" };
 
     /// <summary>An element that shows no device.</summary>
-    private static readonly HashSet<string> _withoutDevice = new(StringComparer.Ordinal) { "device", "inSchedule" };
+    private static readonly HashSet<string> _withoutDevice = new(StringComparer.Ordinal) { "device", "inSchedule", "event" };
 
     /// <summary>Gets or sets the event definition if evaluating in an event trigger context.</summary>
     public EventDefinition? Event { get; init; }
