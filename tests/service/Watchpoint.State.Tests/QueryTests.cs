@@ -101,12 +101,104 @@ public sealed class QueryTests
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         TestContext.Current.TestOutputHelper!.WriteLine($"STA-U-031: {allocated} bytes, {stopwatch.Elapsed.TotalMilliseconds:F1} ms");
 
-        // The memory a query takes is the same on every machine (83 bytes for each entity, mostly its id); its time is not (TST §4.7).
+        // The memory a query takes is the same on every machine (about 5 KB, whatever the number of entities); its time is not (TST §4.7).
         page.Items.ShouldBeEmpty();
-        allocated.ShouldBeLessThan(50_000 * 128L, "bytes allocated by the query");
+        allocated.ShouldBeLessThan(50_000L, "bytes allocated by the query: less than one for each entity");
         if (Environment.GetEnvironmentVariable(TimingLimits.StrictVariable) == "1")
         {
             stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromMilliseconds(20));
         }
+    }
+
+    [Fact]
+    public void STA_U_102_A_query_asks_the_registry_only_about_the_devices_whose_state_matches()
+    {
+        var (fixture, devices) = Site(3_000, forced: i => i % 1_000 == 0);
+
+        int Read(StateQuery query, int expected)
+        {
+            var before = fixture.Registry.DevicesRead;
+            fixture.Store.Query(query, new PageRequest()).Value.Items.Count.ShouldBe(expected);
+            return fixture.Registry.DevicesRead - before;
+        }
+
+        Read(new StateQuery(new DeviceQuery(), Where: Position("open")), 0).ShouldBe(0);
+        Read(new StateQuery(new DeviceQuery(), States: [OverallState.Fault]), 0).ShouldBe(0);
+        Read(new StateQuery(new DeviceQuery(), Where: Position("forced")), 3).ShouldBe(3);
+        Read(new StateQuery(new DeviceQuery(Within: new HashSet<DeviceId> { devices[1].Id }), States: [OverallState.Alarm]), 0).ShouldBe(3);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(999)]
+    [InlineData(1_000)]
+    [InlineData(1_001)]
+    [InlineData(2_500)]
+    public void STA_U_103_A_query_shows_what_matches_and_may_be_seen_however_many_match(int forced)
+    {
+        var (fixture, devices) = Site(2_500, i => i < forced);
+
+        // A server in the same state is no device.
+        fixture.Types.Add(TestTypes.Door(@ref: TestTypes.ServerType));
+        var server = TestEntities.Server();
+        fixture.Registry.CreateServer(server);
+        fixture.Apply(fixture.Records.Property(null, server.Id, TestTypes.Position, WpValue.Enum("forced")));
+        fixture.Store.Get(server.Id.Value).Value.Summary.State.ShouldBe(OverallState.Alarm);
+        var seen = devices.Where((_, i) => i % 3 != 0).Select(d => d.Id).ToHashSet();
+        var location = devices[1].LocationId;
+
+        Check(new DeviceQuery(), _ => true);
+        Check(new DeviceQuery(Within: seen), d => seen.Contains(d.Id));
+        Check(new DeviceQuery(Within: new HashSet<DeviceId>()), _ => false);
+        Check(new DeviceQuery(Within: seen, LocationsSubtree: [location]), d => seen.Contains(d.Id) && d.LocationId == location);
+        Check(new DeviceQuery(Within: seen, Ids: [devices[0].Id, devices[1].Id]), d => d == devices[1]);
+
+        void Check(DeviceQuery query, Func<Device, bool> shown)
+        {
+            var expected = devices.Where((d, i) => i < forced && shown(d)).Select(d => d.Id.Value).Order().ToList();
+            Pages(new StateQuery(query, Where: Position("forced"))).ShouldBe(expected);
+            Pages(new StateQuery(query, States: [OverallState.Alarm])).ShouldBe(expected);
+            Pages(new StateQuery(query, States: [OverallState.Alarm], Where: Position("closed"))).ShouldBeEmpty();
+            Pages(new StateQuery(query)).ShouldBe(devices.Where(shown).Select(d => d.Id.Value).Order());
+        }
+
+        List<Guid> Pages(StateQuery query)
+        {
+            var ids = new List<Guid>();
+            for (var page = new PageRequest(400); ;)
+            {
+                var read = fixture.Store.Query(query, page).Value;
+                ids.AddRange(read.Items.Select(s => s.EntityId));
+                if (read.NextCursor is not { } next)
+                {
+                    return ids;
+                }
+
+                page = new PageRequest(400, next);
+            }
+        }
+    }
+
+    private static PropertyCondition Position(string value) => new(TestTypes.Position, WpValue.Enum(value));
+
+    private static (StateFixture Fixture, List<Device> Devices) Site(int count, Func<int, bool> forced)
+    {
+        var fixture = new StateFixture();
+        fixture.Types.Add(TestTypes.Door(defaultValue: WpValue.Enum("closed")));
+        LocationId[] locations = [LocationId.New(), LocationId.New()];
+        var devices = new List<Device>();
+        for (var i = 0; i < count; i++)
+        {
+            var device = TestEntities.Door(locationId: locations[i % 2]);
+            devices.Add(device);
+            fixture.Registry.CreateDevice(device);
+            if (forced(i))
+            {
+                fixture.Apply(fixture.Records.Property(device.Id, null, TestTypes.Position, WpValue.Enum("forced")));
+            }
+        }
+
+        return (fixture, devices);
     }
 }
