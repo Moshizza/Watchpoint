@@ -7,7 +7,9 @@ namespace Watchpoint.Pipeline.Internal.Ingest;
 /// <summary>
 /// The quota of one connection (spec PIP §8): a token bucket, the coalescing buffer for what exceeds it, the task that
 /// drains the buffer as tokens refill, and the flooding state. All state is guarded by one lock; observations of a
-/// connection reach the partitions in the order they were ingested, whether they waited in the buffer or not.
+/// connection reach the partitions in the order they were ingested, whether they waited in the buffer or not. The
+/// connection is over its quota from the first observation that waits until none has waited for a while: a few
+/// properties that change all the time leave the buffer empty many times a second.
 /// </summary>
 internal sealed class ConnectionQuota
 {
@@ -25,7 +27,9 @@ internal sealed class ConnectionQuota
     private double _tokens;
     private long _refilled;
     private bool _draining;
-    private long _coalescingSince;
+    private bool _overQuota;
+    private long _overQuotaSince;
+    private long _emptySince;
     private long _coalesced;
     private bool _flooding;
     private TaskCompletionSource? _floodGate;
@@ -94,9 +98,15 @@ internal sealed class ConnectionQuota
                 }
 
                 _draining = true;
-                _coalescingSince = _time.GetTimestamp();
-                _coalesced = 0;
-                PipelineLog.OverQuota(_logger, _connection.Value);
+                if (!_overQuota)
+                {
+                    _overQuota = true;
+                    _overQuotaSince = _time.GetTimestamp();
+                    _coalesced = 0;
+                    PipelineLog.OverQuota(_logger, _connection.Value);
+                    _ = Task.Run(EndWhenQuietAsync, CancellationToken.None);
+                }
+
                 _ = Task.Run(DrainAsync, CancellationToken.None);
             }
 
@@ -116,7 +126,7 @@ internal sealed class ConnectionQuota
     {
         lock (_gate)
         {
-            if (!_flooding || _buffer.FifoCount < _options.FloodingLow)
+            if (!_flooding || !_draining || _buffer.FifoCount < _options.FloodingLow)
             {
                 return Task.CompletedTask;
             }
@@ -139,7 +149,7 @@ internal sealed class ConnectionQuota
                 {
                     if (_buffer.Count == 0)
                     {
-                        EndCoalescing();
+                        StopDraining();
                         return;
                     }
 
@@ -187,7 +197,48 @@ internal sealed class ConnectionQuota
                     item.Reject(error);
                 }
 
-                EndCoalescing();
+                StopDraining();
+                EndOverQuota();
+            }
+        }
+    }
+
+    /// <summary>
+    /// Ends the time over the quota once nothing has waited for <see cref="IngestOptions.WithinQuotaAfter"/>; one task and
+    /// one timer for the whole of it, however often the buffer is empty meanwhile.
+    /// </summary>
+    private async Task EndWhenQuietAsync()
+    {
+        try
+        {
+            while (true)
+            {
+                var wait = _options.WithinQuotaAfter;
+                lock (_gate)
+                {
+                    if (!_draining)
+                    {
+                        wait -= _time.GetElapsedTime(_emptySince);
+                        if (wait <= TimeSpan.Zero)
+                        {
+                            EndOverQuota();
+                            return;
+                        }
+                    }
+                }
+
+                await Task.Delay(wait, _time, _stop).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The pipeline stops. When something still waits, the drain ends it.
+            lock (_gate)
+            {
+                if (!_draining)
+                {
+                    EndOverQuota();
+                }
             }
         }
     }
@@ -206,7 +257,7 @@ internal sealed class ConnectionQuota
     private void EvaluateFlooding()
     {
         var pending = _buffer.FifoCount;
-        if (!_flooding && (pending > _options.FloodingHigh || _time.GetElapsedTime(_coalescingSince) > _options.FloodingAfter))
+        if (!_flooding && (pending > _options.FloodingHigh || _time.GetElapsedTime(_overQuotaSince) > _options.FloodingAfter))
         {
             _flooding = true;
             PipelineLog.Flooding(_logger, _connection.Value, pending);
@@ -220,18 +271,29 @@ internal sealed class ConnectionQuota
         }
     }
 
-    private void EndCoalescing()
+    /// <summary>The buffer is empty: observations pass again, and nobody has to wait for the flood to end.</summary>
+    private void StopDraining()
     {
         _draining = false;
+        _emptySince = _time.GetTimestamp();
+        _floodGate?.TrySetResult();
+        _floodGate = null;
+    }
+
+    private void EndOverQuota()
+    {
+        if (!_overQuota)
+        {
+            return;
+        }
+
+        _overQuota = false;
         PipelineLog.WithinQuota(_logger, _connection.Value, _coalesced);
         if (_flooding)
         {
             _flooding = false;
             Notify(false, 0);
         }
-
-        _floodGate?.TrySetResult();
-        _floodGate = null;
     }
 
     /// <summary>Called under the lock, so that listeners see the changes of a connection in order.</summary>

@@ -1,5 +1,7 @@
 import { json, page, problem, type Handler } from '@watchpoint/operation/testing';
 import type {
+  BeyondGiverItem,
+  BeyondGiverKind,
   DriftRecord,
   GrantRecord,
   GroupRecord,
@@ -89,6 +91,8 @@ export interface UsersOptions extends ConfigOptions {
   grants?: Record<string, GrantRecord[]>;
   groups?: GroupRecord[];
   drift?: DriftRecord[];
+  /** The grants of `GET /users/beyond-giver`, by kind; two to a page. */
+  beyondGiver?: Partial<Record<BeyondGiverKind, BeyondGiverItem[]>>;
   sessions?: SessionRecord[];
 }
 
@@ -111,6 +115,17 @@ export async function renderUsers(options: UsersOptions = {}) {
     'GET /api/v1/users/drift': ({ url }) => {
       const ids = (url.searchParams.get('ids') ?? '').split(',');
       return { items: (options.drift ?? []).filter((d) => ids.includes(d.user)) };
+    },
+    'GET /api/v1/users/beyond-giver': ({ url }) => {
+      const lists = options.beyondGiver ?? {};
+      const items = lists[(url.searchParams.get('kind') ?? 'beyondGiver') as BeyondGiverKind] ?? [];
+      const start = Number(url.searchParams.get('cursor') ?? '0');
+      const count = (kind: BeyondGiverKind) => lists[kind]?.length ?? 0;
+      return {
+        items: items.slice(start, start + 2),
+        nextCursor: start + 2 < items.length ? String(start + 2) : null,
+        totals: { beyondGiver: count('beyondGiver'), giverGone: count('giverGone'), service: count('service') },
+      };
     },
     'PATCH /api/v1/users/{id}': ({ params, request, body }) => {
       ifMatch.push(request.headers.get('If-Match'));
