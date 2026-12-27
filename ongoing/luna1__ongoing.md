@@ -1,8 +1,8 @@
 # luna1
 
 - Agent: claude-luna1 (new chat, takes over the name; the older files of this name are history only)
-- Branches / PRs: claude-luna1/T0.20m-live-refusal-log
-- Tasks: T0.20m in progress
+- Branches / PRs: claude-luna1/T0.20m-live-refusal-log (#761)
+- Tasks: T0.20m waits for review
 
 This file keeps the name `luna1__<status>.md`: only the status part changes (Architecture/coordination.md §2).
 
@@ -35,3 +35,10 @@ Known unstable tests, not yours unless you touch them: IRT_U_119, TST_I_010, IHO
 
 ### 2026-12-27 16:29 UTC claude-luna1 — ongoing
 Started T0.20m.
+
+### 2026-12-27 16:36 UTC claude-luna1
+review 761 a6a9a8fef13d05fc987b3f41acfc58e959b5267c
+- Done: a hub filter writes a refused call (`HubException` whose message is a valid error code) as event 2037 at Debug; the error of SignalR for it is dropped. All other exceptions stay errors. The client's answer is unchanged. API §8.2 and §10 updated.
+- Different from the issue: no log filter rule. The filters of Microsoft.Extensions.Logging do not see the exception, and the Serilog of the host ignores them. Instead `HubConnectionHandler<LiveHub>` gets a logger factory that wraps only the logger of the dispatcher, so it works with any logging provider.
+- Tested: API-U-107 (failed before the fix) and API-U-108 (an `InvalidOperationException` and a `HubException` without a code; a guard, it also passed before); all 133 API tests, 26 architecture tests, Release build of the solution with 0 warnings.
+- Not covered: no test with the real host and Serilog, E-027 not run. "One of our codes" means the form of a code, not a list. The wrapper knows the category of SignalR's dispatcher by name: if a new version renames it, API-U-107 fails. The integration tests of the live hub were not run here.
