@@ -398,7 +398,7 @@ internal sealed class ObservationLanes : IAsyncDisposable
 
     /// <summary>
     /// A sequence of the log that is not after its present end: the records of a delivery not sent yet come after it. Read at most every
-    /// 10 s; an older one is right too, it only makes the search longer.
+    /// 10 s; an older one is right too, it only makes the search longer. So nothing is confirmed here: the first event of a quiet site does not wait.
     /// </summary>
     private async Task<long> KnownSequenceAsync()
     {
@@ -416,7 +416,7 @@ internal sealed class ObservationLanes : IAsyncDisposable
 
             try
             {
-                var last = await _reader.GetLastSequenceAsync(_stop.Token).ConfigureAwait(false);
+                var last = await _reader.GetKnownSequenceAsync(_stop.Token).ConfigureAwait(false);
                 lock (_gate)
                 {
                     // Also when it is lower: the log was restored (§5.4), or an answer was faster than this read.

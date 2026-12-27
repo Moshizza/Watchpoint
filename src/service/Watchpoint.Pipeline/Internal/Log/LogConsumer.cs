@@ -93,7 +93,7 @@ internal sealed class LogConsumer(
                 var records = new List<LogRecord>(fetch.Messages.Count);
                 foreach (var delivery in fetch.Messages)
                 {
-                    if (delivery.Sequence <= _lastAcked)
+                    if (delivery.Sequence <= _lastAcked || LogNaming.IsMark(delivery.Subject))
                     {
                         continue;
                     }
@@ -112,7 +112,7 @@ internal sealed class LogConsumer(
                 _unsettled = new Unsettled(records, fetch, last, _generation) { Delivery = 1 };
                 if (records.Count == 0)
                 {
-                    // Nothing to hand out (undecodable or already acknowledged): acknowledge and go on.
+                    // Nothing to hand out (marks, undecodable or already acknowledged): acknowledge and go on.
                     if (!await TryAckAsync(_unsettled, ct).ConfigureAwait(false))
                     {
                         yield break;

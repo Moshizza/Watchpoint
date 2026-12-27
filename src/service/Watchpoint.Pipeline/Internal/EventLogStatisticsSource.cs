@@ -14,7 +14,7 @@ internal sealed class EventLogStatisticsSource(ILogBrokerStatistics broker, Pipe
     private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(3);
 
     private readonly LogNaming _naming = new(options);
-    private readonly Queue<(long At, long Sequence)> _samples = new();
+    private readonly Queue<(long At, long Sequence, long Marks)> _samples = new();
 
     public async ValueTask<EventLogStatistics?> ReadAsync(CancellationToken ct)
     {
@@ -56,16 +56,18 @@ internal sealed class EventLogStatisticsSource(ILogBrokerStatistics broker, Pipe
                 _samples.Dequeue();
             }
 
-            _samples.Enqueue((now, s.StreamLastSequence));
-            var (at, sequence) = _samples.Peek();
+            _samples.Enqueue((now, s.StreamLastSequence, s.StreamMarks));
+            var (at, sequence, marks) = _samples.Peek();
             var span = time.GetElapsedTime(at, now);
             if (span < _minSpan)
             {
                 return null;
             }
 
-            var appended = s.StreamLastSequence - sequence;
-            var size = s.StreamMessages > 0 ? (double)s.StreamBytes / s.StreamMessages : 0;
+            // Marks take a number and next to no room: they are no records.
+            var appended = Math.Max(0, s.StreamLastSequence - sequence - Math.Max(0, s.StreamMarks - marks));
+            var records = s.StreamMessages - s.StreamMarks;
+            var size = records > 0 ? (double)s.StreamBytes / records : 0;
             return appended * size / span.TotalSeconds;
         }
     }
