@@ -68,7 +68,13 @@ export function createEvaluator() {
       }
       const key = `${type.ref.id}@${type.ref.version} ${source}`;
       if (!compiled.has(key)) {
-        compiled.set(key, compile(source, { deviceTypes: [typeInfoOf(type)] }, 'bool').expression);
+        // A stored plan goes on as it was when an attribute does not fit any more (EXP §4.5); the service reports it.
+        const deviceTypes = [typeInfoOf(type)];
+        compiled.set(
+          key,
+          compile(source, { deviceTypes }, 'bool').expression ??
+            compile(source, { deviceTypes, attributesUnchecked: true }, 'bool').expression,
+        );
       }
       const expression = compiled.get(key);
       if (expression === undefined) {

@@ -1,4 +1,5 @@
 import type { AstNode, BinaryNode, CallNode, IndexAccessNode, ListNode, MemberAccessNode } from './ast.ts';
+import { commonType, knownKeys, mapAttributeType, typeWord } from './attributes.ts';
 import { type Diagnostic, type DiagnosticArg, ExpressionErrors, error, warning } from './diagnostics.ts';
 import { unsupportedRegexFeature } from './regex.ts';
 import { findSuggestions } from './suggestions.ts';
@@ -328,9 +329,44 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
       }
     }
     if (path.length >= 2 && path[0] === 'attributes') {
-      return ExprTypes.string;
+      return env.attributesUnchecked === true
+        ? ExprTypes.unknown
+        : checkAttribute(path.slice(1).join('.'), start, length);
     }
     return checkDeviceTypesPath(env.deviceTypes, path, start, length, 'device');
+  };
+
+  /** The type the device types declare (EXP §4.5); an attribute only some of them declare is null on the others. */
+  const checkAttribute = (key: string, start: number, length: number): ExprType => {
+    if (env.deviceTypes.length === 0) {
+      return ExprTypes.unknown;
+    }
+    const declared = env.deviceTypes.flatMap((t) => {
+      const info = Object.hasOwn(t.attributes, key) ? t.attributes[key] : undefined;
+      return info === undefined ? [] : [{ id: t.id, type: mapAttributeType(info) }];
+    });
+    const [first, ...others] = declared;
+    if (first === undefined) {
+      const keys = new Set(env.deviceTypes.flatMap((t) => Object.keys(t.attributes)));
+      report(
+        ExpressionErrors.AttributeUnknown,
+        { name: key, known: knownKeys(keys), suggestions: findSuggestions(key, keys).join(', ') },
+        start,
+        length,
+      );
+      return ExprTypes.unknown;
+    }
+    let common = first.type;
+    for (const other of others) {
+      const both = commonType(common, other.type);
+      if (both === undefined) {
+        const types = declared.map((d) => `${d.id}: ${typeWord(d.type)}`).join(', ');
+        report(ExpressionErrors.AttributeTypesDiffer, { name: key, types }, start, length);
+        return ExprTypes.unknown;
+      }
+      common = both;
+    }
+    return common;
   };
 
   const checkDeviceTypesPath = (

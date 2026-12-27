@@ -146,6 +146,28 @@ public sealed class ValidationTests : IDisposable
         (await _h.ProblemsAsync(Plan(property))).ShouldHaveSingleItem().Code.ShouldBe(SynopticErrors.PropertyUnknown);
     }
 
+    [Fact]
+    public async Task SYN_U_187_A_published_expression_whose_attribute_does_not_fit_stays_a_warning()
+    {
+        JsonObject Rule(string expression) => _h.DoorElement(1, more:
+            ("appearance", new JsonArray(new JsonObject { ["when"] = new JsonObject { ["expression"] = expression }, ["badge"] = "x" })));
+        const string Before = "device.attributes.wing == 'north'";
+
+        Errors(await _h.ProblemsAsync(Plan(Rule(Before)))).ShouldBe([SynopticErrors.ExpressionInvalid]);
+
+        _h.Publish(Plan(Rule(Before)));
+        (await _h.ProblemsAsync(Plan(Rule(Before)), EntryOperation.Update)).ShouldHaveSingleItem().Severity.ShouldBe(ProblemSeverity.Warning);
+        const string Other = "device.attributes.wing == 'south'";
+        Errors(await _h.ProblemsAsync(Plan(Rule(Other)), EntryOperation.Update)).ShouldBe([SynopticErrors.ExpressionInvalid]);
+
+        // A rollback brings back what was published, also what fitted another type of the attribute.
+        foreach (var earlier in new[] { Other, "device.attributes.wing > 3 || device.attributes.wing == true" })
+        {
+            (await _h.Type().ValidateAsync(Harness.Entry(Plan(Rule(earlier)), EntryOperation.Update), new PublishingTests.RollbackView(), TestContext.Current.CancellationToken))
+                .ShouldHaveSingleItem().Severity.ShouldBe(ProblemSeverity.Warning);
+        }
+    }
+
     [Theory]
     [InlineData("https://intranet.example/wiki", true)]
     [InlineData("https://intranet.example/wiki/doors?id=1", true)]

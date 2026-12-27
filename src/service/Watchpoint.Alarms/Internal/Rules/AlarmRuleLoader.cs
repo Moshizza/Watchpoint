@@ -38,9 +38,9 @@ internal sealed class AlarmRuleLoader(AlarmRuleService rules, TemplateInstaller 
         foreach (var (rule, problems) in await rules.LoadAsync(ct).ConfigureAwait(false))
         {
             var codes = string.Join(',', problems.Select(p => p.Code));
-            if (problems.All(p => p.Code == Contracts.AlarmErrors.RuleTypesLeftOut))
+            if (problems.All(p => p.Code is Contracts.AlarmErrors.RuleTypesLeftOut or Contracts.AlarmErrors.RuleAttributesUnchecked))
             {
-                AlarmsLog.RuleHasProblem(logger, rule.Value, codes);
+                AlarmsLog.RuleRuns(logger, rules, rule, problems);
             }
             else if (rules.GoesOnAsBefore(rule))
             {
