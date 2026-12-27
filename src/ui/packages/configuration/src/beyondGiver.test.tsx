@@ -31,7 +31,7 @@ const options = () =>
     .map((option) => plain(option.textContent));
 
 describe('grants beyond what their giver has now', () => {
-  it('UIF-U-196 list on demand, page by page: user, grant, giver, time and reason; giver gone and service apart', async () => {
+  it('UIF-U-198 list on demand, page by page: user, grant, giver, time and reason; giver gone and service apart', async () => {
     const h = await renderUsers({
       initialEntries: ['/config/users'],
       beyondGiver: {
@@ -108,7 +108,7 @@ describe('grants beyond what their giver has now', () => {
     expect(h.server.requests.slice(before).filter((r) => r.method !== 'GET')).toEqual([]);
   });
 
-  it('UIF-U-197 needs config.rights.view; an empty list is said', async () => {
+  it('UIF-U-199 needs config.rights.view; an empty list is said', async () => {
     const without = await renderUsers({ initialEntries: ['/config/users'], permissions: ['config.users.view'] });
     await screen.findByText('Alice Martin');
     expect(screen.queryByTestId('beyond-giver')).toBeNull();

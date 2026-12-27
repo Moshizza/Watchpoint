@@ -20,6 +20,8 @@ const reasons = [
   'constraints_weaker',
 ];
 
+const cellClass = 'py-1 pe-3 align-top';
+
 /**
  * The grants that go beyond what their giver has now (UIF §10, RGT §10.1), closed until asked for: it reads the grants of
  * everybody. It only shows them: such a grant is not wrong, and is changed in the rights of the user who has it.
@@ -142,7 +144,7 @@ function BeyondGiverTable(props: { kind: BeyondGiverKind; items: readonly Beyond
       <thead>
         <tr>
           {['user', 'grant', 'giver', 'givenAt', 'reason'].map((column) => (
-            <th key={column} scope="col" className="text-start">
+            <th key={column} scope="col" className="pe-3 text-start">
               {t(`config.users.beyondGiver.columns.${column}`)}
             </th>
           ))}
@@ -150,13 +152,17 @@ function BeyondGiverTable(props: { kind: BeyondGiverKind; items: readonly Beyond
       </thead>
       <tbody>
         {props.items.map((item, index) => (
-          <tr key={item.grant.id ?? index} data-testid={`beyond-giver-${item.grant.id ?? String(index)}`}>
-            <td>
+          <tr
+            key={item.grant.id ?? index}
+            className="border-t border-wp-border"
+            data-testid={`beyond-giver-${item.grant.id ?? String(index)}`}
+          >
+            <td className={cellClass}>
               <TabLink to={`/config/users/${encodeURIComponent(item.user)}?tab=rights`}>
                 <bdi>{userName(item.user)}</bdi>
               </TabLink>
             </td>
-            <td>
+            <td className={cellClass}>
               <div className="flex flex-wrap items-center gap-2">
                 <span>
                   {text.label(catalogue?.find((p) => p.code === item.grant.permission) ?? item.grant.permission)}
@@ -168,13 +174,15 @@ function BeyondGiverTable(props: { kind: BeyondGiverKind; items: readonly Beyond
                 <ConstraintChips constraints={item.grant.constraints} />
               </div>
             </td>
-            <td>{item.giver === null ? t('config.users.beyondGiver.service') : <bdi>{userName(item.giver)}</bdi>}</td>
-            <td>
+            <td className={cellClass}>
+              {item.giver === null ? t('config.users.beyondGiver.service') : <bdi>{userName(item.giver)}</bdi>}
+            </td>
+            <td className={cellClass}>
               {item.grant.createdAt === null || item.grant.createdAt === undefined
                 ? ''
                 : formatDateTime(item.grant.createdAt, { culture, timeZone, style: 'short' })}
             </td>
-            <td>{why(item)}</td>
+            <td className={cellClass}>{why(item)}</td>
           </tr>
         ))}
       </tbody>
