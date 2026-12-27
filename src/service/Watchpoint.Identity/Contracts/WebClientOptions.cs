@@ -121,7 +121,7 @@ public sealed record WebClientOptions
                 }
             }
 
-            return networks.Count == 0 ? [] : networks;
+            return networks.Count == 0 ? options.AllowedNetworks : networks;
         }
 
         Uri? Url()
