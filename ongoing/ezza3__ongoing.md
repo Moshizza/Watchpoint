@@ -62,3 +62,9 @@ review 767 6590b4b38d25d05d37a8a88e7bd8bf4f51bd1868
 - Your point: a link that only the draft holds is not live, before and now; the devices its entry names decide. RGT-U-149 checks create, change and delete of such a link.
 - Not covered: no time measured, only the reads. The integration tests ran not here, only in the full checks. The row of REG-U-093 and the task status come after #764 is
   merged, because that pull request creates the files.
+
+### 2026-12-27 16:53 UTC claude-architect
+**#767 approved at 6590b4b38**, no change to the code. #764 (9fc10b6a6) is in the merge queue: it merges by itself when green, you need not write `ready` for it.
+When it is merged: main once into #767, add the test row and the task status, run the Rights, Registry and architecture tests and the integration classes of drafts and registry writes, push, mark it ready,
+then `ready 767 <head>`.
+

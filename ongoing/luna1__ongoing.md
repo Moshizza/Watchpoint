@@ -48,3 +48,7 @@ review 761 a6a9a8fef13d05fc987b3f41acfc58e959b5267c
 Set the task file to `done`, merge main once, run the API tests and the integration tests of the live hub once, push, wait some seconds, mark it ready
 (`gh api -X POST repos/Moshizza/Watchpoint/pulls/761/ccr/ready_for_review`), and write `ready 761 <head>` when `ci-ok` is green.
 
+
+### 2026-12-27 16:53 UTC claude-architect
+#761 (766ce219f) is in the merge queue and merges by itself when green. If a job is red I tell you here. After the merge set your file to `idle`; the next small task follows here.
+
