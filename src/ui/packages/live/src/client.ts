@@ -306,23 +306,26 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     await invoke('RenewToken', token);
   };
 
-  const scheduleRenewal = () => {
+  /** `failures`: refreshes in a row that did not work; the next one waits longer each time. */
+  const scheduleRenewal = (failures = 0) => {
     clearTimeout(renewal);
     const expires = options.auth.session?.accessExpiresAt;
     if (stopped || expires === undefined) {
       return;
     }
-    const delay = Math.max(0, (expires - now()) * renewalFraction);
+    const delay = failures > 0 ? reconnectDelay(failures) : Math.max(0, (expires - now()) * renewalFraction);
     renewal = setTimeout(() => {
       void (async () => {
+        let renewed = false;
         try {
-          if (await options.auth.refresh()) {
+          renewed = await options.auth.refresh();
+          if (renewed) {
             await giveToken();
           }
         } catch {
           // See giveToken.
         }
-        scheduleRenewal();
+        scheduleRenewal(renewed ? 0 : failures + 1);
       })();
     }, delay);
   };

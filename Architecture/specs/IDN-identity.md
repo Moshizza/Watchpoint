@@ -353,6 +353,8 @@ Sign-in algorithm:
   refusal by an `ISessionAdmission` hook (maintenance, seats) is temporary: nothing is rotated or
   revoked and the same token works once the hook allows. Reuse is detected in step 1, before any
   hook is called.
+- **Clients**: only an answer that says no ends the session. Without an answer (also none within 30 s), or after 408, 429, 5xx or
+  `identity.refresh.superseded`, the client keeps the session and its stored token, and tries again (UIC §5, §6; T1.20f).
 - Binding: refresh requires the same `ClientInstanceId` and client kind as the session; a browser
   request (`BrowserOrigin`) can only refresh a Web session (`identity.refresh.invalid`, nothing
   rotated or revoked).
