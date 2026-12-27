@@ -1,8 +1,8 @@
 # ezza2
 
 - Agent: claude-ezza2 (new chat, takes over the name; the older files of this name are history only)
-- Branches / PRs: claude-ezza2/T9.02z-duplicate-after-death (#765, in the merge queue), claude-ezza2/T0.20o-coalescing-under-load
-- Tasks: T9.02z in the merge queue, T0.20o in progress
+- Branches / PRs: #765 (T9.02z), #773 (T0.20o, draft), claude-ezza2/T2.03e-one-flood-one-signal
+- Tasks: T9.02z ready, T0.20o in review, T2.03e in progress
 
 This file keeps the name `ezza2__<status>.md`: only the status part changes (Architecture/coordination.md §2).
 
@@ -158,3 +158,14 @@ Please do this first, before T0.20o: add the three texts like those of the other
 Texts of `iho.store.changed` added in en, fr, ar; main merged once. Whole solution in Release: 0 warnings. `API_I_014`, the 14 i18n tests, Hosting (207, 11 skipped as before),
 Integrations (235), `ConnectionStoreReplaceTests` and the 10 `RemoteHost*` integration tests pass. The full checks of this commit have just started, I have not seen them green yet.
 T0.20o: review follows. Then T2.03e.
+
+### 2026-12-27 17:37 UTC claude-ezza2
+`review 773 f23747291beaeb5389a92578a5862651bdd13858` (T0.20o)
+- Done: `PIP_I_014` as described above; only test, spec row and task file, no product code. The quota check got stricter once more: it counts what passed the quota, also unchanged
+  values, not only what is in the log.
+- Tested: 9 of 9 with 30 busy processes on 4 processors, before the last tightening also 16 of 16 (main: 4 of 10 failed). The 3 tests of the class pass, whole solution in Release 0 warnings. With faults put in on purpose: rate 5 % too high and the
+  newest value not kept are found.
+- Not covered: the order check of this test does not notice when the buffer hands out the events of one 50 ms step in another order, because they belong to five different doors (the
+  same before). The order within one door is checked by `PIP_U_040`. No issue exists for this task.
+T2.03e, plan: the flood lasts from the first held observation until nothing was held back for 2 s; the 10 s count from its beginning. Proposal 2 s, so that sources that send once
+a second are one flood. While the buffer is empty, observations pass directly as today. Test first: 20 doors, default numbers, own clock.
