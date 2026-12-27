@@ -2244,6 +2244,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users/beyond-giver": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Grants beyond what their giver has now: kind=beyondGiver (default), giverGone or service */
+        get: operations["Rights_BeyondGiver"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/user-groups": {
         parameters: {
             query?: never;
@@ -2781,7 +2798,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Export a configuration bundle (selection, or everything under a location with dependencies) */
+        /** Export a configuration bundle (selection, or everything under a location with dependencies): JSON, or a ZIP when the documents use files */
         post: operations["Config_Export"];
         delete?: never;
         options?: never;
@@ -2798,7 +2815,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Import a bundle into a new draft, or report what it would do (dryRun) */
+        /** Import a bundle (JSON, or an uploaded ZIP of the category config.import) into a new draft, or report what it would do (dryRun) */
         post: operations["Config_Import"];
         delete?: never;
         options?: never;
@@ -16708,6 +16725,74 @@ export interface operations {
         parameters: {
             query: {
                 ids: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Rights_BeyondGiver: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                kind?: string;
+                limit?: number;
+                user?: string;
             };
             header?: never;
             path?: never;

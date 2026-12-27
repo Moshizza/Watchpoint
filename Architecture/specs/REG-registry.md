@@ -160,6 +160,7 @@ public interface IRegistryReader
     IReadOnlyList<Server> GetServersOfConnection(ConnectionId connection);
     IReadOnlyList<Device> GetChildren(DeviceId parent);
     IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both);
+    Result<DeviceLink> GetLink(LinkId id);
     Page<Device> QueryDevices(DeviceQuery query, PageRequest page);
     Page<Server> QueryServers(ServerQuery query, PageRequest page);
     IReadOnlyList<Tag> GetTags();

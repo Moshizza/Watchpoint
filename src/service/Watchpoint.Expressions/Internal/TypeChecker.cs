@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.RegularExpressions;
 using Watchpoint.Expressions.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -15,6 +16,9 @@ internal sealed class TypeChecker
     private readonly List<string> _referencedRefs = [];
     private readonly List<string> _referencedCalendars = [];
     private bool _usesNow;
+
+    /// <summary>The properties <c>has(...)</c> found before the part being checked.</summary>
+    private ImmutableHashSet<string> _guarded = Guards.None;
 
     public TypeChecker(ExpressionEnvironment environment, ExpectedType expected)
     {
@@ -365,10 +369,74 @@ internal sealed class TypeChecker
 
         if (path.Count >= 2 && path[0] == "attributes")
         {
-            return ExprType.String;
+            return _environment.AttributesUnchecked ? ExprType.Unknown : CheckAttribute(string.Join('.', path.Skip(1)), start, length);
         }
 
         return CheckDeviceTypesPath(_environment.DeviceTypes, path, start, length, "device");
+    }
+
+    /// <summary>
+    /// An attribute has the type its device types declare (spec EXP §4.5). One that only some of them declare is null on the others, like one that is not set.
+    /// </summary>
+    private ExprType CheckAttribute(string key, int start, int length)
+    {
+        if (_environment.DeviceTypes.Count == 0)
+        {
+            return ExprType.Unknown;
+        }
+
+        var declared = new List<(string Type, ExprType Value)>();
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var type in _environment.DeviceTypes)
+        {
+            foreach (var (name, value) in AttributeTypes.Of(type))
+            {
+                keys.Add(name);
+                if (name == key)
+                {
+                    declared.Add((type.Ref.Id.ToString(), value));
+                }
+            }
+        }
+
+        if (declared.Count == 0)
+        {
+            _diagnostics.Add(new Diagnostic(
+                DiagnosticSeverity.Error,
+                ExpressionErrors.AttributeUnknown,
+                new Dictionary<string, object?>
+                {
+                    ["name"] = key,
+                    ["known"] = AttributeTypes.Known(keys),
+                    ["suggestions"] = string.Join(", ", Suggestions.FindSuggestions(key, keys)),
+                },
+                start,
+                length));
+            return ExprType.Unknown;
+        }
+
+        var common = declared[0].Value;
+        foreach (var (_, value) in declared.Skip(1))
+        {
+            if (AttributeTypes.Common(common, value) is not { } both)
+            {
+                _diagnostics.Add(new Diagnostic(
+                    DiagnosticSeverity.Error,
+                    ExpressionErrors.AttributeTypesDiffer,
+                    new Dictionary<string, object?>
+                    {
+                        ["name"] = key,
+                        ["types"] = string.Join(", ", declared.Select(d => $"{d.Type}: {AttributeTypes.Word(d.Value)}")),
+                    },
+                    start,
+                    length));
+                return ExprType.Unknown;
+            }
+
+            common = both;
+        }
+
+        return common;
     }
 
     private ExprType CheckDeviceTypesPath(IReadOnlyList<DeviceTypeDefinition> deviceTypes, List<string> path, int start, int length, string targetName)
@@ -426,7 +494,7 @@ internal sealed class TypeChecker
                 return ExprType.Unknown;
             }
 
-            if (typesWithoutProp.Count > 0)
+            if (typesWithoutProp.Count > 0 && !(targetName == "device" && _guarded.Contains(propPath.ToString())))
             {
                 _diagnostics.Add(new Diagnostic(
                     DiagnosticSeverity.Error,
@@ -959,10 +1027,25 @@ internal sealed class TypeChecker
         return ExprType.Unknown;
     }
 
+    /// <summary>Checks a part that counts only when a condition before it let it: with the properties that are there then.</summary>
+    private ExprType CheckGuarded(AstNode node, ImmutableHashSet<string> guarded)
+    {
+        var before = _guarded;
+        _guarded = before.Union(guarded);
+        var type = CheckNode(node);
+        _guarded = before;
+        return type;
+    }
+
     private ExprType CheckBinary(BinaryNode binary)
     {
         var left = CheckNode(binary.Left);
-        var right = CheckNode(binary.Right);
+        var right = binary.Operator switch
+        {
+            "&&" => CheckGuarded(binary.Right, Guards.Unless(binary.Left, excluded: false)),
+            "||" => CheckGuarded(binary.Right, Guards.Unless(binary.Left, excluded: true)),
+            _ => CheckNode(binary.Right),
+        };
 
         switch (binary.Operator)
         {
@@ -1169,8 +1252,8 @@ internal sealed class TypeChecker
             ReportTypeMismatch("?:", "bool", condType.Kind.ToString().ToLowerInvariant(), cond.Condition.Start, cond.Condition.Length);
         }
 
-        var trueType = CheckNode(cond.TrueBranch);
-        var falseType = CheckNode(cond.FalseBranch);
+        var trueType = CheckGuarded(cond.TrueBranch, Guards.Unless(cond.Condition, excluded: false));
+        var falseType = CheckGuarded(cond.FalseBranch, Guards.Unless(cond.Condition, excluded: true));
 
         if (trueType.IsNumericWith(falseType))
         {

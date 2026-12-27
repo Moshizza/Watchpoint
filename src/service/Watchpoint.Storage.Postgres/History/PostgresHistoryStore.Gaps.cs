@@ -10,9 +10,6 @@ internal sealed partial class PostgresHistoryStore
     /// <summary>Before any row of history.</summary>
     private static readonly DateTime _beforeAll = new(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-    /// <summary>More than the clocks of two nodes differ (spec CLU §4).</summary>
-    private static readonly TimeSpan _clockSkew = TimeSpan.FromSeconds(10);
-
     public async Task<HistoryKnown> QueryKnownAsync(HistoryKnownRequest request, TimeSpan timeout, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -77,12 +74,12 @@ internal sealed partial class PostgresHistoryStore
 
         // The place first: a change stored after it is refused by the place, one before it is in the gaps read next.
         var position = await PositionAsync(connection, transaction, ct).ConfigureAwait(false);
-        var open = await OpenAsync(new NpgsqlCommand("SELECT entity_id, path FROM wp_history.value_gaps WHERE ended IS NULL", connection, transaction), ct).ConfigureAwait(false);
+        var open = await OpenAsync(new NpgsqlCommand("SELECT entity_id, path, started FROM wp_history.value_gaps WHERE ended IS NULL", connection, transaction), ct).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
         return new HistoryGapState(open, position);
     }
 
-    public async Task<IReadOnlyList<(Guid EntityId, string Path)>?> WriteGapsAsync(HistoryGapChange change, CancellationToken ct)
+    public async Task<IReadOnlyList<HistoryGap>?> WriteGapsAsync(HistoryGapChange change, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(change);
         await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -94,23 +91,34 @@ internal sealed partial class PostgresHistoryStore
 
         await using var command = new NpgsqlCommand(
             """
-            -- An end from long before the gap is one of a copy of the log, read again. The clocks of two nodes may differ by a little.
             UPDATE wp_history.value_gaps v SET ended = greatest(v.started, e.time)
             FROM unnest(@endEntities, @endPaths, @endTimes) e(entity_id, path, time)
-            WHERE v.entity_id = e.entity_id AND v.path = e.path AND v.ended IS NULL AND e.time > v.started - @skew;
+            WHERE v.entity_id = e.entity_id AND v.path = e.path AND v.ended IS NULL;
 
-            -- A gap soon after the one before it goes on with that one; the same gap again is this one too.
-            WITH g AS (SELECT * FROM unnest(@entities, @paths, @starts, @ends) u(entity_id, path, started, ended)),
-                 merged AS (
-                   UPDATE wp_history.value_gaps v SET ended = CASE WHEN g.ended IS NULL THEN NULL ELSE greatest(v.ended, g.ended) END
-                   FROM g
-                   WHERE v.entity_id = g.entity_id AND v.path = g.path AND v.started = (
+            -- A gap soon after the one before it goes on with that one; the same gap again is this one too. Those that ended first: what lasts is judged after them.
+            WITH g AS (
+                   SELECT u.entity_id, u.path, u.started, u.ended, (
                      SELECT max(o.started) FROM wp_history.value_gaps o
-                     WHERE o.entity_id = g.entity_id AND o.path = g.path AND o.started <= g.started AND o.started > g.started - @merged)
-                   RETURNING g.entity_id, g.path, g.started)
+                     WHERE o.entity_id = u.entity_id AND o.path = u.path AND o.ended IS NOT NULL AND o.started <= u.started AND o.started > u.started - @merged) AS before
+                   FROM unnest(@entities, @paths, @starts, @ends) u(entity_id, path, started, ended) WHERE u.ended IS NOT NULL),
+                 longer AS (
+                   UPDATE wp_history.value_gaps v SET ended = greatest(v.ended, m.ended)
+                   FROM (SELECT entity_id, path, before, max(ended) AS ended FROM g WHERE before IS NOT NULL GROUP BY 1, 2, 3) m
+                   WHERE v.entity_id = m.entity_id AND v.path = m.path AND v.started = m.before)
             INSERT INTO wp_history.value_gaps (entity_id, path, started, ended)
-            SELECT g.entity_id, g.path, g.started, g.ended FROM g
-            WHERE NOT EXISTS (SELECT 1 FROM merged m WHERE m.entity_id = g.entity_id AND m.path = g.path AND m.started = g.started);
+            SELECT entity_id, path, started, max(ended) FROM g WHERE before IS NULL GROUP BY 1, 2, 3 ON CONFLICT DO NOTHING;
+
+            -- One lasts at most of an entity and path. A copy of the log, read again, may bring an older one while a newer one lasts: that one stays.
+            WITH g AS (
+                   SELECT DISTINCT ON (u.entity_id, u.path) u.entity_id, u.path, u.started, (
+                     SELECT max(o.started) FROM wp_history.value_gaps o
+                     WHERE o.entity_id = u.entity_id AND o.path = u.path AND o.started <= u.started AND o.started > u.started - @merged) AS before
+                   FROM unnest(@entities, @paths, @starts, @ends) u(entity_id, path, started, ended)
+                   WHERE u.ended IS NULL AND NOT EXISTS (SELECT 1 FROM wp_history.value_gaps o WHERE o.entity_id = u.entity_id AND o.path = u.path AND o.ended IS NULL)
+                   ORDER BY u.entity_id, u.path, u.started),
+                 again AS (
+                   UPDATE wp_history.value_gaps v SET ended = NULL FROM g WHERE v.entity_id = g.entity_id AND v.path = g.path AND v.started = g.before)
+            INSERT INTO wp_history.value_gaps (entity_id, path, started) SELECT entity_id, path, started FROM g WHERE before IS NULL;
 
             UPDATE wp_history.recorded SET generation = @generation, seq = @seq;
             """,
@@ -120,7 +128,6 @@ internal sealed partial class PostgresHistoryStore
         command.Parameters.Add(new NpgsqlParameter<Guid[]>("endEntities", [.. ends.Select(e => e.EntityId)]));
         command.Parameters.Add(new NpgsqlParameter<string[]>("endPaths", [.. ends.Select(e => e.Path)]));
         command.Parameters.Add(new NpgsqlParameter("endTimes", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz) { Value = ends.Select(e => Utc(e.Time)).ToArray() });
-        command.Parameters.Add(new NpgsqlParameter("skew", NpgsqlDbType.Interval) { Value = _clockSkew });
         command.Parameters.Add(new NpgsqlParameter<Guid[]>("entities", [.. gaps.Select(g => g.EntityId)]));
         command.Parameters.Add(new NpgsqlParameter<string[]>("paths", [.. gaps.Select(g => g.Path)]));
         command.Parameters.Add(new NpgsqlParameter("starts", NpgsqlDbType.Array | NpgsqlDbType.TimestampTz) { Value = gaps.Select(g => Utc(g.Started)).ToArray() });
@@ -132,7 +139,7 @@ internal sealed partial class PostgresHistoryStore
 
         var read = new NpgsqlCommand(
             """
-            SELECT v.entity_id, v.path FROM wp_history.value_gaps v
+            SELECT v.entity_id, v.path, v.started FROM wp_history.value_gaps v
             JOIN (SELECT DISTINCT * FROM unnest(@entities, @paths) u(entity_id, path)) k ON k.entity_id = v.entity_id AND k.path = v.path
             WHERE v.ended IS NULL
             """,
@@ -219,15 +226,15 @@ internal sealed partial class PostgresHistoryStore
             : throw new InvalidOperationException("The gaps of history were not begun.");
     }
 
-    private static async Task<List<(Guid EntityId, string Path)>> OpenAsync(NpgsqlCommand command, CancellationToken ct)
+    private static async Task<List<HistoryGap>> OpenAsync(NpgsqlCommand command, CancellationToken ct)
     {
         await using (command.ConfigureAwait(false))
         {
-            List<(Guid, string)> open = [];
+            List<HistoryGap> open = [];
             await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
-                open.Add((reader.GetGuid(0), reader.GetString(1)));
+                open.Add(new HistoryGap(reader.GetGuid(0), reader.GetString(1), Time(reader, 2), null));
             }
 
             return open;

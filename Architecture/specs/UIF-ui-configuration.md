@@ -46,7 +46,7 @@ packages/configuration/src/
 ├── registry/      (T3.12)            DevicesGrid, DeviceEditor, LocationsEditor, TagsEditor, LinksEditor, BulkEditDialog, ImportExportDialog
 ├── alarms/        (T3.13)            AlarmRulesList, AlarmRuleEditor, ScopeBuilder, TriggerEditor, CelEditor, OverridesEditor, ProceduresList, ProcedureEditor
 ├── notifications/ (T5.05b)           NotificationsPage, ChannelEditor, ChannelForms (one form per kind), channelFields, channels.ts (API, usual limits)
-├── users/         (T3.14)            UsersGrid, UserEditor, GroupsEditor, RightsEditor, GrantDialog, EffectiveRightsInspector, RightsCopyWizard, CompareUsers, DriftBadge
+├── users/         (T3.14)            UsersGrid, UserEditor, GroupsEditor, RightsEditor, GrantDialog, EffectiveRightsInspector, RightsCopyWizard, CompareUsers, DriftBadge, BeyondGiver
 ├── system/        (T3.14)            SessionsGrid, MaintenanceDialog, MaintenanceBanner, AuditViewer, WorkstationsPage
 └── shared/                           ConfigPage, Dialog, usePermission, routes.ts, configApi.ts (REST calls, DTOs), objectTypes.ts (ConfigObjectType), problems.ts (pointers, JSON Patch)
 ```
@@ -318,8 +318,10 @@ and saved on their own (`PATCH /connections/{id}`), at once; the form says so be
   `GET /config/tables/{type}`) with column chooser (CSV: the chosen columns kept client-side, with the id column and
   the key row so the file re-imports; XLSX holds every column); import: file pick → server-side parse
   (`POST /config/tables/{type}?dryRun=true`) → preview table with per-row problems (an error blocks) → apply: the
-  server writes a new draft, which becomes the active one. JSON bundle export/import of selected objects (CFG §10.1,
-  `POST /config/export` / `POST /config/import`, dry run first). Files come through `ApiClient.download`.
+  server writes a new draft, which becomes the active one. Bundle export/import of selected objects (CFG §10.1,
+  `POST /config/export` / `POST /config/import`, dry run first): JSON, or a ZIP when they use files. A ZIP (known by its first
+  bytes) is sent once, in pieces (`uploadFile`, FIL §6.1; its progress is shown), and checked and imported by its id; an upload that
+  fails, or whose dialog is closed, is cancelled. The check says how many files are stored. Files come through `ApiClient.download`.
 
 ## 9. Alarm rules and procedures (T3.13)
 
@@ -400,6 +402,10 @@ zone, the channels to use and notes. A contact that a roster names is not delete
   sign-in, MFA, **drift badge** (RGT §9: `DriftBadge` with tooltip and "re-apply" action);
   filters by group, kind, drift status; bulk actions through groups API or per selection
   (disable, extend validity, force password change, sign out, MFA reset) with confirmation.
+  Below the filters, with `config.rights.view` and closed until asked for: the **rights beyond what their giver has now**
+  (RGT §10.1): user (link to their rights), right, giver, time and reason. "The giver no longer exists" and "given by the
+  service" are lists of their own, each with its number. The texts never call such a right wrong, and
+  `rights_edit_required` says "at this moment": a calendar can be the cause. It only reads.
 - **UserEditor** tabs: Identity (name, login, e-mail, language, validity, enabled, directory
   source read-only), Security (password reset, MFA status/reset, client access kinds,
   workstation restrictions, session policy), Groups, **Rights**, Sessions (that user's), Audit

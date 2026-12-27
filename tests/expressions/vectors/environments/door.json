@@ -14,7 +14,8 @@
         "battery.label": { "valueType": "string" },
         "battery.history": { "valueType": "list", "itemType": "integer" },
         "battery.notes": { "valueType": "list" }
-      }
+      },
+      "attributes": { "type": "object", "properties": { "floor": { "type": "string" } } }
     }
   },
   "device": ["ac.door"],

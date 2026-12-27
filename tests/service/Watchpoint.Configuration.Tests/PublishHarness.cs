@@ -469,7 +469,13 @@ internal sealed class FakeAudit : IConfigAudit
 
     public ValueTask LockBrokenAsync(SoftLock broken, UserId actor, string reason, CancellationToken ct) => Other("lockBroken", actor, reason + " " + broken.User.Value, [broken.Ref]);
 
-    public ValueTask ImportedAsync(DraftId draft, UserId actor, string format, IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct) => Other("imported", actor, format, objects);
+    public ValueTask ImportedAsync(DraftId draft, UserId actor, string format, IReadOnlyList<ConfigObjectRef> objects, ImportedFiles? files, CancellationToken ct)
+    {
+        ImportedFiles.Add(files);
+        return Other("imported", actor, format, objects);
+    }
+
+    public List<ImportedFiles?> ImportedFiles { get; } = [];
 
     public ValueTask ExportedAsync(UserId actor, string format, IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct) => Other("exported", actor, format, objects);
 

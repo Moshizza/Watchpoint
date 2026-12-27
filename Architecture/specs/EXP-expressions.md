@@ -128,7 +128,7 @@ from the device model:
 | `device.<capabilityId>.<propertyId>` | property type (enum → string; unknown → null) |
 | `device.health.connectivity`, `device.health.faults` | string, list<string> |
 | `device.overall` | string (overall state) |
-| `device.attributes.<key>` | attribute type |
+| `device.attributes.<key>` | the type the device types declare (below) |
 | `device.tags` | list<string> (tag keys) |
 | `device.location` | list<string> (location ids root→leaf) — use `"<locationId>" in device.location` |
 | `device.type` | string (type id); `device.isA("ac.door")` → bool |
@@ -139,7 +139,24 @@ from the device model:
 
 `tags`, `location`, `type`, `isA`, `name`, `attributes`, `maintenance` and `enabled` come from the registry and the type catalogue, also for a device without a
 state yet (T2.08c). `type` and `isA` name type ids without a version. `quality` is `stale` while the server of the device is unavailable, and null for a property the device never reported.
-`changedAgo` counts from the time the value was received. Attributes are checked as strings for now, whatever the type of the attribute.
+`changedAgo` counts from the time the value was received.
+
+**Attributes (T2.08d)** have the type of the attribute schema (SCM §4.4) of the device types in question: `string` and `entityRef` are string, a string with `enum`
+is checked like an enum property, `number` is decimal, `array` a list.
+
+- **Different types**: `integer` and `number` together are decimal, two enums allow the codes of both, an enum and a string are string. Any others are refused:
+  `expr.attribute.types_differ`.
+- **Missing**: an attribute only some of the types declare is accepted, without `has(...)`, because an attribute need not be set anyway. Where it is not declared or not
+  set it is null, as an unknown value (§4.3). One that no type declares is `expr.attribute.unknown`, also
+  when a connector reports it; the message names the attributes there are. Without device types nothing is checked.
+- **Stored**: an expression that is stored can stop fitting: until T2.08d every attribute was checked as a string, and a later version of a type can give an attribute
+  another type or drop it. It is then compiled again with `ExpressionEnvironment.AttributesUnchecked`, which checks neither key nor type of attributes; when that succeeds
+  it goes on and gives what it always gave, because the evaluation looks at values, not at checked types (EXP-U-064). Its module reports it (ALM §4.2, AUT §5, SYN §4.2).
+  It is refused only when the expression itself changes: a draft, a publish and an import keep it with a warning where it is stored like that, a rollback keeps any. New text
+  is always checked with the real types.
+- **Default** (T2.08e): the `default` of the schema is not applied. An attribute that is not set is null, also with a default: what the equipment really uses is not known here,
+  and nobody sees the default as the value of the device. An expression can give a value itself: `has(device.attributes.x) ? device.attributes.x : …`.
+- A value is compared as it is stored: a connector that reports a duration as a string gives a string, which no comparison with a duration holds for.
 
 `event` members: `event.kind` (string), `event.severity` (string), `event.payload.<field>`
 (typed from the event definition), `event.sourceTime` (timestamp).
@@ -147,6 +164,19 @@ state yet (T2.08c). `type` and `isA` name type ids without a version. `quality` 
 When an expression is checked for a **set of device types** (e.g. a rule scoped to "all doors"),
 `device` has the members common to all those types; using a member missing in some types is an
 error unless guarded by `has(...)` (which makes it a warning-free optional access).
+
+**What guards (T2.08e).** `has(device.cap.prop)` guards that property (P) in the part that counts only when P is there:
+
+| Form | Guarded part |
+|---|---|
+| `has(P) && …` | right of `&&` |
+| `!has(P) \|\| …` | right of `\|\|` |
+| `has(P) ? … : …` | first branch |
+| `!has(P) ? … : …` | second branch |
+
+`!`, `&&` and `||` combine as in logic: `has(P) && x` guards like `has(P)`; `has(P) || x` guards nothing, because it can be true without P. Nothing else guards: not `P > 3 && has(P)` (the part
+stands before the guard), not `has(P) == true`, not `has(device.cap)`, and not a guard of another property. A property that no type has stays `expr.member.unknown`. A guard changes only what is
+accepted, never what an expression gives.
 
 ## 5. Compiler contract (C#)
 
@@ -211,6 +241,8 @@ target, not a unit-test assertion (TST §4.7: unit tests never measure wall-cloc
 | `expr.syntax.chained_comparison` | — | "Comparisons cannot be chained. Use `a < b && b < c`." |
 | `expr.member.unknown` | `name`, `on`, `suggestions` | "`{on}` has no `{name}`. Did you mean {suggestions}?" |
 | `expr.member.not_common` | `name`, `types` | "Not every device in this rule has `{name}` (missing on {types}). Wrap it in `has(...)`." |
+| `expr.attribute.unknown` | `name`, `known` (at most 20, sorted, `–` for none), `suggestions` | "The device types have no attribute {name}. Known attributes: {known}." |
+| `expr.attribute.types_differ` | `name`, `types` | "The device types have this attribute with different types ({types}). Limit the rule to types where it is the same." |
 | `expr.type.mismatch` | `op`, `left`, `right` | "Cannot compare {left} with {right}. Use a value of the same kind, for example a number." |
 | `expr.enum.unknown_value` | `value`, `allowed` | "`{value}` is not a possible value. Possible values: {allowed}." |
 | `expr.function.unknown` | `name`, `suggestions` | |
@@ -265,8 +297,8 @@ interface CompletionItem { insertText: string; label: string; kind: CompletionKi
 interface HoverInfo { start: number; length: number; title: string; type: string; description?: string }
 ```
 
-- Completion offers members (with translated labels and types), enum values after `==`, `!=`
-  and `in [` on enum properties (`"open"` with label "Open"), functions and methods with
+- Completion offers members and attributes (with translated labels and types), enum values after `==`, `!=`
+  and `in [` on enum properties and attributes (`"open"` with label "Open"), functions and methods with
   signatures, calendar keys in `inSchedule(`, variables, custom functions and keywords. Typed
   text matches the identifier or the translated label ("porte" finds `doorPosition` in French).
 - Hover works on expressions with type errors as long as they parse.

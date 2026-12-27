@@ -43,8 +43,6 @@ internal sealed class RegistryPlaces(IRegistryReader registry)
         return Site;
     }
 
-    public IEnumerable<DeviceLink> Links() => Devices(new DeviceQuery()).SelectMany(d => registry.GetLinks(d.Id, null, LinkDirection.Outgoing));
-
     public IEnumerable<Device> Devices(DeviceQuery query)
     {
         var page = new PageRequest(1000);

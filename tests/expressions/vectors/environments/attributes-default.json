@@ -1,0 +1,13 @@
+{
+  "types": {
+    "x.door": {
+      "capabilities": [],
+      "properties": {},
+      "attributes": {
+        "type": "object",
+        "properties": { "heldOpenAfter": { "type": "duration", "default": "PT60S" } }
+      }
+    }
+  },
+  "device": ["x.door"]
+}

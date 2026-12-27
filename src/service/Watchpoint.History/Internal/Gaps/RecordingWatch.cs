@@ -62,36 +62,56 @@ internal sealed class RecordingWatch(IHistoryStore store, GapRecorder gaps, Hist
         }
     }
 
-    /// <summary>Ticks until cancelled: every interval, and when the registry changed.</summary>
+    /// <summary>
+    /// Ticks until cancelled. Changes of the registry are collected for <see cref="HistorySettings.RegistryCompareDelay"/> and compared once, with the
+    /// time of the first of them: an import makes hundreds.
+    /// </summary>
     /// <param name="ct">Cancelled when this node does not read the consumer any more.</param>
     /// <returns>A task.</returns>
     public async Task RunAsync(CancellationToken ct)
     {
         // Another node may have recorded since.
         Begin();
-        using var changed = new SemaphoreSlim(0);
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void OnChanged(object? sender, RegistryChangedEventArgs e)
         {
             lock (_gate)
             {
                 _changedAt ??= time.GetUtcNow();
+                changed.TrySetResult();
             }
-
-            changed.Release();
         }
 
         registry?.Changed += OnChanged;
         using var timer = new PeriodicTimer(settings.RecordedInterval, time);
         try
         {
+            await TickAsync(ct).ConfigureAwait(false);
             var tick = timer.WaitForNextTickAsync(ct).AsTask();
-            var change = changed.WaitAsync(ct);
+            Task? collected = null;
             while (true)
             {
-                await TickAsync(ct).ConfigureAwait(false);
-                await (await Task.WhenAny(tick, change).ConfigureAwait(false)).ConfigureAwait(false);
-                tick = tick.IsCompleted ? timer.WaitForNextTickAsync(ct).AsTask() : tick;
-                change = change.IsCompleted ? changed.WaitAsync(ct) : change;
+                var done = await Task.WhenAny(tick, collected ?? changed.Task).ConfigureAwait(false);
+                await done.ConfigureAwait(false);
+                if (done == tick)
+                {
+                    tick = timer.WaitForNextTickAsync(ct).AsTask();
+                    await TickAsync(ct).ConfigureAwait(false);
+                }
+                else if (collected is null)
+                {
+                    collected = Task.Delay(settings.RegistryCompareDelay, time, ct);
+                }
+                else
+                {
+                    collected = null;
+                    lock (_gate)
+                    {
+                        changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    }
+
+                    await TryAsync(CompareIfChangedAsync, ct).ConfigureAwait(false);
+                }
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -120,28 +140,15 @@ internal sealed class RecordingWatch(IHistoryStore store, GapRecorder gaps, Hist
     /// <returns>A task.</returns>
     public async Task TickAsync(CancellationToken ct)
     {
+        await TryAsync(CompareIfChangedAsync, ct).ConfigureAwait(false);
+        await TryAsync(SayRecordedAsync, ct).ConfigureAwait(false);
+    }
+
+    private async Task TryAsync(Func<CancellationToken, Task> step, CancellationToken ct)
+    {
         try
         {
-            // Revision 0: the registry is not loaded yet, or has nothing. History starts first, and every device would look deleted.
-            if (registry is not null && registry.Revision is not 0 and var revision && revision != _revision)
-            {
-                _revision = await CompareAsync(registry, ct).ConfigureAwait(false);
-            }
-
-            var (until, caughtUp, lastBefore) = State();
-            if (!caughtUp)
-            {
-                // What the log holds from before the start may still come, and says until when a node ran.
-                return;
-            }
-
-            if (!_resumed)
-            {
-                await store.ResumedAsync(_runningSince, lastBefore, settings.RecordedTolerance, ct).ConfigureAwait(false);
-                _resumed = true;
-            }
-
-            await store.RecordedAsync(until, time.GetUtcNow(), ct).ConfigureAwait(false);
+            await step(ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -152,6 +159,33 @@ internal sealed class RecordingWatch(IHistoryStore store, GapRecorder gaps, Hist
 #pragma warning restore CA1031
         {
             HistoryLog.WriteFailed(logger, "recorded-until", ex.GetType().Name);
+        }
+    }
+
+    private async Task SayRecordedAsync(CancellationToken ct)
+    {
+        var (until, caughtUp, lastBefore) = State();
+        if (!caughtUp)
+        {
+            // What the log holds from before the start may still come, and says until when a node ran.
+            return;
+        }
+
+        if (!_resumed)
+        {
+            await store.ResumedAsync(_runningSince, lastBefore, settings.RecordedTolerance, ct).ConfigureAwait(false);
+            _resumed = true;
+        }
+
+        await store.RecordedAsync(until, time.GetUtcNow(), ct).ConfigureAwait(false);
+    }
+
+    private async Task CompareIfChangedAsync(CancellationToken ct)
+    {
+        // Revision 0: the registry is not loaded yet, or has nothing. History starts first, and every device would look deleted.
+        if (registry is not null && registry.Revision is not 0 and var revision && revision != _revision)
+        {
+            _revision = await CompareAsync(registry, ct).ConfigureAwait(false);
         }
     }
 

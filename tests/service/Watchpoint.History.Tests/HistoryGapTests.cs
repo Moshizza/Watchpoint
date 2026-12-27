@@ -6,6 +6,7 @@ using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Storage.Contracts;
+using Watchpoint.Testing.Async;
 using Xunit;
 
 namespace Watchpoint.History.Tests;
@@ -59,7 +60,7 @@ public sealed class HistoryGapTests
     public async Task HIS_U_089_repeated_and_restarted()
     {
         using var h = new HistoryHarness(null, (Kept, new HistoryPolicy("onChange")));
-        h.Store.OpenGaps.Add((_door, HistoryGaps.Unreachable));
+        h.Store.OpenGaps.Add(new HistoryGap(_door, HistoryGaps.Unreachable, At(-60), null));
         var writer = h.PropertyWriter();
         LogRecord[] batch = [Health(h, 1, Connectivity.Online, 0), h.Property(2, Kept, WpValue.Decimal(5), Quality.Bad, ts: At(1))];
 
@@ -106,7 +107,7 @@ public sealed class HistoryGapTests
     {
         using var h = new HistoryHarness();
         var other = HistoryHarness.Door2.Value;
-        h.Store.OpenGaps.Add((other, HistoryGaps.Disabled));
+        h.Store.OpenGaps.Add(new HistoryGap(other, HistoryGaps.Disabled, At(-60), null));
         var registry = new SeriesRegistry { Revision = 0 };
         var watch = Watch(h, registry);
         var start = h.Time.GetUtcNow();
@@ -156,6 +157,61 @@ public sealed class HistoryGapTests
         watch = Watch(h, registry);
         (await ChangeAsync(() => registry.Deleted = [])).ShouldBe([(_door, true, true)]);
     }
+
+    [Fact(DisplayName = "HIS_U_096: hundreds of changes of the registry are compared once, with the time of the first, and say nothing about the recording; the next ones are compared again")]
+    public async Task HIS_U_096_burst()
+    {
+        using var h = new HistoryHarness();
+        var registry = new SeriesRegistry();
+        var watch = Watch(h, registry);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var run = watch.RunAsync(stop.Token);
+        await Eventually.UntilAsync(() => registry.Compared == 1, ct: Ct);
+        h.Store.HomeWrites.Clear();
+
+        var first = h.Time.GetUtcNow();
+        registry.Disabled = [HistoryHarness.Door];
+        for (var i = 0; i < 300; i++)
+        {
+            registry.Change();
+            h.Time.Advance(TimeSpan.FromMilliseconds(5));
+        }
+
+        registry.Compared.ShouldBe(1);
+        await UntilAsync(h, () => h.Store.GapWrites.Count == 1);
+        h.Store.GapWrites[0].Gaps.ShouldBe([new HistoryGap(_door, HistoryGaps.Disabled, first, null)]);
+        registry.Compared.ShouldBe(2);
+        h.Store.Recorded.ShouldBeEmpty();
+
+        // Nothing is left over from them: the clock goes on without another comparison, until the next change.
+        h.Time.Advance(TimeSpan.FromSeconds(9));
+        registry.Compared.ShouldBe(2);
+        var second = h.Time.GetUtcNow();
+        registry.Disabled = [];
+        registry.Change();
+        await UntilAsync(h, () => h.Store.GapWrites.Count == 2);
+        h.Store.GapWrites[1].Ends.ShouldBe([new HistoryGapEnd(_door, HistoryGaps.Disabled, second)]);
+
+        await stop.CancelAsync();
+        await run;
+        registry.Change();
+        h.Time.Advance(TimeSpan.FromMinutes(5));
+        registry.Compared.ShouldBe(3);
+    }
+
+    /// <summary>Lets the time go on in small steps, as the loop waits for one thing after the other.</summary>
+    private static Task UntilAsync(HistoryHarness h, Func<bool> condition) => Eventually.UntilAsync(
+        () =>
+        {
+            if (condition())
+            {
+                return true;
+            }
+
+            h.Time.Advance(TimeSpan.FromMilliseconds(100));
+            return false;
+        },
+        ct: Ct);
 
     [Fact(DisplayName = "HIS_U_091: history says up to when it has recorded: now, or while a batch waits for the database the time of its first record")]
     public async Task HIS_U_091_recorded_until()

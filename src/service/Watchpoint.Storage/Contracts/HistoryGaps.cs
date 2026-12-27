@@ -53,15 +53,15 @@ public readonly record struct HistoryLogPosition(int Generation, long Sequence)
 }
 
 /// <summary>What the stored gaps say now.</summary>
-/// <param name="Open">The entity and path of every gap that lasts.</param>
+/// <param name="Open">Every gap that lasts.</param>
 /// <param name="Position">The place in the event log up to which the gaps are made.</param>
-public sealed record HistoryGapState(IReadOnlyList<(Guid EntityId, string Path)> Open, HistoryLogPosition Position);
+public sealed record HistoryGapState(IReadOnlyList<HistoryGap> Open, HistoryLogPosition Position);
 
 /// <summary>A change of the gaps, made from the state it names.</summary>
 /// <param name="Expected">The place the stored gaps are expected to be made up to.</param>
 /// <param name="Position">The place they are made up to afterwards.</param>
 /// <param name="Ends">The ends of gaps stored earlier; applied first.</param>
-/// <param name="Gaps">The new gaps.</param>
+/// <param name="Gaps">The new gaps. One that lasts is left out while its entity and path still have one: whatever a change holds, storing it does not fail.</param>
 public sealed record HistoryGapChange(HistoryLogPosition Expected, HistoryLogPosition Position, IReadOnlyList<HistoryGapEnd> Ends, IReadOnlyList<HistoryGap> Gaps);
 
 /// <summary>Where a device belongs, to notice that it is not the same one any more.</summary>

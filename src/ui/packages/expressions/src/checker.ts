@@ -1,5 +1,7 @@
 import type { AstNode, BinaryNode, CallNode, IndexAccessNode, ListNode, MemberAccessNode } from './ast.ts';
+import { commonType, knownKeys, mapAttributeType, typeWord } from './attributes.ts';
 import { type Diagnostic, type DiagnosticArg, ExpressionErrors, error, warning } from './diagnostics.ts';
+import { guardedUnless } from './guards.ts';
 import { unsupportedRegexFeature } from './regex.ts';
 import { findSuggestions } from './suggestions.ts';
 import {
@@ -126,6 +128,8 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
   const referencedCalendars: string[] = [];
   const nodeTypes = new Map<AstNode, ExprType>();
   let usesNow = false;
+  /** The properties `has(...)` found before the part being checked. */
+  let guarded: ReadonlySet<string> = new Set();
   const variables = env.variables ?? {};
   const refs = env.refs ?? {};
   const knownCalendars = env.knownCalendars ?? [];
@@ -161,6 +165,15 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
     return type;
   };
 
+  /** Checks a part that counts only when a condition before it let it: with the properties that are there then. */
+  const checkGuarded = (node: AstNode, properties: ReadonlySet<string>): ExprType => {
+    const before = guarded;
+    guarded = new Set([...before, ...properties]);
+    const type = checkNode(node);
+    guarded = before;
+    return type;
+  };
+
   const checkNodeCore = (node: AstNode): ExprType => {
     switch (node.type) {
       case 'Literal':
@@ -190,8 +203,8 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
         if (cond.kind !== 'bool' && cond.kind !== 'unknown') {
           mismatch('?:', 'bool', cond.kind, node.condition.start, node.condition.length);
         }
-        const t = checkNode(node.trueBranch);
-        const f = checkNode(node.falseBranch);
+        const t = checkGuarded(node.trueBranch, guardedUnless(node.condition, false));
+        const f = checkGuarded(node.falseBranch, guardedUnless(node.condition, true));
         if (isNumericWith(t, f)) {
           return t.kind === 'decimal' || f.kind === 'decimal' ? ExprTypes.decimal : ExprTypes.int;
         }
@@ -328,9 +341,44 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
       }
     }
     if (path.length >= 2 && path[0] === 'attributes') {
-      return ExprTypes.string;
+      return env.attributesUnchecked === true
+        ? ExprTypes.unknown
+        : checkAttribute(path.slice(1).join('.'), start, length);
     }
     return checkDeviceTypesPath(env.deviceTypes, path, start, length, 'device');
+  };
+
+  /** The type the device types declare (EXP §4.5); an attribute only some of them declare is null on the others. */
+  const checkAttribute = (key: string, start: number, length: number): ExprType => {
+    if (env.deviceTypes.length === 0) {
+      return ExprTypes.unknown;
+    }
+    const declared = env.deviceTypes.flatMap((t) => {
+      const info = Object.hasOwn(t.attributes, key) ? t.attributes[key] : undefined;
+      return info === undefined ? [] : [{ id: t.id, type: mapAttributeType(info) }];
+    });
+    const [first, ...others] = declared;
+    if (first === undefined) {
+      const keys = new Set(env.deviceTypes.flatMap((t) => Object.keys(t.attributes)));
+      report(
+        ExpressionErrors.AttributeUnknown,
+        { name: key, known: knownKeys(keys), suggestions: findSuggestions(key, keys).join(', ') },
+        start,
+        length,
+      );
+      return ExprTypes.unknown;
+    }
+    let common = first.type;
+    for (const other of others) {
+      const both = commonType(common, other.type);
+      if (both === undefined) {
+        const types = declared.map((d) => `${d.id}: ${typeWord(d.type)}`).join(', ');
+        report(ExpressionErrors.AttributeTypesDiffer, { name: key, types }, start, length);
+        return ExprTypes.unknown;
+      }
+      common = both;
+    }
+    return common;
   };
 
   const checkDeviceTypesPath = (
@@ -366,7 +414,7 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
       unknownMember(propPath, targetName, candidates, start, length);
       return ExprTypes.unknown;
     }
-    if (without.length > 0) {
+    if (without.length > 0 && !(targetName === 'device' && guarded.has(propPath))) {
       report(
         ExpressionErrors.MemberNotCommon,
         { name: propPath, types: without.map((t) => t.id).join(', ') },
@@ -657,8 +705,11 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
 
   const checkBinary = (node: BinaryNode): ExprType => {
     const left = checkNode(node.left);
-    const right = checkNode(node.right);
     const op = node.op;
+    const right =
+      op === '&&' || op === '||'
+        ? checkGuarded(node.right, guardedUnless(node.left, op === '||'))
+        : checkNode(node.right);
     switch (op) {
       case '||':
       case '&&':

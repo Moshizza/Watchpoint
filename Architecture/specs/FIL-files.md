@@ -79,7 +79,8 @@ public interface IFileStore
                                                                                     // gives a caller only those they may read
 }
 public sealed record NewFile(string Name, string? ContentType, FileCategory Category, UserId? CreatedBy, string? CreatedByModule,
-    TimeSpan? Retention = null, IReadOnlyDictionary<string, string>? Metadata = null, FileRef? InitialReference = null, bool Generated = false);
+    TimeSpan? Retention = null, IReadOnlyDictionary<string, string>? Metadata = null, FileRef? InitialReference = null, bool Generated = false,
+    string? ExpectedSha256 = null /* other content is refused: files.upload.hash_mismatch */);
 
 public sealed record FileRef(FileId File, string OwnerModule, string EntityType, Guid EntityId, string? Role /* "background", "snapshot" */);
 
@@ -92,7 +93,18 @@ public interface IFileReferences
     Task<IReadOnlyList<FileRef>> GetAsync(FileId file, CancellationToken ct);
 }
 
-public interface IFileValidator { IReadOnlySet<string> ContentTypes { get; } ValueTask<Result<ValidatedFile>> ValidateAsync(Stream content, NewFile file, CancellationToken ct); }
+// Files that come with something of a module, e.g. a configuration bundle of another site (CFG §10.1). Stored with PutAsync.
+public interface IFileTransfer
+{
+    ValueTask<bool> CanImportAsync(string category, ICurrentUser user, CancellationToken ct);   // the category's policy (§6.1)
+    Task<Result<string>> CheckAsync(NewFile file, Stream content, CancellationToken ct);        // every check of PutAsync but the quota; keeps nothing;
+                                                                                                // the SHA-256 of what would be kept (after cleaning)
+    Task<FileInfo?> FindSameAsync(string category, string sha256, FileId? preferred, ICurrentUser user, CancellationToken ct);
+    Task<Result> HoldAsync(FileId id, CancellationToken ct);                                    // the grace of an unused file (§7) starts again
+}
+
+public interface IFileValidator { IReadOnlySet<string> ContentTypes { get; } string? Category => null; /* only this category, before the others */
+    ValueTask<Result<ValidatedFile>> ValidateAsync(Stream content, NewFile file, CancellationToken ct); }
 // ValidatedFile(Stream? Replacement, IReadOnlyDictionary<string,string> Metadata); ScanResult(ScanVerdict Verdict, string? Detail)
 public interface IFileScanner { ValueTask<ScanResult> ScanAsync(Stream content, CancellationToken ct); }  // Clean | Infected(name) | Error
 public interface IFileReplicator                                   // M9 (CLU); single node: NoopReplicator
@@ -106,13 +118,16 @@ Contract rules:
 
 - `IFileReferences.AddAsync`, `RemoveAsync` and `ReplaceForEntityAsync` return `Task<Result>`: a file that does not exist or
   is deleted cannot be referenced (`files.file.not_found`), and a refused replacement changes nothing.
+- `IFileTransfer.FindSameAsync` finds an available file of the category with the same content **among those the user may read**
+  (the preferred id first, then the newest; not one whose content is lost on this node). So it tells nobody that others have it.
+- An opened `FileContent.Stream` can seek within the part that was asked for.
 - `NewFile.Category` and `CopyAsync` take the category **code**.
 - `IFileUrls.CreateSignedUrlAsync(FileId id, ICurrentUser user, TimeSpan lifetime, string? disposition, ct)` runs the
   category's `CanRead` for that user before it signs. `DeleteAsync` has no force: a referenced file is not deleted.
 - The name is the last segment of what the client sent (either separator), display only. Paths on disk are built from a
   UUID or a computed SHA-256 only.
 - Nothing tells a user that the same content was already stored: an upload is read, written and renamed over the blob
-  whether or not it exists, and quotas count every file row, not the distinct blobs.
+  whether or not it exists (`FindSameAsync` looks only at files the user may read anyway), and quotas count every file row, not the distinct blobs.
 - `IFileReplicator` does not throw from `OnStoredAsync`: the file is already stored.
 
 Categories are registered by modules at start-up (phase `Catalogue`) — a file can only be
@@ -131,7 +146,7 @@ stored in a registered category. v1 categories:
 | `integration.package` | IRT | 500 MB | application/vnd.watchpoint.package (`.wpkg`) | 1 day (IRT moves it to the package folder) | no |
 | `client.update` | DEP | 1 GB | application/octet-stream | while referenced | no |
 | `diagnostics.bundle` | HLT | 2 GB | application/zip | 7 days | yes |
-| `config.import` | CFG | 100 MB | application/json, text/csv, xlsx | 1 day | no |
+| `config.import` | CFG | 2 GB (10 GB for all of them) | application/zip (configuration bundles with files, CFG §10.1) | 1 day | no |
 
 ## 5. Storage
 
@@ -167,7 +182,7 @@ stored in a registered category. v1 categories:
 | `DELETE /api/v1/files/{id}` | owner module rule | Soft delete (refused if referenced: `files.file.referenced`) |
 
 Permission checks are delegated: each category registers an `IFileAccessPolicy` (`CanUpload`,
-`CanRead(file, references, user)`, `CanDelete`) — e.g. VID checks `video.export` + device scope of the clip. The policy is
+`CanRead(file, references, user)`, `CanDelete`, and `CanImport` for a file that comes with something else, which is `CanUpload` unless the category says otherwise) — e.g. VID checks `video.export` + device scope of the clip. The policy is
 asked about the file **and the entities that reference it** (an upload names its target entity), not only about a general
 permission. A policy may refuse an upload of somebody who may send with a reason of its own (`RefuseUpload`, e.g. too many
 files). A category without a policy refuses everyone. A user without the right gets `files.file.not_found` (404), as for
@@ -216,6 +231,7 @@ page, which requests a signed URL with the user's own session.
      `height`.
    - SVG: sanitised (§6.4).
    - PDF: §6.5. Not run on a file marked `NewFile.Generated`, which Watchpoint wrote itself.
+   - Tile archives (`synoptic.tiles`) that were not made here: SYN's own validator (SYN §6), `check` = `tiles`.
    - Packages: deferred to the IRT signature check.
 4. Scanner (`Files:Scanner = none | clamd`, `clamd` = ClamAV daemon over TCP INSTREAM, free and external), on the bytes as
    uploaded. Infected → `files.content.infected`, a row in state Quarantined that records name, sender, hash and threat

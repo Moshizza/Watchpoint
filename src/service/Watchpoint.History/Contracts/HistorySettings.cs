@@ -33,6 +33,9 @@ public sealed record HistorySettings
     /// <summary>Gets how often history says up to when it has recorded (spec HIS §5.1); shortened in tests.</summary>
     public TimeSpan RecordedInterval { get; init; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>Gets how long changes of the registry are collected before the devices are compared with it (spec HIS §5.1).</summary>
+    public TimeSpan RegistryCompareDelay { get; init; } = TimeSpan.FromSeconds(3);
+
     /// <summary>Gets the pause in recording that is no gap: a few intervals, and longer than another node takes to go on (spec CLU §5).</summary>
     public TimeSpan RecordedTolerance => RecordedInterval * 5;
 

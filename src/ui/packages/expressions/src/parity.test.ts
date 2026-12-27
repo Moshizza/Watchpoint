@@ -13,16 +13,19 @@ const door: DeviceTypeInfo = {
   id: 'ac.door',
   capabilities: ['doorPosition'],
   properties: { 'doorPosition.position': { valueType: 'enum', enumValues: ['closed', 'open', 'forced'] } },
+  attributes: {},
 };
 const area: DeviceTypeInfo = {
   id: 'ac.area',
   capabilities: ['occupancy', 'doorPosition'],
   properties: { 'occupancy.count': { valueType: 'integer' } },
+  attributes: {},
 };
 const analog: DeviceTypeInfo = {
   id: 'bms.analog',
   capabilities: ['temperature'],
   properties: { 'temperature.value': { valueType: 'decimal' } },
+  attributes: {},
 };
 const env = (...deviceTypes: DeviceTypeInfo[]): ExpressionEnvironment => ({ deviceTypes });
 

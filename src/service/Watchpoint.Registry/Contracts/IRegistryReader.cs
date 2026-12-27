@@ -42,6 +42,9 @@ public interface IRegistryReader
     /// <summary>Gets the links of a device, optionally filtered by kind, in the given direction.</summary>
     IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both);
 
+    /// <summary>Gets a link by id.</summary>
+    Result<DeviceLink> GetLink(LinkId id);
+
     /// <summary>Queries devices with paging.</summary>
     Page<Device> QueryDevices(DeviceQuery query, PageRequest page);
 

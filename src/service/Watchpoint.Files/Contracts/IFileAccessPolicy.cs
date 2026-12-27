@@ -26,6 +26,15 @@ public interface IFileAccessPolicy
     /// <returns>The reason, or <see langword="null"/> when nothing is against it.</returns>
     ValueTask<Error?> RefuseUploadAsync(UploadTarget? target, ICurrentUser user, CancellationToken ct) => ValueTask.FromResult<Error?>(null);
 
+    /// <summary>
+    /// Whether the user may store a file of the category that comes with something else, e.g. a configuration bundle of another site. Who may
+    /// upload may, unless the category says otherwise.
+    /// </summary>
+    /// <param name="user">The user.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns><see langword="true"/> when allowed.</returns>
+    ValueTask<bool> CanImportAsync(ICurrentUser user, CancellationToken ct) => CanUploadAsync(null, user, ct);
+
     /// <summary>Whether the user may see and download the file.</summary>
     /// <param name="file">The file.</param>
     /// <param name="references">The entities that use it.</param>

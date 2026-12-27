@@ -16,6 +16,7 @@ using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Contracts.RightsCopy;
 using Watchpoint.Rights.Internal.Adapters;
 using Watchpoint.Rights.Internal.Configuration;
+using Watchpoint.Rights.Internal.Escalation;
 using Watchpoint.Testing.Http;
 using Watchpoint.Testing.Scheduling;
 using Xunit;
@@ -146,6 +147,36 @@ public sealed class EscalationCallSiteTests : IDisposable
         _h.GrantsOf(target).ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task RGT_U_155_The_list_of_grants_beyond_their_giver_is_for_who_may_see_rights()
+    {
+        var former = _h.NewUser("former");
+        var target = _h.NewUser("target");
+        await _h.H.Give(target, Harness.Grant(target, Held) with { CreatedBy = former }, Harness.Grant(target, "alarms.view") with { CreatedBy = default });
+        await using var app = await StartAsync();
+        using var client = app.GetTestClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeTokens.Token);
+        const string Path = "/api/v1/users/beyond-giver";
+
+        using var denied = await client.GetAsync(Path, Ct);
+        denied.StatusCode.ShouldBe(HttpStatusCode.Forbidden, "editing users and rights is not seeing them");
+
+        await _h.H.Give(_h.Actor, [.. _h.GrantsOf(_h.Actor), Harness.Grant(_h.Actor, "config.rights.view")]);
+        var beyond = await client.GetFromJsonAsync<JsonElement>($"{Path}?user={target.Value}", Ct);
+        var item = beyond.GetProperty("items").EnumerateArray().ShouldHaveSingleItem();
+        item.GetProperty("user").GetGuid().ShouldBe(target.Value);
+        item.GetProperty("giver").GetGuid().ShouldBe(former.Value);
+        item.GetProperty("reason").GetString().ShouldBe("rights_edit_required");
+        item.GetProperty("grant").GetProperty("permission").GetString().ShouldBe(Held);
+        beyond.GetProperty("totals").GetRawText().ShouldBe("""{"beyondGiver":1,"giverGone":0,"service":1}""");
+
+        var service = await client.GetFromJsonAsync<JsonElement>($"{Path}?kind=service&user={target.Value}", Ct);
+        service.GetProperty("items").EnumerateArray().ShouldHaveSingleItem().TryGetProperty("giver", out var nobody).ShouldBe(nobody.ValueKind == JsonValueKind.Null);
+
+        using var unknown = await client.GetAsync(Path + "?kind=wrong", Ct);
+        unknown.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
     private static object Document(string permission, string? schedule = null) => new { grants = new[] { new { permission, scope = new { everything = true }, schedule } } };
 
     /// <summary>The real API pipeline and rights endpoints over the harness, signed in as the non-administrator actor.</summary>
@@ -162,6 +193,7 @@ public sealed class EscalationCallSiteTests : IDisposable
         builder.Services.AddSingleton<IPermissionCatalogue>(_h.H.Catalogue);
         builder.Services.AddSingleton<IUserGroupService>(_h.Groups);
         builder.Services.AddSingleton(_h.Guard);
+        builder.Services.AddSingleton<BeyondGiver>();
         builder.Services.AddSingleton(new GrantCalendars(_h.H.Store, _h.Directory, _usage));
         builder.Services.AddWatchpointApi(builder.Configuration,
             new SystemInfo(Guid.CreateVersion7(), "node-1", "development", "1.2.3", ["rights"], ["https://node-1:8443"], null), false);

@@ -123,7 +123,7 @@ internal sealed class ConfigurationAuthorizer(
         LocationType => registry.GetLocation(LocationId.From(reference.Id)).IsSuccess ? [RegistryPlaces.Whole(LocationId.From(reference.Id))] : null,
         ServerType => registry.GetServer(ServerId.From(reference.Id)).TryGetValue(out var server, out _) ? [RegistryPlaces.Whole(server.LocationId)] : null,
         DeviceType => registry.GetDevice(DeviceId.From(reference.Id)).IsSuccess ? [RegistryPlaces.On(DeviceId.From(reference.Id))] : null,
-        LinkType => _places.Links().FirstOrDefault(l => l.Id.Value == reference.Id) is { } link ? [RegistryPlaces.On(link.From), RegistryPlaces.On(link.To)] : null,
+        LinkType => registry.GetLink(LinkId.From(reference.Id)).TryGetValue(out var link, out _) ? [RegistryPlaces.On(link.From), RegistryPlaces.On(link.To)] : null,
         _ => [RegistryPlaces.Site],
     };
 

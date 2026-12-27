@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -25,7 +26,7 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
     // Never stored unless a validator has read them (FIL §6.3).
     private static readonly string[] _needValidator = ["image/svg+xml", "application/pdf"];
 
-    public Task<Result<FileInfo>> PutAsync(NewFile file, Stream content, CancellationToken ct) => PutAsync(file, content, null, null, ct);
+    public Task<Result<FileInfo>> PutAsync(NewFile file, Stream content, CancellationToken ct) => PutAsync(file, content, file?.ExpectedSha256, null, ct);
 
     /// <summary>
     /// <see cref="PutAsync(NewFile, Stream, CancellationToken)"/> for a finished upload session: the hash the client announced
@@ -35,7 +36,7 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(content);
-        var result = await StoreAsync(file, content, expectedSha256, session, ct).ConfigureAwait(false);
+        var result = await StoreAsync(file, content, expectedSha256, session, keep: true, ct).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             FilesLog.Stored(logger, result.Value.Id.Value, file.Category, result.Value.Size);
@@ -50,6 +51,36 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
         }
 
         return result;
+    }
+
+    /// <summary>Every check of <see cref="PutAsync(NewFile, Stream, CancellationToken)"/> but the quota; nothing is kept.</summary>
+    public async Task<Result<string>> CheckAsync(NewFile file, Stream content, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        ArgumentNullException.ThrowIfNull(content);
+        return (await StoreAsync(file, content, file.ExpectedSha256, null, keep: false, ct).ConfigureAwait(false)).TryGetValue(out var kept, out var refused)
+            ? kept.Sha256 : refused;
+    }
+
+    /// <summary>The available files of a category with this content, the preferred one first, then the newest; not those whose content is lost here.</summary>
+    public async Task<IReadOnlyList<FileId>> FindContentAsync(string category, string sha256, FileId? preferred, CancellationToken ct)
+    {
+        var sha = sha256.ToLowerInvariant();
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var rows = await db.Files.AsNoTracking().Where(f => f.Sha256 == sha && f.Category == category && f.State == (short)FileState.Available)
+            .Select(f => new { f.Id, f.Node, f.CreatedAt }).ToListAsync(ct).ConfigureAwait(false);
+        return [.. rows.Where(f => f.Node != settings.Node.Value || blobs.Exists(sha))
+            .OrderByDescending(f => f.Id == preferred?.Value).ThenByDescending(f => f.CreatedAt).ThenByDescending(f => f.Id).Select(f => FileId.From(f.Id))];
+    }
+
+    /// <summary>Starts the grace before collection again.</summary>
+    public async Task<Result> HoldAsync(FileId id, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Files.Where(f => f.Id == id.Value && f.State == (short)FileState.Available)
+            .ExecuteUpdateAsync(s => s.SetProperty(f => f.ReleasedAt, now).SetProperty(f => f.Revision, f => f.Revision + 1), ct).ConfigureAwait(false) == 1
+            ? Result.Success() : NotFound(id);
     }
 
     public async Task<Result<FileInfo>> GetInfoAsync(FileId id, CancellationToken ct)
@@ -294,7 +325,7 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
         return [.. rows.Where(f => categories.Find(f.Category) is not null).Select(f => ToInfo(f, categories.Find(f.Category)!))];
     }
 
-    private async Task<Result<FileInfo>> StoreAsync(NewFile file, Stream content, string? expectedSha256, Guid? session,
+    private async Task<Result<FileInfo>> StoreAsync(NewFile file, Stream content, string? expectedSha256, Guid? session, bool keep,
         CancellationToken ct)
     {
         if (categories.Find(file.Category) is not { } category)
@@ -351,7 +382,8 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
             }
 
             var type = declared ?? sniffer.Detect();
-            var validator = type is null ? null : validators.FirstOrDefault(v => v.ContentTypes.Contains(type));
+            var validator = type is null ? null
+                : validators.Where(v => v.ContentTypes.Contains(type) && (v.Category is null || v.Category == category.Code)).OrderBy(v => v.Category is null).FirstOrDefault();
             if (type is null || !category.AllowedContentTypes.Contains(type) || (validator is null && _needValidator.Contains(type)))
             {
                 return Error.Unprocessable(FileErrors.TypeNotAllowed, ("type", type));
@@ -383,12 +415,29 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
             var scan = await ScanAsync(temp, ct).ConfigureAwait(false);
             if (scan.Verdict == ScanVerdict.Infected)
             {
-                return await QuarantineAsync(file, category, name, type, temp, scan.Detail ?? "unknown", ct).ConfigureAwait(false);
+                return !keep ? Error.Unprocessable(FileErrors.Infected) : await QuarantineAsync(file, category, name, type, temp, scan.Detail ?? "unknown", ct).ConfigureAwait(false);
             }
 
             if (scan.Verdict == ScanVerdict.Error && !file.Generated && !settings.AcceptOnScanError)
             {
                 return Error.Unavailable(FileErrors.ScannerUnavailable);
+            }
+
+            if (!keep)
+            {
+                // This file exists nowhere: it only says what would be kept.
+                var (size, sha) = (temp.Size, temp.Sha256);
+                if (replacement is not null)
+                {
+                    await using (replacement.ConfigureAwait(false))
+                    {
+                        (size, sha) = (replacement.Length, Convert.ToHexStringLower(await SHA256.HashDataAsync(replacement, ct).ConfigureAwait(false)));
+                    }
+                }
+
+                return size > category.MaxFileBytes
+                    ? Error.Unprocessable(FileErrors.SizeTooLarge, ("limit", category.MaxFileBytes))
+                    : ToInfo(NewRow(category, name, type, size, sha, null, null, null, "{}"), category);
             }
 
             if (replacement is null)

@@ -138,7 +138,9 @@ internal sealed class FakeEnvironment : IRuleEnvironment
 
 internal static class Types
 {
-    private static readonly ParameterSchema _empty = new(JsonDocument.Parse("{}").RootElement);
+    private static readonly ParameterSchema _attributes =
+        new(JsonDocument.Parse("""{"type":"object","properties":{"wing":{"type":"string"},"floor":{"type":"string"}}}""").RootElement);
+
 
     public static DeviceTypeDefinition DoorType()
     {
@@ -161,7 +163,7 @@ internal static class Types
             Properties = new Dictionary<PropertyPath, PropertyDefinition> { [path] = position, [tamper] = tampered },
             Commands = new Dictionary<CommandPath, CommandDefinition>(),
             Events = new Dictionary<EventPath, EventDefinition>(),
-            Attributes = _empty,
+            Attributes = _attributes,
             AllowedChildTypes = [],
             LicenceClass = LicenceClass.Full,
             Display = new TypeDisplay("door", "door", "doorPosition.position"),

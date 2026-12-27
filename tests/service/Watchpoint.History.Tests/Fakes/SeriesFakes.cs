@@ -96,10 +96,15 @@ internal sealed class SeriesRegistry : IRegistryReader
 
     public Site Site => throw new NotSupportedException();
 
-    public event EventHandler<RegistryChangedEventArgs>? Changed
+    public event EventHandler<RegistryChangedEventArgs>? Changed;
+
+    /// <summary>How often all devices were read.</summary>
+    public int Compared { get; private set; }
+
+    public void Change()
     {
-        add { }
-        remove { }
+        Revision++;
+        Changed?.Invoke(this, null!);
     }
 
     public Result<Device> GetDevice(DeviceId id) => id == HistoryHarness.Door || id == HistoryHarness.Door2
@@ -128,8 +133,13 @@ internal sealed class SeriesRegistry : IRegistryReader
 
     public IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both) => throw new NotSupportedException();
 
-    public Page<Device> QueryDevices(DeviceQuery query, PageRequest page) =>
-        new([.. new[] { HistoryHarness.Door, HistoryHarness.Door2 }.Except(Deleted).Select(d => GetDevice(d).Value with { ServerId = Server, Enabled = !Disabled.Contains(d) })], null);
+    public Result<DeviceLink> GetLink(LinkId id) => throw new NotSupportedException();
+
+    public Page<Device> QueryDevices(DeviceQuery query, PageRequest page)
+    {
+        Compared++;
+        return new([.. new[] { HistoryHarness.Door, HistoryHarness.Door2 }.Except(Deleted).Select(d => GetDevice(d).Value with { ServerId = Server, Enabled = !Disabled.Contains(d) })], null);
+    }
 
     public Page<Server> QueryServers(ServerQuery query, PageRequest page) => new([GetServer(HistoryHarness.Server).Value with { ConnectionId = Connection }, GetServer(Above).Value], null);
 

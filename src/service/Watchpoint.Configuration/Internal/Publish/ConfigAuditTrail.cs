@@ -44,12 +44,18 @@ internal sealed class ConfigAuditTrail(IAuditSink sink, IUserDirectory? users = 
         return WriteAsync("config.lockBroken", actor, null, [broken.Ref], reason, details, null, ct);
     }
 
-    public ValueTask ImportedAsync(DraftId draft, UserId actor, string format, IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct)
+    public ValueTask ImportedAsync(DraftId draft, UserId actor, string format, IReadOnlyList<ConfigObjectRef> objects, ImportedFiles? files, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(objects);
         var details = Details(draft, null, objects.Count);
         details["format"] = format;
         details["types"] = ByType(objects);
+        if (files is not null)
+        {
+            details["filesStored"] = files.Stored;
+            details["filesReused"] = files.Reused;
+        }
+
         return WriteAsync("config.imported", actor, draft, objects, null, details, null, ct);
     }
 

@@ -128,7 +128,7 @@ internal sealed class FakeHistoryStore : IHistoryStore
     public List<HistoryGapChange> GapWrites { get; } = [];
 
     /// <summary>The gaps that last.</summary>
-    public HashSet<(Guid EntityId, string Path)> OpenGaps { get; } = [];
+    public List<HistoryGap> OpenGaps { get; } = [];
 
     /// <summary>The place in the log the gaps are made up to; another node may set it.</summary>
     public HistoryLogPosition GapPosition { get; set; }
@@ -145,7 +145,7 @@ internal sealed class FakeHistoryStore : IHistoryStore
 
     public Task<HistoryGapState> BeginGapsAsync(DateTimeOffset now, CancellationToken ct) => Task.FromResult(new HistoryGapState([.. OpenGaps], GapPosition));
 
-    public async Task<IReadOnlyList<(Guid EntityId, string Path)>?> WriteGapsAsync(HistoryGapChange change, CancellationToken ct)
+    public async Task<IReadOnlyList<HistoryGap>?> WriteGapsAsync(HistoryGapChange change, CancellationToken ct)
     {
         if (change.Expected != GapPosition)
         {
@@ -153,10 +153,10 @@ internal sealed class FakeHistoryStore : IHistoryStore
         }
 
         await Write(() => GapWrites.Add(change), 0);
-        OpenGaps.ExceptWith(change.Ends.Select(e => (e.EntityId, e.Path)));
-        OpenGaps.UnionWith(change.Gaps.Where(g => g.Ended is null).Select(g => (g.EntityId, g.Path)));
+        OpenGaps.RemoveAll(g => change.Ends.Any(e => (e.EntityId, e.Path) == (g.EntityId, g.Path)));
+        OpenGaps.AddRange(change.Gaps.Where(g => g.Ended is null));
         GapPosition = change.Position;
-        return [.. change.Gaps.Where(g => g.Ended is null).Select(g => (g.EntityId, g.Path))];
+        return [.. change.Gaps.Where(g => g.Ended is null)];
     }
 
     public Task<IReadOnlyDictionary<Guid, Guid?>> GetHomesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyDictionary<Guid, Guid?>>(Homes);

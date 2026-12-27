@@ -204,6 +204,9 @@ internal sealed class CountingSink(TestObservationSink inner) : IObservationSink
 
     public int Flushes { get; private set; }
 
+    /// <summary>Gets or sets what a flush waits for: nothing is confirmed before.</summary>
+    public Task Confirms { get; set; } = Task.CompletedTask;
+
     public void ReportProperty(DeviceKey device, string propertyPath, WpValue value, Quality quality = Quality.Good, DateTimeOffset? sourceTime = null, string? unit = null, Guid? causedByCommand = null)
     {
         Count(device);
@@ -227,11 +230,11 @@ internal sealed class CountingSink(TestObservationSink inner) : IObservationSink
 
     public void ReportInventoryChanged(InventorySnapshot partialOrComplete) => inner.ReportInventoryChanged(partialOrComplete);
 
-    public ValueTask<SinkFlushResult> FlushAsync(CancellationToken ct)
+    public async ValueTask<SinkFlushResult> FlushAsync(CancellationToken ct)
     {
         Flushes++;
-        var result = new SinkFlushResult(Interlocked.Exchange(ref _accepted, 0), 0, Interlocked.Exchange(ref _unknown, 0));
-        return ValueTask.FromResult(result);
+        await Confirms;
+        return new SinkFlushResult(Interlocked.Exchange(ref _accepted, 0), 0, Interlocked.Exchange(ref _unknown, 0));
     }
 
     private void Count(DeviceKey device)

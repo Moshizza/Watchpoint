@@ -85,7 +85,7 @@ internal sealed class DocumentValidator(
             [.. Bindings.Items(document, "elements").SelectMany(Uses)]);
     }
 
-    /// <summary>Properties and commands an element uses, as keys: what the published version used already stays a warning.</summary>
+    /// <summary>Properties, commands and expressions an element uses, as keys: what the published version used already stays a warning.</summary>
     private static IEnumerable<string> Uses(JsonElement element)
     {
         if (Bindings.Text(element, "command") is { } command)
@@ -97,7 +97,17 @@ internal sealed class DocumentValidator(
         {
             yield return "property:" + device + ":" + property;
         }
+
+        foreach (var condition in Bindings.Items(element, "appearance").Select(a => Bindings.Object(a, "when")).Append(Bindings.Object(element, "visibleWhen")))
+        {
+            if (condition is { } when && Bindings.Text(when, "expression") is { } expression)
+            {
+                yield return ExpressionUse(Bindings.Text(element, "device"), expression);
+            }
+        }
     }
+
+    private static string ExpressionUse(string? device, string source) => "expression:" + device + ":" + source;
 
     private static void Structure(JsonElement document, Context context)
     {
@@ -456,8 +466,19 @@ internal sealed class DocumentValidator(
 
         if (!result.Success)
         {
+            // Published like that, or an earlier version that comes back: the plan goes on as it was although an attribute does not fit (EXP §4.5), so it can still be saved.
+            var asBefore = (context.Draft.IsRollback || context.Live.Uses.Contains(ExpressionUse(device, source)))
+                && expressions.Compile(source, new ExpressionEnvironment { DeviceTypes = type is null ? [] : [type], AttributesUnchecked = true }, ExpectedType.Bool).Success;
             var first = result.Diagnostics.First(d => d.Severity == DiagnosticSeverity.Error);
-            context.Problems.Add(Error(SynopticErrors.ExpressionInvalid, path + "/expression", ("diagnostic", first.Code), ("start", first.Start), ("length", first.Length)));
+            (string Name, object? Value)[] args = [("diagnostic", first.Code), ("start", first.Start), ("length", first.Length)];
+            if (asBefore)
+            {
+                context.Warn(SynopticErrors.ExpressionInvalid, path + "/expression", args);
+            }
+            else
+            {
+                context.Problems.Add(Error(SynopticErrors.ExpressionInvalid, path + "/expression", args));
+            }
         }
     }
 

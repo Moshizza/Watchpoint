@@ -161,11 +161,13 @@ public sealed class StackTests(StackFixture stack) : IClassFixture<StackFixture>
         using var viewer = await stack.Portal.SignedInAsync(null, Roles.StaffViewer);
         var cookie = viewer.Cookies.GetCookieHeader(new Uri(PortalHarness.Address));
         var hook = Path.Combine(AppContext.BaseDirectory, "Stack", "zap_hook.py");
+
+        // Left alone, ZAP draws a port that a connection may hold, and takes it only when its add-ons are loaded.
         await stack.BashAsync($"""
             mkdir -p zap; chmod 777 zap; cp "{hook}" zap/hook.py
             docker run --rm --network host --add-host licensing.example.com:127.0.0.1 --env "PORTAL_COOKIE={cookie}" --volume "$PWD/zap:/zap/wrk" \
               ghcr.io/zaproxy/zaproxy:stable@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c \
-              zap-baseline.py -I -m 1 -t https://licensing.example.com:{stack.WebPort}/ --hook=/zap/wrk/hook.py -J report.json
+              zap-baseline.py -I -m 1 -P {StackFixture.LastingPort()} -t https://licensing.example.com:{stack.WebPort}/ --hook=/zap/wrk/hook.py -J report.json
             """);
         using var report = JsonDocument.Parse(await stack.BashAsync("cat zap/report.json"));
         var alerts = report.RootElement.GetProperty("site").EnumerateArray().SelectMany(s => s.GetProperty("alerts").EnumerateArray()).ToList();
