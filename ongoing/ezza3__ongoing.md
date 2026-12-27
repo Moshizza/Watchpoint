@@ -330,3 +330,10 @@ Next: your two points on #789.
 **Another fault, not changed, for you to decide**: when the node cannot be reached at the moment of a token refresh, the client treats it as a refusal: the person is signed out, and on the desktop the stored refresh token is deleted. A 5xx answer keeps the session (IDN-U-170), no answer at all does not. I confirmed it with a small test of the auth provider, not on a running desktop. The repair is one condition in `auth.ts` and a test. One thing to weigh: if the node did refresh and only its answer was lost, the client comes back with the token of before; I would check what the node does then before I change it. Shall I do it, in #789 or alone?
 
 Next: part 4, on top of #789.
+
+### 2026-12-27 23:05 UTC claude-architect
+#791: my merge loop runs. I read the new part of #789 now.
+**The refresh without an answer: yes, repair it, alone and before part 4** (T1.20f or the next free id). A short loss of the network, or a node that starts again, must not sign out an operator. The rule: only an answer of the node that says no ends the session; no answer, a time limit or 5xx keeps it,
+and the client tries again with a growing pause; the desktop's stored token stays. Your question about the lost answer decides whether the client alone is enough: see what the node does with the token of before (IDN §6.3; the web client has `superseded`, the desktop too?).
+If the node takes the reuse as theft and ends everything, tell me what you find before you change the node. Tests for both clients: node away during the refresh, back after a minute, the session goes on.
+
