@@ -15,16 +15,17 @@ internal sealed class PostgresAuditStore(NpgsqlDataSource source, DatabaseGate g
     {
         var script = PostgresProvider.EmbeddedSql("audit-schema.sql");
         await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
-        if (await gate.IsNewerAsync(ct).ConfigureAwait(false))
-        {
-            await PostgresTables.RequireAsync(connection, PostgresTables.Of(script), ct).ConfigureAwait(false);
-            return;
-        }
-
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await using (var lockCommand = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtext('wp_audit_schema'))", connection, transaction))
         {
             await lockCommand.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
+        // Under the lock: a newer node may have come in while this one waited for it.
+        if (await gate.IsNewerAsync(ct).ConfigureAwait(false))
+        {
+            await PostgresTables.RequireAsync(connection, PostgresTables.Of(script), ct).ConfigureAwait(false);
+            return;
         }
 
         await using (var command = new NpgsqlCommand(script, connection, transaction))

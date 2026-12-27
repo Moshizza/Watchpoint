@@ -268,7 +268,7 @@ Rules:
   was cut off from the database for more than 3 minutes and finds it too new afterwards logs 1227 and stops; until its next beat (a minute) it can still write.
 - **An older program changes the shape of nothing** (`DatabaseGate.IsNewerAsync`): its scripts are idempotent, but `CREATE OR REPLACE`, triggers, indexes and
   compression settings would come back in their older form. So the runner makes no schemas, tables, migrations or triggers; it looks whether the schemas, tables and its own
-  migrations are there. The audit and the history store do the same with their scripts, and read the version again each time, because another node can be
+  migrations are there. The audit and the history store do the same with their scripts, and read the version again each time, under their lock, because another node can be
   updated while this one runs. Only the partitions of the coming months are still made: they are room for data. If something is missing, the update of the newer version has not finished:
   1230, `storage.version.database_incomplete`, exit 75; the audit and the history store wait for it and try again.
 - A migration failure stops start-up (`StorageStartupException`, exit 70) and leaves the lock released.

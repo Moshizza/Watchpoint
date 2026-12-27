@@ -1,6 +1,7 @@
 using Npgsql;
 using Shouldly;
 using Watchpoint.Storage.Contracts;
+using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
 using Xunit;
 
@@ -48,16 +49,28 @@ public sealed class ProgramVersionTests(PostgresContainerFixture postgres)
         await using var db = await postgres.CreateDatabaseAsync(nameof(STO_I_025_An_older_program_leaves_what_the_newer_version_made), Ct);
         await using var connection = new NpgsqlConnection(db.ConnectionString);
         await connection.OpenAsync(Ct);
+        await using var updating = new NpgsqlConnection(db.ConnectionString);
+        await updating.OpenAsync(Ct);
         await using (var before = new StorageNode(db.ConnectionString))
         {
             await StartAsync(before);
+
+            // The newer version comes in while this one waits for its turn.
+            await ScalarAsync(updating, "SELECT pg_advisory_lock(hashtext('wp_audit_schema'))");
+            var waiting = before.Provider.CreateAuditStore(before.Database).EnsureSchemaAsync(Ct);
+            await Eventually.UntilAsync(async () => await ScalarAsync(connection, "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))") is true, ct: Ct);
+            await ScalarAsync(connection, """
+                UPDATE wp_config.program_version SET version = split_part(version, '.', 1) || '.' || (split_part(version, '.', 2)::int + 1) || '.0.0';
+                CREATE OR REPLACE FUNCTION wp_audit.reject_delete() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RETURN NULL; /* newer */ END $f$;
+                """);
+            await ScalarAsync(updating, "SELECT pg_advisory_unlock(hashtext('wp_audit_schema'))");
+            await waiting;
+            (await ShapeAsync(connection)).ShouldContain("newer");
         }
 
         // What an update to the next minor version may do: other functions, other indexes, other settings of a table.
         await ScalarAsync(connection, """
-            UPDATE wp_config.program_version SET version = split_part(version, '.', 1) || '.' || (split_part(version, '.', 2)::int + 1) || '.0.0';
             CREATE OR REPLACE FUNCTION wp_config.raise_module_revision() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RETURN NULL; /* newer */ END $f$;
-            CREATE OR REPLACE FUNCTION wp_audit.reject_delete() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RETURN NULL; /* newer */ END $f$;
             DROP INDEX wp_audit.records_action, wp_history.events_kind_time, wp_state.items_kind_partition;
             ALTER TABLE wp_history.policy_overrides RENAME COLUMN policy TO rules;
             """);
