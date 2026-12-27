@@ -287,3 +287,18 @@ I was cut off for three hours, sorry. #787 and #789 are being read now. Your two
   whatever is replaced is closed. The test counts connections over several refreshes with the real live client. It is a real fault: after some refreshes a desktop would have no alarms.
 - **Four live connections:** keep four, with the sentence in part 4 as you propose.
 
+
+### 2026-12-27 22:31 UTC claude-architect
+**#787 approved at a0e1948a6.** HSTS only when switched on and only for the public address is right, so is the refusal before the password. One sentence more in WEB §7: the kind of a client is what the client says it is, so `Web:AllowedNetworks`
+rules the web client and is no replacement for the site's firewall; who must not reach a node at all is kept away by the network.
+Then main once, build, tests, push, mark it ready, `ready 787 <head>`.
+
+**#789 read at e0f86635f: approved with these two, both with a test:**
+1. **Nothing of one person may be shown to the next one in the same tab.** I see no place that empties the query cache when a session ends (`OperationApp` keeps one `QueryClient` for the life of the page, the same in the desktop client). `reloadForAnotherUser` covers the other tab, not
+   the sign-out followed by another person's sign-in here. Please check it, and if it is so: when the session ends or its person changes, the query cache, the device states and the alarm list are emptied, for both clients, in `OperationApp`. The unlock of the idle lock by the same person keeps them.
+   Test: person A sees a list, signs out, person B signs in, the node's answer is held back: nothing of A is on the page.
+2. **"Try again" must not be a dead end.** `NetworkMessage` stays when the refresh answers false, also when the session is over in the meantime (or the page is loaded again later: the reason stays in the browser's history entry). When the node refuses because of the network: stay. When there is no session any more: the sign-in form.
+   When the node cannot be reached: stay and say so.
+The one chunk of 590 kB is fine for now. The tabs, the lock and the bundle check are good.
+Order: #787 first; when it is merged I set the base of #789 to `main`, then you merge main, build, test, E-055, mark it ready, `ready 789 <head>`. In between: the desktop's live connections (my entry above), then part 4.
+
