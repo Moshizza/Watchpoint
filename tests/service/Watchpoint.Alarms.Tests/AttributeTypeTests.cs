@@ -64,6 +64,20 @@ public sealed class AttributeTypeTests : IDisposable
         set.Index.Rules.Select(r => r.Rule.Id).ShouldContain(old.Id);
     }
 
+    [Fact]
+    public async Task ALM_U_275_The_rules_that_ask_for_a_capability_are_known_by_name()
+    {
+        var store = new InMemoryAlarmRuleStore();
+        using var service = new AlarmRuleService(store, _compiler, new RuleSet(), new Harness().Overrides);
+        foreach (var (key, condition) in new[] { ("b.asks", "has(device.measurement)"), ("a.asks", "!has(device.health)"), ("value", "has(device.measurement.value)"), ("tags", "has(device.tags)") })
+        {
+            await store.SaveRuleAsync(Rule(condition, "generic.analog-input") with { Key = key, Id = AlarmRuleId.New(), Version = 1 }, Ct);
+        }
+
+        (await service.LoadAsync(Ct)).ShouldBeEmpty();
+        service.CheckingCapabilities.ShouldBe(["a.asks", "b.asks"]);
+    }
+
     [Theory]
     [InlineData("device.nothing.value != 3")]
     [InlineData("device.attributes.max >")]
