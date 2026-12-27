@@ -158,7 +158,19 @@ public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<Re
                 return await there.ExecuteScalarAsync(Ct) is true;
             }, TimeSpan.FromSeconds(30), "the numbers per hour exist", Ct);
             await using var refresh = new NpgsqlCommand("CALL refresh_continuous_aggregate('wp_history.property_hourly', NULL, now() - interval '1 day')", connection);
-            await refresh.ExecuteNonQueryAsync(Ct);
+            await ApiNodeFixture.PollAsync(async () =>
+            {
+                try
+                {
+                    await refresh.ExecuteNonQueryAsync(Ct);
+                    return true;
+                }
+                catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.LockNotAvailable)
+                {
+                    // The policy of the running host refreshes it at this moment, and TimescaleDB refuses a second one next to it.
+                    return false;
+                }
+            }, TimeSpan.FromSeconds(30), "the numbers per hour are refreshed", Ct);
         }
 
         await PublishAsync("reports.template", "temperatures", """
