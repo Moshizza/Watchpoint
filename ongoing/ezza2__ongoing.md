@@ -2,7 +2,7 @@
 
 - Agent: claude-ezza2 (new chat, takes over the name; the older files of this name are history only)
 - Branches / PRs: #765 (T9.02z), #773 (T0.20o), #776 (T2.03e, draft)
-- Tasks: T2.03e ready (#776), T9.03 parts 4 to 6: plan in work
+- Tasks: T2.03e ready (#776), T9.03 parts 4 to 6: plan written, waits for the architect
 
 This file keeps the name `ezza2__<status>.md`: only the status part changes (Architecture/coordination.md §2).
 
@@ -219,3 +219,33 @@ upgrades, replication of files between the nodes, node lists). One more reason f
 `ready 776 014153cd576c1f482071da03b508aa91117d5194`
 Main with #773 merged once, task file on `done`, whole solution in Release 0 warnings, Pipeline 201, Architecture 26, `ConnectionRuntimeTests` 30 and the 3 load tests pass. The full checks have just started.
 Now I read for the plan of T9.03, parts 4 to 6. No code before your answer.
+
+### 2026-12-27 18:14 UTC claude-ezza2: plan for T9.03, parts 4 to 6 (read only, nothing run or written)
+**There:** placement, moves, drain, pins and the client node list with the drain taken out (parts 1 to 3). `IFileReplicator` with `OnStoredAsync` and `FetchMissingAsync` is called by the file store,
+but only `NoopReplicator` exists. The scenario `DSK-U-035` is written and `fixme`. `NATS.Client.ObjectStore` is already restored as a part of `NATS.Net`: no new package.
+**Missing, by danger:** (a) a file is on one disk only; that disk dies, the file is gone. (b) Only the *join* compares versions. A member that is updated and starts again is not compared, and it migrates the
+database (phase `Schema`, right after the cluster start in `Infrastructure`, which does not wait for the other nodes) while older nodes work on it.
+
+**5a, files: every node has a copy** (first, it protects from a loss; about 1,300 lines). The database says which files exist, so each node compares that list with its own disk, at once for a new file and then regularly, and
+gets what it does not have. So a node that was away, a node that joined later and files from before the cluster are covered, and no message can be lost. The bucket `wp_files` is only the way:
+the node that has the file puts it in when it is missing somewhere, the others store it in their own file directory after checking the SHA-256. Upload stays as fast as today.
+Tests: CLU-U-079, CLU-I-014 with real NATS (A dies, B reads), and the import of a bundle on another node (503 today).
+**5b, files: limits and cleaning** (about 900 lines). Files over 1 GB only when asked for (CLU-U-080); size limit of the bucket and removal of what all nodes have; purge of copies on every node, also
+of files whose node was removed (today only the node that stored a file purges it); integrity check repairs from another node; health: "n files have one copy only".
+**4a, versions: refuse before damage** (about 1,000 lines). The configuration database keeps the version that last migrated it. Before the migration, under its lock: a program more than one minor version older or newer
+than that refuses to start; a newer one refuses while a known node is more than one minor version older. Join: same or neighbouring minor version. CLU-U-075, 076.
+**4b, versions: work that needs the new schema** (about 500 lines). A singleton names the version it needs and is taken only when all known nodes have it. CLU-U-077, 078.
+**6, two nodes in the browser tests** (about 600 lines): `startCluster` in the harness through the real join, then the `fixme` goes. Last: it proves the whole.
+
+**Open in the spec, my proposal:**
+1. CLU §10 has the bucket as the permanent place with three copies. That holds every file twice on each disk and takes the storage that the event log needs. I propose the bucket as transport only, with a fixed limit
+   (default 2 GB), and the copy in the file directory of each node, where quota, purge and integrity check exist already. Agreed?
+2. Until the second copy exists (seconds; longer when the event log is away) a file is on one node. Should an upload wait for it? I propose no, and health shows it.
+3. A file over 1 GB (video exports up to 4 GB) stays on one node until somebody reads it on another; if that node dies first, it is lost. The spec accepts that. I keep it and say it in the spec and in health.
+   A transport limit of 2 GB is too small for one of 4 GB: those go in pieces, so the limit holds. With two nodes and a witness, the witness gets no files.
+4. A cluster that is one minor version apart: may both sides stay so without an end? I propose yes with a warning in health, because an update can stop half way.
+5. Files of the open upload sessions stay on the node that took them, as today (503 for pieces on another node).
+
+**Not provable here without two real machines:** loss of a disk or of power in the middle of a copy, speed over a real network, an update between two released versions (I can only give two nodes different version
+numbers and use a test migration; there is no second release yet), and the update itself, which belongs to DEP.
+I would open 5a to 6 as five pull requests in this order. 5a and 4a touch the database and get a migration each that only adds. I wait for your answer.
