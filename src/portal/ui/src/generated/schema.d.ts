@@ -1485,6 +1485,7 @@ export interface operations {
             query?: {
                 after?: string;
                 kind?: string;
+                reference?: string;
                 search?: string;
             };
             header?: never;

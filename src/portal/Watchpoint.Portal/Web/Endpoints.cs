@@ -105,8 +105,8 @@ internal static class Endpoints
 
     private static void MapAccounts(RouteGroupBuilder api)
     {
-        api.MapGet("organisations", async (string? kind, string? search, Guid? after, Actor actor, AccountService accounts, CancellationToken ct) =>
-            QueryName.TryRead<OrganisationKind>(kind, out var wanted) ? Results.Ok(await accounts.OrganisationsAsync(actor, wanted, search, after, ct)) : Problems.Invalid.ToResult())
+        api.MapGet("organisations", async (string? kind, string? search, string? reference, Guid? after, Actor actor, AccountService accounts, CancellationToken ct) =>
+            QueryName.TryRead<OrganisationKind>(kind, out var wanted) ? Results.Ok(await accounts.OrganisationsAsync(actor, wanted, search, reference, after, ct)) : Problems.Invalid.ToResult())
             .Needs(Permission.ReadOrganisations).Answers<IReadOnlyList<OrganisationView>>("listOrganisations");
         api.MapPost("organisations", async (NewOrganisation request, Actor actor, AccountService accounts, CancellationToken ct) =>
             (await accounts.AddOrganisationAsync(actor, request, ct)).ToResult(o => Results.Created($"/api/v1/organisations/{o.Id}", o))).Needs(Permission.WriteOrganisations).Answers<OrganisationView>("addOrganisation", StatusCodes.Status201Created);

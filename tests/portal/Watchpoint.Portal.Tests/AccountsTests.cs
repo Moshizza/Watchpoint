@@ -190,10 +190,22 @@ public sealed class AccountsTests(PortalDatabase database)
         (await sales.StatusAsync(HttpMethod.Get, "organisations?kind=company")).ShouldBe(HttpStatusCode.BadRequest);
         (await sales.StatusAsync(HttpMethod.Get, "organisations?kind=1")).ShouldBe(HttpStatusCode.BadRequest);
 
+        // The whole reference finds the one, however many have it as a part of theirs.
+        await portal.WithDbAsync(async db =>
+        {
+            db.Organisations.AddRange(Enumerable.Range(100, 101).Select(i => new Organisation { Id = new Guid(i, 0, 0, new byte[8]), Kind = OrganisationKind.Customer, Reference = $"C-1{i}", Name = "Shop" }));
+            return await db.SaveChangesAsync(PortalHarness.Ct);
+        });
+        (await FoundAsync(sales, "search=C-1")).ShouldNotContain("C-1");
+        (await FoundAsync(sales, "reference=C-1&kind=customer")).ShouldBe(["C-1"]);
+        (await FoundAsync(sales, "reference=C-1&kind=partner")).ShouldBeEmpty();
+        (await FoundAsync(sales, "reference=C-")).ShouldBeEmpty();
+
         // A partner finds its own customers only, and sees them by name.
         (await sales.StatusAsync(HttpMethod.Put, $"organisations/{ids["P-1"]}/customers/{ids["C-1"]}")).ShouldBe(HttpStatusCode.NoContent);
         using var partner = await portal.SignedInAsync(await portal.WithDbAsync(db => db.Organisations.SingleAsync(o => o.Reference == "P-1", PortalHarness.Ct)), Roles.PartnerUser);
         (await FoundAsync(partner, "search=C-1")).ShouldBe(["C-1"]);
+        (await FoundAsync(partner, "reference=C-10")).ShouldBeEmpty();
         var customer = (await partner.JsonAsync(HttpMethod.Get, $"organisations/{ids["P-1"]}")).GetProperty("customers").EnumerateArray().Single();
         (customer.GetProperty("id").GetGuid(), customer.GetProperty("reference").GetString(), customer.GetProperty("name").GetString()).ShouldBe((ids["C-1"], "C-1", "Example Bank"));
 

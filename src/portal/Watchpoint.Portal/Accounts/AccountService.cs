@@ -31,9 +31,9 @@ internal sealed class AccountService(PortalDbContext db, UserManager<PortalUser>
     private const int LinksPerDay = 5;
     private static readonly TimeSpan _linkEvery = TimeSpan.FromMinutes(5);
 
-    /// <summary>The organisations a person sees; <paramref name="search"/> is a part of the name or of the company's number for them.</summary>
-    public async Task<IReadOnlyList<OrganisationView>> OrganisationsAsync(Actor actor, OrganisationKind? kind, string? search, Guid? after, CancellationToken ct) =>
-        await ViewsAsync(db.OrganisationsOf(actor).Where(o => (kind == null || o.Kind == kind) && (after == null || o.Id > after)
+    /// <summary>The organisations a person sees; <paramref name="search"/> is a part of the name or of the company's number for them, <paramref name="reference"/> the whole number.</summary>
+    public async Task<IReadOnlyList<OrganisationView>> OrganisationsAsync(Actor actor, OrganisationKind? kind, string? search, string? reference, Guid? after, CancellationToken ct) =>
+        await ViewsAsync(db.OrganisationsOf(actor).Where(o => (kind == null || o.Kind == kind) && (after == null || o.Id > after) && (reference == null || o.Reference == reference)
                 && (search == null || EF.Functions.ILike(o.Name, SearchText.Pattern(search), SearchText.Escape) || EF.Functions.ILike(o.Reference, SearchText.Pattern(search), SearchText.Escape))).OrderBy(o => o.Id).Take(PageSize), actor, ct);
 
     public async Task<Outcome<OrganisationView>> OrganisationAsync(Actor actor, Guid id, CancellationToken ct) =>
