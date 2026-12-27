@@ -15,6 +15,7 @@ public sealed class CompiledExpression
         IReadOnlyList<string> referencedRefs,
         bool usesNow,
         IReadOnlyList<string> referencedCalendars,
+        IReadOnlyList<string> referencedCapabilities,
         Func<IEvaluationContext, EvalResult> evaluator,
         string astJson)
     {
@@ -24,6 +25,7 @@ public sealed class CompiledExpression
         ReferencedRefs = referencedRefs;
         UsesNow = usesNow;
         ReferencedCalendars = referencedCalendars;
+        ReferencedCapabilities = referencedCapabilities;
         _evaluator = evaluator;
         _astJson = astJson;
     }
@@ -45,6 +47,9 @@ public sealed class CompiledExpression
 
     /// <summary>Gets the calendar keys referenced in <c>inSchedule("...")</c> calls.</summary>
     public IReadOnlyList<string> ReferencedCalendars { get; }
+
+    /// <summary>Gets the capabilities asked for with <c>has(device.capability)</c>: the answer changes with the type of the device, without a record of it.</summary>
+    public IReadOnlyList<string> ReferencedCapabilities { get; }
 
     /// <summary>Evaluates the expression within the given evaluation context.</summary>
     /// <param name="context">The evaluation context.</param>

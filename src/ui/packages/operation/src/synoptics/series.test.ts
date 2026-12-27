@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { bucketSeconds, replaced, returned, trendOf, type Sample } from './series.ts';
+import { bucketSeconds, replaced, returned, since, trendOf, type Sample } from './series.ts';
 
 const minute = 60_000;
 /** Ten minutes of window, one minute per bucket. */
@@ -13,17 +13,37 @@ describe('sparkline series', () => {
     expect(bucketSeconds(1)).toBe(1);
   });
 
-  it('SYN-U-171 holds a value until the next one for up to an hour and a bucket, and leaves a longer pause as a gap', () => {
-    // 100 minutes of window, one minute per bucket: 61 minutes apart are joined, 62 are not.
-    const long = { ...window, minutes: 100, now: 100 * minute };
-    expect(trendOf([at(10, 10), at(71, 20)], [], long)).toEqual([
+  it('SYN-U-171 joins buckets that follow each other as steps; one without a point is a gap, however short', () => {
+    expect(trendOf([at(1, 10), at(2, 10), at(3, 20)], [], window)).toEqual([
       [
         [0.1, 0],
-        [0.71, 0],
-        [0.71, 1],
+        [0.2, 0],
+        [0.3, 0],
+        [0.3, 1],
       ],
     ]);
-    expect(trendOf([at(10, 10), at(72, 20)], [], long)).toEqual([[[0.1, 0]], [[0.72, 1]]]);
+    expect(trendOf([at(1, 10), at(3, 20)], [], window)).toEqual([[[0.1, 0]], [[0.3, 1]]]);
+  });
+
+  it('SYN-U-192 holds a followed value between two of its readings, whatever the clock of the page skipped', () => {
+    // A page in the background ticks late: the device was followed all the time.
+    expect(trendOf([at(1, 10), at(2, 10)], [at(3, 10), at(6, 20)], window)).toEqual([
+      [
+        [0.1, 0],
+        [0.2, 0],
+        [0.3, 0],
+        [0.6, 0],
+        [0.6, 1],
+      ],
+    ]);
+    // What the server said ends before the first reading: nobody knows what was in between.
+    expect(trendOf([at(1, 10)], [at(4, 10)], window)).toEqual([[[0.1, 0.5]], [[0.4, 0.5]]]);
+  });
+
+  it('SYN-U-193 takes the history that was asked for later instead of the readings from before it', () => {
+    const readings = [at(3, 10), at(4, 10), at(8, 20)];
+    expect(since(readings, 5 * minute)).toEqual([at(8, 20)]);
+    expect(since(readings, 0)).toEqual(readings);
   });
 
   it('SYN-U-176 ends the line where a live reading stopped being current', () => {

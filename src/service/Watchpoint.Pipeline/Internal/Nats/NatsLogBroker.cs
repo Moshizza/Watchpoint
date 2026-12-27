@@ -650,14 +650,15 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
             }
 
             var consumer = await context.CreateOrUpdateConsumerAsync(stream, config, timeout.Token).ConfigureAwait(false);
+            var delivered = consumer.Info.Delivered.ConsumerSeq;
             if (consumer.Info.NumAckPending > 0)
             {
                 // A previous reader left unacknowledged deliveries: without a rewind JetStream would deliver newer
                 // messages first and those ones only after AckWait, out of order.
-                consumer = await RewindAsync(context, stream, config, consumer, timeout.Token).ConfigureAwait(false);
+                (consumer, delivered) = await RewindAsync(context, stream, config, consumer, timeout.Token).ConfigureAwait(false);
             }
 
-            return new NatsBrokerConsumer(consumer, options, timeProvider);
+            return new NatsBrokerConsumer(consumer, delivered, options, timeProvider);
         }
         catch (Exception ex) when (IsUnavailable(ex, ct))
         {
@@ -782,14 +783,19 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
         }
     }
 
-    private async ValueTask<INatsJSConsumer> RewindAsync(
+    /// <summary>Puts the consumer back to its acknowledgement floor.</summary>
+    /// <returns>
+    /// The consumer, and the number of its last delivery at that moment, as the server answers it with the rewind. Asked for afterwards it could count a
+    /// record that the waiting request of another reader took meanwhile: nobody would miss that one, and the newer ones would be acknowledged.
+    /// </returns>
+    private async ValueTask<(INatsJSConsumer Consumer, ulong Delivered)> RewindAsync(
         NatsJSContext context, string stream, ConsumerConfig config, INatsJSConsumer consumer, CancellationToken ct)
     {
         if (options.UseConsumerReset)
         {
             // Sequence 0: back to the acknowledgement floor.
-            await context.ResetConsumerAsync(stream, config.DurableName!, 0, ct).ConfigureAwait(false);
-            return await context.GetConsumerAsync(stream, config.DurableName!, ct).ConfigureAwait(false);
+            var reset = await context.ResetConsumerAsync(stream, config.DurableName!, 0, ct).ConfigureAwait(false);
+            return (await context.GetConsumerAsync(stream, config.DurableName!, ct).ConfigureAwait(false), reset.Delivered.ConsumerSeq);
         }
 
         // Servers without the reset API: re-create the consumer right after its acknowledgement floor.
@@ -797,7 +803,8 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
         await context.DeleteConsumerAsync(stream, config.DurableName!, ct).ConfigureAwait(false);
         config.DeliverPolicy = ConsumerConfigDeliverPolicy.ByStartSequence;
         config.OptStartSeq = floor + 1;
-        return await context.CreateOrUpdateConsumerAsync(stream, config, ct).ConfigureAwait(false);
+        var created = await context.CreateOrUpdateConsumerAsync(stream, config, ct).ConfigureAwait(false);
+        return (created, created.Info.Delivered.ConsumerSeq);
     }
 
     private async ValueTask ManageAsync(Func<NatsJSContext, Task> operation)
@@ -817,10 +824,10 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
     }
 
     /// <summary>A durable pull consumer.</summary>
-    private sealed class NatsBrokerConsumer(INatsJSConsumer consumer, PipelineOptions options, TimeProvider timeProvider) : IBrokerConsumer
+    private sealed class NatsBrokerConsumer(INatsJSConsumer consumer, ulong delivered, PipelineOptions options, TimeProvider timeProvider) : IBrokerConsumer
     {
         /// <summary>The number of the last delivery received; JetStream numbers the deliveries of a consumer without gaps.</summary>
-        private ulong _lastDelivery = consumer.Info.Delivered.ConsumerSeq;
+        private ulong _lastDelivery = delivered;
 
         public async ValueTask<BrokerFetch> FetchAsync(int maxMessages, TimeSpan maxWait, CancellationToken ct)
         {

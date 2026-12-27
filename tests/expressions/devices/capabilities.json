@@ -1,0 +1,25 @@
+{
+  "types": {
+    "x.door": {"capabilities": ["health", "lockable"], "properties": {"lockable.lockState": {"valueType": "enum", "enumValues": ["locked", "unlocked"]}}},
+    "x.reader": {"capabilities": ["health", "badge"], "properties": {"badge.lastBadge": {"valueType": "string"}}}
+  },
+  "values": { "x.door": { "lockable.lockState": { "k": "enum", "v": "locked" } }, "x.reader": {} },
+  "vectors": [
+    {"id": "EXPD-0001", "type": "x.door", "source": "has(device.lockable)", "result": true},
+    {"id": "EXPD-0002", "type": "x.reader", "source": "has(device.lockable)", "result": false},
+    {"id": "EXPD-0003", "type": "x.door", "source": "!has(device.lockable)", "result": false},
+    {"id": "EXPD-0004", "type": "x.reader", "source": "!has(device.lockable)", "result": true},
+    {"id": "EXPD-0005", "type": "x.door", "source": "has(device.badge)", "result": false},
+    {"id": "EXPD-0006", "type": "x.reader", "source": "has(device.badge)", "result": true},
+    {"id": "EXPD-0007", "type": "x.door", "source": "has(device.health)", "result": true},
+    {"id": "EXPD-0008", "type": "x.reader", "source": "has(device.health)", "result": true},
+    {"id": "EXPD-0009", "type": "x.door", "source": "has(device.nothing)", "result": false},
+    {"id": "EXPD-0010", "type": "x.reader", "source": "has(device.nothing)", "result": false},
+    {"id": "EXPD-0011", "type": "x.door", "source": "has(device.lockable) && device.lockable.lockState == \"locked\"", "result": true},
+    {"id": "EXPD-0012", "type": "x.reader", "source": "has(device.lockable) && device.lockable.lockState == \"locked\"", "refusedAlone": true, "result": false},
+    {"id": "EXPD-0013", "type": "x.door", "source": "!has(device.lockable) || device.lockable.lockState == \"locked\"", "result": true},
+    {"id": "EXPD-0014", "type": "x.reader", "source": "!has(device.lockable) || device.lockable.lockState == \"locked\"", "refusedAlone": true, "result": true},
+    {"id": "EXPD-0015", "type": "x.door", "source": "has(device.lockable) ? device.lockable.lockState == \"locked\" : has(device.badge)", "result": true},
+    {"id": "EXPD-0016", "type": "x.reader", "source": "has(device.lockable) ? device.lockable.lockState == \"locked\" : has(device.badge)", "refusedAlone": true, "result": true}
+  ]
+}
