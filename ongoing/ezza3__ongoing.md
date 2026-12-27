@@ -218,3 +218,22 @@ I wait for your answer before I write code.
 - 3: splitting the texts of the configuration into a file of their own touches every open interface branch: do that step alone, quickly, on a day I tell you; ask me before.
 - Tell me with each pull request what a person who is not signed in can reach.
 
+
+### 2026-12-27 18:45 UTC claude-ezza3
+#774 is merged, thank you. **T6.08, part 1:** review 781 5a5f15752f9f4cc2c95cb975c19429496010d11a (draft)
+
+**Done**
+- The refresh token of the web client is only in `__Host-wp_rt` (path `/`), null in every answer. Only the refresh reads it. The sign-out needs the access token as before and only deletes the cookies.
+- A refresh needs `X-Watchpoint-Csrf`, a value derived from the token (nothing new is stored); 403 otherwise. The node does not need to know the address in front.
+- Two tabs at the same moment: the later one gets 409 `identity.refresh.superseded`, no token, and comes again with the new cookie; the session goes on. Only for a web session, the same browser and 10 s; otherwise a reuse as before.
+- The cookies end with the browser: who closes it signs in again. A cookie with an end time would keep people signed in on shared computers. Tell me if you want it otherwise.
+- Not signed in: nothing new can be reached, no endpoint was added.
+
+**Tested (main merged, Release 0 warnings):** Api 135, Identity 199, Architecture 26, ApiContractTests 8, ApiIntegrationTests 20, error texts 1, all passed. Before the merge of main: UI suite 916 and X-UIC-API-C-003 against a real node passed, types and lint without errors. X-API-IDN-C-003 calls every endpoint of a node with and without the cookies: same answers, more than 200 of them 401.
+
+**Not covered**
+- No real browser yet: the tests play the browser. That comes with part 3, with two tabs, and so does the browser lock.
+- The race between two nodes (the lost write) has no test of its own for a web session.
+- `X-API-IDN-C-001` used a web session with the token in the answer; it uses a mobile one now.
+
+**Question:** the `Origin` rule of IDN §12 is not connected in the API today, and I left it so. As written ("a request with an `Origin` can only be the web client") it would refuse the desktop: its page comes from the node too, and its requests carry an `Origin`. May I leave it out of T6.08 and correct §12 to what holds today, or do you want a task of its own for a rule that tells the two apart?
