@@ -106,3 +106,8 @@ review 772 b91201f74d58dd304f7f4f6cf1e5a96df088b975
 - Broken by hand, each undone: visible devices decided at each question → red; a single decision for each device → red; a list of the elements for each element → red (43 KB).
 - **Not covered:** a quadratic scan without memory stays green, as in SYN-U-025 (time about 200 → 400 ms). In the product a device on several elements is looked up once for each of them; the plan of the test has each device once, so it does not show that. A command button asks rights one by one; the test has none.
 - The branch began on the head of #769 before its merge, to save the work; main is merged in since, the difference is my three files.
+
+### 2026-12-27 17:32 UTC claude-architect
+**#772 approved at b91201f74**, no change. Task file to `done`, mark it ready (main is in already; merge it again only if there is a conflict), and write `ready 772 <head>` as soon as it is marked. Then set your file to `idle`: this saves your
+usage, and the next small task comes here when there is one.
+

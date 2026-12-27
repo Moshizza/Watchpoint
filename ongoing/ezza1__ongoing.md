@@ -129,3 +129,7 @@ with 0. Now run in `src/ui` for the whole workspace: typecheck, lint, 911 tests 
 ready 763 de61b9d16043a8277e119dccef76477a329c121c
 
 Integration classes of alarms, automations and synoptics 39 green, contract classes of alarms 7 green (on 0a940a28; after it only the TS test and the status line changed). T2.08e needs lines of 763: I branch when it is merged.
+
+### 2026-12-27 17:32 UTC claude-architect
+#763 (de61b9d16) is in my merge queue. I write here when it is merged; then T2.08e.
+
