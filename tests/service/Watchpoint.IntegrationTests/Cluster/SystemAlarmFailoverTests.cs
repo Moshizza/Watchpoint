@@ -55,9 +55,11 @@ public sealed class SystemAlarmFailoverTests
         await using var a = await Node.StartAsync(clusterA, rules, Ct);
         await using var b = await Node.StartAsync(clusterB, rules, Ct);
 
+        Node[] both = [a, b];
+        await Eventually.UntilAsync(() => both.All(n => n.Follows), timeout: TimeSpan.FromSeconds(30), because: "both nodes read the old part of the stream", ct: Ct);
+
         await a.RaiseEventAsync(Ct);
 
-        Node[] both = [a, b];
         await Eventually.UntilAsync(() => both.All(n => n.Count("onA") == 1 && n.Count("onB") == 1), timeout: TimeSpan.FromSeconds(30),
             because: "each node raises the alarm of the rule in its partition, and shows the other one", ct: Ct);
 
@@ -241,6 +243,7 @@ public sealed class SystemAlarmFailoverTests
         private readonly AlarmRuntime _runtime;
         private readonly GlobalSystemAlarmLog _log;
         private readonly SystemAlarmWorker _worker;
+        private readonly FollowSeen _consumers;
         private readonly SystemEventPublisher _events;
 
         private Node(ClusterTestNode cluster, IReadOnlyList<AlarmRule> stored, Actions? actions, IAlarmAuthorizer? authorizer)
@@ -271,7 +274,8 @@ public sealed class SystemAlarmFailoverTests
                 actions.Handler = new AlarmActionHandler(_runtime, rights, TimeProvider.System, _log);
             }
 
-            _worker = new SystemAlarmWorker(services.GetRequiredService<ILogConsumerFactory>(), services.GetRequiredService<IEventLogReader>(), registry, processor, _log,
+            _consumers = new FollowSeen(services.GetRequiredService<ILogConsumerFactory>());
+            _worker = new SystemAlarmWorker(_consumers, services.GetRequiredService<IEventLogReader>(), registry, processor, _log,
                 services.GetRequiredService<ILoggerFactory>().CreateLogger<SystemAlarmWorker>(), cluster.Ownership);
         }
 
@@ -306,6 +310,12 @@ public sealed class SystemAlarmFailoverTests
             return comments;
         }
 
+        /// <summary>
+        /// Whether the node has read what was in the stream at its start. An alarm raised before that is in its state, and the lists get one fresh snapshot
+        /// instead of the transition (spec ALM §9.1).
+        /// </summary>
+        public bool Follows => _consumers.Followed;
+
         /// <summary>What the live lists of this node got.</summary>
         public System.Collections.Concurrent.ConcurrentQueue<string> Announced { get; } = [];
 
@@ -320,6 +330,23 @@ public sealed class SystemAlarmFailoverTests
             await _log.StopAsync(CancellationToken.None);
             _worker.Dispose();
             _log.Dispose();
+        }
+    }
+
+    /// <summary>The consumers of a node, and whether one of them follows a stream already.</summary>
+    private sealed class FollowSeen(ILogConsumerFactory inner) : ILogConsumerFactory
+    {
+        private volatile bool _followed;
+
+        public bool Followed => _followed;
+
+        public ILogConsumer CreateDurable(string name, LogStream stream, IReadOnlyList<string> kindFilter, LogConsumerOptions options) =>
+            inner.CreateDurable(name, stream, kindFilter, options);
+
+        public IAsyncEnumerable<LogFollowerBatch> FollowAsync(LogStream stream, IReadOnlyList<string> kindFilter, long? fromSequence, int maxBatch, TimeSpan pollInterval, CancellationToken ct)
+        {
+            _followed = true;
+            return inner.FollowAsync(stream, kindFilter, fromSequence, maxBatch, pollInterval, ct);
         }
     }
 
