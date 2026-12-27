@@ -211,7 +211,7 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         // Restart: only the records after the last acknowledged one are read, and nothing is stored twice.
         var second = Enumerable.Range(41, 10).Select(n => Envelope(node, RecordKinds.Event, Forced(n), door)).ToList();
         await writer.AppendAsync(second, Ct);
-        await node.StartServiceAsync(ct: Ct);
+        var restarted = await node.StartServiceAsync(ct: Ct);
         (await node.WaitForCountAsync(Count, 52, Wait, Ct)).ShouldBe(52);
         node.Logs.WithEventId(3201).Any(l => Equals(l.Properties["Consumer"], "his-events") && Equals(l.Properties["Sequence"], 41L)).ShouldBeTrue("the restarted consumer must resume after the last acknowledged record");
 
@@ -220,7 +220,8 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         (await node.CountAsync("SELECT count(*) FROM wp_history.events WHERE seq > 0 AND source_name = 'Door' AND location_names = ARRAY['Site', 'Floor']", Ct)).ShouldBe(50);
         (await node.CountAsync("SELECT count(*) FROM wp_history.events WHERE kind = 'identity.accountLocked' AND personal ? 'user' AND NOT payload ? 'user'", Ct)).ShouldBe(1);
 
-        // The process dies between the commit and the acknowledgement: the records come again and are stored once.
+        // The process dies between the commit and the acknowledgement: the records come again and are stored once. It is the only reader, as the lease says.
+        await restarted.StopAsync(Ct);
         var third = Enumerable.Range(51, 25).Select(n => Envelope(node, RecordKinds.Event, Forced(n), door)).ToList();
         await writer.AppendAsync(third, Ct);
         using var crashed = new CancellationTokenSource();

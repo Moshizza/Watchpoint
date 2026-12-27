@@ -4,7 +4,7 @@ import type { DeviceStateView } from '@watchpoint/live';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { DrawItem } from './drawList.ts';
-import { bucketSeconds, replaced, returned, trendOf, type Sample, type Trend } from './series.ts';
+import { bucketSeconds, replaced, returned, since, trendOf, type Sample, type Trend } from './series.ts';
 
 /** The server's limit of one request (spec HIS §7.1). */
 const perRequest = 100;
@@ -187,14 +187,14 @@ export function useTrends(
   }
 
   const drawing = useMemo(() => {
-    const history = new Map<string, Sample[]>();
+    const history = new Map<string, { readonly at: number; readonly points: Sample[] }>();
     answers.forEach((answer, i) => {
       for (const line of answer.data?.series ?? []) {
         if (line.points !== null) {
-          history.set(
-            keyOf(line.device, line.property, batches[i]?.minutes ?? 0),
-            line.points.map((p) => ({ time: Date.parse(p.time), value: p.avg })),
-          );
+          history.set(keyOf(line.device, line.property, batches[i]?.minutes ?? 0), {
+            at: answer.at,
+            points: line.points.map((p) => ({ time: Date.parse(p.time), value: p.avg })),
+          });
         }
       }
     });
@@ -204,15 +204,16 @@ export function useTrends(
     const drawn: { id: string; past: Sample[]; samples: Sample[]; bucket: number; line: (typeof lines)[number] }[] = [];
     for (const line of lines) {
       const key = keyOf(line.device, line.property, line.minutes);
-      const past = history.get(key);
+      const answer = history.get(key);
       // A line the server does not give has no trend, whatever the live values say.
-      if (!connected || past === undefined) {
+      if (!connected || answer === undefined) {
         continue;
       }
+      const past = answer.points;
       const bucket = bucketSeconds(line.minutes);
       const device = devices.get(line.device);
       const value = numberOf(device, line.property);
-      let samples = live.get(key) ?? [];
+      let samples = since(live.get(key) ?? [], answer.at);
       const slot = (time: number) => Math.floor(time / (bucket * 1_000));
       if (value !== undefined) {
         samples = [
