@@ -20,8 +20,11 @@ internal sealed class GapRecorder(IHistoryStore store, TimeProvider time) : IDis
     /// <summary>How often a change is made anew because another node wrote. That happens once, when the consumer changes the node.</summary>
     private const int Attempts = 3;
 
+    /// <summary>More than the clocks of two nodes differ (spec CLU §4.7). Something known from longer before a gap is of a copy of the log that is read again.</summary>
+    private static readonly TimeSpan _clockSkew = TimeSpan.FromSeconds(10);
+
     private readonly SemaphoreSlim _one = new(1, 1);
-    private HashSet<(Guid EntityId, string Path)>? _open;
+    private Dictionary<(Guid EntityId, string Path), DateTimeOffset>? _open; // since when each gap lasts
     private HistoryLogPosition _position;
 
     /// <summary>Forgets what is remembered: another node may have recorded since.</summary>
@@ -46,14 +49,14 @@ internal sealed class GapRecorder(IHistoryStore store, TimeProvider time) : IDis
             open =>
             [
                 .. still.Select(id => new KnownFrom(id, HistoryGaps.Disabled, false, since, _position)),
-                .. open.Where(g => g.Path == HistoryGaps.Disabled && !still.Contains(g.EntityId)).Select(g => new KnownFrom(g.EntityId, g.Path, true, since, _position)),
+                .. open.Keys.Where(g => g.Path == HistoryGaps.Disabled && !still.Contains(g.EntityId)).Select(g => new KnownFrom(g.EntityId, g.Path, true, since, _position)),
             ],
             ct);
     }
 
     public void Dispose() => _one.Dispose();
 
-    private async Task ChangeAsync(Func<HashSet<(Guid EntityId, string Path)>, IReadOnlyList<KnownFrom>> make, CancellationToken ct)
+    private async Task ChangeAsync(Func<Dictionary<(Guid EntityId, string Path), DateTimeOffset>, IReadOnlyList<KnownFrom>> make, CancellationToken ct)
     {
         await _one.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -63,7 +66,7 @@ internal sealed class GapRecorder(IHistoryStore store, TimeProvider time) : IDis
                 if (_open is null)
                 {
                     var state = await store.BeginGapsAsync(time.GetUtcNow(), ct).ConfigureAwait(false);
-                    (_open, _position) = ([.. state.Open], state.Position);
+                    (_open, _position) = (state.Open.ToDictionary(g => (g.EntityId, g.Path), g => g.Started), state.Position);
                 }
 
                 var states = make(_open);
@@ -73,13 +76,21 @@ internal sealed class GapRecorder(IHistoryStore store, TimeProvider time) : IDis
                     return;
                 }
 
-                var position = states[^1].Position;
+                var position = states.Aggregate(_position, (last, s) => s.Position.IsAfter(last) ? s.Position : last);
                 var open = await store.WriteGapsAsync(new HistoryGapChange(_position, position, ends, gaps), ct).ConfigureAwait(false);
                 if (open is not null)
                 {
-                    // As the database has it now: it may have refused an end, or gone on with an earlier gap.
-                    _open.ExceptWith(ends.Select(e => (e.EntityId, e.Path)));
-                    _open.UnionWith(open);
+                    // As the database has it now: a gap may go on with an earlier one.
+                    foreach (var key in ends.Select(e => (e.EntityId, e.Path)).Concat(gaps.Select(g => (g.EntityId, g.Path))))
+                    {
+                        _open.Remove(key);
+                    }
+
+                    foreach (var gap in open)
+                    {
+                        _open[(gap.EntityId, gap.Path)] = gap.Started;
+                    }
+
                     _position = position;
                     return;
                 }
@@ -97,7 +108,7 @@ internal sealed class GapRecorder(IHistoryStore store, TimeProvider time) : IDis
         }
     }
 
-    private static (List<HistoryGapEnd> Ends, List<HistoryGap> Gaps) Fold(HashSet<(Guid EntityId, string Path)> open, IReadOnlyList<KnownFrom> states)
+    private static (List<HistoryGapEnd> Ends, List<HistoryGap> Gaps) Fold(Dictionary<(Guid EntityId, string Path), DateTimeOffset> open, IReadOnlyList<KnownFrom> states)
     {
         List<HistoryGapEnd> ends = [];
         List<HistoryGap> gaps = [];
@@ -107,8 +118,9 @@ internal sealed class GapRecorder(IHistoryStore store, TimeProvider time) : IDis
         {
             var key = (s.EntityId, s.Path);
             var has = latest.TryGetValue(key, out var place);
-            var lasts = has ? gaps[place].Ended is null : open.Contains(key) && !ended.Contains(key);
-            if (s.Known == !lasts)
+            DateTimeOffset? since = has ? (gaps[place].Ended is null ? gaps[place].Started : null)
+                : open.TryGetValue(key, out var started) && !ended.Contains(key) ? started : null;
+            if (s.Known ? since is null || s.Time < since - _clockSkew : since is not null)
             {
                 continue;
             }
@@ -116,14 +128,14 @@ internal sealed class GapRecorder(IHistoryStore store, TimeProvider time) : IDis
             if (s.Known && has)
             {
                 // Two nodes stamp the records before and after a failover: a gap never ends before it began.
-                gaps[place] = gaps[place] with { Ended = s.Time > gaps[place].Started ? s.Time : gaps[place].Started };
+                gaps[place] = gaps[place] with { Ended = s.Time > since ? s.Time : since };
             }
             else if (s.Known)
             {
                 ends.Add(new HistoryGapEnd(s.EntityId, s.Path, s.Time));
                 ended.Add(key);
             }
-            else if (has && s.Time < gaps[place].Started + HistoryGaps.Merged)
+            else if (has && s.Time >= gaps[place].Started && s.Time < gaps[place].Started + HistoryGaps.Merged)
             {
                 gaps[place] = gaps[place] with { Ended = null };
             }

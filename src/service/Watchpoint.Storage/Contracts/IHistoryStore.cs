@@ -127,10 +127,10 @@ public interface IHistoryStore
     /// <param name="change">The change.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>
-    /// Which entities and paths of the change have a gap that lasts now; <see langword="null"/> when the gaps are not at the expected place, because
+    /// The gaps of the entities and paths of the change that last now; <see langword="null"/> when the gaps are not at the expected place, because
     /// another node wrote: nothing was stored.
     /// </returns>
-    Task<IReadOnlyList<(Guid EntityId, string Path)>?> WriteGapsAsync(HistoryGapChange change, CancellationToken ct);
+    Task<IReadOnlyList<HistoryGap>?> WriteGapsAsync(HistoryGapChange change, CancellationToken ct);
 
     /// <summary>Returns where every device belonged when it was last compared (<see cref="HistoryHome.Home"/>).</summary>
     /// <param name="ct">Cancellation.</param>

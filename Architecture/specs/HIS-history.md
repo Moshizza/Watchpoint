@@ -301,12 +301,14 @@ The journal is no source for this: it has no event for `unknown`, which is what 
   the gaps and the place in the log it is made up to (`recorded.generation`, `seq`) are stored in one transaction, which first compares the place it
   started from. So a record read again, or late, or by a second node during a takeover changes nothing; a node that was overtaken reads what the other
   one stored and judges again. A takeover in the middle of a gap goes on with it. Gaps are written before the rows of a batch.
-- A copy of a replaced log is of a new generation and is applied again, to the same rows: an end from more than 10 s before the gap that lasts does not
-  close it. (Two nodes' clocks differ by less, CLU §4.7; a gap never ends before it began.)
+- A copy of a replaced log is of a new generation and is applied again, to the same rows, in batches of any size. What it says from more than 10 s before a
+  gap that lasts is passed over: that gap is newer. (Two nodes' clocks differ by less, CLU §4.7; a gap never ends before it began.) **No content of the log
+  can make this write fail**, which would stop the consumer: at most one gap of an entity and path lasts, and an older one that would is left out.
 - **At most one gap in 5 minutes** for a device, server or property: one that begins less than 5 min after the one before **began** goes on with that one.
   So a device that is lost and back all the time has at most 288 rows a day (315,000 or 50 MB in three years, if it never rests), and looks lost for up to
   5 min longer than it was.
-- **Devices are compared with the registry** when it changes, on the node that reads the consumer, with the time of the change. `device_homes` keeps for
+- **Devices are compared with the registry** when it changes, on the node that reads the consumer. Changes are collected for 3 s and compared once, with the
+  time of the first: an import makes hundreds. `device_homes` keeps for
   each device one id for its servers and connection (50,000 devices: written the first time in 0.7 s). A change made in the seconds in which no node reads has the time at which the next one begins.
 - **A pause of every node.** Every 30 s the node that reads the consumer writes `recorded.alive` (now) and `recorded.seen` (up to when the log is written:
   now, or while records wait for the database the time of the oldest). It is one update of one row, 2,880 a day. After a start, and once it has read
@@ -316,7 +318,8 @@ The journal is no source for this: it has no event for `unknown`, which is what 
   After a longer crash the gap begins up to 30 s early.
 - **First start with this table**: nobody recorded gaps before, so everything before it is one gap: a site keeps its old series as they were. Devices and
   servers whose last health event is `wentOffline` are not reachable; one that was `unknown` since before is not found. This reads the health events of the
-  site and is done by the node when it begins to record, not by the schema; until then nothing is carried. Measured with
+  site and is done by the node when it begins to record, not by the schema; until then nothing is carried. It is one transaction without a time limit, for
+  which `his-properties` waits: cut off, it leaves nothing and begins again with the next attempt of the batch. Measured with
   500,000 health events of 20,000 devices in 348 chunks: 2 s, once.
 - **Retention**: a gap goes when it ended longer ago than the longer limit of raw values and aggregates (§8); a deleted device goes with the ones that last
   after the same time. The table holds ids and times, no personal data: the privacy purge and the requests of a person (§12) have nothing to do in it. It is

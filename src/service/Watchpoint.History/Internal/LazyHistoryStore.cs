@@ -57,7 +57,7 @@ internal sealed class LazyHistoryStore(Func<IHistoryStore> create, HistoryConfig
 
     public Task<HistoryGapState> BeginGapsAsync(DateTimeOffset now, CancellationToken ct) => Inner.BeginGapsAsync(now, ct);
 
-    public Task<IReadOnlyList<(Guid EntityId, string Path)>?> WriteGapsAsync(HistoryGapChange change, CancellationToken ct) => Inner.WriteGapsAsync(change, ct);
+    public Task<IReadOnlyList<HistoryGap>?> WriteGapsAsync(HistoryGapChange change, CancellationToken ct) => Inner.WriteGapsAsync(change, ct);
 
     public Task<IReadOnlyDictionary<Guid, Guid?>> GetHomesAsync(CancellationToken ct) => Inner.GetHomesAsync(ct);
 
