@@ -61,6 +61,7 @@ internal class FilesDbContext(DbContextOptions options, StorageContextInfo info)
 
             b.HasIndex(e => e.Sha256);
             b.HasIndex(e => new { e.Category, e.CreatedAt });
+            b.HasIndex(e => e.CreatedAt);
             b.HasIndex(e => e.ExpiresAt);
         });
 
@@ -83,6 +84,16 @@ internal class FilesDbContext(DbContextOptions options, StorageContextInfo info)
             b.Property(e => e.Node).HasColumnName("node_id");
             b.Property(e => e.Sha256).HasColumnName("sha256").HasMaxLength(64).IsFixedLength();
             b.Property(e => e.Revision).HasColumnName("revision");
+            b.Property(e => e.StoredAt).HasColumnName("stored_at");
+            b.Property(e => e.WantedAt).HasColumnName("wanted_at");
+            if (!postgres)
+            {
+                b.Property(e => e.StoredAt).HasConversion<DateTimeOffsetToBinaryConverter>();
+                b.Property(e => e.WantedAt).HasConversion<DateTimeOffsetToBinaryConverter>();
+            }
+
+            // Few rows at a time: what a node asks the others for.
+            b.HasIndex(e => e.WantedAt).HasFilter("wanted_at IS NOT NULL");
         });
 
         modelBuilder.Entity<UploadRecord>(b =>
@@ -124,6 +135,7 @@ internal class FilesDbContext(DbContextOptions options, StorageContextInfo info)
             b.HasKey(e => e.Node);
             b.Property(e => e.Node).HasColumnName("node_id").ValueGeneratedNever();
             b.Property(e => e.StoreId).HasColumnName("store_id");
+            b.Property(e => e.CopiesMissing).HasColumnName("copies_missing");
         });
 
         modelBuilder.Entity<CategoryUsageRecord>(b =>
@@ -195,6 +207,12 @@ internal sealed class BlobRecord
     public string Sha256 { get; set; } = string.Empty;
 
     public long Revision { get; set; }
+
+    /// <summary>Since when the node has the content, verified; <see langword="null"/> when it has not.</summary>
+    public DateTimeOffset? StoredAt { get; set; }
+
+    /// <summary>The node asks the others for it, the latest first: the time of the file, or of who wants to read it now.</summary>
+    public DateTimeOffset? WantedAt { get; set; }
 }
 
 internal sealed class CategoryUsageRecord
@@ -244,4 +262,7 @@ internal sealed class StoreRecord
     public Guid Node { get; set; }
 
     public Guid StoreId { get; set; }
+
+    /// <summary>The contents this node lacked when it last looked.</summary>
+    public long CopiesMissing { get; set; }
 }

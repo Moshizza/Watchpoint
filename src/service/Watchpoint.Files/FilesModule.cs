@@ -8,6 +8,7 @@ using Watchpoint.Files.Contracts;
 using Watchpoint.Files.Internal;
 using Watchpoint.Files.Internal.Access;
 using Watchpoint.Files.Internal.Blobs;
+using Watchpoint.Files.Internal.Copies;
 using Watchpoint.Files.Internal.Http;
 using Watchpoint.Files.Internal.Lifecycle;
 using Watchpoint.Files.Internal.Scanning;
@@ -42,7 +43,9 @@ public static class FilesModule
         services.TryAddSingleton<IDiskSpace, DriveDiskSpace>();
         services.TryAddSingleton(sp => new LocalBlobStore(settings.Directory, sp.GetRequiredService<IDiskSpace>(), settings.MinFreeBytes));
         services.TryAddSingleton<IFileCategories, FileCategories>();
-        services.TryAddSingleton<IFileReplicator, NoopReplicator>();
+        services.TryAddSingleton(sp => sp.GetService<IFileTransport>() is null ? null! : ActivatorUtilities.CreateInstance<FileCopies>(sp));
+        services.TryAddSingleton<IFileReplicator>(sp => (IFileReplicator?)sp.GetService<FileCopies>() ?? new NoopReplicator());
+        services.AddHostedService<FileCopyService>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IFileValidator, ImageValidator>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IFileValidator, SvgSanitizer>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IFileValidator, PdfValidator>());
@@ -103,6 +106,14 @@ public static class FilesModule
         return services.GetRequiredService<StoreIdentity>().CheckAsync(ct);
     }
 
+    /// <summary>Lets this node copy files from and to the others, after the other steps of the start; nothing on a single node.</summary>
+    /// <param name="services">The node service provider.</param>
+    public static void StartCopies(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.GetRequiredService<FileStoreStatus>().Started.TrySetResult();
+    }
+
     private static FilesSettings ReadSettings(IConfigurationSection section, string directory, NodeId node)
     {
         var minFree = Bytes(section, "MinFreeBytes") ?? FilesSettings.DefaultMinFreeBytes;
@@ -122,8 +133,14 @@ public static class FilesModule
                 : throw new InvalidOperationException($"{section.Path}:UnreferencedGrace must be a time of an hour or more, e.g. 1.00:00:00.");
         }
 
+        var rate = Bytes(section, "CopyBytesPerSecond") ?? FilesSettings.DefaultCopyBytesPerSecond;
+        if (rate < 1024 * 1024)
+        {
+            throw new InvalidOperationException($"{section.Path}:CopyBytesPerSecond must be 1048576 (1 MB) or more.");
+        }
+
         return new FilesSettings(directory, node, minFree, quotas, accept, grace, section["AdoptStore"],
-            string.Equals(section["AllowLargeSweep"], "true", StringComparison.OrdinalIgnoreCase));
+            string.Equals(section["AllowLargeSweep"], "true", StringComparison.OrdinalIgnoreCase), rate);
     }
 
     private static IFileScanner Scanner(IConfigurationSection section)
