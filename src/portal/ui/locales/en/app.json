@@ -6,7 +6,9 @@
     "skip": "Skip to content",
     "signOut": "Sign out",
     "tryAgain": "Try again",
-    "more": "Show more"
+    "more": "Show more",
+    "search": "Search",
+    "leave": "Leave it as it is"
   },
   "menu": {
     "start": "Start",
@@ -94,7 +96,6 @@
     "reset": "Reset the second factor",
     "resetText": "This ends the second factor, the password and every session of this person. They get a link by e-mail and start again. Do this only when you are sure that it is this person who asks.",
     "resetYes": "Reset now",
-    "resetNo": "Leave it as it is",
     "resetDone": "The second factor is reset and a link is on its way."
   },
   "role": {
@@ -256,7 +257,8 @@
     "site": "Site {number}",
     "codeUsed": "Code used",
     "codeOpen": "Code not used yet",
-    "codeEnds": "The activation code ends with"
+    "codeEnds": "The activation code ends with",
+    "search": "Number of the order or name of the customer"
   },
   "queue": {
     "title": "Review",
@@ -380,5 +382,162 @@
     "isNotDuplicate": "If the same installation runs in two places, mark it here. Its check-ins are told so from then on.",
     "duplicate": "It runs twice",
     "notDuplicate": "It does not run twice after all"
+  },
+  "codes": {
+    "text": "These codes are shown only now. The portal does not keep them: save them or pass them on before you leave this page.",
+    "one": "This code is shown only now. The old one is over.",
+    "code": "Activation code",
+    "save": "Save as a file"
+  },
+  "orderNew": {
+    "title": "Enter an order",
+    "text": "An order cannot be changed later. A wrong one is cancelled and entered again.",
+    "customer": "Customer (our reference)",
+    "partner": "Partner (our reference), if any",
+    "countries": "Only for these countries",
+    "countriesHint": "Two-letter codes with a space between them, such as MA FR. Leave it empty for all.",
+    "line": "Line {line}",
+    "quantity": "Quantity",
+    "add": "Add a line",
+    "remove": "Remove line {line}",
+    "do": "Enter the order"
+  },
+  "orderImport": {
+    "title": "Import orders",
+    "text": "A CSV file with these columns in any order; the last one is optional. All orders are taken or none.",
+    "file": "CSV file, 256 KB at most",
+    "do": "Import"
+  },
+  "orderCancel": {
+    "action": "Cancel the order",
+    "text": "Its activation codes are good for nothing from now on. Licences that were issued stay until you take them back. This cannot be undone.",
+    "yes": "Cancel it now"
+  },
+  "codeReplace": {
+    "action": "Make a new code",
+    "text": "The code that this site has now ends. If an installation used it already, the new one is for that installation only.",
+    "yes": "Make it now"
+  },
+  "wrongLine": {
+    "line": "Line {line}:",
+    "size": "There is no order in it, or more than 1,000 lines.",
+    "columns": "The columns are not the right ones.",
+    "order": "The number of the order is in use, is not valid, or its lines do not agree.",
+    "customer": "There is no active customer with this reference.",
+    "partner": "There is no active partner with this reference.",
+    "model": "The kind of licence is not known.",
+    "until": "The date is not valid, is over, or is more than 10 years away.",
+    "countries": "The countries are not two-letter codes.",
+    "site": "A site has a number from 1 to 100.",
+    "product": "There is no such product, or it is not sold any more.",
+    "quantity": "The quantity is not valid. An edition or a function is ordered once.",
+    "twice": "This site has an edition or this function already."
+  },
+  "products": {
+    "title": "Products",
+    "text": "What the product codes of an order mean for a licence.",
+    "changeText": "A change counts for new orders only.",
+    "add": "Add a product",
+    "code": "Product code",
+    "gives": "Gives",
+    "sold": "Sold",
+    "disabled": "Not sold any more",
+    "disable": "Not sold any more: a new order cannot name it",
+    "feature": "Key of the function",
+    "featureHint": "It begins with int. or opt., such as int.salto.",
+    "amount": "Number for each piece"
+  },
+  "organisations": {
+    "title": "Customers and partners",
+    "add": "Add a customer or partner",
+    "search": "Name or reference",
+    "none": "Nothing was found.",
+    "reference": "Our reference",
+    "referenceHint": "The number in the ERP. It cannot be changed later.",
+    "kind": "Kind",
+    "kinds": {
+      "customer": "Customer",
+      "partner": "Partner"
+    },
+    "requireSecondFactor": "Everybody of this customer needs a second factor",
+    "disable": "Disabled: nobody of this organisation can sign in, and nothing can be ordered for it",
+    "customersOf": "Customers of this partner",
+    "noCustomers": "This partner looks after no customer yet.",
+    "change": "Change",
+    "addCustomer": "Add the customer",
+    "remove": "Take out",
+    "removeOne": "Take out {name}"
+  },
+  "programs": {
+    "title": "Programs",
+    "text": "A program such as the ERP can bring orders with a token, and nothing else.",
+    "token": "This token is shown only now. Put it into the program:",
+    "add": "Add a program",
+    "createdAt": "Added",
+    "end": "End the token of {name}",
+    "endText": "The program can bring no more orders. This cannot be undone; a new token is a new entry.",
+    "endYes": "End it now",
+    "ended": "Ended"
+  },
+  "audit": {
+    "title": "Record",
+    "at": "Time",
+    "who": "Who",
+    "portal": "The portal",
+    "what": "What",
+    "organisation": "Customer or partner",
+    "details": "Details",
+    "actions": {
+      "account": {
+        "changed": "Account changed",
+        "created": "Account created",
+        "firstAdministrator": "First administrator",
+        "invited": "Invitation sent",
+        "passwordSet": "Password set",
+        "secondFactorOn": "Second factor on",
+        "secondFactorReset": "Second factor reset",
+        "signInFailed": "Sign-in refused",
+        "signedIn": "Signed in"
+      },
+      "flag": {
+        "closed": "Notice closed"
+      },
+      "installation": {
+        "duplicate": "Site runs twice",
+        "keyRegistered": "Key of the site confirmed",
+        "notDuplicate": "Site no longer marked as running twice"
+      },
+      "licence": {
+        "issued": "Licence issued",
+        "revoked": "Licence taken back"
+      },
+      "order": {
+        "cancelled": "Order cancelled",
+        "codeReplaced": "Activation code replaced",
+        "created": "Order entered"
+      },
+      "organisation": {
+        "changed": "Customer or partner changed",
+        "created": "Customer or partner added"
+      },
+      "partner": {
+        "customerAdded": "Customer given to a partner",
+        "customerRemoved": "Customer taken from a partner"
+      },
+      "product": {
+        "set": "Product changed"
+      },
+      "request": {
+        "received": "Licence request received",
+        "approved": "Licence request approved",
+        "assigned": "Licence request taken on or given back",
+        "correctionAsked": "Correction asked for",
+        "rejected": "Licence request rejected"
+      },
+      "serviceAccount": {
+        "created": "Program added",
+        "disabled": "Token of a program ended"
+      }
+    }
   }
 }

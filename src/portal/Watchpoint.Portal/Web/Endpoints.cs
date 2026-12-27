@@ -105,7 +105,8 @@ internal static class Endpoints
 
     private static void MapAccounts(RouteGroupBuilder api)
     {
-        api.MapGet("organisations", (Guid? after, Actor actor, AccountService accounts, CancellationToken ct) => accounts.OrganisationsAsync(actor, after, ct))
+        api.MapGet("organisations", async (string? kind, string? search, string? reference, Guid? after, Actor actor, AccountService accounts, CancellationToken ct) =>
+            QueryName.TryRead<OrganisationKind>(kind, out var wanted) ? Results.Ok(await accounts.OrganisationsAsync(actor, wanted, search, reference, after, ct)) : Problems.Invalid.ToResult())
             .Needs(Permission.ReadOrganisations).Answers<IReadOnlyList<OrganisationView>>("listOrganisations");
         api.MapPost("organisations", async (NewOrganisation request, Actor actor, AccountService accounts, CancellationToken ct) =>
             (await accounts.AddOrganisationAsync(actor, request, ct)).ToResult(o => Results.Created($"/api/v1/organisations/{o.Id}", o))).Needs(Permission.WriteOrganisations).Answers<OrganisationView>("addOrganisation", StatusCodes.Status201Created);
@@ -136,7 +137,9 @@ internal static class Endpoints
 
         api.MapGet("audit", async (long? before, PortalDbContext db, CancellationToken ct) =>
             await db.Audit.AsNoTracking().Where(a => before == null || a.Id < before).OrderByDescending(a => a.Id).Take(100)
-                .Select(a => new AuditView(a.Id, a.At, a.ActorId, a.Action, a.SubjectId, a.OrganisationId, a.Details)).ToListAsync(ct)).Needs(Permission.ReadAudit).Answers<IReadOnlyList<AuditView>>("listAudit");
+                .Select(a => new AuditView(a.Id, a.At, a.ActorId,
+                    db.Users.Where(u => u.Id == a.ActorId).Select(u => u.DisplayName).FirstOrDefault() ?? db.ServiceAccounts.Where(s => s.Id == a.ActorId).Select(s => s.Name).FirstOrDefault(),
+                    a.Action, a.SubjectId, a.OrganisationId, db.Organisations.Where(o => o.Id == a.OrganisationId).Select(o => o.Name).FirstOrDefault(), a.Details)).ToListAsync(ct)).Needs(Permission.ReadAudit).Answers<IReadOnlyList<AuditView>>("listAudit");
     }
 
     private static IResult Stage(Outcome<SessionStage> outcome) => outcome.ToResult(stage => Results.Ok(new StageView(stage)));
@@ -155,4 +158,5 @@ internal static class Endpoints
     }
 }
 
-internal sealed record AuditView(long Id, DateTimeOffset At, Guid? ActorId, string Action, Guid? SubjectId, Guid? OrganisationId, string Details);
+internal sealed record AuditView(
+    long Id, DateTimeOffset At, Guid? ActorId, string? ActorName, string Action, Guid? SubjectId, Guid? OrganisationId, string? OrganisationName, string Details);

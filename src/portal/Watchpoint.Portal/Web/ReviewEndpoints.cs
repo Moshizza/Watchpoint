@@ -12,11 +12,9 @@ internal static class ReviewEndpoints
     {
         var api = routes.MapGroup("/api/v1");
         api.MapGet("requests", async (string? status, string? installation, bool? open, bool? mine, Guid? after, bool? newest, Actor actor, ReviewService review, CancellationToken ct) =>
-        {
-            // By name as in the answers, not by number.
-            RequestStatus? wanted = Enum.TryParse<RequestStatus>(status, ignoreCase: true, out var known) && status.All(char.IsAsciiLetter) ? known : null;
-            return status is not null && wanted is null ? Problems.Invalid.ToResult() : Results.Ok(await review.RequestsAsync(actor, new RequestFilter(wanted, installation, open ?? false, mine ?? false), after, newest ?? false, ct));
-        }).Needs(Permission.ReadRequests).Answers<IReadOnlyList<RequestRow>>("listRequests");
+            QueryName.TryRead<RequestStatus>(status, out var wanted)
+                ? Results.Ok(await review.RequestsAsync(actor, new RequestFilter(wanted, installation, open ?? false, mine ?? false), after, newest ?? false, ct))
+                : Problems.Invalid.ToResult()).Needs(Permission.ReadRequests).Answers<IReadOnlyList<RequestRow>>("listRequests");
         api.MapGet("requests/{id:guid}/review", async (Guid id, Actor actor, ReviewService review, CancellationToken ct) =>
             (await review.RequestAsync(actor, id, ct)).ToResult()).Needs(Permission.ReadRequests).Answers<RequestView>("getRequest");
         api.MapPost("requests/{id:guid}/comments", async (Guid id, NewComment comment, Actor actor, ReviewService review, CancellationToken ct) =>

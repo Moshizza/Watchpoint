@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { type Schema, result } from '../api.ts';
 import { Badge } from './Badge.tsx';
 import { useFormat } from './format.ts';
-import { Problem } from './forms.tsx';
+import { Problem, Search } from './forms.tsx';
 import { Loading, Title } from './Frame.tsx';
 import { useApi } from './session.tsx';
 import { Facts, More, Row, Table, usePages } from './Table.tsx';
@@ -25,15 +25,18 @@ export function OrderBadge({ order }: { order: Order }) {
   );
 }
 
-/** The orders that a person sees: a partner those it placed (LPT-U-057). */
+/** The orders that a person sees, the newest first: a partner those it placed (LPT-U-057). */
 export function Orders({ children }: { children?: ReactNode }) {
   const t = useT();
   const api = useApi();
   const format = useFormat();
+  const [search, setSearch] = useState('');
   const orders = usePages(
-    ['orders'],
+    ['orders', 'list', search],
     (after: string | undefined) =>
-      result(api.client.GET('/api/v1/orders', { params: { query: after === undefined ? {} : { after } } })),
+      result(
+        api.client.GET('/api/v1/orders', { params: { query: { ...(search && { search }), ...(after && { after }) } } }),
+      ),
     (last) => last.id,
   );
   const lines = orders.data?.pages.flat() ?? [];
@@ -41,6 +44,7 @@ export function Orders({ children }: { children?: ReactNode }) {
     <>
       <Title>{t('orders.title')}</Title>
       {children}
+      <Search label={t('orders.search')} search={setSearch} />
       {orders.error !== null && <Problem error={orders.error} />}
       {orders.isPending ? (
         <Loading />
@@ -78,7 +82,7 @@ export function Orders({ children }: { children?: ReactNode }) {
   );
 }
 
-export function useOrder(id: string) {
+function useOrder(id: string) {
   const api = useApi();
   return useQuery({
     queryKey: ['orders', id],
@@ -86,7 +90,14 @@ export function useOrder(id: string) {
   });
 }
 
-export function OrderPage() {
+/** One order; the staff has `more` of it, and of each of its sites. */
+export function OrderPage({
+  more,
+  moreOfSite,
+}: {
+  more?: (order: Order) => ReactNode;
+  moreOfSite?: (order: Order, site: Schema['OrderSiteView']) => ReactNode;
+}) {
   const t = useT();
   const { id = '' } = useParams();
   const order = useOrder(id);
@@ -103,13 +114,16 @@ export function OrderPage() {
       <Title>{t('orders.titleOf', { number: order.data.number })}</Title>
       <OrderFacts order={order.data} />
       {order.data.sites.map((site) => (
-        <OrderSite key={site.number} site={site} />
+        <OrderSite key={site.number} site={site}>
+          {moreOfSite?.(order.data, site)}
+        </OrderSite>
       ))}
+      {more?.(order.data)}
     </>
   );
 }
 
-export function OrderFacts({ order }: { order: Order }) {
+function OrderFacts({ order }: { order: Order }) {
   const t = useT();
   const format = useFormat();
   return (
@@ -128,7 +142,7 @@ export function OrderFacts({ order }: { order: Order }) {
 }
 
 /** The part of an order for one site. A code was shown once, to whoever entered the order: here is only its end. */
-export function OrderSite({ site, children }: { site: Schema['OrderSiteView']; children?: ReactNode }) {
+function OrderSite({ site, children }: { site: Schema['OrderSiteView']; children?: ReactNode }) {
   const t = useT();
   const format = useFormat();
   const heading = `order-site-${site.number}`;

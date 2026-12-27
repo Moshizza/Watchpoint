@@ -247,6 +247,27 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "reference",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -660,6 +681,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "listProducts",
         "parameters": [
           {
             "name": "after",
@@ -689,6 +711,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "setProduct",
         "requestBody": {
           "content": {
             "application/json": {
@@ -701,7 +724,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductView"
+                }
+              }
+            }
           }
         }
       }
@@ -719,6 +749,13 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -742,6 +779,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "addOrder",
         "requestBody": {
           "content": {
             "application/json": {
@@ -753,8 +791,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderView"
+                }
+              }
+            }
           }
         }
       }
@@ -795,6 +840,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "importOrders",
         "requestBody": {
           "content": {
             "text/csv": {
@@ -807,7 +853,17 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OrderView"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -817,6 +873,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "cancelOrder",
         "parameters": [
           {
             "name": "id",
@@ -830,7 +887,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderView"
+                }
+              }
+            }
           }
         }
       }
@@ -840,6 +904,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "replaceCode",
         "parameters": [
           {
             "name": "id",
@@ -862,7 +927,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderSiteView"
+                }
+              }
+            }
           }
         }
       }
@@ -872,6 +944,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "listServiceAccounts",
         "responses": {
           "200": {
             "description": "OK",
@@ -892,6 +965,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "addServiceAccount",
         "requestBody": {
           "content": {
             "application/json": {
@@ -904,7 +978,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceAccountView"
+                }
+              }
+            }
           }
         }
       }
@@ -914,6 +995,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "endServiceAccount",
         "parameters": [
           {
             "name": "id",
@@ -926,8 +1008,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -1636,9 +1718,11 @@
           "id",
           "at",
           "actorId",
+          "actorName",
           "action",
           "subjectId",
           "organisationId",
+          "organisationName",
           "details"
         ],
         "type": "object",
@@ -1658,6 +1742,12 @@
             ],
             "format": "uuid"
           },
+          "actorName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "action": {
             "type": "string"
           },
@@ -1674,6 +1764,12 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "organisationName": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "details": {
             "type": "string"
@@ -2623,6 +2719,27 @@
           "partner"
         ]
       },
+      "OrganisationName": {
+        "required": [
+          "id",
+          "reference",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "OrganisationView": {
         "required": [
           "id",
@@ -2660,8 +2777,7 @@
               "array"
             ],
             "items": {
-              "type": "string",
-              "format": "uuid"
+              "$ref": "#/components/schemas/OrganisationName"
             }
           }
         },

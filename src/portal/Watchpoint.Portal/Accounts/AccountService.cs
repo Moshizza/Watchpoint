@@ -10,7 +10,9 @@ using Watchpoint.Portal.Web;
 
 namespace Watchpoint.Portal.Accounts;
 
-internal sealed record OrganisationView(Guid Id, string Kind, string Reference, string Name, bool RequireSecondFactor, bool Disabled, IReadOnlyList<Guid>? Customers);
+internal sealed record OrganisationView(Guid Id, string Kind, string Reference, string Name, bool RequireSecondFactor, bool Disabled, IReadOnlyList<OrganisationName>? Customers);
+
+internal sealed record OrganisationName(Guid Id, string Reference, string Name);
 
 internal sealed record NewOrganisation(OrganisationKind Kind, string Reference, string Name, bool RequireSecondFactor);
 
@@ -29,8 +31,10 @@ internal sealed class AccountService(PortalDbContext db, UserManager<PortalUser>
     private const int LinksPerDay = 5;
     private static readonly TimeSpan _linkEvery = TimeSpan.FromMinutes(5);
 
-    public async Task<IReadOnlyList<OrganisationView>> OrganisationsAsync(Actor actor, Guid? after, CancellationToken ct) =>
-        await ViewsAsync(db.OrganisationsOf(actor).Where(o => after == null || o.Id > after).OrderBy(o => o.Id).Take(PageSize), actor, ct);
+    /// <summary>The organisations a person sees; <paramref name="search"/> is a part of the name or of the company's number for them, <paramref name="reference"/> the whole number.</summary>
+    public async Task<IReadOnlyList<OrganisationView>> OrganisationsAsync(Actor actor, OrganisationKind? kind, string? search, string? reference, Guid? after, CancellationToken ct) =>
+        await ViewsAsync(db.OrganisationsOf(actor).Where(o => (kind == null || o.Kind == kind) && (after == null || o.Id > after) && (reference == null || o.Reference == reference)
+                && (search == null || EF.Functions.ILike(o.Name, SearchText.Pattern(search), SearchText.Escape) || EF.Functions.ILike(o.Reference, SearchText.Pattern(search), SearchText.Escape))).OrderBy(o => o.Id).Take(PageSize), actor, ct);
 
     public async Task<Outcome<OrganisationView>> OrganisationAsync(Actor actor, Guid id, CancellationToken ct) =>
         await ViewsAsync(db.OrganisationsOf(actor).Where(o => o.Id == id), actor, ct) is [var found] ? found : Problems.NotFound;
@@ -341,7 +345,8 @@ internal sealed class AccountService(PortalDbContext db, UserManager<PortalUser>
         var rows = await query.Select(o => new
         {
             Organisation = o,
-            Customers = db.PartnerCustomers.Where(p => p.PartnerId == o.Id).Select(p => p.CustomerId).ToList(),
+            Customers = db.PartnerCustomers.Where(p => p.PartnerId == o.Id)
+                .Join(db.Organisations, p => p.CustomerId, c => c.Id, (p, c) => new OrganisationName(c.Id, c.Reference, c.Name)).ToList(),
         }).AsNoTracking().ToListAsync(ct);
         return [.. rows.Select(r => new OrganisationView(
             r.Organisation.Id,

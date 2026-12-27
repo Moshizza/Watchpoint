@@ -6,7 +6,9 @@
     "skip": "Aller au contenu",
     "signOut": "Se déconnecter",
     "tryAgain": "Réessayer",
-    "more": "Afficher plus"
+    "more": "Afficher plus",
+    "search": "Rechercher",
+    "leave": "Laisser tel quel"
   },
   "menu": {
     "start": "Accueil",
@@ -94,7 +96,6 @@
     "reset": "Réinitialiser le second facteur",
     "resetText": "Cela met fin au second facteur, au mot de passe et à toutes les sessions de cette personne. Elle reçoit un lien par e-mail et recommence. Ne le faites que si vous êtes sûr que c’est bien elle qui le demande.",
     "resetYes": "Réinitialiser maintenant",
-    "resetNo": "Laisser tel quel",
     "resetDone": "Le second facteur est réinitialisé et un lien est en route."
   },
   "role": {
@@ -256,7 +257,8 @@
     "site": "Site {number}",
     "codeUsed": "Code utilisé",
     "codeOpen": "Code pas encore utilisé",
-    "codeEnds": "Le code d’activation se termine par"
+    "codeEnds": "Le code d’activation se termine par",
+    "search": "Numéro de la commande ou nom du client"
   },
   "queue": {
     "title": "Examen",
@@ -380,5 +382,162 @@
     "isNotDuplicate": "Si la même installation fonctionne à deux endroits, signalez-le ici. Ses contacts en sont alors informés.",
     "duplicate": "Elle fonctionne en double",
     "notDuplicate": "Elle ne fonctionne pas en double"
+  },
+  "codes": {
+    "text": "Ces codes ne s’affichent que maintenant. Le portail ne les conserve pas : enregistrez-les ou transmettez-les avant de quitter cette page.",
+    "one": "Ce code ne s’affiche que maintenant. L’ancien n’est plus valable.",
+    "code": "Code d’activation",
+    "save": "Enregistrer dans un fichier"
+  },
+  "orderNew": {
+    "title": "Saisir une commande",
+    "text": "Une commande ne peut plus être modifiée. Une commande erronée est annulée puis saisie de nouveau.",
+    "customer": "Client (notre référence)",
+    "partner": "Partenaire (notre référence), s’il y en a un",
+    "countries": "Seulement pour ces pays",
+    "countriesHint": "Codes à deux lettres séparés par une espace, par exemple MA FR. Laissez vide pour tous.",
+    "line": "Ligne {line}",
+    "quantity": "Quantité",
+    "add": "Ajouter une ligne",
+    "remove": "Retirer la ligne {line}",
+    "do": "Enregistrer la commande"
+  },
+  "orderImport": {
+    "title": "Importer des commandes",
+    "text": "Un fichier CSV avec ces colonnes, dans n’importe quel ordre ; la dernière est facultative. Toutes les commandes sont reprises, ou aucune.",
+    "file": "Fichier CSV, 256 Ko au plus",
+    "do": "Importer"
+  },
+  "orderCancel": {
+    "action": "Annuler la commande",
+    "text": "Ses codes d’activation ne sont plus valables. Les licences déjà émises restent jusqu’à ce que vous les retiriez. Cette action est définitive.",
+    "yes": "Annuler maintenant"
+  },
+  "codeReplace": {
+    "action": "Créer un nouveau code",
+    "text": "Le code actuel de ce site prend fin. Si une installation l’a déjà utilisé, le nouveau n’est valable que pour elle.",
+    "yes": "Créer maintenant"
+  },
+  "wrongLine": {
+    "line": "Ligne {line} :",
+    "size": "Il n’y a aucune commande, ou plus de 1 000 lignes.",
+    "columns": "Les colonnes ne sont pas les bonnes.",
+    "order": "Le numéro de commande est déjà utilisé, n’est pas valide, ou ses lignes se contredisent.",
+    "customer": "Aucun client actif n’a cette référence.",
+    "partner": "Aucun partenaire actif n’a cette référence.",
+    "model": "Le type de licence est inconnu.",
+    "until": "La date n’est pas valide, est passée ou se situe dans plus de 10 ans.",
+    "countries": "Les pays ne sont pas des codes à deux lettres.",
+    "site": "Un site a un numéro de 1 à 100.",
+    "product": "Ce produit n’existe pas ou n’est plus vendu.",
+    "quantity": "La quantité n’est pas valide. Une édition ou une fonction se commande une seule fois.",
+    "twice": "Ce site a déjà une édition ou cette fonction."
+  },
+  "products": {
+    "title": "Produits",
+    "text": "Ce que les codes produit d’une commande signifient pour une licence.",
+    "changeText": "Une modification ne vaut que pour les nouvelles commandes.",
+    "add": "Ajouter un produit",
+    "code": "Code produit",
+    "gives": "Donne",
+    "sold": "En vente",
+    "disabled": "N’est plus vendu",
+    "disable": "N’est plus vendu : une nouvelle commande ne peut pas le citer",
+    "feature": "Clé de la fonction",
+    "featureHint": "Elle commence par int. ou opt., par exemple int.salto.",
+    "amount": "Nombre par pièce"
+  },
+  "organisations": {
+    "title": "Clients et partenaires",
+    "add": "Ajouter un client ou un partenaire",
+    "search": "Nom ou référence",
+    "none": "Aucun résultat.",
+    "reference": "Notre référence",
+    "referenceHint": "Le numéro dans l’ERP. Il ne peut plus être modifié.",
+    "kind": "Type",
+    "kinds": {
+      "customer": "Client",
+      "partner": "Partenaire"
+    },
+    "requireSecondFactor": "Toutes les personnes de ce client ont besoin d’un second facteur",
+    "disable": "Désactivé : personne de cette organisation ne peut se connecter, et rien ne peut être commandé pour elle",
+    "customersOf": "Clients de ce partenaire",
+    "noCustomers": "Ce partenaire ne s’occupe encore d’aucun client.",
+    "change": "Modification",
+    "addCustomer": "Ajouter le client",
+    "remove": "Retirer",
+    "removeOne": "Retirer {name}"
+  },
+  "programs": {
+    "title": "Programmes",
+    "text": "Un programme comme l’ERP peut transmettre des commandes avec un jeton, et rien d’autre.",
+    "token": "Ce jeton ne s’affiche que maintenant. Saisissez-le dans le programme :",
+    "add": "Ajouter un programme",
+    "createdAt": "Ajouté",
+    "end": "Mettre fin au jeton de {name}",
+    "endText": "Le programme ne peut plus transmettre de commandes. Cette action est définitive ; un nouveau jeton est une nouvelle entrée.",
+    "endYes": "Y mettre fin maintenant",
+    "ended": "Terminé"
+  },
+  "audit": {
+    "title": "Journal",
+    "at": "Date et heure",
+    "who": "Qui",
+    "portal": "Le portail",
+    "what": "Action",
+    "organisation": "Client ou partenaire",
+    "details": "Détails",
+    "actions": {
+      "account": {
+        "changed": "Compte modifié",
+        "created": "Compte créé",
+        "firstAdministrator": "Premier administrateur",
+        "invited": "Invitation envoyée",
+        "passwordSet": "Mot de passe défini",
+        "secondFactorOn": "Second facteur activé",
+        "secondFactorReset": "Second facteur réinitialisé",
+        "signInFailed": "Connexion refusée",
+        "signedIn": "Connexion"
+      },
+      "flag": {
+        "closed": "Signalement clos"
+      },
+      "installation": {
+        "duplicate": "Site exécuté en double",
+        "keyRegistered": "Clé du site confirmée",
+        "notDuplicate": "Site plus marqué comme exécuté en double"
+      },
+      "licence": {
+        "issued": "Licence émise",
+        "revoked": "Licence retirée"
+      },
+      "order": {
+        "cancelled": "Commande annulée",
+        "codeReplaced": "Code d’activation remplacé",
+        "created": "Commande saisie"
+      },
+      "organisation": {
+        "changed": "Client ou partenaire modifié",
+        "created": "Client ou partenaire ajouté"
+      },
+      "partner": {
+        "customerAdded": "Client confié à un partenaire",
+        "customerRemoved": "Client retiré à un partenaire"
+      },
+      "product": {
+        "set": "Produit modifié"
+      },
+      "request": {
+        "received": "Demande de licence reçue",
+        "approved": "Demande de licence approuvée",
+        "assigned": "Demande de licence prise en charge ou rendue",
+        "correctionAsked": "Correction demandée",
+        "rejected": "Demande de licence rejetée"
+      },
+      "serviceAccount": {
+        "created": "Programme ajouté",
+        "disabled": "Jeton d’un programme supprimé"
+      }
+    }
   }
 }

@@ -3,7 +3,7 @@ import { render } from '@testing-library/react';
 import { initI18n } from '@watchpoint/i18n';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
-import { createApi, type Permission, type Schema, type Session } from '../api.ts';
+import { createApi, type Permission, type Schema, type Session, type WrongLine } from '../api.ts';
 import { ApiContext } from '../shared/session.tsx';
 import { createQueries } from '../shared/start.tsx';
 
@@ -14,8 +14,8 @@ export interface Call {
   token: string | null;
 }
 
-export const refuse = (status: number, code?: string) =>
-  new Response(JSON.stringify(code === undefined ? {} : { code }), {
+export const refuse = (status: number, code?: string, lines?: readonly WrongLine[]) =>
+  new Response(JSON.stringify({ code, lines }), {
     status,
     headers: { 'Content-Type': 'application/problem+json' },
   });
@@ -53,7 +53,7 @@ export function fakePortal(answers: Record<string, (body: unknown) => Response |
   const api = createApi(async (request) => {
     const { pathname, search } = new URL(request.url);
     const text = await request.text();
-    const file = request.headers.get('Content-Type') === 'application/octet-stream';
+    const file = request.headers.get('Content-Type') !== 'application/json';
     const body: unknown = text === '' ? undefined : file ? text : JSON.parse(text);
     portal.calls.push({
       to: `${request.method} ${pathname}${search}`,

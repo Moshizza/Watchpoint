@@ -119,15 +119,15 @@ end all sessions of the person.
 | `POST session/password/forgotten`, `POST session/password` | — | Ask for a link; set the password with it |
 | `GET session/staff` | — | To the company's provider |
 | `DELETE session` | — | Sign out |
-| `GET`/`POST organisations`, `GET`/`PUT organisations/{id}` | `ReadOrganisations` / `WriteOrganisations` | 100 a page, `after` = last id |
+| `GET`/`POST organisations`, `GET`/`PUT organisations/{id}` | `ReadOrganisations` / `WriteOrganisations` | 100 a page, `after` = last id; `kind`, `search` (part of the name or reference), `reference` (the whole one). A partner is shown with its customers |
 | `PUT`/`DELETE organisations/{partner}/customers/{customer}` | `WriteOrganisations` | Partner → customer relation |
 | `GET`/`POST users`, `GET`/`PUT users/{id}` | `ReadUsers` / `WriteUsers` (staff accounts: `WriteStaff`) | Accounts, roles, disable |
 | `POST users/{id}/invitation`, `DELETE users/{id}/second-factor` | `WriteUsers` | Send the link again; reset the second factor and the password |
-| `GET audit` | `ReadAudit` | 100 lines, newest first, `before` = last id |
+| `GET audit` | `ReadAudit` | 100 lines, newest first, `before` = last id, with the names of the person or program and of the organisation |
 
 ## 5. Orders and activation codes (T7.03)
 
-- **Order**: number of the ERP (used once), customer and partner by the company's numbers for them, licence model, `until` (last day of
+- **Order**: number of the ERP (used once; it starts with a letter or digit and has only these and `.`, `_`, `/`, `-`, up to 50, so it is safe in a CSV file), customer and partner by the company's numbers for them, licence model, `until` (last day of
   support for `perpetual`, of the term for `subscription`, of the licence for `trial`, `demo` and `nfr`; at most 10 years ahead), and its
   lines: product code, quantity, site (1 when not given, at most 100). It can have a list of countries that it is for (`countries`, two-letter
   codes with a space between them). An order is not changed: a wrong one is cancelled and entered again.
@@ -148,7 +148,7 @@ end all sessions of the person.
 | Method and path (`/api/v1`) | Permission | Description |
 |---|---|---|
 | `GET`/`PUT products` | `WriteOrders` | Product table; `PUT` adds or changes one code |
-| `GET orders`, `GET orders/{id}` | `ReadOrders` | 100 a page, `after` = last id; a partner sees the orders it placed, never a code |
+| `GET orders`, `GET orders/{id}` | `ReadOrders` | 100 a page, newest first, `after` = last id; `search` (part of the number or of the customer's name); a partner sees the orders it placed, never a code |
 | `POST orders`, `POST orders/import` | `ImportOrders` | One order as JSON; a CSV file. The answer has the codes |
 | `POST orders/{id}/cancel` | `WriteOrders` | Ends its codes |
 | `POST orders/{id}/sites/{number}/code` | `WriteOrders` | A new code in place of a lost one |
@@ -339,9 +339,15 @@ and the portal hands the file out no more. A site that never checks in is not re
   the orders to choose from, with the parts that the site has already chosen, and the draft with its differences and "4/5 parts are the same"
   for every change; approve, reject or ask for a correction with a message; the second person starts with the lines of the first), a comment
   is a note of the team until the person decides otherwise, licences (what was issued last first), taking back on a page of its own, notices (the
-  flags of §6.2) and whether a site runs twice, accounts/orders management (sales), reporting
+  flags of §6.2) and whether a site runs twice, reporting
   (installed base by edition/version/country, renewals pipeline 90/30/7 days, requests volume and
   review time).
+- **Sales and administration**, for the staff with the permission of §4.4 and §5; who only reads gets the same pages without the changes.
+  Orders are entered line by line or imported as a file, and a refusal names each wrong line. The codes are shown on the page after that,
+  and only there, with a button that keeps them in a CSV file (`order`, `site`, `code`). A new code and the end of an order are asked twice.
+  Customers and partners are found by name or reference; a page of each has its data, its people and, of a partner, its customers. The
+  product table, the programs with a token (shown once) and the record are pages of their own; the record shows its details as they were
+  written.
 - **Renewals**: reminders e-mails 90/30/7 days before SUP/subscription end to partner and
   customer admins; renewal orders link to the site; renewal issuance re-uses the current
   footprints (no request needed unless changed) — staff can issue directly from the renewal.

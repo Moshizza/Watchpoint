@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Shouldly;
 using Watchpoint.Portal.Accounts;
+using Watchpoint.Portal.Audit;
 using Xunit;
 
 namespace Watchpoint.Portal.Tests;
@@ -169,6 +170,68 @@ public sealed class AccountsTests(PortalDatabase database)
         }
 
         (await portal.WithDbAsync(db => db.UserRoles.CountAsync(r => r.Role == Roles.StaffAdmin, PortalHarness.Ct))).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task LPT_U_123_Organisations_are_found_by_name_or_reference_and_kind()
+    {
+        await using var portal = await PortalHarness.StartAsync(database);
+        using var sales = await portal.SignedInAsync(null, Roles.StaffSales);
+        var ids = new Dictionary<string, Guid>();
+        foreach (var (kind, reference, name) in new[] { ("customer", "C-1", "Example Bank"), ("customer", "C-10", "Museum"), ("partner", "P-1", "Bank Integrators") })
+        {
+            ids[reference] = (await sales.JsonAsync(HttpMethod.Post, "organisations", new { kind, reference, name, requireSecondFactor = false })).GetProperty("id").GetGuid();
+        }
+
+        (await FoundAsync(sales, "search=bank")).ShouldBe(["C-1", "P-1"], ignoreOrder: true);
+        (await FoundAsync(sales, "search=%20c-1%20")).ShouldBe(["C-1", "C-10"], ignoreOrder: true);
+        (await FoundAsync(sales, "search=bank&kind=partner")).ShouldBe(["P-1"]);
+        (await FoundAsync(sales, "search=C_1")).ShouldBeEmpty();
+        (await sales.StatusAsync(HttpMethod.Get, "organisations?kind=company")).ShouldBe(HttpStatusCode.BadRequest);
+        (await sales.StatusAsync(HttpMethod.Get, "organisations?kind=1")).ShouldBe(HttpStatusCode.BadRequest);
+
+        // The whole reference finds the one, however many have it as a part of theirs.
+        await portal.WithDbAsync(async db =>
+        {
+            db.Organisations.AddRange(Enumerable.Range(100, 101).Select(i => new Organisation { Id = new Guid(i, 0, 0, new byte[8]), Kind = OrganisationKind.Customer, Reference = $"C-1{i}", Name = "Shop" }));
+            return await db.SaveChangesAsync(PortalHarness.Ct);
+        });
+        (await FoundAsync(sales, "search=C-1")).ShouldNotContain("C-1");
+        (await FoundAsync(sales, "reference=C-1&kind=customer")).ShouldBe(["C-1"]);
+        (await FoundAsync(sales, "reference=C-1&kind=partner")).ShouldBeEmpty();
+        (await FoundAsync(sales, "reference=C-")).ShouldBeEmpty();
+
+        // A partner finds its own customers only, and sees them by name.
+        (await sales.StatusAsync(HttpMethod.Put, $"organisations/{ids["P-1"]}/customers/{ids["C-1"]}")).ShouldBe(HttpStatusCode.NoContent);
+        using var partner = await portal.SignedInAsync(await portal.WithDbAsync(db => db.Organisations.SingleAsync(o => o.Reference == "P-1", PortalHarness.Ct)), Roles.PartnerUser);
+        (await FoundAsync(partner, "search=C-1")).ShouldBe(["C-1"]);
+        (await FoundAsync(partner, "reference=C-10")).ShouldBeEmpty();
+        var customer = (await partner.JsonAsync(HttpMethod.Get, $"organisations/{ids["P-1"]}")).GetProperty("customers").EnumerateArray().Single();
+        (customer.GetProperty("id").GetGuid(), customer.GetProperty("reference").GetString(), customer.GetProperty("name").GetString()).ShouldBe((ids["C-1"], "C-1", "Example Bank"));
+
+        static async Task<string?[]> FoundAsync(Browser browser, string query) =>
+            [.. (await browser.JsonAsync(HttpMethod.Get, $"organisations?{query}")).EnumerateArray().Select(o => o.GetProperty("reference").GetString())];
+    }
+
+    [Fact]
+    public async Task LPT_U_124_The_record_has_the_names_of_who_acted_and_of_the_organisation()
+    {
+        await using var portal = await PortalHarness.StartAsync(database);
+        using var administrator = await portal.SignedInAsync(null, Roles.StaffAdmin, Roles.StaffSales);
+        await administrator.JsonAsync(HttpMethod.Post, "organisations", new { kind = "customer", reference = "C-1", name = "Bank", requireSecondFactor = false });
+        await administrator.JsonAsync(HttpMethod.Put, "products", new { code = "WP-PRO", name = "Professional", kind = "edition", value = "professional", amount = 1, disabled = false });
+        var token = (await administrator.JsonAsync(HttpMethod.Post, "service-accounts", new { name = "ERP" })).GetProperty("token").GetString();
+        using var erp = new Browser(portal.Server) { Token = token };
+        await erp.JsonAsync(HttpMethod.Post, "orders", new { number = "SO-1", customer = "C-1", model = "trial", until = DateOnly.FromDateTime(portal.Time.GetUtcNow().UtcDateTime), lines = new[] { new { product = "WP-PRO", quantity = 1 } } });
+        await portal.WithDbAsync(async db =>
+        {
+            db.Record(portal.Time.GetUtcNow(), null, "request.received", null);
+            return await db.SaveChangesAsync(PortalHarness.Ct);
+        });
+
+        (await administrator.JsonAsync(HttpMethod.Get, "audit")).EnumerateArray()
+            .Select(a => $"{a.GetProperty("action")} {a.GetProperty("actorName")} {a.GetProperty("organisationName")}")
+            .ShouldBe(["request.received  ", "order.created ERP Bank", "serviceAccount.created Somebody ", "product.set Somebody ", "organisation.created Somebody Bank"]);
     }
 
     [Fact]

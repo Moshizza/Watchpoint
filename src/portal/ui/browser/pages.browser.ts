@@ -1,6 +1,7 @@
 import { type BrowserContext, expect, type Page, test } from '@playwright/test';
 import axe from 'axe-core';
 import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 const value = (name: string) => {
   const found = process.env[name];
@@ -167,17 +168,22 @@ test('LPT-I-011 a customer signs in, sees its sites, sends a request and invites
   await other.close();
 });
 
-test('LPT-I-011 a reviewer takes a request and approves it', async ({ context, page }) => {
-  // The company's sign-in is not here, so the session comes from the test.
-  const cookies = value('PORTAL_REVIEWER').split('; ');
+/** The company's sign-in is not here, so the session of a member of the staff comes from the test. */
+async function signedIn(context: BrowserContext, who: string) {
   await context.addCookies(
-    cookies.map((cookie) => ({
-      name: cookie.slice(0, cookie.indexOf('=')),
-      value: cookie.slice(cookie.indexOf('=') + 1),
-      url: value('PORTAL_ADDRESS'),
-      secure: true,
-    })),
+    value(who)
+      .split('; ')
+      .map((cookie) => ({
+        name: cookie.slice(0, cookie.indexOf('=')),
+        value: cookie.slice(cookie.indexOf('=') + 1),
+        url: value('PORTAL_ADDRESS'),
+        secure: true,
+      })),
   );
+}
+
+test('LPT-I-011 a reviewer takes a request and approves it', async ({ context, page }) => {
+  await signedIn(context, 'PORTAL_REVIEWER');
   const wrong = await watch(context);
   await page.goto('/staff');
   await expect(page.getByRole('heading', { name: 'Review' })).toBeVisible();
@@ -208,6 +214,76 @@ test('LPT-I-011 a reviewer takes a request and approves it', async ({ context, p
   await page.getByRole('row').filter({ hasText: 'Waits for the browser' }).getByRole('link').click();
   await page.getByRole('link', { name: 'Take the licence back' }).click();
   await accessible(page, 'take back');
+  expect(wrong).toEqual([]);
+});
+
+test('LPT-I-011 sales adds a customer and a product, and imports an order', async ({ context, page }) => {
+  await signedIn(context, 'PORTAL_SELLER');
+  const wrong = await watch(context);
+  const menu = page.getByRole('navigation');
+  await page.goto('/staff');
+  await menu.getByRole('link', { name: 'Customers and partners' }).click();
+  await page.getByRole('link', { name: 'Add a customer or partner' }).click();
+  await page.getByLabel('Our reference').fill('B-77');
+  await page.getByRole('textbox', { name: 'Name' }).fill('Bank of the browser');
+  await accessible(page, 'new customer');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('heading', { name: 'Bank of the browser' })).toBeVisible();
+  await expect(page.getByText('Loading')).toHaveCount(0);
+  await accessible(page, 'customer');
+
+  await menu.getByRole('link', { name: 'Products' }).click();
+  await page.getByRole('link', { name: 'Add a product' }).click();
+  await page.getByLabel('Product code').fill('B/PRO 7');
+  await page.getByRole('textbox', { name: 'Name' }).fill('Professional');
+  await page.getByLabel('Edition').selectOption('Professional');
+  await accessible(page, 'new product');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('link', { name: 'B/PRO 7' }).click();
+  // The address of a product with such a code works for a new visit too.
+  await page.reload();
+  await expect(page.getByLabel('Edition')).toHaveValue('professional');
+
+  await menu.getByRole('link', { name: 'Orders' }).click();
+  await page.getByRole('link', { name: 'Enter an order' }).click();
+  await accessible(page, 'new order');
+  await menu.getByRole('link', { name: 'Orders' }).click();
+  await page.getByRole('link', { name: 'Import orders' }).click();
+  const file = (product: string) => ({
+    name: 'orders.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      `order,customer,partner,model,until,site,product,quantity\nB-1,B-77,,perpetual,${new Date().getUTCFullYear() + 1}-06-30,1,${product},1\n`,
+    ),
+  });
+  await page.getByLabel('CSV file').setInputFiles(file('NONE'));
+  await page.getByRole('button', { name: 'Import' }).click();
+  await expect(page.getByRole('alert')).toContainText('There is no such product');
+  await accessible(page, 'refused import');
+  await page.getByLabel('CSV file').setInputFiles(file('B/PRO 7'));
+  await page.getByRole('button', { name: 'Import' }).click();
+  await expect(page.getByRole('status')).toContainText('shown only now');
+  await accessible(page, 'codes');
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Save as a file' }).click(),
+  ]);
+  expect(readFileSync(await download.path(), 'utf8')).toMatch(/^order,site,code\r\nB-1,1,(?:[0-9A-Z]{5}-?){4}\r\n$/);
+
+  await page.getByRole('link', { name: 'B-1' }).click();
+  await page.getByRole('button', { name: 'Make a new code' }).click();
+  await accessible(page, 'question');
+  await page.getByRole('button', { name: 'Make it now' }).click();
+  await expect(page.getByRole('status')).toContainText('The old one is over');
+  await accessible(page, 'order');
+
+  for (const name of ['Orders', 'Customers and partners', 'Products', 'Staff', 'Programs', 'Record']) {
+    await menu.getByRole('link', { name }).click();
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+    await expect(page.getByText('Loading')).toHaveCount(0);
+    await accessible(page, name);
+  }
+  await expect(page.getByRole('row').filter({ hasText: 'Order entered' }).first()).toContainText('Bank of the browser');
   expect(wrong).toEqual([]);
 });
 

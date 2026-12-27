@@ -6,16 +6,25 @@ export type Session = Schema['SessionView'];
 export type Me = Schema['MeView'];
 export type Permission = Schema['Permission'];
 
+export interface WrongLine {
+  /** 0 when it is about all of them. */
+  line: number;
+  what: string;
+}
+
 /** A refusal of the portal, with the code that the texts explain (spec LPT §15). */
 export class PortalError extends Error {
   readonly status: number;
   readonly code: string;
+  /** What is wrong in which line, when many came at once. */
+  readonly lines: readonly WrongLine[];
 
-  constructor(status: number, code: string) {
+  constructor(status: number, code: string, lines: readonly WrongLine[] = []) {
     super(code);
     this.name = 'PortalError';
     this.status = status;
     this.code = code;
+    this.lines = lines;
   }
 }
 
@@ -81,7 +90,8 @@ export async function result<T>(call: Promise<{ data?: T; error?: unknown; respo
     throw new PortalError(0, 'page.offline');
   }
   if (!answer.response.ok) {
-    throw new PortalError(answer.response.status, codeOf(answer.response.status, answer.error));
+    const { lines } = (answer.error ?? {}) as { lines?: WrongLine[] };
+    throw new PortalError(answer.response.status, codeOf(answer.response.status, answer.error), lines);
   }
   return answer.data as T;
 }
