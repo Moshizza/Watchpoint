@@ -20,11 +20,11 @@ namespace Watchpoint.Configuration.Internal.ImportExport;
 /// </summary>
 internal sealed class BundleImporter(DraftService drafts, IConfigObjectTypeRegistry types, IConfigurationAuthorizer authorizer, ILogger logger, IConfigAudit? audit = null)
 {
-    public async Task<Result<ImportReport>> ImportAsync(ConfigBundle bundle, ImportRequest request, UserId actor, CancellationToken ct)
+    public async Task<Result<ImportReport>> ImportAsync(ConfigBundle bundle, ImportRequest request, UserId actor, CancellationToken ct, BundleFiles? files = null)
     {
         ArgumentNullException.ThrowIfNull(bundle);
         ArgumentNullException.ThrowIfNull(request);
-        if (Check(bundle) is { } invalid)
+        if (Check(bundle, files is not null) is { } invalid)
         {
             return invalid;
         }
@@ -38,8 +38,18 @@ internal sealed class BundleImporter(DraftService drafts, IConfigObjectTypeRegis
             }
         }
 
+        if (files is not null && await files.CheckAsync(ct).ConfigureAwait(false) is { } refused)
+        {
+            return refused;
+        }
+
         var live = new LiveCache(types);
         var (map, matched) = await MapAsync(bundle, request, live, ct).ConfigureAwait(false);
+        foreach (var (id, same) in files?.Same ?? [])
+        {
+            map[id] = same;
+        }
+
         var inBundle = bundle.Objects.Select(o => new ConfigObjectRef(o.Type, map[o.Id])).ToHashSet();
 
         List<ImportItem> items = [];
@@ -98,7 +108,7 @@ internal sealed class BundleImporter(DraftService drafts, IConfigObjectTypeRegis
                 items.Add(new ImportItem(source, target, ImportAction.Create, false));
                 entries.Add(new EntryRequest(target, EntryOperation.Create, null, document));
             }
-            else if (JsonElement.DeepEquals(current.Content, document))
+            else if (files?.BringsNew(obj.Id) != true && JsonElement.DeepEquals(current.Content, document))
             {
                 items.Add(new ImportItem(source, target, ImportAction.Unchanged, false));
             }
@@ -111,8 +121,20 @@ internal sealed class BundleImporter(DraftService drafts, IConfigObjectTypeRegis
         }
 
         DraftId? draftId = null;
+        var newFiles = files?.New(bundle.Objects.Select(o => o.Id).Where(id => !matched.Contains(id))) ?? [];
         if (!request.DryRun)
         {
+            // Before the draft, which references them with its entries: whatever stops the import leaves files nothing uses (FIL §7).
+            if (newFiles.Count > 0)
+            {
+                if (!(await files!.StoreAsync(newFiles, ct).ConfigureAwait(false)).TryGetValue(out var stored, out var refusedFile))
+                {
+                    return refusedFile;
+                }
+
+                entries = [.. entries.Select(e => e with { Content = NodeJson.ToElement(JsonPointers.RemapIds(JsonNode.Parse(e.Content!.Value.GetRawText()), stored)) })];
+            }
+
             var created = await drafts.CreateCoreAsync(request.DraftName ?? LocalizedName.Of("Import"), actor, hidden: false, ct).ConfigureAwait(false);
             if (!created.TryGetValue(out var draft, out var createError))
             {
@@ -134,13 +156,18 @@ internal sealed class BundleImporter(DraftService drafts, IConfigObjectTypeRegis
 
         return new ImportReport(
             Count(ImportAction.Create), Count(ImportAction.Update), Count(ImportAction.Unchanged), Count(ImportAction.Matched), items.Count(i => i.Conflict),
-            items, DraftValidator.Sort(unmapped), secrets, draftId);
+            items, DraftValidator.Sort(unmapped), secrets, draftId, newFiles.Count);
 
         int Count(ImportAction action) => items.Count(i => i.Action == action);
     }
 
-    private Error? Check(ConfigBundle bundle)
+    private Error? Check(ConfigBundle bundle, bool withFiles)
     {
+        if (bundle.Files.Count > 0 && !withFiles)
+        {
+            return Error.Create(ErrorKind.Validation, ConfigurationErrors.ImportInvalidBundle, ("reason", "files"));
+        }
+
         var seen = new HashSet<Guid>();
         for (var i = 0; i < bundle.Objects.Count; i++)
         {

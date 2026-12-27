@@ -238,7 +238,16 @@
     "import": {
       "invalid_bundle": "Le fichier n'est pas un lot de configuration valide.",
       "unmapped_reference": "Le fichier fait référence à {type} {id}, qui n'a pas pu être associé.",
-      "invalid_table": "Ce fichier ne peut pas être importé ({reason}). Exportez à nouveau la liste et conservez sa deuxième ligne de clés de champs."
+      "invalid_table": "Ce fichier ne peut pas être importé ({reason}). Exportez à nouveau la liste et conservez sa deuxième ligne de clés de champs.",
+      "file_missing": "« {document} » utilise le fichier {file}, qui n'est pas dans le lot. Exportez-le à nouveau.",
+      "file_changed": "Le fichier « {file} » de « {document} » est endommagé ou a été modifié après l'export. Exportez-le à nouveau.",
+      "file_refused": "Le fichier « {file} » de « {document} » a été refusé : {reason, select, type {son contenu est d''un type non autorisé} size {il est trop volumineux} name {son nom n''est pas autorisé} infected {l''antivirus a trouvé une menace} category {il n''est pas du genre attendu par ce document} other {son contenu n''est pas autorisé}}."
+    },
+    "export": {
+      "file_unavailable": "Le fichier « {file} » de « {document} » est illisible pour le moment. Réessayez plus tard ou exportez sans ce document."
+    },
+    "bundle": {
+      "too_large": "Un lot contient au plus {maxFiles, number} fichiers et {maxMegabytes, number} Mo. Exportez moins d'objets à la fois."
     },
     "version": {
       "not_found": "La version de configuration {version} est introuvable."

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Shouldly;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Files.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Rights.Contracts;
@@ -91,6 +92,40 @@ public sealed class AccessTests
         (await Reads(new FakeSight { Devices = [h.Door], Covered = [], Configured = [] })).ShouldBeTrue("they open the plan");
         (await Reads(new FakeSight { Devices = [], Covered = [], Configured = [null] })).ShouldBeTrue("they see the site's plan configuration");
         (await access.MayReadAsync(info, [], Alice, new FakeSight { Configured = [] }, Ct)).ShouldBeFalse("no published plan shows it");
+    }
+
+    [Fact]
+    public async Task SYN_U_189_Tiles_come_with_a_plan_of_another_site_but_are_never_uploaded()
+    {
+        using var h = new Harness();
+        IFileAccessPolicy Policy(string category) => h.Get<IEnumerable<IFileAccessPolicy>>().Single(p => p.Category == category);
+        var (editor, viewer) = (new Person(true), new Person(false));
+
+        (await Policy("synoptic.tiles").CanUploadAsync(null, editor, Ct)).ShouldBeFalse();
+        (await Policy("synoptic.tiles").CanImportAsync(editor, Ct)).ShouldBeTrue();
+        (await Policy("synoptic.plan").CanImportAsync(editor, Ct)).ShouldBeTrue();
+        (await Policy("synoptic.tiles").CanImportAsync(viewer, Ct)).ShouldBeFalse();
+        (await Policy("synoptic.plan").CanImportAsync(viewer, Ct)).ShouldBeFalse();
+    }
+
+    /// <summary>Somebody who may change plans, or only see them.</summary>
+    private sealed class Person(bool edits) : Watchpoint.Api.Contracts.ICurrentUser
+    {
+        public bool IsAuthenticated => true;
+
+        public UserId UserId => Alice;
+
+        public SessionId SessionId => default;
+
+        public Watchpoint.Identity.Contracts.ClientKind ClientKind => Watchpoint.Identity.Contracts.ClientKind.Desktop;
+
+        public bool IsAdministrator => false;
+
+        public string Language => "en";
+
+        public ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(permission.Value == "config.synoptics.view" || (edits && permission.Value == "config.synoptics.edit"));
+
+        public ValueTask<Watchpoint.Api.Contracts.IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class FakeEvaluator : IRightsEvaluator

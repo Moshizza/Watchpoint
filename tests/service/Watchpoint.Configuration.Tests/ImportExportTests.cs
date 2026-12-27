@@ -134,7 +134,7 @@ public sealed class ImportExportTests
         parsed.Objects.Select(o => (o.Type, o.Id, o.Version)).ShouldBe(bundle.Objects.Select(o => (o.Type, o.Id, o.Version)));
         parsed.Objects.Zip(bundle.Objects).ShouldAllBe(p => JsonElement.DeepEquals(p.First.Content, p.Second.Content));
         ConfigBundleJson.Parse("""{"format":"other","version":1,"objects":[]}"""u8.ToArray()).ShouldFailWith("config.import.invalid_bundle").Args["reason"].ShouldBe("format");
-        ConfigBundleJson.Parse("""{"format":"watchpoint.config-bundle","version":2,"objects":[]}"""u8.ToArray()).Error.Args["reason"].ShouldBe("version");
+        ConfigBundleJson.Parse("""{"format":"watchpoint.config-bundle","version":3,"objects":[]}"""u8.ToArray()).Error.Args["reason"].ShouldBe("version");
         ConfigBundleJson.Parse("""{"format":"watchpoint.config-bundle","version":1}"""u8.ToArray()).Error.Args["reason"].ShouldBe("objects");
         var bad = ConfigBundleJson.Parse("""{"format":"watchpoint.config-bundle","version":1,"objects":[{"type":"registry.tag","id":"nope","content":{}}]}"""u8.ToArray()).Error;
         bad.Args["reason"].ShouldBe("object");
