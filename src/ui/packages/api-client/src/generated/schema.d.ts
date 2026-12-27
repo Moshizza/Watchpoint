@@ -6439,6 +6439,7 @@ export interface components {
             max: number;
             /** Format: int32 */
             count: number;
+            carried: boolean;
         };
         SeriesRequestDto: {
             items: null | components["schemas"]["SeriesItemDto"][];

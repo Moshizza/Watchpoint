@@ -106,6 +106,61 @@ public interface IHistoryStore
     /// <exception cref="HistoryQueryTimeoutException">The statement timeout elapsed.</exception>
     Task<IReadOnlyList<HistorySeriesRow>> QuerySeriesAsync(HistorySeriesRequest request, TimeSpan timeout, CancellationToken ct);
 
+    /// <summary>Reads what is needed to say which value held in a bucket without a row: one query for the values before the period, one for the gaps, one for the time recorded.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="timeout">The statement timeout.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The values and gaps.</returns>
+    /// <exception cref="HistoryQueryTimeoutException">The statement timeout elapsed.</exception>
+    Task<HistoryKnown> QueryKnownAsync(HistoryKnownRequest request, TimeSpan timeout, CancellationToken ct);
+
+    /// <summary>
+    /// Returns what the stored gaps say. The first time on a site it begins them: nothing is known of the time before <paramref name="now"/>, and the
+    /// devices and servers whose last health event says that they are offline are not reachable. That reads the health events, so it is no part of the schema.
+    /// </summary>
+    /// <param name="now">The time.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The state.</returns>
+    Task<HistoryGapState> BeginGapsAsync(DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>Stores a change of the gaps (spec HIS §5.1) and the place in the log it is made from, in one transaction.</summary>
+    /// <param name="change">The change.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>
+    /// The gaps of the entities and paths of the change that last now; <see langword="null"/> when the gaps are not at the expected place, because
+    /// another node wrote: nothing was stored.
+    /// </returns>
+    Task<IReadOnlyList<HistoryGap>?> WriteGapsAsync(HistoryGapChange change, CancellationToken ct);
+
+    /// <summary>Returns where every device belonged when it was last compared (<see cref="HistoryHome.Home"/>).</summary>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The homes by device.</returns>
+    Task<IReadOnlyDictionary<Guid, Guid?>> GetHomesAsync(CancellationToken ct);
+
+    /// <summary>Stores where devices belong, and for those that were moved the end of what was known (<see cref="HistoryGaps.Moved"/>).</summary>
+    /// <param name="homes">What changed.</param>
+    /// <param name="at">When it changed.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task.</returns>
+    Task WriteHomesAsync(IReadOnlyList<HistoryHome> homes, DateTimeOffset at, CancellationToken ct);
+
+    /// <summary>
+    /// Says that a node records that runs since a time. When none ran for longer than <paramref name="tolerance"/> before, that is a gap of everything.
+    /// </summary>
+    /// <param name="runningSince">Since when the node runs.</param>
+    /// <param name="lastBefore">The newest record of the log from before that, if it read one: a node ran until then at least.</param>
+    /// <param name="tolerance">A pause that is no gap.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task.</returns>
+    Task ResumedAsync(DateTimeOffset runningSince, DateTimeOffset? lastBefore, TimeSpan tolerance, CancellationToken ct);
+
+    /// <summary>Says that a node runs, and up to when history has recorded.</summary>
+    /// <param name="until">The time up to which the log is written.</param>
+    /// <param name="now">The time.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task.</returns>
+    Task RecordedAsync(DateTimeOffset until, DateTimeOffset now, CancellationToken ct);
+
     /// <summary>Statistics of the alarms a filter selects, per period and group.</summary>
     /// <param name="request">The request.</param>
     /// <param name="timeout">The statement timeout.</param>

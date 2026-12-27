@@ -111,7 +111,7 @@ public sealed class HistoryRunnerTests
             ("his-alarms", LogStream.Log, "alarm.*", "alarms"),
             ("his-alarms-sys", LogStream.Sys, "alarm.*", "alarms"),
             ("his-commands", LogStream.Log, "command.*", "commands"),
-            ("his-properties", LogStream.Log, "property", "property_changes"),
+            ("his-properties", LogStream.Log, "property,health", "property_changes"),
         ]);
 
         // A consumer asks for at most 5,000 records, or what arrived within one second, and gives JetStream time to wait for the commit.
@@ -122,7 +122,7 @@ public sealed class HistoryRunnerTests
         var created = h.Consumers.Created.ShouldHaveSingleItem();
         created.Name.ShouldBe("his-properties");
         created.Stream.ShouldBe(LogStream.Log);
-        created.Kinds.ShouldBe(["property"]);
+        created.Kinds.ShouldBe(["property", "health"]);
         created.Options.MaxBatch.ShouldBe(5000);
         created.Options.MaxWait.ShouldBe(TimeSpan.FromSeconds(1));
         created.Options.AckWait.ShouldNotBeNull().ShouldBeGreaterThan(TimeSpan.FromMinutes(1));

@@ -8,9 +8,9 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Watchpoint.Api.Internal.Live;
+using Watchpoint.Api.Internal.Live.Topics;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
-using Watchpoint.Api.Internal.Live.Topics;
 
 namespace Watchpoint.Api.Contracts.Live;
 

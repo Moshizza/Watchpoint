@@ -23,6 +23,9 @@ internal sealed record HistoryConsumerDefinition(
 
     /// <summary>Gets what has to be forgotten before this node begins to read: another one may have written since it did last.</summary>
     public Action? BeforeReading { get; init; }
+
+    /// <summary>Gets what runs beside the consumer while this node reads it, and hears of its batches.</summary>
+    public Gaps.RecordingWatch? Watch { get; init; }
 }
 
 /// <summary>Creates the four consumers of history (spec HIS §5).</summary>
@@ -34,7 +37,9 @@ internal sealed class HistoryWriters(
     Policies.PolicyResolver policies,
     Policies.LastStoredCache cache,
     ILoggerFactory loggers,
-    Watchpoint.Registry.Contracts.IRegistryCatchUp? registryCatchUp = null)
+    Watchpoint.Registry.Contracts.IRegistryCatchUp? registryCatchUp = null,
+    Gaps.GapRecorder? gapRecorder = null,
+    Gaps.RecordingWatch? watch = null)
 {
     /// <summary>
     /// A record may be of a device another node created a moment ago (spec PIP §7.6): the registry is compared first, or the row would be written
@@ -82,7 +87,8 @@ internal sealed class HistoryWriters(
         void Skipped(string consumer, LogRecord record, string reason) =>
             HistoryLog.RecordSkipped(logger, consumer, record.Envelope.Id, record.Envelope.Kind, reason);
 
-        var properties = new PropertyWriter(registry, enrichment, policies, cache, personal, store, logger, "his-properties");
+        var gaps = gapRecorder ?? new Gaps.GapRecorder(store, TimeProvider.System);
+        var properties = new PropertyWriter(registry, enrichment, policies, cache, personal, store, gaps, logger, "his-properties");
         IReadOnlyList<HistoryConsumerDefinition> definitions =
         [
             new(HistoryConsumers.Events, LogStream.Log, [RecordKinds.Event, HistoryRecordKinds.SysEvent, HistoryRecordKinds.OperatorNote], "events",
@@ -107,7 +113,15 @@ internal sealed class HistoryWriters(
             {
                 RequiresKnownKind = false,
             },
-            new("his-properties", LogStream.Log, [RecordKinds.Property], "property_changes", properties.WriteAsync) { BeforeReading = cache.Clear },
+            new("his-properties", LogStream.Log, [RecordKinds.Property, RecordKinds.Health], "property_changes", properties.WriteAsync)
+            {
+                BeforeReading = () =>
+                {
+                    cache.Clear();
+                    gaps.Forget();
+                },
+                Watch = watch,
+            },
         ];
         return registryCatchUp is { HasOtherNodes: true } ? [.. definitions.Select(d => d with { Write = (records, ct) => WriteKnownAsync(d, records, ct) })] : definitions;
     }

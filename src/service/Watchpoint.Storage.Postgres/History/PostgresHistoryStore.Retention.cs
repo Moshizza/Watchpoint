@@ -35,6 +35,7 @@ internal sealed partial class PostgresHistoryStore
         await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
         var dropped = new Dictionary<string, int>(StringComparer.Ordinal);
         await NoteArchiveAsync(connection, archive, ct).ConfigureAwait(false);
+        await DropGapsAsync(connection, retentionByTable, now, ct).ConfigureAwait(false);
         var elsewhere = !archive.Archives && !await EndArchiveAsync(connection, ct).ConfigureAwait(false);
 
         if (await IsTimescaleAsync(connection, ct).ConfigureAwait(false))

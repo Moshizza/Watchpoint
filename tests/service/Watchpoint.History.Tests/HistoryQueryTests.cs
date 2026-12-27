@@ -1,8 +1,11 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Http;
 using Shouldly;
+using Watchpoint.Api.Contracts;
 using Watchpoint.History.Contracts;
 using Watchpoint.History.Internal.Queries;
 using Watchpoint.History.Tests.Fakes;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
@@ -11,10 +14,6 @@ using Watchpoint.Kernel.Text;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Storage.Contracts;
 using Xunit;
-
-using Microsoft.AspNetCore.Http;
-using Watchpoint.Api.Contracts;
-using Watchpoint.Identity.Contracts;
 
 namespace Watchpoint.History.Tests;
 

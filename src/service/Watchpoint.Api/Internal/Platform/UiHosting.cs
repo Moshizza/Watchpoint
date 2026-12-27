@@ -1,12 +1,12 @@
-using Microsoft.Extensions.DependencyInjection;
-using Watchpoint.Api.Contracts;
-using Watchpoint.Identity.Contracts;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Net.Http.Headers;
+using Watchpoint.Api.Contracts;
+using Watchpoint.Identity.Contracts;
 
 namespace Watchpoint.Api.Internal.Platform;
 

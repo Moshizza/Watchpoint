@@ -13,8 +13,18 @@ using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.History.Internal.Queries;
 
+/// <summary>What history knows about properties around a period, for the values that held while nothing was stored (spec HIS §7.1).</summary>
+internal interface IKnownValues
+{
+    /// <summary>Reads the values before the period and the times in which values were not known.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>What is known, or <c>history.query.timeout</c>.</returns>
+    Task<Result<HistoryKnown>> QueryKnownAsync(HistoryKnownRequest request, CancellationToken ct);
+}
+
 /// <summary>The queries of history (spec HIS §7): validates, restricts to the caller's scope, pages by keyset, maps rows.</summary>
-internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKeyLookup, HistorySettings settings, IHttpContextAccessor? http = null) : IHistoryQueries
+internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKeyLookup, HistorySettings settings, IHttpContextAccessor? http = null) : IHistoryQueries, IKnownValues
 {
     /// <summary>The longest range of an events query.</summary>
     public const int MaxEventDays = HistoryRange.MaxDays;
@@ -185,6 +195,9 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
 
             return rows.Select(ToPoint).ToList();
         });
+
+    public Task<Result<HistoryKnown>> QueryKnownAsync(HistoryKnownRequest request, CancellationToken ct) => GuardedAsync<HistoryKnown>(
+        async () => await store.QueryKnownAsync(request, Timeout, ct).ConfigureAwait(false));
 
     public Task<Result<IReadOnlyList<BucketCount>>> CountAsync(CountQuery query, CancellationToken ct) => GuardedAsync<IReadOnlyList<BucketCount>>(
         async () =>
@@ -438,7 +451,7 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
             : r.VBool is { } b ? WpValue.Bool(b)
             : r.VJson is { } j ? JsonSerializer.Deserialize(j, HistoryJson.Info<WpValue>())
             : null;
-        return new SeriesPoint(r.Time, value, r.Min, r.Avg, r.Max, r.Count);
+        return new SeriesPoint(r.Time, value, r.Min, r.Avg, r.Max, r.Count, r.Last, r.LastAt);
     }
 
     private sealed record EventRows(HistoryEventFilter? Rows);

@@ -56,9 +56,13 @@ public static class HistoryModule
         services.AddSingleton<LagMonitor>();
         services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>(); // a cluster replaces it
         services.AddSingleton<ConsumerRunner>();
+        services.AddSingleton<Internal.Gaps.GapRecorder>();
+        services.AddSingleton<Internal.Gaps.RecordingWatch>();
         services.AddSingleton<HistoryWriters>();
         services.AddHttpContextAccessor();
-        services.AddSingleton<IHistoryQueries, HistoryQueries>();
+        services.AddSingleton<HistoryQueries>();
+        services.AddSingleton<IHistoryQueries>(sp => sp.GetRequiredService<HistoryQueries>());
+        services.AddSingleton<IKnownValues>(sp => sp.GetRequiredService<HistoryQueries>());
         services.AddSingleton<HistorySeriesReader>();
         services.AddSingleton<Internal.Retention.HistoryPassLog>();
         services.AddSingleton<IHistoryMaintenance, Internal.Retention.HistoryMaintenance>();
