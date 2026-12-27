@@ -235,6 +235,19 @@ export interface DriftRecord {
   changedFromTemplate: number;
 }
 
+/** The lists of `GET /users/beyond-giver` (RGT §10.1). */
+export const beyondGiverKinds = ['beyondGiver', 'giverGone', 'service'] as const;
+export type BeyondGiverKind = (typeof beyondGiverKinds)[number];
+
+/** A grant its giver could not give now, whose giver is gone, or that the service gave (RGT §10.1). */
+export interface BeyondGiverItem {
+  user: string;
+  giver: string | null;
+  /** Why the giver could not give it now; only for `beyondGiver`. */
+  reason: string | null;
+  grant: GrantRecord;
+}
+
 /** Group bulk actions (`GroupBulkAction`, RGT §8). */
 export type GroupBulkAction = 'disable' | 'extendValidity' | 'signOut' | 'forcePasswordChange' | 'resetMfa';
 
@@ -339,6 +352,11 @@ export function usersApi(api: ApiClient) {
       ids.length === 0
         ? []
         : (await get<{ items: DriftRecord[] }>(`/api/v1/users/drift?ids=${ids.map(enc).join(',')}`)).items,
+    /** One page of the grants of a kind, with the numbers of every kind (`config.rights.view`). */
+    beyondGiver: (kind: BeyondGiverKind, cursor: string) =>
+      get<Page<BeyondGiverItem> & { totals: Record<BeyondGiverKind, number> }>(
+        `/api/v1/users/beyond-giver?kind=${kind}&limit=100${cursor === '' ? '' : `&cursor=${enc(cursor)}`}`,
+      ),
   };
 }
 
