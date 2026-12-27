@@ -299,13 +299,8 @@ internal sealed class EventsTopic(IEventJournal journal, TimeProvider time, Even
         var last = await reader.GetLastSequenceAsync(ct).ConfigureAwait(false);
         HashSet<int> partitions = [.. Enumerable.Range(0, Watchpoint.Pipeline.Contracts.Partitioning.PartitionCount)];
         List<JournalEvent> missed = [];
-        await foreach (var record in reader.ReadPartitionsAsync(partitions, afterSequence + 1, ct).ConfigureAwait(false))
+        await foreach (var record in reader.ReadPartitionsAsync(partitions, afterSequence + 1, last, ct).ConfigureAwait(false))
         {
-            if (record.Sequence > last)
-            {
-                break;
-            }
-
             if (RecordProjector.IsJournalKind(record.Envelope.Kind) && projector.Project(record) is { } e && subscription.Filter.Matches(e) && subscription.Visible(e))
             {
                 missed.Add(e);

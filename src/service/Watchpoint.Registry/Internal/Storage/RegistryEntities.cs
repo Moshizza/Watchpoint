@@ -9,6 +9,9 @@ internal sealed class SiteRecord
     public string NameDefault { get; set; } = null!;
     public string NameTranslations { get; set; } = "{}";
     public string DefaultTimezone { get; set; } = null!;
+    public string? Address { get; set; }
+    public double? GeoLat { get; set; }
+    public double? GeoLon { get; set; }
     public long RowVersion { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
@@ -43,6 +46,8 @@ internal sealed class LocationRecord
     public int Depth { get; set; }
     public string? Tz { get; set; }
     public string? Address { get; set; }
+    public double? GeoLat { get; set; }
+    public double? GeoLon { get; set; }
     public string? Notes { get; set; }
     public string? CustomFields { get; set; }
     public int SortOrder { get; set; }

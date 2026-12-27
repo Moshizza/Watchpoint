@@ -3,6 +3,7 @@ using Watchpoint.Commands.Contracts;
 using Watchpoint.Commands.Internal;
 using Watchpoint.Commands.Internal.Dispatch;
 using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Integrations.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Pipeline.Contracts;
@@ -147,6 +148,29 @@ public sealed class ClusterFailoverTests : IAsyncDisposable
         }
 
         asked.ShouldBe([typeof(CommandDispatch)], "it takes part in the changes of ownership from then on");
+    }
+
+    [Fact]
+    public async Task CMD_U_130_A_command_written_down_as_sent_when_its_connection_moved_is_sent_by_the_next_node()
+    {
+        var p = Partitioning.Of(_h.Door);
+        Own(p);
+        _ownership.Gain(p, 1);
+        _ownership.Gain(_h.Connection, 5);
+        var id = await QueueAsync(_h.Door);
+        await UntilCallsAsync(1);
+
+        // The runtime refuses it: the connection is on the way to another node.
+        _ownership.Lose(_h.Connection);
+        _h.Channel.Complete(id.Value, ConnectorCommandResult.Failed(Watchpoint.Integration.Abstractions.Model.FailureCategory.ConnectionDown, ConnectorMessage.Of(CommandNotDone.NotGiven)));
+        await UntilStateAsync(id, CommandState.Queued);
+        _h.Command(id).Attempt.ShouldBe(2);
+        _h.Channel.Calls.Count.ShouldBe(1);
+
+        _ownership.Gain(_h.Connection, 9);
+        await UntilCallsAsync(2);
+        _h.Channel.Complete(id.Value, ConnectorCommandResult.Succeeded());
+        await UntilStateAsync(id, CommandState.Succeeded);
     }
 
     [Fact]

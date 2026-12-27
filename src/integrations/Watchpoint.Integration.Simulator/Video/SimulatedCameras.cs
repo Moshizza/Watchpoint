@@ -20,6 +20,9 @@ internal sealed class SimulatedCameras(TimeProvider time, Func<string, bool> isO
     private const int MaxKept = 100;
     private const int MaxExports = 10;
     private static readonly TimeSpan _recorded = TimeSpan.FromDays(7);
+
+    /// <summary>How far back nothing is missing: what is done now, on the recording of now, does not depend on the minute.</summary>
+    private static readonly TimeSpan _whole = TimeSpan.FromHours(1);
     private static readonly TimeSpan _playbackLife = TimeSpan.FromHours(1);
 
     /// <summary>The longest export, summed over its cameras: the file is kept in memory.</summary>
@@ -60,6 +63,7 @@ internal sealed class SimulatedCameras(TimeProvider time, Func<string, bool> isO
             Ptz = CameraFeatures.CanMove(id) ? PtzFeatures.ContinuousMove | PtzFeatures.Presets | PtzFeatures.Home | PtzFeatures.ClickToCentre | PtzFeatures.AreaZoom : PtzFeatures.None,
             ExportFormats = recorded ? [ExportType] : [],
             Bookmarks = recorded,
+            Snapshot = CameraFeatures.GivesPicture(id),
         });
     }
 
@@ -111,15 +115,23 @@ internal sealed class SimulatedCameras(TimeProvider time, Func<string, bool> isO
         var first = from > now - _recorded ? from : now - _recorded;
         var last = until < now ? until : now;
         List<VideoRange> recordings = [], motion = [];
-        for (var hour = new DateTimeOffset(first.UtcDateTime.Date.AddHours(first.UtcDateTime.Hour), TimeSpan.Zero); hour < last; hour = hour.AddHours(1))
+        var begin = first;
+        for (var hour = HourOf(first); hour < last; hour = hour.AddHours(1))
         {
-            AddPart(recordings, hour, hour.AddMinutes(55));
+            var (gap, end) = (hour.AddMinutes(55), hour.AddHours(1));
+            if (end <= now - _whole)
+            {
+                AddPart(recordings, begin, gap);
+                begin = end;
+            }
+
             for (var minute = 0; minute < 55; minute += 10)
             {
                 AddPart(motion, hour.AddMinutes(minute), hour.AddMinutes(minute + 1));
             }
         }
 
+        AddPart(recordings, begin, last);
         lock (_lock)
         {
             return ValueTask.FromResult<Result<RecordingTimeline>>(new RecordingTimeline(recordings, motion,
@@ -141,8 +153,24 @@ internal sealed class SimulatedCameras(TimeProvider time, Func<string, bool> isO
     public ValueTask<Result<IReadOnlyList<PtzPreset>>> GetPresetsAsync(DeviceHandle camera, CancellationToken ct) =>
         ValueTask.FromResult(CameraFeatures.CanMove(camera.Key.NativeId) ? Result.Success<IReadOnlyList<PtzPreset>>([.. _presets.Select(p => p.Preset)]) : VideoProviderErrors.UnsupportedError("ptz"));
 
-    public ValueTask<Result<VideoSnapshot>> GetSnapshotAsync(DeviceHandle camera, DateTimeOffset? at, CancellationToken ct) =>
-        ValueTask.FromResult<Result<VideoSnapshot>>(VideoProviderErrors.UnsupportedError("snapshot"));
+    public ValueTask<Result<VideoSnapshot>> GetSnapshotAsync(DeviceHandle camera, DateTimeOffset? at, CancellationToken ct)
+    {
+        var (id, now) = (camera.Key.NativeId, time.GetUtcNow());
+        if (!CameraFeatures.GivesPicture(id))
+        {
+            return ValueTask.FromResult<Result<VideoSnapshot>>(VideoProviderErrors.UnsupportedError("snapshot"));
+        }
+
+        if (at is null ? !isOnline(id) : !CameraFeatures.IsRecorded(id) || !HasRecording(at.Value, now))
+        {
+            return ValueTask.FromResult<Result<VideoSnapshot>>(at is null ? VideoProviderErrors.OfflineError()
+                : CameraFeatures.IsRecorded(id) ? VideoProviderErrors.NoRecordingError() : VideoProviderErrors.UnsupportedError("playback"));
+        }
+
+        var frame = new VideoFrame(20, 12);
+        TestScene.Draw(frame, id, at is null ? MotionOf(id).At(now) : CameraView.Home, at ?? now);
+        return ValueTask.FromResult<Result<VideoSnapshot>>(new VideoSnapshot(PngEncoder.Encode(frame), "image/png", at ?? now));
+    }
 
     public ValueTask<Result<VideoExportHandle>> StartExportAsync(VideoExportRequest request, CancellationToken ct)
     {
@@ -295,7 +323,9 @@ internal sealed class SimulatedCameras(TimeProvider time, Func<string, bool> isO
     private static CameraView Towards(CameraView view, double x, double y, double zoom) =>
         new(view.Pan + ((x - 0.5) * view.Angle), view.Tilt - ((y - 0.5) * view.Angle * 0.6), view.Zoom * zoom);
 
-    private static bool HasRecording(DateTimeOffset at, DateTimeOffset now) => at < now && at > now - _recorded && at.UtcDateTime.Minute < 55;
+    private static bool HasRecording(DateTimeOffset at, DateTimeOffset now) => at < now && at > now - _recorded && (at.UtcDateTime.Minute < 55 || HourOf(at).AddHours(1) > now - _whole);
+
+    private static DateTimeOffset HourOf(DateTimeOffset at) => new(at.UtcDateTime.Date.AddHours(at.UtcDateTime.Hour), TimeSpan.Zero);
 
     /// <summary>One small picture a second, as a raw H.264 file per camera.</summary>
     private static byte[] Pack(List<string> ids, DateTimeOffset from, DateTimeOffset until, CancellationToken ct)

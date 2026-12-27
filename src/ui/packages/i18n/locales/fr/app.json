@@ -128,6 +128,7 @@
       },
       "automations": {
         "answered": "Réponse à la question d'une automatisation",
+        "hookSecretMade": "Secret d'un webhook créé",
         "held": "Exécution d'automatisation mise en pause à la main",
         "resumed": "Exécution d'automatisation reprise à la main",
         "started": "Automatisation démarrée à la main",
@@ -194,9 +195,19 @@
         "importRefused": "Importation de licence refusée"
       },
       "video": {
+        "bookmarkCreated": "Signet posé dans un enregistrement",
+        "exportApproved": "Export d'enregistrements approuvé",
+        "exportCancelled": "Export d'enregistrements annulé",
+        "exportFailed": "Échec d'un export d'enregistrements",
+        "exportReady": "Enregistrements exportés",
+        "exportRejected": "Export d'enregistrements refusé par la deuxième personne",
+        "exportRequested": "Export d'enregistrements demandé",
         "liveViewed": "Vidéo en direct consultée",
+        "playbackStarted": "Enregistrement ouvert",
+        "playbackViewed": "Enregistrement consulté",
         "ptzRefused": "Pilotage d'une caméra refusé : quelqu'un d'autre la pilote",
-        "ptzTaken": "Caméra prise pour la piloter"
+        "ptzTaken": "Caméra prise pour la piloter",
+        "snapshotTaken": "Photo de caméra prise"
       }
     }
   },
@@ -548,10 +559,6 @@
         "answer": {
           "label": "Répondre aux automatisations",
           "description": "Répondre aux questions qu'une automatisation pose aux opérateurs."
-        },
-        "testReal": {
-          "label": "Tester les automatisations sur de vrais équipements",
-          "description": "Laisser le test d'une automatisation envoyer des commandes à des équipements de test choisis."
         }
       },
       "video": {
@@ -636,7 +643,8 @@
       "progress": "{done} sur {total} terminées",
       "retryFailed": "Relancer les échecs",
       "device": "Équipement",
-      "result": "Résultat"
+      "result": "Résultat",
+      "unconfirmed": "Pas encore confirmé"
     },
     "journal": {
       "unknownUser": "Utilisateur inconnu",
@@ -905,6 +913,9 @@
     "ar": "العربية"
   },
   "shell": {
+    "cluster": {
+      "drainedAlone": "Ce nœud est vidé et aucun autre nœud ne fait le travail : rien n''est supervisé en ce moment. Remettez ce nœud au travail, ou rétablissez un autre nœud."
+    },
     "product": "Watchpoint",
     "back": "Précédent",
     "forward": "Suivant",
@@ -1383,6 +1394,8 @@
       "startWait": "Démarrer le minuteur",
       "photo": "Photo",
       "photoAttached": "Photo jointe",
+      "photoSending": "Envoi de la photo…",
+      "photoRefused": "Non envoyée : une photo est un fichier PNG ou JPEG de {max} Mo au plus.",
       "falseAlarm": "Fausse alarme"
     },
     "sound": {
@@ -1633,7 +1646,8 @@
         "location": "Emplacement",
         "tag": "Étiquette",
         "link": "Lien",
-        "customField": "Champ personnalisé"
+        "customField": "Champ personnalisé",
+        "site": "Site"
       },
       "columns": {
         "name": "Nom",
@@ -1682,7 +1696,8 @@
         "no": "Non",
         "azimuth": "Direction (degrés depuis le nord)",
         "fieldOfView": "Champ de vision (degrés)",
-        "range": "Portée (mètres)"
+        "range": "Portée (mètres)",
+        "coordinates": "Coordonnées"
       },
       "links": {
         "title": "Liens",
@@ -1745,7 +1760,15 @@
         "moveConfirm": "Déplacer",
         "notEmpty": "{name} n'est pas vide ({children, plural, one {# sous-emplacement} other {# sous-emplacements}}, {more, select, more {plus de {devices, number} équipements} other {{devices, plural, one {# équipement} other {# équipements}}}}) : impossible de le supprimer.",
         "moveContents": "Déplacer le contenu vers le parent",
-        "address": "Adresse"
+        "address": "Adresse",
+        "site": "Site : nom, fuseau horaire, coordonnées",
+        "point": {
+          "own": "Cet emplacement a ses propres coordonnées.",
+          "around": "Vide : les coordonnées de {name} comptent ({at}).",
+          "site": "Vide : les coordonnées du site comptent ({at}).",
+          "none": "Ni cet emplacement, ni un emplacement qui l’entoure, ni le site n’ont de coordonnées.",
+          "forAll": "Elles comptent pour tout emplacement sans coordonnées propres."
+        }
       },
       "tags": {
         "new": "Nouvelle étiquette",
@@ -3866,7 +3889,9 @@
       "certificate": "Certificat {name} ({subject})",
       "clock": "Horloge de {node}",
       "clusterCopies": "Copies du journal d’événements",
+      "clusterDrained": "Nœud vidé {node}",
       "clusterFirstNode": "Journal d’événements de {node} pour le cluster",
+      "clusterPin": "Connexion épinglée {connection}",
       "clusterStandby": "{node} sans licence",
       "clusterRemoved": "Nœud retiré {node}",
       "clusterWitness": "Majorité du cluster",
@@ -3927,8 +3952,11 @@
       "clusterNoWitness": "Le cluster a deux serveurs de journal d''événements et aucun témoin : si l''un s''arrête, les deux s''arrêtent. Ajoutez un troisième nœud ou un témoin.",
       "clusterOneCopy": "Il n’y a qu’une copie du journal d’événements : si ce serveur tombe en panne, le journal s’arrête. Avec trois serveurs, il est copié de lui-même sur chacun d’eux.",
       "clusterOldLog": "Le journal d’événements d’avant le cluster reste sur le disque ({size, number} Mo) jusqu’à ce que le prochain démarrage de ce nœud ait trouvé le nouveau complet.",
+      "clusterDrained": "{node} est vidé : il ne prend aucun travail tant que personne ne le remet au travail.",
+      "clusterDrainedAlone": "{node} est vidé et aucun autre nœud ne fait le travail : rien n''est supervisé, aucune alarme n''est levée et aucune commande n''est envoyée. Remettez {node} au travail, ou rétablissez un autre nœud.",
       "clusterFirstNodeFailed": "Le journal d’événements n’a pas pu être préparé pour le cluster : le nœud fonctionne seul, rien n’est perdu, et aucun autre nœud ne peut le rejoindre. Le prochain démarrage essaie de nouveau ; le journal technique dit pourquoi.",
       "clusterFirstNodeSpace": "Le journal d’événements n’a pas pu être préparé pour le cluster : il faut {needed, number} Mo d’espace disque libre, il y en a {free, number} Mo. Le nœud fonctionne seul et aucun autre nœud ne peut le rejoindre. Libérez de l’espace, puis redémarrez le nœud.",
+      "clusterPin": "{connection} est épinglée à {node}, mais ne peut pas y fonctionner en ce moment : le nœud est vidé ou ne répond pas, ou il lui manque le rôle, la plateforme ou l''hôte d''intégration. Elle fonctionne sur un autre nœud en attendant et y revient d''elle-même. Retirez l''épinglage s''il n''est plus voulu.",
       "clusterStandby": "{node} n’est pas dans la licence : il est en attente et ne travaille que si aucun autre nœud ne le peut. Il a jusqu’au {until} pour figurer dans une licence.",
       "clusterStandbyOver": "{node} est sans licence depuis le {until}. Si aucun autre nœud ne peut travailler, il prend encore le relais, mais sa configuration est verrouillée ; aucun autre nœud ne peut rejoindre le cluster. Demandez une licence qui le nomme.",
       "clusterRemoved": "{node} a été retiré le {at}. Il connaît encore les secrets de ce site : la clé maîtresse, la clé de l''autorité de certification et les mots de passe des bases de données. Si quelqu''un d''autre peut y avoir accès, changez-les ; l''aide explique comment. Confirmez ensuite en indiquant la raison.",

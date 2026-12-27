@@ -699,7 +699,9 @@ internal sealed class PartitionWorker : IAsyncDisposable
             var found = new long[ids.Length];
             try
             {
-                await foreach (var record in _services.Reader.ReadPartitionAsync(Partition, from, ct).ConfigureAwait(false))
+                // The partition stands still until it is known what is stored.
+                var end = await _services.Reader.GetRecoverySequenceAsync(LogStream.Log, ct).ConfigureAwait(false);
+                await foreach (var record in _services.Reader.ReadPartitionsAsync(new HashSet<int> { Partition }, from, end, ct).ConfigureAwait(false))
                 {
                     if (index.TryGetValue(record.Envelope.Id, out var i))
                     {

@@ -43,6 +43,17 @@ public sealed class DispatchTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task CMD_U_129_A_command_whose_connector_stopped_under_it_has_an_unknown_outcome()
+    {
+        var id = await QueueAsync(_h.Door);
+        await UntilCallsAsync(1);
+        _h.Channel.Complete(id.Value, ConnectorCommandResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of(CommandNotDone.Interrupted)));
+        await UntilStateAsync(id, CommandState.Failed);
+        var failure = _h.Command(id).Failure!;
+        (failure.Category, failure.MessageKey).ShouldBe((FailureCategory.Conflict, "errors.commands.outcome_unknown"));
+    }
+
+    [Fact]
     public async Task CMD_U_032_Second_command_on_the_same_device_waits_other_devices_proceed()
     {
         var first = await QueueAsync(_h.Door);

@@ -47,7 +47,8 @@
       "type_major_change": "L'équipement {nativeId} a changé de type, de {from} à {to} ; le changement doit être confirmé."
     },
     "site": {
-      "not_initialised": "Le site n'est pas encore configuré."
+      "not_initialised": "Le site n'est pas encore configuré.",
+      "time_zone_moves": "Le fuseau horaire passe de {from} à {to}. Dès la publication, les heures affichées à l’écran, les automatisations à heure fixe, les calendriers et les plannings d’astreinte sans fuseau propre, les règles d’alarme et les nouveaux rapports le suivent. Les planifications de rapports existantes gardent le leur."
     },
     "tag": {
       "duplicate_key": "Une étiquette avec la clé {key} existe déjà.",
@@ -354,7 +355,7 @@
     },
     "retention": {
       "invalid": "Le paramètre de rétention pour {category} n'est pas valide ({reason}).",
-      "shortened": "{category} : l'historique est conservé {newDays} jours au lieu de {currentDays}. Tout ce qui a plus de {newDays} jours est supprimé après la publication, et un retour en arrière ne le restaure pas. Les journaux et les rapports sur cette période deviennent vides."
+      "shortened": "{category} : l'historique est conservé {newDays} jours au lieu de {currentDays}. Tout ce qui a plus de {newDays} jours est supprimé dès la publication, et un retour en arrière ne le restaure pas. Les journaux et les rapports sur cette période deviennent vides."
     }
   },
   "host": {
@@ -691,7 +692,15 @@
     "node": {
       "not_found": "Le nœud {node} est introuvable dans le cluster.",
       "not_drained": "Le nœud {node} fonctionne encore. Arrêtez-le d'abord, puis retirez-le.",
+      "not_active": "Le nœud {node} n'est pas actif (état : {state}) ; cette opération est impossible avec lui pour l'instant.",
+      "no_other_active": "Le nœud {node} ne peut pas être vidé : aucun autre nœud actif n'a le rôle {role}, son travail s'arrêterait.",
       "no_majority_without": "{name} ne peut pas être retiré maintenant : sans lui, seuls {answering} serveurs de journal d'événements répondent, et il en faut {needed} pour une majorité. Rétablissez d'abord les autres."
+    },
+    "connection": {
+      "not_found": "La connexion {connection} est introuvable."
+    },
+    "move": {
+      "constraint_violation": "La connexion {connection} ne peut pas fonctionner sur le nœud {node} ({reason}). Vérifiez le rôle et les plateformes du nœud, où la connexion peut fonctionner, et si elle est épinglée à un autre nœud."
     },
     "lease": {
       "held": "{key} est détenu par le nœud {owner}.",
@@ -743,6 +752,7 @@
   "alarms": {
     "action": {
       "failed": "L'action d'alarme a échoué.",
+      "no_camera": "Aucune caméra n'est liée à la source de l'alarme.",
       "no_source": "Cette alarme n'a pas d'équipement source sur lequel agir.",
       "automation_forbidden": "Vous n'avez pas le droit de démarrer l'automatisation de cette action.",
       "timeout": "L'action d'alarme ne s'est pas terminée à temps.",
@@ -1160,6 +1170,12 @@
       "internal": "L'exécution a rencontré une erreur interne. Le journal du service contient les détails.",
       "version_gone": "La version de l'automatisation utilisée par cette exécution n'existe plus ou ne peut pas s'exécuter."
     },
+    "test": {
+      "too_long": "L'essai à blanc a duré trop longtemps et a été abandonné. Les étapes jusque-là sont affichées."
+    },
+    "hook": {
+      "not_webhook": "Seule une automatisation démarrée par d'autres systèmes (webhook) a un secret."
+    },
     "start": {
       "maintenance": "La maintenance met en pause les automatisations de cet emplacement.",
       "not_manual": "Cette automatisation est démarrée par un événement, pas par une personne.",
@@ -1222,6 +1238,10 @@
     "ptz": {
       "locked": "{by} pilote cette caméra. Elle sera libre après un moment sans mouvement."
     },
+    "playback": {
+      "lookback_exceeded": "Vous pouvez consulter les enregistrements à partir du {earliest}.",
+      "limit_reached": "Ce serveur lit déjà {max, number} enregistrements, c'est sa limite. Réessayez plus tard."
+    },
     "recording": {
       "none": "Il n'y a pas d'enregistrement à ce moment."
     },
@@ -1229,7 +1249,24 @@
       "not_found": "Cette position prédéfinie n'existe plus."
     },
     "snapshot": {
-      "too_large": "L'image est trop grande."
+      "too_large": "L'image est trop grande.",
+      "limit_reached": "Vous avez pris {max, number} photos de cette caméra en une minute, c'est la limite. Attendez un instant."
+    },
+    "export": {
+      "limit_reached": "Vous avez {max, number} exports en cours ou en attente, c'est la limite. Attendez-en un ou annulez-en un.",
+      "not_found": "Cet export n'existe pas.",
+      "several_systems": "Les caméras appartiennent à plusieurs systèmes vidéo. Exportez-les séparément.",
+      "too_long": "La période est trop longue : {minutes, number} minutes au plus.",
+      "failed": "Le système vidéo n'a pas produit de fichier, ou il n'a pas pu être récupéré.",
+      "right_lost": "L'export a été arrêté car le droit nécessaire a été retiré.",
+      "interrupted": "L'export a été interrompu à son démarrage. Demandez-le de nouveau.",
+      "rejected": "La deuxième personne a refusé l'export.",
+      "approval": {
+        "expired": "Personne n'a décidé de l'export à temps.",
+        "not_pending": "Cet export n'attend plus de décision.",
+        "self_forbidden": "Vous avez demandé cet export : quelqu'un d'autre doit l'approuver.",
+        "right_lost": "L'export a été arrêté car la deuxième personne n'a plus le droit de l'approuver."
+      }
     },
     "ticket": {
       "invalid": "Ce lien vers la vidéo a déjà été utilisé ou n'est pas valide. Rouvrez la caméra.",

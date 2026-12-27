@@ -81,17 +81,25 @@ internal sealed class OperatorQuestions(RunStore runs, RunJournal journal, Autom
     private static IEnumerable<OpenQuestion> Of(RunState run) =>
         run.Strands.Values.Select(s => s.Current).Where(c => c is { Question: not null, Answer: null }).Select(c => new OpenQuestion(run, c!, c!.Question!));
 
-    private static FieldError? Problem(Question question, string? answer)
+    private static FieldError? Problem(Question question, string? answer) => Problem(question.Kind, question.Options, answer, "/answer");
+
+    /// <summary>What is wrong with an answer.</summary>
+    /// <param name="kind">What the question wants.</param>
+    /// <param name="options">What to choose from.</param>
+    /// <param name="answer">The answer.</param>
+    /// <param name="path">Where it stands.</param>
+    /// <returns>The error, or <see langword="null"/>.</returns>
+    internal static FieldError? Problem(QuestionKind kind, IReadOnlyList<QuestionOption> options, string? answer, string path)
     {
-        string[]? allowed = question.Kind switch
+        string[]? allowed = kind switch
         {
             QuestionKind.Confirm => AutomationReader.Confirmations,
-            QuestionKind.Choose => [.. question.Options.Select(o => o.Key)],
+            QuestionKind.Choose => [.. options.Select(o => o.Key)],
             _ => null,
         };
-        return string.IsNullOrEmpty(answer) ? CommonErrors.RequiredAt("/answer")
-            : allowed is not null ? allowed.Contains(answer) ? null : CommonErrors.NotAllowedAt("/answer", allowed)
-            : answer.Length > AutomationReader.MaxAnswer ? CommonErrors.TooLongAt("/answer", AutomationReader.MaxAnswer)
+        return string.IsNullOrEmpty(answer) ? CommonErrors.RequiredAt(path)
+            : allowed is not null ? allowed.Contains(answer) ? null : CommonErrors.NotAllowedAt(path, allowed)
+            : answer.Length > AutomationReader.MaxAnswer ? CommonErrors.TooLongAt(path, AutomationReader.MaxAnswer)
             : null;
     }
 

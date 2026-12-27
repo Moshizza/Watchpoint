@@ -90,10 +90,10 @@ public static class AlarmErrors
     /// <summary>A comment names more than 10 files (argument <c>max</c>).</summary>
     public const string AttachmentsTooMany = "alarms.comment.attachments_too_many";
 
-    /// <summary>A file of a comment was not sent by the same person for the same alarm, or is not there.</summary>
+    /// <summary>A file of a comment, or the photo of a step, was not sent by the same person for the same alarm, or is not there.</summary>
     public const string AttachmentInvalid = "alarms.comment.attachment_invalid";
 
-    /// <summary>The person has sent as many files for the alarm as may wait for a comment (argument <c>max</c>).</summary>
+    /// <summary>The person has sent as many files for the alarm as may wait for a comment or an answer (argument <c>max</c>).</summary>
     public const string AttachmentsWaiting = "alarms.attachment.too_many_waiting";
 
     /// <summary>A transfer needs exactly one of a user and a group.</summary>
@@ -159,6 +159,9 @@ public static class AlarmErrors
     /// <summary>An action targets the source of an alarm that has none (a system alarm).</summary>
     public const string ActionNoSource = "alarms.action.no_source";
 
+    /// <summary>An action on the linked cameras of an alarm whose source has none (argument <c>alarm</c>).</summary>
+    public const string ActionNoCamera = "alarms.action.no_camera";
+
     /// <summary>Whoever saves a rule may not start the automation an action of it starts.</summary>
     public const string ActionAutomationForbidden = "alarms.action.automation_forbidden";
 
@@ -179,7 +182,7 @@ public static class AlarmErrors
         RuleTriggerEmpty, RuleNotFound, RuleInvalid, OverrideNotFound, NotFound, AlreadyAcknowledged, InvalidState, CloseReportRequired, CloseWhileActive, ShelveTooLong, ShelveDuration,
         CommentLength, AttachmentsTooMany, AttachmentInvalid, AttachmentsWaiting, TransferTarget, TransferTargetCannotSee, BatchTooLarge, Forbidden, ProcedureIncomplete, ProcedureStepUnknown, ProcedureAnswerInvalid, ProcedureNotFound,
         ProcedureInvalid, ProcedureStepsRange, ProcedureStepIdInvalid, ProcedureStepIdDuplicate, ProcedureBranchUnknown, ProcedureBranchCycle,
-        ProcedureParametersInvalid, ProcedureInUse, OverrideInvalid, OverrideScopeInvalid, RuleTitleInvalid, RuleActionInvalid, ActionNoSource, ActionAutomationForbidden,
+        ProcedureParametersInvalid, ProcedureInUse, OverrideInvalid, OverrideScopeInvalid, RuleTitleInvalid, RuleActionInvalid, ActionNoSource, ActionNoCamera, ActionAutomationForbidden,
         ActionTimeout, ActionUnavailable, ActionFailed,
     ];
 }

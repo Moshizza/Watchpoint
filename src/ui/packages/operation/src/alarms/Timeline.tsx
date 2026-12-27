@@ -33,7 +33,7 @@ const reasonKeys: Record<string, string> = {
   'notifications.quota.exceeded': 'quota',
 };
 
-/** The files of a comment. */
+/** The files of a comment, or the photo of an answer. */
 const filesOf = (body: Record<string, unknown> | null): string[] => {
   const files = body?.['attachments'];
   return Array.isArray(files) ? files.filter((id): id is string => typeof id === 'string') : [];
@@ -84,10 +84,13 @@ function Entry({ entry, stepLabel }: { entry: TimelineEntry; stepLabel(id: strin
       break;
     case 'procedureAnswered': {
       const step = field(body, 'step');
+      // The photo itself is shown below.
       detail =
         step === undefined
           ? undefined
-          : t('alarms.timeline.answer', { step: stepLabel(step), value: field(body, 'answer') ?? '' });
+          : filesOf(body).length > 0
+            ? stepLabel(step)
+            : t('alarms.timeline.answer', { step: stepLabel(step), value: field(body, 'answer') ?? '' });
       break;
     }
     case 'notificationStatus': {
@@ -131,7 +134,7 @@ function Entry({ entry, stepLabel }: { entry: TimelineEntry; stepLabel(id: strin
           {detail}
         </span>
       )}
-      {short === 'commented' ? <AttachedFiles ids={filesOf(body)} /> : null}
+      {short === 'commented' || short === 'procedureAnswered' ? <AttachedFiles ids={filesOf(body)} /> : null}
       {short === 'raised' ? <Payload body={entry.body} /> : null}
     </li>
   );

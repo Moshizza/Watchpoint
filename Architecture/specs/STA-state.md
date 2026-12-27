@@ -289,6 +289,7 @@ Live stream topics `devices` and `aggregates` are served by API using `IStateCha
   already persisted, so a crash between batches only leaves newer items, which the replay
   overwrites).
 - A partition with records that wait for the registry (`IRecordsAside.Any`, PIP §7.6) is left out until nothing waits, also in the final snapshot (T9.02n).
+- A node that stops before it read the stored state (its start failed earlier, e.g. its address is in use) writes nothing: what it holds is no state (T1.26).
 - If writing fails (log 1720) or is cancelled at shutdown, the next collection, the final one included, takes the dirty set again.
 - **In a cluster** (#447) a node writes the partitions it holds, also in the final snapshot, and goes past the others. What it collected is
   written only under the lease it was collected under. When the partition is lost meanwhile, the changes are kept and written if it comes back

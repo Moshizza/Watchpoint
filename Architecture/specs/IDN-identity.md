@@ -551,8 +551,8 @@ Flow — directory users sign in through `POST /api/v1/auth/sign-in` like local 
    never use a local password. An empty password is refused before any bind (unauthenticated bind).
 2. Per server: TLS, service bind (secret from the vault, purpose `ldap-bind`), user search (size limit 2: no entry → next
    provider, two entries → refused as ambiguous), groups, then bind as the user DN with the given password (validates it;
-   never stored). A transport failure moves to the next server (log 2761); no server reachable →
-   `identity.directory.unavailable` (break-glass stays possible: it is a local account, §11).
+   never stored). A transport failure moves to the next server (log 2761); no server reachable, or a search for the groups
+   that fails (which is not "in no group") → `identity.directory.unavailable` (break-glass stays possible: it is a local account, §11).
 3. Account (`ExternalAccountProvisioner`, same for OIDC): found by its link (`external_identities`: provider + external id
    = `objectGUID`, else `entryUUID`-style text attribute, else the normalised DN), else by login if that account belongs
    to the provider (same `AuthSource`, `ExternalProvider` = provider id, external id empty or equal) — then linked. A local
@@ -560,10 +560,14 @@ Flow — directory users sign in through `POST /api/v1/auth/sign-in` like local 
    (log 2764). Otherwise JIT creates a `Person` (`AuthSource=Directory`, no password). Display name, e-mail, phone and
    language (`fr-FR` → `fr` when supported) are refreshed from the directory at every sign-in.
 4. Mappings: the template of the **first** matching mapping (list order) is applied by RGT through the rights-copy engine
-   in `Merge` mode with source `DirectoryMapping(provider, group, template)` (grants are added, never removed); the user
-   groups of **every** matching mapping are added, and those a previous sign-in added through this provider's mappings
-   and that no longer match are removed (`external_identities.mapped_groups`). Applied through the hook
-   `IDirectoryMappingTarget` (RGT); a failure is logged (2762) and does not block the sign-in.
+   with source `DirectoryMapping(provider, group, template)`, and the user groups of **every** matching mapping are added.
+   **What a mapping gave follows the mapping:** at each sign-in the grants with that source and the user groups
+   (`external_identities.mapped_groups`) that the mappings of now do not give are taken away, whether the user left the
+   directory group, the mapping or its template changed, the template was deleted (logged as well: a mapping names it
+   still), or the user came from another provider. Grants from elsewhere stay. When a provider is deleted its users lose at once what its mappings gave. When the directory says that it named
+   the groups only in part (more than 1000 found, `memberOf;range=` of Active Directory, `_claim_names` or `hasgroups` in
+   a token of Entra ID), rights are added and nothing is taken away. Applied through the hook `IDirectoryMappingTarget`
+   (RGT); a failure is logged (2762) and does not block the sign-in.
 5. Continue §6.1 from step 5 (status, admission, MFA, session). A wrong password on a known directory account counts for
    the lockout like a local one.
 

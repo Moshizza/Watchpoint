@@ -54,6 +54,11 @@ internal sealed class Viewer(string agent, TicketGrant grant, WebSocket client, 
 
     public void Dispose() => _sending.Dispose();
 
+    /// <summary>Tells the client that there is no stream.</summary>
+    /// <param name="reason">Why, one of <see cref="EndReasons"/>.</param>
+    /// <returns>A task that ends with the connection.</returns>
+    public Task RefuseAsync(string reason) => CloseClientAsync(reason, Task.CompletedTask);
+
     /// <summary>Serves the viewer until the stream ends.</summary>
     /// <param name="ct">The client is gone, or the node stops.</param>
     /// <returns>Why it ended.</returns>
@@ -77,7 +82,7 @@ internal sealed class Viewer(string agent, TicketGrant grant, WebSocket client, 
             // What goes to go2rtc is not cancelled before that either, also when the client is gone: that would cut the connection the end needs.
             using var stopReading = new CancellationTokenSource();
             var fromClient = FromClientAsync(signalling, stopReading.Token, ct);
-            List<Task<string>> parts = [fromClient, FromGatewayAsync(signalling, stopReading.Token), watch.UntilLostAsync(grant, VideoRights.Live, stop.Token)];
+            List<Task<string>> parts = [fromClient, FromGatewayAsync(signalling, stopReading.Token), watch.UntilLostAsync(grant, stop.Token)];
             var reason = await (await Task.WhenAny(parts).ConfigureAwait(false)).ConfigureAwait(false);
 
             lock (_gate)

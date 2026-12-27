@@ -157,11 +157,17 @@ internal static class RegistrySnapshotLoader
             RegistryLog.SiteIdMismatch(logger, storedSiteId.Value, configuredSiteId.Value);
         }
 
-        return new Site(storedSiteId, Name(siteRecord.NameDefault, siteRecord.NameTranslations), siteRecord.DefaultTimezone, siteRecord.RowVersion);
+        return new Site(storedSiteId, Name(siteRecord.NameDefault, siteRecord.NameTranslations), siteRecord.DefaultTimezone, siteRecord.RowVersion)
+        {
+            Address = siteRecord.Address,
+            Coordinates = Point(siteRecord.GeoLat, siteRecord.GeoLon),
+        };
     }
 
     private static LocalizedName Name(string text, string translations) =>
         new(text, JsonSerializer.Deserialize<Dictionary<string, string>>(translations) ?? []);
+
+    private static GeoPoint? Point(double? latitude, double? longitude) => latitude is { } lat && longitude is { } lon ? new GeoPoint(lat, lon, null) : null;
 
     // A value whose definition is gone (deleted before its values went with it) means nothing any more.
     private static Dictionary<CustomFieldId, WpValue> Values(string? json, IReadOnlyDictionary<CustomFieldId, CustomFieldDefinition> customFields) =>
@@ -193,7 +199,7 @@ internal static class RegistrySnapshotLoader
             r.Notes,
             r.SortOrder,
             r.RowVersion)
-        { CustomFields = Values(r.CustomFields, customFields) };
+        { CustomFields = Values(r.CustomFields, customFields), Coordinates = Point(r.GeoLat, r.GeoLon) };
 
     private static TagFamily Map(TagFamilyRecord r) =>
         new(TagFamilyId.From(r.Id), r.Key, Name(r.NameDefault, r.NameTranslations), r.Color, Enum.Parse<TagCardinality>(r.Cardinality), r.RowVersion);

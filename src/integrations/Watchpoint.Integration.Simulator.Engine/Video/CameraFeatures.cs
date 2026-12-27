@@ -15,6 +15,11 @@ public static class CameraFeatures
     /// <returns>Whether it is.</returns>
     public static bool IsRecorded(string nativeId) => NumberOf(nativeId) % 3 != 0;
 
+    /// <summary>Whether the system gives a picture of a camera: not of every fourth, as some systems do not.</summary>
+    /// <param name="nativeId">The camera.</param>
+    /// <returns>Whether it does.</returns>
+    public static bool GivesPicture(string nativeId) => NumberOf(nativeId) % 4 != 0;
+
     private static int NumberOf(string nativeId)
     {
         ArgumentNullException.ThrowIfNull(nativeId);
