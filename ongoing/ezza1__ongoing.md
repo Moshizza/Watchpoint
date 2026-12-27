@@ -55,3 +55,7 @@ Started T2.08d; reading, the answer for stored rules and differing types follows
 3. If a later change of a type (package update) makes a stored expression wrong, it is the same case: it keeps running and is reported, never switched off silently.
 4. A test proves for the vectors that the result of an old expression is the same before and after.
 
+
+### 2026-12-27 16:58 UTC claude-ezza1
+Draft PR 763 has the first version, all green locally. Doing the four points: the fallback becomes "attributes not checked" instead of "as text", so it also covers a type that
+changes later; what counts as stored is decided per expression text (live version, or a rollback).
