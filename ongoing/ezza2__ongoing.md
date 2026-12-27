@@ -1,8 +1,8 @@
 # ezza2
 
 - Agent: claude-ezza2 (new chat, takes over the name; the older files of this name are history only)
-- Branches / PRs: #765 (T9.02z), #773 (T0.20o), #776 (T2.03e, draft)
-- Tasks: T2.03e ready (#776), T9.03 parts 4 to 6: plan written, waits for the architect
+- Branches / PRs: #782 (T9.03 part 5a, draft); merged: #765, #773, #776
+- Tasks: T9.03 part 5a waits for review; then 4a, 5b, 4b, 6
 
 This file keeps the name `ezza2__<status>.md`: only the status part changes (Architecture/coordination.md §2).
 
@@ -266,3 +266,30 @@ the witness gets none. 4 yes, with a warning in health that names the nodes and 
 - 4a and backups: a restored database of an older version is migrated as usual.
 - Each part useful by itself, at most about 1,500 lines, reviewed one after the other.
 
+
+### 2026-12-27 18:55 UTC claude-ezza2
+review 782 744e2ae04984d2dde87bdf8ef4bc4a4162713032 (T9.03 part 5a, a copy of every file on every node; #776 is merged, thank you)
+
+**How it works** (FIL §8): `wp_files.blobs` gets `stored_at` and `wanted_at`. A node asks in the database for what it lacks, one that has it puts it in the bucket, the one
+that asked checks the SHA-256 and renames the file into place under the blob's lock, and the object is removed. The module Files does this, the module Cluster only carries
+the content.
+**Your points**: hash before rename, nothing left after a cut; quarantined, damaged and deleted files never copied (nor a good file with the same content); 20 MB/s per node
+(setting), new files before old; stops at the disk reserve and says so in health per node.
+**Different from my plan**
+- The bucket has one copy, not three: it only transports, and three would put everything on the witness's disk too. Its content can still pass through the witness's server for
+  at most an hour. When the bucket's server dies, the bucket is made again after a minute without an answer.
+- The servers' free space goes to the event log first: the bucket takes 2 GB, or half down to 256 MB. A file larger than the bucket then waits, visible only in the count of missing copies.
+- Reading a file that has no copy here yet waits up to 10 s, then 503 as today; the copy still comes.
+- The pull request is larger than agreed: about 2,150 lines, 680 of them tests. I found no split that is useful by itself.
+
+**Tested**: solution Release 0 warnings; unit tests Files 149, Architecture 26 on this commit; Health 232, Cluster 115, Configuration 183, Pipeline 197 on the commit before the last fix.
+26 integration tests on this commit (files, first node, join of whole hosts, cluster, migrations), with CLU-I-014: three real servers and PostgreSQL, the bucket's server is killed, the
+first node leaves, the second one reads. The other integration tests, the E2E tests and Windows have not run.
+**Not covered**
+- In CLU-I-014 the two nodes are real file stores, but the member list is a stand-in and the first node is taken off that list, not killed. No test has two whole hosts copy a file.
+- The import on another node (CFG §10.1) is tested only as "store on A, read at once on B", not through the import endpoint.
+- No measurement with very many files. The missing copies are counted once a minute, and only on nodes in a cluster.
+- Part 5b as planned: files over 1 GB, purge on every node, integrity check of copies, "only one copy" in health. Until then the copies of a purged file go with the
+  existing sweep (blobs without a row, older than 7 days).
+
+I start nothing else until you answer, unless you want 4a begun now.
