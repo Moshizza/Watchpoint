@@ -1,21 +1,25 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using Watchpoint.IntegrationTests.Storage;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Pipeline.Internal;
+using Watchpoint.Pipeline.Internal.Ingest;
+using Watchpoint.Pipeline.Internal.Partitions;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Time;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.Pipeline;
 
 /// <summary>
 /// Throughput, latency and flooding of the ingest on real NATS (spec PIP §14). Wall-clock tests: they run one at a
-/// time and take their limits from <see cref="TimingLimits"/> (TST §4.7).
+/// time and take their limits from <see cref="TimingLimits"/> (TST §4.7). Only the quota of PIP-I-014 has a clock of its own.
 /// </summary>
 [Trait("layer", "I")]
 [Trait("spec", "PIP")]
@@ -139,39 +143,60 @@ public sealed class PipelineLoadIntegrationTests(NatsContainerFixture nats)
         var options = new IngestOptions { ConnectionRate = 200, ConnectionBurst = 200, FloodingAfter = TimeSpan.FromSeconds(2) };
         await using var node = await IngestNode.StartAsync(
             nats, scope, directory, Ct, options, s => s.AddSingleton<IIngestFloodingListener>(flooding));
-        var ingest = node.Services.GetRequiredService<IObservationIngest>();
-        var quotaStart = Stopwatch.GetTimestamp();
+
+        // The quota runs on a clock of the test, everything else (NATS, writer, workers) on the real one. Few entries wait
+        // for the quota at a time (one batch leaves 25, that is 125 ms): on a real clock a pause of the machine empties the
+        // buffer, and then the connection really is within its quota again for a moment.
+        var clock = new TestClock(TimeProvider.System.GetUtcNow());
+        using var ingest = IngestOn(clock, node, options);
+        var quotaStart = clock.GetTimestamp();
 
         // The flood: ten times the quota for five seconds. Every 50 ms a batch of 100: 95 position updates over the
         // 20 doors and 5 events, sent without waiting for the previous batch (like a sink that keeps flushing).
+        var step = TimeSpan.FromMilliseconds(50);
+        long? overQuota = null;
         string[] codes = ["open", "closed", "heldOpen", "forced"];
         var calls = new List<Task<IngestResult>>();
         var events = new List<(DeviceId Device, Guid Id)>();
         var lastValue = new Dictionary<DeviceId, string>();
         var sentProperties = 0;
-        using (var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(50), TimeProvider.System))
+        for (var tick = 0; tick < 100; tick++)
         {
-            for (var tick = 0; tick < 100; tick++)
+            var batch = new List<Observation>(100);
+            for (var k = 0; k < 95; k++)
             {
-                await timer.WaitForNextTickAsync(Ct);
-                var batch = new List<Observation>(100);
-                for (var k = 0; k < 95; k++)
-                {
-                    var device = devices[k % devices.Count];
-                    var code = codes[(tick + k + (k / devices.Count)) % codes.Length];
-                    batch.Add(IngestNode.Property(device, connection, code));
-                    lastValue[device] = code;
-                    sentProperties++;
-                }
+                var device = devices[k % devices.Count];
+                var code = codes[(tick + k + (k / devices.Count)) % codes.Length];
+                batch.Add(IngestNode.Property(device, connection, code));
+                lastValue[device] = code;
+                sentProperties++;
+            }
 
-                for (var k = 0; k < 5; k++)
-                {
-                    var observation = IngestNode.Event(devices[(tick + k) % devices.Count], connection);
-                    batch.Add(observation);
-                    events.Add((observation.Device!.Value, observation.Id));
-                }
+            for (var k = 0; k < 5; k++)
+            {
+                var observation = IngestNode.Event(devices[(tick + k) % devices.Count], connection);
+                batch.Add(observation);
+                events.Add((observation.Device!.Value, observation.Id));
+            }
 
-                calls.Add(ingest.IngestAsync(batch, Ct).AsTask());
+            calls.Add(ingest.IngestAsync(batch, Ct).AsTask());
+
+            // Over the quota since this batch: the drain waits on the clock for the next token, and the flood for its end.
+            if (overQuota is null && node.Logs.WithEventId(1630).Any())
+            {
+                overQuota = clock.GetTimestamp();
+                await clock.WaitForTimersAsync(2, Ct).WaitAsync(TestTimeouts.Container, Ct);
+            }
+
+            flooding.Signals.ShouldBe(
+                overQuota is { } since && clock.GetElapsedTime(since) > options.FloodingAfter ? [true] : [], $"after batch {tick + 1}");
+
+            // The next 50 ms: the drain takes what the quota allows and waits again.
+            var timers = clock.TimersCreated;
+            clock.Advance(step);
+            if (overQuota is not null)
+            {
+                await clock.WaitForTimersAsync(timers + 1, Ct).WaitAsync(TestTimeouts.Container, Ct);
             }
         }
 
@@ -181,10 +206,31 @@ public sealed class PipelineLoadIntegrationTests(NatsContainerFixture nats)
         node.Logs.WithEventId(1631).ShouldHaveSingleItem();
 
         // Everything completes: the buffer drains at the pace of the quota once the flood is over.
-        var results = await Task.WhenAll(calls).WaitAsync(TimingLimits.For(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(90)), Ct);
-        var elapsed = Stopwatch.GetElapsedTime(quotaStart);
-        await Eventually.UntilAsync(() => flooding.Signals.Count == 2, TestTimeouts.Container, "the flooding fault was not cleared", ct: Ct);
+        var completed = Task.WhenAll(calls);
+        while (!completed.IsCompleted)
+        {
+            var timers = clock.TimersCreated;
+            clock.Advance(step);
+            await Eventually.UntilAsync(
+                () => clock.TimersCreated > timers || completed.IsCompleted, TestTimeouts.Container, "the buffer did not drain", ct: Ct);
+        }
+
+        var results = await completed;
+        var elapsed = clock.GetElapsedTime(quotaStart);
+
+        // The fault is cleared once nothing has waited for two seconds.
+        flooding.Signals.ShouldBe([true]);
+        while (flooding.Signals.Count == 1)
+        {
+            var timers = clock.TimersCreated;
+            clock.Advance(options.WithinQuotaAfter);
+            await Eventually.UntilAsync(
+                () => clock.TimersCreated > timers || flooding.Signals.Count == 2, TestTimeouts.Container, "the flooding fault was not cleared", ct: Ct);
+        }
+
         flooding.Signals.ShouldBe([true, false]);
+        node.Logs.WithEventId(1630).ShouldHaveSingleItem();
+        node.Logs.WithEventId(1632).ShouldHaveSingleItem();
 
         var registry = node.Registry;
         var logged = new List<LogRecord>();
@@ -213,7 +259,20 @@ public sealed class PipelineLoadIntegrationTests(NatsContainerFixture nats)
             properties.Last(r => r.Envelope.Dev == device).BodyAs<PropertyRecordBody>(registry).Value.ShouldBe(WpValue.Enum(lastValue[device]));
         }
 
-        // The quota held: the log never took more than the burst plus the rate over the whole time.
-        logged.Count.ShouldBeLessThanOrEqualTo(options.ConnectionBurst + (int)(options.ConnectionRate * (elapsed.TotalSeconds + 1)));
+        // The quota held: the log never took more than the burst plus the rate over the whole time. What passed the quota
+        // is counted, not only what is logged: an unchanged value takes a token too.
+        var passed = results.Sum(r => r.Accepted) + results.Sum(r => r.Unchanged);
+        logged.Count.ShouldBeLessThanOrEqualTo(passed);
+        passed.ShouldBeLessThanOrEqualTo(options.ConnectionBurst + (int)(options.ConnectionRate * elapsed.TotalSeconds));
     }
+
+    /// <summary>The ingest of a node with a clock of its own; everything behind it is the node's.</summary>
+    private static IngestService IngestOn(TimeProvider clock, PipelineNode node, IngestOptions options) => new(
+        node.Services.GetRequiredService<ObservationValidator>(),
+        node.Services.GetRequiredService<PartitionRouter>(),
+        options,
+        clock,
+        node.Services.GetRequiredService<PipelineMetrics>(),
+        node.Services.GetServices<IIngestFloodingListener>(),
+        node.Services.GetRequiredService<ILogger<IngestService>>());
 }

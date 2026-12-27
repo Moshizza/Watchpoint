@@ -179,6 +179,8 @@ A value is checked member by member inside an `object` that declares `properties
 errors carry the member's path. A `null` member counts as not given, and an empty object does not ask for its
 `required` members. An object without `properties` may hold anything. `x-wp-items` is for the form only and is not
 checked when saving.
+`default` is applied to the arguments of commands and the settings of connections (`ApplyDefaults`). The default of a device **attribute** is not applied: an attribute that is
+not set stays not set, in the API, in the UI and in expressions (EXP §4.5).
 Secrets are **never** in parameter schemas; they are declared separately (§5.3).
 
 ## 5. Device / server type document (`schemas/device-type.schema.json`)

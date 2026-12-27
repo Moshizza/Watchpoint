@@ -127,44 +127,6 @@ public sealed class AccessTests
 
         public ValueTask<Watchpoint.Api.Contracts.IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) => throw new NotSupportedException();
     }
-
-    private sealed class FakeEvaluator : IRightsEvaluator
-    {
-        public HashSet<DeviceId> Devices { get; init; } = [];
-
-        public List<(string Permission, AuthorizationTarget Target)> Asked { get; } = [];
-
-        public AuthorizationDecision Authorize(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now,
-            Watchpoint.Identity.Contracts.ClientKind? client = null)
-        {
-            Asked.Add((permission.Value, target));
-            return new AuthorizationDecision(false, GrantConstraints.None, "common.forbidden");
-        }
-
-        public Watchpoint.Rights.Contracts.IVisibleScope GetVisibleScope(UserId user, PermissionCode permission, DateTimeOffset now) => new Scope(Devices);
-
-        public bool HasPermission(UserId user, PermissionCode permission, DateTimeOffset now) => false;
-
-        public IReadOnlyList<PriorityScope> GetPriorityScopes(UserId user, PermissionCode permission, DateTimeOffset now) => throw new NotSupportedException();
-
-        public IReadOnlyList<GrantExplanation> Explain(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now) =>
-            throw new NotSupportedException();
-
-        private sealed class Scope(HashSet<DeviceId> devices) : Watchpoint.Rights.Contracts.IVisibleScope
-        {
-            public bool Everything => false;
-
-            public bool ContainsDevice(DeviceId id) => devices.Contains(id);
-
-            public IReadOnlySet<DeviceId> Devices => devices;
-
-            public IReadOnlySet<LocationId> Locations => new HashSet<LocationId>();
-
-            public DateTimeOffset ValidUntil => DateTimeOffset.MaxValue;
-
-            public bool ContainsLocation(LocationId id) => false;
-        }
-    }
 }
 
 [Collection(Timed.Name)]
@@ -173,22 +135,98 @@ public sealed class OpeningTimingTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task SYN_U_120_A_limited_user_opens_a_plan_of_20000_elements_quickly()
+    public async Task SYN_U_120_Opening_a_plan_of_20000_elements_decides_the_rights_of_a_limited_user_once()
     {
+        const int Count = 20_000;
         using var h = new Harness();
-        var devices = Enumerable.Range(0, 20_000).Select(i => h.Registry.AddDevice(1000 + i, FakeTypes.Door, h.Floor)).ToList();
+        var devices = Enumerable.Range(0, Count).Select(i => h.Registry.AddDevice(1000 + i, FakeTypes.Door, h.Floor)).ToList();
         h.Publish(Plan(), 1);
         await h.ApplyAsync(2, Entry(Plan([.. devices.Select((d, i) => h.DoorElement(i, d, x: i % 200 * 40))]), Watchpoint.Configuration.Contracts.EntryOperation.Update));
-        var sight = new FakeSight { Devices = [.. devices.Where((_, i) => i % 2 == 0)], Covered = [] };
+        var evaluator = new FakeEvaluator { Devices = [.. devices.Where((_, i) => i % 2 == 0)] };
+        var sights = new RightsSights(evaluator, TimeProvider.System);
         var reader = h.Get<SynopticReader>();
-        await reader.ListAsync(sight, null, null, null, Ct);
 
+        // The opening is measured, not the first call of its path.
+        (await reader.GetAsync(PlanId, sights.Of(Alice), Ct)).ShouldBeSuccess();
+        evaluator.Asked.Clear();
+        var (scopes, lookups, reads, loads) = (evaluator.Scopes, evaluator.Lookups, h.Registry.DeviceReads, h.Store.Loads);
+
+        var sight = sights.Of(Alice);
+        var before = GC.GetAllocatedBytesForCurrentThread();
         var start = System.Diagnostics.Stopwatch.GetTimestamp();
-        var (plan, _) = (await reader.GetAsync(PlanId, sight, Ct)).ShouldBeSuccess();
+        var opening = reader.GetAsync(PlanId, sight, Ct);
         var elapsed = System.Diagnostics.Stopwatch.GetElapsedTime(start);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        opening.IsCompleted.ShouldBeTrue("all of it ran on this thread, so all its memory is counted");
+        var (plan, _) = (await opening).ShouldBeSuccess();
+        (scopes, lookups, reads, loads) = (evaluator.Scopes - scopes, evaluator.Lookups - lookups, h.Registry.DeviceReads - reads, h.Store.Loads - loads);
 
-        plan["elements"]!.AsArray().Count.ShouldBe(10_000);
-        TestContext.Current.TestOutputHelper!.WriteLine($"{elapsed.TotalMilliseconds:F0} ms");
-        elapsed.ShouldBeLessThan(TimingLimits.For(TimeSpan.FromMilliseconds(300), TimeSpan.FromSeconds(3)));
+        TestContext.Current.TestOutputHelper!.WriteLine(
+            $"SYN-U-120: {allocated / Count} bytes for each element, {scopes} scopes, {evaluator.Asked.Count} decisions, {lookups} lookups, {reads} device reads, {loads} loads, {elapsed.TotalMilliseconds:F0} ms");
+        plan["elements"]!.AsArray().Count.ShouldBe(Count / 2);
+
+        // What rights decide and what is read are the same on every machine, the time is not (TST §4.7).
+        scopes.ShouldBe(1, "the visible devices are decided once for the whole plan");
+        evaluator.Asked.Count.ShouldBeLessThanOrEqualTo(2, "single decisions of rights, whatever the number of elements");
+        lookups.ShouldBeLessThanOrEqualTo(Count + 1, "a lookup for each device, and the one that opens the plan");
+        reads.ShouldBeLessThanOrEqualTo(Count + 1, "reads of devices");
+        loads.ShouldBe(1, "loads of the document");
+        allocated.ShouldBeLessThan(Count * 4_096L, "bytes allocated by the opening, about 2,744 for each element");
+        if (Environment.GetEnvironmentVariable(TimingLimits.StrictVariable) == "1")
+        {
+            elapsed.ShouldBeLessThan(TimeSpan.FromMilliseconds(300));
+        }
+    }
+}
+
+internal sealed class FakeEvaluator : IRightsEvaluator
+{
+    public HashSet<DeviceId> Devices { get; init; } = [];
+
+    /// <summary>Gets how often the visible devices were decided.</summary>
+    public int Scopes { get; private set; }
+
+    /// <summary>Gets how often a device was looked up in the visible ones.</summary>
+    public int Lookups { get; private set; }
+
+    public List<(string Permission, AuthorizationTarget Target)> Asked { get; } = [];
+
+    public AuthorizationDecision Authorize(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now,
+        Watchpoint.Identity.Contracts.ClientKind? client = null)
+    {
+        Asked.Add((permission.Value, target));
+        return new AuthorizationDecision(false, GrantConstraints.None, "common.forbidden");
+    }
+
+    public Watchpoint.Rights.Contracts.IVisibleScope GetVisibleScope(UserId user, PermissionCode permission, DateTimeOffset now)
+    {
+        Scopes++;
+        return new Scope(this);
+    }
+
+    public bool HasPermission(UserId user, PermissionCode permission, DateTimeOffset now) => false;
+
+    public IReadOnlyList<PriorityScope> GetPriorityScopes(UserId user, PermissionCode permission, DateTimeOffset now) => throw new NotSupportedException();
+
+    public IReadOnlyList<GrantExplanation> Explain(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now) =>
+        throw new NotSupportedException();
+
+    private sealed class Scope(FakeEvaluator owner) : Watchpoint.Rights.Contracts.IVisibleScope
+    {
+        public bool Everything => false;
+
+        public bool ContainsDevice(DeviceId id)
+        {
+            owner.Lookups++;
+            return owner.Devices.Contains(id);
+        }
+
+        public IReadOnlySet<DeviceId> Devices => owner.Devices;
+
+        public IReadOnlySet<LocationId> Locations => new HashSet<LocationId>();
+
+        public DateTimeOffset ValidUntil => DateTimeOffset.MaxValue;
+
+        public bool ContainsLocation(LocationId id) => false;
     }
 }
