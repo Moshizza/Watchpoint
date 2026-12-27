@@ -81,6 +81,9 @@ internal sealed class RegistrySnapshot
             .GroupBy(d => d.ParentId!.Value)
             .ToFrozenDictionary(g => g.Key, g => (IReadOnlyList<Device>)g.ToList());
 
+        // Index: Links by id
+        LinksById = Links.ToFrozenDictionary(l => l.Id);
+
         // Index: Links outgoing (From) and incoming (To)
         LinksOutgoing = Links
             .GroupBy(l => l.From)
@@ -129,6 +132,7 @@ internal sealed class RegistrySnapshot
     public FrozenDictionary<(ServerId, string), Device> DevicesByServerAndNative { get; }
     public FrozenDictionary<DeviceId, IReadOnlyList<Device>> DevicesByParent { get; }
     public IReadOnlyList<DeviceLink> Links { get; }
+    public FrozenDictionary<LinkId, DeviceLink> LinksById { get; }
     public FrozenDictionary<DeviceId, IReadOnlyList<DeviceLink>> LinksOutgoing { get; }
     public FrozenDictionary<DeviceId, IReadOnlyList<DeviceLink>> LinksIncoming { get; }
     public FrozenDictionary<CustomFieldId, CustomFieldDefinition> CustomFields { get; }

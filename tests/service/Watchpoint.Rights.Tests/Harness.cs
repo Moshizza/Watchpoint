@@ -288,6 +288,9 @@ internal sealed class FakeRegistry : IRegistryReader
 
     public List<DeviceLink> Links { get; } = [];
 
+    /// <summary>How many devices were read to find something: in a query, or for their links.</summary>
+    public int DevicesRead { get; private set; }
+
     public LocationId AddLocation(LocationId? parent, string name, LocationKind kind = LocationKind.Zone)
     {
         var id = LocationId.New();
@@ -341,9 +344,19 @@ internal sealed class FakeRegistry : IRegistryReader
 
     public IReadOnlyList<Device> GetChildren(DeviceId parent) => [.. _devices.Values.Where(d => d.ParentId == parent)];
 
-    public IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both) => [.. Links.Where(l => l.From == device)];
+    public IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both)
+    {
+        DevicesRead++;
+        return [.. Links.Where(l => l.From == device)];
+    }
 
-    public Page<Device> QueryDevices(DeviceQuery query, PageRequest page) => new([.. _devices.Values.Where(d => query?.Servers?.Contains(d.ServerId) != false).OrderBy(d => d.Id.Value)], null);
+    public Result<DeviceLink> GetLink(LinkId id) => Links.Find(l => l.Id == id) is { } link ? link : RegistryErrors.LinkNotFound(id.Value.ToString());
+
+    public Page<Device> QueryDevices(DeviceQuery query, PageRequest page)
+    {
+        DevicesRead += _devices.Count;
+        return new([.. _devices.Values.Where(d => query?.Servers?.Contains(d.ServerId) != false).OrderBy(d => d.Id.Value)], null);
+    }
 
     public Page<Server> QueryServers(ServerQuery query, PageRequest page) => new([], null);
 

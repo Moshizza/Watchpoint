@@ -421,7 +421,7 @@ parts: `synoptics.map.tiles_missing`. Backgrounds: `synoptics.background.unsuppo
 | SYN-U-018 | Smart symbol library object type validation |
 | SYN-U-019 | API list filters and thumbnails |
 | SYN-U-020 | Rollback restores previous document and references |
-| SYN-U-021…025 | Error translations, permissions per endpoint, soft lock behaviour, document read migrations logged once, large document (20,000 elements) validation < 2 s |
+| SYN-U-021…025 | Error translations, permissions per endpoint, soft lock behaviour, document read migrations logged once, large document (20,000 elements): validation takes < 24 KB for each element, reads a file used many times once and a device at most three times for each element; < 2 s with `WATCHPOINT_STRICT_TIMING=1` only (TST §4.7) |
 | SYN-U-026 | TS migrations parity with shared fixtures |
 | SYN-U-027 | Renderer: each element type renders from fixture documents (Konva test canvas snapshot) |
 | SYN-U-028 | ElementBoundary isolates a throwing element |
