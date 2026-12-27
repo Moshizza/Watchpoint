@@ -1,0 +1,38 @@
+{
+  "types": {
+    "x.door": {
+      "capabilities": [
+        "health",
+        "lockable"
+      ],
+      "properties": {
+        "lockable.lockState": {
+          "valueType": "string"
+        },
+        "lockable.locked": {
+          "valueType": "boolean"
+        }
+      },
+      "attributes": {
+        "type": "object",
+        "properties": {
+          "wing": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "device": [
+    "x.door"
+  ],
+  "unavailable": [
+    "attributes",
+    "tags",
+    "location",
+    "maintenance",
+    "enabled",
+    "inSchedule",
+    "event"
+  ]
+}

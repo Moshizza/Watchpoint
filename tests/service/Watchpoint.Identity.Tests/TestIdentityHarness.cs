@@ -45,6 +45,7 @@ internal sealed class TestIdentityHarness : IDisposable
     public MfaService Mfa { get; }
     public FakePermissionProvider Permissions { get; } = new();
     public ClientBindingOptions ClientBinding { get; set; } = new();
+    public WebClientOptions Web { get; set; } = new();
     public List<ISessionAdmission> Admissions { get; } = [];
     public IdentityProviderStore Providers { get; }
     public FakeLdapConnector Ldap { get; } = new();
@@ -117,7 +118,8 @@ internal sealed class TestIdentityHarness : IDisposable
     public AuthenticationService CreateAuthService(SignInRateLimiter? rateLimiter = null, Argon2PasswordHasher? hasher = null, ILogger<AuthenticationService>? logger = null,
         DirectorySignIn? directory = null) =>
         new(DbFactory, UserDirectory, hasher ?? FastHasher, TokenService, RefreshStore, SessionRegistry, LockoutService, rateLimiter ?? RateLimiter, Admissions, Clock,
-            Mfa, Auditor, logger: logger, permissions: Permissions, binding: ClientBinding, directory: directory ?? Directory);
+            Mfa, Auditor, logger: logger, permissions: Permissions, binding: ClientBinding, directory: directory ?? Directory,
+            web: new WebAccess(Web));
 
     public void Dispose()
     {

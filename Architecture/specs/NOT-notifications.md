@@ -471,7 +471,7 @@ transaction). T5.05 adds `/rosters` (`GET/POST/PUT/DELETE`, `If-Match`), `notifi
 | `Notifications:Retry:Delays` | 10 s, 30 s, 2 min, 10 min, 30 min |
 | `Notifications:Retention` | 90 days (messages), then purged. The rows of requests stay at least 31 days, longer than the log keeps the records they came from, but without what the message said |
 | `Notifications:Dedup:Window` | 10 min |
-| `Notifications:PublicWebUrl` | none (deep link `link.web` = `<url>/alarms/<id>`; no web link when unset) |
+| `Notifications:PublicWebUrl` | `<Web:PublicUrl>/app/web`, without it none (deep link `link.web` = `<url>/alarms/<id>`; no web link when unset) |
 | `Notifications:MobileLinkScheme` | `watchpoint://` (`link.mobile` = `<scheme>alarms/<id>`) |
 | `Notifications:CriticalFallbackAfter` / `ClaimLease` / `BatchSize` | 3 failures / 2 min / 20 |
 | `Notifications:VerificationCodeLifetime` / `VerificationMaxAttempts` | 15 min / 5 |

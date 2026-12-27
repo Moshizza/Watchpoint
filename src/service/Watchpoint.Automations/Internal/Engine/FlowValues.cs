@@ -42,13 +42,13 @@ internal sealed class ValueBag(IReadOnlyDictionary<string, WpValue> values) : IE
 }
 
 /// <summary>A device as expressions see it (spec EXP §4.5), every member the compiler accepts included: none is silently empty.</summary>
-/// <param name="state">Its state.</param>
+/// <param name="state">Its state; <see langword="null"/> while it has none: then only what the registry and the type know is there.</param>
 /// <param name="device">Its registry entry.</param>
 /// <param name="type">Its type.</param>
 /// <param name="registry">Its place and tags.</param>
 /// <param name="now">The time of the evaluation.</param>
 /// <param name="then">The properties with another value than in the state: what they were at the moment looked at.</param>
-internal sealed class DeviceObject(DeviceState state, Device device, DeviceTypeDefinition type, IRegistryReader registry, DateTimeOffset now,
+internal sealed class DeviceObject(DeviceState? state, Device device, DeviceTypeDefinition type, IRegistryReader registry, DateTimeOffset now,
     IReadOnlyDictionary<PropertyPath, WpValue>? then = null) : IExprObject
 {
     /// <inheritdoc />
@@ -56,15 +56,15 @@ internal sealed class DeviceObject(DeviceState state, Device device, DeviceTypeD
     {
         var found = name switch
         {
-            "overall" => Word(state.Summary.State),
+            "overall" => state is null ? null : Word(state.Summary.State),
             "name" => WpValue.String(NameOf(device)),
             "type" => WpValue.String(device.Type.Id.Value),
             "enabled" => WpValue.Bool(device.Enabled),
             "maintenance" => WpValue.Bool(device.Maintenance),
             "tags" => WpValue.List([.. registry.GetTags().Where(t => device.Tags.Contains(t.Id)).Select(t => WpValue.String(t.Key))]),
             "location" => WpValue.List([.. registry.GetAncestors(device.LocationId).Select(l => l.Id).Append(device.LocationId).Select(l => WpValue.String(l.Value.ToString("D")))]),
-            "health.connectivity" => Word(state.Health.Connectivity),
-            "health.faults" => WpValue.List([.. state.Health.Faults.Select(WpValue.String)]),
+            "health.connectivity" => state is null ? null : Word(state.Health.Connectivity),
+            "health.faults" => state is null ? null : WpValue.List([.. state.Health.Faults.Select(WpValue.String)]),
             _ => Property(name),
         };
         value = found ?? WpValue.Null;
@@ -95,10 +95,11 @@ internal sealed class DeviceObject(DeviceState state, Device device, DeviceTypeD
             return false;
         }
 
-        if (state.Properties.TryGetValue(path, out var property))
+        if (state?.Properties.GetValueOrDefault(path) is { } property)
         {
-            result = name == "quality" ? Word(property.Quality)
-                : property.ReceivedTime is { } at ? WpValue.Duration(now - at) : WpValue.Null;
+            // As in alarm rules: nothing of a server that is gone is current, and a clock that is behind makes no negative time.
+            result = name == "quality" ? Word(state.ServerUnavailable ? Quality.Stale : property.Quality)
+                : property.ReceivedTime is { } at ? WpValue.Duration(now > at ? now - at : TimeSpan.Zero) : WpValue.Null;
         }
 
         return true;
@@ -124,7 +125,7 @@ internal sealed class DeviceObject(DeviceState state, Device device, DeviceTypeD
             return null;
         }
 
-        return then?.TryGetValue(path, out var earlier) == true ? earlier : state.Properties.TryGetValue(path, out var property) ? property.Value : null;
+        return then?.TryGetValue(path, out var earlier) == true ? earlier : state?.Properties.GetValueOrDefault(path)?.Value;
     }
 }
 

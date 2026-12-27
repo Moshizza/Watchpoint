@@ -36,6 +36,10 @@ export interface LiveSubscription {
 }
 
 export interface LiveClient {
+  /**
+   * Connects for the session of the auth provider. There is one connection for a session: called again for the same one (each
+   * token refresh of the desktop does), it gives the new token to that connection. Another session replaces and closes it.
+   */
   start(): Promise<void>;
   stop(): Promise<void>;
   subscribe<TItem, TDelta>(
@@ -153,11 +157,17 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
   let offset = 0;
   let counter = 0;
   let connection: HubConnectionLike | undefined;
+  /** The session `connection` was made for, and its first connect. */
+  let connectedSession: string | undefined;
+  let starting: Promise<void> = Promise.resolve();
+  /** The access token the server has for `connection`; `undefined` until it asked for one. */
+  let givenToken: string | undefined;
   let stopped = true;
   let fatal = false;
   let closingReason: string | undefined;
   let renewal: ReturnType<typeof setTimeout> | undefined;
-  let reconnecting = false;
+  /** The connection a reconnect loop runs for. */
+  let reconnecting: HubConnectionLike | undefined;
   let outOfOrderResyncs = 0;
   const rightsListeners = new Set<() => void>();
   let rightsTimer: ReturnType<typeof setTimeout> | undefined;
@@ -281,6 +291,21 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     offset = Number(server) - (before + after) / 2;
   };
 
+  /** False once `hub` was stopped or replaced: nothing it still says counts. */
+  const isCurrent = (hub: HubConnectionLike) => connection === hub && !stopped && !fatal;
+
+  /** Gives the server the current access token, when it has an older one. */
+  const giveToken = async () => {
+    const hub = connection;
+    const token = await options.auth.getAccessToken();
+    if (token === undefined || token === givenToken || connection !== hub || status !== 'connected') {
+      return;
+    }
+    givenToken = token;
+    // A failure surfaces as the server's Closing(tokenExpired); the reconnect path refreshes again.
+    await invoke('RenewToken', token);
+  };
+
   const scheduleRenewal = () => {
     clearTimeout(renewal);
     const expires = options.auth.session?.accessExpiresAt;
@@ -292,21 +317,26 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
       void (async () => {
         try {
           if (await options.auth.refresh()) {
-            const token = await options.auth.getAccessToken();
-            if (token !== undefined) {
-              await invoke('RenewToken', token);
-            }
+            await giveToken();
           }
         } catch {
-          // A failed renewal surfaces as the server's Closing(tokenExpired); the reconnect path refreshes again.
+          // See giveToken.
         }
         scheduleRenewal();
       })();
     }, delay);
   };
 
-  const onConnected = async (resume: boolean) => {
+  const onConnected = async (hub: HubConnectionLike, resume: boolean) => {
+    if (!isCurrent(hub)) {
+      // The session ended, or another one began, while this connection was being made.
+      await hub.stop();
+      return;
+    }
     setStatus('connected');
+    if (givenToken !== undefined) {
+      void giveToken().catch(() => undefined); // Refreshed while connecting.
+    }
     await measureOffset().catch(() => undefined);
     scheduleRenewal();
     await Promise.all([...entries.values()].filter((e) => !e.closed).map((e) => subscribeEntry(e, resume)));
@@ -331,7 +361,14 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
   };
 
   const wire = (hub: HubConnectionLike) => {
-    hub.on('Snapshot', (message) => {
+    const on = (method: string, handler: (message: unknown) => void) => {
+      hub.on(method, (message) => {
+        if (connection === hub) {
+          handler(message);
+        }
+      });
+    };
+    on('Snapshot', (message) => {
       const wireMessage = message as SnapshotWire;
       const entry = entries.get(wireMessage.SubscriptionId);
       if (entry === undefined || entry.closed) {
@@ -356,7 +393,7 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
       entry.pending.set(wireMessage.Chunk, wireMessage);
       deliverSnapshot(entry);
     });
-    hub.on('Delta', (message) => {
+    on('Delta', (message) => {
       const wireMessage = message as DeltaWire;
       const entry = entries.get(wireMessage.SubscriptionId);
       if (entry === undefined || entry.closed) {
@@ -376,7 +413,7 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
         entry.handlers.onDelta(decode(item), wireMessage.Sequence);
       }
     });
-    hub.on('Resync', (message) => {
+    on('Resync', (message) => {
       const wireMessage = message as ResyncWire;
       if (wireMessage.Reason === 'rightsChanged' || wireMessage.Reason === accessEndedReason) {
         rightsChanged();
@@ -398,8 +435,8 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
         entry.handlers.onError?.(toApiError({ Code: accessEndedReason }));
       }
     });
-    hub.on('Notice', () => undefined);
-    hub.on('Closing', (message) => {
+    on('Notice', () => undefined);
+    on('Closing', (message) => {
       closingReason = (message as ClosingWire).Reason;
       if (fatalClosings.has(closingReason)) {
         fatal = true;
@@ -411,12 +448,17 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
       }
     });
     hub.onreconnecting(() => {
-      setStatus('reconnecting');
+      if (isCurrent(hub)) {
+        setStatus('reconnecting');
+      }
     });
     hub.onreconnected(() => {
-      void onConnected(true);
+      void onConnected(hub, true);
     });
     hub.onclose(() => {
+      if (connection !== hub) {
+        return;
+      }
       clearTimeout(renewal);
       if (stopped || fatal) {
         setStatus('disconnected');
@@ -429,49 +471,84 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
   // Used when the server ends the connection cleanly (`overloaded`, `shutdown`, `tokenExpired`): the SignalR client
   // does not retry those itself.
   const reconnect = async (hub: HubConnectionLike) => {
-    if (reconnecting) {
+    if (reconnecting === hub) {
       return;
     }
-    reconnecting = true;
+    reconnecting = hub;
     setStatus('reconnecting');
     try {
       if (closingReason === 'tokenExpired') {
         await options.auth.refresh();
       }
       closingReason = undefined;
-      for (let attempt = 0; !stopped && !fatal; attempt++) {
+      for (let attempt = 0; isCurrent(hub); attempt++) {
         await new Promise<void>((resolve) => setTimeout(resolve, reconnectDelay(attempt)));
-        if (stopped || fatal) {
+        if (!isCurrent(hub)) {
           break;
         }
         try {
           await hub.start();
-          reconnecting = false;
-          await onConnected(true);
+          reconnecting = undefined;
+          await onConnected(hub, true);
           return;
         } catch {
           // Try again after the next delay.
         }
       }
     } finally {
-      reconnecting = false;
+      if (reconnecting === hub) {
+        reconnecting = undefined;
+      }
     }
   };
 
   return {
     async start() {
+      const session = options.auth.session?.sessionId;
+      const before = connection;
+      if (before !== undefined && isCurrent(before) && session === connectedSession) {
+        if (status === 'connected') {
+          scheduleRenewal();
+          await giveToken().catch(() => undefined);
+        }
+        return starting;
+      }
+      const replaced = stopped || fatal ? undefined : before;
       stopped = false;
       fatal = false;
+      closingReason = undefined;
+      givenToken = undefined;
+      clearTimeout(renewal);
       setStatus('connecting');
       const factory = options.createConnection ?? createHubConnection;
-      connection = factory({
+      const hub: HubConnectionLike = factory({
         url: options.url,
-        accessToken: async () => (await options.auth.getAccessToken()) ?? '',
+        accessToken: async () => {
+          const token = (await options.auth.getAccessToken()) ?? '';
+          // Not while connected: there the server only takes a new token from RenewToken.
+          if (connection === hub && status !== 'connected') {
+            givenToken = token;
+          }
+          return token;
+        },
         retryDelay: reconnectDelay,
       });
-      wire(connection);
-      await connection.start();
-      await onConnected(false);
+      connection = hub;
+      connectedSession = session;
+      wire(hub);
+      starting = (async () => {
+        void replaced?.stop().catch(() => undefined);
+        try {
+          await hub.start();
+        } catch (error) {
+          if (connection === hub) {
+            connection = undefined; // The next start makes a new one.
+          }
+          throw error;
+        }
+        await onConnected(hub, false);
+      })();
+      return starting;
     },
     async stop() {
       stopped = true;
