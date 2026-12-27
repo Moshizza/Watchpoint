@@ -45,6 +45,12 @@ public sealed class OrdersTests(PortalDatabase database)
             (await RefusedLinesAsync(sales, "orders", order)).ShouldBe(("portal.order.invalid", lines));
         }
 
+        // The codes go into a CSV file with the number as it is: nothing in it moves a column or is a formula.
+        foreach (var number in new[] { "SO,2", "SO;2", "SO\"2", "SO\n2", "SO-2\n", "SO\t2", "=2", "+2", "-2", "@2", "'2", "" })
+        {
+            (await RefusedLinesAsync(sales, "orders", Order(number, today, Line("WP-PRO")))).ShouldBe(("portal.order.invalid", "1 order"), number);
+        }
+
         foreach (var countries in new[] { "Morocco", "ma", "MA,FR", "M1" })
         {
             (await RefusedLinesAsync(sales, "orders", new { number = "SO-2", customer = "C-1", model = "trial", until = today, countries, lines = new[] { Line("WP-PRO") } })).ShouldBe(("portal.order.invalid", "1 countries"));

@@ -398,9 +398,12 @@ internal sealed record LocationDto(Guid Id, Guid? ParentId, LocalizedName Name, 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyDictionary<string, WpValue>? CustomFields { get; init; }
 
+    public GeoPoint? Coordinates { get; init; }
+
     public static LocationDto Of(Location l, IRegistryReader? values) => new(l.Id.Value, l.ParentId?.Value, l.Name, l.Kind, l.Path, l.Depth, l.Tz, l.Address, l.Notes, l.SortOrder, l.Version)
     {
         CustomFields = values is null ? null : DeviceDto.ByKey(l.CustomFields, CustomFieldTarget.Location, values),
+        Coordinates = l.Coordinates,
     };
 }
 

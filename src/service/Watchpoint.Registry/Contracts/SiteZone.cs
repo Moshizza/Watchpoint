@@ -1,11 +1,10 @@
 using Watchpoint.Kernel.Time;
-using Watchpoint.Registry.Contracts;
 
-namespace Watchpoint.Automations.Internal.Engine;
+namespace Watchpoint.Registry.Contracts;
 
 /// <summary>The time zone of the site, read when it is needed: the registry is loaded after the services are made, and the zone can change.</summary>
 /// <param name="registry">The registry.</param>
-internal sealed class SiteZone(IRegistryReader registry)
+public sealed class SiteZone(IRegistryReader registry)
 {
     private static readonly SiteTimeZone _utc = SiteTimeZone.FromIana("UTC").Value;
     private volatile Known? _known;

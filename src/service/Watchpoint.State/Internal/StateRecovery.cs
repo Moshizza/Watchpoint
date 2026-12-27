@@ -117,7 +117,7 @@ internal sealed class StateRecovery : IStateLifecycle
     public void StartSnapshots() => _snapshotter.Start();
 
     /// <inheritdoc />
-    public Task StopAsync(CancellationToken ct) => _snapshotter.StopAsync(ct);
+    public Task StopAsync(CancellationToken ct) => _restored ? _snapshotter.StopAsync(ct) : Task.CompletedTask;
 
     /// <summary>
     /// The checkpoint the state module reports to the pipeline for a partition (spec STA §8.2 step 2): the sequence its state
@@ -652,7 +652,7 @@ internal sealed class StateRecovery : IStateLifecycle
 
         try
         {
-            return await _log.GetEndAsync(stream, ct).ConfigureAwait(false);
+            return await _log.GetRecoveryEndAsync(stream, ct).ConfigureAwait(false);
         }
         catch (PipelineException ex)
         {

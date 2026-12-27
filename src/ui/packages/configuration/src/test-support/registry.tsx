@@ -5,9 +5,10 @@ import type {
   DeviceRecord,
   LinkRecord,
   LocationRecord,
+  SiteRecord,
   TagRecord,
 } from '../registry/registryApi.ts';
-import { customFieldDocument, geometryDocument } from '../registry/registryTypes.ts';
+import { customFieldDocument, geometryDocument, siteDocument } from '../registry/registryTypes.ts';
 import { draftOf, renderConfig, type ConfigOptions } from './fixtures.tsx';
 
 const n = (text: string) => ({ default: text, translations: {} });
@@ -141,6 +142,8 @@ export function filterDevices(devices: readonly DeviceRecord[], url: URL): Devic
 
 export interface RegistryOptions extends ConfigOptions {
   devices?: DeviceRecord[];
+  locations?: LocationRecord[];
+  site?: Partial<SiteRecord>;
   /** `allowed` of `GET /users/{id}/effective` (UIF-U-069). */
   scopedEdit?: boolean;
 }
@@ -156,12 +159,15 @@ export type StoredEntry = {
 /** Renders the real configuration side with a fake registry: locations, tags, servers, devices, links, drafts entries. */
 export async function renderRegistry(options: RegistryOptions = {}) {
   const devices = options.devices ?? devicesData;
+  const locations = options.locations ?? locationsData;
+  const site: SiteRecord = { id: 'site', name: n('HQ'), defaultTimezone: 'Europe/Paris', version: 2, ...options.site };
   let draft: Draft | undefined = options.draft;
   const stored: StoredEntry[] = [];
   const routes: Record<string, Handler> = {
-    'GET /api/v1/locations': () => page(locationsData),
+    'GET /api/v1/site': () => site,
+    'GET /api/v1/locations': () => page(locations),
     'GET /api/v1/locations/{id}': ({ params }) => ({
-      location: locationsData.find((l) => l.id === params['id']),
+      location: locations.find((l) => l.id === params['id']),
       ancestors: [],
     }),
     'GET /api/v1/tags': () => page(tagsData),
@@ -184,7 +190,11 @@ export async function renderRegistry(options: RegistryOptions = {}) {
         const document = { ref: { type: params['type'], id }, content: customFieldDocument(custom), version: 3 };
         return { source: 'live', document, liveVersion: 3 };
       }
-      const found = devices.find((d) => d.id === id) ?? locationsData.find((l) => l.id === id);
+      if (id === site.id) {
+        const document = { ref: { type: params['type'], id }, content: siteDocument(site), version: site.version };
+        return { source: 'live', document, liveVersion: site.version };
+      }
+      const found = devices.find((d) => d.id === id) ?? locations.find((l) => l.id === id);
       return found === undefined
         ? { source: 'missing', document: null, liveVersion: null }
         : {
@@ -255,6 +265,7 @@ function documentOf(type: string, record: DeviceRecord | LocationRecord): Record
     ...(l.parentId === null ? {} : { parentId: l.parentId }),
     ...(l.tz === null ? {} : { timeZone: l.tz }),
     ...(l.address === null ? {} : { address: l.address }),
+    coordinates: geometryDocument(l.coordinates),
     customFields: l.customFields ?? {},
   };
 }

@@ -82,7 +82,7 @@ internal sealed class PtzSessions(VideoRights rights, ICameras cameras, IPtzChan
     public Result<TicketGrant> Admit(string? ticket, string address)
     {
         var redeemed = tickets.Redeem(ticket, address, forStream: false);
-        return redeemed.TryGetValue(out var grant, out _) ? watch.Admit(grant, VideoRights.Ptz) : redeemed;
+        return redeemed.TryGetValue(out var grant, out _) ? watch.Admit(grant) : redeemed;
     }
 
     /// <summary>Serves a PTZ connection until it ends.</summary>

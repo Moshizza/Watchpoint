@@ -12,6 +12,7 @@ using Npgsql;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Host.Modules;
 using Watchpoint.Hosting;
+using Watchpoint.Hosting.Supervision;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Testing;
 using Watchpoint.IntegrationTests.Testing;
@@ -237,6 +238,7 @@ internal sealed class ConnectionNode : IAsyncDisposable
         paths.EnsureDirectories();
         builder.Services.AddSingleton(settings);
         builder.Services.AddSingleton(paths);
+        builder.Services.AddProcessSupervisor(paths);
         builder.Services.AddSingleton(new NatsEndpoint(Nats.Url, null));
         var context = new ModuleContext { Node = settings, Configuration = builder.Configuration, Paths = paths, IsDevelopment = true };
         _options.Services?.Invoke(builder.Services);

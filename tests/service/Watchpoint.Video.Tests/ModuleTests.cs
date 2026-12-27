@@ -1,10 +1,15 @@
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Audit.Contracts;
+using Watchpoint.Commands.Contracts;
+using Watchpoint.Files.Contracts;
 using Watchpoint.Identity.Contracts;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Rights.Contracts;
+using Watchpoint.Secrets.Contracts;
 using Watchpoint.Video.Contracts;
 using Watchpoint.Video.Internal.Gateway;
+using Watchpoint.Video.Internal.Storage;
 using Watchpoint.Video.Internal.Streams;
 using Xunit;
 
@@ -22,6 +27,9 @@ public sealed class ModuleTests
         services.AddSingleton<ICameras>(new FakeCameras()).AddSingleton<IRightsEvaluator>(new FakeGrants());
         services.AddSingleton<ISessionRegistry>(new FakeSessions()).AddSingleton<IAuditSink>(new FakeAudit());
         services.AddSingleton<Watchpoint.Integrations.Contracts.IPtzChannel>(new FakePtz()).AddSingleton<IUserNames>(new FakeNames()).AddSingleton(new RefreshTokenOptions(TimeSpan.FromHours(12), default, default, default));
+        await using var exports = new ExportHarness();
+        services.AddSingleton<Microsoft.EntityFrameworkCore.IDbContextFactory<VideoDbContext>>(exports).AddSingleton<IFileStore>(exports.Files).AddSingleton<ISecretVault>(exports.Vault);
+        services.AddSingleton<IStepUpProofs>(exports.Proofs).AddSingleton<IWorkOwnership>(new SingleNodeWorkOwnership());
         var node = services.BuildServiceProvider();
 
         VideoModule.Start(node);

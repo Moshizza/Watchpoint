@@ -32,15 +32,16 @@ Log event ids: 3300–3359 ([README §8](../README.md#8-observability-convention
 
 ```
 Watchpoint.Video/
-├── Contracts/IVideoService.cs, StreamRequest.cs, StreamTicket.cs, PlaybackRequest.cs, PtzArbiter contracts, VideoErrors.cs
+├── Contracts/IVideoService.cs, IVideoPictureService.cs, IGatewayProcess.cs, PtzRequest.cs, CameraExports.cs, VideoEndpoints.cs, VideoErrors.cs, VideoSettings.cs
 ├── Internal/
-│   ├── Gateway/Go2rtcSupervisor.cs (process, config, health), Go2rtcApiClient.cs, GatewayRegistry.cs (per node; edge gateways M9)
-│   ├── Streams/StreamBroker.cs (source resolution, registration, reuse, expiry), TicketService.cs
-│   ├── Proxy/VideoProxyEndpoints.cs (/video/v1/ws)
-│   ├── Ptz/PtzArbiter.cs, Ptz/PtzService.cs
-│   ├── Recording/TimelineService.cs, ExportService.cs, BookmarkService.cs, SnapshotService.cs
-│   ├── Alarms/SnapshotAction.cs, BookmarkAction.cs (ALM action kinds)
-│   └── Storage/VideoDbContext.cs (exports, ptz sessions history)
+│   ├── VideoService.cs (rights, limits, tickets), VideoMetrics.cs
+│   ├── Gateway/GatewayMonitor.cs (health, restarts), GatewayFiles.cs (programs, configuration), GatewayClient.cs (one per node; edge gateways M9)
+│   ├── Streams/StreamBroker.cs (source, registration, reuse, expiry), Tickets.cs, VideoRights.cs, AccessWatch.cs, Cameras.cs
+│   ├── Proxy/Viewers.cs, Viewer.cs, Signalling.cs (/video/v1/ws)
+│   ├── Ptz/PtzSessions.cs, PtzSession.cs (/video/v1/ptz; the lock is in Watchpoint.Integrations, IRT §7.8)
+│   ├── Exports/ExportService.cs, ExportWorker.cs, ExportStore.cs, ExportFiles.cs, ExportsTopic.cs
+│   ├── Pictures/PictureService.cs, PictureFiles.cs, Frames.cs (the alarm actions are in Watchpoint.Alarms, `IAlarmVideoActions`)
+│   └── Storage/VideoDbContext.cs (exports)
 ├── VideoModule.cs, VideoLog.cs
 packages/video/src/
 ├── player/  VideoPlayer (WebRTC via go2rtc protocol, MSE fallback), StreamSelector (main/sub), DigitalZoom
@@ -56,7 +57,7 @@ Measurements and reasons: [ADR-004](../decisions/ADR-004-media-gateway-go2rtc.md
 
 - **go2rtc** (MIT) and an **LGPL** build of **FFmpeg** are programs beside the service: `<Paths:Binaries>/go2rtc(.exe)` and `ffmpeg(.exe)`, like `nats-server`.
   Version, SHA-256 and origin are in `deploy/versions.env`; `tools/ci/fetch-media.sh` gets them. One gateway per node in M6; edge gateways on remote hosts
-  later (`GatewayRegistry` abstracts location).
+  later (`IVideoGateways` lists them).
 - The node starts it through the supervisor of HST §7 (`IGatewayProcess`, implemented by the host) with a configuration written at every start: only the modules
   `api, ws, http, rtsp, webrtc, mp4, mjpeg, mpeg, ffmpeg`; its interface is a **Unix socket** in `<Paths:Data>/video` (folder of the service's user only, no TCP port)
   with a password that is new at every start of the node; `api.allow_paths` with the four paths the node uses; no RTSP listener; `webrtc.listen:
@@ -84,8 +85,8 @@ Measurements and reasons: [ADR-004](../decisions/ADR-004-media-gateway-go2rtc.md
   offer of the same peer with ICE credentials that nobody has. If go2rtc still lists the viewer 45 s later (it takes about 30 s by
   itself to forget one), the gateway is started again: log 3303, and `video.forcedRestarts` in health.
 
-- **Open** (T6.05): go2rtc on Windows and macOS (its interface is a Unix socket there too) and a real camera are not tried; nor are two
-  whole nodes with a go2rtc each and a camera on one of them (for the scenarios).
+- **Not tried** (T6.05): go2rtc on Windows and macOS (its interface is a Unix socket there too), a real camera, a real recorder, an export with a password in a real system. Two whole nodes
+  with a go2rtc each: VID-I-019.
 
 ## 5. Video provider contract (T6.05)
 
@@ -161,13 +162,17 @@ public sealed record StreamTicket(string Ticket /* 256-bit random, base64url */,
 ```
 
 1. Rights (RGT): live → `video.live` on the camera; playback → `video.playback` with
-   `MaxLookback` constraint (start ≥ now − lookback, else `video.playback.lookback_exceeded`);
+   `MaxLookback` constraint (start ≥ now − lookback, else `video.playback.lookback_exceeded` with the earliest time allowed; the longest of several grants counts).
+   It holds while the recording plays, with 1 min for the connection: one that plays slowly falls behind and ends (`rightLost`);
    client kind allowed (mobile: live only in v1). A camera the person does not see (`operate.devices.view`) is not found; one they see and may not watch is refused.
 2. Resolve the camera's connection → `IVideoProvider` (`video.camera.no_provider` otherwise),
    capability check.
 3. **Reuse**: live streams are shared per (camera, profile); playback streams are per viewer. The connector is asked for the source at every request, so that a
    camera that was disabled or has another password is noticed. When the address is another one and nobody watches, the stream starts afresh in go2rtc, which may
    still be trying the old address for somebody who has left; who watches keeps the stream, and go2rtc goes on with the new address when the old one ends.
+   A recording has a start and a speed (1, or one of the speeds of the camera, else `video.capability.unsupported`); another time or speed is another request. When its
+   source ends before it does, the connector is asked for a new one from the time the recording will have got to. It is dropped 5 s after its viewer; one that nobody came for
+   stays as long as its ticket is good. A client that comes when its stream is gone hears `gatewayLost`, and no record says that something was shown.
 4. Get source (with credentials from the provider; credentials embedded in the go2rtc source URL
    only, never logged: every address in what go2rtc writes is cut to its kind), register with go2rtc
    if not registered; refresh sources that expire (`ExpiresAt` − 10 s) transparently.
@@ -180,11 +185,14 @@ public sealed record StreamTicket(string Ticket /* 256-bit random, base64url */,
    longest time of the session, or `Identity:RefreshIdleLifetime` after the ticket, whichever comes first (IDN §6.3). A client that is still signed in
    then asks for a new ticket. The last one is of a node that cannot read who was signed out: a stream there ends when the access token it was asked for with is over
    (IDN §6.2), and live video belongs to the reads that go on until then.
-6. Audit `video.liveViewed` (aggregated per user × camera × 10 min) and `video.playbackViewed`
-   (range) — AUD action catalogue additions.
+6. Audit `video.liveViewed` (aggregated per user × camera × 10 min). A recording has two records: `video.playbackStarted` (`from`, `speed`) before the first picture, so that it is known
+   also when the node dies, and `video.playbackViewed` (`from`, `to`, `speed`) when it ends, with the range that was seen. Without the first one there is no stream, as for live; when the
+   second cannot be written, that is an error in the log (3316).
+7. **Timeline**: at most 31 days for each request. What is older than the person may look back is left out, and the connector is not asked for it; when nothing is left it is
+   `video.playback.lookback_exceeded`. Whatever the connector answers is cut to the range.
 
 Limits: `Video:MaxStreamsPerUser` (default 32), `Video:MaxPlaybackSessions` (default 64 per
-node); 429-like `video.limit.reached`.
+node); 429-like `video.limit.reached`, and `video.playback.limit_reached` for the node.
 
 ## 7. PTZ arbiter (T6.05)
 
@@ -248,14 +256,49 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
 
 ## 10. Snapshots, exports, bookmarks
 
-- Snapshot: provider snapshot (or a frame grabbed by go2rtc `/api/frame.jpeg?src=` when the
-  provider lacks it), stored in FIL `video.snapshot` with references to the alarm/event; ALM
-  action `Snapshot` (linked cameras) now implemented.
-- Export: `video.export` permission; request (cameras, range ≤ `Video:MaxExportDuration` 2 h,
-  format from capabilities, optional password) → job; status polled from the provider; when
-  ready, the file is streamed into FIL `video.export` (retention 30 days) and the user notified;
-  audited with range.
-- Bookmark: `CreateBookmarkAsync` from UI, ALM `Bookmark` action, automations.
+**Pictures** (`IVideoPictureService`)
+- `POST …/snapshot` stores the picture of now and needs `video.live`; `POST …/playback/snapshot { at }` one of the recording and needs `video.playback` with the look back.
+- The picture comes from the provider. The node that runs the connection stores it (`IVideoPictures`, IRT §7.7): pictures do not travel between nodes.
+- **A camera whose provider gives none** has a picture of its live stream (`Frames`): go2rtc takes the next whole picture and gives it to FFmpeg through a pipe, with arguments of its own. It is made
+  and stored by the node that was asked, which has the stream. One at a time for each camera (who asks meanwhile gets the same), 4 on a node, 10 s, 5 MiB. Without FFmpeg or go2rtc it stays
+  `video.capability.unsupported`, and so do pictures of a recording; `snapshot` of the capabilities is true when this node can make one.
+- FIL category `video.snapshot` (jpeg, png, 5 MiB, sensitive) with the camera, the time and whether it is from a recording. A picture that a person takes is kept for
+  `Video:SnapshotRetention` (90 days). At most 10 of a person from one camera in a minute (`video.snapshot.limit_reached`).
+- **Who opens it** needs the right **now**: `video.live` for one that was taken live, `video.playback` with the look back for one from a recording. That an alarm is visible does not
+  open its picture. Nobody uploads or deletes them.
+- Audit `video.snapshotTaken` (file, time), written as soon as the picture is stored: whoever leaves meanwhile does not end that. FIL audits the download.
+
+**Bookmarks**: `POST …/bookmarks { at, text, duration? }` needs `video.playback` with the look back; 1 to 500 characters, 2 h at most, not in the future. Audit `video.bookmarkCreated`.
+
+**Alarm actions** `Snapshot` and `Bookmark` (ALM §14): with the rights of the identity of the alarm actions, on every camera named or linked. The picture refers to the alarm and goes with it
+(ALM §7.5); it has no retention of its own and does not count for the limit. The clock behind the time of an alarm can be ahead: its bookmark is never later than now. A recorder
+writes a little later than now: when it says that it has no recording of an alarm less than 10 s old, it is asked again every 2 s until then.
+
+**Exports**: the recordings of 1 to 16 cameras of one system in one file, made in the background.
+- **Rights**: `video.export`, and `video.playback` with the look back, for every camera. The grant of `video.export` can ask for a reason, a step-up proof and a second person (RGT §5); they are taken together
+  over the cameras, and the proof is used up last. Refused at once: a range longer than `Video:MaxExportDuration`, a format or a password the system cannot do, cameras of several systems.
+- **The second person** (`awaitingApproval`): never who asked; they have `commands.approve`, `video.export` and the look back for every camera. For everybody else the request is not there. They see
+  the export with its cameras, range and reason and approve it, or refuse it with a reason. The first decision counts; when the export ended meanwhile the
+  answer is `not_pending`. Without a decision, or when the node died before it took effect (nobody can decide again then, and it names no second person), within `Video:ExportApprovalWindow` (4 h) it ends as
+  `video.export.approval.expired`. Until the system begins, the rights of both are asked in every round. Whether there is a password they see, not which.
+- **Where**: a row of `wp_video.exports`. The node that runs the connection makes it (`ExportWorker`, a round every 2 s), one at a time for each connection; when the connection moves or the node
+  stops, the next node goes on with what the system has begun. The system is asked **once**: a start that nobody confirmed within 1 min is `video.export.interrupted`.
+- **Without an owner**: a connection that is stopped, disabled or deleted belongs to no node. What needs no system is therefore done by every node, and the first one counts: an export ends when its right is
+  lost, it is too old or its start was lost, and the password of an ended one is deleted. In a cluster a lost right ends it after 10 s, because a node may not have read a new grant yet; until then it
+  does not begin, and a file is never handed out without the right.
+- **How many**: `Video:MaxExportsPerUser` (2) of a person run on the whole site, more of them wait; 20 that did not end is the most. One that does not end within 24 h fails.
+- **A right that goes ends it**: the rights are asked in every round, waiting or running, and once more when the file is there. The look back counts from the time of the request, so an export does not
+  grow too old while it is made; a look back that is shortened counts.
+- **The file** is fetched in parts by that node (never through another one) into FIL `video.export` (mp4, zip, 4 GB, 30 days, sensitive). A file shorter or longer than the system said is not kept;
+  it is fetched at most 5 times.
+- **Who opens it** has all these rights **now**; for the person who asked, the look back counts from when they asked. Nobody uploads or deletes one.
+- **Evidence**: the SHA-256 of the file is in the row, which stays when the file is gone, in the audit and in every answer.
+- **The password** goes from the request into the vault (SEC §6) and from there to the system; then it is deleted, also when the export ends before or is refused. One that a stopped node left without its export is deleted when a node starts. The row, the audit and the answers say that there is
+  one. An export whose password is lost before it could be used fails.
+- Audit `video.exportRequested` (cameras, range, format, reason) before the row is there, `video.exportReady` (file, size, SHA-256) before the file is handed out: without the record there is no export.
+  `video.exportApproved` and `video.exportRejected` have the second person as actor and name who asked; every later record names the second person (`decidedBy`). A decision that cannot be recorded
+  did not happen. `video.exportFailed` and `video.exportCancelled` say how it ended otherwise; FIL audits the download.
+- A person sees and ends only their own, and sees those they may decide about. The live topic `videoExports` has both (of their own the last 50) and every change, from whichever node.
 
 ## 11. API
 
@@ -263,14 +306,19 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
 |---|---|---|
 | `POST /api/v1/video/cameras/{id}/live` `{ profile }` | `video.live` | → ticket |
 | `POST /api/v1/video/cameras/{id}/playback` `{ start, speed }` | `video.playback` | → ticket |
-| `GET /api/v1/video/cameras/{id}/timeline?from=&to=` | `video.playback` | Timeline |
+| `GET /api/v1/video/cameras/{id}/timeline?from=&to=` | `video.playback` | `{ recordings, motion, bookmarks }` |
 | `GET /api/v1/video/cameras/{id}/capabilities` | `video.live` | |
 | `POST /api/v1/video/cameras/{id}/ptz` | `video.ptz` | One operation (§7) |
 | `POST /api/v1/video/cameras/{id}/ptz/ticket` | `video.ptz` | → ticket for `GET /video/v1/ptz` |
 | `GET /api/v1/video/cameras/{id}/presets` | `video.ptz` | Saved positions `{ items: [{ id, name }] }` |
-| `POST /api/v1/video/cameras/{id}/snapshot` `{ at? }` | `video.live` (or playback for past) | → FileInfo |
-| `POST /api/v1/video/exports` | `video.export` | → job |
-| `POST /api/v1/video/cameras/{id}/bookmarks` | `video.playback` | |
+| `POST /api/v1/video/cameras/{id}/snapshot` | `video.live` | → file (§10); its content at `/api/v1/files/{id}` |
+| `POST /api/v1/video/cameras/{id}/playback/snapshot` `{ at }` | `video.playback` | → file |
+| `POST /api/v1/video/exports` `{ cameras, from, to, format, password?, reason?, stepUpToken? }` | `video.export` | 202 → export (§10) |
+| `GET /api/v1/video/exports`, `GET …/{id}` | `video.export` | Those of the caller, newest first, paged |
+| `GET /api/v1/video/exports/approvals` | `video.export` | Those that wait for the caller (§10) |
+| `POST /api/v1/video/exports/{id}/approve`, `…/reject` `{ reason }` | `video.export` | The second person decides |
+| `DELETE /api/v1/video/exports/{id}` | `video.export` | Ends one that did not end |
+| `POST /api/v1/video/cameras/{id}/bookmarks` `{ at, text, duration? }` | `video.playback` | |
 | `GET /video/v1/ws` | ticket | Proxied media signalling |
 | `GET /video/v1/ptz` | ticket | Moving one camera (§7) |
 | `GET /api/v1/video/gateways` | `admin.health.view` | Gateway status |
@@ -283,12 +331,17 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
 | `Video:StreamIdleTimeout` | 60 s |
 | `Video:MaxStreamsPerUser` / `MaxPlaybackSessions` | 32 / 64 |
 | `Video:PtzHoldTime` | 30 s |
-| `Video:MaxExportDuration` | 2 h |
+| `Video:SnapshotRetention` | 90 days |
+| `Video:MaxExportDuration` | 2 h (1 min to 1 day) |
+| `Video:MaxExportsPerUser` | 2 |
+| `Video:ExportApprovalWindow` | 4 h (1 min to 12 h) |
 
 Errors: `video.camera.no_provider`, `video.camera.offline`, `video.capability.unsupported`,
-`video.recording.none`, `video.preset.not_found`, `video.snapshot.too_large`, `video.playback.lookback_exceeded`, `video.ticket.invalid`, `video.ticket.expired`,
+`video.recording.none`, `video.preset.not_found`, `video.snapshot.too_large`, `video.snapshot.limit_reached`, `video.playback.lookback_exceeded`, `video.playback.limit_reached`, `video.ticket.invalid`, `video.ticket.expired`,
 `video.ptz.locked`, `video.limit.reached`, `video.gateway.unavailable`, `video.source.failed`, `video.codec.unsupported`,
-`video.export.failed`.
+`video.export.failed`, `video.export.right_lost`, `video.export.interrupted`,
+`video.export.limit_reached`, `video.export.not_found`, `video.export.several_systems`, `video.export.too_long`, `video.export.rejected`,
+`video.export.approval.expired`, `video.export.approval.not_pending`, `video.export.approval.self_forbidden`, `video.export.approval.right_lost`.
 
 | EventId | Level | Message |
 |---|---|---|
@@ -302,7 +355,10 @@ Errors: `video.camera.no_provider`, `video.camera.offline`, `video.capability.un
 | 3313 | Warning | Streams could not be tidied: {Error} |
 | 3314 | Warning | The media gateway did not confirm the end of a stream of camera {Camera}; it is watched |
 | 3315 | Error | The watch over the media gateway failed and goes on: {Error} |
-| 3330 | Information | Export {ExportId} for {Cameras} cameras ready ({Bytes} bytes) |
+| 3316 | Error | What {User} saw of the recording of camera {Camera}, {From} to {To}, is not in the audit trail: {Error} |
+| 3330 | Information | Export {ExportId} of {Cameras} cameras ready ({Bytes} bytes) |
+| 3331 | Warning | Export {ExportId} ended without a file: {Error} |
+| 3332 | Error | The exports could not be worked on; trying again |
 
 Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.viewers` (gauge),
 `watchpoint.video.tickets` (counter outcome), `watchpoint.video.ptz.commands` (counter).
@@ -333,18 +389,18 @@ Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.vie
 | VID-U-012 | Credential redaction in logs |
 | VID-U-013 | Limits per user and per node |
 | VID-U-014 | Audit aggregation for live views; playback ranges audited |
-| VID-U-015 | Timeline retrieval and caching |
+| VID-U-015 | Timeline retrieval, cut to the range |
 | VID-U-016…020 | PTZ arbiter: first holder, priority override, equal priority, hold time, dead-man stop |
-| VID-U-021 | PTZ WebSocket throttling 10/s |
-| VID-U-022 | Preset/home via CMD respect the lock with automation priority |
+| VID-U-021 | PTZ WebSocket throttling 10/s: tested as VID-U-088 |
+| VID-U-022 | Preset/home via CMD respect the lock with automation priority: tested as CMD-U-127, CMD-U-128 and VID-U-083 |
 | VID-U-023 | Snapshot via provider or frame fallback; FIL storage and references |
-| VID-U-024 | ALM Snapshot and Bookmark actions |
+| VID-U-024 | ALM Snapshot and Bookmark actions: tested as ALM-U-259, ALM-U-260 and X-ALM-VID-C-001 |
 | VID-U-025 | Export job lifecycle, max duration, FIL streaming, notification, audit |
 | VID-U-026 | Bookmark creation |
 | VID-U-027 | `video.camera` type and capabilities validate in the library |
 | VID-U-028 | IVideoProvider bridged through IHO (isolated host) |
 | VID-U-029 | Gateways API |
-| VID-U-030…035 | Error translations; permission matrix per endpoint; capabilities endpoint; multiple gateways registry abstraction; stream key collision safety; restart of go2rtc re-registers active streams |
+| VID-U-030…035 | Error translations (tested for every module as API-I-014); permission matrix per endpoint; capabilities endpoint; several gateways (comes with the edge gateways, until then a node lists its own: VID-U-029); stream names are never the same twice and none says of which camera it is; restart of go2rtc re-registers active streams |
 | VID-U-036 | Player WebRTC connect flow (mock signalling) and status overlays |
 | VID-U-037 | Fallback to MSE after 5 s failure |
 | VID-U-038 | Auto-reconnect with backoff; stop when hidden |
@@ -371,15 +427,15 @@ Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.vie
 | VID-U-059 | Mobile client kind: live only |
 | VID-U-060 | Performance: 16 tiles live in desktop (Electron) with sub-streams — CPU budget (benchmark) |
 | VID-I-001 | go2rtc real binary + RTSP test server (`mediamtx` container, MIT) → WebRTC in headless Chromium (Playwright) shows frames |
-| VID-I-002 | H.265 source: WebRTC or MSE fallback per platform matrix (CI Linux; Windows runner) |
+| VID-I-002 | H.265 source: WebRTC or MSE fallback per platform matrix (CI Linux; Windows runner): with the player (T6.06) and the trial on real machines |
 | VID-I-003 | Ticket replay and expiry through real proxy |
 | VID-I-004 | Gateway crash: streams re-registered, players reconnect |
-| VID-I-005 | PTZ against an ONVIF PTZ simulator (C-RTSP test fixtures) |
+| VID-I-005 | PTZ against an ONVIF PTZ simulator (C-RTSP test fixtures): with that connector (T6.07) |
 | VID-I-006 | 50 concurrent viewers of one camera share one source connection |
 
 ## 15. Tasks
 
 | Task | Sections | Tests |
 |---|---|---|
-| T6.05 | §4–§7, §10–§13 | VID-U-001…VID-U-035, VID-I-001…VID-I-006 |
-| T6.06 | §8–§9 | VID-U-036…VID-U-060 |
+| T6.05 | §4–§7, §10–§13 | VID-U-001…VID-U-035, VID-I-001, 003, 004, 006 and [its own rows](tests/VID-video/T6.05.md) |
+| T6.06 | §8–§9 | VID-U-036…VID-U-060, VID-I-002 |

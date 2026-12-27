@@ -254,7 +254,7 @@ public sealed class SystemAlarmFailoverTests
             var compiler = new RuleCompiler(new ServiceCollection().AddWatchpointExpressions().BuildServiceProvider().GetRequiredService<IExpressionCompiler>(), none);
             var rules = new RuleSet();
             rules.Replace(RuleIndex.Build([.. stored.Select(r => compiler.Compile(r).Compiled!)]));
-            var evaluators = new AlarmEvaluators(() => new RuleEvaluator(() => rules.Index, new ScopeResolver(none), new OverrideResolver(none), none, none, none, SiteTimeZone.FromIana("UTC").Value));
+            var evaluators = new AlarmEvaluators(() => new RuleEvaluator(() => rules.Index, new ScopeResolver(none), new OverrideResolver(none), none, none, none, () => SiteTimeZone.FromIana("UTC").Value));
             var codec = new AlarmRecordCodec(registry);
             codec.Register();
             _log = new GlobalSystemAlarmLog(services.GetRequiredService<IEventLogWriter>(), cluster.Ownership);

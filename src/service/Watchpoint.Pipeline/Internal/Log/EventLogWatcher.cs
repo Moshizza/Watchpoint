@@ -172,11 +172,14 @@ internal sealed class EventLogWatcher(
             return;
         }
 
-        var now = state.Created.UtcTicks;
-        var moved = row.Created != now && moves?.IsSameStream(name, row.Created, now) == true;
-        var replaced = (row.Created != now && !moved)
-            || await LacksAsync(name, state, row.Sequence, row.RecordId, ct).ConfigureAwait(false)
-            || (seen is { } anchor && await LacksAsync(name, state, anchor.Sequence, anchor.RecordId.ToString("D"), ct).ConfigureAwait(false));
+        var (replaced, moved) = await CompareAsync(name, state, row, seen, ct).ConfigureAwait(false);
+        if (replaced)
+        {
+            // A former leader of a cluster has less for a moment, and is no other log: this answer must be the one of the majority.
+            state = await broker.GetConfirmedStateAsync(name, false, ct).ConfigureAwait(false);
+            (replaced, moved) = await CompareAsync(name, state, row, seen, ct).ConfigureAwait(false);
+        }
+
         if (!replaced && !moved && state.LastSequence <= row.Sequence)
         {
             return;
@@ -185,7 +188,7 @@ internal sealed class EventLogWatcher(
         var newest = await NewestAsync(name, state, ct).ConfigureAwait(false);
         var next = row with
         {
-            Created = now,
+            Created = state.Created.UtcTicks,
 
             // Positions keep the time they were stored with.
             KnownAs = replaced ? null : moved ? row.KnownAs ?? row.Created : row.KnownAs,
@@ -265,6 +268,16 @@ internal sealed class EventLogWatcher(
         }
 
         return low;
+    }
+
+    private async ValueTask<(bool Replaced, bool Moved)> CompareAsync(
+        string name, BrokerStreamState state, EventLogIdentity row, LogAnchor? seen, CancellationToken ct)
+    {
+        var now = state.Created.UtcTicks;
+        var moved = row.Created != now && moves?.IsSameStream(name, row.Created, now) == true;
+        return ((row.Created != now && !moved)
+            || await LacksAsync(name, state, row.Sequence, row.RecordId, ct).ConfigureAwait(false)
+            || (seen is { } anchor && await LacksAsync(name, state, anchor.Sequence, anchor.RecordId.ToString("D"), ct).ConfigureAwait(false)), moved);
     }
 
     /// <summary>Whether the stream lacks a record that was in it, other than by retention. A hole proves nothing by itself.</summary>

@@ -21,6 +21,7 @@ export function Codes({ orders }: { orders: readonly Order[] }) {
   const format = useFormat();
   const lines = orders.flatMap((order) => order.sites.map((site) => ({ order, site })));
   const save = () => {
+    // An order's number starts with a letter or digit and has only these and . _ / - (spec LPT §5): no quotes, and never a formula.
     const text = ['order,site,code', ...lines.map(({ order, site }) => `${order.number},${site.number},${site.code}`)];
     const address = URL.createObjectURL(new Blob([`${text.join('\r\n')}\r\n`], { type: 'text/csv' }));
     const link = document.createElement('a');

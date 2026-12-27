@@ -6,7 +6,7 @@ using Watchpoint.Pipeline.Internal.Log;
 namespace Watchpoint.IntegrationTests.Cluster;
 
 /// <summary>
-/// The broker of a node of which the first search by time in every stream finds nothing, as from a server that has not got the records yet
+/// The broker of a node of which the first search by time in every stream is answered by a server that has not got the records yet
 /// (spec PIP §8.3).
 /// </summary>
 [SuppressMessage("Performance", "CA1852:Seal internal types", Justification = "DispatchProxy derives from it.")]
@@ -26,7 +26,7 @@ internal class ForgetfulBroker : DispatchProxy
     {
         if (targetMethod!.Name == nameof(ILogBroker.FindSequenceAsync) && _searched.TryAdd(string.Join(' ', [args![0], .. (IReadOnlyList<string>)args[1]!]), true))
         {
-            return default(ValueTask<long?>);
+            throw new BrokerUnavailableException("the server that searched is behind");
         }
 
         return targetMethod.Invoke(_broker, BindingFlags.DoNotWrapExceptions, null, args, null);

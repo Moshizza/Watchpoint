@@ -249,11 +249,11 @@ function Customers({
     });
   const path = (customer: string) => ({ params: { path: { partner: partner.id, customer } } });
   const add = async () => {
-    const wanted = reference.trim();
-    const found = await result(
-      api.client.GET('/api/v1/organisations', { params: { query: { kind: 'customer', search: wanted } } }),
+    const [customer] = await result(
+      api.client.GET('/api/v1/organisations', {
+        params: { query: { kind: 'customer', reference: reference.trim() } },
+      }),
     );
-    const customer = found.find((one) => one.reference === wanted);
     if (customer === undefined) {
       throw new PortalError(404, 'portal.not_found');
     }

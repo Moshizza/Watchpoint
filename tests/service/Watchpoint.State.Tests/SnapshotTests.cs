@@ -145,7 +145,8 @@ public sealed class SnapshotTests
     {
         var fixture = new StateFixture();
         fixture.Types.Add(TestTypes.Door());
-        fixture.Snapshotter.Start();
+        await fixture.Recovery.RestoreAsync(CancellationToken.None);
+        fixture.Recovery.StartSnapshots();
         var device = TestEntities.Door();
         fixture.Registry.CreateDevice(device);
         var record = fixture.Records.Property(device.Id, null, TestTypes.Position, WpValue.Enum("open"));
@@ -157,6 +158,19 @@ public sealed class SnapshotTests
         fixture.Persistence.Items.Single().Key.ShouldBe(device.Id.Value);
         fixture.Persistence.CheckpointOf("state", Partitioning.Of(device.Id)).ShouldBe(record.Sequence);
         fixture.Snapshotter.Lag.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task STA_U_101_A_node_that_did_not_read_the_stored_state_writes_none_when_it_stops()
+    {
+        var participant = new TestParticipant();
+        var fixture = new StateFixture(participants: [participant]);
+
+        // Its start failed before phase Recovery, e.g. because its address is in use (HST-I-013).
+        await fixture.Recovery.StopAsync(CancellationToken.None);
+
+        fixture.Persistence.Batches.ShouldBeEmpty();
+        participant.CollectedPartitions.ShouldBeEmpty();
     }
 
     [Fact]

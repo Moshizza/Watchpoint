@@ -291,29 +291,41 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
         return Task.FromResult<Result<UserComparison>>(comparison);
     }
 
-    public async Task<Result<int>> ApplyTemplateAsync(UserId user, UserId templateUser, Guid providerId, string groupDn, CancellationToken ct)
+    public async Task<Result<int>> ApplyTemplateAsync(UserId user, UserId? templateUser, Guid providerId, string groupDn, bool groupsComplete, CancellationToken ct)
     {
-        var template = templateUser;
-        if (_users.Find(template) is null)
+        // A template that is gone gives nothing: what it gave is taken away, and the caller is told why.
+        Error? unknown = null;
+        if (templateUser is { } wanted && _users.Find(wanted) is null)
         {
-            return RightsErrors.CopySourceUnknown(template);
+            unknown = RightsErrors.CopySourceUnknown(wanted);
+            templateUser = null;
         }
 
         // At a sign-in nobody can be asked: when another node changed one of the two meanwhile, the grants are calculated again from that.
         for (var attempt = 0; attempt < 5; attempt++)
         {
             var now = _time.GetUtcNow();
-            var given = _grants.GetGrants(template);
-            var copied = given
-                .Select(g => g with { Id = RightGrantId.New(), User = user, Source = new GrantSource.DirectoryMapping(providerId, groupDn, template), CreatedAt = now, CreatedBy = template })
-                .ToList();
             var existing = _grants.GetGrants(user);
-            var merged = CopyEngine.Combine(existing, copied, CopyMode.Merge, null, _catalogue);
-            var added = merged.Count - existing.Count;
-            var basedOn = new Dictionary<UserId, IReadOnlyList<RightGrant>> { [template] = given, [user] = existing };
-            if (added == 0 || await _grants.TryReplaceAsync(user, merged, basedOn, ct).ConfigureAwait(false))
+            var basedOn = new Dictionary<UserId, IReadOnlyList<RightGrant>> { [user] = existing };
+            List<RightGrant> copied = [];
+            if (templateUser is { } template)
             {
-                return added;
+                var given = _grants.GetGrants(template);
+                basedOn[template] = given;
+                var source = new GrantSource.DirectoryMapping(providerId, groupDn, template);
+                copied = [.. given.Select(g => g with { Id = RightGrantId.New(), User = user, Source = source, CreatedAt = now, CreatedBy = template })];
+            }
+
+            // A user has one provider: what a mapping of any provider gave before follows the mapping of now.
+            var still = copied.Select(GrantIdentity.Canonical).ToHashSet(StringComparer.Ordinal);
+            List<RightGrant> kept = groupsComplete
+                ? [.. existing.Where(g => g.Source is not GrantSource.DirectoryMapping || still.Contains(GrantIdentity.Canonical(g)))]
+                : [.. existing];
+            var merged = CopyEngine.Combine(kept, copied, CopyMode.Merge, null, _catalogue);
+            var changed = existing.Count - kept.Count + (merged.Count - kept.Count);
+            if (changed == 0 || await _grants.TryReplaceAsync(user, merged, basedOn, ct).ConfigureAwait(false))
+            {
+                return unknown is null ? changed : unknown;
             }
         }
 

@@ -70,7 +70,7 @@ internal sealed class CheckInService(PortalDbContext db, SiteRegister sites, Tim
             return Problems.CheckInRefused;
         }
 
-        var licences = await db.Licences.AsNoTracking().Where(l => l.InstallationId == installation.Id).OrderByDescending(l => l.IssuedAt).ThenByDescending(l => l.Version).ToListAsync(ct);
+        var licences = await db.Licences.AsNoTracking().Where(l => l.InstallationId == installation.Id).OrderByDescending(l => l.Version).ToListAsync(ct);
         if (!licences.Any(l => l.LicenceId == checkIn.LicenceId && l.Version == checkIn.Version))
         {
             return Problems.CheckInRefused;

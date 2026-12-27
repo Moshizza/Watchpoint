@@ -201,12 +201,12 @@ The connector implements `IVideoProvider` (VID §5) so that video can be shown a
   file is needed. `CameraStreamServer` serves it over HTTP on `127.0.0.1`, on a port of its own that opens with the first stream, with a password that is new at every
   start. Limit: a gateway on another node cannot reach it, so in a cluster the simulator shows video only on the node that runs it.
 - **What a camera can do** follows from its number: those with an odd number move (continuous moves, three presets, home, click to centre, area zoom); every third has no
-  recordings. An offline camera gives no stream and does not move.
+  recordings; of every fourth the system gives no picture, so the node takes one of its stream (VID §10). An offline camera gives no stream and does not move.
 - **Moves**: 60° a second, less with zoom; the camera stops by itself at the `Limit` of the move.
-- **Recordings** go back seven days and are missing in the last five minutes of every hour. Playback speeds ½, 2, 4, 8. Bookmarks (100 per camera) and the last ten
+- **Recordings** go back seven days and are missing in the last five minutes of every hour that ended an hour ago or earlier: the last hour is whole at any minute, and a gap comes all at once. Playback speeds ½, 2, 4, 8. Bookmarks (100 per camera) and the last ten
   exports are kept in memory. An export is a ZIP file with a raw H.264 file per camera, one small picture a second,
-  and holds at most one hour of pictures summed over its cameras (a longer one fails and says so). There is no picture call: the node takes one from
-  the stream.
+  and holds at most one hour of pictures summed over its cameras (a longer one fails and says so).
+- **Picture call**: a PNG file (`PngEncoder`) of 320×192, of now where the camera looks, or of a time in the recording.
 
 ## 7. Remote protocol (`wpsim`)
 

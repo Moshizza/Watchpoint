@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using Watchpoint.Integration.Abstractions.Features.Video;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Video.Contracts;
 
@@ -20,6 +21,9 @@ internal interface IGatewayClient
 
     /// <summary>Forgets a stream. Who watches it goes on.</summary>
     Task<Result> DeleteStreamAsync(string name, CancellationToken ct);
+
+    /// <summary>The next whole picture of a stream as a JPEG. It takes as long as <paramref name="ct"/> lets it.</summary>
+    Task<Result<byte[]>> FrameAsync(string name, int maxBytes, CancellationToken ct);
 
     /// <summary>The user agents of everybody go2rtc sends something to; <see langword="null"/> when it does not answer.</summary>
     Task<IReadOnlyList<string>?> ConsumersAsync(CancellationToken ct);
@@ -88,6 +92,37 @@ internal sealed class GatewayClient : IGatewayClient, IDisposable
         return sent.IsSuccess || sent.Error.Kind == ErrorKind.Unprocessable ? Result.Success() : sent;
     }
 
+    public async Task<Result<byte[]>> FrameAsync(string name, int maxBytes, CancellationToken ct)
+    {
+        try
+        {
+            using var response = await _http.GetAsync(new Uri("api/frame.jpeg?src=" + Uri.EscapeDataString(name), UriKind.Relative), HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            if (response.StatusCode != HttpStatusCode.OK)
+            {
+                return VideoProviderErrors.SourceFailedError();
+            }
+
+            await using var content = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var image = new MemoryStream();
+            var part = new byte[64 * 1024];
+            while (await content.ReadAsync(part, ct).ConfigureAwait(false) is > 0 and var count)
+            {
+                if (image.Length + count > maxBytes)
+                {
+                    return VideoProviderErrors.PictureTooLargeError();
+                }
+
+                image.Write(part, 0, count);
+            }
+
+            return image.ToArray();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        {
+            return VideoErrors.GatewayUnavailableError();
+        }
+    }
+
     public async Task<IReadOnlyList<string>?> ConsumersAsync(CancellationToken ct)
     {
         using var answer = await JsonAsync("api/streams", ct).ConfigureAwait(false);
@@ -140,7 +175,7 @@ internal sealed class GatewayClient : IGatewayClient, IDisposable
         {
             using var request = new HttpRequestMessage(method, path);
             using var response = await _http.SendAsync(request, linked.Token).ConfigureAwait(false);
-            return response.StatusCode == HttpStatusCode.OK ? Result.Success() : Error.Unprocessable(Integration.Abstractions.Features.Video.VideoProviderErrors.SourceFailed);
+            return response.StatusCode == HttpStatusCode.OK ? Result.Success() : Error.Unprocessable(VideoProviderErrors.SourceFailed);
         }
         catch (Exception ex) when (ex is HttpRequestException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {

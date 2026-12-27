@@ -119,7 +119,7 @@ end all sessions of the person.
 | `POST session/password/forgotten`, `POST session/password` | — | Ask for a link; set the password with it |
 | `GET session/staff` | — | To the company's provider |
 | `DELETE session` | — | Sign out |
-| `GET`/`POST organisations`, `GET`/`PUT organisations/{id}` | `ReadOrganisations` / `WriteOrganisations` | 100 a page, `after` = last id; `kind`, `search` (part of the name or reference). A partner is shown with its customers |
+| `GET`/`POST organisations`, `GET`/`PUT organisations/{id}` | `ReadOrganisations` / `WriteOrganisations` | 100 a page, `after` = last id; `kind`, `search` (part of the name or reference), `reference` (the whole one). A partner is shown with its customers |
 | `PUT`/`DELETE organisations/{partner}/customers/{customer}` | `WriteOrganisations` | Partner → customer relation |
 | `GET`/`POST users`, `GET`/`PUT users/{id}` | `ReadUsers` / `WriteUsers` (staff accounts: `WriteStaff`) | Accounts, roles, disable |
 | `POST users/{id}/invitation`, `DELETE users/{id}/second-factor` | `WriteUsers` | Send the link again; reset the second factor and the password |
@@ -127,7 +127,7 @@ end all sessions of the person.
 
 ## 5. Orders and activation codes (T7.03)
 
-- **Order**: number of the ERP (used once), customer and partner by the company's numbers for them, licence model, `until` (last day of
+- **Order**: number of the ERP (used once; it starts with a letter or digit and has only these and `.`, `_`, `/`, `-`, up to 50, so it is safe in a CSV file), customer and partner by the company's numbers for them, licence model, `until` (last day of
   support for `perpetual`, of the term for `subscription`, of the licence for `trial`, `demo` and `nfr`; at most 10 years ahead), and its
   lines: product code, quantity, site (1 when not given, at most 100). It can have a list of countries that it is for (`countries`, two-letter
   codes with a space between them). An order is not changed: a wrong one is cancelled and entered again.
@@ -231,7 +231,8 @@ is over; the site sends a new one.
 **The licence.** `LicenceBuilder` makes the payload when the request is approved, and it is kept word for word (`licence_drafts`):
 
 - The first licence of an installation gets a number `LIC-<year>-<9 random digits>` and version 1; the next ones keep the number and take the
-  next version, also while the one before is not signed yet.
+  next version, also while the one before is not signed yet and after it was taken back. So an installation never has two numbers, and its present
+  licence is the one with the highest version, everywhere: in the list of sites and in the answer to a check-in.
 - Customer and site from the request and its installation, partner from the order that has the edition, nodes with their footprints from the
   request, quotas and features from the chosen lines (§6.3).
 - The chosen orders have one model (`portal.request.models_differ`); the latest `until` counts: `supportUntil` for perpetual, the end of that day

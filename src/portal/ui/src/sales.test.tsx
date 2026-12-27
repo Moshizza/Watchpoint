@@ -225,16 +225,13 @@ describe('sales', () => {
   });
 
   it('LPT-U-125 a customer is added, changed, and given to a partner by its reference', async () => {
+    let answer: Schema['OrganisationView'][] = [];
     const fake = fakePortal({
       'POST /api/v1/organisations': () => json(bank, 201),
       'GET /api/v1/organisations/org-1': () => json(bank),
       'PUT /api/v1/organisations/org-1': () => json(bank),
       'GET /api/v1/organisations/org-9': () => json(integrator),
-      'GET /api/v1/organisations': () =>
-        json([
-          { ...bank, id: 'org-10', reference: 'C-10' },
-          { ...bank, id: 'org-2', reference: 'C-2' },
-        ]),
+      'GET /api/v1/organisations': () => json(answer),
       'GET /api/v1/users': () => json([]),
       'PUT /api/v1/organisations/org-9/customers/org-2': nothing,
       'DELETE /api/v1/organisations/org-9/customers/org-1': nothing,
@@ -252,10 +249,12 @@ describe('sales', () => {
     cleanup();
 
     await show(<StaffPages />, fake, { at: '/customers/org-9' });
-    // Who asks for C-1 must not get C-10: only the whole reference counts.
+    // The portal looks for the whole reference: who asks for C-1 must not get C-10.
     await type('Customer (our reference)', 'C-1');
     await press('Add the customer');
     expect((await screen.findByRole('alert')).textContent).toContain('does not exist');
+    expect(fake.portal.calls.map((call) => call.to)).toContain('GET /api/v1/organisations?kind=customer&reference=C-1');
+    answer = [{ ...bank, id: 'org-2', reference: 'C-2' }];
     await type('Customer (our reference)', 'C-2');
     await press('Add the customer');
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());

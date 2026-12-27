@@ -166,6 +166,7 @@ Run the generated client and live client against a real node (compose stack).
 | X-ALM-EXP-C-001 | Every standard rule template compiles with the real expression compiler against the standard library |
 | X-ALM-SCH-C-001 | Rule with ActiveCalendar switches at calendar edges with real SCH triggers |
 | X-ALM-CMD-C-001 | Alarm action Command creates a CMD command with AlarmAction issuer and correlation |
+| X-ALM-VID-C-001 | Alarm actions Snapshot and Bookmark: the picture is stored for the alarm and opens with the right to the camera, the bookmark is in the recording (T6.05) |
 | X-EVT-HIS-C-001 | Events written by HIS are returned by EVT journal queries with identical DTOs as the live topic |
 | X-EVT-ALL-C-001 | Every system event kind a module raises is registered, titled in en/fr/ar and reaches WP_SYS through the real publisher |
 | X-HIS-PIP-C-001 | HIS durable consumers resume after node restart without loss or duplicates |

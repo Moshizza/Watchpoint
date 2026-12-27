@@ -65,6 +65,22 @@ public sealed class ReplacedLogTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task PIP_U_133_A_former_leader_that_has_less_is_no_other_log_and_no_end_of_a_replay()
+    {
+        var watcher = Watcher();
+        await AppendAsync(10);
+        await watcher.CheckAllAsync(Ct);
+        _harness.Broker.FormerLeaderEnd = 5;
+
+        await watcher.CheckAllAsync(Ct);
+
+        watcher.Generation(LogStream.Log).ShouldBe(0);
+        _reports.All.ShouldBeEmpty();
+        (await _harness.Reader.GetLastSequenceAsync(Ct)).ShouldBe(10);
+        (await _harness.Reader.ReadPartitionsAsync(Enumerable.Range(0, 64).ToHashSet(), 1, Ct).CountAsync(Ct)).ShouldBe(10);
+    }
+
+    [Fact]
     public async Task PIP_U_096_A_restore_the_stream_has_already_passed_is_noticed_by_the_record_at_the_position()
     {
         var watcher = Watcher();

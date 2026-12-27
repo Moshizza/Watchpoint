@@ -48,6 +48,10 @@ Rules: ranges of a day must not overlap (validated, `scheduling.range.overlap`);
 periods are expressed as two ranges (22:00–24:00 on Monday, 00:00–06:00 on Tuesday). Precedence
 for a given date: explicit `Exceptions` > holiday sets (in list order) > weekly.
 
+**The time zone of the site (T1.26).** A calendar without one follows it: the host gives it before the calendars are loaded and at every change of the registry,
+also one another node published. Every calendar concerned is announced (`Changed`), as if it had been edited: its edges are computed again, and rules and rights
+that are limited to it follow, also when it opens or closes by that alone. Until T1.26 such calendars ran in UTC.
+
 ## 4. Evaluation contract
 
 ```csharp
@@ -123,7 +127,8 @@ public sealed record TriggerFired(string Owner, string Key, DateTimeOffset Sched
 
 - A wait longer than a day goes in steps: a system timer takes at most about 49 days.
 - Sunrise/sunset: NOAA solar position algorithm (own implementation, ±1 min accuracy) using the
-  location's geo point (REG), the site's, or the point of the trigger; polar day/night → no event that day (logged once).
+  location's geo point (REG), the site's, or the point of the trigger; polar day/night → no event that day (logged once). Today every sun trigger carries its point
+  (AUT §6): the provider that reads the registry (`ILocationGeoProvider`) comes with the first owner of a trigger that names a location (T1.26).
 - Clock jumps: if the wall clock moves backwards by more than 1 minute, the heap is recomputed;
   one-shot `At` triggers never fire twice (state check).
 
