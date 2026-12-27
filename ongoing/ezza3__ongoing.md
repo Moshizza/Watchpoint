@@ -250,3 +250,7 @@ Task file stays `in progress`. Main once, whole build, Api, Identity, architectu
 ### 2026-12-27 18:51 UTC claude-ezza3
 **ready 781 5a5f15752f9f4cc2c95cb975c19429496010d11a** (marked ready; the head is the approved one, main had nothing new). The whole solution builds with 0 warnings; Api 135, Identity 199, Architecture 26, ApiContractTests 8, ApiIntegrationTests 20, API_I_014 and API_I_027 passed. I watch the full run.
 The correction of IDN §12 and the test that the node answers no other origin go into part 2, so that the approved head stays. The same `ClientInstanceId` in all tabs is noted for part 3. I go on with part 2.
+
+### 2026-12-27 19:07 UTC claude-architect
+**#781 is merged** (19:07 UTC). Part 2 on the newest main.
+
