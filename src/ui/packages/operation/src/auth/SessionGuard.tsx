@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { useOperation } from '../app/context.tsx';
 import { endedByNode } from '../shared/session.ts';
@@ -17,6 +17,11 @@ export function SessionGuard(props: { children: ReactNode }) {
   const from = location.pathname + location.search;
   const [restored, setRestored] = useState(false);
   const [endedBy, setEndedBy] = useState<string>();
+  // Whose pages these are: the next person does not get the page of the one before.
+  const [of, setOf] = useState(session?.user?.id);
+  if (session?.user?.id !== undefined && session.user.id !== of) {
+    setOf(session.user.id);
+  }
 
   useEffect(() => {
     if (session !== undefined || restored) {
@@ -39,22 +44,22 @@ export function SessionGuard(props: { children: ReactNode }) {
         setEndedBy(reason);
         if (reason === 'networkNotAllowed') {
           // The session goes on when the person is back in an allowed network (spec WEB §7).
-          void navigate('/sign-in', { replace: true, state: { reason, from } });
+          void navigate('/sign-in', { replace: true, state: { reason, from, of } });
           return;
         }
         void auth.signOut({ ended: endedByNode.has(reason) }).finally(() => {
           void navigate('/sign-in', { replace: true, state: { reason } });
         });
       }),
-    [auth, sessionEvents, navigate, from],
+    [auth, sessionEvents, navigate, from, of],
   );
 
   if (session === undefined) {
-    return !restored ? null : <Navigate to="/sign-in" replace state={{ from, reason: endedBy }} />;
+    return !restored ? null : <Navigate to="/sign-in" replace state={{ from, of, reason: endedBy }} />;
   }
   return (
     <>
-      {props.children}
+      <Fragment key={session.user?.id}>{props.children}</Fragment>
       <IdleLock />
     </>
   );

@@ -127,42 +127,82 @@ describe('operation in a browser', () => {
     expect(h.server.requests.some((r) => r.url.pathname.endsWith('/sign-out'))).toBe(false);
   });
 
-  it('WEB-U-026 in another network one sentence shows; back in the first one the session goes on', async () => {
-    let allowed = false;
-    const h = await renderOperation({
-      signedIn: true,
-      platform: {
-        kind: 'web',
-        tokenStore: {
-          loadRefreshToken: () => Promise.resolve('refresh-1'),
-          saveRefreshToken: () => Promise.resolve(),
-        },
-      },
-      routes: {
-        ...empty,
-        'POST /api/v1/auth/refresh': () =>
-          allowed
-            ? json({
-                accessToken: 'b',
-                accessExpiresAt: '2100-01-01T00:00:00Z',
-                refreshToken: 'r2',
-                sessionId: 'session-1',
-                user: { id: 'user-1' },
-              })
-            : problem(403, 'identity.web.network_not_allowed'),
-      },
-    });
-    await screen.findByRole('button', { name: 'User menu' });
-    act(() => {
-      h.sessionEvents.emit('networkNotAllowed');
+  describe('WEB-U-026 in another network', () => {
+    const goesOn = () =>
+      json({
+        accessToken: 'b',
+        accessExpiresAt: '2100-01-01T00:00:00Z',
+        refreshToken: 'r2',
+        sessionId: 'session-1',
+        user: { id: 'user-1' },
+      });
+    const refused = () => problem(403, 'identity.web.network_not_allowed');
+    const sentence = 'The web client cannot be used from this network.';
+    const tokenStore = {
+      loadRefreshToken: () => Promise.resolve('refresh-1'),
+      saveRefreshToken: () => Promise.resolve(),
+    };
+    /** Signed in, then refused; `answer` is what the node says to the next refresh. */
+    async function elsewhere() {
+      const node = { answer: refused as () => Response | Promise<Response> };
+      const h = await renderOperation({
+        signedIn: true,
+        platform: { kind: 'web', tokenStore },
+        routes: { ...empty, 'POST /api/v1/auth/refresh': () => node.answer() },
+      });
+      await screen.findByRole('button', { name: 'User menu' });
+      act(() => {
+        h.sessionEvents.emit('networkNotAllowed');
+      });
+      expect((await screen.findByRole('heading')).textContent).toBe(sentence);
+      const again = async () => {
+        await act(async () => {
+          screen.getByRole('button', { name: 'Try again' }).click();
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+      };
+      return { h, node, again };
+    }
+
+    it('WEB-U-026 one sentence shows; back in the first one the session goes on', async () => {
+      const { h, node, again } = await elsewhere();
+      expect(h.server.requests.some((r) => r.url.pathname.endsWith('/sign-out'))).toBe(false);
+      node.answer = goesOn;
+      await again();
+      await screen.findByRole('button', { name: 'User menu' });
     });
 
-    expect((await screen.findByRole('heading')).textContent).toBe('The web client cannot be used from this network.');
-    expect(h.server.requests.some((r) => r.url.pathname.endsWith('/sign-out'))).toBe(false);
-    allowed = true;
-    act(() => {
-      screen.getByRole('button', { name: 'Try again' }).click();
+    it('WEB-U-026 "Try again" stays while the network is refused', async () => {
+      const { again } = await elsewhere();
+      await again();
+      expect(screen.getByRole('heading').textContent).toBe(sentence);
+      expect(screen.getByRole('button', { name: 'Try again' })).toHaveProperty('disabled', false);
+      expect(screen.queryByRole('alert')).toBeNull();
     });
-    await screen.findByRole('button', { name: 'User menu' });
+
+    it('WEB-U-026 "Try again" stays and says so when the node does not answer', async () => {
+      const { node, again } = await elsewhere();
+      node.answer = () => Promise.reject(new TypeError('no answer'));
+      await again();
+      expect(screen.getByRole('alert').textContent).toMatch(/^Network request failed/);
+      expect(screen.getByRole('button', { name: 'Try again' })).toHaveProperty('disabled', false);
+    });
+
+    it('WEB-U-026 "Try again" gives the sign-in form when the session is over', async () => {
+      const { node, again } = await elsewhere();
+      node.answer = () => problem(401, 'identity.refresh.invalid');
+      await again();
+      await screen.findByLabelText('Login');
+      expect(screen.queryByText(sentence)).toBeNull();
+    });
+
+    it('WEB-U-026 loaded again without a session the page is the sign-in form', async () => {
+      await renderOperation({
+        initialEntries: [{ pathname: '/sign-in', state: { reason: 'networkNotAllowed' } }],
+        platform: { kind: 'web' },
+      });
+      await screen.findByLabelText('Login');
+      expect(screen.queryByText(sentence)).toBeNull();
+    });
   });
 });

@@ -62,6 +62,8 @@ export interface AuthProvider {
   /** `ended`: the node has ended the session already; only this client forgets it, and asks the node nothing. */
   signOut(options?: { ended?: boolean }): Promise<void>;
   readonly session: SessionInfo | undefined;
+  /** Why the last refresh did not work; `undefined` after one that did, and when there was no session to go on with. */
+  readonly refreshError?: unknown;
   subscribe(listener: (session: SessionInfo | undefined) => void): () => void;
 }
 
@@ -127,6 +129,7 @@ export function createAuthProvider(
   let session: SessionInfo | undefined;
   let refreshing: Promise<boolean> | undefined;
   let restored = false;
+  let refreshError: unknown;
 
   const identity = () => ({
     clientKind: client.kind,
@@ -207,6 +210,7 @@ export function createAuthProvider(
   };
 
   const doRefresh = async (): Promise<boolean> => {
+    refreshError = undefined;
     if (!restored) {
       restored = true;
       if (persists && refreshToken === undefined) {
@@ -220,6 +224,7 @@ export function createAuthProvider(
       await accept(await requestRefresh());
       return true;
     } catch (error) {
+      refreshError = error;
       // 5xx: the node cannot check the session now (e.g. database down, spec IDN §6.2). The session is not over: the
       // access token still opens the operation side until it ends, and the refresh token works again afterwards.
       // The same when other tabs of the browser were first twice in a row: the session goes on with their cookie.
@@ -321,6 +326,9 @@ export function createAuthProvider(
     },
     get session() {
       return session;
+    },
+    get refreshError() {
+      return refreshError;
     },
     subscribe(listener) {
       listeners.add(listener);

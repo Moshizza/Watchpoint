@@ -8,13 +8,15 @@ import { useOperation } from '../app/context.tsx';
 import { useErrorText } from '../shared/errors.ts';
 import { useSiteInfo } from '../shared/queries.ts';
 import { type ActiveMaintenance, MaintenanceMessage } from './MaintenanceMessage.tsx';
-import { NetworkMessage } from './NetworkMessage.tsx';
+import { NetworkMessage, mayGoOn } from './NetworkMessage.tsx';
 import { SignInStep, type PendingSignIn } from './SignInStep.tsx';
 import { buttonClass, inputClass } from './styles.ts';
 
 const cultures = ['en', 'fr', 'ar'] as const;
 interface LocationState {
   from?: string;
+  /** Whose page `from` was, when somebody was signed in. */
+  of?: string;
   reason?: string;
 }
 
@@ -56,6 +58,8 @@ export function SignInPage(props: { returned?: boolean }) {
   const [step, setStep] = useState<PendingSignIn>();
 
   const [over, setOver] = useState(false);
+  // Loaded again later, with the reason still in the browser's history: without a session the form is the way back.
+  const [kept] = useState(() => auth.session !== undefined || mayGoOn(auth.refreshError));
   const external = platform.externalSignIn;
   const providers = useApiQuery<{ id: string; name: string }[]>('/api/v1/auth/oidc/providers', undefined, {
     enabled: external !== undefined,
@@ -79,8 +83,9 @@ export function SignInPage(props: { returned?: boolean }) {
       setStep(result);
       return;
     }
-    const from = state.from ?? (returned ? external?.from() : undefined);
     const userId = result.session.user?.id ?? 'anonymous';
+    const asked = state.of === undefined || state.of === userId ? state.from : undefined;
+    const from = asked ?? (returned ? external?.from() : undefined);
     const last = platform.storage.get(`wp.${userId}.lastRoute`);
     void navigate(from ?? (last ? (JSON.parse(last) as string) : '/explore'), { replace: true });
   };
@@ -118,12 +123,12 @@ export function SignInPage(props: { returned?: boolean }) {
   };
 
   // Nobody may be at the workstation when the maintenance ends: the form comes back without the password.
-  const { from } = state;
+  const { from, of } = state;
   const toForm = useCallback(() => {
     setError(undefined);
     setPassword('');
-    void navigate('/sign-in', { replace: true, state: { from } });
-  }, [navigate, from]);
+    void navigate('/sign-in', { replace: true, state: { from, of } });
+  }, [navigate, from, of]);
 
   const changeLanguage = (next: string) => {
     platform.storage.set('wp.language', next);
@@ -137,12 +142,13 @@ export function SignInPage(props: { returned?: boolean }) {
     );
   }
 
-  if (state.reason === 'networkNotAllowed') {
+  if (state.reason === 'networkNotAllowed' && kept) {
     return (
       <NetworkMessage
         onBack={() => {
           void navigate(from ?? '/explore', { replace: true });
         }}
+        onOver={toForm}
       />
     );
   }
@@ -256,7 +262,7 @@ export function SignInPage(props: { returned?: boolean }) {
                 type="button"
                 className={buttonClass}
                 disabled={busy}
-                onClick={() => external?.start(provider.id, state.from)}
+                onClick={() => external?.start(provider.id, of === undefined ? from : undefined)}
               >
                 {t('signIn.external', { name: provider.name })}
               </button>
