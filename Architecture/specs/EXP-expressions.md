@@ -353,7 +353,7 @@ limit and diagnostic (873 at T2.07). Both test suites load all vectors; a vector
 one implementation fails CI (`EXP-C-001`).
 
 `tests/expressions/devices/members.json` (T2.08f, T2.08g) says what `device` itself answers: types, devices with their state and expressions with the result. The device objects of alarm rules, automations and plans each run them
-(ALM-U-273, AUT-U-182, SYN-U-194). `ownType`: compiled for the type of the device only; `stored`: refused as new text; `newPlan`: refused in a new plan (SYN-U-195); `plan`: what a plan gives when that is
+(ALM-U-273, AUT-U-182, SYN-U-194). `ownType`: compiled for the type of the device only; `stored`: refused as new text; `newPlan`: refused in a new plan (SYN-U-197); `plan`: what a plan gives when that is
 not `result`.
 
 ## 10. Tests

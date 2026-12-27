@@ -227,6 +227,8 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
         usesNow = true;
         return ExprTypes.timestamp;
       case 'device':
+        isUnavailable('device', start, length);
+        return ExprTypes.object;
       case 'event':
       case 'refs':
         return ExprTypes.object;
@@ -310,7 +312,7 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
   };
 
   const checkDeviceMember = (member: string, start: number, length: number): ExprType => {
-    if (isUnavailable(member, start, length)) {
+    if (isUnavailable('device', start, length) || isUnavailable(member, start, length)) {
       return ExprTypes.unknown;
     }
     switch (member) {
@@ -349,7 +351,7 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
   };
 
   const checkDevicePath = (path: string[], start: number, length: number): ExprType => {
-    if (isUnavailable(path[0] ?? '', start, length)) {
+    if (isUnavailable('device', start, length) || isUnavailable(path[0] ?? '', start, length)) {
       return ExprTypes.unknown;
     }
     if (path.length === 2 && path[0] === 'health') {
@@ -494,8 +496,26 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
     if (propPath !== undefined) {
       referencedProperties.push(propPath);
     }
-    if (!isUnavailable(first, arg.start, arg.length)) {
+    if (!isUnavailable('device', arg.start, arg.length) && !isUnavailable(first, arg.start, arg.length)) {
       checkHasName(first, path.slice(1).join('.'), arg);
+    }
+  };
+
+  /** The property `quality` and `changedAgo` name must be one that a type has; otherwise they are always null. */
+  const checkPropertyName = (method: string, arg: AstNode): void => {
+    if (!isStringLiteral(arg)) {
+      if (env.attributesUnchecked !== true) {
+        report(ExpressionErrors.FunctionArguments, { name: method, expected: 'capability.property' }, arg.start, arg.length);
+      }
+      return;
+    }
+    const path = parsePropertyPath(arg.value);
+    if (path !== undefined) {
+      referencedProperties.push(path);
+    }
+    const known = env.deviceTypes.flatMap((t) => Object.keys(t.properties));
+    if (env.attributesUnchecked !== true && env.deviceTypes.length > 0 && !known.includes(arg.value)) {
+      unknownMember(arg.value, 'device', known, arg.start, arg.length);
     }
   };
 
@@ -614,11 +634,8 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
         const arg = args[0];
         if (args.length !== 1) {
           argCount(method, 1, start, length);
-        } else if (isStringLiteral(arg)) {
-          const path = parsePropertyPath(arg.value);
-          if (path !== undefined) {
-            referencedProperties.push(path);
-          }
+        } else if (arg?.type === 'Literal') {
+          checkPropertyName(method, arg);
         }
         return method === 'quality' ? ExprTypes.string : ExprTypes.duration;
       }

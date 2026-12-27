@@ -18,19 +18,22 @@ public sealed class ExpressionEnvironment
     public IReadOnlyList<DeviceTypeDefinition> DeviceTypes { get; init; }
 
     /// <summary>
-    /// Gets a value indicating whether <c>device.attributes.&lt;key&gt;</c> is not checked, neither the key nor its type, nor what <c>has(...)</c> asks for (spec EXP §4.5). Only for
+    /// Gets a value indicating whether <c>device.attributes.&lt;key&gt;</c> is not checked, neither the key nor its type, nor what <c>has(...)</c>, <c>quality(...)</c> and <c>changedAgo(...)</c> name (spec EXP §4.5). Only for
     /// something stored that does not compile with the real types: it is evaluated as it always was, and its module reports it.
     /// </summary>
     public bool AttributesUnchecked { get; init; }
 
     /// <summary>
-    /// Gets the members of <c>device</c>, and the function <c>inSchedule</c>, that the place where the expression runs does not know (spec EXP §4.5): using one is an error, because it
+    /// Gets the members of <c>device</c> (or <c>device</c> itself, where there is none), and the function <c>inSchedule</c>, that the place where the expression runs does not know (spec EXP §4.5): using one is an error, because it
     /// would do nothing.
     /// </summary>
     public IReadOnlySet<string> Unavailable { get; init; } = new HashSet<string>(StringComparer.Ordinal);
 
     /// <summary>What a plan does not know: its expressions run in the browser, which has the state and the type of a device, but not its registry entry or the calendars.</summary>
     private static readonly HashSet<string> _notInPlans = new(StringComparer.Ordinal) { "attributes", "tags", "location", "maintenance", "enabled", "inSchedule" };
+
+    /// <summary>An element that shows no device.</summary>
+    private static readonly HashSet<string> _withoutDevice = new(StringComparer.Ordinal) { "device", "inSchedule" };
 
     /// <summary>Gets or sets the event definition if evaluating in an event trigger context.</summary>
     public EventDefinition? Event { get; init; }
@@ -84,7 +87,7 @@ public sealed class ExpressionEnvironment
     }
 
     /// <summary>Creates an environment for a synoptic element binding.</summary>
-    /// <param name="boundDeviceTypes">Device types for the bound device.</param>
+    /// <param name="boundDeviceTypes">Device types for the bound device; none for an element that shows no device.</param>
     /// <param name="refs">Named referenced device definitions.</param>
     /// <returns>The configured environment.</returns>
     public static ExpressionEnvironment ForSynoptic(
@@ -94,7 +97,7 @@ public sealed class ExpressionEnvironment
         return new ExpressionEnvironment
         {
             DeviceTypes = boundDeviceTypes ?? [],
-            Unavailable = _notInPlans,
+            Unavailable = boundDeviceTypes is { Count: > 0 } ? _notInPlans : _withoutDevice,
             Refs = refs ?? new Dictionary<string, IReadOnlyList<DeviceTypeDefinition>>(StringComparer.Ordinal),
         };
     }

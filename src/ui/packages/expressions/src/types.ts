@@ -69,8 +69,8 @@ export interface ExpressionEnvironment {
   /** Known calendar keys; when empty every key is accepted. */
   readonly knownCalendars?: readonly string[];
   readonly functions?: Readonly<Record<string, ExprFunction>>;
-  /** Checks neither the keys nor the types of attributes, nor what `has(...)` asks for: only for something stored that does not compile otherwise (EXP §4.5). */
+  /** Checks neither the keys nor the types of attributes, nor what `has`, `quality` and `changedAgo` name: only for something stored that does not compile otherwise (EXP §4.5). */
   readonly attributesUnchecked?: boolean;
-  /** Members of `device`, and `inSchedule`, that the place where the expression runs does not know: using one is an error. */
+  /** Members of `device` (or `device` itself, where there is none), and `inSchedule`, that the place where the expression runs does not know: using one is an error. */
   readonly unavailable?: readonly string[];
 }

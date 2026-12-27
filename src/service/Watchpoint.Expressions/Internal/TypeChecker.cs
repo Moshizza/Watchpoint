@@ -94,6 +94,7 @@ internal sealed class TypeChecker
                 return ExprType.Timestamp;
 
             case "device":
+                IsUnavailable("device", id.Start, id.Length);
                 return ExprType.Object;
 
             case "event":
@@ -310,7 +311,7 @@ internal sealed class TypeChecker
 
     private ExprType CheckDeviceMember(string member, int start, int length)
     {
-        if (IsUnavailable(member, start, length))
+        if (IsUnavailable("device", start, length) || IsUnavailable(member, start, length))
         {
             return ExprType.Unknown;
         }
@@ -373,7 +374,7 @@ internal sealed class TypeChecker
 
     private ExprType CheckDevicePath(List<string> path, int start, int length)
     {
-        if (IsUnavailable(path[0], start, length))
+        if (IsUnavailable("device", start, length) || IsUnavailable(path[0], start, length))
         {
             return ExprType.Unknown;
         }
@@ -706,13 +707,9 @@ internal sealed class TypeChecker
                     {
                         ReportArgCount(method, 1, start, length);
                     }
-                    else if (args[0] is LiteralNode lit && lit.Kind == WpValueKind.String)
+                    else if (args[0] is LiteralNode lit)
                     {
-                        var propPathStr = (string)lit.Value!;
-                        if (PropertyPath.Parse(propPathStr).TryGetValue(out var pPath, out _))
-                        {
-                            _referencedProperties.Add(pPath);
-                        }
+                        CheckPropertyName(method, lit);
                     }
 
                     return method == "quality" ? ExprType.String : ExprType.Duration;
@@ -989,12 +986,39 @@ internal sealed class TypeChecker
             _referencedCapabilities.Add(name);
         }
 
-        if (!IsUnavailable(path[1], args[0].Start, args[0].Length))
+        if (!IsUnavailable("device", args[0].Start, args[0].Length) && !IsUnavailable(path[1], args[0].Start, args[0].Length))
         {
             CheckHasName(path[1], name, args[0]);
         }
 
         return ExprType.Bool;
+    }
+
+    /// <summary>The property <c>quality</c> and <c>changedAgo</c> name must be one that a type has; otherwise they are always null.</summary>
+    private void CheckPropertyName(string method, LiteralNode arg)
+    {
+        if (arg.Value is not string name)
+        {
+            if (!_environment.AttributesUnchecked)
+            {
+                _diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, ExpressionErrors.FunctionArguments,
+                    new Dictionary<string, object?> { ["name"] = method, ["expected"] = "capability.property" }, arg.Start, arg.Length));
+            }
+
+            return;
+        }
+
+        if (PropertyPath.Parse(name).TryGetValue(out var path, out _))
+        {
+            _referencedProperties.Add(path);
+        }
+
+        var known = _environment.DeviceTypes.SelectMany(t => t.Properties.Keys).Select(p => p.ToString()).ToHashSet(StringComparer.Ordinal);
+        if (!_environment.AttributesUnchecked && _environment.DeviceTypes.Count > 0 && !known.Contains(name))
+        {
+            _diagnostics.Add(new Diagnostic(DiagnosticSeverity.Error, ExpressionErrors.UnknownMember,
+                new Dictionary<string, object?> { ["name"] = name, ["on"] = "device", ["suggestions"] = string.Join(", ", Suggestions.FindSuggestions(name, known)) }, arg.Start, arg.Length));
+        }
     }
 
     /// <summary>What <c>has(...)</c> asks for must be something one of the types can have; otherwise it is always false, and nobody would see the typing error.</summary>

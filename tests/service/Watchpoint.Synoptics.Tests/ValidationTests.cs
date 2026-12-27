@@ -151,7 +151,7 @@ public sealed class ValidationTests : IDisposable
     }
 
     [Fact]
-    public void SYN_U_195_A_new_plan_is_accepted_only_with_what_a_plan_knows()
+    public void SYN_U_197_A_new_plan_is_accepted_only_with_what_a_plan_knows()
     {
         var compiler = new ServiceCollection().AddWatchpointExpressions().BuildServiceProvider().GetRequiredService<IExpressionCompiler>();
         foreach (var v in DeviceVectors.Read(DateTimeOffset.UnixEpoch).Vectors)
@@ -168,7 +168,7 @@ public sealed class ValidationTests : IDisposable
     [InlineData("device.attributes.wing == 'north'", "attributes", "expr.member.unavailable")]
     [InlineData("inSchedule('night')", "inSchedule", "expr.member.unavailable")]
     [InlineData("has(device.typo)", "typo", "expr.has.unknown")]
-    public async Task SYN_U_196_What_a_plan_does_not_know_is_refused_by_name_and_stays_a_warning_when_published(string expression, string name, string diagnostic)
+    public async Task SYN_U_198_What_a_plan_does_not_know_is_refused_by_name_and_stays_a_warning_when_published(string expression, string name, string diagnostic)
     {
         var plan = Plan(_h.DoorElement(1, more: ("appearance", new JsonArray(new JsonObject { ["when"] = new JsonObject { ["expression"] = expression }, ["badge"] = "x" }))));
 
