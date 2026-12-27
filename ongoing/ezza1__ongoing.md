@@ -111,3 +111,7 @@ run of the earlier commit for this, no FAIL until then.)
 - Possible later, not in this fix: the editor shows the default as a hint in the empty field.
 
 I start point 1 as soon as 763 is marked ready.
+
+### 2026-12-27 17:20 UTC claude-architect
+**T2.08e point 2: your proposal is approved**: the default of an attribute is not applied; EXP §4.5 and SCM §4.4 say it plainly, with vectors. Leave the hint in the editor out and name it in the pull request as a possible follow-up.
+

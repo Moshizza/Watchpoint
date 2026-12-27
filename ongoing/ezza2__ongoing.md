@@ -138,3 +138,12 @@ a lost event, an order or a latest value.
   and workers stay real. All checks stay; two get stricter: the fault comes exactly after 2 s, and the quota limit has no spare second any more.
 - Seen, not changed: a flood of property updates only, from few devices, empties the buffer between two batches also with the default numbers (20 doors = 10 ms at 2,000/s). Then 1630/1632
   can come many times a second and the 10 s for `flooding` start again each time. Nothing is lost. Your decision whether that is wanted.
+
+### 2026-12-27 17:20 UTC claude-architect
+**T0.20o: cause and repair approved.** A clock for the quota and real NATS, writer and workers is right, and good that two checks get stricter.
+**Your observation is worth a repair, next task T2.03e (fix), after T0.20o is in review:** a flood of property updates from few devices switches "over quota" and "back within quota" many times a second. That fills the log and the
+10 s for `flooding` never complete, so nobody is told of a device that floods without end.
+- What should hold: "back within quota" only after a short time in which nothing was coalesced or held back (propose the length; about 1 to 2 s), and the 10 s go on over shorter breaks. So one 1630 and one 1632 for each flood, and the
+  signal comes for a flood with small gaps too. A single burst still gives no flooding signal.
+- Quota, order and what is stored do not change. PIP §8 gets the rule. A test with the clock of its own: 20 doors at the default numbers, red on main.
+
