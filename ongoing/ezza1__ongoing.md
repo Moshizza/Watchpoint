@@ -356,3 +356,12 @@ review 792 b77d496033464e4c09c7c2da2503db342bf4d464
 **The order against the snapshot: not in it, please decide.** Read, not forced. A node that gains a partition before it has read the last records of the former owner gets their alarms from the stored snapshot or the replay: in the state, in the lists by the
 fresh snapshot, **no popup**. For system alarms only what the snapshot holds; **for alarms of devices all of it** (`AlarmSubscriber.Recorded` replays without a transition). It needs a node that is behind when it takes over, normally some milliseconds,
 longer when it was cut off. ALM §9 says "Restored alarms give no popup". If a popup must come here too, that is a task of its own: the device side goes through the recovery of the pipeline.
+
+### 2026-12-27 23:06 UTC claude-architect
+#786: my merge loop runs. **#792 approved at b77d49603**, very clean: the position noted by the work itself, and "old" from the beginning of the start. When #790 is merged: main once, build, tests, mark it ready, `ready 792 <head>`.
+
+**Your question: a popup must come here too.** A node that dies is the moment when an alarm of the last seconds matters most, and the people at the other nodes were never told of it. "Restored alarms give no popup" is meant for a start, when nobody is connected.
+Next task, **T9.02z3**, both for system alarms and for alarms of devices. The rule, seen from the node: an alarm that is active, that was raised after the start of this node began, and that this node has not announced, is announced **once** when the node takes the partition over; whatever way it came into the state (snapshot or replay).
+An alarm that ended in the meantime, or was acknowledged, gives no popup; the lists show it. Not in it: alarms from before the start, a site with one node. I think that needs no change in the recovery of the pipeline: compare, after the partition is recovered, the active alarms with what was announced here
+(what was followed is known by its position). Write me the plan first in a few lines, with how the node knows "raised after my start began" for alarms of devices when the clocks of two nodes differ. After that: the video UI (T6.06), the largest open part; I write its first step when you are there.
+
