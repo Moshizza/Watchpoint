@@ -470,7 +470,8 @@ internal sealed class DocumentValidator(
             var asBefore = (context.Draft.IsRollback || context.Live.Uses.Contains(ExpressionUse(device, source)))
                 && expressions.Compile(source, new ExpressionEnvironment { DeviceTypes = type is null ? [] : [type], AttributesUnchecked = true }, ExpectedType.Bool).Success;
             var first = result.Diagnostics.First(d => d.Severity == DiagnosticSeverity.Error);
-            (string Name, object? Value)[] args = [("diagnostic", first.Code), ("start", first.Start), ("length", first.Length)];
+            (string Name, object? Value)[] args = [("diagnostic", first.Code), ("start", first.Start), ("length", first.Length),
+                .. first.Args.Where(a => a.Key is "name").Select(a => (a.Key, a.Value))];
             if (asBefore)
             {
                 context.Warn(SynopticErrors.ExpressionInvalid, path + "/expression", args);

@@ -547,7 +547,7 @@ Errors: `aut.automation.not_found`, `aut.start.not_manual`, `aut.start.disabled`
 | 2919 | Warning | A webhook request for automation {Key} was refused: {Reason} (at most once a minute for each reason) |
 | 2921 | Warning | The webhook secret of the deleted automation {Id} could not be deleted |
 | 2930 | Warning | Automation {Key} cannot run any more: {Problems} |
-| 2932 | Warning | Automation {Key} uses attributes of devices in a way that does not fit their type; it goes on as before until it is corrected: {Paths} |
+| 2932 | Warning | Automation {Key} asks for something its device types do not have, or uses their attributes in a way that does not fit; it goes on as before until it is corrected: {Paths} |
 | 2931 | Error | The trigger of automation {Key} could not be evaluated for record {RecordId} |
 | 2920 | Information | Operator task {TaskId} answered by {User}: {Answer} |
 
