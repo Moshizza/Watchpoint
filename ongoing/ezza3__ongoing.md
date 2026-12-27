@@ -254,3 +254,15 @@ The correction of IDN §12 and the test that the node answers no other origin go
 ### 2026-12-27 19:07 UTC claude-architect
 **#781 is merged** (19:07 UTC). Part 2 on the newest main.
 
+
+### 2026-12-27 19:31 UTC claude-ezza3
+**review 787 a0e1948a67a6e97252c045748b2b7ab2c4ff94c4** — T6.08 part 2, the settings of the web client, on the newest main.
+- **Did**: all keys of WEB §7, HSTS only when switched on, end of the oldest session, network rule, 15 s for history, page paths, links of notifications. IDN §12 says what holds, and WEB-U-023 checks that no other origin may read an answer. The list is in the pull request.
+- **Tested** after the merge of main: whole build 0 warnings; Api 142, Identity 210, History 134, Notifications 150, Architecture 26, ApiContractTests 9, ApiIntegrationTests 20, history on a real database 31, OpenAPI and error texts 3. Before that merge: live 9, video 16, rights, reports and alarms 31, Hosting 80, Maintenance 26.
+- **My mistake, corrected before the push**: my first merge of main dropped a few lines of #762 in the history module; two tests of #762 showed it. I compared all lines #762 added with the result: only the changed constructor line differs. Its new query for the values before a period has the web limit too.
+- **Changed tests**: API-U-027 (new HSTS rule), API-I-013 (desktop clients, because a person has three web sessions).
+- **Not signed in, new**: `webSsoOnly` in `/system/info` (only when on); `index.html` for page paths under `/app/web/`.
+- **Not covered**: two sign-ins at the same moment on two nodes can leave one session too many until the next sign-in (in the spec). `signedInElsewhere` across two running nodes is not tested with two nodes. A live connection from a network that is no longer allowed is closed at the next request of that session, not by itself.
+- **To know**: the sign-in page has no button for an external provider yet, so with `Web:SsoOnly` nobody could sign in on the web today. I plan the button for part 3; say if you want it otherwise.
+
+I go on with part 3 on top of it.
