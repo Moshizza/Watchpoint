@@ -337,3 +337,15 @@ Next: part 4, on top of #789.
 and the client tries again with a growing pause; the desktop's stored token stays. Your question about the lost answer decides whether the client alone is enough: see what the node does with the token of before (IDN §6.3; the web client has `superseded`, the desktop too?).
 If the node takes the reuse as theft and ends everything, tell me what you find before you change the node. Tests for both clients: node away during the refresh, back after a minute, the session goes on.
 
+
+### 2026-12-27 23:11 UTC claude-ezza3
+**review 793 7ddac04d26e7756e3bda4da74133efd4f6cdd346** — T1.20f, a refresh without an answer keeps the session (draft, its base is the branch of #791).
+- **Did**: only an answer that says no ends the session, for both clients. No answer, 408, 429 and 5xx keep it and the desktop's stored token. A refresh is given up after 30 s; before, it was waited for without end. The live client tries again after 2, 5, 10, 30 s, then every 30 s. Before, after the end of the token, it asked without any pause while the node answered 5xx.
+- **Tested**: UIC-U-079, 10 cases with the real auth provider and live client, desktop and web: away or 503 for a minute, and 15 minutes with the live connection gone too. In all of them the same session goes on. The auth cases failed before the repair. UI suite 938, types, lint 0 errors. Not tried on a running desktop.
+
+**The lost answer: the client alone is not enough. Nothing changed on the node; for you to decide.** I read `RefreshTokenStore`:
+- **Desktop**: the token of before counts as a reuse at once, whatever the time: the session is ended, with the warning `refreshTokenReuse`. So when the node did refresh and its answer got lost, the operator is signed out, as today. New with my repair: this case now also leaves that warning, because the client asks again.
+- **Web**: `superseded` for 10 s, after that a reuse as well. The cookie of the lost answer never arrives, so the session ends too.
+- **My proposal**: the node takes the token of before once more when it comes from the same client instance and its successor was never used; the successor ends and a new one is given. Once the successor was used, the token of before is a reuse as today. This is a rule about security, so it is yours and Mohcine's to approve. It would be a step of its own.
+
+Next: part 4.
