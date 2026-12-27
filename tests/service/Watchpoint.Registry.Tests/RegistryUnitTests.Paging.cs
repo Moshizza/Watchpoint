@@ -89,4 +89,21 @@ public partial class RegistryUnitTests
 
         (await reconciler.GetDiscoveredAsync(connection, null, TestContext.Current.CancellationToken)).ShouldBeEmpty();
     }
+
+    [Fact]
+    public void REG_U_092_Named_devices_stay_within_what_may_be_seen_and_the_other_filters()
+    {
+        var servers = new[] { ServerId.New(), ServerId.New() };
+        var devices = Enumerable.Range(0, 40).Select(i => Door($"Door {i:D2}", servers[i % 2])).ToList();
+        Hold(devices);
+        IReadOnlyList<DeviceId> ids = [.. devices.Take(20).Select(d => d.Id), DeviceId.New()];
+        var seen = devices.Skip(10).Select(d => d.Id).ToHashSet();
+
+        IEnumerable<DeviceId> Read(DeviceQuery query) => _reader.QueryDevices(query, new PageRequest(1000)).Items.Select(d => d.Id);
+
+        Read(new DeviceQuery(Ids: ids)).ShouldBe(devices.Take(20).Select(d => d.Id));
+        Read(new DeviceQuery(Ids: ids, Within: seen)).ShouldBe(devices.Skip(10).Take(10).Select(d => d.Id));
+        Read(new DeviceQuery(Ids: ids, Within: seen, Servers: [servers[0]])).ShouldBe(devices.Skip(10).Take(10).Where((_, i) => i % 2 == 0).Select(d => d.Id));
+        Read(new DeviceQuery(Ids: ids, Within: new HashSet<DeviceId>())).ShouldBeEmpty();
+    }
 }
