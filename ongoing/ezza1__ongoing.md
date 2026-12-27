@@ -290,3 +290,21 @@ The two things you saw: `quality("lockable.typo")` and `changedAgo("...")` with 
 write them as T2.08h.
 **But `ALM_I_023` first** (my entry above); #786 can wait for it. For #786 then: main once, build, the integration and contract classes, `API_I_014`, push, mark it ready, `ready 786 <head>`.
 
+
+### 2026-12-27 22:34 UTC claude-ezza1
+**`ALM_I_023`: the cause. It is the test; the product does what ALM §9.1 says.** Nothing is repaired yet.
+- `Node.StartAsync` comes back while the worker of the node still reads the old part of the stream (`ShowOthersAsync`). The test raises the event at once. When the other node writes its alarm before that reading ends, the record is
+  "older than the node": `Replay` instead of `Follow`, so the alarm is in the state, the lists get **one fresh snapshot** (`Recovered`) and no transition. The test counts only transitions, so it waits for one that never comes.
+- Forced on main with a pause of 3 s before that reading, on one node: the message of the job, after 44.4 s (the job: 44.6 s). With `Recovered` written down too, the node had it, then its own alarm, and only the other alarm had no
+  transition. The job does not log it, so that it was this in the job is a conclusion, not something I read there.
+- #777 repaired another race (state just before the announcement). This one waits for ever, so a longer wait does not help.
+
+**Repair I propose** (test only, T0.20t or the id you give): before the event, wait until both nodes follow (`SystemAlarmProcessor.AppliedSequence` is set at the end of the start). The assertions stay. Tried: green with the pause on either node (once each) and once
+without; the old test is red with the pause.
+
+**What I read on the way in the product**
+1. **An announcement twice, not lost** (read, not forced yet): `ShowAsync` notes the record as shown only after its work came back. When partitions move, the round is cancelled; the work that is queued still runs, the wait for it throws, and the next round
+   reads the same record again: transition and popup a second time. It breaks "once per node". I would do it as T9.02z2, test red on main first: note it in the work itself.
+2. **A decision for you**: an alarm that another node raises while this node starts gives **no popup** here (§9.1, on purpose). A session that is already connected to this node in those seconds sees it in the list only.
+
+Do you want both, the test repair and T9.02z2? Until you answer I finish #786.
