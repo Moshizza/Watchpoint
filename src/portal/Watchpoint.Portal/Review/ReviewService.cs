@@ -44,7 +44,16 @@ internal sealed record RequestRow
     public required Guid CustomerId { get; init; }
 
     public required string CustomerName { get; init; }
+
+    /// <summary>Only for the staff.</summary>
+    public required RequestWork? Work { get; init; }
 }
+
+/// <summary>Who of the team works on a request, whether one of two people approved it, and until when it should be decided.</summary>
+internal sealed record RequestWork(string? AssignedTo, bool FirstApproval, DateTimeOffset? DueAt);
+
+/// <summary>Which requests somebody wants to see. <paramref name="Open"/>: those that wait for the team; <paramref name="Mine"/>: of these, what the reader took.</summary>
+internal sealed record RequestFilter(RequestStatus? Status, string? Installation, bool Open, bool Mine);
 
 /// <summary><paramref name="Team"/> only for the staff.</summary>
 internal sealed record RequestView(
@@ -57,7 +66,8 @@ internal sealed record CommentView(DateTimeOffset At, string? Author, bool FromT
 /// <summary>What only the staff sees: who works on it, the checks, and the lines that the licence can be made of.</summary>
 internal sealed record TeamView(string? AssignedTo, string? FirstApprovedBy, string? DecidedBy, IReadOnlyList<CheckView> Checks, IReadOnlyList<LineView> Lines, LicenceContent? Content, LicenceType? Type, DraftView? Licence);
 
-internal sealed record LineView(Guid Id, string OrderNumber, int Site, OrderItemView Item, bool Chosen);
+/// <summary><paramref name="Taken"/>: this part of the order belongs to the installation already.</summary>
+internal sealed record LineView(Guid Id, string OrderNumber, int Site, OrderItemView Item, bool Taken, bool Chosen);
 
 /// <summary>The review of requests by the licensing team (spec LPT §6.3).</summary>
 internal sealed partial class ReviewService(
@@ -65,16 +75,19 @@ internal sealed partial class ReviewService(
 {
     private const int PageSize = 100;
     private const int LongestText = 2000;
+    private static readonly RequestStatus[] _waiting = [RequestStatus.Submitted, RequestStatus.InReview, RequestStatus.Approved];
 
     /// <summary>The requests a person sees, the oldest first: that is the order of the work. Whoever sent them wants the newest first.</summary>
-    public async Task<IReadOnlyList<RequestRow>> RequestsAsync(Actor actor, RequestStatus? status, string? installation, Guid? after, bool newest, CancellationToken ct)
+    public async Task<IReadOnlyList<RequestRow>> RequestsAsync(Actor actor, RequestFilter filter, Guid? after, bool newest, CancellationToken ct)
     {
         var last = await Visible(actor).Where(r => r.Id == after).Select(r => (DateTimeOffset?)r.ReceivedAt).SingleOrDefaultAsync(ct);
-        var wanted = Visible(actor).Where(r => (status == null || r.Status == status) && (installation == null || r.InstallationId == installation));
+        var (status, installation, open, mine) = filter;
+        var wanted = Visible(actor).Where(r => (status == null || r.Status == status) && (installation == null || r.InstallationId == installation)
+            && (!(open || mine) || _waiting.Contains(r.Status)) && (!mine || r.AssignedTo == actor.UserId));
         return await (newest
-            ? Rows(wanted.Where(r => last == null || r.ReceivedAt < last || (r.ReceivedAt == last && r.Id < after)))
+            ? Rows(actor, wanted.Where(r => last == null || r.ReceivedAt < last || (r.ReceivedAt == last && r.Id < after)))
                 .OrderByDescending(r => r.ReceivedAt).ThenByDescending(r => r.Id)
-            : Rows(wanted.Where(r => last == null || r.ReceivedAt > last || (r.ReceivedAt == last && r.Id > after)))
+            : Rows(actor, wanted.Where(r => last == null || r.ReceivedAt > last || (r.ReceivedAt == last && r.Id > after)))
                 .OrderBy(r => r.ReceivedAt).ThenBy(r => r.Id)).Take(PageSize).ToListAsync(ct);
     }
 
@@ -85,7 +98,7 @@ internal sealed partial class ReviewService(
             return Problems.NotFound;
         }
 
-        var row = await Rows(db.Requests.Where(r => r.Id == id)).SingleAsync(ct);
+        var row = await Rows(actor, db.Requests.Where(r => r.Id == id)).SingleAsync(ct);
         var document = SiteDocuments.Request(request.Document);
         var comments = await db.RequestComments.Where(c => c.RequestId == id && (actor.IsStaff || !c.Internal)).OrderBy(c => c.At).ThenBy(c => c.Id)
             .Join(db.Users, c => c.AuthorId, u => u.Id, (c, u) => new { Comment = c, u.DisplayName, FromTeam = u.OrganisationId == null }).ToListAsync(ct);
@@ -315,7 +328,8 @@ internal sealed partial class ReviewService(
         return new TeamView(
             Name(request.AssignedTo), Name(request.FirstApprovedBy), Name(request.DecidedBy),
             await checks.RunAsync(request, installation, [.. counted.Select(p => p.Order).Distinct()], items, ct),
-            [.. parts.SelectMany(p => p.Site.Items.OrderBy(i => i.Line), (p, i) => new LineView(i.Id, p.Order.Number, p.Site.Number, new OrderItemView(i.Line, i.ProductCode, i.Kind, i.Value, i.Quantity), chosen.Contains(i.Id)))],
+            [.. parts.SelectMany(p => p.Site.Items.OrderBy(i => i.Line), (p, i) => new LineView(
+                i.Id, p.Order.Number, p.Site.Number, new OrderItemView(i.Line, i.ProductCode, i.Kind, i.Value, i.Quantity), p.Site.InstallationId is not null, chosen.Contains(i.Id)))],
             LicenceContent.From(items),
             chosen.Count > 0 ? request.LicenceType : null,
             await db.LicenceDrafts.Where(d => d.RequestId == request.Id).Select(d => d.Payload).SingleOrDefaultAsync(ct) is { } payload && LicenceFile.ReadPayload(payload) is { } licence
@@ -332,7 +346,9 @@ internal sealed partial class ReviewService(
     private IQueryable<LicenceRequest> Visible(Actor actor) =>
         db.Requests.Where(r => db.Installations.Any(i => i.Id == r.InstallationId && db.OrganisationsOf(actor).Any(o => o.Id == i.CustomerId)));
 
-    private IQueryable<RequestRow> Rows(IQueryable<LicenceRequest> requests) =>
+    private IQueryable<RequestRow> Rows(Actor actor, IQueryable<LicenceRequest> requests) => Rows(requests, actor.IsStaff, options.Value.ReviewWithinHours);
+
+    private IQueryable<RequestRow> Rows(IQueryable<LicenceRequest> requests, bool staff, int hours) =>
         from request in requests
         join installation in db.Installations on request.InstallationId equals installation.Id
         join customer in db.Organisations on installation.CustomerId equals customer.Id
@@ -346,6 +362,10 @@ internal sealed partial class ReviewService(
             SiteName = installation.Name,
             CustomerId = customer.Id,
             CustomerName = customer.Name,
+            Work = !staff ? null : new RequestWork(
+                db.Users.Where(u => u.Id == request.AssignedTo).Select(u => u.DisplayName).FirstOrDefault(),
+                request.FirstApprovedBy != null,
+                request.Status == RequestStatus.Submitted || request.Status == RequestStatus.InReview ? request.ReceivedAt.AddHours(hours) : null),
         };
 
     private static bool IsText(string text) => !string.IsNullOrWhiteSpace(text) && text.Length <= LongestText && text.All(c => !char.IsControl(c) || c is '\n' or '\r' or '\t');

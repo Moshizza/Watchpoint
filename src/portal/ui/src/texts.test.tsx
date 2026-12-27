@@ -42,7 +42,7 @@ describe('texts', () => {
     const named = sources.flatMap((file) =>
       [
         ...readFileSync(file, 'utf8').matchAll(
-          /['"`]((?:frame|menu|start|sites|licence|requests|comments|upload|orders|signIn|secondFactor|password|account|people|staff|notFound|role)\.[\w.]+)['"`]/g,
+          /['"`]((?:frame|menu|start|sites|licence|requests|comments|upload|orders|queue|review|checks|licences|revoke|flags|siteWork|signIn|secondFactor|password|account|people|staff|notFound|role)\.[\w.]+)['"`]/g,
         ),
       ].map((match) => match[1] ?? ''),
     );
@@ -66,6 +66,9 @@ describe('texts', () => {
         RequestKind: ['requests.kinds'],
         LicenceModelKind: ['licence.models'],
         ItemKind: ['licence.items'],
+        LicenceType: ['review.types'],
+        CheckKind: ['checks'],
+        FlagKind: ['flags.kinds'],
       }).flatMap(([name, places]) =>
         places.flatMap((place) =>
           (schemas[name]?.enum ?? []).filter((word) => word !== null).map((word) => `${place}.${word}`),

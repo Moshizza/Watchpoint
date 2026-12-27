@@ -26,6 +26,9 @@ internal sealed class PortalOptions
     /// <summary>A licence with more device units than this needs the approval of two people. None: one is enough.</summary>
     public int? SecondApprovalAbove { get; set; }
 
+    /// <summary>A request that waits longer than this for a decision is shown as late in the queue.</summary>
+    public int ReviewWithinHours { get; set; } = 48;
+
     /// <summary>Reviewers are told when a site runs a version below this one.</summary>
     public string? OldestVersion { get; set; }
 

@@ -233,8 +233,10 @@ public sealed class StackTests(StackFixture stack) : IClassFixture<StackFixture>
         await ApproveAsync(team, id);
         using var offline = new TestSite(stack.Portal);
         var request = offline.Request(await AddOrderAsync(stack.Portal, organisation));
+        var (waiting, reviewed) = await SiteAsync(stack.Portal, await stack.Portal.AddOrganisationAsync(OrganisationKind.Customer));
+        await stack.Portal.WithDbAsync(db => db.Installations.Where(i => i.Id == waiting.InstallationId).ExecuteUpdateAsync(i => i.SetProperty(x => x.Name, "Waits for the browser"), PortalHarness.Ct));
 
-        var (output, licence) = await stack.BrowserAsync(administrator.Email!, PortalHarness.Password, offline.File(request));
+        var (output, licence) = await stack.BrowserAsync(administrator.Email!, PortalHarness.Password, offline.File(request), team.Cookies.GetCookieHeader(new Uri(PortalHarness.Address)));
 
         TestContext.Current.TestOutputHelper!.WriteLine(output);
         output.ShouldMatch("[1-9][0-9]* passed");
@@ -242,7 +244,9 @@ public sealed class StackTests(StackFixture stack) : IClassFixture<StackFixture>
         licence.ShouldBe((await licensed.AnswerAsync(id)).GetProperty("licence").GetString());
         var view = await team.JsonAsync(HttpMethod.Get, $"requests/{request.RequestId}/review");
         view.GetProperty("comments").EnumerateArray().Single().GetProperty("text").GetString().ShouldBe("The site has no connection.");
+        stack.Product.Read((await waiting.AnswerAsync(reviewed)).GetProperty("licence").GetString()!).Version.ShouldBe(1);
         licensed.Dispose();
+        waiting.Dispose();
     }
 
     [Fact]

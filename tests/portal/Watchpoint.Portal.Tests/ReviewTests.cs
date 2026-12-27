@@ -429,6 +429,46 @@ public sealed class ReviewTests(PortalDatabase database)
         (await team.StatusAsync(HttpMethod.Get, "requests?status=1")).ShouldBe(HttpStatusCode.BadRequest);
     }
 
+    [Fact]
+    public async Task LPT_U_120_The_queue_shows_what_waits_who_took_it_and_until_when_and_only_to_the_team()
+    {
+        await using var portal = await PortalHarness.StartAsync(database);
+        var bank = await portal.AddOrganisationAsync(OrganisationKind.Customer);
+        var (site, first) = await SiteAsync(portal, bank);
+        var received = portal.Time.GetUtcNow();
+        portal.Time.Advance(TimeSpan.FromMinutes(1));
+        var second = (await SiteAsync(portal, bank)).Request;
+        portal.Time.Advance(TimeSpan.FromMinutes(1));
+        var third = (await SiteAsync(portal, bank)).Request;
+        await SetStatusAsync(portal, third, RequestStatus.Rejected);
+
+        using var team = await portal.SignedInAsync(null, Roles.StaffLicensing);
+        using var colleague = await portal.SignedInAsync(null, Roles.StaffLicensing);
+        async Task<List<Guid>> ReadAsync(Browser who, string query) => [.. (await who.JsonAsync(HttpMethod.Get, "requests" + query)).EnumerateArray().Select(r => r.GetProperty("id").GetGuid())];
+        (await ReadAsync(team, "?open=true")).ShouldBe([first, second]);
+        (await ReadAsync(team, "?mine=true")).ShouldBeEmpty();
+        (await team.StatusAsync(HttpMethod.Post, $"requests/{first}/assign", new { revision = 0 })).ShouldBe(HttpStatusCode.NoContent);
+        (await ReadAsync(team, "?mine=true")).ShouldBe([first]);
+        (await ReadAsync(colleague, "?mine=true")).ShouldBeEmpty();
+
+        var rows = (await colleague.JsonAsync(HttpMethod.Get, "requests")).EnumerateArray().Select(r => r.GetProperty("work")).ToList();
+        rows[0].GetProperty("assignedTo").GetString().ShouldNotBeNullOrEmpty();
+        rows[0].GetProperty("firstApproval").GetBoolean().ShouldBeFalse();
+        rows[0].GetProperty("dueAt").GetDateTimeOffset().ShouldBe(received.AddHours(48), TimeSpan.FromMilliseconds(1));
+        rows[1].GetProperty("assignedTo").ValueKind.ShouldBe(JsonValueKind.Null);
+        rows[2].GetProperty("dueAt").ValueKind.ShouldBe(JsonValueKind.Null, "it is decided");
+
+        using var customer = await portal.SignedInAsync(bank, Roles.CustomerAdmin);
+        (await customer.JsonAsync(HttpMethod.Get, "requests")).EnumerateArray().ShouldAllBe(r => r.GetProperty("work").ValueKind == JsonValueKind.Null);
+        (await customer.JsonAsync(HttpMethod.Get, $"requests/{first}/review")).GetProperty("request").GetProperty("work").ValueKind.ShouldBe(JsonValueKind.Null);
+
+        // The part of the order whose code the site used, next to one that is free.
+        await AddOrderAsync(portal, bank);
+        var lines = (await team.JsonAsync(HttpMethod.Get, $"requests/{first}/review")).GetProperty("team").GetProperty("lines").EnumerateArray().ToList();
+        lines.Count(l => l.GetProperty("taken").GetBoolean()).ShouldBe(lines.Count / 2);
+        site.Dispose();
+    }
+
     internal static OrderItem Item(ItemKind kind, string? value, int quantity = 1) => new() { Id = Guid.CreateVersion7(), Line = 1, ProductCode = "X", Kind = kind, Value = value, Quantity = quantity };
 
     /// <summary>Professional, 100 more units and an integration, for one site. Entered by nobody who reviews.</summary>

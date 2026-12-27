@@ -6,6 +6,12 @@ import { Gate } from '../shared/Gate.tsx';
 import { NotFound } from '../shared/NotFound.tsx';
 import { People, Person } from '../shared/People.tsx';
 import { may, useMe } from '../shared/session.tsx';
+import { SitePage, Sites } from '../shared/Sites.tsx';
+import { Flags } from './Flags.tsx';
+import { Licences, Revoke } from './Licences.tsx';
+import { Queue } from './Queue.tsx';
+import { ReviewPage } from './Review.tsx';
+import { SiteWork } from './SiteWork.tsx';
 
 /** The page of the company's staff (spec LPT §9.1). */
 export function StaffPages({ go }: { go?: (address: string) => void }) {
@@ -50,15 +56,30 @@ function SignedIn() {
   const t = useT();
   const me = useMe();
   const people = may(me, 'writeStaff');
+  const queue = may(me, 'readRequests');
+  const reviews = may(me, 'reviewRequests');
   return (
     <Frame
       entries={[
-        { to: '/', label: t('menu.start') },
+        { to: '/', label: t(queue ? 'queue.title' : 'menu.start') },
+        ...(may(me, 'readSites') ? [{ to: '/sites', label: t('sites.title') }] : []),
+        ...(may(me, 'readLicences') ? [{ to: '/licences', label: t('licences.title') }] : []),
+        ...(reviews ? [{ to: '/flags', label: t('flags.title') }] : []),
         ...(people ? [{ to: '/people', label: t('people.staffTitle') }] : []),
       ]}
     >
       <Routes>
-        <Route path="/" element={<Start />} />
+        <Route path="/" element={queue ? <Queue /> : <Start />} />
+        {queue && <Route path="/requests/:id" element={<ReviewPage />} />}
+        {may(me, 'readSites') && (
+          <>
+            <Route path="/sites" element={<Sites />} />
+            <Route path="/sites/:id" element={<SitePage more={(site) => <SiteWork site={site} />} />} />
+          </>
+        )}
+        {may(me, 'readLicences') && <Route path="/licences" element={<Licences />} />}
+        {may(me, 'issueLicences') && <Route path="/licences/:number/revoke" element={<Revoke />} />}
+        {reviews && <Route path="/flags" element={<Flags />} />}
         {people && (
           <>
             <Route path="/people" element={<People />} />
@@ -71,6 +92,7 @@ function SignedIn() {
   );
 }
 
+/** For somebody who has no role yet. */
 function Start() {
   const t = useT();
   const me = useMe();
@@ -78,11 +100,7 @@ function Start() {
     <>
       <Title>{t('staff.title')}</Title>
       <p>{t('start.hello', { name: me.displayName })}</p>
-      <p>
-        {me.roles.length === 0
-          ? t('staff.noRole')
-          : t('staff.roles', { roles: me.roles.map((role) => t(`role.${role}`)).join(', ') })}
-      </p>
+      <p>{t('staff.noRole')}</p>
     </>
   );
 }

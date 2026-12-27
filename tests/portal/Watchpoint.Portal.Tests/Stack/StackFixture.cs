@@ -103,12 +103,13 @@ public sealed class StackFixture : IAsyncLifetime
 
     public Task<string> BashAsync(string command) => RunAsync("bash", "-c", "set -euo pipefail; " + command);
 
-    /// <summary>Runs the tests of the pages (src/portal/ui/browser) in a real browser against this stack, with a request file to upload; gives what the browser downloaded too.</summary>
-    public async Task<(string Output, string Licence)> BrowserAsync(string email, string password, string request)
+    /// <summary>Runs the tests of the pages (src/portal/ui/browser) in a real browser against this stack, with a request file to upload and the session of a reviewer; gives what the browser downloaded too.</summary>
+    public async Task<(string Output, string Licence)> BrowserAsync(string email, string password, string request, string reviewer)
     {
         var files = _folder.CreateSubdirectory("browser").FullName;
         await File.WriteAllTextAsync(Path.Combine(files, "request.wprq"), request, PortalHarness.Ct);
         _environment["PORTAL_FILES"] = files;
+        _environment["PORTAL_REVIEWER"] = reviewer;
         _environment["PORTAL_ADDRESS"] = PortalHarness.Address;
         _environment["PORTAL_BROWSER_PORT"] = $"{WebPort}";
         _environment["PORTAL_EMAIL"] = email;

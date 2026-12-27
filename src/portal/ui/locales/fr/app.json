@@ -120,8 +120,7 @@
     "notSet": "La connexion avec le compte de l’entreprise n’est pas configurée sur ce portail.",
     "refused": "La connexion a été refusée. Utilisez votre compte d’entreprise avec un second facteur, ou demandez à un administrateur.",
     "toCustomers": "Connexion des clients et partenaires",
-    "noRole": "Votre compte n’a pas encore de rôle. Un administrateur lui en attribue un.",
-    "roles": "Vos rôles : {roles}"
+    "noRole": "Votre compte n’a pas encore de rôle. Un administrateur lui en attribue un."
   },
   "sites": {
     "title": "Sites",
@@ -232,7 +231,9 @@
     "none": "Il n’y a pas de commentaire.",
     "team": "Équipe des licences",
     "new": "Nouveau commentaire",
-    "send": "Envoyer"
+    "send": "Envoyer",
+    "internal": "Uniquement pour l’équipe",
+    "note": "Note de l’équipe"
   },
   "upload": {
     "title": "Envoyer un fichier de demande",
@@ -256,5 +257,128 @@
     "codeUsed": "Code utilisé",
     "codeOpen": "Code pas encore utilisé",
     "codeEnds": "Le code d’activation se termine par"
+  },
+  "queue": {
+    "title": "Examen",
+    "show": "Afficher",
+    "filter": {
+      "open": "Tout ce qui attend",
+      "mine": "Ce que j’ai pris",
+      "all": "Toutes les demandes"
+    },
+    "assignedTo": "Prise par",
+    "dueAt": "À décider avant",
+    "late": "En retard",
+    "secondPerson": "Deuxième personne nécessaire"
+  },
+  "review": {
+    "take": "Prendre cette demande",
+    "takeOver": "Reprendre",
+    "firstApprovedBy": "Première approbation par",
+    "decidedBy": "Décidée par",
+    "waitsForSigner": "La licence n’est pas encore signée",
+    "waitsForSignerText": "La demande est approuvée, mais le service de signature n’a pas répondu ou a refusé. L’approbation reste ; réessayez.",
+    "issue": "Signer la licence",
+    "secondPerson": "{name} a approuvé les lignes ci-dessous. Cette licence est grande : une deuxième personne approuve les mêmes. Avec d’autres lignes, cette personne redevient la première.",
+    "type": "Liée à",
+    "types": {
+      "hardwareBound": "Matériel du site",
+      "onlineValidated": "Contacts réguliers avec le portail"
+    },
+    "chooseLines": "Choisissez les lignes de commande qui composent la licence.",
+    "newKey": "J’ai vérifié avec le client que la nouvelle clé est la sienne. Elle remplace l’ancienne.",
+    "approve": "Approuver",
+    "refuse": "Sans licence",
+    "message": "Message au client",
+    "correction": "Demander une correction",
+    "reject": "Refuser",
+    "lines": "Lignes des commandes",
+    "noLines": "Ce client n’a aucune commande avec une partie libre.",
+    "part": "Commande {order}, site {site}",
+    "taken": "Appartient à ce site",
+    "free": "Libre",
+    "tooLittle": "Insuffisant",
+    "firstLicence": "Première licence de ce site",
+    "licence": "Licence {number}, version {version}",
+    "comparison": "Utilisation et licence",
+    "what": "Élément",
+    "uses": "Le site utilise",
+    "has": "Il a maintenant",
+    "gets": "Il recevrait",
+    "licensed": "Sous licence",
+    "features": "Fonctions",
+    "same": "Rien ne change par rapport à la licence précédente.",
+    "changes": "Ce qui change",
+    "before": "Avant",
+    "after": "Après",
+    "sameHardware": "{of} composants identiques",
+    "fields": {
+      "customer": "Client",
+      "partner": "Partenaire",
+      "site": "Nom du site",
+      "type": "Liée à",
+      "model": "Type de licence",
+      "until": "Fin",
+      "countries": "Pays",
+      "feature": "Fonction",
+      "node": "Serveur",
+      "hardware": "Matériel d’un serveur",
+      "edition": "Édition",
+      "deviceUnits": "Unités d’équipement",
+      "desktopSeats": "Postes de bureau",
+      "webSeats": "Postes web",
+      "mobileUsers": "Utilisateurs mobiles",
+      "nodes": "Serveurs",
+      "remoteHosts": "Hôtes distants"
+    }
+  },
+  "checks": {
+    "title": "À regarder d’abord",
+    "none": "Rien d’inhabituel dans cette demande.",
+    "usageAboveOrder": "Le site utilise plus que commandé :",
+    "hardwareElsewhere": "Le même matériel a une licence sur un autre site :",
+    "manyRehosts": "Beaucoup de changements de matériel en 12 mois :",
+    "countryNotInOrder": "La commande n’est pas pour ce pays :",
+    "severalAddresses": "Les contacts venaient de plusieurs adresses réseau :",
+    "oldVersion": "Le site utilise une ancienne version de Watchpoint :",
+    "otherKey": "La demande a une autre clé que celle que nous connaissons. Demandez au client avant d’approuver."
+  },
+  "licences": {
+    "title": "Licences",
+    "none": "Aucune licence n’a encore été émise.",
+    "issued": "Émise"
+  },
+  "revoke": {
+    "title": "Retirer {number}",
+    "text": "Toutes les versions de cette licence sont retirées, et c’est irréversible. Un site connecté l’apprend au prochain contact ; un site jamais connecté n’est pas atteint.",
+    "reason": "Raison",
+    "do": "Retirer la licence",
+    "done": "La licence a été retirée."
+  },
+  "flags": {
+    "title": "Alertes",
+    "text": "Ce que le portail a remarqué. Rien ne se passe tout seul : examinez chaque alerte, puis fermez-la avec une remarque.",
+    "none": "Il n’y a rien à examiner.",
+    "kinds": {
+      "requestWithOtherKey": "Une demande est arrivée avec une autre clé",
+      "checkInWithOtherKey": "Un contact est arrivé avec une autre clé",
+      "checkInsTooOften": "Les contacts sont trop fréquents"
+    },
+    "raisedAt": "Remarquée le",
+    "reason": "Pourquoi",
+    "sameHardware": "Le matériel est celui de la dernière demande.",
+    "otherHardware": "Le matériel est différent aussi.",
+    "request": "Ouvrir la demande",
+    "tooSoon": "{at}, {minutes} minutes après le précédent",
+    "remark": "Remarque",
+    "close": "Fermer"
+  },
+  "siteWork": {
+    "title": "Pour l’équipe des licences",
+    "flags": "Alertes ouvertes : {count}",
+    "isDuplicate": "Cette installation est signalée comme fonctionnant en double. Ses contacts en sont informés.",
+    "isNotDuplicate": "Si la même installation fonctionne à deux endroits, signalez-le ici. Ses contacts en sont alors informés.",
+    "duplicate": "Elle fonctionne en double",
+    "notDuplicate": "Elle ne fonctionne pas en double"
   }
 }
