@@ -4593,5 +4593,24 @@
     "notInView": "not in view",
     "alarms": "{count, plural, one {# alarm} other {# alarms}}",
     "faults": "{count, plural, one {# fault} other {# faults}}"
+  },
+  "video": {
+    "title": "Video",
+    "live": "Live video of {camera}",
+    "connecting": "Connecting…",
+    "waiting": "Trying again…",
+    "retry": "Try again",
+    "transport": {
+      "webrtc": "Live",
+      "mse": "Live, a little later than now"
+    },
+    "causes": {
+      "interrupted": "The video was interrupted.",
+      "still": "The picture stood still.",
+      "rightLost": "You may not watch this camera any more.",
+      "signedOut": "You were signed out.",
+      "cameraGone": "This camera was removed or is switched off in Watchpoint.",
+      "failed": "The video cannot be shown."
+    }
   }
 }

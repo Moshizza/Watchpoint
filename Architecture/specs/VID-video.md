@@ -228,10 +228,17 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
 
 ## 8. Video UI (T6.06)
 
-- **VideoPlayer**: requests a ticket, opens WebRTC (go2rtc `webrtc` over WS signalling); fallback
-  to MSE over the same WS when WebRTC fails within 5 s (codec unsupported, UDP blocked); shows
-  status overlays (connecting, reconnecting, no rights, camera offline, source error with plain
-  message); auto-reconnect with backoff; stops when hidden (IntersectionObserver / tab hidden).
+- **VideoPlayer** (T6.06a, `operation/src/video`): one camera on one `<video>`. For now in the tab *Video* of a device whose type has the capability `video`, for a
+  person with `video.live`. A tab that is open stays when the right goes and says so.
+  - **Connection**: WebRTC (`recvonly`) over the signalling of §4. When it shows no picture within 5 s, is refused or loses its way, MSE over the same connection, with the codecs the
+    browser says it plays. Nothing playable is `video.codec.unsupported`. Every new try needs a new ticket. No sound is asked for yet.
+  - **States**: `idle` (nobody sees it), `connecting`, `playing`, `waiting` (it asks again by itself), `ended` (only a person begins again, with a button). Each says why in plain words.
+  - **Again by itself**, after 1, 2, 4 … 30 s (± 20 %; from 1 s again after 10 s of pictures): `sessionEnded`, `gatewayLost`, `shutdown`, `unconfirmed`, a connection that was cut, a
+    node that does not answer, `video.camera.offline`, `video.source.failed`, `video.gateway.unavailable`, `video.limit.reached`. **Not by itself**: `rightLost`, `sessionRevoked`,
+    `cameraGone`, `protocol`, a refusal of the ticket, no codec.
+  - **What is shown is live or not there**: the pictures are counted, "connected" says nothing. A picture that stands still for 5 s goes away and the player asks again.
+  - It lets go of the stream as soon as nobody sees it (out of view, page hidden, tab closed, signed out) and empties the element: no picture stays. The ticket and its address are
+    used once and are in no state, cache or log.
 - Stream selection: tile area < 640×360 → Sub, else Main (hysteresis), manual override menu.
 - **Tiles and layouts**: `TileGrid` with layouts 1, 2×2, 3×3, 4×4, 1+5, 1+7, custom (saved in the
   workspace); drag cameras from trees/search/alarms into tiles; full screen; digital zoom (wheel,
@@ -427,7 +434,7 @@ Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.vie
 | VID-U-059 | Mobile client kind: live only |
 | VID-U-060 | Performance: 16 tiles live in desktop (Electron) with sub-streams — CPU budget (benchmark) |
 | VID-I-001 | go2rtc real binary + RTSP test server (`mediamtx` container, MIT) → WebRTC in headless Chromium (Playwright) shows frames |
-| VID-I-002 | H.265 source: WebRTC or MSE fallback per platform matrix (CI Linux; Windows runner): with the player (T6.06) and the trial on real machines |
+| VID-I-002 | H.265 source: WebRTC or MSE fallback per platform matrix: with the trial on real machines ([T6.05](../tasks/T6.05.md)); what the player does without a codec is VID-U-037 |
 | VID-I-003 | Ticket replay and expiry through real proxy |
 | VID-I-004 | Gateway crash: streams re-registered, players reconnect |
 | VID-I-005 | PTZ against an ONVIF PTZ simulator (C-RTSP test fixtures): with that connector (T6.07) |

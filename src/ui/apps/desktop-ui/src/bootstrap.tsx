@@ -11,6 +11,7 @@ import {
   journalsExtension,
   synopticsExtension,
   reportsExtension,
+  videoExtension,
 } from '@watchpoint/operation';
 import { applyTheme } from '@watchpoint/ui';
 import { StrictMode } from 'react';
@@ -31,7 +32,7 @@ export function initialRoute(hash: string): string {
 }
 
 /**
- * The operation UI's extensions in the desktop shell (alarms: UIO §7–§9; journals: UIO §10–§11; reports: RPT §8.4) and the
+ * The operation UI's extensions in the desktop shell (alarms: UIO §7–§9; journals: UIO §10–§11; reports: RPT §8.4; video: VID §8) and the
  * configuration side, which only the desktop app bundles (UIF §1, §4).
  */
 export const desktopExtensions = [
@@ -39,6 +40,7 @@ export const desktopExtensions = [
   journalsExtension,
   reportsExtension,
   synopticsExtension,
+  videoExtension,
   configurationExtension,
 ];
 
