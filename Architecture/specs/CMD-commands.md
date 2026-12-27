@@ -487,7 +487,8 @@ recovery: the live topics `commands` and `approvals`, `Get` and the lists cover 
   - Counters: `succeeded` counts every child that succeeded, verified or not (`verified` and `unverified` are parts of it);
     `failed` also counts expired and cancelled children; `pending` = children not terminal (a succeeded child still waiting
     for its effect is pending). A progress record is published only when the counters change; at most one every 500 ms per
-    group (the latest counters are flushed at the end of the interval); `commandGroup.completed` once, then log 2430.
+    group, by the times of the records in the log, also when the log is slow (the latest counters are flushed at the end of the interval; only the
+    records that share the names of more than 2,000 children come together); `commandGroup.completed` once, then log 2430.
   - A batch takes one in-flight slot of the connection and locks every device in it; children of the same group, command
     and connection that are ready are taken in queue order. A child left alone is dispatched with `ExecuteAsync` (no batch of
     one). The batch deadline is the earliest of its children's; a call that throws, or returns the wrong number of

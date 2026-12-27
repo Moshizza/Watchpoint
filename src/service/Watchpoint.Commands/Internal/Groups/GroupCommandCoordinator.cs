@@ -554,12 +554,27 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
     private async Task AppendAsync(GroupState group, Task previous)
     {
         await previous.ConfigureAwait(false); // in order per group
-        while (true)
+        for (var first = true; ; first = false)
         {
             Unwritten? next;
+            DateTimeOffset now;
             lock (group)
             {
+                now = _time.GetUtcNow();
+                if (first && _writing && group.CompletedAt is null && group.LastRecord is { } last && now - last < ProgressInterval)
+                {
+                    // The record before this one waited for the log and told of this one too.
+                    group.Told = null;
+                    FlushAfter(group, last + ProgressInterval - now);
+                    return;
+                }
+
                 next = _writing ? group.TakeUnwritten(MaxEndedPerRecord) : null;
+                if (next is not null)
+                {
+                    // The next one keeps its distance from the time in the log, not from the decision to write.
+                    group.LastRecord = group.LastProgress = now;
+                }
             }
 
             if (next is null)
@@ -570,7 +585,6 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
             var request = group.Request!;
             try
             {
-                var now = _time.GetUtcNow();
                 var record = Envelope(next.Completed ? CommandGroupRecordKinds.Completed : CommandGroupRecordKinds.Progress, request.Request, request.Id,
                     new CommandGroupProgressBody(request.Id, next.Counters, next.Ended), now);
                 if (next.Completed)
@@ -676,6 +690,9 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
         public long Version { get; set; }
 
         public DateTimeOffset? LastProgress { get; set; }
+
+        /// <summary>Gets or sets the time of the last record this node wrote.</summary>
+        public DateTimeOffset? LastRecord { get; set; }
 
         public DateTimeOffset? CompletedAt { get; set; }
 
