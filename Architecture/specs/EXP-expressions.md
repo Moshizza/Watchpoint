@@ -154,6 +154,8 @@ is checked like an enum property, `number` is decimal, `array` a list.
   it goes on and gives what it always gave, because the evaluation looks at values, not at checked types (EXP-U-064). Its module reports it (ALM §4.2, AUT §5, SYN §4.2).
   It is refused only when the expression itself changes: a draft, a publish and an import keep it with a warning where it is stored like that, a rollback keeps any. New text
   is always checked with the real types.
+- **Default** (T2.08e): the `default` of the schema is not applied. An attribute that is not set is null, also with a default: what the equipment really uses is not known here,
+  and nobody sees the default as the value of the device. An expression can give a value itself: `has(device.attributes.x) ? device.attributes.x : …`.
 - A value is compared as it is stored: a connector that reports a duration as a string gives a string, which no comparison with a duration holds for.
 
 `event` members: `event.kind` (string), `event.severity` (string), `event.payload.<field>`
@@ -162,6 +164,19 @@ is checked like an enum property, `number` is decimal, `array` a list.
 When an expression is checked for a **set of device types** (e.g. a rule scoped to "all doors"),
 `device` has the members common to all those types; using a member missing in some types is an
 error unless guarded by `has(...)` (which makes it a warning-free optional access).
+
+**What guards (T2.08e).** `has(device.cap.prop)` guards that property (P) in the part that counts only when P is there:
+
+| Form | Guarded part |
+|---|---|
+| `has(P) && …` | right of `&&` |
+| `!has(P) \|\| …` | right of `\|\|` |
+| `has(P) ? … : …` | first branch |
+| `!has(P) ? … : …` | second branch |
+
+`!`, `&&` and `||` combine as in logic: `has(P) && x` guards like `has(P)`; `has(P) || x` guards nothing, because it can be true without P. Nothing else guards: not `P > 3 && has(P)` (the part
+stands before the guard), not `has(P) == true`, not `has(device.cap)`, and not a guard of another property. A property that no type has stays `expr.member.unknown`. A guard changes only what is
+accepted, never what an expression gives.
 
 ## 5. Compiler contract (C#)
 
