@@ -1,8 +1,8 @@
 # ezza2
 
 - Agent: claude-ezza2 (new chat, takes over the name; the older files of this name are history only)
-- Branches / PRs: claude-ezza2/T9.02z-duplicate-after-death (#765, draft)
-- Tasks: T9.02z approved, four points in work
+- Branches / PRs: claude-ezza2/T9.02z-duplicate-after-death (#765, in the merge queue), claude-ezza2/T0.20o-coalescing-under-load
+- Tasks: T9.02z in the merge queue, T0.20o in progress
 
 This file keeps the name `ezza2__<status>.md`: only the status part changes (Architecture/coordination.md §2).
 
@@ -125,3 +125,16 @@ Local on the final code: 0 warnings, hosting 207, integrations 235, architecture
   complete and in order" and "the latest value of every door arrives".
 - Write the cause here before you change anything, then go on.
 
+
+### 2026-12-27 17:20 UTC claude-ezza2: T0.20o, cause (nothing changed yet)
+**It is the test, not the ingest.** Failing assertion: line 180, the warning 1630 "over quota" comes twice instead of once. Seen in CI (#701, run 51979906053,
+first attempt; the flooding signal was right there: `[true]`) and here with 24 busy processes on 4 processors: 4 of 10 runs, always this line. No run failed on
+a lost event, an order or a latest value.
+- The buffer is small by nature: one batch leaves 20 doors + 5 events = 25 entries, that is 125 ms of quota at 200/s; later it levels off at about 40, 200 ms.
+  A pause of the sender or of the drain of that length empties it. The bucket then really has room, so "back within quota" (1632) and a second 1630 are what §8 says.
+- Measured with temporary output: failed run A, sender paused 132 ms, buffer empty 208 ms after the start, 6.4 tokens left. Failed run B, sender on time, the drain took
+  25 at once after 135 ms, 1.9 tokens left. The sender's real timer does not catch up after a pause, so the flood is not ten times the quota on a slow machine.
+- Repair: the quota of this test gets a clock of its own (`TestClock`), one step of 50 ms per batch, the next step only when the drain waits for the next token. NATS, writer
+  and workers stay real. All checks stay; two get stricter: the fault comes exactly after 2 s, and the quota limit has no spare second any more.
+- Seen, not changed: a flood of property updates only, from few devices, empties the buffer between two batches also with the default numbers (20 doors = 10 ms at 2,000/s). Then 1630/1632
+  can come many times a second and the 10 s for `flooding` start again each time. Nothing is lost. Your decision whether that is wanted.
