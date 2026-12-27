@@ -97,7 +97,7 @@ error = false`).
 | `s.lower()`, `s.upper()` | string → string | Invariant culture |
 | `s.matches(re)` | string → bool | Regex compiled once at check time; .NET `RegexOptions.NonBacktracking` / JS `u` flag; patterns limited to a portable subset (no backreferences, no lookaround) — validated at check time |
 | `x in list` | T, list<T> → bool | |
-| `has(device.capability)` / `has(device.capability.property)` | → bool | True if the type has it and (for properties) a value is known |
+| `has(device.capability)` / `has(device.capability.property)` | → bool | For a capability: true if the type of the device has it, also while no value is known or the device has no state yet. For a property: true if a value is known. A name the type does not have gives false. The same in rules, flows and plans (T2.08f) |
 | `int(x)`, `decimal(x)`, `string(x)` | conversions | `int(21.7) = 21` (truncation); `string(enum)` identity |
 | `duration("PT10S")` | string literal → duration | ISO 8601; **literal argument only** (checked) |
 | `timestamp("2026-01-01T00:00:00Z")` | literal → timestamp | |
@@ -174,8 +174,11 @@ error unless guarded by `has(...)` (which makes it a warning-free optional acces
 | `has(P) ? … : …` | first branch |
 | `!has(P) ? … : …` | second branch |
 
+**`has(device.cap)`** (T2.08f) guards in the same parts every property that **all** types with this capability have (types can hold different versions of it); one that only some of them have
+needs its own `has`. An `optional` capability (SCM §5) counts as the type's: a device can still give no value for it.
+
 `!`, `&&` and `||` combine as in logic: `has(P) && x` guards like `has(P)`; `has(P) || x` guards nothing, because it can be true without P. Nothing else guards: not `P > 3 && has(P)` (the part
-stands before the guard), not `has(P) == true`, not `has(device.cap)`, and not a guard of another property. A property that no type has stays `expr.member.unknown`. A guard changes only what is
+stands before the guard), not `has(P) == true`, and not a guard of another property. A property that no type has stays `expr.member.unknown`. A guard changes only what is
 accepted, never what an expression gives.
 
 ## 5. Compiler contract (C#)
@@ -330,6 +333,9 @@ in the outputs with the C# suite in update mode (`WATCHPOINT_UPDATE_VECTORS=1`),
 the diff. Target: ≥ 400 vectors covering every grammar rule, operator, type rule, function,
 limit and diagnostic (873 at T2.07). Both test suites load all vectors; a vector failing in
 one implementation fails CI (`EXP-C-001`).
+
+`tests/expressions/devices/*.json` (T2.08f) say what `device` itself answers: types, their values and expressions with the result. The device objects of alarm rules, automations and plans each run them
+(ALM-U-273, AUT-U-182, SYN-U-194). `refusedAlone`: refused when only the type of the vector is in question, as in a plan.
 
 ## 10. Tests
 

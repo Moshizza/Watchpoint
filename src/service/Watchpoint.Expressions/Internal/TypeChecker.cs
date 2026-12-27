@@ -15,9 +15,10 @@ internal sealed class TypeChecker
     private readonly List<PropertyPath> _referencedProperties = [];
     private readonly List<string> _referencedRefs = [];
     private readonly List<string> _referencedCalendars = [];
+    private readonly List<string> _referencedCapabilities = [];
     private bool _usesNow;
 
-    /// <summary>The properties <c>has(...)</c> found before the part being checked.</summary>
+    /// <summary>The properties and capabilities <c>has(...)</c> found before the part being checked.</summary>
     private ImmutableHashSet<string> _guarded = Guards.None;
 
     public TypeChecker(ExpressionEnvironment environment, ExpectedType expected)
@@ -30,6 +31,7 @@ internal sealed class TypeChecker
     public IReadOnlyList<PropertyPath> ReferencedProperties => _referencedProperties;
     public IReadOnlyList<string> ReferencedRefs => _referencedRefs;
     public IReadOnlyList<string> ReferencedCalendars => _referencedCalendars;
+    public IReadOnlyList<string> ReferencedCapabilities => _referencedCapabilities;
     public bool UsesNow => _usesNow;
 
     public ExprType Check(AstNode node)
@@ -494,7 +496,7 @@ internal sealed class TypeChecker
                 return ExprType.Unknown;
             }
 
-            if (typesWithoutProp.Count > 0 && !(targetName == "device" && _guarded.Contains(propPath.ToString())))
+            if (typesWithoutProp.Count > 0 && !(targetName == "device" && IsGuarded(propPath)))
             {
                 _diagnostics.Add(new Diagnostic(
                     DiagnosticSeverity.Error,
@@ -920,6 +922,12 @@ internal sealed class TypeChecker
         }
     }
 
+    /// <summary>Whether <c>has(...)</c> says that a property is there: it asked for the property, or for its capability and every type with that has the property.</summary>
+    private bool IsGuarded(PropertyPath property) =>
+        _guarded.Contains(property.ToString())
+        || (_guarded.Contains(property.Capability.Value)
+            && _environment.DeviceTypes.Where(t => t.Has(property.Capability)).All(t => t.Properties.ContainsKey(property)));
+
     private ExprType CheckHasCall(IReadOnlyList<AstNode> args, int start, int length)
     {
         if (args.Count != 1)
@@ -939,6 +947,12 @@ internal sealed class TypeChecker
                 {
                     _referencedProperties.Add(pPath);
                 }
+            }
+
+            var name = string.Join('.', path.Skip(1));
+            if (_environment.DeviceTypes.Any(t => t.Capabilities.Keys.Any(c => c.Value == name)))
+            {
+                _referencedCapabilities.Add(name);
             }
 
             return ExprType.Bool;

@@ -7,12 +7,6 @@ export interface Sample {
   readonly value: number | undefined;
 }
 
-/**
- * How long a value holds when no newer one is recorded: history keeps one at the latest about an hour after the last while
- * readings come in (spec HIS §6, `MaxInterval`). A longer pause is a gap.
- */
-const holdSeconds = 3_600;
-
 export interface Window {
   readonly minutes: number;
   /** Seconds of one bucket. */
@@ -32,21 +26,26 @@ export const bucketSeconds = (minutes: number) => Math.max(1, Math.ceil((minutes
 const unit = (value: number) => Math.min(1, Math.max(0, value));
 const rounded = (value: number) => Math.round(value * 1_000) / 1_000;
 
+/** The readings from after the history was asked for: what came before is in it, with its gaps. */
+export const since = (live: readonly Sample[], asked: number): Sample[] => live.filter((s) => s.time >= asked);
+
 /**
- * One value per bucket, the newest counting, drawn as steps: the old value holds until the new one. Nothing is drawn
- * across a pause longer than {@link holdSeconds} and a bucket, or across a reading that was not current.
+ * One value per bucket, the newest counting, drawn as steps: the old value holds until the new one. The history says for
+ * every bucket which value held (spec HIS §7.1), so one without a point is a gap. Between two live readings the device
+ * was followed: the value held, unless a reading in between was not current.
  */
 export function trendOf(history: readonly Sample[], live: readonly Sample[], window: Window): Trend {
   const size = window.bucket * 1_000;
   const from = window.now - window.minutes * 60_000;
-  const buckets = new Map<number, { readonly time: number; readonly value: number }>();
+  const buckets = new Map<number, { readonly time: number; readonly value: number; readonly read: boolean }>();
   const ends: number[] = [];
-  for (const { time, value } of [...history, ...live]) {
+  const samples = [...history.map((s) => ({ ...s, read: false })), ...live.map((s) => ({ ...s, read: true }))];
+  for (const { time, value, read } of samples) {
     if (time >= from && time <= window.now) {
       if (value === undefined) {
         ends.push(time);
       } else {
-        buckets.set(Math.floor(time / size), { time, value });
+        buckets.set(Math.floor(time / size), { time, value, read });
       }
     }
   }
@@ -58,14 +57,14 @@ export function trendOf(history: readonly Sample[], live: readonly Sample[], win
   const low = window.min ?? Math.min(...values);
   const high = window.max ?? Math.max(...values);
   const runs: (readonly [number, number])[][] = [];
-  let before: { readonly index: number; readonly time: number; readonly y: number } | undefined;
-  for (const [index, { time, value }] of sorted) {
+  let before: { readonly index: number; readonly time: number; readonly y: number; readonly read: boolean } | undefined;
+  for (const [index, { time, value, read }] of sorted) {
     const x = rounded(unit((index * size - from) / (window.now - from)));
     const y = rounded(high > low ? unit((value - low) / (high - low)) : 0.5);
     const last = before;
     const joined =
       last !== undefined &&
-      (index - last.index) * window.bucket <= holdSeconds + window.bucket &&
+      (index - last.index === 1 || (last.read && read)) &&
       !ends.some((end) => end >= last.time && end <= time);
     if (joined) {
       const run = runs.at(-1);
@@ -76,7 +75,7 @@ export function trendOf(history: readonly Sample[], live: readonly Sample[], win
     } else {
       runs.push([[x, y]]);
     }
-    before = { index, time, y };
+    before = { index, time, y, read };
   }
   return runs;
 }
