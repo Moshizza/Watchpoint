@@ -17,6 +17,15 @@ internal sealed class EscalationGuard(IGrantStore grants, IRightsUserLookup user
     /// <summary>The permission needed to edit the rights of others.</summary>
     public static readonly PermissionCode EditRights = PermissionCode.FromTrusted("config.rights.edit");
 
+    /// <summary>The reason when the actor does not exist.</summary>
+    public const string ActorUnknown = "actor_unknown";
+
+    /// <summary>The reason when the actor is disabled, or outside the time their account is valid: they can give nothing, administrator or not.</summary>
+    public const string GiverDisabled = "giver_disabled";
+
+    /// <summary>The reason when the actor is the one who has the grant.</summary>
+    public const string SelfChange = "self_change";
+
     /// <summary>Whether <paramref name="actor"/> may change the grants of <paramref name="target"/> at all.</summary>
     /// <param name="actor">The acting user.</param>
     /// <param name="target">The user whose grants change.</param>
@@ -28,16 +37,10 @@ internal sealed class EscalationGuard(IGrantStore grants, IRightsUserLookup user
 
     /// <summary>Whether <paramref name="actor"/> may edit the rights of others (administrator or <c>config.rights.edit</c>).</summary>
     /// <param name="actor">The acting user.</param>
-    /// <returns>Success, or <c>rights.escalation.denied</c> (reason <c>rights_edit_required</c> or <c>actor_unknown</c>).</returns>
+    /// <returns>Success, or <c>rights.escalation.denied</c> (reason <c>rights_edit_required</c>, <c>giver_disabled</c> or <c>actor_unknown</c>).</returns>
     public Result RequireEditRights(UserId actor)
     {
-        var a = users.Find(actor);
-        if (a is null)
-        {
-            return Deny(actor, EditRights.Value, "actor_unknown");
-        }
-
-        return a.Administrator || evaluator.HasPermission(actor, EditRights, time.GetUtcNow()) ? Result.Success() : Deny(actor, EditRights.Value, "rights_edit_required");
+        return For(actor).EditRefusal is { } reason ? Deny(actor, EditRights.Value, reason) : Result.Success();
     }
 
     /// <summary>Whether <paramref name="actor"/> could create <paramref name="grant"/> (the target is not checked: see <see cref="CanEdit"/>).</summary>
@@ -54,40 +57,14 @@ internal sealed class EscalationGuard(IGrantStore grants, IRightsUserLookup user
     /// <param name="actor">The acting user.</param>
     /// <param name="grant">The grant to give.</param>
     /// <returns>The reason it is denied, or <see langword="null"/>.</returns>
-    public string? Reason(UserId actor, RightGrant grant)
-    {
-        ArgumentNullException.ThrowIfNull(grant);
-        var a = users.Find(actor);
-        if (a is null)
-        {
-            return "actor_unknown";
-        }
+    public string? Reason(UserId actor, RightGrant grant) => For(actor).Reason(grant);
 
-        if (a.Administrator)
-        {
-            return null;
-        }
+    /// <summary>What <paramref name="actor"/> has now, read once for many grants.</summary>
+    /// <param name="actor">The acting user.</param>
+    /// <returns>The giver.</returns>
+    public Giver For(UserId actor) => new(this, actor, users.Find(actor), grants, evaluator, time.GetUtcNow());
 
-        var held = grants.GetGrants(actor).Where(g => catalogue.Matches(g.Permission, grant.Permission)).ToList();
-        if (held.Count == 0)
-        {
-            return "permission_not_held";
-        }
-
-        held = [.. held.Where(g => g.ScheduleCalendar is null || string.Equals(g.ScheduleCalendar, grant.ScheduleCalendar, StringComparison.Ordinal))];
-        if (held.Count == 0)
-        {
-            return "schedule_not_held";
-        }
-
-        if (!Cover(held, grant.Scope))
-        {
-            return "scope_wider";
-        }
-
-        // A limit counts for the places it is held for: what allows each limit of the new grant must cover the whole of its scope.
-        return Limits(grant.Constraints).All(allows => Cover(held.Where(g => allows(g.Constraints)), grant.Scope)) ? null : "constraints_weaker";
-    }
+    private bool Matches(PermissionCode held, PermissionCode wanted) => catalogue.Matches(held, wanted);
 
     private bool Cover(IEnumerable<RightGrant> held, GrantScope scope) =>
         ScopeContainment.Contains([.. held.Select(g => g.Scope)], scope, evaluator.ScopeCoversDevice, evaluator.LocationWithin);
@@ -122,7 +99,7 @@ internal sealed class EscalationGuard(IGrantStore grants, IRightsUserLookup user
 
     /// <summary>
     /// Checks a change of a target's grants: the actor may edit the target, and every grant of <paramref name="after"/> that
-    /// is not in <paramref name="before"/> (by identity) must pass <see cref="CanGrant"/>. Removals need nothing more.
+    /// is not in <paramref name="before"/> (by identity) must be one the actor could give (<see cref="CanGrant"/>). Removals need nothing more.
     /// </summary>
     /// <param name="actor">The acting user.</param>
     /// <param name="target">The user whose grants change.</param>
@@ -133,19 +110,23 @@ internal sealed class EscalationGuard(IGrantStore grants, IRightsUserLookup user
     {
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
-        var edit = CanEdit(actor, target);
-        if (!edit.IsSuccess)
+        if (actor == target)
         {
-            return edit;
+            return RightsErrors.SelfChangeForbidden();
+        }
+
+        var giver = For(actor);
+        if (giver.EditRefusal is { } refusal)
+        {
+            return Deny(actor, EditRights.Value, refusal);
         }
 
         var existing = before.Select(GrantIdentity.Canonical).ToHashSet(StringComparer.Ordinal);
         foreach (var g in after.Where(g => !existing.Contains(GrantIdentity.Canonical(g))))
         {
-            var r = CanGrant(actor, g);
-            if (!r.IsSuccess)
+            if (giver.Reason(g) is { } reason)
             {
-                return r;
+                return Deny(actor, g.Permission.Value, reason);
             }
         }
 
@@ -174,5 +155,84 @@ internal sealed class EscalationGuard(IGrantStore grants, IRightsUserLookup user
     {
         RightsLog.EscalationDenied(logger, actor.Value, permission, reason);
         return RightsErrors.EscalationDenied(permission, reason);
+    }
+
+    /// <summary>One who gives grants: who they are and what they hold is read once, then every grant is judged by it.</summary>
+    internal sealed class Giver
+    {
+        private readonly EscalationGuard _guard;
+        private readonly RightsUser? _user;
+        private readonly Lazy<IReadOnlyList<RightGrant>> _held;
+        private readonly Lazy<string?> _editRefusal;
+
+        public Giver(EscalationGuard guard, UserId id, RightsUser? user, IGrantStore grants, RightsEvaluator evaluator, DateTimeOffset now)
+        {
+            _guard = guard;
+            Id = id;
+            _user = user;
+            Unable = user is null ? ActorUnknown : user.CanHoldRights(now) ? null : GiverDisabled;
+            _held = new Lazy<IReadOnlyList<RightGrant>>(() => grants.GetGrants(id));
+            _editRefusal = new Lazy<string?>(() => Unable ?? (Administrator || evaluator.HasPermission(id, EditRights, now) ? null : "rights_edit_required"));
+        }
+
+        public UserId Id { get; }
+
+        /// <summary>Gets a value indicating whether the user still exists.</summary>
+        public bool Exists => _user is not null;
+
+        /// <summary>Gets a value indicating whether the user is an administrator.</summary>
+        public bool Administrator => _user is { Administrator: true };
+
+        /// <summary>Gets why the user can give nothing at all: unknown or disabled; <see langword="null"/> otherwise.</summary>
+        public string? Unable { get; }
+
+        /// <summary>Gets why the user may not edit the rights of others, or <see langword="null"/>.</summary>
+        public string? EditRefusal => _editRefusal.Value;
+
+        /// <summary>Why the user could not give a grant to its holder now, by all the rules of a change of rights; <see langword="null"/> when they could.</summary>
+        /// <param name="grant">A grant that somebody has.</param>
+        /// <returns>The reason.</returns>
+        public string? Refusal(RightGrant grant)
+        {
+            ArgumentNullException.ThrowIfNull(grant);
+            return grant.User == Id ? SelfChange : EditRefusal ?? Reason(grant);
+        }
+
+        /// <summary>Why what the user holds does not allow a grant; <see langword="null"/> when it does.</summary>
+        /// <param name="grant">The grant.</param>
+        /// <returns>The reason.</returns>
+        public string? Reason(RightGrant grant)
+        {
+            ArgumentNullException.ThrowIfNull(grant);
+            if (Unable is not null)
+            {
+                return Unable;
+            }
+
+            if (Administrator)
+            {
+                return null;
+            }
+
+            var held = _held.Value.Where(g => _guard.Matches(g.Permission, grant.Permission)).ToList();
+            if (held.Count == 0)
+            {
+                return "permission_not_held";
+            }
+
+            held = [.. held.Where(g => g.ScheduleCalendar is null || string.Equals(g.ScheduleCalendar, grant.ScheduleCalendar, StringComparison.Ordinal))];
+            if (held.Count == 0)
+            {
+                return "schedule_not_held";
+            }
+
+            if (!_guard.Cover(held, grant.Scope))
+            {
+                return "scope_wider";
+            }
+
+            // A limit counts for the places it is held for: what allows each limit of the new grant must cover the whole of its scope.
+            return Limits(grant.Constraints).All(allows => _guard.Cover(held.Where(g => allows(g.Constraints)), grant.Scope)) ? null : "constraints_weaker";
+        }
     }
 }

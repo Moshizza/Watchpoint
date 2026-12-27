@@ -1,5 +1,6 @@
 import type { ApiAnswer, ApiClient, DownloadedFile } from '@watchpoint/api-client';
 import { ifMatch, type LocalizedName, type Problem } from '../shared/configApi.ts';
+import { uploadFile } from '../shared/uploadFile.ts';
 
 /** A typed value of the registry (`WpValue`, MDL §3): attributes and custom fields. */
 export type RegistryValue = string | number | boolean | null | Record<string, unknown> | unknown[];
@@ -179,9 +180,14 @@ export interface BundleImport {
   updates: number;
   unchanged: number;
   conflicts: number;
+  /** Files stored, or that would be. */
+  files?: number;
   unmappedReferences: Problem[];
   draft: string | null;
 }
+
+/** What is imported: the JSON of a bundle, or the uploaded ZIP of one with files (CFG §10.1). */
+export type BundleSource = { bundle: unknown } | { file: string };
 
 const enc = encodeURIComponent;
 
@@ -250,8 +256,21 @@ export function registryApi(api: ApiClient) {
       ).body,
     exportBundle: (objects: { type: string; id: string }[], includeDependencies: boolean): Promise<DownloadedFile> =>
       api.download('POST', '/api/v1/config/export', { body: { objects, includeDependencies } }),
-    importBundle: async (bundle: unknown, dryRun: boolean) =>
-      (await api.send<BundleImport>('POST', '/api/v1/config/import', { body: { bundle, dryRun } })).body,
+    /** The ZIP of a bundle with files; the answer is what {@link importBundle} takes. */
+    uploadBundle: async (
+      file: File,
+      onProgress: (part: number) => void,
+      signal: AbortSignal,
+    ): Promise<BundleSource> => ({
+      file: await uploadFile(
+        api,
+        { content: file, name: file.name, category: 'config.import', contentType: 'application/zip' },
+        onProgress,
+        signal,
+      ),
+    }),
+    importBundle: async (source: BundleSource, dryRun: boolean) =>
+      (await api.send<BundleImport>('POST', '/api/v1/config/import', { body: { ...source, dryRun } })).body,
   };
 }
 

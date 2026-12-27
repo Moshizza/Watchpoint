@@ -19,7 +19,6 @@ internal sealed class AlarmRuleLoader(AlarmRuleService rules, TemplateInstaller 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         await ReadAsync(cancellationToken).ConfigureAwait(false);
-
         await installer.InstallAsync(cancellationToken).ConfigureAwait(false);
     }
 

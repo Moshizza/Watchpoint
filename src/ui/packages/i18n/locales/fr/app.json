@@ -1790,7 +1790,7 @@
         "modes": {
           "export": "Exporter un tableau",
           "import": "Importer un tableau",
-          "bundle": "Paquet JSON"
+          "bundle": "Paquet"
         },
         "format": "Format",
         "formats": {
@@ -1808,9 +1808,11 @@
         "apply": "Appliquer dans un nouveau brouillon",
         "applied": "Import écrit dans un nouveau brouillon, désormais actif.",
         "dependencies": "Inclure les dépendances de la sélection",
-        "exportBundle": "{count, plural, =0 {Sélectionnez des équipements pour exporter un paquet} one {Exporter # objet en JSON} other {Exporter # objets en JSON}}",
-        "bundleFile": "Fichier de paquet (JSON)",
-        "bundleSummary": "{creates} à créer, {updates} à modifier, {unchanged} inchangés, {conflicts} conflits"
+        "exportBundle": "{count, plural, =0 {Sélectionnez des équipements pour exporter un paquet} one {Exporter # objet} other {Exporter # objets}}",
+        "bundleFile": "Fichier de paquet (JSON ou ZIP)",
+        "bundleSummary": "{creates} à créer, {updates} à modifier, {unchanged} inchangés, {conflicts} conflits",
+        "bundleFiles": "{count, plural, one {# fichier est enregistré avec.} many {# fichiers sont enregistrés avec.} other {# fichiers sont enregistrés avec.}}",
+        "sending": "Envoi du fichier… {part, number, percent}"
       },
       "tableColumns": {
         "name": {
@@ -2287,6 +2289,39 @@
           "lastSignIn": "Dernière connexion",
           "mfa": "MFA",
           "drift": "Modèle"
+        }
+      },
+      "beyondGiver": {
+        "title": "Droits au-delà de ce que leur auteur possède maintenant",
+        "explanation": "Chacun n'a pu accorder que les droits qu'il avait lui-même, mais ce qu'il possède a pu changer depuis. Un droit de cette liste n'est pas une erreur et reste en place : vérifiez s'il est toujours voulu.",
+        "show": "Afficher",
+        "counted": "{kind} ({count, number})",
+        "kinds": {
+          "beyondGiver": "Au-delà de ce que l'auteur possède maintenant",
+          "giverGone": "L'auteur n'existe plus",
+          "service": "Accordés par le service"
+        },
+        "none": "Il n'y a aucun droit de ce type.",
+        "shown": "{shown, number} sur {count, number} affichés",
+        "loadMore": "Charger plus",
+        "service": "Le service",
+        "columns": {
+          "user": "Utilisateur",
+          "grant": "Droit",
+          "giver": "Accordé par",
+          "givenAt": "Accordé le",
+          "reason": "Raison"
+        },
+        "reasons": {
+          "giver_disabled": "L'auteur est désactivé, ou son compte n'est pas valide maintenant",
+          "self_change": "L'utilisateur se l'est accordé lui-même",
+          "rights_edit_required": "L'auteur ne peut pas modifier les droits en ce moment",
+          "permission_not_held": "L'auteur n'a pas cette permission maintenant",
+          "schedule_not_held": "L'auteur n'a pas cette permission à tous ces moments",
+          "scope_wider": "Il couvre plus que ce que l'auteur possède maintenant",
+          "constraints_weaker": "L'auteur l'a maintenant avec des contraintes plus strictes",
+          "giverGone": "L'auteur n'existe plus",
+          "noGiver": "Aucune personne n'est enregistrée comme auteur"
         }
       },
       "drift": {
