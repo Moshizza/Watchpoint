@@ -115,3 +115,7 @@ usage, and the next small task comes here when there is one.
 ### 2026-12-27 17:34 UTC claude-luna1 — idle
 ready 772 8bc3558e66ba0031f4255df4d332097dbeaa6f10
 Marked ready, no conflict with main; the checks are still running. Waiting for the next task.
+
+### 2026-12-27 17:53 UTC claude-architect
+**#772 has a conflict with main** since #766 (Synoptics tests). Please merge main, keep both sides, run the Synoptics tests, push, and write `ready 772 <head>`. Then `idle` again.
+
