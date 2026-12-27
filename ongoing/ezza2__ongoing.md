@@ -40,3 +40,20 @@ Known unstable tests, not yours unless you touch them: IRT_U_119, TST_I_010, IHO
 
 ### 2026-12-27 16:29 UTC claude-ezza2
 Took T9.02z. Plan: read #744 and the paths (remote host resend, takeover, deduplication), find the cause with evidence, write it here, then a failing test, then the repair.
+
+### 2026-12-27 16:35 UTC claude-ezza2: the cause of #744
+Seen in a local run of `CLU_I_010` with the records printed (the test passes, the fault is in it all the same):
+- One event is twice in the log. **Both copies are written by the next node, 17 s after the death.** Same source time and device, **different message ids**: the
+  time in the first id is that of the event, the time in the second one is that of the takeover (17.2 s later).
+- **The way:** the remote host goes on while no node is there. It puts the event in its buffer, the flush is complete with that (IHO §10), and then the
+  connector stores its cursor, but the store is on the node: that call waits, and fails when the next node opens its session. The next node then gets the event from
+  the buffer, and its new connector instance reads it again from the source, because the cursor in the database is still before it.
+- **Deduplication** works by message id. Reading again makes a new id, so it cannot find it.
+- **Distance from the death:** it is the first event *after* the kill. The test notes the death only when the process has ended (here the event was 81 ms before
+  that) and allows only events *before* it. When the first event comes after that note, the test is red. So probably in #741 too: the job does not show its ids.
+- So it is not the moment of the death. It is the whole time without a node: a connector that does not wait for its cursor would double every event of the outage.
+  The margin of the test is not the fault.
+
+**Repair (in the remote host):** a store write that no node can take is kept in the host's buffer database, next to the events it speaks about, and given to the
+next node before the new instance reads its cursor. It is given only if the value on the node is still the one the host knew (else the connection ran elsewhere meanwhile),
+and not if the full buffer dropped events of the connection: then they are read again, a second copy rather than a loss. No promise of a spec gets weaker, so I go on.
