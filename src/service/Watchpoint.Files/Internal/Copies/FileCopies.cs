@@ -64,7 +64,7 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
     private bool _askAgain;
     private bool _askFull;
     private bool _arrived;
-    private (long Missing, long TooLarge) _counting;
+    private (long Missing, long TooLarge, long Alone, long LeftOut) _counting;
     private long? _counted;
     private HashSet<NodeId> _nodes = [];
     private string? _store;
@@ -168,11 +168,16 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
 
     private List<Guid> Others() => [.. transport.Nodes.Select(n => n.Value).Where(n => n != Node)];
 
+    private IQueryable<FileRecord> Replicated(FilesDbContext db)
+    {
+        var local = ((FileCategories)categories).All().Where(c => !c.Replicated).Select(c => c.Code).ToList();
+        return db.Files.Where(f => !local.Contains(f.Category));
+    }
+
     // Checked, not set aside and not deleted, in any of its files.
     private IQueryable<FileRecord> Copied(FilesDbContext db)
     {
-        var local = ((FileCategories)categories).All().Where(c => !c.Replicated).Select(c => c.Code).ToList();
-        return db.Files.Where(f => f.State == (short)FileState.Available && !f.IntegrityFailed && f.Size <= MaxFileBytes && !local.Contains(f.Category)
+        return Replicated(db).Where(f => f.State == (short)FileState.Available && !f.IntegrityFailed && f.Size <= MaxFileBytes
             && !db.Files.Any(o => o.Sha256 == f.Sha256 && (o.State == (short)FileState.Quarantined || o.IntegrityFailed)));
     }
 
@@ -330,13 +335,25 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
         var sizes = await Lacking(db, from, before).GroupBy(f => f.Size > largest).Select(g => new { TooLarge = g.Key, Files = g.LongCount() }).ToListAsync(ct).ConfigureAwait(false);
         _counting.Missing += sizes.Sum(s => s.Files);
         _counting.TooLarge += sizes.Where(s => s.TooLarge).Sum(s => s.Files);
+
+        // New files get their copies first: they say nothing yet.
+        var members = transport.Members.Select(m => m.Value).ToList();
+        var (oldest, settled) = (from ?? DateTimeOffset.MinValue, before < now - LookAllAfter ? before : now - LookAllAfter);
+        if (members.Count > 1)
+        {
+            _counting.Alone += await Copied(db).Where(f => f.Size <= largest && f.CreatedAt >= oldest && f.CreatedAt < settled
+                && db.Blobs.Count(b => members.Contains(b.Node) && b.Sha256 == f.Sha256 && b.StoredAt != null) < 2).LongCountAsync(ct).ConfigureAwait(false);
+            _counting.LeftOut += await Replicated(db).Where(f => f.Size > MaxFileBytes && f.State == (short)FileState.Available && !f.IntegrityFailed
+                && f.CreatedAt >= oldest && f.CreatedAt < before).LongCountAsync(ct).ConfigureAwait(false);
+        }
+
         _countBefore = from;
         if (from is not null)
         {
             return true;
         }
 
-        status.CopiesTooLarge = _counting.TooLarge;
+        (status.CopiesTooLarge, status.CopiesAlone, status.CopiesLeftOut) = (_counting.TooLarge, _counting.Alone, _counting.LeftOut);
         _counted = _counting.Missing;
         await db.Stores.Where(s => s.Node == Node && s.CopiesMissing != _counting.Missing)
             .ExecuteUpdateAsync(s => s.SetProperty(e => e.CopiesMissing, _counting.Missing), ct).ConfigureAwait(false);
@@ -426,6 +443,7 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
             }
 
             await db.HaveBlobAsync(Node, sha256, time.GetUtcNow(), ct).ConfigureAwait(false);
+            status.Missing.TryRemove(sha256, out _);
         }
         else
         {

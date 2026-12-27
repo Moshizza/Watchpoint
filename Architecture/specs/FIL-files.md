@@ -288,20 +288,27 @@ served as attachments only.
 - **GC** (hourly, on any node; each removal locks the row that references and uploads lock, then looks again):
   - soft delete: files with no retention and no reference, stored and last released more than `Files:UnreferencedGrace`
     (default 24 h, at least 1 h) ago. Files the integrity check quarantined are kept.
-  - purge: rows soft-deleted 7 days ago are removed by the node that stored them, with their blob unless a file that is not
-    deleted has the same content.
-  - orphans: a blob written more than 7 days ago with no row at all (a crash between rename and row; a database restored
-    from a recent backup still finds what is newer). More than 1,000 of them and more than 10 % of the blobs are not removed
-    (2336, health) unless `Files:AllowLargeSweep` is `true`.
+  - purge: rows soft-deleted 7 days ago are removed by any node, also those of a node that is gone. When no file that is not deleted has the same
+    content, the same transaction writes an **order** for every node that has or had it (`blobs.purge_at`, the time from which it is due).
+  - orders: each node carries out its own at its next pass, also one that was away for weeks, and looks again under the lock of the blob: content that a file has
+    again stays. An order that is still open after 2 h is shown in health with the name of the node (`files.purges.<id>`): Ok for a node that is away; a
+    warning for a removed one, whose disk still has the files, until its removal is acknowledged.
+    The erasure of a person's files (HIS §12) is to use these orders, with a due time of now; it comes with the task that needs it.
+  - unknown content: a blob with no row at all, not even a deleted one (a crash between rename and row; a database that is older than the disk). It is **never
+    removed at once**: 7 days after this node first found it unknown (`blobs.unknown_since`), whatever its own age, so that a restored backup can be completed
+    before. Health says how many and from when they go (`files.unknown`, warning; 2342). Content that got a file or is gone meanwhile is forgotten. More than
+    1,000 that are due and more than 10 % of the blobs are not removed (2336, health) unless `Files:AllowLargeSweep` is `true`.
 - **Retention**: files with `ExpiresAt` passed are soft-deleted even if referenced (the reference becomes dangling; owners
   handle missing files — e.g. an alarm snapshot shows "expired").
 - A soft-deleted file cannot be referenced again. A configuration module that can roll back to an earlier version keeps a
   reference for every version it can return to.
 - Quotas: per category `QuotaBytes` (site settings) → uploads refused `files.quota.exceeded`; usage exposed in HLT through
   `IFileStatistics`.
-- Integrity (weekly, this node's blobs): 1 % of their bytes, at most 10 GB, at least one blob. A blob with another hash is
-  read a second time, then asked from a peer; without a good copy its files are quarantined (2330, health error) and the
-  content is kept until a file is deleted. A blob that is **absent** or cannot be read counts as an integrity issue but
+- Integrity (weekly, everything this node has, also copies): 1 % of the bytes, at most 10 GB, at least one blob. A blob with another hash is
+  read a second time, then asked from another node. When only a node that does not run now has a copy, the damaged blob is set aside
+  (`<sha256>.damaged`, so that nobody reads it) and counts as an integrity issue until the copy comes. Only when **no node of the cluster** has a
+  copy, its files are quarantined (2330, health error) and the content is kept until they are deleted; a removed node does not count, and while the
+  members are not known nothing is quarantined. A blob that is **absent** or cannot be read counts as an integrity issue but
   changes no file: reading answers `files.blob.missing`, the check looks for it each time, and the file works when it is back.
 
 ## 8. Copies on every node
@@ -335,10 +342,11 @@ transport and copies nothing (`NoopReplicator`; a lost blob → `files.blob.miss
   another one (§7), its copies are looked at anew.
 - **Health** (HLT §5): the files that running nodes lack (`files.replicationBacklog`), as each node counted them at its last look at all files (`stores.copies_missing`, at
   most 10 minutes old, 1 minute while copies arrive), and per node `node.<id>.fileCopies`, a warning when it takes none: disk, or
-  the nodes could not reach each other for 5 minutes (`fileCopiesUnreachable`), or files are too large for the way.
-- **Not yet** (T9.03, part 5b): files over 1 GB stay on the node that stored them; the integrity check reads only what its node stored; a purge removes the content
-  on that node, and the copies elsewhere go with the sweep for blobs without a row (§7). So **a purged file stays on the other nodes for up to 7 days**: part 5b
-  must come before a release.
+  the nodes could not reach each other for 5 minutes (`fileCopiesUnreachable`), or files are too large for the way. `files.alone`: a warning with the number of files
+  that at most one node of the cluster has, 10 minutes after they were stored; not for files that are not copied or too large for the way. Counted with the missing ones, 2,000 files
+  in a question (42 ms with the 500,000 files above).
+- **Files over 1 GB** stay on the node that stored them; health says how many there are, without a warning (`files.large`). That another node can read them comes
+  with T9.03, part 5b-2.
 
 Upload sessions stay on the node that took them: another one answers `files.blob.elsewhere` for their chunks.
 
@@ -347,7 +355,7 @@ Upload sessions stay on the node that took them: another one answers `files.blob
 | Table | Columns |
 |---|---|
 | `files` | id, name, content_type, size, sha256 char(64), category, created_by, created_by_module, created_at, expires_at, metadata jsonb, state smallint, deleted_at, released_at, integrity_failed, node_id, revision (row lock) — index sha256, (category, created_at), expires_at |
-| `blobs` | node_id, sha256, revision, stored_at (the node has it, verified), wanted_at (it asks for it; the latest first) — PK (node_id, sha256); the lock of a blob; index wanted_at where not null |
+| `blobs` | node_id, sha256, revision, stored_at (the node has it, verified), wanted_at (it asks for it; the latest first), purge_at (the order to remove it, due from then on), unknown_since (found without a file) — PK (node_id, sha256); the lock of a blob; index wanted_at, purge_at, unknown_since, each where not null |
 | `stores` | node_id (PK), store_id |
 | `category_usage` | category (PK), revision; the lock under which a quota is checked |
 | `file_refs` | file_id, owner_module, entity_type, entity_id, role — PK (file_id, owner_module, entity_type, entity_id, role); index (owner_module, entity_type, entity_id) |
@@ -395,6 +403,8 @@ Errors: `files.file.not_found`, `files.file.referenced`, `files.category.unknown
 | 2339 | Debug | The other nodes cannot be reached for file copies |
 | 2340 | Error | This node takes no more copies of files: the free disk space is at the reserve |
 | 2341 | Error | Copying files failed, tried again |
+| 2342 | Warning | {Count} contents in the file directory belong to no file in the database: they are removed after {Until} |
+| 2343 | Warning | Content {Sha256} could not be removed, tried again |
 
 Metrics: `watchpoint.files.bytes` (gauge per category), `watchpoint.files.uploads` (counter,
 result), `watchpoint.files.downloads` (counter, category).
