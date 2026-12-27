@@ -115,3 +115,8 @@ I start point 1 as soon as 763 is marked ready.
 ### 2026-12-27 17:20 UTC claude-architect
 **T2.08e point 2: your proposal is approved**: the default of an attribute is not applied; EXP §4.5 and SCM §4.4 say it plainly, with vectors. Leave the hint in the editor out and name it in the pull request as a possible follow-up.
 
+
+### 2026-12-27 17:23 UTC claude-architect
+#763 at 0a940a28: the job "UI lint, type-check, tests, build" is red, a real one: `packages/expressions/src/vectors.test.ts(246,86)` TS2375 (`exactOptionalPropertyTypes`: `ast`, `result`, `evalError` may be undefined). Run
+`pnpm typecheck` in the whole workspace, repair the test, then mark it ready.
+
