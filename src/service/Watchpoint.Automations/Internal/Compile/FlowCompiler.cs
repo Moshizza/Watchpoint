@@ -29,6 +29,15 @@ internal sealed record Compilation(CompiledAutomation? Compiled, Automation? Aut
 {
     /// <summary>Gets what it gives the automations it starts, by the path of the step.</summary>
     public IReadOnlyDictionary<string, IReadOnlyDictionary<string, ExprType?>> Gives { get; init; } = new Dictionary<string, IReadOnlyDictionary<string, ExprType?>>();
+
+    /// <summary>Gets the expressions that compile, by their JSON pointer.</summary>
+    public IReadOnlyDictionary<string, CompiledExpression> Expressions { get; init; } = new Dictionary<string, CompiledExpression>();
+
+    /// <summary>
+    /// Gets the expressions that go on although their attributes do not fit (EXP §4.5). A draft may keep them as they are published; one that was right is not among them, so a
+    /// change that makes it wrong is refused.
+    /// </summary>
+    public IReadOnlySet<string> Unchecked { get; init; } = new HashSet<string>();
 }
 
 /// <summary>Turns the document of an automation into something the engine can run, and says in the document's own terms why it cannot (spec AUT §5).</summary>
@@ -44,22 +53,48 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
     /// <param name="id">The automation.</param>
     /// <param name="content">The document.</param>
     /// <param name="calendarExists">Whether a calendar exists.</param>
-    /// <param name="stored">
-    /// The document is published already: when it compiles only with attributes as texts (EXP §4.5), it goes on that way and a warning says so. A draft is refused.
+    /// <param name="mayGoOn">
+    /// Whether an expression goes on with its attributes unchecked when it does not compile with their types (EXP §4.5), with a warning: all of a published document
+    /// (<see cref="Stored"/>), those of a draft that are published like that (<see cref="Compilation.Unchecked"/>). <see langword="null"/>: none.
     /// </param>
     /// <returns>The compilation.</returns>
-    public Compilation Compile(Guid id, JsonElement content, Func<string, bool> calendarExists, bool stored = false)
+    public Compilation Compile(Guid id, JsonElement content, Func<string, bool> calendarExists, Func<string, bool>? mayGoOn = null)
     {
         ArgumentNullException.ThrowIfNull(calendarExists);
-        var typed = Compile(id, content, calendarExists, attributesAsText: false, out var failed);
-        return stored && failed.Count > 0 && Compile(id, content, calendarExists, attributesAsText: true, out _) is { Compiled: not null } asBefore
-            ? asBefore with { Problems = [.. asBefore.Problems, .. failed.Select(path => Fields.Error(AutomationErrors.AttributesAsText, path) with { Severity = ProblemSeverity.Warning })] }
-            : typed;
+        var typed = CompileOnce(id, content, calendarExists, _ => false);
+        var failed = Failed(typed);
+        if (mayGoOn is null || failed.Count == 0)
+        {
+            return typed;
+        }
+
+        // The whole document again: the type of an expression also decides what a switch and a variable take.
+        var asBefore = CompileOnce(id, content, calendarExists, mayGoOn);
+        failed.ExceptWith(Failed(asBefore));
+        return failed.Count == 0
+            ? typed
+            : asBefore with
+            {
+                Unchecked = At(failed, asBefore.Expressions),
+                Problems = [.. asBefore.Problems, .. failed.Order(StringComparer.Ordinal).Select(path => Fields.Error(AutomationErrors.AttributesUnchecked, path) with { Severity = ProblemSeverity.Warning })],
+            };
     }
 
-    private Compilation Compile(Guid id, JsonElement content, Func<string, bool> calendarExists, bool attributesAsText, out IReadOnlyList<string> failed)
+    /// <summary>Every expression of a published document goes on.</summary>
+    /// <param name="source">The expression.</param>
+    /// <returns>Always <see langword="true"/>.</returns>
+    public static bool Stored(string source) => true;
+
+    /// <summary>The expressions at the paths; the type of a switch's expression is also checked at its cases.</summary>
+    private static HashSet<string> At(IReadOnlySet<string> paths, IReadOnlyDictionary<string, CompiledExpression> expressions) =>
+        [.. expressions.Where(e => paths.Any(p => p == e.Key || (e.Key.EndsWith("/value", StringComparison.Ordinal) && p.StartsWith(e.Key[..^"value".Length] + "cases/", StringComparison.Ordinal))))
+            .Select(e => e.Value.Source)];
+
+    private static HashSet<string> Failed(Compilation compilation) =>
+        [.. compilation.Problems.Where(p => p.Severity == ProblemSeverity.Error).Select(p => p.Path ?? string.Empty)];
+
+    private Compilation CompileOnce(Guid id, JsonElement content, Func<string, bool> calendarExists, Func<string, bool> isUnchecked)
     {
-        failed = [];
         var (automation, problems) = AutomationReader.Read(id, content);
         if (automation is null)
         {
@@ -67,13 +102,13 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
         }
 
         var graph = FlowGraph.Build(automation, problems);
-        var pass = new Pass(this, automation, graph, problems, calendarExists, attributesAsText);
+        var pass = new Pass(this, automation, graph, problems, calendarExists, isUnchecked);
         pass.Run();
-        failed = [.. problems.Where(p => p.Severity == ProblemSeverity.Error).Select(p => p.Path ?? string.Empty).Distinct(StringComparer.Ordinal)];
         return new Compilation(graph is not null && problems.All(p => p.Severity != ProblemSeverity.Error) ? new CompiledAutomation(automation, graph, pass.Expressions) : null,
             automation, problems, [.. pass.Calendars.Order(StringComparer.Ordinal)])
         {
             Gives = pass.Gives,
+            Expressions = pass.Expressions,
         };
     }
 
@@ -107,19 +142,19 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
         private readonly FlowGraph? _graph;
         private readonly List<Problem> _problems;
         private readonly Func<string, bool> _calendarExists;
-        private readonly bool _attributesAsText;
+        private readonly Func<string, bool> _isUnchecked;
         private readonly IReadOnlyList<DeviceTypeDefinition> _types;
         private readonly ExprType _trigger;
         private readonly ExprType _vars;
 
-        public Pass(FlowCompiler owner, Automation automation, FlowGraph? graph, List<Problem> problems, Func<string, bool> calendarExists, bool attributesAsText)
+        public Pass(FlowCompiler owner, Automation automation, FlowGraph? graph, List<Problem> problems, Func<string, bool> calendarExists, Func<string, bool> isUnchecked)
         {
             _owner = owner;
             _automation = automation;
             _graph = graph;
             _problems = problems;
             _calendarExists = calendarExists;
-            _attributesAsText = attributesAsText;
+            _isUnchecked = isUnchecked;
             _types = ScopeOf(automation.Trigger) is { } scope ? owner._site.InScope(scope) : [];
             _trigger = TriggerNames.Of(automation.Trigger, _types);
             _vars = ExprType.ObjectOf(automation.Variables.ToDictionary(v => v.Name, v => v.Type, StringComparer.Ordinal));
@@ -507,7 +542,7 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
 
         private ExprType? Expression(string source, string path, Dictionary<string, ExprType> names, ExpectedType expected)
         {
-            var result = _owner._expressions.Compile(source, new ExpressionEnvironment { DeviceTypes = _types, Variables = names, AttributesAsText = _attributesAsText }, expected);
+            var result = _owner._expressions.Compile(source, new ExpressionEnvironment { DeviceTypes = _types, Variables = names, AttributesUnchecked = _isUnchecked(source) }, expected);
             foreach (var d in result.Diagnostics)
             {
                 _problems.Add(Fields.Error(AutomationErrors.ExpressionInvalid, path, [("code", d.Code), ("start", d.Start), ("length", d.Length), .. d.Args.Where(a => a.Key is not ("code" or "start" or "length")).Select(a => (a.Key, a.Value))])

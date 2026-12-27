@@ -299,7 +299,8 @@
   },
   "expr": {
     "attribute": {
-      "types_differ": "The device types have this attribute with different types ({types}). Limit the rule to types where it is the same."
+      "types_differ": "The device types have this attribute with different types ({types}). Limit the rule to types where it is the same.",
+      "unknown": "The device types have no attribute {name}. Known attributes: {known}."
     },
     "calendar": {
       "unknown": "This calendar does not exist."
@@ -803,7 +804,7 @@
       "absent_position": "The absent step position is not valid.",
       "action_invalid": "An alarm action has invalid parameters.",
       "calendar_unknown": "This calendar does not exist.",
-      "attributes_as_text": "A condition of this rule compares an attribute of the device as text although it has another type. The rule goes on as before; correct the condition when you next change the rule.",
+      "attributes_unchecked": "A condition of this rule uses an attribute of the device in a way that does not fit the attribute. The rule goes on as before; correct the condition when you next change it.",
       "types_left_out": "The rule does not watch these device types, which lack values it names: {types}.",
       "condition_not_bool": "The condition must evaluate to true or false.",
       "count_range": "The count is out of range.",
@@ -1114,7 +1115,7 @@
       "failed": "The automation ended as failed, as its flow says."
     },
     "expression": {
-      "attributes_as_text": "The automation compares an attribute of the device as text although it has another type. It goes on as before; correct it when you next change the automation.",
+      "attributes_unchecked": "The automation uses an attribute of the device in a way that does not fit the attribute. It goes on as before; correct the expression when you next change it.",
       "invalid": "The expression is not valid at position {start}.",
       "type": "This value is of the type {actual}, but {expected} is needed."
     },

@@ -112,8 +112,8 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
 - Conditions: `state` (overall states), `property` + `in`/`equals`/`gt`/`lt`, or `expression`
   (CEL subset via EXP, checked at save: syntax, types, cost ≤ 1,000 steps). First matching rule
   per visual channel (fill, stroke, icon, blink, badge, visibility) wins; type defaults last.
-- An expression drawn before attributes had their type (T2.08d, EXP §4.5) goes on as before in the client. While the published plan holds it for the same device, saving the
-  plan gives a warning (`synoptics.expression.invalid`); a new one is an error.
+- A stored expression whose attributes do not fit (T2.08d, EXP §4.5) goes on as before in the client. While the published plan holds it for the same device, or when a rollback
+  brings it back, saving the plan gives a warning (`synoptics.expression.invalid`); a new one is an error.
 - Expressions evaluated in the client with the TS evaluator over live values; errors at runtime
   → rule ignored and element flagged in diagnostics (never thrown).
 

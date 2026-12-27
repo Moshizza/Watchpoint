@@ -9,6 +9,7 @@ export const ExpressionErrors = {
   ChainedComparison: 'expr.syntax.chained_comparison',
   UnknownMember: 'expr.member.unknown',
   MemberNotCommon: 'expr.member.not_common',
+  AttributeUnknown: 'expr.attribute.unknown',
   AttributeTypesDiffer: 'expr.attribute.types_differ',
   TypeMismatch: 'expr.type.mismatch',
   UnknownEnumValue: 'expr.enum.unknown_value',

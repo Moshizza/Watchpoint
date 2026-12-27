@@ -124,8 +124,10 @@ pointer of the field (CFG §5):
   the user are checked by CFG, so none of them is deleted while an automation uses it; calendars exist, and the module reports their use
   (SCH §7). A target that selects no device now is a warning, one with devices that lack the command too.
 - **Expressions and placeholders**: names, types of variables, outputs and switch cases.
-- **Attributes as text** (T2.08d): a **published** automation, also an earlier version a run is on, that compiles only when attributes are taken for strings (EXP §4.5)
-  goes on exactly as before and is reported (2932, warning `aut.expression.attributes_as_text` in the dry run). A draft with it is refused.
+- **Attributes that do not fit** (T2.08d): a **published** automation, also an earlier version a run is on, that compiles only with the attributes of an expression unchecked
+  (EXP §4.5) goes on exactly as before and is reported (2932, warning `aut.expression.attributes_unchecked`). A draft that keeps the text of such an expression gets the same
+  warning, also in a dry run, and can be published; a rollback brings back any earlier text that way. A changed or new expression is refused, and so is another change that makes
+  a right one wrong.
 - **Arguments** of commands against the parameter schema (MOD §4.3). Where a value is a placeholder, its type is checked now and the value
   when the command is sent.
 
@@ -545,7 +547,7 @@ Errors: `aut.automation.not_found`, `aut.start.not_manual`, `aut.start.disabled`
 | 2919 | Warning | A webhook request for automation {Key} was refused: {Reason} (at most once a minute for each reason) |
 | 2921 | Warning | The webhook secret of the deleted automation {Id} could not be deleted |
 | 2930 | Warning | Automation {Key} cannot run any more: {Problems} |
-| 2932 | Warning | Automation {Key} compares attributes of devices as texts although they have another type; it goes on as before until it is corrected: {Paths} |
+| 2932 | Warning | Automation {Key} uses attributes of devices in a way that does not fit their type; it goes on as before until it is corrected: {Paths} |
 | 2931 | Error | The trigger of automation {Key} could not be evaluated for record {RecordId} |
 | 2920 | Information | Operator task {TaskId} answered by {User}: {Answer} |
 

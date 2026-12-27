@@ -18,10 +18,10 @@ public sealed class ExpressionEnvironment
     public IReadOnlyList<DeviceTypeDefinition> DeviceTypes { get; init; }
 
     /// <summary>
-    /// Gets a value indicating whether every <c>device.attributes.&lt;key&gt;</c> is checked as a text, as before T2.08d (spec EXP §4.5). Only for something
-    /// stored that does not compile with the real types: it is evaluated as it always was, and its module reports it.
+    /// Gets a value indicating whether <c>device.attributes.&lt;key&gt;</c> is not checked: neither the key nor its type (spec EXP §4.5). Only for something stored that does
+    /// not compile with the real types: it is evaluated as it always was, and its module reports it.
     /// </summary>
-    public bool AttributesAsText { get; init; }
+    public bool AttributesUnchecked { get; init; }
 
     /// <summary>Gets or sets the event definition if evaluating in an event trigger context.</summary>
     public EventDefinition? Event { get; init; }

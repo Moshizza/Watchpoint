@@ -27,8 +27,8 @@ public static class AlarmErrors
     /// <summary>A stored rule runs without the device types that lack members it names.</summary>
     public const string RuleTypesLeftOut = "alarms.rule.types_left_out";
 
-    /// <summary>A stored rule compares attributes as texts although they have another type (EXP §4.5): it goes on as before, and is refused when it is saved.</summary>
-    public const string RuleAttributesAsText = "alarms.rule.attributes_as_text";
+    /// <summary>A stored expression uses an attribute in a way that does not fit its type (EXP §4.5): the rule goes on as before, and only an expression that changes is refused.</summary>
+    public const string RuleAttributesUnchecked = "alarms.rule.attributes_unchecked";
 
     /// <summary>The procedure does not exist.</summary>
     public const string RuleProcedureUnknown = "alarms.rule.procedure_unknown";

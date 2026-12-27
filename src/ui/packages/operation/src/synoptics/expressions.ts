@@ -68,12 +68,12 @@ export function createEvaluator() {
       }
       const key = `${type.ref.id}@${type.ref.version} ${source}`;
       if (!compiled.has(key)) {
-        // A plan drawn before attributes had their type goes on as it was (EXP §4.5); it is refused when it is saved again.
+        // A stored plan goes on as it was when an attribute does not fit any more (EXP §4.5); the service reports it.
         const deviceTypes = [typeInfoOf(type)];
         compiled.set(
           key,
           compile(source, { deviceTypes }, 'bool').expression ??
-            compile(source, { deviceTypes, attributesAsText: true }, 'bool').expression,
+            compile(source, { deviceTypes, attributesUnchecked: true }, 'bool').expression,
         );
       }
       const expression = compiled.get(key);

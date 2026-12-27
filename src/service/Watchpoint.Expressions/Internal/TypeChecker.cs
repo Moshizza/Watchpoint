@@ -365,7 +365,7 @@ internal sealed class TypeChecker
 
         if (path.Count >= 2 && path[0] == "attributes")
         {
-            return _environment.AttributesAsText ? ExprType.String : CheckAttribute(string.Join('.', path.Skip(1)), start, length);
+            return _environment.AttributesUnchecked ? ExprType.Unknown : CheckAttribute(string.Join('.', path.Skip(1)), start, length);
         }
 
         return CheckDeviceTypesPath(_environment.DeviceTypes, path, start, length, "device");
@@ -399,11 +399,11 @@ internal sealed class TypeChecker
         {
             _diagnostics.Add(new Diagnostic(
                 DiagnosticSeverity.Error,
-                ExpressionErrors.UnknownMember,
+                ExpressionErrors.AttributeUnknown,
                 new Dictionary<string, object?>
                 {
                     ["name"] = key,
-                    ["on"] = "device.attributes",
+                    ["known"] = AttributeTypes.Known(keys),
                     ["suggestions"] = string.Join(", ", Suggestions.FindSuggestions(key, keys)),
                 },
                 start,

@@ -69,6 +69,6 @@ export interface ExpressionEnvironment {
   /** Known calendar keys; when empty every key is accepted. */
   readonly knownCalendars?: readonly string[];
   readonly functions?: Readonly<Record<string, ExprFunction>>;
-  /** Checks attributes as texts, as before T2.08d: only for something stored that does not compile otherwise (EXP §4.5). */
-  readonly attributesAsText?: boolean;
+  /** Checks neither the keys nor the types of attributes: only for something stored that does not compile otherwise (EXP §4.5). */
+  readonly attributesUnchecked?: boolean;
 }

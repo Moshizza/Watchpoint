@@ -1,5 +1,5 @@
 import type { AstNode, BinaryNode, CallNode, IndexAccessNode, ListNode, MemberAccessNode } from './ast.ts';
-import { commonType, mapAttributeType, typeWord } from './attributes.ts';
+import { commonType, knownKeys, mapAttributeType, typeWord } from './attributes.ts';
 import { type Diagnostic, type DiagnosticArg, ExpressionErrors, error, warning } from './diagnostics.ts';
 import { unsupportedRegexFeature } from './regex.ts';
 import { findSuggestions } from './suggestions.ts';
@@ -329,7 +329,9 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
       }
     }
     if (path.length >= 2 && path[0] === 'attributes') {
-      return env.attributesAsText === true ? ExprTypes.string : checkAttribute(path.slice(1).join('.'), start, length);
+      return env.attributesUnchecked === true
+        ? ExprTypes.unknown
+        : checkAttribute(path.slice(1).join('.'), start, length);
     }
     return checkDeviceTypesPath(env.deviceTypes, path, start, length, 'device');
   };
@@ -346,7 +348,12 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
     const [first, ...others] = declared;
     if (first === undefined) {
       const keys = new Set(env.deviceTypes.flatMap((t) => Object.keys(t.attributes)));
-      unknownMember(key, 'device.attributes', keys, start, length);
+      report(
+        ExpressionErrors.AttributeUnknown,
+        { name: key, known: knownKeys(keys), suggestions: findSuggestions(key, keys).join(', ') },
+        start,
+        length,
+      );
       return ExprTypes.unknown;
     }
     let common = first.type;

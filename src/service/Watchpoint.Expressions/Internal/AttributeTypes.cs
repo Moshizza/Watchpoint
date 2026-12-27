@@ -7,6 +7,8 @@ namespace Watchpoint.Expressions.Internal;
 /// <summary>The types of device attributes in expressions, from the parameter schema of the device type (spec EXP §4.5, SCM §4.4).</summary>
 internal static class AttributeTypes
 {
+    private const int MaxKnown = 20;
+
     /// <summary>The attributes a device type declares.</summary>
     public static IEnumerable<(string Key, ExprType Type)> Of(DeviceTypeDefinition type) =>
         type.Attributes.RawElement is { ValueKind: JsonValueKind.Object } schema
@@ -38,6 +40,11 @@ internal static class AttributeTypes
     /// <summary>A type as the diagnostics name it.</summary>
     public static string Word(ExprType type) =>
         type.Kind == ExprTypeKind.List ? $"list<{Word(type.ItemType!)}>" : type.Kind.ToString().ToLowerInvariant();
+
+    /// <summary>The keys there are, as the diagnostics name them; a long list is cut.</summary>
+    public static string Known(IReadOnlySet<string> keys) => keys.Count == 0
+        ? "–"
+        : string.Join(", ", keys.Order(StringComparer.Ordinal).Take(MaxKnown).Concat(keys.Count > MaxKnown ? ["…"] : []));
 
     private static ExprType Map(JsonElement field) =>
         field.ValueKind == JsonValueKind.Object && field.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String

@@ -147,10 +147,13 @@ is checked like an enum property, `number` is decimal, `array` a list.
 - **Different types**: `integer` and `number` together are decimal, two enums allow the codes of both, an enum and a string are string. Any others are refused:
   `expr.attribute.types_differ`.
 - **Missing**: an attribute only some of the types declare is accepted, without `has(...)`, because an attribute need not be set anyway. Where it is not declared or not
-  set it is null, as an unknown value (§4.3). One that no type declares is `expr.member.unknown`, also when a connector reports it. Without device types nothing is checked.
-- **Stored before**: until T2.08d every attribute was checked as a string. Something stored that does not compile with the real types is compiled again with
-  `ExpressionEnvironment.AttributesAsText`; when that succeeds it goes on and gives what it always gave, because the evaluation looks at values, not at checked types. Its
-  module reports it (ALM §4.2, AUT §5, SYN §4.2). Nothing new is accepted that way.
+  set it is null, as an unknown value (§4.3). One that no type declares is `expr.attribute.unknown`, also
+  when a connector reports it; the message names the attributes there are. Without device types nothing is checked.
+- **Stored**: an expression that is stored can stop fitting: until T2.08d every attribute was checked as a string, and a later version of a type can give an attribute
+  another type or drop it. It is then compiled again with `ExpressionEnvironment.AttributesUnchecked`, which checks neither key nor type of attributes; when that succeeds
+  it goes on and gives what it always gave, because the evaluation looks at values, not at checked types (EXP-U-064). Its module reports it (ALM §4.2, AUT §5, SYN §4.2).
+  It is refused only when the expression itself changes: a draft, a publish and an import keep it with a warning where it is stored like that, a rollback keeps any. New text
+  is always checked with the real types.
 - A value is compared as it is stored: a connector that reports a duration as a string gives a string, which no comparison with a duration holds for.
 
 `event` members: `event.kind` (string), `event.severity` (string), `event.payload.<field>`
@@ -223,6 +226,7 @@ target, not a unit-test assertion (TST §4.7: unit tests never measure wall-cloc
 | `expr.syntax.chained_comparison` | — | "Comparisons cannot be chained. Use `a < b && b < c`." |
 | `expr.member.unknown` | `name`, `on`, `suggestions` | "`{on}` has no `{name}`. Did you mean {suggestions}?" |
 | `expr.member.not_common` | `name`, `types` | "Not every device in this rule has `{name}` (missing on {types}). Wrap it in `has(...)`." |
+| `expr.attribute.unknown` | `name`, `known` (at most 20, sorted, `–` for none), `suggestions` | "The device types have no attribute {name}. Known attributes: {known}." |
 | `expr.attribute.types_differ` | `name`, `types` | "The device types have this attribute with different types ({types}). Limit the rule to types where it is the same." |
 | `expr.type.mismatch` | `op`, `left`, `right` | "Cannot compare {left} with {right}. Use a value of the same kind, for example a number." |
 | `expr.enum.unknown_value` | `value`, `allowed` | "`{value}` is not a possible value. Possible values: {allowed}." |

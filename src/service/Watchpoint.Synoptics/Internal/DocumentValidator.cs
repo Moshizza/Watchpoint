@@ -466,9 +466,9 @@ internal sealed class DocumentValidator(
 
         if (!result.Success)
         {
-            // Drawn when an attribute was a text whatever its type (EXP §4.5): the plan goes on as it was, so it can still be saved with it.
-            var asBefore = context.Live.Uses.Contains(ExpressionUse(device, source))
-                && expressions.Compile(source, new ExpressionEnvironment { DeviceTypes = type is null ? [] : [type], AttributesAsText = true }, ExpectedType.Bool).Success;
+            // Published like that, or an earlier version that comes back: the plan goes on as it was although an attribute does not fit (EXP §4.5), so it can still be saved.
+            var asBefore = (context.Draft.IsRollback || context.Live.Uses.Contains(ExpressionUse(device, source)))
+                && expressions.Compile(source, new ExpressionEnvironment { DeviceTypes = type is null ? [] : [type], AttributesUnchecked = true }, ExpectedType.Bool).Success;
             var first = result.Diagnostics.First(d => d.Severity == DiagnosticSeverity.Error);
             (string Name, object? Value)[] args = [("diagnostic", first.Code), ("start", first.Start), ("length", first.Length)];
             if (asBefore)

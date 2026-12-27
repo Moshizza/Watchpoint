@@ -39,5 +39,5 @@
     }
   },
   "device": ["x.sensor", "x.probe"],
-  "attributesAsText": true
+  "attributesUnchecked": true
 }

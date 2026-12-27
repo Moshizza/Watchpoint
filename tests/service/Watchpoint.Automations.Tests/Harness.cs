@@ -221,6 +221,8 @@ internal sealed class Harness : IDisposable
     {
         public UserId? Actor => actor;
 
+        public bool IsRollback { get; init; }
+
         public IReadOnlyCollection<DraftEntry> Entries => entries;
 
         public ValueTask<DraftObjectState> GetAsync(ConfigObjectRef reference, CancellationToken ct) => throw new NotSupportedException();

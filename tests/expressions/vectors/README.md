@@ -16,3 +16,6 @@ Shared by the C# (`tests/service/Watchpoint.Expressions.Tests/ConformanceVectorT
 
 To add vectors, write `id`, `env`, `source`, `expected` and `context`, then run the C# test with
 `WATCHPOINT_UPDATE_VECTORS=1` to fill in the outputs, review the diff, and run both suites.
+
+The vectors of `attributes-unchecked` (except EXPV-0938) are expressions from before attributes had their type (T2.08d): their results come from the version before it.
+They must never change (`EXP-U-064`): stored rules, automations and plans rely on them.

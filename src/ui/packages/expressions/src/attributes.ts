@@ -89,6 +89,12 @@ export function commonType(a: ExprType, b: ExprType): ExprType | undefined {
   return a;
 }
 
+const MAX_KNOWN = 20;
+
+/** The keys there are, as the diagnostics name them; a long list is cut. */
+export const knownKeys = (keys: ReadonlySet<string>): string =>
+  keys.size === 0 ? '–' : [...[...keys].sort().slice(0, MAX_KNOWN), ...(keys.size > MAX_KNOWN ? ['…'] : [])].join(', ');
+
 /** A type as the diagnostics name it. */
 export const typeWord = (type: ExprType): string =>
   type.kind === 'list' ? `list<${typeWord(type.itemType ?? ExprTypes.unknown)}>` : type.kind;
