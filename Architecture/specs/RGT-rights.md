@@ -439,6 +439,8 @@ the grant is from before a change of the rules. Such a grant is not wrong (peopl
 - `BeyondGiver` asks the `EscalationGuard` about every grant as if its giver gave it today (`EscalationGuard.For(giver)`). There is no second set of rules:
   the list and a change of rights always say the same (RGT-U-151). `reason` is the denial reason above, or `self_change` when the giver is who has the grant.
 - What a giver has is read once, however many grants they gave (RGT-U-152).
+- A giver whose right to edit rights is limited by a calendar is judged at the moment of reading: outside those hours their grants are listed
+  (`rights_edit_required`). The interface says "at this moment" for that reason.
 - `kind`: `beyondGiver` (default); `giverGone`, the giver no longer exists; `service`, given by a directory mapping or by no person at all, so there is nobody to
   compare with. The last two are all grants of their sort, without a reason.
 - Order: user, then grant. `user` limits the list to one user. `totals` counts the grants of every kind **after** the `user` filter and whatever `kind` and page
