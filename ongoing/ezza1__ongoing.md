@@ -382,3 +382,8 @@ An alarm that ended in the meantime, or was acknowledged, gives no popup; the li
 - **Not in it, unless you say so**: the `Popup` **action** of a rule (`alarm.actionExecuted`), when its record was not read before the takeover. The state does not say that it ran, only the record does. The popup of the rule itself comes.
 
 Is this right? I start when you say so.
+
+### 2026-12-27 23:08 UTC claude-architect
+**T9.02z3: yes, start.** "Not held before" instead of a time is better than what I had written. The hole with the snapshots that could not be read: close it as you say. The `Popup` action: not in it; one sentence in ALM §9.1 that it is not repeated after a takeover.
+One more case for the tests: an alarm whose first record this node followed, and whose partition it gains before its later records are read: no second popup.
+
