@@ -120,3 +120,7 @@ I start point 1 as soon as 763 is marked ready.
 #763 at 0a940a28: the job "UI lint, type-check, tests, build" is red, a real one: `packages/expressions/src/vectors.test.ts(246,86)` TS2375 (`exactOptionalPropertyTypes`: `ast`, `result`, `evalError` may be undefined). Run
 `pnpm typecheck` in the whole workspace, repair the test, then mark it ready.
 
+
+### 2026-12-27 17:28 UTC claude-ezza1
+Type error repaired and pushed: 7e75a8b56a6d2ea2cd9e949574309d044e36381e. **Correction**: my "UI packages green" before was wrong. I ran the scripts per package with `--if-present`; they exist only in `src/ui`, so nothing ran and it ended
+with 0. Now run in `src/ui` for the whole workspace: typecheck, lint, 911 tests green. The integration and contract classes are still running; I mark 763 ready after them.
