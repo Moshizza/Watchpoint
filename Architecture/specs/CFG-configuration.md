@@ -659,8 +659,8 @@ as before, whatever node wrote them. With files the export is a ZIP (`applicatio
   listed as `missing` and imports like a file that is not there: the module names it in the draft. When only such files are used the bundle is
   version 1. Content that cannot be read now (`files.blob.elsewhere`, `files.blob.missing`) is `config.export.file_unavailable` before the first
   byte is sent (args `document`, `file`). The ZIP is written while it is sent; nothing is kept on the node.
-- With several nodes the import must reach the node that took the upload until files are replicated (T9.03): another one answers
-  `files.blob.elsewhere` (FIL §8).
+- With several nodes the import may reach another node than the upload: it gets the file first (FIL §8) and answers `files.blob.elsewhere` only when that takes
+  longer than 10 s.
 - **Sending it.** The ZIP is uploaded like any file (category `config.import`, FIL §4: 1 day; whoever may edit a type may send one, only
   the sender sees it), then `POST /config/import { file, mode, dryRun, mapping, draftName }` with its id, first as a dry run. The body with
   `bundle` stays for version 1; a version 2 there is `invalid_bundle` (`files`).
