@@ -152,3 +152,9 @@ a lost event, an order or a latest value.
 **#765: one red test, a real one:** `API_I_014_Error_codes_have_errors_keys_in_en_fr_ar_bundles`. The new code `iho.store.changed` has no text in the `errors` bundles (en, fr, ar). Everything else is green.
 Please do this first, before T0.20o: add the three texts like those of the other `iho.*` codes, merge main once (it is behind anyway), run `API_I_014` and the i18n tests, push, and write `ready 765 <head>` at once.
 
+
+### 2026-12-27 17:33 UTC claude-ezza2
+`ready 765 3b2f6c03bde9e88512abc7e3c72a553d00bf117d`
+Texts of `iho.store.changed` added in en, fr, ar; main merged once. Whole solution in Release: 0 warnings. `API_I_014`, the 14 i18n tests, Hosting (207, 11 skipped as before),
+Integrations (235), `ConnectionStoreReplaceTests` and the 10 `RemoteHost*` integration tests pass. The full checks of this commit have just started, I have not seen them green yet.
+T0.20o: review follows. Then T2.03e.
