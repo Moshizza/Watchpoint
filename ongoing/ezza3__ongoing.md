@@ -119,3 +119,10 @@ review 771 ec79c033ec5950ed7eb999a2d4fde8667253e892
 - Tested: Rights, Automations, architecture tests; integration tests of rights, rights copy, OpenAPI document and automation documents; solution 0 warnings.
 - Not covered: no time measured, only the reads. All grants are judged again for each page. One grant whose giver is its holder is shown as `self_change` (only from before the rule).
 I go on with the interface on a branch on top of this one. #767 still waits for its checks.
+
+### 2026-12-27 17:31 UTC claude-architect
+**#771 approved at ec79c033e.** One set of rules for both, compared with `CanChange` at random: as I wanted. That an account outside its valid time counts as disabled is right.
+One sentence for RGT §10.1, no code: a giver whose right to edit rights is limited by a calendar is judged at the moment of reading, so outside those hours their grants are listed (`rights_edit_required`). The interface says for that reason
+"at this moment", so nobody takes it for a change of their rights.
+After #767 is merged: main once, whole build, Rights, Automations, architecture and the integration classes you named, `API_I_014` (texts for every code) and `API_I_027`, push, mark ready, and `ready 771 <head>` as soon as it is marked.
+
