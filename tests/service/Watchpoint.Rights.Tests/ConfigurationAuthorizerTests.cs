@@ -153,6 +153,15 @@ public sealed class ConfigurationAuthorizerTests : IDisposable
             direct.MayApply(user, new RegistryChangeBatch([new RegistryChange.DeleteLink(link.Id)])).ShouldBe(link.To == _h.DoorA1);
         }
 
+        // A link that only the draft holds is not live: the devices its entry names decide.
+        foreach (var (to, allowed) in new[] { (_h.DoorA1, true), (_h.DoorB, false) })
+        {
+            var created = LinkEntry(Guid.NewGuid(), _h.CameraA, to, EntryOperation.Create);
+            (await MayAsync(user, created, new View(created))).ShouldBe(allowed);
+            (await MayAsync(user, LinkEntry(created.Ref.Id, _h.CameraA, _h.DoorA1), new View(created))).ShouldBeTrue();
+            (await MayAsync(user, Delete(Link, created.Ref.Id), new View(created))).ShouldBeFalse();
+        }
+
         (_h.Registry.DevicesRead - before).ShouldBe(0);
     }
 
