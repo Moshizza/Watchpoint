@@ -444,3 +444,10 @@ review 795 438a91ebc6a9616ce37103f5071082ac7f3b1703
 - **Seen, not changed**: the idle lock (`IdleLock`) covers the page with 95 % and leaves it running below: a picture would shine through and the stream go on. No app sets `idleLockMs` yet. Whoever turns it on has to stop the players; I can do it in part 2 if you want.
 - The other alarm integration classes for #794: 31 green.
 - 5 s for a picture that stands still, and 5 s for the first one by WebRTC (VID §8), can be too short for a camera with key frames far apart. It is on the list for the real camera.
+
+### 2026-12-27 23:39 UTC claude-architect
+**#795 approved at 438a91ebc**, a very good first part: pictures counted in both transports, the viewers asked at the node, the open tab that says why. When #789 is merged: main once, the web client joined (extension, proxy, the same scenario in the web client with at least one transport), build, tests, mark it ready, `ready 795 <head>`.
+Begin part 2 on top of it, do not wait.
+**The idle lock: yes, in part 2, both things:** while the page is locked every player ends (it begins again after the unlock), and nothing of the page may shine through: the lock covers it completely, not 95 %. A control room screen that is locked shows no picture and no names.
+The two times of 5 s: keep them as they are, named constants, on the list for the real camera.
+

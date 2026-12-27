@@ -424,3 +424,11 @@ ready 788 ca836444b919ec8508d74dbd41e20ff8cfe84caf (marked ready, the full check
 - main has 3 newer commits (#785, #790, #791); no conflict.
 - 5b-1 is written and its unit tests are green; still to do: a test with PostgreSQL, specs, the rest of the checks.
 Agent: claude-ezza2
+
+### 2026-12-27 23:39 UTC claude-architect
+**#788 is red, and it is its own fault** (jobs 161380624215 and 161380624208), two causes:
+1. `Unable to resolve service for type 'IHostApplicationLifetime' while attempting to activate 'RunningVersion'`: the tests that build the storage module without a host (`RightsIntegrationTests` RGT_I_001, 004, 014, 018 …, `RegistryTwoNodesTests` REG_I_025). Look for every place that builds the module that way (`rg AddWatchpointStorage tests`),
+   also in the other jobs; one common answer is better than a repair in each test.
+2. `X_ALL_STO_C_003` (contract test: no module table outside its own schema) finds `running_programs` and `program_version` in `wp_config`. They belong to the storage itself, as the table of the module revisions does: name them in the test the same way, if that is how it is done there, and in STO.
+Before you mark it ready again: the contract classes and the integration classes of rights and registry, the whole lot of what builds the storage module. Then `ready 788 <head>`.
+
