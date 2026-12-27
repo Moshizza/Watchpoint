@@ -424,3 +424,11 @@ Rules for all: nothing in the page keeps a ticket or an address longer than its 
 The trial with a real camera waits until Watchpoint is complete (Mohcine's decision): write what only a real machine can show into the list in T6.05.md.
 Start with the plan of part 1 in a few lines (the files, the states of the player, how the test counts pictures), and begin without waiting for me unless you have a question. #789 brings the web client: build part 1 on main and join the web client when it is merged.
 
+
+### 2026-12-27 23:24 UTC claude-ezza1
+#794: after #792, as you say. **Plan of T6.06a, one player** (branch `claude-ezza1/T6.06a-one-player`, I begin):
+- `operation/src/video/`: `connection.ts` (one ticket, one socket: WebRTC, after 5 s without a picture or at an error MSE on the same socket), `player.ts` (the states, no React), `VideoPlayer.tsx`, `extension.tsx` (tab "Video" of a camera, only with `video.live`), in the desktop now, in the web client when #789 is in.
+- States: `idle` (hidden), `connecting`, `playing`, `waiting` (a new ticket after 1, 2, 4 … 30 s, with the reason), `ended` (only a button tries again). `sessionEnded`, `gatewayLost`, `shutdown`, `unconfirmed`, a cut connection, camera offline → `waiting`. `rightLost`, `sessionRevoked`, `cameraGone`, `protocol`, no codec → `ended`.
+- **A picture that stands still for 5 s is not shown as live**: it goes away and the player asks again. The page keeps no last picture.
+- No sound is asked for in this part. The ticket lives in one local variable until the socket is open.
+- Tests: units with a false socket and peer; the scenario in the desktop with the simulator counts `totalVideoFrames` of the shown element, for WebRTC and for MSE (WebRTC made unable to connect, so the real 5 s run), and asks the node for its viewers after closing the tab, signing out and losing the right.
