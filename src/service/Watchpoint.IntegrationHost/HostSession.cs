@@ -39,6 +39,7 @@ internal sealed partial class HostSession : IAsyncDisposable
     private long _contextIds;
     private ulong _seq;
     private volatile bool _shutdown;
+    private readonly ConcurrentDictionary<string, ConnectionWrites> _writes = new(StringComparer.Ordinal);
     // Cancelled while there is no link to a node.
     private volatile CancellationTokenSource _linkUp = NoLink();
     private string? _resumeToken;
@@ -389,6 +390,9 @@ internal sealed partial class HostSession : IAsyncDisposable
             }
         }
     }
+
+    /// <summary>What the instances of a connection share to write to its store.</summary>
+    internal ConnectionWrites WritesOf(string connection) => _writes.GetOrAdd(connection, _ => new ConnectionWrites());
 
     /// <summary>A store write kept while there was no node was not taken by the next one.</summary>
     internal void StoreWriteDropped(string connection, string key, string code) => LogStoreWriteDropped(_logger, connection, key, code);

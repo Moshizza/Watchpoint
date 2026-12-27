@@ -87,15 +87,19 @@ public sealed class ObservationBufferTests : IDisposable
         using (var buffer = new ObservationBuffer(DbPath, BufferLimits.Default, _time))
         {
             var last = buffer.StoreWrite("c1", "cursor")!;
-            last.Value.ShouldBe([2], "only the last one counts");
-            last.Known.ShouldBe([[], [7]]);
+            last.Value.ShouldBe([2], "the last one counts");
+            last.Known.ShouldBe([[]]);
             buffer.StoreWrite("c2", "gone")!.Value.ShouldBeNull();
 
-            // Each connection waits for its own observations, and for all of them.
-            buffer.Delete([1]);
+            // Each connection waits for its own observations. The first write does not wait for those reported after it.
             buffer.ConfirmedStoreWrites("c1").ShouldBeEmpty();
+            buffer.Delete([1]);
+            buffer.ConfirmedStoreWrites("c1").ShouldHaveSingleItem().Value.ShouldBe([1]);
+            buffer.StoreWriteTaken("c1", "cursor", [7]);
+            buffer.ConfirmedStoreWrites("c1").ShouldBeEmpty();
+            buffer.StoreWrite("c1", "cursor")!.Known.ShouldBe([[7]]);
             buffer.Delete([3]);
-            buffer.ConfirmedStoreWrites("c1").ShouldHaveSingleItem().Key.ShouldBe("cursor");
+            buffer.ConfirmedStoreWrites("c1").ShouldHaveSingleItem().Value.ShouldBe([2]);
             buffer.ConfirmedStoreWrites("c2").ShouldBeEmpty();
             buffer.Delete([2]);
         }
@@ -113,6 +117,11 @@ public sealed class ObservationBufferTests : IDisposable
             buffer.TryKeepStoreWrite("c1", new StoreWrite("cursor", [3], [[]])).ShouldBeTrue();
             buffer.StoreWrite("c1", "cursor").ShouldBeNull();
             buffer.StoreWrite("c2", "gone").ShouldNotBeNull();
+
+            // Nobody came for the others within the age limit of the observations.
+            _time.Advance(TimeSpan.FromDays(8));
+            buffer.Append([("c1", Property("d1", "a.b", 1))], offline: true);
+            buffer.HasStoreWrites.ShouldBeFalse();
         }
     }
 

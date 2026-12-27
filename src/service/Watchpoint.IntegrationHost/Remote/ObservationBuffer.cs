@@ -66,8 +66,8 @@ internal sealed class ObservationBuffer : IDisposable
                 at INTEGER NOT NULL, size INTEGER NOT NULL, offline INTEGER NOT NULL, item BLOB NOT NULL);
             CREATE INDEX IF NOT EXISTS ix_observations_key ON observations (kind, connection, key, seq);
             CREATE TABLE IF NOT EXISTS store_writes (
-                connection TEXT NOT NULL, key TEXT NOT NULL, value BLOB NULL, known TEXT NOT NULL, after_seq INTEGER NOT NULL,
-                PRIMARY KEY (connection, key));
+                connection TEXT NOT NULL, key TEXT NOT NULL, slot INTEGER NOT NULL, value BLOB NULL, known TEXT NOT NULL,
+                after_seq INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (connection, key, slot));
             CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
             """);
         using var stats = Command("SELECT MAX(COALESCE(MAX(seq), 0), (SELECT COALESCE(MAX(after_seq), 0) FROM store_writes)), COUNT(*), COALESCE(SUM(size), 0) FROM observations");
@@ -336,29 +336,33 @@ internal sealed class ObservationBuffer : IDisposable
         }
     }
 
-    /// <summary>The write of a key that no node has taken yet.</summary>
+    // Slot 0 is the write that goes next. It stays as it is until the node has it, so new writes of a connection that always has something
+    // unconfirmed do not push it back for ever. Slot 1 is the last write after it; those in between are not needed.
+    private const string Newest = "slot = (SELECT MAX(slot) FROM store_writes n WHERE n.connection = store_writes.connection AND n.key = store_writes.key)";
+
+    /// <summary>The last write of a key that no node has taken yet, with what the node can have now.</summary>
     public StoreWrite? StoreWrite(string connection, string key)
     {
         lock (_lock)
         {
-            return _storeWrites == 0 ? null : StoreWrites("connection = $connection AND key = $key", connection, key).FirstOrDefault();
+            return _storeWrites == 0 ? null : StoreWrites("connection = $connection AND key = $key AND " + Newest, connection, key).FirstOrDefault();
         }
     }
 
-    /// <summary>The writes of a connection behind which nothing it reported before is left here: the node has confirmed it all.</summary>
+    /// <summary>The next write of each key behind which nothing the connection reported before is left here: the node has confirmed it all.</summary>
     public IReadOnlyList<StoreWrite> ConfirmedStoreWrites(string connection)
     {
         lock (_lock)
         {
             return StoreWrites("""
-                connection = $connection AND NOT EXISTS (SELECT 1 FROM observations o
+                connection = $connection AND slot = 0 AND NOT EXISTS (SELECT 1 FROM observations o
                     WHERE o.connection = store_writes.connection AND o.seq <= store_writes.after_seq)
                 """, connection, null);
         }
     }
 
     /// <summary>
-    /// Keeps a write (only the last one of a key), behind the observations reported before it. False when it is too much. After events
+    /// Keeps a write (the one that goes next and the last one of a key), behind the observations reported before it. False when it is too much. After events
     /// of the connection were dropped nothing is kept, though the answer is true: the next instance begins before them.
     /// </summary>
     public bool TryKeepStoreWrite(string connection, StoreWrite write)
@@ -371,21 +375,23 @@ internal sealed class ObservationBuffer : IDisposable
                 return true;
             }
 
-            var others = StoreWrites("connection = $connection", connection, null).Where(w => w.Key != write.Key).Sum(w => w.Key.Length + (w.Value?.Length ?? 0));
+            var others = StoreWrites("connection = $connection AND " + Newest, connection, null).Where(w => w.Key != write.Key).Sum(w => w.Key.Length + (w.Value?.Length ?? 0));
             if (write.Value?.Length > MaxStoreValueBytes || others + write.Key.Length + (write.Value?.Length ?? 0) > MaxStoreBytes)
             {
                 return false;
             }
 
             using var save = Command("""
-                INSERT INTO store_writes (connection, key, value, known, after_seq) VALUES ($connection, $key, $value, $known, $after)
-                ON CONFLICT (connection, key) DO UPDATE SET value = excluded.value, known = excluded.known, after_seq = excluded.after_seq
+                INSERT INTO store_writes (connection, key, slot, value, known, after_seq, at)
+                VALUES ($connection, $key, (SELECT COUNT(*) > 0 FROM store_writes WHERE connection = $connection AND key = $key), $value, $known, $after, $at)
+                ON CONFLICT (connection, key, slot) DO UPDATE SET value = excluded.value, after_seq = excluded.after_seq, at = excluded.at
                 """);
             save.Parameters.AddWithValue("$connection", connection);
             save.Parameters.AddWithValue("$key", write.Key);
             save.Parameters.AddWithValue("$value", (object?)write.Value ?? DBNull.Value);
             save.Parameters.AddWithValue("$known", KnownText(write.Known));
             save.Parameters.AddWithValue("$after", _nextSeq - 1);
+            save.Parameters.AddWithValue("$at", _time.GetUtcNow().ToUnixTimeMilliseconds() * 1000);
             save.ExecuteNonQuery();
             CountStoreWrites();
             return true;
@@ -402,7 +408,7 @@ internal sealed class ObservationBuffer : IDisposable
                 return;
             }
 
-            using var save = Command("UPDATE store_writes SET known = $known WHERE connection = $connection AND key = $key");
+            using var save = Command("UPDATE store_writes SET known = $known WHERE connection = $connection AND key = $key AND slot = 0");
             save.Parameters.AddWithValue("$known", KnownText([.. write.Known, hash]));
             save.Parameters.AddWithValue("$connection", connection);
             save.Parameters.AddWithValue("$key", key);
@@ -410,7 +416,32 @@ internal sealed class ObservationBuffer : IDisposable
         }
     }
 
-    /// <summary>The node has the write, or will never take it.</summary>
+    /// <summary>The node has the write that went next: the last one after it, if any, goes next now.</summary>
+    public void StoreWriteTaken(string connection, string key, byte[] hash)
+    {
+        lock (_lock)
+        {
+            using var transaction = _db.BeginTransaction();
+            foreach (var sql in new[]
+            {
+                "DELETE FROM store_writes WHERE connection = $connection AND key = $key AND slot = 0",
+                "UPDATE store_writes SET slot = 0, known = $known WHERE connection = $connection AND key = $key",
+            })
+            {
+                using var change = Command(sql);
+                change.Transaction = transaction;
+                change.Parameters.AddWithValue("$connection", connection);
+                change.Parameters.AddWithValue("$key", key);
+                change.Parameters.AddWithValue("$known", KnownText([hash]));
+                change.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+            CountStoreWrites();
+        }
+    }
+
+    /// <summary>The node will never take the writes of a key, or has another value that counts.</summary>
     public void DeleteStoreWrite(string connection, string key)
     {
         lock (_lock)
@@ -430,7 +461,7 @@ internal sealed class ObservationBuffer : IDisposable
 
     private List<StoreWrite> StoreWrites(string where, string connection, string? key)
     {
-        using var read = Command($"SELECT key, value, known FROM store_writes WHERE {where} ORDER BY key");
+        using var read = Command($"SELECT key, value, (SELECT f.known FROM store_writes f WHERE f.connection = store_writes.connection AND f.key = store_writes.key AND f.slot = 0) FROM store_writes WHERE {where} ORDER BY key");
         read.Parameters.AddWithValue("$connection", connection);
         if (key is not null)
         {
@@ -516,6 +547,17 @@ internal sealed class ObservationBuffer : IDisposable
         {
             _lastAgeCheck = now;
             Drop("kind = $kind AND at < $before", ("$kind", EventKind), ("$before", (now - _limits.MaxAge).ToUnixTimeMilliseconds() * 1000));
+
+            // The writes of a connection that is deleted, or runs elsewhere: nobody comes for them.
+            using var old = Command("""
+                DELETE FROM store_writes WHERE NOT EXISTS (SELECT 1 FROM store_writes n
+                    WHERE n.connection = store_writes.connection AND n.key = store_writes.key AND n.at >= $before)
+                """);
+            old.Parameters.AddWithValue("$before", (now - _limits.MaxAge).ToUnixTimeMilliseconds() * 1000);
+            if (old.ExecuteNonQuery() > 0)
+            {
+                CountStoreWrites();
+            }
         }
 
         if (_bytes <= _limits.MaxBytes)

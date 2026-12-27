@@ -145,6 +145,26 @@ public sealed partial class RemoteLinkTests
         first.Probe.StartCount.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task IHO_U_078_An_instance_that_is_replaced_writes_nothing_any_more()
+    {
+        await using var site = new TwoNodes(this);
+        await using var first = await site.StartAsync();
+        await first.Probe.ReadAsync(1);
+        await site.KillAsync();
+        await first.Probe.ReadAsync(2).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await using var second = await site.StartAsync();
+        await second.Probe.ReadAsync(3);
+
+        await Should.ThrowAsync<OperationCanceledException>(first.Probe.Context!.Store.SetAsync(Cursor, new byte[] { 2 }, Ct).AsTask());
+        await site.KillAsync();
+        await Should.ThrowAsync<OperationCanceledException>(first.Probe.Context!.Store.SetAsync(Cursor, new byte[] { 2 }, Ct).AsTask());
+        await second.Probe.ReadAsync(4).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await Should.ThrowAsync<OperationCanceledException>(first.Probe.Context!.Store.DeleteAsync(Cursor, Ct).AsTask());
+        (await second.Probe.Context!.Store.GetAsync(Cursor, Ct)).ShouldBe([4]);
+        site.Store.Values[Cursor].ShouldBe([3]);
+    }
+
     /// <summary>
     /// A source that numbers its events, read as INT S4 says: report, flush, then store the cursor. A new instance reads everything after the
     /// cursor, as the catch-up of a connector does.

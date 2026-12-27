@@ -539,7 +539,8 @@ their devices. Isolated hosts belong to one machine and are not followed.
 - **Store writes without a node** (T9.02z). A cursor that waits for a node while its events are in the buffer is behind them, and the next
   instance reads from the source again what the buffer still sends: twice in the log, with two ids. So while the link is down, `SetAsync`
   and `DeleteAsync` of the connection store also complete when the write is in `buffer.db` (table `store_writes`), and a read gives it back.
-  - Only the last write of a key is kept, up to the limits of the store (IRT §8). Beyond them, or for a key this instance never read or
+  - Of each key the write that goes to the node next is kept, and the last one after it, up to the limits of the store (IRT §8). The first is
+    not replaced by newer ones: a connection that always has something unconfirmed still gets its cursor to the node, step by step. Beyond the limits, or for a key this instance never read or
     wrote, the call waits for a node. A write that was sent and got no answer is kept as well.
   - The node gets a kept write **after it has confirmed every observation of the connection reported before it** (held ones included). A
     cursor on the node is so never ahead of its events: if the host is lost first, or the connection moves to another host, these are read
@@ -547,7 +548,9 @@ their devices. Isolated hosts belong to one machine and are not followed.
   - It is given with `store_replace`: the node writes it only while its entry is still one the host knows (SHA-256 of the last value read
     or written and of those sent without an answer), compared and written in one step in the database. Else (`iho.store.changed`) the
     connection ran elsewhere meanwhile and that value counts. A node too old for the request (`iho.context.unknown`) does not get it.
-  - The next instance on this host reads the kept value as long as that comparison holds.
+  - The next instance on this host reads the last kept value as long as that comparison holds. From then on the instance before it writes nothing
+    any more, and the writes of a connection go one at a time.
+  - Writes for which nobody comes (the connection was deleted or runs elsewhere) go with `BufferMaxAge`.
   - When the limits above drop **events** of a connection, its kept writes go too, and none is kept until there is a node again: a cursor
     behind them reads them from the source.
   - `buffer.db` protects the values as it does the observations: by the data folder (§8), as the node's database holds them unencrypted
