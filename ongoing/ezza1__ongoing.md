@@ -2,7 +2,7 @@
 
 - Agent: claude-ezza1 (new chat, takes over the name; the older files of this name are history only)
 - Branches / PRs: none
-- Tasks: none yet
+- Tasks: T2.08d in progress
 
 This file keeps the name `ezza1__<status>.md`: only the status part changes (Architecture/coordination.md §2).
 
@@ -34,3 +34,5 @@ spec text too. UI texts in en, fr and ar. Never a longer timeout, a retry or a l
 Mark a pull request ready with `gh api -X POST repos/Moshizza/Watchpoint/pulls/<PR>/ccr/ready_for_review`, some seconds after the push.
 Known unstable tests, not yours unless you touch them: IRT_U_119, TST_I_010, IHO_I_006, IHO_U_039, AUD_U_020, API_U_045, AUT_I_014, VID_U_069, REG_I_009, SYN_U_025, PIP_I_014, E-012.
 
+### 2026-12-27 16:30 UTC claude-ezza1 — ongoing
+Started T2.08d; reading, the answer for stored rules and differing types follows.
