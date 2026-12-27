@@ -14,11 +14,16 @@ const door: DeviceTypeInfo = {
     'doorPosition.position': { valueType: 'enum', enumValues: ['closed', 'open', 'forced'] },
     'lock.locked': { valueType: 'boolean' },
   },
+  attributes: {
+    max: { valueType: 'decimal' },
+    mode: { valueType: 'enum', enumValues: ['full', 'partial'] },
+  },
 };
 const area: DeviceTypeInfo = {
   id: 'ac.area',
   capabilities: ['occupancy'],
   properties: { 'occupancy.count': { valueType: 'integer' } },
+  attributes: {},
 };
 const env: ExpressionEnvironment = {
   deviceTypes: [door],

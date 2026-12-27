@@ -32,6 +32,9 @@ public static class ExpressionErrors
     /// <summary>Member is not common to all device types in the rule and is not guarded by <c>has(...)</c>.</summary>
     public const string MemberNotCommon = "expr.member.not_common";
 
+    /// <summary>The device types in scope declare an attribute with types that cannot be used together.</summary>
+    public const string AttributeTypesDiffer = "expr.attribute.types_differ";
+
     /// <summary>Type mismatch in operator or comparison.</summary>
     public const string TypeMismatch = "expr.type.mismatch";
 

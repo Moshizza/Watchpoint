@@ -268,6 +268,7 @@ public class ConformanceVectorTests
             Variables = variables,
             KnownCalendars = calendars,
             Functions = functions,
+            AttributesAsText = (bool?)root["attributesAsText"] ?? false,
         };
     }
 
@@ -314,7 +315,7 @@ public class ConformanceVectorTests
             Properties = properties,
             Commands = new Dictionary<CommandPath, CommandDefinition>(),
             Events = new Dictionary<EventPath, EventDefinition>(),
-            Attributes = _emptySchema,
+            Attributes = node["attributes"] is { } attributes ? new ParameterSchema(JsonDocument.Parse(attributes.ToJsonString()).RootElement) : _emptySchema,
             AllowedChildTypes = [],
             LicenceClass = LicenceClass.Full,
             Display = new TypeDisplay(id, id, string.Empty),
