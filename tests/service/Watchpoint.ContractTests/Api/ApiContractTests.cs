@@ -47,9 +47,9 @@ public sealed partial class ApiContractTests(PostgresContainerFixture postgres)
         var instance = "contract-" + Guid.NewGuid().ToString("N");
         using var anonymous = node.Http();
         var signIn = JsonNode.Parse(await (await anonymous.PostAsJsonAsync("api/v1/auth/sign-in",
-            new { login = ContractNode.AdminLogin, password = ContractNode.AdminPassword, clientKind = "web", clientInstanceId = instance }, Ct)).Content.ReadAsStringAsync(Ct))!;
+            new { login = ContractNode.AdminLogin, password = ContractNode.AdminPassword, clientKind = "mobile", clientInstanceId = instance }, Ct)).Content.ReadAsStringAsync(Ct))!;
         var refreshed = await anonymous.PostAsJsonAsync("api/v1/auth/refresh",
-            new { refreshToken = signIn["refreshToken"]!.GetValue<string>(), clientKind = "web", clientInstanceId = instance }, Ct);
+            new { refreshToken = signIn["refreshToken"]!.GetValue<string>(), clientKind = "mobile", clientInstanceId = instance }, Ct);
         var pair = JsonNode.Parse(await refreshed.Content.ReadAsStringAsync(Ct))!;
         refreshed.StatusCode.ShouldBe(HttpStatusCode.OK, pair.ToJsonString());
         var (access, refresh) = (pair["accessToken"]!.GetValue<string>(), pair["refreshToken"]!.GetValue<string>());
@@ -80,7 +80,7 @@ public sealed partial class ApiContractTests(PostgresContainerFixture postgres)
         hub.ShouldBeLessThanOrEqualTo(TimeSpan.FromSeconds(1), "the hub closes the revoked session within 1 s");
         live.Closings.Select(c => c.Reason).ShouldBe(["sessionRevoked"]);
         await Should.ThrowAsync<HttpRequestException>(() => LiveClient.StartAsync(node.BaseAddress, access, HttpTransportType.WebSockets, Ct));
-        var refused = await anonymous.PostAsJsonAsync("api/v1/auth/refresh", new { refreshToken = refresh, clientKind = "web", clientInstanceId = instance }, Ct);
+        var refused = await anonymous.PostAsJsonAsync("api/v1/auth/refresh", new { refreshToken = refresh, clientKind = "mobile", clientInstanceId = instance }, Ct);
         refused.StatusCode.ShouldBe(HttpStatusCode.Unauthorized, await refused.Content.ReadAsStringAsync(Ct));
     }
 
@@ -105,6 +105,56 @@ public sealed partial class ApiContractTests(PostgresContainerFixture postgres)
                 var problem = await ProblemAsync(response, HttpStatusCode.Forbidden, "api.client_kind.not_allowed", $"{kind} {method} {path}");
                 problem["args"]!["required"]!.GetValue<string>().ShouldBe("desktop", $"{kind} {method} {path}");
             }
+        }
+    }
+
+    [Fact]
+    public async Task X_API_IDN_C_003_The_cookies_of_the_web_client_say_to_no_endpoint_but_the_refresh_who_somebody_is()
+    {
+        await using var node = await StartAsync(nameof(X_API_IDN_C_003_The_cookies_of_the_web_client_say_to_no_endpoint_but_the_refresh_who_somebody_is),
+            new Dictionary<string, string?> { ["Api:RateLimits:AnonymousPerSecond"] = "100000", ["Api:RateLimits:AnonymousBurst"] = "100000" });
+        using var client = new HttpClient(new SocketsHttpHandler { UseCookies = false, AllowAutoRedirect = false }) { BaseAddress = node.BaseAddress };
+        var instance = "contract-" + Guid.NewGuid().ToString("N");
+        using var signIn = await client.PostAsJsonAsync("api/v1/auth/sign-in",
+            new { login = ContractNode.AdminLogin, password = ContractNode.AdminPassword, clientKind = "web", clientInstanceId = instance }, Ct);
+        signIn.StatusCode.ShouldBe(HttpStatusCode.OK, await signIn.Content.ReadAsStringAsync(Ct));
+        var cookies = signIn.Headers.GetValues("Set-Cookie").Select(c => c.Split(';')[0]).ToArray();
+        cookies.Length.ShouldBe(2);
+        var csrf = cookies.Single(c => c.StartsWith("__Host-wp_csrf=", StringComparison.Ordinal)).Split('=', 2)[1];
+
+        var (asked, different) = (0, new List<string>());
+        foreach (var (method, path) in Endpoints(node, e => e.RoutePattern.RawText!.TrimStart('/') is var r && r.StartsWith("api/", StringComparison.Ordinal) && !r.EndsWith("auth/refresh", StringComparison.Ordinal)))
+        {
+            var (with, without) = (await StatusAsync(method, path, true), await StatusAsync(method, path, false));
+            asked += without == HttpStatusCode.Unauthorized ? 1 : 0;
+            if (with != without)
+            {
+                different.Add($"{method} {path}: {with} with the cookies, {without} without");
+            }
+        }
+
+        different.ShouldBeEmpty();
+        asked.ShouldBeGreaterThan(200, "endpoints that ask who somebody is");
+
+        // The session was there all the time: the refresh takes it.
+        (await StatusAsync("POST", "api/v1/auth/refresh", true)).ShouldBe(HttpStatusCode.OK);
+
+        async Task<HttpStatusCode> StatusAsync(string method, string path, bool withCookies)
+        {
+            using var request = new HttpRequestMessage(new HttpMethod(method), path);
+            if (method is not "GET")
+            {
+                request.Content = path.EndsWith("auth/refresh", StringComparison.Ordinal) ? JsonContent.Create(new { clientKind = "web", clientInstanceId = instance }) : new StringContent("{}", Encoding.UTF8, "application/json");
+            }
+
+            if (withCookies)
+            {
+                request.Headers.Add("Cookie", string.Join("; ", cookies));
+                request.Headers.Add("X-Watchpoint-Csrf", csrf);
+            }
+
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, Ct);
+            return response.StatusCode;
         }
     }
 
@@ -418,12 +468,15 @@ public sealed partial class ApiContractTests(PostgresContainerFixture postgres)
     }
 
     /// <summary>Every endpoint marked as a configuration endpoint, with a path that matches its route.</summary>
-    internal static List<(string Method, string Path)> ConfigurationEndpoints(ContractNode node)
+    internal static List<(string Method, string Path)> ConfigurationEndpoints(ContractNode node) =>
+        Endpoints(node, e => e.Metadata.GetMetadata<ConfigurationEndpointMarker>() is not null);
+
+    private static List<(string Method, string Path)> Endpoints(ContractNode node, Func<RouteEndpoint, bool> which)
     {
         var list = new List<(string, string)>();
         foreach (var endpoint in node.Get<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>())
         {
-            if (endpoint.Metadata.GetMetadata<ConfigurationEndpointMarker>() is null)
+            if (!which(endpoint))
             {
                 continue;
             }

@@ -423,9 +423,13 @@
       "insecure_transport": "Passwords would cross the network unprotected: use TLS, or allow it explicitly.",
       "certificate_invalid": "This is not a valid certificate (PEM)."
     },
+    "csrf": {
+      "invalid": "This request was refused because it could not be checked that it comes from this page; reload the page."
+    },
     "refresh": {
       "invalid": "Your session has ended; please sign in again.",
-      "reused": "Your session was closed for security reasons; please sign in again."
+      "reused": "Your session was closed for security reasons; please sign in again.",
+      "superseded": "Another tab of this browser has just renewed the session; please try again."
     },
     "session": {
       "forbidden": "You are not allowed to manage this session.",

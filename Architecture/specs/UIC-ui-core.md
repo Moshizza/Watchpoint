@@ -153,6 +153,7 @@ export interface AuthProvider {
   subscribe(listener: (s: SessionInfo | undefined) => void): () => void;
 }
 export interface PlatformTokenStore {                       // provided by the app
+  csrfToken?(): string | undefined;                         // web: value of the readable cookie (IDN §6.3); undefined: no session
   loadRefreshToken(): Promise<string | undefined>;          // desktop: OS keychain via IPC; web: undefined (cookie)
   saveRefreshToken(token: string | undefined): Promise<void>;
 }
@@ -176,7 +177,7 @@ export function createAuthProvider(api: ApiClient, store: PlatformTokenStore, cl
 
 ### 7.1 Implementation notes (T1.21)
 
-- **Auth** (§6) lives in `@watchpoint/api-client` (`createAuthProvider`, `createApiWithAuth` builds the client and the provider together, since each needs the other). It adds `verifyMfa`, `beginMfaEnrolment` with `completeMfaEnrolment`, and `changePassword` to finish the `mfa`, `mfaEnrolment` and `changePassword` sign-in outcomes. The refresh token is persisted through `PlatformTokenStore` for `desktop` and `mobile` clients only; the web keeps it in memory. A refresh answered 5xx (e.g. the node cannot reach the database, IDN §6.2) keeps the session: the access token still opens the operation side until it ends, and the refresh token works again afterwards; any other failure signs out.
+- **Auth** (§6) lives in `@watchpoint/api-client` (`createAuthProvider`, `createApiWithAuth` builds the client and the provider together, since each needs the other). It adds `verifyMfa`, `beginMfaEnrolment` with `completeMfaEnrolment`, and `changePassword` to finish the `mfa`, `mfaEnrolment` and `changePassword` sign-in outcomes. The refresh token is persisted through `PlatformTokenStore` for `desktop` and `mobile` clients only; the web client never has it: it refreshes with its cookie and the value of `csrfToken` in `X-Watchpoint-Csrf`, and once more after 250 ms when another tab was first (`identity.refresh.superseded`). A refresh answered 5xx (e.g. the node cannot reach the database, IDN §6.2) keeps the session: the access token still opens the operation side until it ends, and the refresh token works again afterwards; any other failure signs out.
 - **Generated API types** come from `scripts/gen-api.mjs` (`pnpm gen:api`): `src/generated/schema.d.ts` (openapi-typescript) and `src/generated/idempotent.ts` (operations marked `x-wp-idempotent`). The server marks the endpoints with `.Idempotent()` or `.Repeatable()` (API §5.5).
 - The OpenAPI document describes request bodies only (responses are "OK" without a schema), so the entity DTOs of `@watchpoint/model` (`Location`, `Device`, `Server`, `Tag`, `DeviceState`…) are written by hand after the registry and state contracts; the type documents come from `pnpm gen:types` (`wptypes gen-ts`) into `packages/model/src/generated/`.
 - **Live wire format**: hub messages are MessagePack maps with PascalCase names (`SubscriptionId`, `Chunk`, `ItemsMsgPack`…); the items inside `ItemsMsgPack` are positional arrays (`[Key(n)]` records) decoded by `@watchpoint/live` (`decode.ts`). `onClosing` in `LiveClientOptions` receives the terminal reasons (`sessionRevoked`, `maintenance`).

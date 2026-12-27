@@ -208,7 +208,7 @@ public sealed class ExternalSignInEndpointTests
             var user = new User(UserId.New(), "jdoe", "John Doe", null, null, "en", null, UserKind.Person, true, false, AuthSource.Oidc, "sub", null, null, null,
                 new HashSet<ClientKind>(), [], SessionPolicy.Default, MfaPolicy.Inherit, null, false, null, null, 1);
             var now = DateTimeOffset.UnixEpoch;
-            return Task.FromResult<Result<SignInOutcome>>(new SignInOutcome.Signed(new TokenPair("access", now, "refresh", now, SessionId.New()), user));
+            return Task.FromResult<Result<SignInOutcome>>(new SignInOutcome.Signed(new TokenPair("access", now, "refresh", now, SessionId.New(), client.Kind), user));
         }
     }
 

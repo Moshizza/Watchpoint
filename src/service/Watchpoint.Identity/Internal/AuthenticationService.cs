@@ -608,7 +608,7 @@ internal sealed class AuthenticationService : IAuthenticationService
         var (accessToken, accessExpiresAt) = _tokenService.IssueAccessToken(rotatedSession, admitted!);
         _sessionRegistry.Touch(rotatedSession.Id);
 
-        return new TokenPair(accessToken, accessExpiresAt, newToken, newExpiresAt, rotatedSession.Id);
+        return new TokenPair(accessToken, accessExpiresAt, newToken, newExpiresAt, rotatedSession.Id, rotatedSession.ClientKind);
     }
 
     // A user who can no longer sign in at all (deleted, cannot-sign-in kind, disabled, expired) loses the session;
@@ -970,6 +970,6 @@ internal sealed class AuthenticationService : IAuthenticationService
         var (accessToken, accessExpiresAt) = _tokenService.IssueAccessToken(session, user);
         var (refreshToken, refreshExpiresAt) = await _refreshStore.CreateRefreshTokenAsync(session, ct).ConfigureAwait(false);
 
-        return new TokenPair(accessToken, accessExpiresAt, refreshToken, refreshExpiresAt, sessionId);
+        return new TokenPair(accessToken, accessExpiresAt, refreshToken, refreshExpiresAt, sessionId, client.Kind);
     }
 }

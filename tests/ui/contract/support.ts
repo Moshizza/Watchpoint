@@ -10,6 +10,8 @@ export interface SignedClient {
   readonly client: ClientDescriptor;
   /** The refresh token the platform store holds (desktop and mobile persist it; the web keeps none). */
   savedRefreshToken(): string | undefined;
+  /** The names of the cookies a browser would hold (web). */
+  cookies(): string[];
 }
 
 export async function signIn(baseUrl: string, kind: ClientDescriptor['kind'] = 'desktop'): Promise<SignedClient> {
@@ -20,10 +22,29 @@ export async function signIn(baseUrl: string, kind: ClientDescriptor['kind'] = '
     appVersion: 'ui-contract',
     workstationId: 'ui-contract',
   };
+  // The web client's refresh token is a cookie: this process keeps it, as a browser does (spec WEB §4).
+  const jar = new Map<string, string>();
+  const withCookies = async (request: Request): Promise<Response> => {
+    if (jar.size > 0) {
+      request.headers.set('Cookie', [...jar].map(([name, value]) => `${name}=${value}`).join('; '));
+    }
+    const response = await fetch(request);
+    for (const cookie of response.headers.getSetCookie()) {
+      const [name = '', value = ''] = (cookie.split(';')[0] ?? '').split('=');
+      if (value === '') {
+        jar.delete(name);
+      } else {
+        jar.set(name, value);
+      }
+    }
+    return response;
+  };
   const { api, auth } = createApiWithAuth({
     baseUrl,
+    ...(kind === 'web' ? { fetch: withCookies } : {}),
     language: () => 'en',
     store: {
+      csrfToken: () => jar.get('__Host-wp_csrf'),
       loadRefreshToken: () => Promise.resolve(saved),
       saveRefreshToken: (token) => {
         saved = token;
@@ -36,7 +57,7 @@ export async function signIn(baseUrl: string, kind: ClientDescriptor['kind'] = '
   if (result.status !== 'signed') {
     throw new Error(`sign-in answered ${result.status}`);
   }
-  return { api, auth, client, savedRefreshToken: () => saved };
+  return { api, auth, client, savedRefreshToken: () => saved, cookies: () => [...jar.keys()] };
 }
 
 /** Polls until `probe` returns a value (not undefined), or fails with `what` after `timeoutMs`. */
