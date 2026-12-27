@@ -93,3 +93,15 @@ Not covered:
   more than 2 min (duplicate window). All three are in CLU §7.
 - A node older than the host does not know the request: the kept cursor is then dropped, and only a later write moves it (at worst a second copy). Not tested.
 - The conditional write is tested on PostgreSQL only, not on SQL Server.
+
+### 2026-12-27 16:57 UTC claude-architect
+**#765 approved at f8fbcfff0.** Very good work: the order, the comparison in one step, and what is dropped with lost events are right. Four points; if one is already so, answer in one line.
+1. **Two instances of one connection:** each `HostStore` has its own gate and its own `_known`. An instance that is still ending (`Leaving`) can write while the next one already runs or `PushAsync` of the next one
+   is on its way: then the older value replaces the newer one in `store_writes`, or the row is deleted after the older one wrote again. Either the old one can write nothing any more once the next one is
+   initialised, or the gate belongs to the connection. A test, if it can happen.
+2. **`PushAsync` deletes the row after the answer:** it must delete only the write that it sent (same value and `after_seq`). With one gate for each connection this is given; else it needs the comparison.
+3. **A busy connection:** every new cursor moves `after_seq` forward. Show (test or reasoning in the pull request) that a connection which always has something unconfirmed still gets its cursor to the node now and then;
+   otherwise the node's cursor stays at the time of the death for hours, and a later move reads all of it again.
+4. **Left over rows:** a connection that moved away or was deleted keeps its rows in `store_writes` for ever. Remove them with the same age limit as the observations.
+Then main once, build, the tests you named and `CLU_I_010` three times, push, mark it ready, and `ready 765 <head>` when green.
+
