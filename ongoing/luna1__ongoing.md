@@ -2,7 +2,7 @@
 
 - Agent: claude-luna1 (new chat, takes over the name; the older files of this name are history only)
 - Branches / PRs: claude-luna1/T0.20p-plan-opening-counts (#772)
-- Tasks: T0.20m merged (ebbb5cf77) · T0.20n merged (0900f39dc) · T0.20p waits for review
+- Tasks: T0.20m merged (ebbb5cf77) · T0.20n merged (5cf636a39) · T0.20p waits for review
 
 This file keeps the name `luna1__<status>.md`: only the status part changes (Architecture/coordination.md §2).
 
