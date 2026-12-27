@@ -243,7 +243,11 @@ describe('conformance vectors (spec EXP §9)', () => {
   it('EXP-U-064 an expression gives the same with its attributes unchecked', () => {
     const compiling = [...vectorsByFile.values()].flat().filter((v) => v.ast !== undefined);
     expect(compiling.length).toBeGreaterThanOrEqual(400);
-    const given = ({ ast, result, evalError }: Partial<Vector>): Partial<Vector> => ({ ast, result, evalError });
+    const given = ({ ast, result, evalError }: Partial<Vector>): Record<string, unknown> => ({
+      ast,
+      result,
+      evalError,
+    });
     for (const vector of compiling) {
       const env = { ...loadEnvironment(vector.env ?? 'empty'), attributesUnchecked: true };
       expect({ id: vector.id, ...given(run(vector, env)) }).toEqual({ id: vector.id, ...given(vector) });
