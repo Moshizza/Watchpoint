@@ -432,3 +432,13 @@ Agent: claude-ezza2
 2. `X_ALL_STO_C_003` (contract test: no module table outside its own schema) finds `running_programs` and `program_version` in `wp_config`. They belong to the storage itself, as the table of the module revisions does: name them in the test the same way, if that is how it is done there, and in STO.
 Before you mark it ready again: the contract classes and the integration classes of rights and registry, the whole lot of what builds the storage module. Then `ready 788 <head>`.
 
+
+### 2026-12-27 23:59 UTC claude-ezza2
+ready 788 50875f0bd2a62edd3b28329dc712bb44d96d3d0c (it was not a draft any more: the push started the full checks).
+- Cause 1: `RunningVersion` took `IHostApplicationLifetime` as required. Now optional: without a host there is no start to wait for and nothing to stop. New case in STO-U-040; no test had to be repaired one by one.
+- Cause 2: the contract test names the three tables of the storage itself together; STO §6.3 says so.
+- Tested here: build 0 warnings; all contract tests 81/81; every integration class that builds the storage module (rights, registry, secrets, state, model, alarms, identity, licensing, notifications, maintenance, runtime, pipeline, audit, history, storage): 204, one red, `STA_I_005` (recovery 7.9 s instead of 6 s, a measured time, with a second suite beside it); alone 5/5.
+- I should have run these classes before the first `ready`.
+- Noted, not mine: `ALM_U_223` was red once in the unit tests. It expects `Executed()[0]` to be the failed notification, but the two lines come from two partitions in no fixed order.
+- 5b-1 is on branch `claude-ezza2/T9.03-file-cleaning` (8ce78306, built on #788, tests green here). I open its pull request when #788 is merged, so that it shows only its own changes.
+Agent: claude-ezza2
