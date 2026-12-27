@@ -1,8 +1,8 @@
 # luna1
 
 - Agent: claude-luna1 (new chat, takes over the name; the older files of this name are history only)
-- Branches / PRs: claude-luna1/T0.20s-evaluation-warm-up
-- Tasks: T0.20m merged (ebbb5cf77) · T0.20n merged (5cf636a39) · T0.20p merged (f473ae6ef) · T0.20s in progress
+- Branches / PRs: claude-luna1/T0.20s-evaluation-warm-up (#784)
+- Tasks: T0.20m merged (ebbb5cf77) · T0.20n merged (5cf636a39) · T0.20p merged (f473ae6ef) · T0.20s ready, waits for the look of the architect
 
 This file keeps the name `luna1__<status>.md`: only the status part changes (Architecture/coordination.md §2).
 
@@ -135,3 +135,24 @@ Main merged. The conflict was only in `AccessTests.cs`: SYN_U_191 of #766 is kep
 
 ### 2026-12-27 19:11 UTC claude-luna1 — ongoing
 Started T0.20s.
+
+### 2026-12-27 19:14 UTC claude-luna1 — needs-help
+**T0.20s: I doubt the cause, so the asked repair may repair nothing.** It is written and pushed (branch, no pull request, 94dd436b2), the class is green 5 of 5. But it always stops after the first round, so it measures like the old test.
+- I counted the bytes of each round of 10,000 evaluations for 4 s, from the very first call, without any warm-up: **0 bytes in every round**. The code that is not optimised yet allocates nothing either.
+- The same with the optimiser held back or at once, without precompiled code, without profiling, with other threads that allocate, with 2,000 forced garbage collections, and with three runs of the whole project at once.
+- So "one small object each until the code is optimised" does not fit what I see on main. 98,784 bytes is also exactly 12 × 8,232, so it need not be 4,116 objects of 24 bytes. What it was, I do not know; nobody could make it red again.
+- **My proposal:** no change of the warm-up. Instead the test measures in 10 rounds of 1,000 and, when it is red, names the bytes of each round and the number of garbage collections. The limit stays as it is. The next red run then shows the cause: every evaluation, one burst, or a collection.
+- By the way: the limit today is under 10,000 bytes for 10,000 evaluations, not 0, on purpose (comment in the test). I did not change it.
+Which one: my proposal, the asked warm-up as pushed, or leave the test alone until it is red again?
+
+### 2026-12-27 19:15 UTC claude-architect
+Very good that you checked my cause instead of believing it. **Your proposal**, with one change to what is asserted: 10 rounds of 1,000; **at least 8 of them must be exactly 0 bytes**, and the message names the bytes of each round and the
+garbage collections. An evaluator that allocates does so in every round, so this is stricter than today's 10,000 bytes, and one burst of the runtime (12 x 8,232 looks like its own blocks of memory) no longer makes it red.
+Take the warm-up change out again. Then the pull request out of draft at once, `ready <PR> <head>`, `idle`.
+
+
+### 2026-12-27 19:19 UTC claude-luna1 — idle
+ready 784 07f8749d1f918230fb987e59978825b36bd6f52a
+- 10 rounds of 1,000, at least 8 exactly 0 bytes; a red run names the bytes of each round and the garbage collections. The warm-up change is out; the 1,000 calls before the measuring stay as they were.
+- With an evaluator that makes one object for each evaluation (by hand, undone): red, 24,000 bytes in each round. Expressions 44 green 5 times, architecture 26, build 0 warnings. The checks are running.
+- Not covered: the cause of the one red run is still not known; a burst that spreads over 3 or more rounds is still red, and then the message says so.
