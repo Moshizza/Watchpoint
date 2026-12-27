@@ -1048,8 +1048,8 @@ describe('import and export', () => {
     await screen.findByText('Camera 1');
     const user = userEvent.setup();
     await user.click(screen.getByRole('checkbox', { name: named('Select Camera 1') }));
-    const dialog = await openDialog(user, 'JSON bundle');
-    await user.click(within(dialog).getByRole('button', { name: named('Export 1 object as JSON') }));
+    const dialog = await openDialog(user, 'Bundle');
+    await user.click(within(dialog).getByRole('button', { name: named('Export 1 object') }));
     await waitFor(() => {
       expect(saved).toHaveLength(1);
     });
@@ -1113,7 +1113,7 @@ describe('import and export', () => {
     const h = await renderRegistry({ initialEntries: ['/config/devices'], routes: zipRoutes(seen) });
     await screen.findByText('Camera 1');
     const user = userEvent.setup();
-    const dialog = await openDialog(user, 'JSON bundle');
+    const dialog = await openDialog(user, 'Bundle');
     await user.upload(
       within(dialog).getByLabelText('Bundle file (JSON or ZIP)'),
       file('PK 34567890', 'plans.zip', 'application/zip'),
@@ -1143,13 +1143,55 @@ describe('import and export', () => {
     const h = await renderRegistry({ initialEntries: ['/config/devices'], routes: zipRoutes(seen, problem) });
     await screen.findByText('Camera 1');
     const user = userEvent.setup();
-    const dialog = await openDialog(user, 'JSON bundle');
+    const dialog = await openDialog(user, 'Bundle');
     await user.upload(
       within(dialog).getByLabelText('Bundle file (JSON or ZIP)'),
       file('PK 3', 'plans.zip', 'application/zip'),
     );
     await within(dialog).findByRole('alert');
     expect(seen.at(-1)).toBe('cancelled');
+    expect(h.server.requests.some((r) => r.url.pathname === '/api/v1/config/import')).toBe(false);
+  });
+
+  it.each([
+    ['a piece is on its way', 'PUT /api/v1/files/uploads/{id}', 'bytes 0-3/11'],
+    ['its job runs', 'GET /api/v1/jobs/{id}', 'bytes 8-10/11'],
+  ])('UIF-U-196 closing the dialog while %s stops the upload', async (_, route, last) => {
+    const seen: string[] = [];
+    const routes = zipRoutes(seen);
+    const usual = routes[route];
+    let waiting = false;
+    let go: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (go = resolve));
+    routes[route] = async (request) => {
+      const answer = await usual?.(request);
+      waiting = true;
+      await gate;
+      return route.startsWith('GET') ? { jobId: 'j1', status: 'running' } : (answer ?? {});
+    };
+    const h = await renderRegistry({ initialEntries: ['/config/devices'], routes });
+    await screen.findByText('Camera 1');
+    const user = userEvent.setup();
+    const dialog = await openDialog(user, 'Bundle');
+    await user.upload(
+      within(dialog).getByLabelText('Bundle file (JSON or ZIP)'),
+      file('PK 34567890', 'plans.zip', 'application/zip'),
+    );
+    await waitFor(() => {
+      expect(waiting).toBe(true);
+    });
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByTestId('import-export')).toBeNull();
+    });
+    go();
+
+    await waitFor(() => {
+      expect(seen.at(-1)).toBe('cancelled');
+    });
+    expect(seen.at(-2)).toBe(last);
+    expect(h.server.requests.filter((r) => r.url.pathname.startsWith('/api/v1/jobs/')).length).toBeLessThan(2);
     expect(h.server.requests.some((r) => r.url.pathname === '/api/v1/config/import')).toBe(false);
   });
 });

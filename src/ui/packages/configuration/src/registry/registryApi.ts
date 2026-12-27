@@ -257,11 +257,16 @@ export function registryApi(api: ApiClient) {
     exportBundle: (objects: { type: string; id: string }[], includeDependencies: boolean): Promise<DownloadedFile> =>
       api.download('POST', '/api/v1/config/export', { body: { objects, includeDependencies } }),
     /** The ZIP of a bundle with files; the answer is what {@link importBundle} takes. */
-    uploadBundle: async (file: File, onProgress: (part: number) => void): Promise<BundleSource> => ({
+    uploadBundle: async (
+      file: File,
+      onProgress: (part: number) => void,
+      signal: AbortSignal,
+    ): Promise<BundleSource> => ({
       file: await uploadFile(
         api,
         { content: file, name: file.name, category: 'config.import', contentType: 'application/zip' },
         onProgress,
+        signal,
       ),
     }),
     importBundle: async (source: BundleSource, dryRun: boolean) =>

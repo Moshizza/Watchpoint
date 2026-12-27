@@ -1790,7 +1790,7 @@
         "modes": {
           "export": "Exporter un tableau",
           "import": "Importer un tableau",
-          "bundle": "Paquet JSON"
+          "bundle": "Paquet"
         },
         "format": "Format",
         "formats": {
@@ -1808,7 +1808,7 @@
         "apply": "Appliquer dans un nouveau brouillon",
         "applied": "Import écrit dans un nouveau brouillon, désormais actif.",
         "dependencies": "Inclure les dépendances de la sélection",
-        "exportBundle": "{count, plural, =0 {Sélectionnez des équipements pour exporter un paquet} one {Exporter # objet en JSON} other {Exporter # objets en JSON}}",
+        "exportBundle": "{count, plural, =0 {Sélectionnez des équipements pour exporter un paquet} one {Exporter # objet} other {Exporter # objets}}",
         "bundleFile": "Fichier de paquet (JSON ou ZIP)",
         "bundleSummary": "{creates} à créer, {updates} à modifier, {unchanged} inchangés, {conflicts} conflits",
         "bundleFiles": "{count, plural, one {# fichier est enregistré avec.} many {# fichiers sont enregistrés avec.} other {# fichiers sont enregistrés avec.}}",

@@ -321,7 +321,7 @@ and saved on their own (`PATCH /connections/{id}`), at once; the form says so be
   server writes a new draft, which becomes the active one. Bundle export/import of selected objects (CFG §10.1,
   `POST /config/export` / `POST /config/import`, dry run first): JSON, or a ZIP when they use files. A ZIP (known by its first
   bytes) is sent once, in pieces (`uploadFile`, FIL §6.1; its progress is shown), and checked and imported by its id; an upload that
-  fails is cancelled. The check says how many files are stored. Files come through `ApiClient.download`.
+  fails, or whose dialog is closed, is cancelled. The check says how many files are stored. Files come through `ApiClient.download`.
 
 ## 9. Alarm rules and procedures (T3.13)
 

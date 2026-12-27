@@ -1,5 +1,5 @@
 import { useCulture, useT } from '@watchpoint/i18n';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { PageError } from '../shared/ConfigPage.tsx';
 import type { ObjectRef } from '../shared/configApi.ts';
@@ -122,6 +122,16 @@ export function ImportExportDialog(props: { type: string; selection: readonly Ob
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
 
+  // Closing the dialog stops what is being sent.
+  const open = useRef<AbortController>(undefined);
+  useEffect(() => {
+    const controller = new AbortController();
+    open.current = controller;
+    return () => {
+      controller.abort();
+    };
+  }, []);
+
   const act = async (work: () => Promise<void>) => {
     setBusy(true);
     setError(undefined);
@@ -178,10 +188,14 @@ export function ImportExportDialog(props: { type: string; selection: readonly Ob
   const checkBundle = (picked: File) =>
     act(async () => {
       setBundle(undefined);
+      const signal = open.current?.signal ?? AbortSignal.abort();
       try {
         const source = (await isZip(picked))
-          ? await registry.uploadBundle(picked, setSent)
+          ? await registry.uploadBundle(picked, setSent, signal)
           : { bundle: JSON.parse(await picked.text()) as unknown };
+        if (signal.aborted) {
+          return;
+        }
         setBundle({ source, report: await registry.importBundle(source, true) });
       } finally {
         setSent(undefined);
