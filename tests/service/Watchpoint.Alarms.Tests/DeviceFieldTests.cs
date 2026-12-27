@@ -75,20 +75,15 @@ public sealed class DeviceFieldTests
     }
 
     [Fact]
-    public void ALM_U_273_The_shared_device_vectors_hold_in_rules_with_and_without_a_state()
+    public void ALM_U_273_The_shared_device_vectors_hold_in_rules()
     {
-        var file = DeviceVectors.Read("capabilities.json");
-        foreach (var (id, type, state, source, result) in file.Vectors)
+        foreach (var v in DeviceVectors.Read(Ids.T0).Vectors)
         {
-            _world.Type = type;
-            _world.State = state;
-            Evaluate(source, file.Types).AsCondition().ShouldBe(result, id);
+            _world.Type = v.Type;
+            _world.Device = v.Of(_world.Device);
+            _world.State = v.State;
+            Evaluate(v.Source, v.CompiledFor, v.Stored).AsCondition().ShouldBe(v.Result, v.Id);
         }
-
-        // What a type has needs no state.
-        _world.Type = file.Types[0];
-        _world.State = null;
-        Evaluate("has(device.lockable) && !has(device.lockable.lockState)", file.Types).AsCondition().ShouldBeTrue();
     }
 
     [Fact]
@@ -167,9 +162,9 @@ public sealed class DeviceFieldTests
 
     private WpValue Value(string expression) => Evaluate(expression).Value;
 
-    private EvalResult Evaluate(string expression, IReadOnlyList<DeviceTypeDefinition>? types = null)
+    private EvalResult Evaluate(string expression, IReadOnlyList<DeviceTypeDefinition>? types = null, bool stored = false)
     {
-        var compiled = _compiler.Compile(expression, new ExpressionEnvironment { DeviceTypes = types ?? [Types.DoorType()] }, ExpectedType.Any);
+        var compiled = _compiler.Compile(expression, new ExpressionEnvironment { DeviceTypes = types ?? [Types.DoorType()], AttributesUnchecked = stored }, ExpectedType.Any);
         compiled.Success.ShouldBeTrue(string.Join("; ", compiled.Diagnostics.Select(d => d.Code)));
         var source = _h.DeviceSource!;
         var result = compiled.Expression!.Evaluate(new EvaluationContext(Ids.T0, SiteTimeZone.FromIana("UTC").Value, Ids.D1, source.Find(Ids.D1, Ids.T0), null, _h.Calendars, source));

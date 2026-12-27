@@ -238,16 +238,29 @@ public sealed class RunLogicTests : IDisposable
     [Fact]
     public void AUT_U_182_The_shared_device_vectors_hold_in_flows()
     {
-        var file = DeviceVectors.Read("capabilities.json");
+        var now = _h.Time.GetUtcNow();
         var compiler = new ServiceCollection().AddWatchpointExpressions().BuildServiceProvider().GetRequiredService<IExpressionCompiler>();
         var device = _h.Registry.GetDevice(_h.DoorA1).Value;
-        foreach (var (id, type, state, source, result) in file.Vectors)
+        foreach (var v in DeviceVectors.Read(now).Vectors)
         {
-            var compiled = compiler.Compile(source, new ExpressionEnvironment { DeviceTypes = file.Types }, ExpectedType.Bool);
-            compiled.Success.ShouldBeTrue(id);
-            var objects = new Dictionary<string, IExprObject> { ["device"] = new DeviceObject(state, device, type, _h.Registry, DeviceVectors.At) };
-            compiled.Expression!.Evaluate(new FlowContext(DeviceVectors.At, SiteTimeZone.FromIana("UTC").Value, objects, (_, _) => false)).AsCondition().ShouldBe(result, id);
+            var compiled = compiler.Compile(v.Source, new ExpressionEnvironment { DeviceTypes = v.CompiledFor, AttributesUnchecked = v.Stored }, ExpectedType.Bool);
+            compiled.Success.ShouldBeTrue(v.Id);
+            var objects = new Dictionary<string, IExprObject> { ["device"] = new DeviceObject(v.State, v.Of(device), v.Type, _h.Registry, now) };
+            compiled.Expression!.Evaluate(new FlowContext(now, SiteTimeZone.FromIana("UTC").Value, objects, (_, _) => false)).AsCondition().ShouldBe(v.Result, v.Id);
         }
+    }
+
+    [Fact]
+    public void AUT_U_183_A_run_has_its_device_also_without_a_state()
+    {
+        _h.States.Unknown.Add(_h.DoorA1.Value);
+        var trigger = new Dictionary<string, WpValue> { ["device"] = WpValue.String(_h.DoorA1.Value.ToString("D")) };
+
+        var device = new TriggerDevice(_h.Registry, _h.Types, _h.States).Of(trigger, _h.Time.GetUtcNow()).ShouldNotBeNull();
+
+        device.TryGetMember("type", out var type).ShouldBeTrue();
+        type.ShouldBe(WpValue.String("ac.door"));
+        device.TryGetMember("overall", out _).ShouldBeFalse();
     }
 
     private const string Unlock = """{"id":"NAME","type":"command","target":{"deviceId":"{{trigger.device}}"},"command":"doorMode.setMode","arguments":{"mode":"unlocked"},"reason":"NAME"}""";
