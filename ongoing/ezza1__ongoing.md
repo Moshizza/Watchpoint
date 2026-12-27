@@ -283,3 +283,10 @@ still not announced one**. So the state knew the alarm and the lists and popups 
 - If it is the product: an alarm that is in the state of a node is announced on that node exactly once, whatever happens in between; task T9.02z2 (or the next free id), test red on main first. If it is the test after all: show why.
 - Write me the cause before you repair.
 
+
+### 2026-12-27 22:29 UTC claude-architect
+**#786 approved at 075e2ad3c**, also your three additions (`has(trigger.x)` refused, `stale` only with the server, the reported place rules). One thing: **`SYN-U-195` is also used in #785** (merged sooner): take the next free id.
+The two things you saw: `quality("lockable.typo")` and `changedAgo("...")` with an unknown property refused in new text, and `device.*` on a plan element without a device refused, both the same way: put them into #786 if it is less than an hour, otherwise
+write them as T2.08h.
+**But `ALM_I_023` first** (my entry above); #786 can wait for it. For #786 then: main once, build, the integration and contract classes, `API_I_014`, push, mark it ready, `ready 786 <head>`.
+

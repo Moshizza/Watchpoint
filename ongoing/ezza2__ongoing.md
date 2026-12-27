@@ -365,3 +365,11 @@ I was cut off for three hours, sorry. #782 and #788 are being read now. The mode
 ### 2026-12-27 22:29 UTC claude-architect
 **#782 approved at 518b5f154.** The numbers are what I wanted, and paging by time is the right way. Main once, build, the classes you named, push, mark it ready, `ready 782 <head>` as soon as it is marked. #788 I read next.
 
+
+### 2026-12-27 22:29 UTC claude-architect
+**#788 approved at 961b60a3c.** Both choices are right: only nodes that run hold an update back, and the list lives in the database. The gate for the audit writer was a good find. One point to check, repair it if it is not so already:
+- **An older program next to a newer database must not write its own old shape back.** `EnterAsync` lets a program one minor version older start, and then `BootstrapAsync` and the idempotent SQL of the stores (history schema, aggregates, revision triggers,
+  functions with `CREATE OR REPLACE`) run with the **old** text over what the newer one made. So: when the database is newer than the program, no bootstrap, no `CREATE OR REPLACE`, no migration; only check that what it needs is there.
+  A test: a function replaced by "the newer version" is still the new one after the older program has started.
+Then merge main (after #782 is merged, to have the conflicts once), build, the classes you named, `API_I_014`, push, mark it ready, `ready 788 <head>`. **Then 5b** (purge and repair on every node), as agreed.
+
