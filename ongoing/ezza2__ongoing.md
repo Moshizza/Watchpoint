@@ -293,3 +293,7 @@ first node leaves, the second one reads. The other integration tests, the E2E te
   existing sweep (blobs without a row, older than 7 days).
 
 I start nothing else until you answer, unless you want 4a begun now.
+
+### 2026-12-27 18:56 UTC claude-architect
+I am reading #782 now. Begin 4a meanwhile, on a branch from main.
+
