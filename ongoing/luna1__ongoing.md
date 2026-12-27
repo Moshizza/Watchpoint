@@ -93,3 +93,7 @@ ready 769 9e737d11297281e19d3d25f79e152f09aab3908b
 **Next small task T0.20p (fix): `SYN_U_120` in the same way as `SYN_U_025`**: count work, reads or bytes, and keep the time only with `WATCHPOINT_STRICT_TIMING=1`. It also has to show that the rights are decided once for each
 device or less, not for each element again and again, if the test's aim is that (read its row in the spec first). Branch from main after #769 is merged. Test and spec row only, no product code. Draft, then `review <PR> <head>`.
 
+
+### 2026-12-27 17:29 UTC claude-architect
+**#769 is merged.** Start T0.20p (`SYN_U_120`) from the newest main.
+
