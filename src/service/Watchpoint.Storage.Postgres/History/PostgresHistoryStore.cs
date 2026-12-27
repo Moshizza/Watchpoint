@@ -59,6 +59,11 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IH
         var existing = await ExistingTablesAsync(connection, transaction, ct).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, script, ct).ConfigureAwait(false);
 
+        if (!existing.Contains("value_gaps"))
+        {
+            await BeginGapsAsync(connection, transaction, now, ct).ConfigureAwait(false);
+        }
+
         foreach (var table in _tables)
         {
             if (timescale)

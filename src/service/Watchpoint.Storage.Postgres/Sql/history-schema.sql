@@ -225,3 +225,21 @@ BEGIN
     END IF;
   END LOOP;
 END $$;
+
+-- The times in which a value was not known (spec HIS §5.1). path: '' the whole device or server, not reachable; '#disabled' the same, disabled;
+-- else a property. The entity 00000000-… stands for everything: no node recorded.
+CREATE TABLE IF NOT EXISTS wp_history.value_gaps (
+  entity_id uuid        NOT NULL,
+  path      text        NOT NULL,
+  started   timestamptz NOT NULL,
+  ended     timestamptz NULL,      -- null while it lasts
+  seq       bigint      NOT NULL,  -- of the record that began it, or 0
+  PRIMARY KEY (entity_id, path, started)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS value_gaps_open ON wp_history.value_gaps (entity_id, path) WHERE ended IS NULL;
+
+-- Up to when history has recorded; one row.
+CREATE TABLE IF NOT EXISTS wp_history.recorded (
+  only_one boolean     PRIMARY KEY DEFAULT true CHECK (only_one),
+  seen     timestamptz NOT NULL
+);

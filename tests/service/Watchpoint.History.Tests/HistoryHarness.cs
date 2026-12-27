@@ -29,7 +29,7 @@ internal sealed class HistoryHarness : IDisposable
 
     public static readonly DeviceId Door2 = Watchpoint.Testing.Ids.TestIds.Device(2);
 
-    public static readonly ServerId Server = Watchpoint.Testing.Ids.TestIds.Server(1);
+    public static readonly ServerId Server = Watchpoint.Testing.Ids.TestIds.Server(7);
 
     public static readonly TypeRef DoorType = new(TypeId.FromTrusted("ac.door"), new SemVersion(1, 0, 0));
 

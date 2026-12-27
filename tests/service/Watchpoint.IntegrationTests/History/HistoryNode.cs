@@ -3,6 +3,7 @@ using Npgsql;
 using Watchpoint.History;
 using Watchpoint.History.Contracts;
 using Watchpoint.History.Internal;
+using Watchpoint.History.Internal.Gaps;
 using Watchpoint.History.Internal.Lag;
 using Watchpoint.History.Internal.Policies;
 using Watchpoint.History.Internal.Queries;
@@ -97,7 +98,9 @@ internal sealed class HistoryNode : IAsyncDisposable
         var registry = Pipeline.Registry;
         var enrichment = new DictionaryEnrichment(Devices);
         var policies = new PolicyResolver(new NoCatalog(), Store, Settings, TimeProvider.System);
-        var writers = new HistoryWriters(registry, enrichment, new NoCatalog(), Store, policies, new LastStoredCache(1000), _loggers);
+        var gaps = new GapRecorder(Store);
+        var watch = new RecordingWatch(Store, gaps, Settings, TimeProvider.System, _loggers.CreateLogger<RecordingWatch>());
+        var writers = new HistoryWriters(registry, enrichment, new NoCatalog(), Store, policies, new LastStoredCache(1000), _loggers, null, gaps, watch);
         var lag = new LagMonitor(Settings, TimeProvider.System, _metrics, _loggers.CreateLogger<LagMonitor>(), Pipeline.Writer, registry);
         var consumers = factory?.Invoke(Pipeline.Consumers) ?? Pipeline.Consumers;
         var runner = new ConsumerRunner(consumers, registry, Settings, TimeProvider.System, _metrics, lag, _loggers.CreateLogger<ConsumerRunner>(), gate: gate);

@@ -1,6 +1,5 @@
 using Shouldly;
 using Watchpoint.History.Internal.Gaps;
-using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
@@ -15,9 +14,6 @@ public sealed class HistoryGapTests
     private const string Kept = "analog.value";
 
     private static readonly Guid _door = HistoryHarness.Door.Value;
-
-    /// <summary>Not the harness' one, whose id is that of the door.</summary>
-    private static readonly ServerId _server = Watchpoint.Testing.Ids.TestIds.Server(7);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -34,7 +30,7 @@ public sealed class HistoryGapTests
             Health(h, 1, Connectivity.Online, 0), h.Property(2, Kept, WpValue.Decimal(5), ts: At(0)),
             Health(h, 3, Connectivity.Unknown, 1), Health(h, 4, Connectivity.Offline, 2), Health(h, 5, Connectivity.Degraded, 3),
             h.Property(6, Kept, WpValue.Decimal(5), Quality.Uncertain, ts: At(4)), h.Property(7, Kept, WpValue.Decimal(6), ts: At(5)),
-            h.Record(8, RecordKinds.Health, new HealthRecordBody(Connectivity.Unknown, [], null), server: _server, ts: At(6)),
+            h.Record(8, RecordKinds.Health, new HealthRecordBody(Connectivity.Unknown, [], null), server: HistoryHarness.Server, ts: At(6)),
             h.Property(9, "analog.off", WpValue.Decimal(1), ts: At(7)), h.Property(10, "analog.off", WpValue.Decimal(2), ts: At(8)),
         ], Ct);
 
@@ -44,15 +40,15 @@ public sealed class HistoryGapTests
         [
             new HistoryGap(_door, HistoryGaps.Unreachable, At(1), At(3), 3),
             new HistoryGap(_door, Kept, At(4), At(5), 6),
-            new HistoryGap(_server.Value, HistoryGaps.Unreachable, At(6), null, 8),
+            new HistoryGap(HistoryHarness.Server.Value, HistoryGaps.Unreachable, At(6), null, 8),
             new HistoryGap(_door, "analog.off", At(7), null, 9),
         ], ignoreOrder: true);
 
         // What lasts is ended by a later batch; nothing is written for what is known already.
         await writer.WriteAsync([Health(h, 11, Connectivity.Online, 9), h.Property(12, "analog.off", WpValue.Decimal(3), ts: At(9)), h.Property(13, Kept, WpValue.Decimal(7), ts: At(9))], Ct);
         h.Store.GapWrites.Count.ShouldBe(1);
-        await writer.WriteAsync([h.Record(14, RecordKinds.Health, new HealthRecordBody(Connectivity.Online, [], null), server: _server, ts: At(10))], Ct);
-        h.Store.GapWrites[1].Ends.ShouldBe([new HistoryGapEnd(_server.Value, HistoryGaps.Unreachable, At(10), 14)]);
+        await writer.WriteAsync([h.Record(14, RecordKinds.Health, new HealthRecordBody(Connectivity.Online, [], null), server: HistoryHarness.Server, ts: At(10))], Ct);
+        h.Store.GapWrites[1].Ends.ShouldBe([new HistoryGapEnd(HistoryHarness.Server.Value, HistoryGaps.Unreachable, At(10), 14)]);
         h.Store.GapWrites[1].Gaps.ShouldBeEmpty();
     }
 

@@ -59,7 +59,9 @@ public static class HistoryModule
         services.AddSingleton<Internal.Gaps.GapRecorder>();
         services.AddSingleton<Internal.Gaps.RecordingWatch>();
         services.AddSingleton<HistoryWriters>();
-        services.AddSingleton<IHistoryQueries, HistoryQueries>();
+        services.AddSingleton<HistoryQueries>();
+        services.AddSingleton<IHistoryQueries>(sp => sp.GetRequiredService<HistoryQueries>());
+        services.AddSingleton<IKnownValues>(sp => sp.GetRequiredService<HistoryQueries>());
         services.AddSingleton<HistorySeriesReader>();
         services.AddSingleton<Internal.Retention.HistoryPassLog>();
         services.AddSingleton<IHistoryMaintenance, Internal.Retention.HistoryMaintenance>();
