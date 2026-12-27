@@ -17,6 +17,12 @@ public sealed class ExpressionEnvironment
     /// <summary>Gets or sets the device types in scope for the <c>device</c> variable (e.g. types matched by an alarm rule).</summary>
     public IReadOnlyList<DeviceTypeDefinition> DeviceTypes { get; init; }
 
+    /// <summary>
+    /// Gets a value indicating whether <c>device.attributes.&lt;key&gt;</c> is not checked: neither the key nor its type (spec EXP §4.5). Only for something stored that does
+    /// not compile with the real types: it is evaluated as it always was, and its module reports it.
+    /// </summary>
+    public bool AttributesUnchecked { get; init; }
+
     /// <summary>Gets or sets the event definition if evaluating in an event trigger context.</summary>
     public EventDefinition? Event { get; init; }
 

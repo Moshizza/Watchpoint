@@ -311,7 +311,8 @@ internal sealed class DraftService(
     /// the draft. Drafts up to <c>ValidationChunkSize</c> entries are validated when <paramref name="validate"/>; larger ones keep the
     /// problems of the entries not touched and are validated by a job (<see cref="StartValidation"/>).
     /// </summary>
-    public async Task<Result<Draft>> AddEntriesAsync(DraftId id, UserId actor, long expectedVersion, IReadOnlyList<EntryRequest> requests, bool validate, CancellationToken ct)
+    public async Task<Result<Draft>> AddEntriesAsync(DraftId id, UserId actor, long expectedVersion, IReadOnlyList<EntryRequest> requests, bool validate, CancellationToken ct,
+        IReadOnlyCollection<Guid>? requiredFiles = null)
     {
         ArgumentNullException.ThrowIfNull(requests);
         if (!(await OpenAsync(id, actor, expectedVersion, ct).ConfigureAwait(false)).TryGetValue(out var draft, out var error))
@@ -376,10 +377,18 @@ internal sealed class DraftService(
         var keptIds = entries.Where(e => e.Content is not null).SelectMany(e => DraftSecrets.ReferencesIn(e.Content!.Value)).ToHashSet();
         var secretRefs = oldSecrets.Where(s => keptIds.Contains(s.Secret)).Concat(created).ToList();
         var next = draft with { Entries = entries, Problems = problems, UpdatedAt = now, Version = draft.Version + 1 };
-        if (!await repository.TryReplaceAsync(next, draft.Version, secretRefs, ct).ConfigureAwait(false))
+        try
+        {
+            if (!await repository.TryReplaceAsync(next with { RequiredFiles = requiredFiles ?? [] }, draft.Version, secretRefs, ct).ConfigureAwait(false))
+            {
+                await secrets.DeleteAsync(id, created, ct).ConfigureAwait(false);
+                return await ConflictAsync(id, draft.Version, ct).ConfigureAwait(false);
+            }
+        }
+        catch (DraftFileGoneException gone)
         {
             await secrets.DeleteAsync(id, created, ct).ConfigureAwait(false);
-            return await ConflictAsync(id, draft.Version, ct).ConfigureAwait(false);
+            return Error.Conflict(ConfigurationErrors.ImportFileGone, ("file", gone.File.ToString("D")));
         }
 
         await secrets.DeleteAsync(id, oldSecrets.Where(s => !keptIds.Contains(s.Secret)), ct).ConfigureAwait(false);

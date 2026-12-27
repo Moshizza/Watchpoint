@@ -117,7 +117,8 @@ internal abstract class AlarmObjectType(string type) : IConfigurableObjectType
     /// <param name="problems">The rule problems.</param>
     /// <returns>The configuration problems.</returns>
     protected static IReadOnlyList<Problem> FromRule(IEnumerable<(string Code, string Path, IReadOnlyDictionary<string, object?> Args)> problems) =>
-        [.. problems.Where(p => p.Code != AlarmErrors.RuleProcedureUnknown).Select(p => Error(p.Code, p.Path, p.Args))];
+        [.. problems.Where(p => p.Code != AlarmErrors.RuleProcedureUnknown)
+            .Select(p => Error(p.Code, p.Path, p.Args) is var problem && p.Code == AlarmErrors.RuleAttributesUnchecked ? problem with { Severity = ProblemSeverity.Warning } : problem)];
 
     /// <summary>The problems with automations. One that is gone is a missing reference, which CFG reports; what a rollback brings back may not fit any more, but nobody gets a right by it.</summary>
     /// <param name="errors">The problems.</param>
@@ -150,7 +151,7 @@ internal sealed class AlarmRuleObjectType(AlarmRuleService rules, RuleAutomation
 
     /// <inheritdoc />
     protected override IReadOnlyList<Problem> Check(DraftEntry entry, JsonElement content, IDraftView draft) =>
-        [.. FromRule(rules.Validate(AlarmDocuments.ReadRule(entry.Ref.Id, entry.BaseVersion ?? 0, content), draft.Entries).Problems.Select(p => (p.Code, p.Path, p.Args))),
+        [.. FromRule(rules.Validate(AlarmDocuments.ReadRule(entry.Ref.Id, entry.BaseVersion ?? 0, content), draft.Entries, draft.IsRollback).Problems.Select(p => (p.Code, p.Path, p.Args))),
             .. FromAutomations(automations.Check(AlarmDocuments.ReadRule(entry.Ref.Id, entry.BaseVersion ?? 0, content), draft.Actor, draft).Problems, draft)];
 
     /// <inheritdoc />

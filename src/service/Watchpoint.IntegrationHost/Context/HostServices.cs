@@ -6,29 +6,6 @@ using Watchpoint.Integrations.Loading;
 
 namespace Watchpoint.IntegrationHost.Context;
 
-/// <summary>The connection store, held by the node (authoritative, replicated): every call is a context request (IHO §5.3).</summary>
-internal sealed class HostStore(string instance, HostSession session) : IConnectionStore
-{
-    public async ValueTask<byte[]?> GetAsync(string key, CancellationToken ct)
-    {
-        var reply = await CallAsync(new ContextRequest { StoreGet = key }, ct).ConfigureAwait(false);
-        return reply.Value is { HasValue: true } value ? value.Value.ToByteArray() : null;
-    }
-
-    public async ValueTask SetAsync(string key, ReadOnlyMemory<byte> value, CancellationToken ct) =>
-        await CallAsync(new ContextRequest { StoreSet = new StoreSet { Key = key, Value = Google.Protobuf.ByteString.CopyFrom(value.Span) } }, ct).ConfigureAwait(false);
-
-    public async ValueTask DeleteAsync(string key, CancellationToken ct) =>
-        await CallAsync(new ContextRequest { StoreDelete = key }, ct).ConfigureAwait(false);
-
-    private async Task<ContextReply> CallAsync(ContextRequest request, CancellationToken ct)
-    {
-        request.InstanceId = instance;
-        var reply = await session.CallContextAsync(request, ct).ConfigureAwait(false);
-        return reply.Error is { } error ? throw new InvalidOperationException(error.Code + ": " + string.Join(", ", error.Args?.Entries.Select(a => $"{a.Key}={a.Value}") ?? [])) : reply;
-    }
-}
-
 /// <summary>
 /// Secrets, asked of the node one at a time (IHO §5.3): the node refuses fields the connection does not declare. The reply's
 /// buffer is zeroed once the value is copied into the <see cref="ConnectorSecret"/> (which zeroes its own copy on dispose).

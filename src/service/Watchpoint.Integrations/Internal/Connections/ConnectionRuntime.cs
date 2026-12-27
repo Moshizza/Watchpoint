@@ -1883,7 +1883,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     /// The store of a version on trial: once it reported <c>Connected</c>, that fact is stored before it can move a cursor, so
     /// that no rollback, after a crash or not, rewinds over recorded events.
     /// </summary>
-    private sealed class TrialStore(IConnectionStore inner, Instance instance, Func<Task> connected) : IConnectionStore
+    private sealed class TrialStore(IConnectionStore inner, Instance instance, Func<Task> connected) : IConnectionStore, IConditionalStore
     {
         public ValueTask<byte[]?> GetAsync(string key, CancellationToken ct) => inner.GetAsync(key, ct);
 
@@ -1897,6 +1897,12 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         {
             await NoteAsync().ConfigureAwait(false);
             await inner.DeleteAsync(key, ct).ConfigureAwait(false);
+        }
+
+        public async ValueTask<bool> ReplaceAsync(string key, ReadOnlyMemory<byte>? value, IReadOnlyCollection<byte[]> known, CancellationToken ct)
+        {
+            await NoteAsync().ConfigureAwait(false);
+            return await ((IConditionalStore)inner).ReplaceAsync(key, value, known, ct).ConfigureAwait(false);
         }
 
         private Task NoteAsync() => instance.ReportedConnected ? connected() : Task.CompletedTask;

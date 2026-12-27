@@ -58,7 +58,7 @@ internal sealed class DryRuns(AutomationCatalog catalog, FlowCompiler compiler, 
         }
 
         // A calendar that only the draft has is no error here: it is never active, and the trace says so.
-        var compilation = request.Document is { } document ? compiler.Compile(id.Value, document, _ => true) : new Compilation(live!.Compiled, live.Automation, live.Problems, []);
+        var compilation = request.Document is { } document ? compiler.Compile(id.Value, document, _ => true, live is null ? null : live.Unchecked.Contains) : new Compilation(live!.Compiled, live.Automation, live.Problems, []);
         var tested = new LiveAutomation(id, 0, default, compilation.Compiled, []) { Automation = compilation.Automation };
         if (new[] { live, tested }.OfType<LiveAutomation>().Any(a => !control.May(tester, AutomationPermissions.ConfigEdit, a)))
         {

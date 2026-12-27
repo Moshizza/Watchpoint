@@ -211,7 +211,7 @@ internal sealed class TabularImporter(DraftService drafts, IConfigObjectTypeRegi
 
         await drafts.StoreProblemsAsync(filled, found, ct).ConfigureAwait(false);
         ConfigurationLog.Imported(logger, draft.Id.Value, actor.Value, creates, updates);
-        await audit.RecordAsync(logger, "config.imported", draft.Id.Value, a => a.ImportedAsync(draft.Id, actor, FormatName(format), [.. entries.Select(e => e.Ref)], CancellationToken.None))
+        await audit.RecordAsync(logger, "config.imported", draft.Id.Value, a => a.ImportedAsync(draft.Id, actor, FormatName(format), [.. entries.Select(e => e.Ref)], null, CancellationToken.None))
             .ConfigureAwait(false);
         return new TableImportResult(dataRows, creates, updates, sorted, draft.Id);
     }

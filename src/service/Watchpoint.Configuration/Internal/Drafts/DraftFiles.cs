@@ -40,7 +40,16 @@ internal sealed class DraftFiles(IConfigObjectTypeRegistry types, IFileStore? st
             }
         }
 
+        if (draft.RequiredFiles.FirstOrDefault(id => wanted.All(w => w.File.Value != id)) is var gone && gone != Guid.Empty)
+        {
+            throw new DraftFileGoneException(gone);
+        }
+
         // A file deleted between the two steps refuses the whole replacement and leaves the references as they were.
-        await references.ReplaceForEntityAsync(OwnerModule, EntityType, draft.Id.Value, wanted, connection, transaction, ct).ConfigureAwait(false);
+        var replaced = await references.ReplaceForEntityAsync(OwnerModule, EntityType, draft.Id.Value, wanted, connection, transaction, ct).ConfigureAwait(false);
+        if (!replaced.IsSuccess && draft.RequiredFiles.Count > 0)
+        {
+            throw new DraftFileGoneException(draft.RequiredFiles.First());
+        }
     }
 }
