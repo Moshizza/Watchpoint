@@ -52,9 +52,6 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
     /// <inheritdoc />
     public void Dispose() => _gate.Dispose();
 
-    /// <summary>The keys of the rules in force that ask for a capability, <c>has(device.capability)</c>: until T2.08f that was never true in a rule.</summary>
-    public IReadOnlyList<string> CheckingCapabilities => [.. rules.Index.Rules.Where(r => r.ChecksCapability).Select(r => r.Rule.Key).Order(StringComparer.Ordinal)];
-
     /// <summary>Loads every stored rule and override into the engine (start-up, and when another node changed them).</summary>
     /// <param name="ct">Cancellation.</param>
     /// <returns>The rules that did not compile (they stay stored, but do not run).</returns>

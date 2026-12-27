@@ -77,9 +77,6 @@ internal static partial class AlarmsLog
     [LoggerMessage(EventId = 2656, Level = LogLevel.Warning, Message = "Rule {Key} ({RuleId}) uses attributes of devices in a way that does not fit their type; it goes on as before until its conditions are corrected: {Paths}")]
     public static partial void RuleAttributesUnchecked(ILogger logger, string? key, Guid ruleId, string paths);
 
-    [LoggerMessage(EventId = 2657, Level = LogLevel.Information, Message = "These rules ask whether a device has a capability, which is true since this version when its type has it: {Rules}")]
-    public static partial void RulesCheckCapabilities(ILogger logger, string rules);
-
     [LoggerMessage(EventId = 2647, Level = LogLevel.Error, Message = "The rules limited to places could not be compiled again after a device change")]
     public static partial void PlacesRecompileFailed(ILogger logger, Exception exception);
 

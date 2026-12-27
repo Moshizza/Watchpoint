@@ -56,9 +56,6 @@ internal sealed partial record CompiledRule(AlarmRule Rule, IReadOnlyDictionary<
     /// <summary>Gets a value indicating whether a rule expression reads what the registry knows of the device: it changes without a record of the device.</summary>
     public bool RegistryDependent { get; } = Expressions.Values.Any(UsesRegistry);
 
-    /// <summary>Gets a value indicating whether a rule expression asks for a capability, <c>has(device.capability)</c>.</summary>
-    public bool ChecksCapability { get; } = Expressions.Values.Any(e => e.ReferencedCapabilities.Count > 0);
-
     /// <summary>Gets a value indicating whether the condition that ends the alarm depends on time.</summary>
     public bool EndTimeDependent { get; } = Expressions.TryGetValue(EndCondition, out var end) && UsesTime(end);
 

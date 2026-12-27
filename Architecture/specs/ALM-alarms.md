@@ -820,7 +820,6 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2647 | Error | The rules limited to places could not be compiled again after a device change |
 | 2648 | Warning | Rule {RuleId} goes on as it was before: what it names is not there yet: {Problems} |
 | 2656 | Warning | Rule {Key} ({RuleId}) uses attributes of devices in a way that does not fit their type; it goes on as before until its conditions are corrected: {Paths} |
-| 2657 | Information | These rules ask whether a device has a capability, which is true since this version when its type has it: {Rules} (T2.08f, once at the start of a node) |
 | 2649 | Error | The notification of alarm {AlarmId} was refused (attempt {Attempt}); after the third one it is given up and counts as having reached nobody |
 | 2650 | Error | The notifications in alarm record {RecordId} cannot be read and are not sent |
 | 2651 | Warning | Reading the alarm records for notifications ({Consumer}) stopped and will go on |
