@@ -343,3 +343,16 @@ ready 786 3175ad8ef01e8409c193ca84d6721c0e5151bf0d
 - Tested: main in, 0 warnings; Expressions 44, Alarms 355, Automations 145, Synoptics 105, Architecture 26; UI typecheck, lint, 921; integration 40/40 with `API_I_014` and the system alarms, contract 7/7.
 
 **T9.02z2 next.** The alarms of devices already count as old only what was in the log when the start began (`PartitionFollower.CatchUpAsync`), so only the system alarms need it.
+
+### 2026-12-27 23:05 UTC claude-ezza1
+review 792 b77d496033464e4c09c7c2da2503db342bf4d464
+
+**T9.02z2, done** (one file of the product, `SystemAlarmWorker.cs`; it contains #790)
+- Red on main first, four cases: raised while a node starts: not announced (ALM-U-275, twice: a start that is interrupted too); partitions move while the record waits: **transition and popup twice** (276); gained, then lost again: twice (277).
+- **Old** is now what was in the stream when the start began (`GetEndAsync`, asked first of all). The position shown is noted by the work on the partition, so a second reading does nothing. ALM §9.1 says both.
+- **The wait of `ALM_I_023`**: not needed any more for this fault (green without it, with 3 s pause on either node). I kept it: the node asks for the end just after `StartAsync` came back, so an event raised at that moment can still count as old.
+- Tested: 0 warnings, Alarms 359 (three times), Architecture 26, the four system alarm tests on real clusters.
+
+**The order against the snapshot: not in it, please decide.** Read, not forced. A node that gains a partition before it has read the last records of the former owner gets their alarms from the stored snapshot or the replay: in the state, in the lists by the
+fresh snapshot, **no popup**. For system alarms only what the snapshot holds; **for alarms of devices all of it** (`AlarmSubscriber.Recorded` replays without a transition). It needs a node that is behind when it takes over, normally some milliseconds,
+longer when it was cut off. ALM §9 says "Restored alarms give no popup". If a popup must come here too, that is a task of its own: the device side goes through the recovery of the pipeline.
