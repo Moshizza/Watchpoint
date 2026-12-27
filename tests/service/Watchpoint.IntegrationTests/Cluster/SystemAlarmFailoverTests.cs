@@ -243,7 +243,7 @@ public sealed class SystemAlarmFailoverTests
         private readonly AlarmRuntime _runtime;
         private readonly GlobalSystemAlarmLog _log;
         private readonly SystemAlarmWorker _worker;
-        private readonly SystemAlarmProcessor _processor;
+        private readonly FollowSeen _consumers;
         private readonly SystemEventPublisher _events;
 
         private Node(ClusterTestNode cluster, IReadOnlyList<AlarmRule> stored, Actions? actions, IAlarmAuthorizer? authorizer)
@@ -266,7 +266,7 @@ public sealed class SystemAlarmFailoverTests
             _log = new GlobalSystemAlarmLog(services.GetRequiredService<IEventLogWriter>(), cluster.Ownership);
             _runtime = new AlarmRuntime(rules, codec, registry, _log);
             _runtime.Transitioned += t => Announced.Enqueue($"{t.Alarm.RuleKey}:{t.Kind}");
-            _processor = new SystemAlarmProcessor(rules, evaluators, _runtime, new PipelineAlarmPartitions(services.GetRequiredService<IPartitionDispatcher>()), cluster.Ownership);
+            var processor = new SystemAlarmProcessor(rules, evaluators, _runtime, new PipelineAlarmPartitions(services.GetRequiredService<IPartitionDispatcher>()), cluster.Ownership);
             var rights = new AlarmActionRights(authorizer ?? new Allowed());
             Service = new AlarmService(_runtime, services.GetRequiredService<IPartitionOperations>(), rights, TimeProvider.System);
             if (actions is not null)
@@ -274,7 +274,8 @@ public sealed class SystemAlarmFailoverTests
                 actions.Handler = new AlarmActionHandler(_runtime, rights, TimeProvider.System, _log);
             }
 
-            _worker = new SystemAlarmWorker(services.GetRequiredService<ILogConsumerFactory>(), services.GetRequiredService<IEventLogReader>(), registry, _processor, _log,
+            _consumers = new FollowSeen(services.GetRequiredService<ILogConsumerFactory>());
+            _worker = new SystemAlarmWorker(_consumers, services.GetRequiredService<IEventLogReader>(), registry, processor, _log,
                 services.GetRequiredService<ILoggerFactory>().CreateLogger<SystemAlarmWorker>(), cluster.Ownership);
         }
 
@@ -313,7 +314,7 @@ public sealed class SystemAlarmFailoverTests
         /// Whether the node has read what was in the stream at its start. An alarm raised before that is in its state, and the lists get one fresh snapshot
         /// instead of the transition (spec ALM §9.1).
         /// </summary>
-        public bool Follows => _processor.AppliedSequence is not null;
+        public bool Follows => _consumers.Followed;
 
         /// <summary>What the live lists of this node got.</summary>
         public System.Collections.Concurrent.ConcurrentQueue<string> Announced { get; } = [];
@@ -329,6 +330,23 @@ public sealed class SystemAlarmFailoverTests
             await _log.StopAsync(CancellationToken.None);
             _worker.Dispose();
             _log.Dispose();
+        }
+    }
+
+    /// <summary>The consumers of a node, and whether one of them follows a stream already.</summary>
+    private sealed class FollowSeen(ILogConsumerFactory inner) : ILogConsumerFactory
+    {
+        private volatile bool _followed;
+
+        public bool Followed => _followed;
+
+        public ILogConsumer CreateDurable(string name, LogStream stream, IReadOnlyList<string> kindFilter, LogConsumerOptions options) =>
+            inner.CreateDurable(name, stream, kindFilter, options);
+
+        public IAsyncEnumerable<LogFollowerBatch> FollowAsync(LogStream stream, IReadOnlyList<string> kindFilter, long? fromSequence, int maxBatch, TimeSpan pollInterval, CancellationToken ct)
+        {
+            _followed = true;
+            return inner.FollowAsync(stream, kindFilter, fromSequence, maxBatch, pollInterval, ct);
         }
     }
 
