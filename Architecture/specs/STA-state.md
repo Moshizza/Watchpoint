@@ -238,7 +238,8 @@ public sealed record StateChange(Guid EntityId, long Sequence, IReadOnlyList<Pro
   ids. It looks at the states first. When at most 1,000 entities meet the condition, REG is asked about those only (`DeviceQuery.Ids`); when more do, or
   when there is no condition, REG is asked for all ids matching `Devices` and the states are looked up until the page is full. REG applies the filters
   and the rights in both cases, so the way chosen never changes the result. A query over 50,000 entities that none of them meets takes < 20 ms, reads
-  no device and allocates nothing for each entity (STA-U-031, STA-U-102, #641).
+  no device and allocates nothing for each entity (STA-U-031, STA-U-102, #641). A narrow filter (one server) with a rare condition also
+  looks at every state: about 16 ms, where asking REG first would take less; that is accepted.
 - `Query` returns `Result<Page<DeviceState>>`, not a bare `Page` (fixed in T1.11: §5's sketch
   returned a bare `Page<DeviceState>`, but `state.query.invalid_condition` — raised when `Where`
   names a property no known type declares — has nowhere else to surface from an `IStateReader`
