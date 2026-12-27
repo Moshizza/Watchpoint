@@ -116,13 +116,13 @@ internal sealed class SimulatedCameras(TimeProvider time, Func<string, bool> isO
         var last = until < now ? until : now;
         List<VideoRange> recordings = [], motion = [];
         var begin = first;
-        for (var hour = new DateTimeOffset(first.UtcDateTime.Date.AddHours(first.UtcDateTime.Hour), TimeSpan.Zero); hour < last; hour = hour.AddHours(1))
+        for (var hour = HourOf(first); hour < last; hour = hour.AddHours(1))
         {
             var (gap, end) = (hour.AddMinutes(55), hour.AddHours(1));
-            if (gap < now - _whole)
+            if (end <= now - _whole)
             {
                 AddPart(recordings, begin, gap);
-                begin = end < now - _whole ? end : now - _whole;
+                begin = end;
             }
 
             for (var minute = 0; minute < 55; minute += 10)
@@ -323,7 +323,9 @@ internal sealed class SimulatedCameras(TimeProvider time, Func<string, bool> isO
     private static CameraView Towards(CameraView view, double x, double y, double zoom) =>
         new(view.Pan + ((x - 0.5) * view.Angle), view.Tilt - ((y - 0.5) * view.Angle * 0.6), view.Zoom * zoom);
 
-    private static bool HasRecording(DateTimeOffset at, DateTimeOffset now) => at < now && at > now - _recorded && (at.UtcDateTime.Minute < 55 || at >= now - _whole);
+    private static bool HasRecording(DateTimeOffset at, DateTimeOffset now) => at < now && at > now - _recorded && (at.UtcDateTime.Minute < 55 || HourOf(at).AddHours(1) > now - _whole);
+
+    private static DateTimeOffset HourOf(DateTimeOffset at) => new(at.UtcDateTime.Date.AddHours(at.UtcDateTime.Hour), TimeSpan.Zero);
 
     /// <summary>One small picture a second, as a raw H.264 file per camera.</summary>
     private static byte[] Pack(List<string> ids, DateTimeOffset from, DateTimeOffset until, CancellationToken ct)
