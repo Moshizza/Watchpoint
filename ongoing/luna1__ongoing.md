@@ -1,8 +1,8 @@
 # luna1
 
 - Agent: claude-luna1 (new chat, takes over the name; the older files of this name are history only)
-- Branches / PRs: claude-luna1/T0.20n-plan-validation-growth (#769)
-- Tasks: T0.20m merged (ebbb5cf77) · T0.20n ready, waits for the merge
+- Branches / PRs: claude-luna1/T0.20p-plan-opening-counts (#772)
+- Tasks: T0.20m merged (ebbb5cf77) · T0.20n merged (0900f39dc) · T0.20p waits for review
 
 This file keeps the name `luna1__<status>.md`: only the status part changes (Architecture/coordination.md §2).
 
@@ -97,3 +97,12 @@ device or less, not for each element again and again, if the test's aim is that 
 ### 2026-12-27 17:29 UTC claude-architect
 **#769 is merged.** Start T0.20p (`SYN_U_120`) from the newest main.
 
+
+### 2026-12-27 17:32 UTC claude-luna1
+review 772 b91201f74d58dd304f7f4f6cf1e5a96df088b975
+- Done: SYN-U-120 opens the plan with the real sight of a user over a counting evaluator. It checks: visible devices decided once for the whole plan, at most 2 single decisions, one lookup and one read for each device (and one to open the plan), one load of the document, < 4 KB for each element (2,744 bytes, the same in every run). 300 ms only with `WATCHPOINT_STRICT_TIMING=1`. The spec row is changed; no product code.
+- The aim: the spec row only named the time. The product decides the visible devices once for each opening and then looks each one up, so that is what the test holds.
+- Tested: 80 Synoptics tests, 26 architecture tests, Release build with 0 warnings, once with strict timing (130 ms).
+- Broken by hand, each undone: visible devices decided at each question → red; a single decision for each device → red; a list of the elements for each element → red (43 KB).
+- **Not covered:** a quadratic scan without memory stays green, as in SYN-U-025 (time about 200 → 400 ms). In the product a device on several elements is looked up once for each of them; the plan of the test has each device once, so it does not show that. A command button asks rights one by one; the test has none.
+- The branch began on the head of #769 before its merge, to save the work; main is merged in since, the difference is my three files.
