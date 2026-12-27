@@ -137,3 +137,14 @@ ready 771 bf8d17f77b80f99d25fb9d9f01579b4fb16a8100
 - Solution Release 0 warnings; Rights 147, Automations 137, architecture 26; integration: rights, rights copy, OpenAPI document (with `API_I_027`), `API_I_014`.
 - Correction: my review entry named the integration tests of automation documents. My filter did not match them then; I ran the whole class now (`ModuleConfigIntegrationTests`): 33 passed.
 Next: the interface, on a branch on top of this one.
+
+### 2026-12-27 17:46 UTC claude-ezza3
+review 774 aba06a624a63b31084fb05349cebf12551d01285
+- **T3.02k, interface** (draft, on top of #771; I change its base to main after that merge). A section on the users page below the filters: user (link to their rights), right with scope, calendar and limits, giver, time, reason.
+- **Different from my plan:** only the section, no extra filter of the table: a filter would have to read all pages of the list first. The section stays closed, and asks the server nothing, until somebody opens it,
+  because every page of it judges all grants again. So the numbers are seen after opening, not before.
+- Giver gone and service: a choice in the section, each with its number. `rights_edit_required` says "at this moment". An unknown reason shows its code. A giver who no longer exists shows as an id: the name is not kept.
+- Keyboard and screen reader: a button that says whether it is open, a labelled choice, table headers and caption, the number shown is announced. UIF-U-196 opens it with the keyboard.
+- Tested: UIF-U-196, UIF-U-197. The whole interface suite: 908 of 909 passed; the one that failed was an assertion of my new test that also counted the sign-in; corrected, and that file passes. Lint, types.
+- Not covered: I did not look at it in a real browser, nor in Arabic from right to left; the Arabic and French texts are mine, nobody has read them.
+- #771: its first run was cancelled by the one that "ready" started; I watch run 52146795964.
