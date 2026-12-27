@@ -73,8 +73,7 @@ internal sealed class DeviceObject(DeviceState state, Device device, DeviceTypeD
 
     /// <inheritdoc />
     public bool HasMember(string name) =>
-        name.Contains('.', StringComparison.Ordinal) ? TryGetMember(name, out var value) && value.Kind != WpValueKind.Null
-        : type.Capabilities.Keys.Any(c => c.Value == name) || TryGetMember(name, out _);
+        (TryGetMember(name, out var value) && value.Kind != WpValueKind.Null) || type.Capabilities.Keys.Any(c => c.Value == name);
 
     /// <inheritdoc />
     public bool TryCallMethod(string name, IReadOnlyList<WpValue> arguments, out WpValue result)

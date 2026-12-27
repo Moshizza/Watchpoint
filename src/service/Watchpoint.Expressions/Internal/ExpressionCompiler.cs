@@ -63,6 +63,7 @@ internal sealed class ExpressionCompiler : IExpressionCompiler
             checker.ReferencedRefs,
             checker.UsesNow,
             checker.ReferencedCalendars,
+            checker.ReferencedCapabilities,
             ctx =>
             {
                 var evaluator = new Evaluator(ctx);

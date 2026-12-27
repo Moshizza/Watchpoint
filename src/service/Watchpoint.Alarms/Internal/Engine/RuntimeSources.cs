@@ -64,7 +64,12 @@ internal sealed class DeviceStateObject(DeviceState? state, Device? device, IReg
         return known is not null;
     }
 
-    public bool HasMember(string name) => TryGetMember(name, out var v) && v.Kind != WpValueKind.Null;
+    /// <summary>Whether a value is known, or the type has the capability (EXP §4.4); a type that is gone from the catalogue has none.</summary>
+    /// <param name="name">The member or the capability.</param>
+    /// <returns>Whether it is there.</returns>
+    public bool HasMember(string name) =>
+        (TryGetMember(name, out var v) && v.Kind != WpValueKind.Null)
+        || ((device?.Type ?? state?.Type) is { } type && catalog.Get(type).TryGetValue(out var definition, out _) && definition.Capabilities.Keys.Any(c => c.Value == name));
 
     public bool TryCallMethod(string name, IReadOnlyList<WpValue> arguments, out WpValue result)
     {

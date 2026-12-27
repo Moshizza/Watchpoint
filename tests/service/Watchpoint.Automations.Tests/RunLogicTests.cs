@@ -1,12 +1,16 @@
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Automations.Contracts;
 using Watchpoint.Automations.Internal.Compile;
 using Watchpoint.Automations.Internal.Engine;
 using Watchpoint.Commands.Contracts;
+using Watchpoint.Expressions;
+using Watchpoint.Expressions.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Testing.Shared;
 using Xunit;
 
 namespace Watchpoint.Automations.Tests;
@@ -228,6 +232,21 @@ public sealed class RunLogicTests : IDisposable
         })
         {
             Holds(condition).ShouldBeTrue(condition);
+        }
+    }
+
+    [Fact]
+    public void AUT_U_182_The_shared_device_vectors_hold_in_flows()
+    {
+        var file = DeviceVectors.Read("capabilities.json");
+        var compiler = new ServiceCollection().AddWatchpointExpressions().BuildServiceProvider().GetRequiredService<IExpressionCompiler>();
+        var device = _h.Registry.GetDevice(_h.DoorA1).Value;
+        foreach (var (id, type, state, source, result) in file.Vectors)
+        {
+            var compiled = compiler.Compile(source, new ExpressionEnvironment { DeviceTypes = file.Types }, ExpectedType.Bool);
+            compiled.Success.ShouldBeTrue(id);
+            var objects = new Dictionary<string, IExprObject> { ["device"] = new DeviceObject(state, device, type, _h.Registry, DeviceVectors.At) };
+            compiled.Expression!.Evaluate(new FlowContext(DeviceVectors.At, SiteTimeZone.FromIana("UTC").Value, objects, (_, _) => false)).AsCondition().ShouldBe(result, id);
         }
     }
 

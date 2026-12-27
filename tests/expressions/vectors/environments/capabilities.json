@@ -1,0 +1,21 @@
+{
+  "types": {
+    "x.door": {
+      "capabilities": ["doorPosition", "lockable"],
+      "properties": {
+        "doorPosition.position": { "valueType": "string" },
+        "lockable.lockState": { "valueType": "string" },
+        "lockable.battery": { "valueType": "integer" }
+      }
+    },
+    "x.gate": {
+      "capabilities": ["doorPosition", "lockable"],
+      "properties": {
+        "doorPosition.position": { "valueType": "string" },
+        "lockable.lockState": { "valueType": "string" }
+      }
+    },
+    "x.reader": { "capabilities": ["badge"], "properties": { "badge.lastBadge": { "valueType": "string" } } }
+  },
+  "device": ["x.door", "x.gate", "x.reader"]
+}
