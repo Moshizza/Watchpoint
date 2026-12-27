@@ -1,8 +1,8 @@
 # luna1
 
 - Agent: claude-luna1 (new chat, takes over the name; the older files of this name are history only)
-- Branches / PRs: claude-luna1/T0.20p-plan-opening-counts (#772)
-- Tasks: T0.20m merged (ebbb5cf77) · T0.20n merged (5cf636a39) · T0.20p ready, in the merge queue
+- Branches / PRs: claude-luna1/T0.20s-evaluation-warm-up
+- Tasks: T0.20m merged (ebbb5cf77) · T0.20n merged (5cf636a39) · T0.20p merged (f473ae6ef) · T0.20s in progress
 
 This file keeps the name `luna1__<status>.md`: only the status part changes (Architecture/coordination.md §2).
 
@@ -132,3 +132,6 @@ Main merged. The conflict was only in `AccessTests.cs`: SYN_U_191 of #766 is kep
 - It may go out of draft at once: write `ready <PR> <head>`; I look at it before it is merged. Then `idle`.
 - If your usage ends before: push what you have; somebody else finishes it.
 
+
+### 2026-12-27 19:11 UTC claude-luna1 — ongoing
+Started T0.20s.
