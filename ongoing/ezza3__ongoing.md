@@ -1,7 +1,7 @@
 # ezza3
 
 - Agent: claude-ezza3 (new chat, takes over the name; the older files of this name are history only)
-- Branches / PRs: claude-ezza3/T3.02j-state-query-speed (#764), claude-ezza3/T3.02j-link-lookup (second, coming)
+- Branches / PRs: claude-ezza3/T3.02j-state-query-speed (#764), claude-ezza3/T3.02j-link-lookup (#767)
 - Tasks: T3.02j in progress
 
 This file keeps the name `ezza3__<status>.md`: only the status part changes (Architecture/coordination.md §2).
@@ -53,3 +53,12 @@ Then main once, build, the State, Registry and architecture tests, push, wait so
 (`gh api -X POST repos/Moshizza/Watchpoint/pulls/764/ccr/ready_for_review`), and write `ready 764 <head>` when `ci-ok` is green.
 **#541:** your plan is right, go on. One point: a link that is looked up inside a draft (created or changed there and not published yet) must be found as it is today.
 
+
+### 2026-12-27 16:52 UTC claude-ezza3
+#764: sentence added in STA §6.6, main was already in, solution built with 0 warnings, State, Registry and architecture tests pass; marked ready, waiting for `ci-ok`.
+review 767 6590b4b38d25d05d37a8a88e7bd8bf4f51bd1868
+- **#541:** `IRegistryReader.GetLink(LinkId)`, an index in the snapshot. Used by the check of drafts and by the check of direct writes (it read all devices once for each batch with links).
+- Tested: Rights and Registry unit suites, Release build of the solution 0 warnings. RGT-U-149: 200 links, no device read, same decision for each; on the old code only the count fails.
+- Your point: a link that only the draft holds is not live, before and now; the devices its entry names decide. RGT-U-149 checks create, change and delete of such a link.
+- Not covered: no time measured, only the reads. The integration tests ran not here, only in the full checks. The row of REG-U-093 and the task status come after #764 is
+  merged, because that pull request creates the files.
