@@ -152,6 +152,12 @@ stops because a device is added: it runs for the types that compile and is repor
 `alarms.rule.types_left_out` with `types`); with no type left it does not run. `GET /api/v1/alarm-rules/problems`
 (`config.alarms.view`) lists the stored rules with a problem, and the configuration UI shows it on the rule.
 
+**Attributes that do not fit (T2.08d).** An expression of a **stored** rule that compiles only with its attributes unchecked (EXP §4.5) goes on exactly as before and is
+reported (2656, `alarms.rule.attributes_unchecked` with the path of the expression): one from before attributes had their type, or one whose attribute got another type or went
+with a later version of the device type. The rule can still be switched off, renamed or changed otherwise: saving, a draft, a publish and an import name the expression as a
+warning (`validate` gives it with `valid: true`), as long as its text stays the same; a rollback brings back any earlier text that way. A changed or new expression is refused, and
+so is a change of the scope that makes a right one wrong.
+
 ### 4.3 Rule index
 
 Built per rule-set version (atomic swap):
@@ -813,6 +819,7 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2646 | Warning | Rule {RuleId} has a problem and does not run, or runs without some device types: {Problems} |
 | 2647 | Error | The rules limited to places could not be compiled again after a device change |
 | 2648 | Warning | Rule {RuleId} goes on as it was before: what it names is not there yet: {Problems} |
+| 2656 | Warning | Rule {Key} ({RuleId}) uses attributes of devices in a way that does not fit their type; it goes on as before until its conditions are corrected: {Paths} |
 | 2649 | Error | The notification of alarm {AlarmId} was refused (attempt {Attempt}); after the third one it is given up and counts as having reached nobody |
 | 2650 | Error | The notifications in alarm record {RecordId} cannot be read and are not sent |
 | 2651 | Warning | Reading the alarm records for notifications ({Consumer}) stopped and will go on |

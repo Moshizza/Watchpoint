@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { attributesOf } from './attributes.ts';
 import { compile } from './compile.ts';
 import type { EvaluationContext, ExprObject } from './evaluator.ts';
 import { parseIsoTimestamp } from './time.ts';
@@ -40,6 +41,8 @@ interface FixtureType {
   lineage?: string[];
   capabilities: string[];
   properties: Record<string, PropertyInfo>;
+  /** The parameter schema, as the service gives it. */
+  attributes?: unknown;
 }
 
 interface Fixture {
@@ -49,6 +52,7 @@ interface Fixture {
   variables?: Record<string, ExprType>;
   functions?: Record<string, { argumentCount: number; result: ExprType }>;
   calendars?: string[];
+  attributesUnchecked?: boolean;
 }
 
 function loadEnvironment(name: string): ExpressionEnvironment {
@@ -60,7 +64,13 @@ function loadEnvironment(name: string): ExpressionEnvironment {
       if (t === undefined) {
         throw new Error(`unknown type ${id}`);
       }
-      return { id, capabilities: t.capabilities, properties: t.properties, lineage: t.lineage ?? [id] };
+      return {
+        id,
+        capabilities: t.capabilities,
+        properties: t.properties,
+        attributes: attributesOf(t.attributes),
+        lineage: t.lineage ?? [id],
+      };
     });
   return {
     deviceTypes: typesOf(fixture.device),
@@ -68,6 +78,7 @@ function loadEnvironment(name: string): ExpressionEnvironment {
     variables: fixture.variables ?? {},
     functions: fixture.functions ?? {},
     knownCalendars: fixture.calendars ?? [],
+    attributesUnchecked: fixture.attributesUnchecked ?? false,
   };
 }
 
@@ -227,4 +238,19 @@ describe('conformance vectors (spec EXP §9)', () => {
       expect(failures).toEqual([]);
     });
   }
+
+  // Checking less never changes what an expression gives: something stored goes on that way (EXP §4.5).
+  it('EXP-U-064 an expression gives the same with its attributes unchecked', () => {
+    const compiling = [...vectorsByFile.values()].flat().filter((v) => v.ast !== undefined);
+    expect(compiling.length).toBeGreaterThanOrEqual(400);
+    const given = ({ ast, result, evalError }: Partial<Vector>): Record<string, unknown> => ({
+      ast,
+      result,
+      evalError,
+    });
+    for (const vector of compiling) {
+      const env = { ...loadEnvironment(vector.env ?? 'empty'), attributesUnchecked: true };
+      expect({ id: vector.id, ...given(run(vector, env)) }).toEqual({ id: vector.id, ...given(vector) });
+    }
+  });
 });

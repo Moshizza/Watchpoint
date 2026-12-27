@@ -1,0 +1,43 @@
+{
+  "types": {
+    "x.sensor": {
+      "capabilities": ["measurement"],
+      "properties": { "measurement.value": { "valueType": "decimal" } },
+      "attributes": {
+        "type": "object",
+        "properties": {
+          "max": { "type": "number", "minimum": 0 },
+          "port": { "type": "integer" },
+          "armed": { "type": "boolean" },
+          "unit": { "type": "string", "maxLength": 20 },
+          "mode": { "type": "string", "enum": ["icmp", "tcp"] },
+          "holdTime": { "type": "duration" },
+          "installed": { "type": "timestamp" },
+          "camera": { "type": "entityRef", "entity": "device" },
+          "zones": { "type": "array", "items": { "type": "integer" } },
+          "extra": { "type": "object", "properties": { "a": { "type": "string" } } },
+          "level": { "type": "integer" },
+          "code": { "type": "string" },
+          "list": { "type": "array", "items": { "type": "integer" } }
+        }
+      }
+    },
+    "x.probe": {
+      "capabilities": ["measurement"],
+      "properties": { "measurement.value": { "valueType": "decimal" } },
+      "attributes": {
+        "type": "object",
+        "properties": {
+          "max": { "type": "number" },
+          "mode": { "type": "string", "enum": ["tcp", "http"] },
+          "unit": { "type": "string", "enum": ["Cel", "K"] },
+          "level": { "type": "number" },
+          "code": { "type": "integer" },
+          "list": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  },
+  "device": ["x.sensor", "x.probe"],
+  "attributesUnchecked": true
+}

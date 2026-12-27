@@ -109,7 +109,7 @@ public static class AlarmEndpoints
             .RequirePermission(AlarmPermissions.ConfigView).WithName("AlarmRules_Get").WithSummary("One rule");
         rules.MapPost("/", async (AlarmRule? body, AlarmRuleService s, HttpContext h) =>
             body is null ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")]))
-                : Refusal(s, body, h) is { } refused ? HttpResults.Problem(refused)
+                : Refusal(s, body with { Id = default }, h) is { } refused ? HttpResults.Problem(refused)
                 : HttpResults.From(await s.SaveAsync(body, create: true, h.RequestAborted).ConfigureAwait(false), r => HttpResults.CreatedVersioned("/api/v1/alarm-rules/" + r.Id.Value, r, r.Version)))
             .RequirePermission(AlarmPermissions.ConfigEdit).ConfigurationEndpoint().WithName("AlarmRules_Create").WithSummary("Create a rule");
         rules.MapPatch("/{id:guid}", async (Guid id, AlarmRule? body, AlarmRuleService s, HttpContext h) =>
@@ -119,12 +119,13 @@ public static class AlarmEndpoints
                 return HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")]));
             }
 
-            if (Refusal(s, body, h) is { } refused)
+            var rule = body with { Id = AlarmRuleId.From(id) };
+            if (Refusal(s, rule, h) is { } refused)
             {
                 return HttpResults.Problem(refused);
             }
 
-            return HttpResults.From(await s.SaveAsync(body with { Id = AlarmRuleId.From(id) }, create: false, h.ExpectedVersion(), h.RequestAborted).ConfigureAwait(false), r => HttpResults.Versioned(r, r.Version));
+            return HttpResults.From(await s.SaveAsync(rule, create: false, h.ExpectedVersion(), h.RequestAborted).ConfigureAwait(false), r => HttpResults.Versioned(r, r.Version));
         }).RequirePermission(AlarmPermissions.ConfigEdit).ConfigurationEndpoint().WithName("AlarmRules_Replace").WithSummary("Replace a rule (the whole document)");
         rules.MapDelete("/{id:guid}", async (Guid id, AlarmRuleService s, HttpContext h) =>
             HttpResults.From(await s.DeleteAsync(AlarmRuleId.From(id), h.RequestAborted).ConfigureAwait(false), () => Results.NoContent()))

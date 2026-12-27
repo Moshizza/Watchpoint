@@ -161,9 +161,10 @@ public interface IConfigAudit
     /// <param name="actor">Who imported.</param>
     /// <param name="format"><c>bundle</c>, <c>csv</c> or <c>xlsx</c>.</param>
     /// <param name="objects">The objects the draft creates or changes.</param>
+    /// <param name="files">The files of a bundle; <see langword="null"/> for an import without any.</param>
     /// <param name="ct">Cancels the write.</param>
     /// <returns>A task.</returns>
-    ValueTask ImportedAsync(DraftId draft, UserId actor, string format, IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct);
+    ValueTask ImportedAsync(DraftId draft, UserId actor, string format, IReadOnlyList<ConfigObjectRef> objects, ImportedFiles? files, CancellationToken ct);
 
     /// <summary>Records an export.</summary>
     /// <param name="actor">Who exported.</param>

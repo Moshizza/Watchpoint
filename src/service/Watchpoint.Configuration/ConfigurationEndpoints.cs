@@ -383,16 +383,13 @@ public static class ConfigurationEndpoints
         {
             var request = new ExportRequest(body?.Types, body?.Objects?.Select(o => o.ToRef()).ToList(), body?.UnderLocation, body?.IncludeDependencies ?? true);
             var result = await s.ExportAsync(request, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false);
-            return HttpResults.From(result, b => Results.File(ConfigBundleJson.Write(b), "application/json", "watchpoint-config.json"));
-        }).Config("Config_Export", "Export a configuration bundle (selection, or everything under a location with dependencies)").Heavy();
+            return HttpResults.From(result, b => b.Files.Count == 0
+                ? Results.File(ConfigBundleJson.Write(b), "application/json", "watchpoint-config.json")
+                : Results.Stream(target => s.WritePackageAsync(b, target, http.RequestAborted), "application/zip", "watchpoint-config.zip"));
+        }).Config("Config_Export", "Export a configuration bundle (selection, or everything under a location with dependencies): JSON, or a ZIP when the documents use files").Heavy();
 
         config.MapPost("/import", async (ImportBody body, [FromServices] IImportExportService s, HttpContext http) =>
         {
-            if (!ConfigBundleJson.Parse(body.Bundle).TryGetValue(out var bundle, out var invalid))
-            {
-                return HttpResults.Problem(invalid);
-            }
-
             LocalizedName? draftName = null;
             if (body.DraftName is { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined } nameJson)
             {
@@ -405,9 +402,16 @@ public static class ConfigurationEndpoints
             }
 
             var request = new ImportRequest(body.Mode ?? ImportMode.SameSite, body.DryRun ?? false, body.Mapping, draftName);
-            return HttpResults.From(await s.ImportAsync(bundle, request, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false),
-                r => ApiResults.Ok(ImportReportDto.Of(r)));
-        }).Config("Config_Import", "Import a bundle into a new draft, or report what it would do (dryRun)").Heavy();
+            var user = http.CurrentUser();
+            if (body.File is { } file)
+            {
+                return HttpResults.From(await s.ImportPackageAsync(FileId.From(file), request, user, http.RequestAborted).ConfigureAwait(false), r => ApiResults.Ok(ImportReportDto.Of(r)));
+            }
+
+            return ConfigBundleJson.Parse(body.Bundle ?? default).TryGetValue(out var bundle, out var invalid)
+                ? HttpResults.From(await s.ImportAsync(bundle, request, user.UserId, http.RequestAborted).ConfigureAwait(false), r => ApiResults.Ok(ImportReportDto.Of(r)))
+                : HttpResults.Problem(invalid);
+        }).Config("Config_Import", "Import a bundle (JSON, or an uploaded ZIP of the category config.import) into a new draft, or report what it would do (dryRun)").Heavy();
 
         config.MapGet("/tables/{type}", async (string type, string? format, string? culture, [FromServices] IImportExportService s, HttpContext http) =>
         {

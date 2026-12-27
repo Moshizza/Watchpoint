@@ -20,8 +20,8 @@ internal sealed record AlarmRuleFault(AlarmRuleId Rule, IReadOnlyList<AlarmRuleP
 internal sealed record AlarmRuleProblem(string Code, string Path, IReadOnlyDictionary<string, object?> Args);
 
 /// <summary>The outcome of checking a rule without saving it.</summary>
-/// <param name="Valid">Whether it compiles without problems.</param>
-/// <param name="Problems">The problems.</param>
+/// <param name="Valid">Whether it may be saved.</param>
+/// <param name="Problems">The problems, also those that are no reason to refuse it.</param>
 internal sealed record AlarmRuleValidation(bool Valid, IReadOnlyList<AlarmRuleProblem> Problems);
 
 /// <summary>Creates, changes and deletes rules and overrides, and keeps the rule index of the engine current (spec ALM §4, §8).</summary>
@@ -148,7 +148,7 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
         }
     }
 
-    /// <summary>Gets the stored rules that do not run, or run without some types.</summary>
+    /// <summary>Gets the stored rules that do not run, run without some types or use attributes that do not fit.</summary>
     /// <returns>The rules with their problems.</returns>
     public IReadOnlyList<AlarmRuleFault> Faults() => _faults;
 
@@ -165,13 +165,27 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
     /// <summary>Checks a rule without saving it.</summary>
     /// <param name="rule">The rule.</param>
     /// <param name="draft">The draft the rule is part of, which may create or delete calendars.</param>
-    /// <returns>The problems, if any.</returns>
-    public AlarmRuleValidation Validate(AlarmRule rule, IReadOnlyCollection<DraftEntry>? draft = null)
+    /// <param name="isRollback">The rule is an earlier version of itself that comes back: all its expressions were stored.</param>
+    /// <returns>The problems, if any. A stored expression whose attributes do not fit is named, but does not make the rule invalid.</returns>
+    public AlarmRuleValidation Validate(AlarmRule rule, IReadOnlyCollection<DraftEntry>? draft = null, bool isRollback = false)
     {
         ArgumentNullException.ThrowIfNull(rule);
         Func<string, bool>? exists = calendarUsage is null || draft is null ? null : key => calendarUsage.Exists(key, draft);
-        var problems = compiler.Compile(rule, OtherKeys(rule), exists).Problems.Select(p => new AlarmRuleProblem(p.Code, p.Path, p.Args)).ToList();
-        return new AlarmRuleValidation(problems.Count == 0, problems);
+        var result = compiler.Compile(rule, OtherKeys(rule), exists, mayGoOn: isRollback ? _ => true : StoredUnchecked(rule.Id));
+        return new AlarmRuleValidation(result.Problems.Count == 0, [.. result.Problems.Select(p => new AlarmRuleProblem(p.Code, p.Path, p.Args)), .. Unchecked(result)]);
+    }
+
+    private static IEnumerable<AlarmRuleProblem> Unchecked(RuleCompilation result) =>
+        result.AttributesUnchecked.Keys.Select(path => new AlarmRuleProblem(AlarmErrors.RuleAttributesUnchecked, path, new Dictionary<string, object?>()));
+
+    /// <summary>
+    /// The expressions of the stored rule that go on with their attributes unchecked (EXP §4.5). A changed rule may keep them as they are: a rule can always be switched off or
+    /// renamed. One that was right is not among them: a change that makes it wrong is refused.
+    /// </summary>
+    private Func<string, bool> StoredUnchecked(AlarmRuleId id)
+    {
+        var before = _all.TryGetValue(id, out var stored) ? compiler.Compile(stored, stored: true).AttributesUnchecked.Values.ToHashSet(StringComparer.Ordinal) : [];
+        return before.Contains;
     }
 
     /// <summary>Creates a rule (a new id and version 1) or replaces one (version + 1).</summary>
@@ -367,7 +381,7 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
     /// <summary>Compiles a rule, stores it and puts it in force. The caller holds the gate.</summary>
     private async Task<Result<AlarmRule>> StoreAsync(AlarmRule stored, IReadOnlyDictionary<string, TemplateState>? states, CommitAlarms commit, CancellationToken ct)
     {
-        var compiled = compiler.Compile(stored, OtherKeys(stored));
+        var compiled = compiler.Compile(stored, OtherKeys(stored), mayGoOn: StoredUnchecked(stored.Id));
         if (compiled.Problems.Count > 0)
         {
             return Invalid(compiled.Problems);
@@ -440,10 +454,16 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
             if (result.Compiled is { } c && result.Problems.Count == 0)
             {
                 compiled.Add(c);
+                List<AlarmRuleProblem> known = [.. Unchecked(result)];
                 if (result.LeftOut.Count > 0)
                 {
                     var types = string.Join(", ", result.LeftOut.Select(t => t.Value));
-                    failed.Add((rule.Id, [new AlarmRuleProblem(AlarmErrors.RuleTypesLeftOut, "/scope", new Dictionary<string, object?> { ["types"] = types })]));
+                    known.Insert(0, new AlarmRuleProblem(AlarmErrors.RuleTypesLeftOut, "/scope", new Dictionary<string, object?> { ["types"] = types }));
+                }
+
+                if (known.Count > 0)
+                {
+                    failed.Add((rule.Id, known));
                 }
             }
             else
