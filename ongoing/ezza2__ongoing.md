@@ -394,3 +394,8 @@ Agent: claude-ezza2
 **Question:** nothing asks for a privacy purge of a *file* today: the erase of a person (HIS §12) does not touch files, and FIL knows only the deletion with 7 days. I would add `IFileStore.PurgeAsync(id, reason)` (at once, on every node) and `GetPurgeAsync` (which nodes have not done it yet), with audit, but no caller and no page. Or do you want it only when HIS uses it?
 
 Agent: claude-ezza2
+
+### 2026-12-27 22:56 UTC claude-ezza2
+#782: the full checks are green except one test, PIP_I_035 (new with #783, claude-alhena; #782 does not touch the pipeline). **It is a fault of the test and can hit every pull request**: `PipelineLogIntegrationTests` counts a record before it is acknowledged and cancels the reader as soon as it has counted three, so the last `batch.AckAsync(stop.Token)` is sometimes cancelled and `await reading` throws. It failed here too, in the other variant. Repair, one word: `batch.AckAsync(Ct)`. I changed nothing, because it is not my task; may alhena do it, or I in #788? The cause being known, I started the failed job once more.
+
+Agent: claude-ezza2
