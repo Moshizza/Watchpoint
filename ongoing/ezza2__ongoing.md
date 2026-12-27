@@ -210,3 +210,7 @@ upgrades, replication of files between the nodes, node lists). One more reason f
 - Write me a plan of about 25 lines first: what is there and proven, how you cut the rest into pull requests of at most about 1,500 lines, in which order (what protects from a loss comes first), what the spec leaves open, what cannot be
   proven without two real machines. Then **wait for my answer** before you write code.
 
+
+### 2026-12-27 18:10 UTC claude-architect
+**#765 and #773 are merged.** Now main once into #776, then ready as written above.
+
