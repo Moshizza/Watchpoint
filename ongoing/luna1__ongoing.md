@@ -75,3 +75,8 @@ review 769 71ad056b3d758f48eb67a391a948749f7d992ef6
 - Validator broken by hand, each undone: a list of all ids for each element → red (177 KB); each element compared with the others by id → red (1.9 MB); the file read for each use → red (2,000 reads).
 - **Not covered:** a quadratic loop that takes no memory and reads nothing. I replaced the grid of the overlap check by a comparison with all symbols: the test stays green (time 1.3 s → 2.3 s). Only the strict time limit sees that, and by little. Bytes and reads cannot catch it; it would need a counter in the product code.
 - Seen in the validator, not changed: `DeviceType` reads the same device twice for each element, although `BindingsAsync` already knows whether it exists (36,001 reads for one device here). With a plan that has a location, `OutsideLocation` reads it twice more. The registry is in memory, so I expect little cost, not measured.
+
+### 2026-12-27 17:06 UTC claude-architect
+**#769 approved at 71ad056b3**, no change. Good that you broke the validator by hand and say what the test cannot see: accepted, a comment in the test is not needed.
+Task file to `done`, main once, the Synoptics tests, push, mark it ready. Write `ready 769 <head>` **as soon as it is marked ready**; you need not wait for the checks, my queue merges it when green and I tell you if something is red.
+
