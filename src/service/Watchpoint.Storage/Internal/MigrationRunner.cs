@@ -36,7 +36,8 @@ internal sealed class MigrationRunner(
         var configuration = map.Database(StoreKind.Configuration);
         var ordered = registrations.OrderBy(r => r.Order).ThenBy(r => r.Module, StringComparer.Ordinal).ToList();
 
-        // The configuration database first: it says whether this program may write at all.
+        // The configuration database first: it says whether this program may write at all, and whether a newer one has shaped the databases.
+        Version? newer = null;
         foreach (var db in map.UsedDatabases.OrderBy(d => d.Key != configuration.Key))
         {
             var provider = map.ProviderOf(db);
@@ -48,11 +49,17 @@ internal sealed class MigrationRunner(
             {
                 if (isConfiguration)
                 {
-                    await EnterAsync(provider.CreateVersionStore(db), ct).ConfigureAwait(false);
+                    newer = await EnterAsync(provider.CreateVersionStore(db), ct).ConfigureAwait(false);
                 }
 
                 var schemas = isConfiguration ? ordered.Select(r => provider.Naming.SchemaFor(r.Module)).ToList() : [];
                 var stores = map.Bindings.Where(b => b.DatabaseKey == db.Key).Select(b => b.Kind).ToList();
+                if (newer is not null)
+                {
+                    await CheckAsync(provider, db, newer, schemas, stores, isConfiguration ? ordered : [], ct).ConfigureAwait(false);
+                    continue;
+                }
+
                 await provider.BootstrapAsync(db, schemas, stores, ct).ConfigureAwait(false);
                 if (!isConfiguration)
                 {
@@ -74,7 +81,8 @@ internal sealed class MigrationRunner(
     /// Refuses before anything is written. A database of any older version is migrated, as after a restore, unless a node runs on it that would not
     /// understand it afterwards. The version is written before the first migration: one that stops half way has changed the database as well.
     /// </summary>
-    private async Task EnterAsync(IVersionStore store, CancellationToken ct)
+    /// <returns>The version of the database when it is newer than this program, else null.</returns>
+    private async Task<Version?> EnterAsync(IVersionStore store, CancellationToken ct)
     {
         var versions = await store.ReadAsync(program.Node, ct).ConfigureAwait(false);
         if (versions.Database is { } database && database > program.Version && !VersionCompatibility.WorkTogether(database, program.Version))
@@ -92,7 +100,32 @@ internal sealed class MigrationRunner(
         }
 
         await store.EnterAsync(program, ct).ConfigureAwait(false);
-        gate.Open();
+        gate.Open(async token => (await store.ReadAsync(program.Node, token).ConfigureAwait(false)).Database is { } now && now > program.Version);
+        if (versions.Database is not { } shaped || shaped <= program.Version)
+        {
+            return null;
+        }
+
+        StorageLog.DatabaseNewer(logger, shaped, program.Version);
+        return shaped;
+    }
+
+    /// <summary>A newer version made the tables and functions: this program changes none of them, it only looks whether it finds what it needs.</summary>
+    private async Task CheckAsync(IStorageProvider provider, DatabaseDefinition db, Version newer, IReadOnlyCollection<string> schemas, IReadOnlyCollection<StoreKind> stores,
+        IReadOnlyList<IModuleStorageRegistration> modules, CancellationToken ct)
+    {
+        List<string> missing = [.. await provider.MissingAsync(db, schemas, stores, ct).ConfigureAwait(false)];
+        foreach (var registration in missing.Count == 0 ? modules : [])
+        {
+            missing.AddRange((await migrator.PendingAsync(registration, ct).ConfigureAwait(false)).Select(m => $"{registration.Module}/{m}"));
+        }
+
+        if (missing.Count > 0)
+        {
+            var names = string.Join(", ", missing);
+            StorageLog.DatabaseIncomplete(logger, newer, names);
+            throw new StorageStartupException(StorageErrors.DatabaseIncomplete(newer.ToString(), names), StorageStartupException.TempFail);
+        }
     }
 
     private async Task MigrateModuleAsync(IModuleStorageRegistration registration, CancellationToken ct)
@@ -122,6 +155,12 @@ internal interface IModuleMigrator
     /// <param name="ct">Cancellation.</param>
     /// <returns>The migrations applied by this call, in order.</returns>
     Task<IReadOnlyList<string>> MigrateAsync(IModuleStorageRegistration registration, CancellationToken ct);
+
+    /// <summary>The migrations of this program that the database does not have. Writes nothing.</summary>
+    /// <param name="registration">The module.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Their names, in order.</returns>
+    Task<IReadOnlyList<string>> PendingAsync(IModuleStorageRegistration registration, CancellationToken ct);
 }
 
 /// <summary>A module migration failed; names the migration when known.</summary>

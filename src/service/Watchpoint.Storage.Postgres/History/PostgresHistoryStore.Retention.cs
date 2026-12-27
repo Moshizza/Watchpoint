@@ -88,7 +88,7 @@ internal sealed partial class PostgresHistoryStore
     public async Task ApplyCompressionAsync(CancellationToken ct)
     {
         await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
-        if (!await IsTimescaleAsync(connection, ct).ConfigureAwait(false))
+        if (!await IsTimescaleAsync(connection, ct).ConfigureAwait(false) || await gate.IsNewerAsync(ct).ConfigureAwait(false))
         {
             return;
         }
@@ -117,6 +117,14 @@ internal sealed partial class PostgresHistoryStore
     {
         await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
         var timescale = await IsTimescaleAsync(connection, ct).ConfigureAwait(false);
+        if (await gate.IsNewerAsync(ct).ConfigureAwait(false))
+        {
+            await PostgresTables.RequireAsync(connection, timescale
+                ? [$"wp_history.{HistoryAggregates.EventsHourly}", $"wp_history.{HistoryAggregates.AlarmsDaily}", $"wp_history.{HistoryAggregates.PropertyHourly}"]
+                : PostgresTables.Of(PostgresProvider.EmbeddedSql("continuous_aggregates.sql")), ct).ConfigureAwait(false);
+            return;
+        }
+
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, "SELECT pg_advisory_xact_lock(hashtext('wp_history_aggregates'))", ct).ConfigureAwait(false);
         if (!timescale)

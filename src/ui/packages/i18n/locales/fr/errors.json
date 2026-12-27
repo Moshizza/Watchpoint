@@ -620,6 +620,7 @@
     },
     "unavailable": "La base de données est indisponible ({store}) ; réessayez plus tard.",
     "version": {
+      "database_incomplete": "La mise à jour de la base de données vers la version {database} n’est pas terminée ; il manque : {missing}. Démarrez d’abord un nœud avec la version {database}.",
       "nodes_too_old": "Ces nœuds ont une version trop ancienne pour fonctionner avec la version {program} : {nodes}. Mettez-les à jour ou arrêtez-les d’abord.",
       "program_too_old": "Ce programme a la version {program}, mais la base de données a été migrée par la version {database}. Installez la version {database} ou restaurez une sauvegarde faite avec {program}."
     }

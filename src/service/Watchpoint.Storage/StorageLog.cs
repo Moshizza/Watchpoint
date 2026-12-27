@@ -58,4 +58,12 @@ internal static partial class StorageLog
 
     [LoggerMessage(EventId = 1229, Level = LogLevel.Warning, Message = "The other nodes could not be told in the database whether this program runs: {Reason}")]
     public static partial void VersionNotSaid(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 1230, Level = LogLevel.Critical,
+        Message = "The database is being updated to Watchpoint {Database}, and that update has not finished: this program misses {Missing}. Nothing was changed. Start a node with Watchpoint {Database} first, then this one")]
+    public static partial void DatabaseIncomplete(ILogger logger, Version database, string missing);
+
+    [LoggerMessage(EventId = 1231, Level = LogLevel.Information,
+        Message = "The database is of the newer version {Database}: this program ({Program}) uses its tables as they are and changes none of them")]
+    public static partial void DatabaseNewer(ILogger logger, Version database, Version program);
 }

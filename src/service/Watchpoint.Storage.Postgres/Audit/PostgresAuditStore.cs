@@ -6,21 +6,28 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.Storage.Postgres.Audit;
 
 /// <summary>The audit store on PostgreSQL (spec AUD §8): append-only records written with binary COPY in one transaction.</summary>
-internal sealed class PostgresAuditStore(NpgsqlDataSource source) : IAuditStore
+internal sealed class PostgresAuditStore(NpgsqlDataSource source, DatabaseGate gate) : IAuditStore
 {
     private const string Columns =
         "id, chain_id, sequence, occurred_at, recorded_at, action, outcome, severity, actor::text, actor_id, objects::text, object_ids, reason, details::text, correlation_id, prev_hash, hash, record_id";
 
     public async Task EnsureSchemaAsync(CancellationToken ct)
     {
+        var script = PostgresProvider.EmbeddedSql("audit-schema.sql");
         await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        if (await gate.IsNewerAsync(ct).ConfigureAwait(false))
+        {
+            await PostgresTables.RequireAsync(connection, PostgresTables.Of(script), ct).ConfigureAwait(false);
+            return;
+        }
+
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await using (var lockCommand = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtext('wp_audit_schema'))", connection, transaction))
         {
             await lockCommand.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
-        await using (var command = new NpgsqlCommand(PostgresProvider.EmbeddedSql("audit-schema.sql"), connection, transaction))
+        await using (var command = new NpgsqlCommand(script, connection, transaction))
         {
             await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }

@@ -70,8 +70,7 @@ public sealed class MigrationRunnerTests
     [InlineData("0.3", "1.2")]
     [InlineData("1.0", "1.2")]
     [InlineData("1.2", "1.2")]
-    [InlineData("1.3", "1.3")]
-    public async Task CLU_U_075_A_database_of_any_older_version_or_the_next_one_is_used(string? database, string after)
+    public async Task CLU_U_075_A_database_of_any_older_version_is_migrated(string? database, string after)
     {
         var provider = new FakeStorageProvider();
         provider.Versions.Database = database is null ? null : Version.Parse(database);
@@ -83,7 +82,12 @@ public sealed class MigrationRunnerTests
 
         provider.Events.ShouldContain("migrate Alpha");
         _gate.Opened.IsCompleted.ShouldBeTrue();
-        provider.Versions.Database.ShouldBe(Version.Parse(after), "an older program does not set it back");
+        (await _gate.IsNewerAsync(Ct)).ShouldBeFalse();
+        provider.Versions.Database.ShouldBe(Version.Parse(after));
+
+        // Another node is updated while this one runs.
+        provider.Versions.Database = new Version(1, 3);
+        (await _gate.IsNewerAsync(Ct)).ShouldBeTrue();
     }
 
     [Fact]
@@ -107,6 +111,29 @@ public sealed class MigrationRunnerTests
         provider.Events.ShouldContain("migrate Alpha");
     }
 
+    [Fact]
+    public async Task CLU_U_075_An_older_program_only_looks_at_what_the_next_version_made()
+    {
+        using var logs = new LogCollector();
+        var provider = new FakeStorageProvider();
+        provider.Versions.Database = new Version(1, 3);
+        var migrator = new RecordingMigrator(provider.Events);
+        var runner = Runner(provider, migrator, logs, Registration("Alpha", 1));
+
+        await runner.RunAsync(Ct);
+        provider.Events.ShouldBe(["lock default", "enter 1.2", "look default [wp_alpha]", "look Alpha", "unlock default"]);
+        (provider.Versions.Database, await _gate.IsNewerAsync(Ct)).ShouldBe((new Version(1, 3), true));
+
+        // The update of the other node stopped half way.
+        migrator.Pending.Add("20260101_Second");
+        var ex = await Should.ThrowAsync<StorageStartupException>(() => runner.RunAsync(Ct));
+        (ex.Error.Code.Value, ex.ExitCode).ShouldBe((StorageErrors.DatabaseIncompleteCode, StorageStartupException.TempFail));
+        ex.Error.Args["missing"].ShouldBe("Alpha/20260101_Second");
+        provider.Missing.Add("wp_state.items");
+        (await Should.ThrowAsync<StorageStartupException>(() => runner.RunAsync(Ct))).Error.Args["missing"].ShouldBe("wp_state.items");
+        logs.WithEventId(1230).Count().ShouldBe(2);
+    }
+
     private MigrationRunner Runner(FakeStorageProvider provider, IModuleMigrator migrator, params IModuleStorageRegistration[] registrations) =>
         Runner(provider, migrator, new LogCollector(), registrations);
 
@@ -120,6 +147,14 @@ public sealed class MigrationRunnerTests
     private sealed class RecordingMigrator(List<string> events) : IModuleMigrator
     {
         public string? FailOn { get; init; }
+
+        public List<string> Pending { get; } = [];
+
+        public Task<IReadOnlyList<string>> PendingAsync(IModuleStorageRegistration registration, CancellationToken ct)
+        {
+            events.Add($"look {registration.Module}");
+            return Task.FromResult<IReadOnlyList<string>>(Pending);
+        }
 
         public Task<IReadOnlyList<string>> MigrateAsync(IModuleStorageRegistration registration, CancellationToken ct)
         {

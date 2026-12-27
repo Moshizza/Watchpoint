@@ -55,6 +55,14 @@ public interface IStorageProvider
     /// <returns>A task.</returns>
     Task BootstrapAsync(DatabaseDefinition db, IReadOnlyCollection<string> schemas, IReadOnlyCollection<StoreKind> stores, CancellationToken ct);
 
+    /// <summary>What <see cref="BootstrapAsync"/> and the revisions would make and the database does not have. Reads only: for a program older than its database.</summary>
+    /// <param name="db">The database.</param>
+    /// <param name="schemas">The module schemas; empty for a database that is not the configuration database.</param>
+    /// <param name="stores">The stores mapped to this database.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The names of what is missing.</returns>
+    Task<IReadOnlyList<string>> MissingAsync(DatabaseDefinition db, IReadOnlyCollection<string> schemas, IReadOnlyCollection<StoreKind> stores, CancellationToken ct);
+
     /// <summary>Creates the state store on <paramref name="db"/> (spec STO §7.2).</summary>
     /// <param name="db">The database of the state store.</param>
     /// <returns>The store.</returns>

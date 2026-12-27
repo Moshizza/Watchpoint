@@ -128,6 +128,8 @@ public interface IStorageProvider
     IMigrationLock CreateMigrationLock(DatabaseDefinition db);  // AcquireAsync(timeout, ct) → held lock or null on timeout
     Task BootstrapAsync(DatabaseDefinition db, IReadOnlyCollection<string> schemas,
         IReadOnlyCollection<StoreKind> stores, CancellationToken ct);  // §6.3 step 2; state tables when stores has State
+    Task<IReadOnlyList<string>> MissingAsync(DatabaseDefinition db, IReadOnlyCollection<string> schemas,
+        IReadOnlyCollection<StoreKind> stores, CancellationToken ct);  // T9.03: only looks, for an older program (§6.3)
     PoolStatistics? GetPoolStatistics(DatabaseDefinition db);  // null when the driver publishes its own pool metrics
     string Sanitize(string connectionString);           // password removed, for logs
     IStateStore CreateStateStore(DatabaseDefinition db);
@@ -258,12 +260,17 @@ Rules:
   | This program | What happens |
   |---|---|
   | Older than the database by more than one minor version, or of an older major version | It stops: 1227, `storage.version.program_too_old`, exit 70. Install the version of the database, or restore a backup made with this version |
-  | Older by one minor version | It starts. It does not set the version back |
+  | Older, by one minor version or only by the build | It starts and logs 1231. It uses the tables, functions and settings as the newer version made them (below). It does not set the version back |
   | Newer, by any number of versions (an update, a restored backup) | It migrates as usual, |
   | … but a node of a version more than one minor version older, or of another major version, runs now | It stops: 1228 with the names and versions of these nodes, `storage.version.nodes_too_old`, exit 75. Update or stop them first |
 
   A refusal changes nothing in any database: what starts before the migrations and writes by itself (the audit writer) waits for `DatabaseGate`, which the check opens. The version is written before the first migration, because one that stops half way has changed the database as well. A node that
   was cut off from the database for more than 3 minutes and finds it too new afterwards logs 1227 and stops; until its next beat (a minute) it can still write.
+- **An older program changes the shape of nothing** (`DatabaseGate.IsNewerAsync`): its scripts are idempotent, but `CREATE OR REPLACE`, triggers, indexes and
+  compression settings would come back in their older form. So the runner makes no schemas, tables, migrations or triggers; it looks whether the schemas, tables and its own
+  migrations are there. The audit and the history store do the same with their scripts, and read the version again each time, because another node can be
+  updated while this one runs. Only the partitions of the coming months are still made: they are room for data. If something is missing, the update of the newer version has not finished:
+  1230, `storage.version.database_incomplete`, exit 75; the audit and the history store wait for it and try again.
 - A migration failure stops start-up (`StorageStartupException`, exit 70) and leaves the lock released.
 - Start-up wait (`IStorageStartup.WaitForDatabasesAsync`): probes each database, retrying after
   1, 2, 4, 8, then every 15 s (`STO1202`) until `Database:StartupWait`; then
@@ -482,6 +489,7 @@ There is one mechanism for all of them, in the configuration database.
 | `storage.migration.lock_timeout` | Unavailable | Could not get migration lock |
 | `storage.version.program_too_old` | Conflict | The database was migrated by a version this program does not understand (args `program`, `database`; §6.3) |
 | `storage.version.nodes_too_old` | Conflict | Running nodes would not understand the database after this program migrated it (args `program`, `nodes`; §6.3) |
+| `storage.version.database_incomplete` | Conflict | A newer version began to update the database and did not finish (args `database`, `missing`; §6.3) |
 | `storage.concurrency.conflict` | PreconditionFailed | `row_version` mismatch on save (mapped by modules to `common.version.conflict`) |
 | `storage.state.batch_too_large` | Validation | > 5,000 items in one batch (args `count`, `max`) |
 | `storage.module.context_missing` | Validation | A module registered no context for the configured provider (args `module`, `provider`); start-up stops with exit 78 |
@@ -508,6 +516,8 @@ There is one mechanism for all of them, in the configuration database.
 | 1227 | Critical | This program is too old for the database: both versions and what to do (§6.3) |
 | 1228 | Critical | Nodes still run on a version too old for this program: their names and versions and what to do (§6.3) |
 | 1229 | Warning | The other nodes could not be told in the database whether this program runs |
+| 1230 | Critical | The update of the database to a newer version has not finished: what this program misses (§6.3) |
+| 1231 | Information | The database is of a newer version: this program changes none of its tables (§6.3) |
 
 Metrics (`Watchpoint.Storage`): `watchpoint.storage.snapshot.duration` (ms, tag `consumer`),
 `watchpoint.storage.snapshot.items` (counter), `watchpoint.storage.pool.busy` (gauge, tag

@@ -25,6 +25,8 @@ public static class StorageErrors
 
     /// <summary><c>storage.version.nodes_too_old</c>.</summary>
     public const string NodesTooOldCode = "storage.version.nodes_too_old";
+    /// <summary>Code of <see cref="DatabaseIncomplete"/>.</summary>
+    public const string DatabaseIncompleteCode = "storage.version.database_incomplete";
 
     /// <summary><c>storage.concurrency.conflict</c>.</summary>
     public const string ConcurrencyConflictCode = "storage.concurrency.conflict";
@@ -75,6 +77,13 @@ public static class StorageErrors
     /// <returns>The error.</returns>
     public static Error NodesTooOld(string program, string nodes) =>
         Error.Create(ErrorKind.Conflict, NodesTooOldCode, ("program", program), ("nodes", nodes));
+
+    /// <summary>A newer version began to update the database and did not finish.</summary>
+    /// <param name="database">The version of the database.</param>
+    /// <param name="missing">What this program needs and does not find.</param>
+    /// <returns>The error.</returns>
+    public static Error DatabaseIncomplete(string database, string missing) =>
+        Error.Create(ErrorKind.Conflict, DatabaseIncompleteCode, ("database", database), ("missing", missing));
 
     /// <summary>The migration lock could not be acquired in time.</summary>
     /// <param name="database">The database key.</param>

@@ -620,6 +620,7 @@
     },
     "unavailable": "The database is unavailable ({store}); try again later.",
     "version": {
+      "database_incomplete": "The update of the database to version {database} has not finished; missing: {missing}. Start a node with version {database} first.",
       "nodes_too_old": "These nodes run on a version that is too old to work with version {program}: {nodes}. Update or stop them first.",
       "program_too_old": "This program is version {program}, but the database was migrated by version {database}. Install version {database}, or restore a backup made with {program}."
     }

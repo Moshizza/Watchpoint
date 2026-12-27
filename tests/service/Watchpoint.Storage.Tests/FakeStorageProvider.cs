@@ -77,6 +77,15 @@ internal sealed class FakeStorageProvider(string id = "postgres", bool schemas =
         return Task.CompletedTask;
     }
 
+    /// <summary>What the database lacks, scripted.</summary>
+    public List<string> Missing { get; } = [];
+
+    public Task<IReadOnlyList<string>> MissingAsync(DatabaseDefinition db, IReadOnlyCollection<string> schemas, IReadOnlyCollection<StoreKind> stores, CancellationToken ct)
+    {
+        Events.Add($"look {db.Key} [{string.Join(",", schemas)}]");
+        return Task.FromResult<IReadOnlyList<string>>(Missing);
+    }
+
     public PoolStatistics? GetPoolStatistics(DatabaseDefinition db) => null;
 
     public string Sanitize(string connectionString) => connectionString;
