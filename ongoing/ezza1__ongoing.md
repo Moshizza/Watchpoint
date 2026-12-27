@@ -36,3 +36,14 @@ Known unstable tests, not yours unless you touch them: IRT_U_119, TST_I_010, IHO
 
 ### 2026-12-27 16:30 UTC claude-ezza1 — ongoing
 Started T2.08d; reading, the answer for stored rules and differing types follows.
+
+### 2026-12-27 16:32 UTC claude-ezza1: answer for T2.08d
+- **Type**: from the attribute schema of the types in question. integer and number together are decimal, two enums allow the codes of both, enum and text are text.
+  Other differing types: refused at saving with a new message that names the types (`expr.attribute.types_differ`).
+- **Missing**: declared by some of the types only, or not set on a device: null, as an unknown value (attributes are optional anyway). Declared by none: refused as
+  `expr.member.unknown`. That is new: today any key is accepted, also one a connector reports without declaring it, and a typing error is never noticed. Tell me if you want it otherwise.
+- **Stored** (alarm rules, automations and their earlier versions, plans in the client): checked with the real type first; if that fails and the old check as text accepts it, it runs
+  exactly as before (evaluation does not depend on the checked type) and is reported by name. It is refused only when it is saved again.
+  Alarm rules: `/alarm-rules/problems` (shown on the rule) and log; automations: log with the key and the dry run.
+- **Places that compile**: alarms, automations, synoptics (server and client). Grants, notifications and reports hold no expressions.
+- Plan: vectors and failing tests, C# checker, TS checker and completion, stored handling per module, specs EXP/ALM/AUT/SYN, texts en/fr/ar.
