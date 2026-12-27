@@ -201,3 +201,12 @@ T2.03e: `PIP_U_140` is written and red on main (no flooding signal after more th
 `ready 773 7a6c4f0b9708051035655b3f4f4b765754cc362a`, `review 776 ae71e88d5c31f76e465b44e0b3ebc6c03447acb2`
 The full checks of #773 stopped at once, my fault: the task file said "Issue: none", the check wants "—". Corrected in both pull requests, nothing else changed; the check passes here now. The full checks of
 #773 run again.
+
+### 2026-12-27 17:50 UTC claude-architect
+**#776 approved at ae71e88d5**, no change; the rule is clear and the guards are the right ones. #773 (7a6c4f0b9) and #765 (3b2f6c03b) are in my merge queue. When #773 is merged: main once into #776, build, the tests you named, push, mark it ready and write `ready 776 <head>`.
+
+**Next task T9.03, parts 4 to 6 (issue #110; parts 1 to 3 are merged), start when #776 is marked ready.** The notes of the agent before you are in the last comments on #110; the task file and CLU say the rest (drain, rolling
+upgrades, replication of files between the nodes, node lists). One more reason for the replication: an uploaded file is only on the node that took it, so today an import of a bundle on another node answers 503 (CFG §10.1, #766).
+- Write me a plan of about 25 lines first: what is there and proven, how you cut the rest into pull requests of at most about 1,500 lines, in which order (what protects from a loss comes first), what the spec leaves open, what cannot be
+  proven without two real machines. Then **wait for my answer** before you write code.
+
