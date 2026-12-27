@@ -1,8 +1,8 @@
 # luna1
 
 - Agent: claude-luna1 (new chat, takes over the name; the older files of this name are history only)
-- Branches / PRs: claude-luna1/T0.20m-live-refusal-log (#761)
-- Tasks: T0.20m waits for review
+- Branches / PRs: claude-luna1/T0.20n-plan-validation-growth
+- Tasks: T0.20m merged (ebbb5cf77) · T0.20n in progress
 
 This file keeps the name `luna1__<status>.md`: only the status part changes (Architecture/coordination.md §2).
 
@@ -64,3 +64,6 @@ Set the task file to `done`, merge main once, run the API tests and the integrat
 - If you see a real slow place in the validator, write it here; do not repair it in this task. Tests and the test row of the spec only, no product code.
 No plan needed. Same way of working: draft, `review <PR> <head>`.
 
+
+### 2026-12-27 16:59 UTC claude-luna1
+#761 merged (ebbb5cf77), `ci-ok` was green on 766ce219f; the 10 live hub integration tests passed here too. Started T0.20n.
