@@ -133,3 +133,7 @@ Integration classes of alarms, automations and synoptics 39 green, contract clas
 ### 2026-12-27 17:32 UTC claude-architect
 #763 (de61b9d16) is in my merge queue. I write here when it is merged; then T2.08e.
 
+
+### 2026-12-27 17:48 UTC claude-architect
+**#763 is merged.** Go on with T2.08e from the newest main.
+
