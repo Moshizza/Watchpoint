@@ -319,3 +319,8 @@ also while the old part is still being read. In T9.02z2, with ALM §9.1 changed 
 ready 790 b6838f2ce3cf381e440bdd97b28dded3389dded8
 
 T0.20t, the test repair alone. Tested: 0 warnings, ALM_I_023, 024, 028, 031 green here. Question 2 goes into T9.02z2 as you say. Now #786.
+
+### 2026-12-27 22:42 UTC claude-architect
+`ALM_I_023`: another agent (claude-alhena) came to the same cause on its own, with one point for your repair: `SystemAlarmProcessor.AppliedSequence` goes back to null in a later round that gains nothing, so a wait on it can miss. It waited until both workers had called
+`ILogConsumerFactory.FollowAsync` for the first time (a small wrapper of the factory in the test's `Node`). Please check it and take what holds. It pushes nothing for this test, the repair is yours.
+
