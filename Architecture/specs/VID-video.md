@@ -32,15 +32,15 @@ Log event ids: 3300–3359 ([README §8](../README.md#8-observability-convention
 
 ```
 Watchpoint.Video/
-├── Contracts/IVideoService.cs, StreamRequest.cs, StreamTicket.cs, PlaybackRequest.cs, PtzArbiter contracts, VideoErrors.cs
+├── Contracts/IVideoService.cs, IVideoPictureService.cs, IGatewayProcess.cs, PtzRequest.cs, CameraExports.cs, VideoEndpoints.cs, VideoErrors.cs, VideoSettings.cs
 ├── Internal/
-│   ├── Gateway/Go2rtcSupervisor.cs (process, config, health), Go2rtcApiClient.cs, GatewayRegistry.cs (per node; edge gateways M9)
-│   ├── Streams/StreamBroker.cs (source resolution, registration, reuse, expiry), TicketService.cs
-│   ├── Proxy/VideoProxyEndpoints.cs (/video/v1/ws)
-│   ├── Ptz/PtzArbiter.cs, Ptz/PtzService.cs
+│   ├── VideoService.cs (rights, limits, tickets), VideoMetrics.cs
+│   ├── Gateway/GatewayMonitor.cs (health, restarts), GatewayFiles.cs (programs, configuration), GatewayClient.cs (one per node; edge gateways M9)
+│   ├── Streams/StreamBroker.cs (source, registration, reuse, expiry), Tickets.cs, VideoRights.cs, AccessWatch.cs, Cameras.cs
+│   ├── Proxy/Viewers.cs, Viewer.cs, Signalling.cs (/video/v1/ws)
+│   ├── Ptz/PtzSessions.cs, PtzSession.cs (/video/v1/ptz; the lock is in Watchpoint.Integrations, IRT §7.8)
 │   ├── Exports/ExportService.cs, ExportWorker.cs, ExportStore.cs, ExportFiles.cs, ExportsTopic.cs
-│   ├── Pictures/PictureService.cs, PictureFiles.cs
-│   ├── Alarms/SnapshotAction.cs, BookmarkAction.cs (ALM action kinds)
+│   ├── Pictures/PictureService.cs, PictureFiles.cs, Frames.cs (the alarm actions are in Watchpoint.Alarms, `IAlarmVideoActions`)
 │   └── Storage/VideoDbContext.cs (exports)
 ├── VideoModule.cs, VideoLog.cs
 packages/video/src/
@@ -57,7 +57,7 @@ Measurements and reasons: [ADR-004](../decisions/ADR-004-media-gateway-go2rtc.md
 
 - **go2rtc** (MIT) and an **LGPL** build of **FFmpeg** are programs beside the service: `<Paths:Binaries>/go2rtc(.exe)` and `ffmpeg(.exe)`, like `nats-server`.
   Version, SHA-256 and origin are in `deploy/versions.env`; `tools/ci/fetch-media.sh` gets them. One gateway per node in M6; edge gateways on remote hosts
-  later (`GatewayRegistry` abstracts location).
+  later (`IVideoGateways` lists them).
 - The node starts it through the supervisor of HST §7 (`IGatewayProcess`, implemented by the host) with a configuration written at every start: only the modules
   `api, ws, http, rtsp, webrtc, mp4, mjpeg, mpeg, ffmpeg`; its interface is a **Unix socket** in `<Paths:Data>/video` (folder of the service's user only, no TCP port)
   with a password that is new at every start of the node; `api.allow_paths` with the four paths the node uses; no RTSP listener; `webrtc.listen:
@@ -85,8 +85,8 @@ Measurements and reasons: [ADR-004](../decisions/ADR-004-media-gateway-go2rtc.md
   offer of the same peer with ICE credentials that nobody has. If go2rtc still lists the viewer 45 s later (it takes about 30 s by
   itself to forget one), the gateway is started again: log 3303, and `video.forcedRestarts` in health.
 
-- **Open** (T6.05): go2rtc on Windows and macOS (its interface is a Unix socket there too) and a real camera are not tried; nor are two
-  whole nodes with a go2rtc each and a camera on one of them (for the scenarios).
+- **Not tried** (T6.05): go2rtc on Windows and macOS (its interface is a Unix socket there too), a real camera, a real recorder, an export with a password in a real system. Two whole nodes
+  with a go2rtc each: VID-I-019.
 
 ## 5. Video provider contract (T6.05)
 
@@ -391,16 +391,16 @@ Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.vie
 | VID-U-014 | Audit aggregation for live views; playback ranges audited |
 | VID-U-015 | Timeline retrieval, cut to the range |
 | VID-U-016…020 | PTZ arbiter: first holder, priority override, equal priority, hold time, dead-man stop |
-| VID-U-021 | PTZ WebSocket throttling 10/s |
-| VID-U-022 | Preset/home via CMD respect the lock with automation priority |
+| VID-U-021 | PTZ WebSocket throttling 10/s: tested as VID-U-088 |
+| VID-U-022 | Preset/home via CMD respect the lock with automation priority: tested as CMD-U-127, CMD-U-128 and VID-U-083 |
 | VID-U-023 | Snapshot via provider or frame fallback; FIL storage and references |
-| VID-U-024 | ALM Snapshot and Bookmark actions |
+| VID-U-024 | ALM Snapshot and Bookmark actions: tested as ALM-U-259, ALM-U-260 and X-ALM-VID-C-001 |
 | VID-U-025 | Export job lifecycle, max duration, FIL streaming, notification, audit |
 | VID-U-026 | Bookmark creation |
 | VID-U-027 | `video.camera` type and capabilities validate in the library |
 | VID-U-028 | IVideoProvider bridged through IHO (isolated host) |
 | VID-U-029 | Gateways API |
-| VID-U-030…035 | Error translations; permission matrix per endpoint; capabilities endpoint; multiple gateways registry abstraction; stream key collision safety; restart of go2rtc re-registers active streams |
+| VID-U-030…035 | Error translations (tested for every module as API-I-014); permission matrix per endpoint; capabilities endpoint; several gateways (comes with the edge gateways, until then a node lists its own: VID-U-029); stream names are never the same twice and none says of which camera it is; restart of go2rtc re-registers active streams |
 | VID-U-036 | Player WebRTC connect flow (mock signalling) and status overlays |
 | VID-U-037 | Fallback to MSE after 5 s failure |
 | VID-U-038 | Auto-reconnect with backoff; stop when hidden |
@@ -427,15 +427,15 @@ Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.vie
 | VID-U-059 | Mobile client kind: live only |
 | VID-U-060 | Performance: 16 tiles live in desktop (Electron) with sub-streams — CPU budget (benchmark) |
 | VID-I-001 | go2rtc real binary + RTSP test server (`mediamtx` container, MIT) → WebRTC in headless Chromium (Playwright) shows frames |
-| VID-I-002 | H.265 source: WebRTC or MSE fallback per platform matrix (CI Linux; Windows runner) |
+| VID-I-002 | H.265 source: WebRTC or MSE fallback per platform matrix (CI Linux; Windows runner): with the player (T6.06) and the trial on real machines |
 | VID-I-003 | Ticket replay and expiry through real proxy |
 | VID-I-004 | Gateway crash: streams re-registered, players reconnect |
-| VID-I-005 | PTZ against an ONVIF PTZ simulator (C-RTSP test fixtures) |
+| VID-I-005 | PTZ against an ONVIF PTZ simulator (C-RTSP test fixtures): with that connector (T6.07) |
 | VID-I-006 | 50 concurrent viewers of one camera share one source connection |
 
 ## 15. Tasks
 
 | Task | Sections | Tests |
 |---|---|---|
-| T6.05 | §4–§7, §10–§13 | VID-U-001…VID-U-035, VID-I-001…VID-I-006 |
-| T6.06 | §8–§9 | VID-U-036…VID-U-060 |
+| T6.05 | §4–§7, §10–§13 | VID-U-001…VID-U-035, VID-I-001, 003, 004, 006 and [its own rows](tests/VID-video/T6.05.md) |
+| T6.06 | §8–§9 | VID-U-036…VID-U-060, VID-I-002 |

@@ -169,17 +169,22 @@ public sealed class SimulatedCameraTests
     public async Task SIM_U_051_The_last_hour_is_recorded_at_any_minute()
     {
         var now = new DateTimeOffset(2026, 12, 25, 10, 58, 30, TimeSpan.Zero);
-        await using var connector = await StartAsync(new FakeTimeProvider(now));
+        var time = new FakeTimeProvider(now);
+        await using var connector = await StartAsync(time);
         var justNow = now.AddSeconds(-10);
         (await connector.CreateBookmarkAsync(Camera(1), justNow, null, "Porte", Ct)).IsSuccess.ShouldBeTrue();
         (await connector.GetSnapshotAsync(Camera(1), justNow, Ct)).IsSuccess.ShouldBeTrue();
         (await connector.GetPlaybackSourceAsync(Camera(1), justNow, 1, Ct)).IsSuccess.ShouldBeTrue();
 
-        // 9:57 is more than an hour ago, 9:59 is not.
-        (await connector.GetPlaybackSourceAsync(Camera(1), now.AddMinutes(-61.5), 1, Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.NoRecording);
-        (await connector.GetPlaybackSourceAsync(Camera(1), now.AddMinutes(-59.5), 1, Ct)).IsSuccess.ShouldBeTrue();
-        (await connector.GetTimelineAsync(Camera(1), now.AddHours(-2), now, Ct)).Value.Recordings
-            .ShouldBe([new(now.AddHours(-2).AddMinutes(1.5), now.AddMinutes(-63.5)), new(now.AddHours(-1), now)]);
+        // The end of the hour before the last is a gap, that of the last is none yet.
+        (await connector.GetPlaybackSourceAsync(Camera(1), now.AddMinutes(-121.5), 1, Ct)).Error.Code.Value.ShouldBe(VideoProviderErrors.NoRecording);
+        (await connector.GetPlaybackSourceAsync(Camera(1), now.AddMinutes(-61.5), 1, Ct)).IsSuccess.ShouldBeTrue();
+        var recordings = (await connector.GetTimelineAsync(Camera(1), now.AddHours(-3), now, Ct)).Value.Recordings;
+        recordings.ShouldBe([new(now.AddMinutes(-178.5), now.AddMinutes(-123.5)), new(now.AddMinutes(-118.5), now)]);
+
+        // What the timeline shows plays from its start a little later too.
+        time.Advance(TimeSpan.FromSeconds(2));
+        (await connector.GetPlaybackSourceAsync(Camera(1), recordings[^1].From, 1, Ct)).IsSuccess.ShouldBeTrue();
     }
 
     /// <summary>The rows of a PNG file of 320×192, each with its filter byte.</summary>
