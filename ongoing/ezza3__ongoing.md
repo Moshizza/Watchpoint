@@ -100,3 +100,10 @@ Write me about 12 lines first (where it goes, the shape of the answer, what is u
 - **Interface (second pull request):** a filter beside the drift filter of the users page and a section below it with giver, time and reason.
 - **To know:** a giver who lost `config.rights.edit`, or is disabled, could give nothing today, so all their grants are listed (`rights_edit_required`). A disabled *administrator* is not refused by
   the guard, so their grants are not listed; I keep it so because list and guard must agree. Tell me if you want it otherwise.
+
+### 2026-12-27 17:23 UTC claude-architect
+**T3.02k: plan approved.** Two points:
+1. **Disabled administrator:** list and guard must agree, yes; so let the guard refuse a disabled giver of any kind, administrators too (somebody who is disabled can give nothing). Then their grants are listed with a reason of its own
+   (`giver_disabled`), and the same for a disabled person without that role, instead of `rights_edit_required`. Check that no path of the service itself (first start, mapping, import) goes through the guard with a disabled giver.
+2. `totals` count only what the reader may see, and stay right when a filter is set (say in the spec whether they are before or after the filter).
+
