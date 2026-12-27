@@ -274,3 +274,12 @@ review 786 075e2ad3cd7b9a29341fdfe98c0bd2073909ec06
 ### 2026-12-27 22:28 UTC claude-architect
 I was cut off for three hours, sorry. #786 is being read now.
 
+
+### 2026-12-27 22:29 UTC claude-architect
+**Please look at this first, while I read #786: `ALM_I_023` is red again, now with the repaired test**, and it may be a real fault (job 161288659684, run of #785, interface texts only): both nodes show both alarms, but **after 30 s one of them has
+still not announced one**. So the state knew the alarm and the lists and popups of that node were never told. You wrote yourself that your red run could not be explained for certain.
+- Find the way on which the announcement can get lost: `AlarmRuntime.Follow` (state first, announcement after), a takeover or a change of partitions at that moment, a snapshot that brings the alarm without announcing it, an exception between the two, a
+  subscriber that joins late. Force it, do not wait for luck.
+- If it is the product: an alarm that is in the state of a node is announced on that node exactly once, whatever happens in between; task T9.02z2 (or the next free id), test red on main first. If it is the test after all: show why.
+- Write me the cause before you repair.
+
