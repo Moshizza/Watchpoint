@@ -161,8 +161,9 @@ public sealed class HistoryGapTests
     public async Task HIS_U_091_recorded_until()
     {
         using var h = new HistoryHarness();
-        var watch = Watch(h);
         var since = h.Time.GetUtcNow();
+        h.Time.Advance(TimeSpan.FromMicroseconds(700));
+        var watch = Watch(h);
         LogRecord[] Batch(params DateTimeOffset[] times) => [.. times.Select((t, i) => h.Record(i + 1, RecordKinds.Health, new HealthRecordBody(Connectivity.Online, [], null), ts: t))];
 
         // What the log holds from before the start may still come: it says until when a node ran.
@@ -173,10 +174,11 @@ public sealed class HistoryGapTests
         watch.Written(Batch(since.AddMinutes(-9), since.AddMinutes(-3), since.AddMinutes(-4)), full: true);
         await watch.TickAsync(Ct);
         h.Store.Resumed.ShouldBeEmpty();
-        watch.Written(Batch(since.AddMinutes(-2), since.AddSeconds(1)), full: false);
+        // The log has whole milliseconds: a record of the first one is not from before.
+        watch.Written(Batch(since.AddMinutes(-2), since), full: false);
         await watch.TickAsync(Ct);
         h.Store.Resumed.ShouldBe([(since, since.AddMinutes(-2))]);
-        h.Store.Recorded.ShouldBe([(since, since)]);
+        h.Store.Recorded.ShouldBe([(h.Time.GetUtcNow(), h.Time.GetUtcNow())]);
 
         // A batch from a minute ago that the database does not take.
         var waiting = h.Time.GetUtcNow();

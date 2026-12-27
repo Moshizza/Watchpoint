@@ -18,7 +18,8 @@ internal sealed class RecordingWatch(IHistoryStore store, GapRecorder gaps, Hist
     /// <summary>All in one page: a page of a later registry could lack a device that is there.</summary>
     private static readonly PageRequest _all = new(int.MaxValue);
 
-    private readonly DateTimeOffset _runningSince = time.GetUtcNow();
+    /// <summary>In whole milliseconds, as the times in the log are: a record made right after the start is not one from before it.</summary>
+    private readonly DateTimeOffset _runningSince = Milliseconds(time.GetUtcNow());
     private readonly Lock _gate = new();
     private DateTimeOffset _quietSince = time.GetUtcNow();
     private DateTimeOffset? _writing;
@@ -228,6 +229,8 @@ internal sealed class RecordingWatch(IHistoryStore store, GapRecorder gaps, Hist
             throw;
         }
     }
+
+    private static DateTimeOffset Milliseconds(DateTimeOffset time) => time.AddTicks(-(time.Ticks % TimeSpan.TicksPerMillisecond));
 
     /// <summary>One id for the connection and the servers a device of a server is behind: their gaps are those of the device.</summary>
     private static Guid HomeOf(Server server, Dictionary<ServerId, Server> servers)
