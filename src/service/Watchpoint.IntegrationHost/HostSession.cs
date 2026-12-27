@@ -39,6 +39,8 @@ internal sealed partial class HostSession : IAsyncDisposable
     private long _contextIds;
     private ulong _seq;
     private volatile bool _shutdown;
+    // Cancelled while there is no link to a node.
+    private volatile CancellationTokenSource _linkUp = NoLink();
     private string? _resumeToken;
     private ulong _lastNodeSeq;
     private UdpDispatcher? _udp;
@@ -68,7 +70,7 @@ internal sealed partial class HostSession : IAsyncDisposable
     /// The connection a report belongs to: of a running instance, or of one the host is stopping (what it reports as it stops
     /// is kept). Null once it was asked to end or did not stop: an abandoned instance records nothing.
     /// </summary>
-    private string? ConnectionOf(string instance) =>
+    internal string? ConnectionOf(string instance) =>
         _instances.TryGetValue(instance, out var hosted) ? hosted.ConnectionId
             : _ending.Keys.FirstOrDefault(i => i.Leaving && !i.Stuck && string.Equals(i.Id, instance, StringComparison.Ordinal))?.ConnectionId;
 
@@ -108,6 +110,12 @@ internal sealed partial class HostSession : IAsyncDisposable
     /// node asked for a restart (a connector's own thread, a stop that never returns).
     /// </summary>
     public Action? ForceExit { get; init; }
+
+    /// <summary>Gets whether the host has a session with a node now.</summary>
+    public bool IsLinkUp => !_linkUp.IsCancellationRequested;
+
+    /// <summary>Gets a token that is cancelled when the link to the node drops, and while there is none.</summary>
+    public CancellationToken LinkDown => _linkUp.Token;
 
     /// <summary>Gets the instances currently loaded (tests).</summary>
     public int InstanceCount => _instances.Count;
@@ -261,6 +269,9 @@ internal sealed partial class HostSession : IAsyncDisposable
 
             // Durable buffer: send again from it.
             Observations.SetOnline(true);
+            Buffer?.LinkUp();
+            _linkUp = new CancellationTokenSource();
+            PushStoreWrites();
 
             status = StatusLoopAsync(TimeSpan.FromSeconds(welcome.Limits?.StatusIntervalSeconds is > 0 and var s ? s : 10), link.Token);
             while (await call.Reader.MoveNext(link.Token).ConfigureAwait(false))
@@ -282,12 +293,20 @@ internal sealed partial class HostSession : IAsyncDisposable
         finally
         {
             Observations.SetOnline(false);
+            await _linkUp.CancelAsync().ConfigureAwait(false);
             _renewal?.TrySetException(new IOException("The link to the node dropped."));
             await link.CancelAsync().ConfigureAwait(false);
             await Quietly(writing).ConfigureAwait(false);
             await Quietly(status).ConfigureAwait(false);
             ended.TrySetResult();
         }
+    }
+
+    private static CancellationTokenSource NoLink()
+    {
+        var none = new CancellationTokenSource();
+        none.Cancel();
+        return none;
     }
 
     private Hello Hello(bool resuming) => new()
@@ -359,6 +378,21 @@ internal sealed partial class HostSession : IAsyncDisposable
         }
     }
 
+    /// <summary>Observations were confirmed, or there is a node again: store writes kept meanwhile can go.</summary>
+    private void PushStoreWrites()
+    {
+        if (Buffer is { HasStoreWrites: true })
+        {
+            foreach (var instance in _instances.Values)
+            {
+                _ = instance.PushStoreWritesAsync();
+            }
+        }
+    }
+
+    /// <summary>A store write kept while there was no node was not taken by the next one.</summary>
+    internal void StoreWriteDropped(string connection, string key, string code) => LogStoreWriteDropped(_logger, connection, key, code);
+
     /// <summary>Asks the node for a renewed certificate (remote hosts, IHO §8 step 5); one request at a time.</summary>
     /// <param name="csrPem">The request for the new key.</param>
     /// <param name="ct">Cancellation.</param>
@@ -397,6 +431,12 @@ internal sealed partial class HostSession : IAsyncDisposable
         {
             await foreach (var message in _outgoing.Reader.ReadAllAsync(link.Token).ConfigureAwait(false))
             {
+                if (message.BodyCase == HostToNode.BodyOneofCase.Context && !_contextCalls.ContainsKey(message.Context.Id))
+                {
+                    // Nobody waits for it any more (the link dropped before it left): a later write must not be undone by it.
+                    continue;
+                }
+
                 message.Seq = ++_seq;
                 await writer.WriteAsync(message, link.Token).ConfigureAwait(false);
             }
@@ -472,9 +512,11 @@ internal sealed partial class HostSession : IAsyncDisposable
                 break;
             case NodeToHost.BodyOneofCase.Ack:
                 Observations.OnAck(message.Ack);
+                PushStoreWrites();
                 break;
             case NodeToHost.BodyOneofCase.Settled:
                 Observations.OnSettled(message.Settled);
+                PushStoreWrites();
                 break;
             case NodeToHost.BodyOneofCase.DeviceMap:
                 if (_instances.TryGetValue(message.DeviceMap.InstanceId, out var instance))
@@ -710,6 +752,7 @@ internal sealed partial class HostSession : IAsyncDisposable
                 if (Buffer is not null)
                 {
                     Observations.Serve();
+                    PushStoreWrites();
                 }
 
                 return new Reply { Initialized = initialized };
@@ -772,6 +815,9 @@ internal sealed partial class HostSession : IAsyncDisposable
 
     [LoggerMessage(8, LogLevel.Warning, "Restarting the host to end instance {InstanceId}")]
     private static partial void LogRestarting(ILogger logger, string instanceId);
+
+    [LoggerMessage(9, LogLevel.Information, "Connection {ConnectionId}: the store write of {Key} made while there was no node is not used ({Reason})")]
+    private static partial void LogStoreWriteDropped(ILogger logger, string connectionId, string key, string reason);
 
     [LoggerMessage(4, LogLevel.Information, "Shutdown requested: {Reason}")]
     private static partial void LogShutdown(ILogger logger, string reason);

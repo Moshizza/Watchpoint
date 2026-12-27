@@ -1,5 +1,6 @@
 using Google.Protobuf;
 using Microsoft.Data.Sqlite;
+using Watchpoint.IntegrationHost.Context;
 using Watchpoint.Integrations.HostProtocol;
 
 namespace Watchpoint.IntegrationHost.Remote;
@@ -43,6 +44,10 @@ internal sealed class ObservationBuffer : IDisposable
     private long _bytes;
     private long _count;
     private long _dropped;
+    private long _storeWrites;
+
+    // Connections that lost events here since a node was last there: what they store must not hide these.
+    private readonly HashSet<string> _lossy = new(StringComparer.Ordinal);
     private DateTimeOffset _lastAgeCheck = DateTimeOffset.MinValue;
 
     public ObservationBuffer(string path, BufferLimits limits, TimeProvider time)
@@ -60,9 +65,12 @@ internal sealed class ObservationBuffer : IDisposable
                 seq INTEGER PRIMARY KEY, connection TEXT NOT NULL, kind INTEGER NOT NULL, key TEXT NOT NULL,
                 at INTEGER NOT NULL, size INTEGER NOT NULL, offline INTEGER NOT NULL, item BLOB NOT NULL);
             CREATE INDEX IF NOT EXISTS ix_observations_key ON observations (kind, connection, key, seq);
+            CREATE TABLE IF NOT EXISTS store_writes (
+                connection TEXT NOT NULL, key TEXT NOT NULL, value BLOB NULL, known TEXT NOT NULL, after_seq INTEGER NOT NULL,
+                PRIMARY KEY (connection, key));
             CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, value INTEGER NOT NULL);
             """);
-        using var stats = Command("SELECT COALESCE(MAX(seq), 0), COUNT(*), COALESCE(SUM(size), 0) FROM observations");
+        using var stats = Command("SELECT MAX(COALESCE(MAX(seq), 0), (SELECT COALESCE(MAX(after_seq), 0) FROM store_writes)), COUNT(*), COALESCE(SUM(size), 0) FROM observations");
         using (var reader = stats.ExecuteReader())
         {
             reader.Read();
@@ -71,6 +79,7 @@ internal sealed class ObservationBuffer : IDisposable
             _bytes = reader.GetInt64(2);
         }
 
+        CountStoreWrites();
         using var dropped = Command("SELECT value FROM counters WHERE name = 'dropped'");
         _dropped = dropped.ExecuteScalar() is long value ? value : 0;
     }
@@ -307,6 +316,145 @@ internal sealed class ObservationBuffer : IDisposable
         }
     }
 
+    /// <summary>The most bytes (keys and values) of store writes kept for a connection: what the node takes for one (IRT §8).</summary>
+    public const int MaxStoreBytes = 1024 * 1024;
+
+    /// <summary>The largest value kept (IRT §8).</summary>
+    public const int MaxStoreValueBytes = 64 * 1024;
+
+    private const int MaxKnown = 16;
+
+    /// <summary>Gets whether store writes wait for a node.</summary>
+    public bool HasStoreWrites => Interlocked.Read(ref _storeWrites) > 0;
+
+    /// <summary>A node is there: from now on it confirms what the connections report.</summary>
+    public void LinkUp()
+    {
+        lock (_lock)
+        {
+            _lossy.Clear();
+        }
+    }
+
+    /// <summary>The write of a key that no node has taken yet.</summary>
+    public StoreWrite? StoreWrite(string connection, string key)
+    {
+        lock (_lock)
+        {
+            return _storeWrites == 0 ? null : StoreWrites("connection = $connection AND key = $key", connection, key).FirstOrDefault();
+        }
+    }
+
+    /// <summary>The writes of a connection behind which nothing it reported before is left here: the node has confirmed it all.</summary>
+    public IReadOnlyList<StoreWrite> ConfirmedStoreWrites(string connection)
+    {
+        lock (_lock)
+        {
+            return StoreWrites("""
+                connection = $connection AND NOT EXISTS (SELECT 1 FROM observations o
+                    WHERE o.connection = store_writes.connection AND o.seq <= store_writes.after_seq)
+                """, connection, null);
+        }
+    }
+
+    /// <summary>
+    /// Keeps a write (only the last one of a key), behind the observations reported before it. False when it is too much. After events
+    /// of the connection were dropped nothing is kept, though the answer is true: the next instance begins before them.
+    /// </summary>
+    public bool TryKeepStoreWrite(string connection, StoreWrite write)
+    {
+        ArgumentNullException.ThrowIfNull(write);
+        lock (_lock)
+        {
+            if (_lossy.Contains(connection))
+            {
+                return true;
+            }
+
+            var others = StoreWrites("connection = $connection", connection, null).Where(w => w.Key != write.Key).Sum(w => w.Key.Length + (w.Value?.Length ?? 0));
+            if (write.Value?.Length > MaxStoreValueBytes || others + write.Key.Length + (write.Value?.Length ?? 0) > MaxStoreBytes)
+            {
+                return false;
+            }
+
+            using var save = Command("""
+                INSERT INTO store_writes (connection, key, value, known, after_seq) VALUES ($connection, $key, $value, $known, $after)
+                ON CONFLICT (connection, key) DO UPDATE SET value = excluded.value, known = excluded.known, after_seq = excluded.after_seq
+                """);
+            save.Parameters.AddWithValue("$connection", connection);
+            save.Parameters.AddWithValue("$key", write.Key);
+            save.Parameters.AddWithValue("$value", (object?)write.Value ?? DBNull.Value);
+            save.Parameters.AddWithValue("$known", KnownText(write.Known));
+            save.Parameters.AddWithValue("$after", _nextSeq - 1);
+            save.ExecuteNonQuery();
+            CountStoreWrites();
+            return true;
+        }
+    }
+
+    /// <summary>Remembers one more value the node can have (it is about to be sent).</summary>
+    public void KnowStoreValue(string connection, string key, byte[] hash)
+    {
+        lock (_lock)
+        {
+            if (StoreWrite(connection, key) is not { } write || write.Knows(hash))
+            {
+                return;
+            }
+
+            using var save = Command("UPDATE store_writes SET known = $known WHERE connection = $connection AND key = $key");
+            save.Parameters.AddWithValue("$known", KnownText([.. write.Known, hash]));
+            save.Parameters.AddWithValue("$connection", connection);
+            save.Parameters.AddWithValue("$key", key);
+            save.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>The node has the write, or will never take it.</summary>
+    public void DeleteStoreWrite(string connection, string key)
+    {
+        lock (_lock)
+        {
+            if (_storeWrites == 0)
+            {
+                return;
+            }
+
+            using var delete = Command("DELETE FROM store_writes WHERE connection = $connection AND key = $key");
+            delete.Parameters.AddWithValue("$connection", connection);
+            delete.Parameters.AddWithValue("$key", key);
+            delete.ExecuteNonQuery();
+            CountStoreWrites();
+        }
+    }
+
+    private List<StoreWrite> StoreWrites(string where, string connection, string? key)
+    {
+        using var read = Command($"SELECT key, value, known FROM store_writes WHERE {where} ORDER BY key");
+        read.Parameters.AddWithValue("$connection", connection);
+        if (key is not null)
+        {
+            read.Parameters.AddWithValue("$key", key);
+        }
+
+        List<StoreWrite> result = [];
+        using var reader = read.ExecuteReader();
+        while (reader.Read())
+        {
+            result.Add(new StoreWrite(reader.GetString(0), reader.IsDBNull(1) ? null : (byte[])reader[1], [.. reader.GetString(2).Split(',').Select(Convert.FromHexString)]));
+        }
+
+        return result;
+    }
+
+    private static string KnownText(IReadOnlyList<byte[]> known) => string.Join(',', known.TakeLast(MaxKnown).Select(Convert.ToHexString));
+
+    private void CountStoreWrites()
+    {
+        using var count = Command("SELECT COUNT(*) FROM store_writes");
+        Interlocked.Exchange(ref _storeWrites, (long)count.ExecuteScalar()!);
+    }
+
     /// <summary>Drops every observation of a connection (no longer on this host); they are counted as dropped.</summary>
     public long DropConnection(string connectionId)
     {
@@ -411,7 +559,7 @@ internal sealed class ObservationBuffer : IDisposable
     private long Drop(string where, params (string Name, object Value)[] parameters)
     {
         using var transaction = _db.BeginTransaction();
-        using var delete = Command($"DELETE FROM observations WHERE {where} RETURNING size");
+        using var delete = Command($"DELETE FROM observations WHERE {where} RETURNING size, connection, kind");
         delete.Transaction = transaction;
         foreach (var (name, value) in parameters)
         {
@@ -419,12 +567,17 @@ internal sealed class ObservationBuffer : IDisposable
         }
 
         long count = 0;
+        HashSet<string> lost = new(StringComparer.Ordinal);
         using (var reader = delete.ExecuteReader())
         {
             while (reader.Read())
             {
                 _bytes -= reader.GetInt64(0);
                 count++;
+                if (reader.GetInt64(2) == EventKind)
+                {
+                    lost.Add(reader.GetString(1));
+                }
             }
         }
 
@@ -435,7 +588,22 @@ internal sealed class ObservationBuffer : IDisposable
             SaveDropped(transaction);
         }
 
+        foreach (var connection in lost)
+        {
+            // The events are only in the source now: a cursor behind them reads them again there.
+            using var forget = Command("DELETE FROM store_writes WHERE connection = $connection");
+            forget.Transaction = transaction;
+            forget.Parameters.AddWithValue("$connection", connection);
+            forget.ExecuteNonQuery();
+        }
+
         transaction.Commit();
+        if (lost.Count > 0)
+        {
+            _lossy.UnionWith(lost);
+            CountStoreWrites();
+        }
+
         return count;
     }
 

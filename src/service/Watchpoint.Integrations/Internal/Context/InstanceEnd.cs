@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Watchpoint.Integration.Abstractions.Context;
+using Watchpoint.Integrations.Hosting.Contracts;
 
 namespace Watchpoint.Integrations.Internal.Context;
 
@@ -33,7 +34,7 @@ internal sealed class InstanceEnd(Guid connection, Action count, ILogger logger)
 }
 
 /// <summary>The connection store as one instance sees it: no write after the instance is over, the successor owns it.</summary>
-internal sealed class InstanceStore(IConnectionStore store, InstanceEnd end) : IConnectionStore
+internal sealed class InstanceStore(IConnectionStore store, InstanceEnd end) : IConnectionStore, IConditionalStore
 {
     public ValueTask<byte[]?> GetAsync(string key, CancellationToken ct) => store.GetAsync(key, ct);
 
@@ -42,6 +43,9 @@ internal sealed class InstanceStore(IConnectionStore store, InstanceEnd end) : I
 
     public ValueTask DeleteAsync(string key, CancellationToken ct) =>
         end.Refuses() ? throw Refused() : store.DeleteAsync(key, ct);
+
+    public ValueTask<bool> ReplaceAsync(string key, ReadOnlyMemory<byte>? value, IReadOnlyCollection<byte[]> known, CancellationToken ct) =>
+        end.Refuses() ? throw Refused() : ((IConditionalStore)store).ReplaceAsync(key, value, known, ct);
 
     private static InvalidOperationException Refused() => new("This connector instance has ended: its store is read-only.");
 }

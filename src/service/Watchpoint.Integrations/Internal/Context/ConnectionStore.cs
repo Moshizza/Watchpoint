@@ -1,6 +1,8 @@
+using System.Security.Cryptography;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Integrations.Internal.Storage;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -18,7 +20,7 @@ internal sealed class ConnectionStoreLimitException(Error error) : InvalidOperat
 /// Writes of one connection are serialised and the cache changes only after the row is committed, so a reader never
 /// sees a value that is not durable and concurrent writers cannot break the total-size limit.
 /// </summary>
-internal sealed class ConnectionStore(ConnectionId connection, IConnectionStoreRepository repository, ILogger logger) : IConnectionStore, IDisposable
+internal sealed class ConnectionStore(ConnectionId connection, IConnectionStoreRepository repository, ILogger logger) : IConnectionStore, IConditionalStore, IDisposable
 {
     public const int MaxValueBytes = 64 * 1024;
     public const int MaxTotalBytes = 1024 * 1024;
@@ -49,17 +51,7 @@ internal sealed class ConnectionStore(ConnectionId connection, IConnectionStoreR
         try
         {
             var cache = await LoadLockedAsync(ct).ConfigureAwait(false);
-            int total;
-            lock (cache)
-            {
-                total = cache.Where(e => e.Key != key).Sum(e => e.Key.Length + e.Value.Length) + key.Length + value.Length;
-            }
-
-            if (total > MaxTotalBytes)
-            {
-                throw new ConnectionStoreLimitException(IntegrationErrors.StoreLimitExceeded("total", MaxTotalBytes));
-            }
-
+            CheckTotal(cache, key, value.Length);
             var copy = value.ToArray();
             await PersistAsync(() => repository.SetAsync(connection, key, copy, ct)).ConfigureAwait(false);
             lock (cache)
@@ -92,7 +84,55 @@ internal sealed class ConnectionStore(ConnectionId connection, IConnectionStoreR
         }
     }
 
+    public async ValueTask<bool> ReplaceAsync(string key, ReadOnlyMemory<byte>? value, IReadOnlyCollection<byte[]> known, CancellationToken ct)
+    {
+        CheckKey(key);
+        if (value?.Length > MaxValueBytes)
+        {
+            throw new ConnectionStoreLimitException(IntegrationErrors.StoreLimitExceeded("value", MaxValueBytes));
+        }
+
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            // What the database has, not what this node remembers of it.
+            Volatile.Write(ref _cache, null);
+            var cache = await LoadLockedAsync(ct).ConfigureAwait(false);
+            var current = cache.GetValueOrDefault(key);
+            byte[] hash = current is null ? [] : SHA256.HashData(current);
+            if (!known.Any(k => k.AsSpan().SequenceEqual(hash)))
+            {
+                return false;
+            }
+
+            CheckTotal(cache, key, value?.Length ?? 0);
+            var copy = value?.ToArray();
+            var replaced = false;
+            await PersistAsync(async () => replaced = await repository.ReplaceAsync(connection, key, current, copy, ct).ConfigureAwait(false)).ConfigureAwait(false);
+            Volatile.Write(ref _cache, null);
+            return replaced;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     public void Dispose() => _gate.Dispose();
+
+    private static void CheckTotal(Dictionary<string, byte[]> cache, string key, int length)
+    {
+        int total;
+        lock (cache)
+        {
+            total = cache.Where(e => e.Key != key).Sum(e => e.Key.Length + e.Value.Length) + key.Length + length;
+        }
+
+        if (total > MaxTotalBytes)
+        {
+            throw new ConnectionStoreLimitException(IntegrationErrors.StoreLimitExceeded("total", MaxTotalBytes));
+        }
+    }
 
     private static void CheckKey(string key)
     {

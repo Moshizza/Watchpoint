@@ -426,6 +426,12 @@ Targets (verified by CLU-I tests): failover < 30 s p95 for 2,000 devices and 20 
 lost events from catch-up-capable connectors; zero duplicate command dispatch. An event can be in the log twice when the node
 dies between writing it and storing the cursor of the connection (the log and the database are two stores): only events of that moment.
 
+**While no node has the connection** (T9.02z). A connector on a node ends with it, and the next one reads what happened since from the cursor: once.
+A connector on a remote host goes on without a node, for the whole takeover or longer. Its events and its cursor wait together on the host,
+and the next node gets the cursor after the events (IHO §10), so these are in the log once too, also those at the moment of the death. A
+second copy comes only when the connection moves to another host before the buffer is empty, when the buffer had to drop events, or when the dead
+node wrote a batch without confirming it and the next node comes after the duplicate window of the log (2 min, PIP §5.1).
+
 ## 8. Split brain protection (T9.02)
 
 - Isolated node (no quorum): stops acting before its leases could be taken (§5 deadline).

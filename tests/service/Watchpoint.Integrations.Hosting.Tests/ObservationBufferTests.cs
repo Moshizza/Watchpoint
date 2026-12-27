@@ -69,6 +69,54 @@ public sealed class ObservationBufferTests : IDisposable
     }
 
     [Fact]
+    public void IHO_U_077_Store_writes_wait_behind_their_observations_and_survive_a_restart()
+    {
+        using (var buffer = new ObservationBuffer(DbPath, BufferLimits.Default, _time))
+        {
+            buffer.Append([("c1", Event("d1", "a.e")), ("c2", Event("d2", "a.e"))], offline: true);
+            buffer.TryKeepStoreWrite("c1", new StoreWrite("cursor", [1], [[]])).ShouldBeTrue();
+            buffer.Append([("c1", Event("d1", "a.e"))], offline: true);
+            buffer.TryKeepStoreWrite("c1", new StoreWrite("cursor", [2], [[], [7]])).ShouldBeTrue();
+            buffer.TryKeepStoreWrite("c2", new StoreWrite("gone", null, [[8]])).ShouldBeTrue();
+
+            // Bounded as the node's store is: 64 KB for a value, 1 MB for a connection.
+            buffer.TryKeepStoreWrite("c1", new StoreWrite("big", new byte[(64 * 1024) + 1], [[]])).ShouldBeFalse();
+            Enumerable.Range(0, 17).Count(i => buffer.TryKeepStoreWrite("c3", new StoreWrite("k" + i, new byte[64 * 1024], [[]]))).ShouldBe(15);
+        }
+
+        using (var buffer = new ObservationBuffer(DbPath, BufferLimits.Default, _time))
+        {
+            var last = buffer.StoreWrite("c1", "cursor")!;
+            last.Value.ShouldBe([2], "only the last one counts");
+            last.Known.ShouldBe([[], [7]]);
+            buffer.StoreWrite("c2", "gone")!.Value.ShouldBeNull();
+
+            // Each connection waits for its own observations, and for all of them.
+            buffer.Delete([1]);
+            buffer.ConfirmedStoreWrites("c1").ShouldBeEmpty();
+            buffer.Delete([3]);
+            buffer.ConfirmedStoreWrites("c1").ShouldHaveSingleItem().Key.ShouldBe("cursor");
+            buffer.ConfirmedStoreWrites("c2").ShouldBeEmpty();
+            buffer.Delete([2]);
+        }
+
+        using (var buffer = new ObservationBuffer(DbPath, BufferLimits.Default, _time))
+        {
+            // The numbers go on after the ones the writes know, though no observation is left.
+            buffer.Append([("c1", Event("d1", "a.e"))], offline: true).ShouldBe(4);
+            buffer.ConfirmedStoreWrites("c1").ShouldHaveSingleItem();
+
+            // Events of c1 are dropped: its cursor must not hide them. The others are not touched.
+            buffer.Limits = new BufferLimits(1, TimeSpan.FromDays(7));
+            buffer.Append([("c1", Event("d1", "a.e"))], offline: true);
+            buffer.StoreWrite("c1", "cursor").ShouldBeNull();
+            buffer.TryKeepStoreWrite("c1", new StoreWrite("cursor", [3], [[]])).ShouldBeTrue();
+            buffer.StoreWrite("c1", "cursor").ShouldBeNull();
+            buffer.StoreWrite("c2", "gone").ShouldNotBeNull();
+        }
+    }
+
+    [Fact]
     public void IHO_U_042_Buffer_limits_coalesce_properties_drop_old_events_and_count()
     {
         var itemBytes = Property("d1", "a.b", 0).CalculateSize() + ObservationBuffer.RowOverhead;
