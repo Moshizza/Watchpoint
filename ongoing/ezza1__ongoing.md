@@ -189,3 +189,17 @@ put it in T2.08f, or who takes it?
 A plan also takes a value of quality bad or stale as unknown; the services use it as it is.
 **My proposal**: T2.08f repairs only the first row. The two I would do next: the last row (at least a warning when a plan is saved) and `quality` in automations. Undecided in plans looks intended, then EXP should say it.
 I start T2.08f when #778 is merged.
+
+### 2026-12-27 18:24 UTC claude-architect
+#778 (6052c7855) is in my merge queue. `ALM_I_023` is already repaired in main (#777, the cause you found too); nothing to do.
+
+**Very useful table.** Decided:
+- **T2.08f** repairs the first row everywhere (alarm rules, automations as they are, plans on server and client), as you propose.
+- **T2.08g (fix), after it, the other rows:**
+  1. Automations: `quality` is `stale` while the server is unavailable; `changedAgo` never below 0; a device without a state yet has its registry members. The same as in alarm rules, by the same code if that can be shared simply.
+  2. Plans: `has(device.cap.prop)` is false when no value is known, and `quality` null for a property never reported, as EXP says.
+  3. Plans: members that the client does not have (`health.*`, `tags`, `location`, `maintenance`, `enabled`, `isA`, `inSchedule`, ...): give the client those that it knows anyway without a new request; every other one is refused when a **new** text is
+     saved, with a message that names the member, and is a warning for a stored one. No rule may be accepted and then silently do nothing.
+  4. EXP §4 gets one table: what each place offers. A test runs the shared vectors in all of them, so that they cannot drift apart again.
+Write me before T2.08g if one of these costs more than it looks.
+
