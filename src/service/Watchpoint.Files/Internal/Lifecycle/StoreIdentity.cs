@@ -14,6 +14,9 @@ internal sealed class StoreIdentity(IDbContextFactory<FilesDbContext> factory, L
 {
     private const string Marker = "store-id";
 
+    /// <summary>The id both said last; another one is another directory.</summary>
+    public string? Current { get; private set; }
+
     public async Task<bool> CheckAsync(CancellationToken ct)
     {
         var node = settings.Node.Value;
@@ -23,7 +26,7 @@ internal sealed class StoreIdentity(IDbContextFactory<FilesDbContext> factory, L
         var recorded = (await db.Stores.SingleOrDefaultAsync(s => s.Node == node, ct).ConfigureAwait(false))?.StoreId.ToString("D");
         if (onDisk is not null && onDisk == recorded)
         {
-            return Trusted();
+            return Trusted(recorded);
         }
 
         var adopt = (onDisk ?? "none") + ":" + (recorded ?? "none");
@@ -44,16 +47,21 @@ internal sealed class StoreIdentity(IDbContextFactory<FilesDbContext> factory, L
         // A new id each time, so that a setting left behind adopts nothing twice.
         var id = Guid.NewGuid();
         await db.Stores.Where(s => s.Node == node).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+
+        // Another directory: what it holds is looked at anew.
+        await db.Blobs.Where(b => b.Node == node).ExecuteUpdateAsync(
+            s => s.SetProperty(b => b.StoredAt, (DateTimeOffset?)null).SetProperty(b => b.WantedAt, (DateTimeOffset?)null), ct).ConfigureAwait(false);
         db.Stores.Add(new StoreRecord { Node = node, StoreId = id });
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         Directory.CreateDirectory(blobs.Root);
         await File.WriteAllTextAsync(path + ".new", id.ToString("D"), ct).ConfigureAwait(false);
         File.Move(path + ".new", path, overwrite: true);
-        return Trusted();
+        return Trusted(id.ToString("D"));
     }
 
-    private bool Trusted()
+    private bool Trusted(string id)
     {
+        Current = id;
         if (status.Problem == FileStoreStatus.NotThisDatabase)
         {
             (status.Problem, status.AdoptValue) = (null, null);

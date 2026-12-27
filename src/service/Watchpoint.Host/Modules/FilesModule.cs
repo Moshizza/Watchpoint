@@ -33,6 +33,7 @@ public sealed class FilesModule : IWatchpointModule
             Watchpoint.Files.FilesModule.CleanUnfinished(services);
             await Watchpoint.Files.FilesModule.CheckStoreAsync(services, ct).ConfigureAwait(false);
             await Watchpoint.Files.FilesModule.ReopenUploadsAsync(services, ct).ConfigureAwait(false);
+            Watchpoint.Files.FilesModule.StartCopies(services);
         }
     }
 }

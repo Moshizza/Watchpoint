@@ -32,6 +32,9 @@ public sealed partial class EventLogCopiesService(
 {
     private const string LeaseName = "event-log-copies";
     private const string BucketPrefix = "KV_";
+
+    // Files on their way between the nodes (CLU §10): one copy on purpose, and nothing is lost with it.
+    private const string TransportPrefix = "OBJ_";
     private static readonly TimeSpan _interval = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan _timeout = TimeSpan.FromSeconds(20);
     private readonly int? _logCopies = configuration.GetValue<int?>("Log:Replicas");
@@ -53,7 +56,7 @@ public sealed partial class EventLogCopiesService(
             await using var api = new JetStreamApi(factory.Endpoint(), "watchpoint-copies");
             var streams = await api.ListAsync(ct).ConfigureAwait(false);
             int? fewest = null;
-            foreach (var stream in streams)
+            foreach (var stream in streams.Where(s => !s.Name.StartsWith(TransportPrefix, StringComparison.Ordinal)))
             {
                 // A record without the position of who reads it is half a copy: the consumer stops with its only server.
                 var copies = Math.Min(stream.UpToDate, await api.ConsumerCopiesAsync(stream.Name, ct).ConfigureAwait(false) ?? int.MaxValue);
@@ -80,7 +83,7 @@ public sealed partial class EventLogCopiesService(
 
         await using var api = new JetStreamApi(factory.Endpoint(), "watchpoint-copies");
         var all = true;
-        foreach (var stream in (await api.ListAsync(ct).ConfigureAwait(false)).OrderBy(s => s.Bytes))
+        foreach (var stream in (await api.ListAsync(ct).ConfigureAwait(false)).Where(s => !s.Name.StartsWith(TransportPrefix, StringComparison.Ordinal)).OrderBy(s => s.Bytes))
         {
             // A smaller setting is applied by whoever creates the stream, at the start.
             var wanted = EventLogCopies.For(stream.Name.StartsWith(BucketPrefix, StringComparison.Ordinal) ? cluster.Replicas : _logCopies, servers, stream.Replicas);

@@ -126,6 +126,7 @@ internal sealed class FileGarbageCollector(IDbContextFactory<FilesDbContext> fac
             if (!await db.Files.AnyAsync(f => f.Sha256 == file.Sha256 && f.State != (short)FileState.Deleted, ct).ConfigureAwait(false))
             {
                 bytes += blobs.Delete(file.Sha256);
+                await db.ForgetBlobAsync(node, file.Sha256, ct).ConfigureAwait(false);
             }
 
             await transaction.CommitAsync(ct).ConfigureAwait(false);
@@ -193,6 +194,7 @@ internal sealed class FileGarbageCollector(IDbContextFactory<FilesDbContext> fac
             if (!await db.Files.AnyAsync(f => f.Sha256 == sha256, ct).ConfigureAwait(false))
             {
                 bytes += blobs.Delete(sha256);
+                await db.ForgetBlobAsync(settings.Node.Value, sha256, ct).ConfigureAwait(false);
                 count++;
             }
 
