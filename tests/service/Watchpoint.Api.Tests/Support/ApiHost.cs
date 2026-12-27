@@ -51,7 +51,8 @@ internal sealed class ApiHost : IAsyncDisposable
         bool production = false,
         Action<IServiceCollection>? services = null,
         Action<IApplicationBuilder>? before = null,
-        int? desktopSignInPort = null)
+        int? desktopSignInPort = null,
+        Action<IServiceCollection>? after = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
@@ -71,6 +72,7 @@ internal sealed class ApiHost : IAsyncDisposable
             new SystemInfo(Guid.CreateVersion7(), "node-1", production ? "production" : "development", "1.2.3", ["registry", "state"], ["https://node-1:8443"],
                 desktopSignInPort),
             production);
+        after?.Invoke(builder.Services);
         var app = builder.Build();
         before?.Invoke(app);
         app.UseWatchpointApi();

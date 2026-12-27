@@ -1,5 +1,7 @@
 using Microsoft.AspNetCore.Http;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Api.Contracts.Live;
+using Watchpoint.Api.Internal.Live;
 using Watchpoint.Api.Internal.Pipeline;
 using Watchpoint.Identity.Contracts;
 
@@ -11,7 +13,8 @@ namespace Watchpoint.Api.Internal.Auth;
 /// <c>identity.token.*</c> code. No token → anonymous (endpoints without <c>AllowAnonymous</c> then answer 401).
 /// A valid token touches its session once per request.
 /// </summary>
-internal sealed class AuthenticationMiddleware(RequestDelegate next, ITokenService tokens, ISessionRegistry sessions, IPermissionEvaluator evaluator)
+internal sealed class AuthenticationMiddleware(RequestDelegate next, ITokenService tokens, ISessionRegistry sessions, IPermissionEvaluator evaluator,
+    ILiveHubControl live, WebAccess? web = null)
 {
     public const string HubPath = "/hub/v1";
 
@@ -35,6 +38,14 @@ internal sealed class AuthenticationMiddleware(RequestDelegate next, ITokenServi
         if (sessions.IsRevoked(claims.SessionId))
         {
             await ProblemDetailsWriter.WriteAsync(context, IdentityErrors.TokenRevoked()).ConfigureAwait(false);
+            return;
+        }
+
+        // The session stays: it goes on when the person is back in an allowed network (spec WEB §7).
+        if (web?.Refuse(claims.ClientKind, context.Connection.RemoteIpAddress) is { } refused)
+        {
+            live.SessionClosed(claims.SessionId, refused.Code.Value == "identity.web.network_not_allowed" ? LiveClosings.NetworkNotAllowed : LiveClosings.SessionRevoked);
+            await ProblemDetailsWriter.WriteAsync(context, refused).ConfigureAwait(false);
             return;
         }
 

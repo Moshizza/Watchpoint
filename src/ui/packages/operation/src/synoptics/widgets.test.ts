@@ -1,6 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
-import { mayOpen, mayShow, widgetOf } from './widgets.ts';
+import { mayOpen, mayShow, widgetOf, type Widget } from './widgets.ts';
+
+const root = join(import.meta.dirname, '../../../../../..');
+const json = (path: string): unknown => JSON.parse(readFileSync(join(root, path), 'utf8'));
 
 describe('widgets', () => {
   it('SYN-U-049 knows the widgets drawn over the plan, with the filter of its lists', () => {
@@ -60,5 +66,39 @@ describe('widgets', () => {
 
   it('SYN-U-051 puts a tile in the place of video', () => {
     expect(widgetOf({ type: 'widget', widget: 'videoTile', device: 'c' })).toEqual({ kind: 'video' });
+  });
+
+  it('SYN-U-195 has a title for every widget of the plan format, in every language', () => {
+    // One of each kind drawn over the plan: the type check asks for a new kind here.
+    const kinds: Record<Widget['kind'], Readonly<Record<string, unknown>>> = {
+      clock: { widget: 'clock' },
+      counters: { widget: 'stateCounters', location: 'l' },
+      alarms: { widget: 'alarmList' },
+      events: { widget: 'eventList' },
+      chart: { widget: 'chart', series: [{ device: 'd', property: 'a.b' }] },
+      video: { widget: 'videoTile' },
+      web: { widget: 'webPage', url: 'https://intranet.example/' },
+    };
+    for (const [kind, element] of Object.entries(kinds)) {
+      expect(widgetOf({ type: 'widget', ...element })?.kind).toBe(kind);
+    }
+
+    // The others are a text and a picture without a title of their own. A new widget of the format has to be put in one of the two.
+    const schema = json('schemas/synoptic.schema.json') as {
+      $defs: { 'element-widget': { properties: { widget: { enum: string[] } } } };
+    };
+    expect([...Object.values(kinds).map((k) => k['widget']), 'text', 'image'].sort()).toEqual(
+      schema.$defs['element-widget'].properties.widget.enum.toSorted(),
+    );
+
+    const missing = ['en', 'fr', 'ar'].flatMap((language) => {
+      const { synoptics } = json(`src/ui/packages/i18n/locales/${language}/app.json`) as {
+        synoptics: { widget: Record<string, string> };
+      };
+      return Object.keys(kinds)
+        .filter((kind) => !synoptics.widget[kind])
+        .map((kind) => `${language}: ${kind}`);
+    });
+    expect(missing).toEqual([]);
   });
 });

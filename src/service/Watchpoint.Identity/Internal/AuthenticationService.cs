@@ -43,6 +43,7 @@ internal sealed class AuthenticationService : IAuthenticationService
     private readonly ILogger<AuthenticationService>? _logger;
     private readonly SignInFailureCounter? _signInFailures;
     private readonly DirectorySignIn? _directory;
+    private readonly WebAccess _web;
 
     // Tokens of partial sign-ins (password change, MFA, MFA enrolment) and step-up proofs (spec IDN §6.1 step 7, §10).
     private readonly PendingTokenStore _pending = new();
@@ -65,8 +66,10 @@ internal sealed class AuthenticationService : IAuthenticationService
         IPermissionSummaryProvider? permissions = null,
         ClientBindingOptions? binding = null,
         DirectorySignIn? directory = null,
-        SignInFailureCounter? signInFailures = null)
+        SignInFailureCounter? signInFailures = null,
+        WebAccess? web = null)
     {
+        _web = web ?? new WebAccess(new WebClientOptions());
         _signInFailures = signInFailures;
         _dbFactory = dbFactory ?? throw new ArgumentNullException(nameof(dbFactory));
         _userDirectory = userDirectory ?? throw new ArgumentNullException(nameof(userDirectory));
@@ -97,6 +100,14 @@ internal sealed class AuthenticationService : IAuthenticationService
         {
             LogSignInFailed(login, request.Client, "common.rate_limited");
             return IdentityErrors.RateLimited();
+        }
+
+        // The web client as such (spec WEB §7): before the password, so that the answer says nothing about it.
+        if ((_web.Refuse(request.Client.Kind, request.Client.RemoteIp)
+            ?? (request.Client.Kind == ClientKind.Web && _web.Options.SsoOnly ? IdentityErrors.WebSsoOnly() : null)) is { } refused)
+        {
+            LogSignInFailed(login, request.Client, refused.Code.Value);
+            return refused;
         }
 
         try
@@ -642,6 +653,11 @@ internal sealed class AuthenticationService : IAuthenticationService
             return (IdentityErrors.RefreshInvalid(), null);
         }
 
+        if (_web.Refuse(client.Kind, client.RemoteIp) is { } refused)
+        {
+            return (refused, null);
+        }
+
         foreach (var admission in _admissions)
         {
             var admissionResult = await admission.AdmitAsync(user, client, AdmissionPhase.Refresh, ct).ConfigureAwait(false);
@@ -864,6 +880,11 @@ internal sealed class AuthenticationService : IAuthenticationService
     // Step 6: admission hooks in order, then the user's concurrent session limit.
     private async Task<Error?> AdmitAsync(User user, ClientContext client, CancellationToken ct, bool includeSessionLimit = true)
     {
+        if (_web.Refuse(client.Kind, client.RemoteIp) is { } refused)
+        {
+            return refused;
+        }
+
         foreach (var admission in _admissions)
         {
             var admissionResult = await admission.AdmitAsync(user, client, AdmissionPhase.SignIn, ct).ConfigureAwait(false);
@@ -970,6 +991,26 @@ internal sealed class AuthenticationService : IAuthenticationService
         var (accessToken, accessExpiresAt) = _tokenService.IssueAccessToken(session, user);
         var (refreshToken, refreshExpiresAt) = await _refreshStore.CreateRefreshTokenAsync(session, ct).ConfigureAwait(false);
 
+        if (client.Kind == ClientKind.Web)
+        {
+            await EndOldestWebSessionsAsync(user, sessionId, ct).ConfigureAwait(false);
+        }
+
         return new TokenPair(accessToken, accessExpiresAt, refreshToken, refreshExpiresAt, sessionId, client.Kind);
+    }
+
+    // A closed browser leaves its session open: nobody is locked out by that, the oldest one ends (spec WEB §7). Every sign-in keeps
+    // the same ones, the newest, so of two at the same moment one stays.
+    private async Task EndOldestWebSessionsAsync(User user, SessionId latest, CancellationToken ct)
+    {
+        var over = _sessionRegistry.ListActive(new SessionQuery(user.Id, ClientKind.Web))
+            .OrderByDescending(s => s.CreatedAt).ThenByDescending(s => s.Id.Value).Skip(_web.Options.MaxSessionsPerUser).ToList();
+        foreach (var session in over)
+        {
+            await _sessionRegistry.RevokeAsync(session.Id, SessionEndReasons.SignedInElsewhere, user.Id, ct).ConfigureAwait(false);
+            await _auditor.RecordAsync("identity.sessionRevoked", IdentityAuditOutcome.Success, user.Id, user.Id, IdentityAuditSeverity.Normal, ct,
+                SessionEndReasons.SignedInElsewhere, ("sessionId", session.Id.ToString()), ("clientKind", session.ClientKind.ToString()), ("bySession", latest.ToString()))
+                .ConfigureAwait(false);
+        }
     }
 }

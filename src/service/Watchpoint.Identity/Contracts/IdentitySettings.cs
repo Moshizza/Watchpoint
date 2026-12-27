@@ -32,6 +32,9 @@ public sealed partial record IdentitySettings(
     WebAuthnOptions WebAuthn,
     ClientBindingOptions ClientBinding)
 {
+    /// <summary>Gets the settings of the web client (section <c>Web</c>, spec WEB §7).</summary>
+    public WebClientOptions Web { get; init; } = new();
+
     /// <summary>The configuration section holding the settings.</summary>
     public const string SectionName = "Identity";
 
@@ -116,6 +119,7 @@ public sealed partial record IdentitySettings(
         ValidateOrigins(rpId, origins, problems);
         var requireEnrolled = reader.Bool("RequireEnrolledWorkstationForConfiguration", defaults.ClientBinding.RequireEnrolledWorkstationForConfiguration);
 
+        var web = WebClientOptions.Bind(configuration, problems);
         if (problems.Count > 0)
         {
             return Error.Validation("identity.settings.invalid", problems);
@@ -130,7 +134,10 @@ public sealed partial record IdentitySettings(
             new BootstrapAdminOptions(login, passwordEnv),
             new MfaOptions(requireFor),
             new WebAuthnOptions(rpId, origins),
-            new ClientBindingOptions(requireEnrolled));
+            new ClientBindingOptions(requireEnrolled))
+        {
+            Web = web,
+        };
     }
 
     /// <summary>Formats the problems of a failed <see cref="Bind"/> for the start-up log (keys and codes, never values).</summary>

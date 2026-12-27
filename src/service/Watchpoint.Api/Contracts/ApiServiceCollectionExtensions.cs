@@ -17,6 +17,7 @@ using Watchpoint.Api.Internal.Jobs;
 using Watchpoint.Api.Internal.OpenApi;
 using Watchpoint.Api.Internal.Pipeline;
 using Watchpoint.Api.Internal.Platform;
+using Watchpoint.Identity.Contracts;
 
 namespace Watchpoint.Api.Contracts;
 
@@ -87,11 +88,7 @@ public static class ApiServiceCollectionExtensions
             });
         }
 
-        if (isProduction)
-        {
-            services.AddHsts(o => o.MaxAge = TimeSpan.FromDays(365));
-        }
-        else
+        if (!isProduction)
         {
             OpenApiSetup.Add(services);
         }
@@ -111,9 +108,10 @@ public static class ApiServiceCollectionExtensions
             app.UseForwardedHeaders();
         }
 
+        var web = app.ApplicationServices.GetService<WebAccess>()?.Options ?? new WebClientOptions();
+        UiHosting.UseHsts(app, web);
         if (options.IsProduction)
         {
-            app.UseHsts();
             app.UseHttpsRedirection();
         }
 
@@ -123,7 +121,7 @@ public static class ApiServiceCollectionExtensions
         app.UseMiddleware<RequestLoggingMiddleware>();
         app.UseResponseCompression();
         // UI bundles (DSK §5): public files, served before authentication and rate limiting.
-        UiHosting.Use(app, options.UiRoot, options.IsProduction);
+        UiHosting.Use(app, options.UiRoot, options.IsProduction, web);
         app.UseMiddleware<AuthenticationMiddleware>();
         app.UseMiddleware<Internal.Live.LiveGateMiddleware>();
         app.UseRateLimiter();

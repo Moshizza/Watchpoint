@@ -62,12 +62,12 @@ Idempotency records use the configuration store (`ApiStorage.AddApiStorage`, sch
 | # | Middleware | Behaviour |
 |---|---|---|
 | 1 | Forwarded headers | Only when `Http:TrustedProxies` is set (CIDR list); otherwise ignored |
-| 2 | HSTS + HTTPS redirection | Production only, on the main endpoint |
+| 2 | HSTS, HTTPS redirection | HSTS only when `Web:Hsts` is on (WEB §7); redirection in Production only, on the main endpoint |
 | 3 | Exception handler | Unhandled exception → 500 problem details `common.internal` with `traceId`; exception logged (2001 Error) |
 | 4 | Request logging | One structured line per request at Information for mutating methods, Debug for GET: method, route template (not raw path), status, duration, user id, session id, client kind; **never** query strings containing `access_token`, bodies or headers |
 | 5 | Response compression | Brotli/gzip for JSON and SVG responses ≥ 1 KB; never for already compressed content (images, archives) |
 | 6 | Rate limiting | §4.2 — runs **after** rows 7–8 (as built, T1.19): the authenticated partition key is the session |
-| 7 | Authentication | JWT bearer (`Authorization: Bearer`), or `access_token` query parameter **only** for `/hub/v1` negotiate/connect; validation by IDN (§6.2 of IDN), session revocation check |
+| 7 | Authentication | JWT bearer (`Authorization: Bearer`), or `access_token` query parameter **only** for `/hub/v1` negotiate/connect; validation by IDN (§6.2 of IDN), session revocation check; a web session also from where it comes (WEB §7, 403) |
 | 8 | Session touch | `ISessionRegistry.Touch` for authenticated requests |
 | 9 | Endpoint filters | Permission, client kind, idempotency, ETag (per endpoint conventions); the client kind of a configuration endpoint before the body is read (§5.3); before them a body-limit check (§4.1: a declared `Content-Length` over the endpoint's limit → 413 `api.request.too_large`), then the write gate: while an `IApiWriteGate` registered by a module answers an error (CLU: `cluster.no_quorum` on an isolated node, T9.01), mutating requests under `/api/` except `/api/v1/auth/` and `.OperationRead()` answer that error and every response carries `Wp-Read-Only: <code>` (the clients' banner). A gate with `OperationReadsOnly` (`identity.sessions.unconfirmed`, IDN §6.2; `rights.unconfirmed`, RGT §11.1) leaves signed-in users only `.OperationRead()` endpoints, anonymous reads and sign-out, and refuses refresh and what is open to all but answers to a right of its own (`.CarriesOwnRight()`: file contents, FIL §6.1) |
 | 10 | CORS | No CORS policy (same origin only); the web client is served by the node |
@@ -209,7 +209,7 @@ cancelled`, progress (0–100 + message key), result (JSON or file id), errors; 
 
 | Method and path | Auth | Response |
 |---|---|---|
-| `GET /api/v1/system/info` | anonymous | `{ product: "Watchpoint", version, apiVersion: "1.0", liveProtocol: 1, siteName, nodeId, nodeName, environment, features: [...], supportedCultures: ["en","fr","ar"], time: "…" }` (features = enabled modules) |
+| `GET /api/v1/system/info` | anonymous | `{ product: "Watchpoint", version, apiVersion: "1.0", liveProtocol: 1, siteName, nodeId, nodeName, environment, features: [...], supportedCultures: ["en","fr","ar"], time: "…" }` (features = enabled modules; `webSsoOnly: true` when the web client has no password sign-in, WEB §7) |
 | `GET /api/v1/system/ca` | anonymous | SEC §7 CA certificate PEM + SHA-256 fingerprint |
 | `GET /api/v1/system/nodes` | authenticated | Node list (M1: one) for client failover (CLU later) |
 | `GET /api/v1/jobs/{id}`, `DELETE /api/v1/jobs/{id}` | owner or administrator | §5.6 |
@@ -297,7 +297,7 @@ public sealed record SnapshotMessage(string SubscriptionId, long Sequence, int C
 public sealed record DeltaMessage(string SubscriptionId, long Sequence, ReadOnlyMemory<byte> ItemsMsgPack);
 public sealed record ResyncMessage(string SubscriptionId, string Reason /* overflow | rightsChanged | filterInvalidated | sequenceGap | common.forbidden */);
 public sealed record NoticeMessage(string Code, IReadOnlyDictionary<string, object?> Args, string Severity);
-public sealed record ClosingMessage(string Reason /* sessionRevoked | tokenExpired | maintenance | overloaded | shutdown */);
+public sealed record ClosingMessage(string Reason /* sessionRevoked | signedInElsewhere | networkNotAllowed | tokenExpired | maintenance | overloaded | shutdown */);
 ```
 
 Items are topic-specific DTOs serialised with MessagePack (contractless resolver disabled;
@@ -421,7 +421,9 @@ the method ends quietly and leaves no subscription behind. Any other failure, al
   `rights.changed` (also published when a schedule begins or ends, RGT §6) and, as a safety net, every second. The client drops its state,
   shows that access ended and does not subscribe again by itself; a new `Subscribe` works once the right is back. A new
   topic gets this by declaring its `Permission`; one that filters by rights says so (`ILiveTopic.FiltersByRights`).
-- **Session revoked** (on another node: seen within about 2 s, IDN §6.2) → `Closing("sessionRevoked")` then close.
+- **Session revoked** (on another node: seen within about 2 s, IDN §6.2) → `Closing("sessionRevoked")` then close; `signedInElsewhere` when a newer web
+  session of the same person took its place (WEB §7).
+- **Network not allowed**: a request of a web session from another network (WEB §7) → `Closing("networkNotAllowed")`; the session goes on.
 - **Closing** (every reason): the message goes ahead of everything else, and the connection is cut 250 ms after the decision to
   close it. Cut at once, a loaded node loses the reason now and then (T3.17: about 2 of 1,000 under load, none with the delay), and the client reconnects instead of
   showing why. The cut waits for nothing else: a client that does not read holds up every send, the closing message included, and is
@@ -539,7 +541,7 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-024 | U | System info anonymous and contains no secrets |
 | API-U-025 | U | Session touch called once per request (throttling delegated to IDN) |
 | API-U-026 | U | Forwarded headers ignored unless trusted proxies configured |
-| API-U-027 | U | HSTS only in Production |
+| API-U-027 | U | No HSTS unless it was switched on (WEB §7) |
 | API-U-028 | U | Compression for large JSON responses |
 | API-U-029 | U | Operation ids unique and follow naming rule |
 | API-U-030 | U | Every endpoint has RequirePermission or AllowAnonymous (reflection over endpoint metadata) |

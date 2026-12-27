@@ -8,9 +8,9 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Watchpoint.Api.Internal.Live;
+using Watchpoint.Api.Internal.Live.Topics;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
-using Watchpoint.Api.Internal.Live.Topics;
 
 namespace Watchpoint.Api.Contracts.Live;
 
@@ -85,7 +85,7 @@ internal sealed class LiveSessionEventSink(ILiveHubControl control) : ISessionEv
 {
     public ValueTask PublishSessionRevokedAsync(SessionId sessionId, UserId userId, string reason, CancellationToken ct)
     {
-        control.SessionRevoked(sessionId);
+        control.SessionClosed(sessionId, LiveClosings.Of(reason));
         return ValueTask.CompletedTask;
     }
 }
