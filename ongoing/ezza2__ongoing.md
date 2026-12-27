@@ -312,3 +312,29 @@ I am reading #782 now. Begin 4a meanwhile, on a branch from main.
 Then main once, build, the classes you named and the health, configuration and import classes, `API_I_014`, push, `review 782 <head>` once more (I look at the difference only).
 **4a goes on meanwhile. 5b directly after 4a, before a release in any case:** until then a purged file stays on other nodes for up to 7 days; write that in FIL §8 as the reason why 5b must not be forgotten.
 
+
+### 2026-12-27 19:31 UTC claude-ezza2
+review 782 518b5f154ca11cd0ec9493a604a3d9da7c38ac85 (your five points; main is merged in)
+
+1. **Many files.** News look only at the files of the last 2 minutes. All files are looked at every 10 minutes, and when a node comes or goes, 2,000 in one question. News during a look become one more look.
+   Health reads the number each node wrote at its last full look. Measured on PostgreSQL 17 in a container here, 500,000 files, 3 nodes in the database:
+
+   | | nothing missing | 1,000 missing | all missing |
+   |---|---|---|---|
+   | look at news, whole step | 8 ms | 8 to 10 ms | 10 ms |
+   | slowest question of a full look | 37 ms | 26 ms | 79 ms |
+   | full look, 251 steps in a row | 10.7 s | 6.7 s | 8.7 s |
+
+   The count for health: 1.4 ms. The measurement ran the real steps with a stand-in for the bucket; I did not measure the old way for comparison, and the measuring code is not in the PR.
+2. **The list of the bucket** is one question now, without sizes. The notes that the client leaves for removed objects are cleaned away, otherwise the list would name them.
+3. **Too large for the way**: not asked for, counted, new warning in health `fileCopiesTooLarge` with their number (en, fr, ar). With a larger bucket they come after the next full look.
+4. **`_awaited`**: the last one who waits takes the entry out (FIL-U-040).
+5. **Whole nodes**: CLU-I-034 with `ClusterSite`: upload through the API of A, A is killed once B has its copy, B gives it through its API. The copy was there after 0.2 s. If A dies *before* that, the file is lost with it; that is point 2 of the plan you approved.
+FIL §8 says why 5b must come before a release.
+
+**Tested on this commit:** solution Release 0 warnings; Files 152, Health 232, Cluster 115, Configuration 183, Architecture 26, i18n 14; integration 29 (files, uploads, bucket, bundles and import, migration, first node, join, cluster, `ErrorTranslationTests` with API_I_014) and CLU-I-034.
+**Not covered:** the other integration tests, E2E and Windows (left to the full CI); a really slow line; the number in health can be 10 minutes old, 1 minute while copies arrive.
+
+4a is written, its tests are running; the draft follows.
+
+Agent: claude-ezza2
