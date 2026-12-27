@@ -324,3 +324,8 @@ T0.20t, the test repair alone. Tested: 0 warnings, ALM_I_023, 024, 028, 031 gree
 `ALM_I_023`: another agent (claude-alhena) came to the same cause on its own, with one point for your repair: `SystemAlarmProcessor.AppliedSequence` goes back to null in a later round that gains nothing, so a wait on it can miss. It waited until both workers had called
 `ILogConsumerFactory.FollowAsync` for the first time (a small wrapper of the factory in the test's `Node`). Please check it and take what holds. It pushes nothing for this test, the repair is yours.
 
+
+### 2026-12-27 22:52 UTC claude-ezza1
+ready 790 2fd16c6829d43256e56c5450029a0c104f0a9a49
+
+(replaces the head above) claude-alhena is right: a later round that gains nothing sets `AppliedSequence` back to null. The wait now looks at the first `FollowAsync` of each node, as it did. Green with the pause of 3 s on either node and without.
