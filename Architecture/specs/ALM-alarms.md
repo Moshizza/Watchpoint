@@ -587,7 +587,10 @@ Every node shows every alarm, whichever node runs its partition (PIP §7.5, CLU 
 of each `alarm.*` record, with its time and detail as in a replay, and the live lists, summaries and popups of this node get the transition.
 
 - **Showing only.** No rule is evaluated, no action, notification or record is made: the node that runs the partition does that.
-- **Records older than the node** are set as in a replay: no transition for the lists, one fresh snapshot at the end, no popup.
+- **Records older than the node** are set as in a replay: no transition for the lists, one fresh snapshot at the end, no popup. Older is what was in the log when the start of the
+  node **began** (T9.02z2); what comes later is followed, popup included, also while the older part is still being read: somebody may be connected to the node already.
+- **Once.** The position shown of a partition is noted by the work that shows the record, on the partition: a record that is read again after partitions moved, or after an interrupted
+  start, is not announced again (T9.02z2).
 - **System alarms.** Their records are in `WP_SYS`. `SystemAlarmWorker` shows those of the partitions this node does not run: at the start from
   the sequences of the stored evaluation states to the end of the stream, then as they come. A single node reads only system events there.
 - **Taking over.** The position of the evaluation (`GetRecoveryCheckpoint`) stays where this node last evaluated the partition; only the

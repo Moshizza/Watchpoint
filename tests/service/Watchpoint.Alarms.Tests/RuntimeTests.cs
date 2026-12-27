@@ -783,6 +783,114 @@ public sealed class SystemAlarmTests : AlarmRig
         await b.StopAsync();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ALM_U_275_A_system_alarm_raised_while_a_node_starts_is_announced_there_once(bool interrupted)
+    {
+        var rule = SystemRule(Locked, "locked");
+        var partition = AlarmFunctions.SystemPartition(rule.Id);
+        var stream = new SystemStream();
+        var ownsA = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        var ownsB = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        ownsA.Gain(partition, 1);
+        using var a = new SystemNode(this, stream, ownsA);
+        await a.StartAsync();
+        await Eventually.UntilAsync(() => stream.Followers == 1, ct: Ct);
+
+        // B has begun to start, and reads what is there only after the alarm was raised.
+        var (before, after) = (new Gate(), new Gate());
+        (stream.BeforeRead, stream.AfterRead) = (before, after);
+        using var b = new SystemNode(this, stream, ownsB);
+        await b.StartAsync();
+        await before.Reached.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        stream.Add(SysEvent(0, "identity.accountLocked", 1).Envelope);
+        await Eventually.UntilAsync(() => stream.Count == 2, ct: Ct);
+        before.Open();
+        await after.Reached.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        if (interrupted)
+        {
+            // The start begins again before it is complete.
+            ownsB.Gain((partition + 1) % Partitioning.PartitionCount, 1);
+        }
+
+        after.Open();
+        stream.Add(SysEvent(0, "identity.accountLocked", 2).Envelope);
+        await Eventually.UntilAsync(() => b.Current?.Count == 2 && stream.Count == 4, ct: Ct);
+
+        b.Announced.Order().ShouldBe(["alarm.occurred", "alarm.raised"]);
+        b.Raised.ShouldBe([b.Current!.Id]);
+        await a.StopAsync();
+        await b.StopAsync();
+    }
+
+    [Fact]
+    public async Task ALM_U_276_A_system_alarm_of_another_node_is_announced_once_also_when_partitions_move_while_it_waits()
+    {
+        var rule = SystemRule(Locked, "locked");
+        var partition = AlarmFunctions.SystemPartition(rule.Id);
+        var stream = new SystemStream();
+        var ownsA = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        var ownsB = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        ownsA.Gain(partition, 1);
+        using var a = new SystemNode(this, stream, ownsA);
+        var workers = new BusyPartitions(_partitions);
+        using var b = new SystemNode(this, stream, ownsB, workers);
+        await a.StartAsync();
+        await b.StartAsync();
+        await Eventually.UntilAsync(() => stream.Followers == 2, ct: Ct);
+
+        workers.Hold();
+        stream.Add(SysEvent(0, "identity.accountLocked", 1).Envelope);
+        await Eventually.UntilAsync(() => workers.Queued == 1, ct: Ct);
+        ownsB.Gain((partition + 1) % Partitioning.PartitionCount, 1);
+        await Eventually.UntilAsync(() => workers.Queued == 2, because: "the record is read again", ct: Ct);
+        workers.Release();
+        stream.Add(SysEvent(0, "identity.accountLocked", 2).Envelope);
+        await Eventually.UntilAsync(() => b.Current?.Count == 2 && stream.Count == 4, ct: Ct);
+
+        b.Announced.Order().ShouldBe(["alarm.occurred", "alarm.raised"]);
+        b.Raised.ShouldBe([b.Current!.Id]);
+        await a.StopAsync();
+        await b.StopAsync();
+    }
+
+    [Fact]
+    public async Task ALM_U_277_What_a_node_announced_when_it_gained_a_partition_is_not_announced_again_when_it_loses_it()
+    {
+        var rule = SystemRule(Locked, "locked");
+        var partition = AlarmFunctions.SystemPartition(rule.Id);
+        var stream = new SystemStream();
+        var ownsA = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        var ownsB = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        ownsA.Gain(partition, 1);
+        using var a = new SystemNode(this, stream, ownsA);
+        await a.StartAsync();
+        await Eventually.UntilAsync(() => stream.Followers == 1, ct: Ct);
+        var follow = new Gate();
+        stream.BeforeFollow = follow;
+        using var b = new SystemNode(this, stream, ownsB);
+        await b.StartAsync();
+        await follow.Reached.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        stream.Add(SysEvent(0, "identity.accountLocked", 1).Envelope);
+        await Eventually.UntilAsync(() => stream.Count == 2, ct: Ct);
+
+        // B has not read it yet when it gains the partition; then the partition goes back.
+        ownsA.Lose(partition);
+        ownsB.Gain(partition, 2);
+        await Eventually.UntilAsync(() => b.Raised.Count == 1, ct: Ct);
+        ownsB.Lose(partition);
+        follow.Open();
+        ownsA.Gain(partition, 3);
+        stream.Add(SysEvent(0, "identity.accountLocked", 2).Envelope);
+        await Eventually.UntilAsync(() => b.Current?.Count == 2 && stream.Count == 4, ct: Ct);
+
+        b.Announced.Order().ShouldBe(["alarm.occurred", "alarm.raised"]);
+        b.Raised.ShouldBe([b.Current!.Id]);
+        await a.StopAsync();
+        await b.StopAsync();
+    }
+
     [Fact]
     public async Task ALM_U_198_A_system_alarm_that_did_not_reach_the_stream_is_raised_once_by_the_next_node()
     {
@@ -852,13 +960,13 @@ public sealed class SystemAlarmTests : AlarmRig
         private readonly SystemAlarmWorker _worker;
         private readonly AlarmRuntime _runtime;
 
-        public SystemNode(SystemAlarmTests test, SystemStream stream, IWorkOwnership ownership)
+        public SystemNode(SystemAlarmTests test, SystemStream stream, IWorkOwnership ownership, IAlarmPartitions? partitions = null)
         {
             _log = new GlobalSystemAlarmLog(stream, ownership);
             _runtime = new AlarmRuntime(test._rules, new AlarmRecordCodec(test._runtime.Registry), test._runtime.Registry, _log);
             _runtime.Transitioned += t => Announced.Add(t.Kind);
             _runtime.Raised += alarm => Raised.Add(alarm.Id);
-            var processor = new SystemAlarmProcessor(test._rules, new AlarmEvaluators(test._h.NewEvaluator), _runtime, test._partitions, ownership);
+            var processor = new SystemAlarmProcessor(test._rules, new AlarmEvaluators(test._h.NewEvaluator), _runtime, partitions ?? test._partitions, ownership);
             _worker = new SystemAlarmWorker(stream, stream, test._runtime.Registry, processor, _log,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<SystemAlarmWorker>.Instance, ownership);
         }
@@ -899,12 +1007,71 @@ public sealed class SystemAlarmTests : AlarmRig
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    /// <summary>Workers that are busy: what a node shows of other nodes waits, also when nobody waits for it any more.</summary>
+    private sealed class BusyPartitions(IAlarmPartitions inner) : IAlarmPartitions
+    {
+        private readonly Lock _gate = new();
+        private readonly List<(Action Work, TaskCompletionSource Done)> _queued = [];
+        private bool _busy;
+
+        public int Queued
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _queued.Count;
+                }
+            }
+        }
+
+        public void Hold()
+        {
+            lock (_gate)
+            {
+                _busy = true;
+            }
+        }
+
+        public void Release()
+        {
+            lock (_gate)
+            {
+                _busy = false;
+                foreach (var (work, done) in _queued)
+                {
+                    work();
+                    done.SetResult();
+                }
+            }
+        }
+
+        public Task<T> RunAsync<T>(int partition, Func<IAlarmEmitter, T> work, CancellationToken ct) => inner.RunAsync(partition, work, ct);
+
+        public Task RunLocalAsync(int partition, Action work, CancellationToken ct)
+        {
+            lock (_gate)
+            {
+                if (!_busy)
+                {
+                    work();
+                    return Task.CompletedTask;
+                }
+
+                var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _queued.Add((work, done));
+                return done.Task.WaitAsync(ct);
+            }
+        }
+    }
+
     /// <summary>The system stream in memory.</summary>
     private sealed class SystemStream : IEventLogWriter, IEventLogReader, ILogConsumerFactory
     {
         private readonly List<LogRecord> _records = [];
         private volatile bool _refuses;
         private int _refused;
+        private int _followers;
         private TaskCompletionSource _added = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public int Count
@@ -932,6 +1099,9 @@ public sealed class SystemAlarmTests : AlarmRig
         /// <summary>The stream takes no record of a node.</summary>
         public bool Refuses { get => _refuses; set => _refuses = value; }
 
+        /// <summary>How often a node began to follow.</summary>
+        public int Followers => Volatile.Read(ref _followers);
+
         /// <summary>How often it refused.</summary>
         public int Refused => Volatile.Read(ref _refused);
 
@@ -946,20 +1116,34 @@ public sealed class SystemAlarmTests : AlarmRig
             throw new PipelineException(PipelineErrors.LogUnavailable("test"));
         }
 
+        /// <summary>A gate before and after what a node reads at once, and one before it follows; open without one.</summary>
+        public Gate? BeforeRead { get; set; }
+
+        public Gate? AfterRead { get; set; }
+
+        public Gate? BeforeFollow { get; set; }
+
+        public ValueTask<LogStreamEnd?> GetEndAsync(LogStream stream, CancellationToken ct) => ValueTask.FromResult<LogStreamEnd?>(new LogStreamEnd(1, Count));
+
         public async IAsyncEnumerable<LogRecord> ReadGlobalAsync(LogStream stream, long fromSequence, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
         {
             await Task.Yield();
+            await Gate.PassAsync(BeforeRead, ct);
             foreach (var record in From(fromSequence))
             {
                 ct.ThrowIfCancellationRequested();
                 yield return record;
             }
+
+            await Gate.PassAsync(AfterRead, ct);
         }
 
         public async IAsyncEnumerable<LogFollowerBatch> FollowAsync(
             LogStream stream, IReadOnlyList<string> kindFilter, long? fromSequence, int maxBatch, TimeSpan pollInterval,
             [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
         {
+            await Gate.PassAsync(BeforeFollow, ct);
+            Interlocked.Increment(ref _followers);
             var next = fromSequence ?? 1;
             while (true)
             {
@@ -994,6 +1178,24 @@ public sealed class SystemAlarmTests : AlarmRig
             {
                 return [.. _records.Where(r => r.Sequence >= sequence)];
             }
+        }
+    }
+
+    /// <summary>Stops a node at a place until it is opened.</summary>
+    private sealed class Gate
+    {
+        private readonly TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _open = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>A node stands before it.</summary>
+        public Task Reached => _reached.Task;
+
+        public void Open() => _open.TrySetResult();
+
+        public static Task PassAsync(Gate? gate, CancellationToken ct)
+        {
+            gate?._reached.TrySetResult();
+            return gate?._open.Task.WaitAsync(ct) ?? Task.CompletedTask;
         }
     }
 

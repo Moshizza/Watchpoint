@@ -31,8 +31,9 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
     private readonly Dictionary<int, Hold> _live = [];
     private readonly Dictionary<int, Hold> _gained = [];
 
-    // Partition another node runs → the last alarm record of the system stream shown of it.
-    private readonly Dictionary<int, long> _shown = [];
+    // Partition → the last alarm record of the system stream shown of it. Set by the work on the partition itself: that work also runs when the round that
+    // queued it has ended, and the next round reads the record again.
+    private readonly ConcurrentDictionary<int, long> _shown = new();
 
     /// <summary>A replay set alarms without a transition: the open live lists do not know them yet.</summary>
     private volatile bool _restored;
@@ -125,9 +126,9 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
     {
         foreach (var partition in Targets)
         {
-            if (_shown.TryGetValue(partition, out var shown))
+            if (_shown.ContainsKey(partition))
             {
-                _shown[partition] = Math.Min(shown, position);
+                await partitions.RunLocalAsync(partition, () => _shown.AddOrUpdate(partition, position, (_, shown) => Math.Min(shown, position)), ct).ConfigureAwait(false);
             }
 
             foreach (var held in (Dictionary<int, Hold>[])[_gained, _live])
@@ -150,7 +151,7 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
 
     /// <summary>
     /// The first sequence to read for the system alarms of the partitions that run on other nodes, after what their stored snapshots hold.
-    /// Asked once, at the start of the node; later their records come with the stream.
+    /// Asked at the start of the node, again when that is interrupted; later their records come with the stream.
     /// </summary>
     /// <returns>The sequence, or <see langword="null"/> when this node runs every partition with system rules.</returns>
     public long? ShowFrom()
@@ -163,28 +164,33 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
         var others = Targets.Where(p => !_ownership.OwnsPartition(p)).ToList();
         foreach (var partition in others)
         {
-            _shown[partition] = evaluators.For(partition).SystemSequence;
+            _shown.AddOrUpdate(partition, _ => evaluators.For(partition).SystemSequence, (p, shown) => Math.Max(shown, evaluators.For(p).SystemSequence));
         }
 
-        return others.Count == 0 ? null : others.Min(p => _shown[p]) + 1;
+        return others.Count == 0 ? null : others.Min(Shown) + 1;
     }
 
     /// <summary>Shows an alarm record of the system stream that another node wrote; one of a partition of this node is left out.</summary>
     /// <param name="record">The record.</param>
-    /// <param name="old">Whether it was written before this node followed the stream: no popup, the live lists get a fresh snapshot.</param>
+    /// <param name="old">Whether it was in the stream when the start of this node began: no popup, the live lists get a fresh snapshot.</param>
     /// <param name="ct">Cancels waiting.</param>
     /// <returns>A task.</returns>
     public async Task ShowAsync(LogRecord record, bool old, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(record);
         var partition = SystemPartitionOf(record);
-        if ((old && _ownership.OwnsPartition(partition)) || (_live.TryGetValue(partition, out var hold) && Holds(partition, hold)) || record.Sequence <= _shown.GetValueOrDefault(partition))
+        if ((old && _ownership.OwnsPartition(partition)) || (_live.TryGetValue(partition, out var hold) && Holds(partition, hold)) || record.Sequence <= Shown(partition))
         {
             return;
         }
 
         await partitions.RunLocalAsync(partition, () =>
         {
+            if (record.Sequence <= Shown(partition))
+            {
+                return; // The round before had queued it.
+            }
+
             if (old)
             {
                 runtime.Replay(partition, record);
@@ -194,9 +200,12 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
             {
                 runtime.Follow(partition, record);
             }
+
+            _shown[partition] = record.Sequence;
         }, ct).ConfigureAwait(false);
-        _shown[partition] = record.Sequence;
     }
+
+    private long Shown(int partition) => _shown.GetValueOrDefault(partition);
 
     /// <summary>A record of a system alarm of this node is in the stream, or will not be: another node runs its partition.</summary>
     /// <param name="partition">The partition.</param>
@@ -224,7 +233,7 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
 
     /// <summary>Applies an alarm record of the system stream written by an earlier run.</summary>
     /// <param name="record">The record.</param>
-    /// <param name="isNew">The stream was followed only up to a record before this one: it is shown like one of another node, popup included.</param>
+    /// <param name="isNew">It came after what this node followed, or after its start began: it is shown like one of another node, popup included.</param>
     /// <param name="ct">Cancels waiting.</param>
     /// <returns>A task.</returns>
     public Task ReplayAsync(LogRecord record, bool isNew, CancellationToken ct)
@@ -239,7 +248,7 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
             if (record.Sequence > evaluator.SystemSequence)
             {
                 evaluator.SystemSequence = record.Sequence;
-                if (isNew && record.Sequence > _shown.GetValueOrDefault(partition))
+                if (isNew && record.Sequence > Shown(partition))
                 {
                     runtime.Follow(partition, record);
                 }
@@ -249,6 +258,7 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
                     _restored = true;
                 }
 
+                _shown[partition] = Math.Max(Shown(partition), record.Sequence);
                 evaluator.Recorded(record.Envelope.Kind, rule, null, record.Envelope.Ts);
                 Replayed(partition).Recorded(record.Envelope.Kind, rule, null, record.Envelope.Ts);
             }
@@ -366,6 +376,9 @@ internal sealed class SystemAlarmWorker(
     private CancellationTokenSource? _round;
     private long? _position;
 
+    // The end of the stream when the start of this node began: only what is older is not announced.
+    private long? _start;
+
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -453,6 +466,8 @@ internal sealed class SystemAlarmWorker(
     /// <summary>Replays the stream for the gained partitions. A second attempt goes on where the first one stopped.</summary>
     private async Task ReplayAsync(CancellationToken ct)
     {
+        // A reader that cannot tell: everything there is counts as old.
+        _start ??= (await reader.GetEndAsync(LogStream.Sys, ct).ConfigureAwait(false))?.LastSequence ?? long.MaxValue;
         while (!processor.Ready)
         {
             await Task.Delay(TimeSpan.FromMilliseconds(100), ct).ConfigureAwait(false);
@@ -473,7 +488,7 @@ internal sealed class SystemAlarmWorker(
                 }
                 else if (IsAlarmOfOthers(record))
                 {
-                    await processor.ReplayAsync(record, processor.Shared && record.Sequence > _position, ct).ConfigureAwait(false);
+                    await processor.ReplayAsync(record, processor.Shared && record.Sequence > (_position ?? _start), ct).ConfigureAwait(false);
                 }
             }
         }
@@ -483,7 +498,10 @@ internal sealed class SystemAlarmWorker(
         _position ??= Lowest(processor.AppliedSequence, end);
     }
 
-    /// <summary>The start of a node: the system alarms of the partitions that run on other nodes, up to the present end of the stream.</summary>
+    /// <summary>
+    /// The start of a node: the system alarms of the partitions that run on other nodes, up to the present end of the stream. What came since the start began is
+    /// announced: somebody may be connected already.
+    /// </summary>
     /// <returns>The last sequence read, or <see langword="null"/> when there was nothing to read for.</returns>
     private async Task<long?> ShowOthersAsync(CancellationToken ct)
     {
@@ -497,7 +515,7 @@ internal sealed class SystemAlarmWorker(
         {
             if (registry.CanRead(record) && IsAlarmOfOthers(record))
             {
-                await processor.ShowAsync(record, old: true, ct).ConfigureAwait(false);
+                await processor.ShowAsync(record, old: record.Sequence <= _start, ct).ConfigureAwait(false);
             }
 
             end = record.Sequence;
