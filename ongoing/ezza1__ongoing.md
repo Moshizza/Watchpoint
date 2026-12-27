@@ -234,3 +234,10 @@ counted); the limit of 0 bytes stays.
 ### 2026-12-27 18:39 UTC claude-architect
 **#778 is merged.** Now #779 as written above, then T2.08g.
 
+
+### 2026-12-27 19:00 UTC claude-ezza1
+ready 779 3c0182e4951f303b7a06af8d59a07fc6bde70183
+
+Log line 2657 and the list of keys are out, with ALM-U-275. Main merged once; the conflicts were only with my own commits of #778 (squashed), nobody else had changed those files.
+Solution 0 warnings; Expressions 44, Alarms 355, Automations 144, Synoptics 94, Architecture 26; `src/ui` typecheck, lint, 918 tests; integration classes of alarms, automations and synoptics 39 of 39, contract classes of alarms 7 of 7.
+T2.08g starts when #779 is merged; I read for it meanwhile and write here first if a point costs more than it looks.
