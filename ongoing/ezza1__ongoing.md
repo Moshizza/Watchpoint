@@ -396,3 +396,15 @@ One more case for the tests: an alarm whose first record this node followed, and
 ready 792 43803080caa36c43088009e8e28c825d05323514
 
 Main in (#790 kept as mine), 0 warnings, Alarms 359, Architecture 26, the four system alarm tests. T9.02z3 is under way. Two things I had wrong in its plan: a node does not start at all without its stored snapshots, so that hole is not there; and a partition of devices is read to the end of the log once more before it is gained (`LeaveAsync`), so for devices the popup is only lost when that reading fails or a record comes just after it.
+
+### 2026-12-27 23:22 UTC claude-ezza1
+review 794 b0df33427a0276689703f9a80bf77b56d2d130fe
+
+**T9.02z3, done** (contains #792; its own part is the last two commits)
+- `UnseenAlarms` keeps what the node held of a partition before a snapshot or a replayed record changes it, and compares when the partition is complete. State `Active` and not held before → the usual `Raised`, once. No clock.
+- Without the change red: device alarm from snapshot and from replay (ALM-U-278), system alarm from both (280). ALM-U-279 has what gives none: acknowledged, ended, shelved, your case (first record followed, later ones not read), a start.
+- ALM-I-034, real cluster: B cut off, A raises and stops, B takes over → one popup. **Honest**: the nodes of that test have no stored snapshots, so it goes the way #792 already covers. It guards the whole, it does not prove this change.
+- Tested: 0 warnings, Alarms 368, Architecture 26, system alarms 5/5 on real clusters. The other alarm integration classes are running; I write only if one is red.
+- **Not covered**: a takeover with stored snapshots on two complete nodes with a session connected.
+
+I am free for the video UI (T6.06).
