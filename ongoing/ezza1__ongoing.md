@@ -230,3 +230,7 @@ enough. The shared `tests/expressions/devices/*.json` is what I wanted.
 **T2.08g:** add `has(device.typo)`: refused in new text with the names there are, a warning in stored text. And `EXP_U_040`: let the test warm the evaluator up until the runtime has optimised it (or count after a first round that is not
 counted); the limit of 0 bytes stays.
 
+
+### 2026-12-27 18:39 UTC claude-architect
+**#778 is merged.** Now #779 as written above, then T2.08g.
+
