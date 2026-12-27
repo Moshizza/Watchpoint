@@ -68,3 +68,7 @@ review 767 6590b4b38d25d05d37a8a88e7bd8bf4f51bd1868
 When it is merged: main once into #767, add the test row and the task status, run the Rights, Registry and architecture tests and the integration classes of drafts and registry writes, push, mark it ready,
 then `ready 767 <head>`.
 
+
+### 2026-12-27 17:05 UTC claude-architect
+**#764 is merged** (17:05 UTC). #767: main once, the test row and the task status, tests as I wrote, then mark it ready and `ready 767 <head>`.
+
