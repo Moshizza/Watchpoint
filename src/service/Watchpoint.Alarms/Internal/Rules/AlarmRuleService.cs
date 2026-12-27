@@ -148,7 +148,7 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
         }
     }
 
-    /// <summary>Gets the stored rules that do not run, or run without some types.</summary>
+    /// <summary>Gets the stored rules that do not run, run without some types or compare attributes as texts.</summary>
     /// <returns>The rules with their problems.</returns>
     public IReadOnlyList<AlarmRuleFault> Faults() => _faults;
 
@@ -440,10 +440,16 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
             if (result.Compiled is { } c && result.Problems.Count == 0)
             {
                 compiled.Add(c);
+                List<AlarmRuleProblem> known = [.. result.AttributesAsText.Select(path => new AlarmRuleProblem(AlarmErrors.RuleAttributesAsText, path, new Dictionary<string, object?>()))];
                 if (result.LeftOut.Count > 0)
                 {
                     var types = string.Join(", ", result.LeftOut.Select(t => t.Value));
-                    failed.Add((rule.Id, [new AlarmRuleProblem(AlarmErrors.RuleTypesLeftOut, "/scope", new Dictionary<string, object?> { ["types"] = types })]));
+                    known.Insert(0, new AlarmRuleProblem(AlarmErrors.RuleTypesLeftOut, "/scope", new Dictionary<string, object?> { ["types"] = types }));
+                }
+
+                if (known.Count > 0)
+                {
+                    failed.Add((rule.Id, known));
                 }
             }
             else

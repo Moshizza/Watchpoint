@@ -115,7 +115,7 @@ internal sealed class RulePlacesTrigger(AlarmRuleService rules, IRegistryReader 
         {
             foreach (var fault in await rules.PlacesChangedAsync(CancellationToken.None).ConfigureAwait(false))
             {
-                AlarmsLog.RuleHasProblem(logger, fault.Rule.Value, string.Join(',', fault.Problems.Select(p => p.Code)));
+                AlarmsLog.RuleRuns(logger, rules, fault.Rule, fault.Problems);
             }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)

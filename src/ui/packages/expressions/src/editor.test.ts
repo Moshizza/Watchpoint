@@ -135,6 +135,21 @@ group('evaluator and editor services', () => {
     expect(labels('inSchedule("we', t)).toEqual(['weekend']);
   });
 
+  it('EXP-U-063 completion and hover of attributes: keys with their types, the codes of an enum', async () => {
+    const t = await translator('en');
+    const source = 'device.attributes.';
+    expect(complete(source, source.length, env, t).map((c) => [c.label, c.detail])).toEqual([
+      ['max', 'number'],
+      ['mode', 'text'],
+    ]);
+    expect(labels('device.attributes.mode == ', t)).toEqual(['full', 'partial']);
+    expect(hover('device.attributes.max > 3', 20, env, t)).toMatchObject({
+      title: 'max',
+      type: 'number',
+      description: 'attributes.max',
+    });
+  });
+
   it('EXP-U-055 completion at the start: roots, functions with signatures, keywords; filtered by prefix or label', async () => {
     const t = await translator('en');
     const all = complete('', 0, env, t);

@@ -11,6 +11,9 @@ internal static partial class AutomationsLog
     [LoggerMessage(2930, LogLevel.Warning, "Automation {Key} cannot run any more: {Problems}")]
     public static partial void CannotRun(ILogger logger, string key, string problems);
 
+    [LoggerMessage(2932, LogLevel.Warning, "Automation {Key} compares attributes of devices as texts although they have another type; it goes on as before until it is corrected: {Paths}")]
+    public static partial void AttributesAsText(ILogger logger, string key, string paths);
+
     [LoggerMessage(2900, LogLevel.Information, "Automation {Key} run {RunId} started by {Trigger}")]
     public static partial void RunStarted(ILogger logger, string key, Guid runId, string trigger);
 

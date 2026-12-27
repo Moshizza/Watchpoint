@@ -90,6 +90,9 @@ internal sealed record RuleCompilation(CompiledRule? Compiled, IReadOnlyList<Rul
     /// <summary>Gets the types a stored rule was compiled without, because they lack members it names; it runs for the others.</summary>
     public IReadOnlyList<TypeId> LeftOut { get; init; } = [];
 
+    /// <summary>Gets the expressions of a stored rule that compile only with attributes as texts (EXP §4.5), as JSON pointers; they give what they always gave.</summary>
+    public IReadOnlyList<string> AttributesAsText { get; init; } = [];
+
     /// <summary>Gets a value indicating whether the rule is valid.</summary>
     public bool Success => Compiled is not null && Problems.Count == 0;
 }
@@ -110,7 +113,8 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
     /// <param name="calendarExists">Whether a calendar exists; <see langword="null"/> asks for the calendars in force.</param>
     /// <param name="stored">
     /// The rule is stored already: a calendar that is missing in a condition is no reason to stop it (<c>inSchedule</c> is false, the rest of the
-    /// condition still counts); it is reported as faulty (SCH §8). A new or changed rule is refused.
+    /// condition still counts); it is reported as faulty (SCH §8). An expression that compiles only with attributes as texts goes on that way
+    /// (EXP §4.5). A new or changed rule is refused.
     /// </param>
     /// <returns>The compilation.</returns>
     public RuleCompilation Compile(AlarmRule rule, IReadOnlySet<string>? otherKeys = null, Func<string, bool>? calendarExists = null, bool stored = false)
@@ -139,8 +143,8 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
     {
         calendarExists ??= environment.Calendars.Contains;
         var calendars = new CalendarNames(calendarExists, stored);
+        var expressions = new RuleExpressions(stored);
         var problems = new List<RuleProblem>();
-        var expressions = new Dictionary<string, CompiledExpression>(StringComparer.Ordinal);
         if (!KeyPattern().IsMatch(rule.Key))
         {
             problems.Add(Problem(AlarmErrors.RuleKeyInvalid, "/key"));
@@ -231,11 +235,14 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
         }
 
         CheckTrigger(rule.Trigger, types, plain, problems, expressions, calendars);
-        return new RuleCompilation(problems.Count == 0 ? new CompiledRule(rule, expressions, types) : null, problems, calendars.Named);
+        return new RuleCompilation(problems.Count == 0 ? new CompiledRule(rule, expressions.ByPath, types) : null, problems, calendars.Named)
+        {
+            AttributesAsText = expressions.AsText,
+        };
     }
 
     private void CheckTrigger(RuleTrigger trigger, IReadOnlyList<DeviceTypeDefinition> types, ExpressionEnvironment plain, List<RuleProblem> problems,
-        Dictionary<string, CompiledExpression> expressions, CalendarNames calendars)
+        RuleExpressions expressions, CalendarNames calendars)
     {
         switch (trigger)
         {
@@ -271,7 +278,7 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
         }
     }
 
-    private void CheckSequence(RuleTrigger.OnSequence q, IReadOnlyList<DeviceTypeDefinition> types, List<RuleProblem> problems, Dictionary<string, CompiledExpression> expressions,
+    private void CheckSequence(RuleTrigger.OnSequence q, IReadOnlyList<DeviceTypeDefinition> types, List<RuleProblem> problems, RuleExpressions expressions,
         CalendarNames calendars)
     {
         if (q.Steps.Count is < 2 or > 5 || q.Within <= TimeSpan.Zero)
@@ -294,7 +301,7 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
     }
 
     private void End(EndMode end, string path, IReadOnlyList<DeviceTypeDefinition> types, ExpressionEnvironment plain, List<RuleProblem> problems,
-        Dictionary<string, CompiledExpression> expressions, CalendarNames calendars)
+        RuleExpressions expressions, CalendarNames calendars)
     {
         switch (end)
         {
@@ -324,7 +331,7 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
     }
 
     private void Payload(string? condition, string path, IReadOnlyList<string> kinds, IReadOnlyList<DeviceTypeDefinition> types, List<RuleProblem> problems,
-        Dictionary<string, CompiledExpression> expressions, CalendarNames calendars)
+        RuleExpressions expressions, CalendarNames calendars)
     {
         if (condition is null)
         {
@@ -345,10 +352,16 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
         Expression(condition, path, Env(types, definition), problems, expressions, calendars);
     }
 
-    private void Expression(string source, string path, ExpressionEnvironment env, List<RuleProblem> problems, Dictionary<string, CompiledExpression> expressions,
+    private void Expression(string source, string path, ExpressionEnvironment env, List<RuleProblem> problems, RuleExpressions expressions,
         CalendarNames calendars)
     {
         var result = compiler.Compile(source, env, ExpectedType.Bool);
+        if (!result.Success && expressions.Stored && compiler.Compile(source, AsText(env), ExpectedType.Bool) is { Success: true } asBefore)
+        {
+            result = asBefore;
+            expressions.AsText.Add(path);
+        }
+
         foreach (var diagnostic in result.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error))
         {
             problems.Add(Problem(AlarmErrors.RuleExpressionInvalid, path, ("code", diagnostic.Code), ("start", diagnostic.Start), ("length", diagnostic.Length)));
@@ -356,7 +369,7 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
 
         if (result.Success)
         {
-            expressions[path] = result.Expression!;
+            expressions.ByPath[path] = result.Expression!;
             foreach (var calendar in result.Expression!.ReferencedCalendars.Distinct(StringComparer.Ordinal))
             {
                 calendars.CheckInExpression(calendar, path, problems);
@@ -377,6 +390,14 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
     /// <param name="types">The device types the expression is checked against.</param>
     /// <returns>The compilation.</returns>
     public CompileResult CompileExpression(string source, IReadOnlyList<DeviceTypeDefinition> types) => compiler.Compile(source, Env(types, null), ExpectedType.Any);
+
+    private static ExpressionEnvironment AsText(ExpressionEnvironment env) => new()
+    {
+        DeviceTypes = env.DeviceTypes,
+        Event = env.Event,
+        Functions = env.Functions,
+        AttributesAsText = true,
+    };
 
     private static ExpressionEnvironment Env(IReadOnlyList<DeviceTypeDefinition> types, EventDefinition? definition) => new()
     {
@@ -447,6 +468,17 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
 
     [GeneratedRegex("^[a-z][a-zA-Z0-9.-]{1,99}$")]
     private static partial Regex KeyPattern();
+
+    /// <summary>The expressions of a rule by JSON pointer.</summary>
+    private sealed class RuleExpressions(bool stored)
+    {
+        public bool Stored => stored;
+
+        public Dictionary<string, CompiledExpression> ByPath { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Those that compile only with attributes as texts.</summary>
+        public List<string> AsText { get; } = [];
+    }
 
     /// <summary>The calendars a rule names, checked where they stand.</summary>
     private sealed class CalendarNames(Func<string, bool> exists, bool stored)

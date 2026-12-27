@@ -44,10 +44,22 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
     /// <param name="id">The automation.</param>
     /// <param name="content">The document.</param>
     /// <param name="calendarExists">Whether a calendar exists.</param>
+    /// <param name="stored">
+    /// The document is published already: when it compiles only with attributes as texts (EXP §4.5), it goes on that way and a warning says so. A draft is refused.
+    /// </param>
     /// <returns>The compilation.</returns>
-    public Compilation Compile(Guid id, JsonElement content, Func<string, bool> calendarExists)
+    public Compilation Compile(Guid id, JsonElement content, Func<string, bool> calendarExists, bool stored = false)
     {
         ArgumentNullException.ThrowIfNull(calendarExists);
+        var typed = Compile(id, content, calendarExists, attributesAsText: false, out var failed);
+        return stored && failed.Count > 0 && Compile(id, content, calendarExists, attributesAsText: true, out _) is { Compiled: not null } asBefore
+            ? asBefore with { Problems = [.. asBefore.Problems, .. failed.Select(path => Fields.Error(AutomationErrors.AttributesAsText, path) with { Severity = ProblemSeverity.Warning })] }
+            : typed;
+    }
+
+    private Compilation Compile(Guid id, JsonElement content, Func<string, bool> calendarExists, bool attributesAsText, out IReadOnlyList<string> failed)
+    {
+        failed = [];
         var (automation, problems) = AutomationReader.Read(id, content);
         if (automation is null)
         {
@@ -55,8 +67,9 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
         }
 
         var graph = FlowGraph.Build(automation, problems);
-        var pass = new Pass(this, automation, graph, problems, calendarExists);
+        var pass = new Pass(this, automation, graph, problems, calendarExists, attributesAsText);
         pass.Run();
+        failed = [.. problems.Where(p => p.Severity == ProblemSeverity.Error).Select(p => p.Path ?? string.Empty).Distinct(StringComparer.Ordinal)];
         return new Compilation(graph is not null && problems.All(p => p.Severity != ProblemSeverity.Error) ? new CompiledAutomation(automation, graph, pass.Expressions) : null,
             automation, problems, [.. pass.Calendars.Order(StringComparer.Ordinal)])
         {
@@ -94,17 +107,19 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
         private readonly FlowGraph? _graph;
         private readonly List<Problem> _problems;
         private readonly Func<string, bool> _calendarExists;
+        private readonly bool _attributesAsText;
         private readonly IReadOnlyList<DeviceTypeDefinition> _types;
         private readonly ExprType _trigger;
         private readonly ExprType _vars;
 
-        public Pass(FlowCompiler owner, Automation automation, FlowGraph? graph, List<Problem> problems, Func<string, bool> calendarExists)
+        public Pass(FlowCompiler owner, Automation automation, FlowGraph? graph, List<Problem> problems, Func<string, bool> calendarExists, bool attributesAsText)
         {
             _owner = owner;
             _automation = automation;
             _graph = graph;
             _problems = problems;
             _calendarExists = calendarExists;
+            _attributesAsText = attributesAsText;
             _types = ScopeOf(automation.Trigger) is { } scope ? owner._site.InScope(scope) : [];
             _trigger = TriggerNames.Of(automation.Trigger, _types);
             _vars = ExprType.ObjectOf(automation.Variables.ToDictionary(v => v.Name, v => v.Type, StringComparer.Ordinal));
@@ -492,7 +507,7 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
 
         private ExprType? Expression(string source, string path, Dictionary<string, ExprType> names, ExpectedType expected)
         {
-            var result = _owner._expressions.Compile(source, new ExpressionEnvironment { DeviceTypes = _types, Variables = names }, expected);
+            var result = _owner._expressions.Compile(source, new ExpressionEnvironment { DeviceTypes = _types, Variables = names, AttributesAsText = _attributesAsText }, expected);
             foreach (var d in result.Diagnostics)
             {
                 _problems.Add(Fields.Error(AutomationErrors.ExpressionInvalid, path, [("code", d.Code), ("start", d.Start), ("length", d.Length), .. d.Args.Where(a => a.Key is not ("code" or "start" or "length")).Select(a => (a.Key, a.Value))])

@@ -59,6 +59,24 @@ internal static partial class AlarmsLog
     [LoggerMessage(EventId = 2646, Level = LogLevel.Warning, Message = "Rule {RuleId} has a problem and does not run, or runs without some device types: {Problems}")]
     public static partial void RuleHasProblem(ILogger logger, Guid ruleId, string problems);
 
+    /// <summary>Says what is wrong with a rule: that it compares attributes as texts and goes on (2656), and anything else (2646).</summary>
+    public static void RuleRuns(ILogger logger, Internal.Rules.AlarmRuleService rules, Watchpoint.Kernel.Ids.AlarmRuleId rule, IReadOnlyList<Internal.Rules.AlarmRuleProblem> problems)
+    {
+        var asText = problems.Where(p => p.Code == Contracts.AlarmErrors.RuleAttributesAsText).Select(p => p.Path).ToList();
+        if (asText.Count > 0)
+        {
+            RuleAttributesAsText(logger, rules.Get(rule).TryGetValue(out var found, out _) ? found.Key : null, rule.Value, string.Join(", ", asText));
+        }
+
+        if (asText.Count < problems.Count)
+        {
+            RuleHasProblem(logger, rule.Value, string.Join(',', problems.Select(p => p.Code).Where(c => c != Contracts.AlarmErrors.RuleAttributesAsText)));
+        }
+    }
+
+    [LoggerMessage(EventId = 2656, Level = LogLevel.Warning, Message = "Rule {Key} ({RuleId}) compares attributes of devices as texts although they have another type; it goes on as before until its conditions are corrected: {Paths}")]
+    public static partial void RuleAttributesAsText(ILogger logger, string? key, Guid ruleId, string paths);
+
     [LoggerMessage(EventId = 2647, Level = LogLevel.Error, Message = "The rules limited to places could not be compiled again after a device change")]
     public static partial void PlacesRecompileFailed(ILogger logger, Exception exception);
 

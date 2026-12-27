@@ -298,6 +298,9 @@
     }
   },
   "expr": {
+    "attribute": {
+      "types_differ": "Les types d’appareils ont cet attribut avec des types différents ({types}). Limitez la règle aux types où il est le même."
+    },
     "calendar": {
       "unknown": "Ce calendrier n'existe pas."
     },
@@ -800,6 +803,7 @@
       "absent_position": "La position de l'étape d'absence n'est pas valide.",
       "action_invalid": "Une action d'alarme a des paramètres invalides.",
       "calendar_unknown": "Ce calendrier n'existe pas.",
+      "attributes_as_text": "Une condition de cette règle compare un attribut de l’appareil comme un texte alors qu’il a un autre type. La règle continue comme avant ; corrigez la condition à la prochaine modification de la règle.",
       "types_left_out": "La règle ne surveille pas ces types d’appareils, qui n’ont pas les valeurs qu’elle cite : {types}.",
       "condition_not_bool": "La condition doit valoir vrai ou faux.",
       "count_range": "Le nombre est hors limites.",
@@ -1110,6 +1114,7 @@
       "failed": "L'automatisation s'est terminée en échec, comme le prévoit son déroulement."
     },
     "expression": {
+      "attributes_as_text": "L’automatisation compare un attribut de l’appareil comme un texte alors qu’il a un autre type. Elle continue comme avant ; corrigez-la à la prochaine modification.",
       "invalid": "L'expression n'est pas valide à la position {start}.",
       "type": "Cette valeur est de type {actual}, mais {expected} est attendu."
     },

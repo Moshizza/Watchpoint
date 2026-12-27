@@ -146,6 +146,20 @@ public sealed class ValidationTests : IDisposable
         (await _h.ProblemsAsync(Plan(property))).ShouldHaveSingleItem().Code.ShouldBe(SynopticErrors.PropertyUnknown);
     }
 
+    [Fact]
+    public async Task SYN_U_187_A_published_expression_that_took_an_attribute_for_a_text_stays_a_warning()
+    {
+        JsonObject Rule(string expression) => _h.DoorElement(1, more:
+            ("appearance", new JsonArray(new JsonObject { ["when"] = new JsonObject { ["expression"] = expression }, ["badge"] = "x" })));
+        const string Before = "device.attributes.wing == 'north'";
+
+        Errors(await _h.ProblemsAsync(Plan(Rule(Before)))).ShouldBe([SynopticErrors.ExpressionInvalid]);
+
+        _h.Publish(Plan(Rule(Before)));
+        (await _h.ProblemsAsync(Plan(Rule(Before)), EntryOperation.Update)).ShouldHaveSingleItem().Severity.ShouldBe(ProblemSeverity.Warning);
+        Errors(await _h.ProblemsAsync(Plan(Rule("device.attributes.wing == 'south'")), EntryOperation.Update)).ShouldBe([SynopticErrors.ExpressionInvalid]);
+    }
+
     [Theory]
     [InlineData("https://intranet.example/wiki", true)]
     [InlineData("https://intranet.example/wiki/doors?id=1", true)]

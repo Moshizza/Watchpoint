@@ -36,6 +36,9 @@ public static class AutomationErrors
     /// <summary>An edge has a branch its step does not have (arguments <c>step</c>, <c>branch</c>, <c>allowed</c>).</summary>
     public const string FlowBranchUnknown = "aut.flow.branch_unknown";
 
+    /// <summary>A published automation compares attributes as texts although they have another type (EXP §4.5): it goes on as before (warning).</summary>
+    public const string AttributesAsText = "aut.expression.attributes_as_text";
+
     /// <summary>An expression does not compile (arguments: the diagnostic <c>code</c>, its position and its arguments).</summary>
     public const string ExpressionInvalid = "aut.expression.invalid";
 

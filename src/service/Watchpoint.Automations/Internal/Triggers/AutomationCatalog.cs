@@ -7,6 +7,7 @@ using Watchpoint.Automations.Internal.Configuration;
 using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Automations.Internal.Storage;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Automations.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Storage.Contracts;
 
@@ -17,7 +18,7 @@ namespace Watchpoint.Automations.Internal.Triggers;
 /// <param name="Version">Its version.</param>
 /// <param name="PublishedAt">When this version was published.</param>
 /// <param name="Compiled">What runs; <see langword="null"/> when it cannot any more, although it could when it was published.</param>
-/// <param name="Problems">Why it cannot.</param>
+/// <param name="Problems">Why it cannot, or that it compares attributes as texts and goes on (EXP §4.5).</param>
 internal sealed record LiveAutomation(AutomationId Id, long Version, DateTimeOffset PublishedAt, CompiledAutomation? Compiled, IReadOnlyList<Problem> Problems)
 {
     /// <summary>Gets the document, also of one that cannot run; <see langword="null"/> when it could not be read.</summary>
@@ -55,9 +56,9 @@ internal sealed class AutomationCatalog(IAutomationStore store, FlowCompiler com
             foreach (var row in await store.ListAsync(ct).ConfigureAwait(false))
             {
                 // A calendar that is gone makes its condition false, as for alarm rules (SCH §8); the module reports it.
-                var compilation = compiler.Compile(row.Id, AutomationDocuments.Of(row).Content, _ => true);
+                var compilation = compiler.Compile(row.Id, AutomationDocuments.Of(row).Content, _ => true, stored: true);
                 var live = new LiveAutomation(AutomationId.From(row.Id), row.Version, row.PublishedAt, compilation.Compiled,
-                    [.. compilation.Problems.Where(p => p.Severity == ProblemSeverity.Error)])
+                    [.. compilation.Problems.Where(p => p.Severity == ProblemSeverity.Error || p.Code == AutomationErrors.AttributesAsText)])
                 {
                     Automation = compilation.Automation,
                 };
@@ -66,6 +67,10 @@ internal sealed class AutomationCatalog(IAutomationStore store, FlowCompiler com
                 if (live.Compiled is null)
                 {
                     AutomationsLog.CannotRun(logger, row.Key, string.Join(", ", live.Problems.Select(p => $"{p.Code} {p.Path}")));
+                }
+                else if (live.Problems.Count > 0)
+                {
+                    AutomationsLog.AttributesAsText(logger, row.Key, string.Join(", ", live.Problems.Select(p => p.Path)));
                 }
             }
 
@@ -139,7 +144,7 @@ internal sealed class AutomationCatalog(IAutomationStore store, FlowCompiler com
         }
 
         using var json = JsonDocument.Parse(document);
-        if (compiler.Compile(id.Value, json.RootElement.Clone(), _ => true).Compiled is { } compiled)
+        if (compiler.Compile(id.Value, json.RootElement.Clone(), _ => true, stored: true).Compiled is { } compiled)
         {
             _replaced[(id, version)] = compiled;
             return compiled;
