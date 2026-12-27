@@ -163,3 +163,29 @@ Integration and contract classes not run for this one.
    whether other promises of EXP §4.4 differ between the modules; write me what you find before you repair more than this one.
 Integration and contract classes of alarms, automations and synoptics before you mark #778 ready; main once, then `ready 778 <head>`.
 
+
+### 2026-12-27 18:23 UTC claude-ezza1
+ready 778 6052c78555df7a3acdd89fe3eea0d945101a411c
+
+Main merged once, release note in the pull request. Solution 0 warnings; Expressions 44, Alarms 353, Automations 143, Synoptics 94, Architecture 26 green. Contract classes of alarms 7 green (there are none for automations and
+synoptics). Integration classes of alarms, automations and synoptics: **38 of 39 green, ALM_I_023 red once**.
+
+**ALM_I_023 (SystemAlarmFailoverTests), not from this change**: it waits until both nodes show the alarms and then reads at once what they announced. `AlarmRuntime.Follow` sets the state first and announces after it, so the
+test can look in between. Shown with a pause of 400 ms at that place (local, not committed): one announcement missing on each node, a moment later each exactly once. Without the pause 15 runs were green. The failure message does
+not list the announcements, so I cannot prove that the red run was this and not a double one; 8 of the 15 runs were watched 3 s longer and showed none. Repair (test only): wait for the announcements, then compare exactly, and show the list in the message. Shall I
+put it in T2.08f, or who takes it?
+
+**T2.08f, what I found in EXP §4.4/§4.5** (read in the code, not yet tested; nothing changed)
+| Promise | Alarm rules | Automations | Plans (client) |
+|---|---|---|---|
+| `has(device.cap)` true when the type has it | always false | right | the condition is undecided, the rule never applies |
+| `has(device.cap.prop)` false when no value is known | right | right | undecided: `!has(P)` never holds |
+| `quality` is `stale` while the server is unavailable | right | gives the last quality | right, and also `stale` when the device is offline |
+| `quality` null for a property never reported | right | right | `bad` |
+| `changedAgo` | never below 0 | can be negative | undecided |
+| registry members without a state yet (T2.08c) | right | `device` is missing as a whole | no state, nothing is evaluated |
+| `health.*`, `attributes`, `tags`, `location`, `maintenance`, `enabled`, `isA`, `inSchedule` | right | right | undecided, though saving the plan accepts them: such an appearance rule silently does nothing |
+
+A plan also takes a value of quality bad or stale as unknown; the services use it as it is.
+**My proposal**: T2.08f repairs only the first row. The two I would do next: the last row (at least a warning when a plan is saved) and `quality` in automations. Undecided in plans looks intended, then EXP should say it.
+I start T2.08f when #778 is merged.
