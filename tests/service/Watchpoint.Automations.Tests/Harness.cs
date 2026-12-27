@@ -221,6 +221,8 @@ internal sealed class Harness : IDisposable
     {
         public UserId? Actor => actor;
 
+        public bool IsRollback { get; init; }
+
         public IReadOnlyCollection<DraftEntry> Entries => entries;
 
         public ValueTask<DraftObjectState> GetAsync(ConfigObjectRef reference, CancellationToken ct) => throw new NotSupportedException();
@@ -467,6 +469,8 @@ internal sealed class FakeRegistry(ITypeCatalog catalog) : IRegistryReader
     public IReadOnlyList<Device> GetChildren(DeviceId parent) => throw new NotSupportedException();
 
     public IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both) => throw new NotSupportedException();
+
+    public Result<DeviceLink> GetLink(LinkId id) => throw new NotSupportedException();
 
     public Page<Server> QueryServers(ServerQuery query, PageRequest page) => throw new NotSupportedException();
 

@@ -63,6 +63,11 @@ public sealed class ConfigurationTypesStartupTask(IServiceProvider services) : I
     public Task ExecuteAsync(CancellationToken ct)
     {
         Watchpoint.Configuration.ConfigurationModule.RegisterPublishableTypes(services);
+        if (services.GetService<Watchpoint.Files.Contracts.IFileCategories>() is not null)
+        {
+            Watchpoint.Configuration.ConfigurationModule.RegisterFileCategories(services);
+        }
+
         return Task.CompletedTask;
     }
 }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
@@ -17,7 +18,17 @@ public sealed record BundleSite(Guid Id, string Name);
 /// <param name="Content">The document; secrets are <c>{ "$secretRequired": true }</c>.</param>
 public sealed record BundleObject(string Type, Guid Id, long Version, JsonElement Content);
 
-/// <summary>A configuration bundle (spec CFG §10.1): <c>watchpoint.config-bundle</c> version 1.</summary>
+/// <summary>A file the documents of a bundle use (spec CFG §10.1). Its content is beside the list, in the same ZIP.</summary>
+/// <param name="Id">The file's id where the bundle was exported, as the documents name it.</param>
+/// <param name="Name">The display name.</param>
+/// <param name="ContentType">The media type.</param>
+/// <param name="Category">The file category.</param>
+/// <param name="Size">The size in bytes.</param>
+/// <param name="Sha256">The SHA-256 of the content, in lower case hexadecimal.</param>
+/// <param name="Missing">The file was gone when the bundle was exported: there is no content, and only the id and the category are known.</param>
+public sealed record BundleFile(Guid Id, string Name, string ContentType, string Category, long Size, string Sha256, bool Missing = false);
+
+/// <summary>A configuration bundle (spec CFG §10.1): <c>watchpoint.config-bundle</c> version 1, or version 2 when it has files.</summary>
 /// <param name="ExportedAt">When exported.</param>
 /// <param name="Site">The site.</param>
 /// <param name="Objects">The objects, in catalogue order then id.</param>
@@ -26,8 +37,14 @@ public sealed record ConfigBundle(DateTimeOffset ExportedAt, BundleSite Site, IR
     /// <summary>The <c>format</c> of a bundle.</summary>
     public const string FormatName = "watchpoint.config-bundle";
 
-    /// <summary>The bundle format version this node reads and writes.</summary>
+    /// <summary>The format version of a bundle without files: one JSON file.</summary>
     public const int FormatVersion = 1;
+
+    /// <summary>The format version of a bundle with files: a ZIP of the JSON and the files.</summary>
+    public const int FilesFormatVersion = 2;
+
+    /// <summary>The files the documents use, each once; none in version 1.</summary>
+    public IReadOnlyList<BundleFile> Files { get; init; } = [];
 }
 
 /// <summary>What to export.</summary>
@@ -93,6 +110,7 @@ public sealed record SecretToProvide(ConfigObjectRef Ref, string Path);
 /// <param name="UnmappedReferences">References to objects neither in the bundle nor in the target (<c>config.import.unmapped_reference</c>, args <c>type</c>, <c>id</c>).</param>
 /// <param name="Secrets">Secrets to provide.</param>
 /// <param name="Draft">The draft created; <see langword="null"/> for a dry run.</param>
+/// <param name="Files">Files stored, or that would be: not those the site has already.</param>
 public sealed record ImportReport(
     int Creates,
     int Updates,
@@ -102,7 +120,8 @@ public sealed record ImportReport(
     IReadOnlyList<ImportItem> Items,
     IReadOnlyList<Problem> UnmappedReferences,
     IReadOnlyList<SecretToProvide> Secrets,
-    DraftId? Draft);
+    DraftId? Draft,
+    int Files = 0);
 
 /// <summary>A file format of tabular import and export.</summary>
 public enum TableFormat
@@ -134,8 +153,29 @@ public interface IImportExportService
     /// <param name="request">The selection.</param>
     /// <param name="actor">The user.</param>
     /// <param name="ct">The cancellation token.</param>
-    /// <returns>The bundle; <c>config.entry.invalid</c> for an unknown type or location.</returns>
+    /// <returns>
+    /// The bundle, with the list of the files its documents use; <c>config.entry.invalid</c> for an unknown type or location,
+    /// <c>config.export.file_unavailable</c> or <c>config.bundle.too_large</c>.
+    /// </returns>
     Task<Result<ConfigBundle>> ExportAsync(ExportRequest request, UserId actor, CancellationToken ct);
+
+    /// <summary>Writes an exported bundle and its files as a ZIP.</summary>
+    /// <param name="bundle">The bundle, as <see cref="ExportAsync"/> gave it.</param>
+    /// <param name="target">Where to; it need not seek.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task; it fails when a file has gone since the export, and what was written is then no valid ZIP.</returns>
+    Task WritePackageAsync(ConfigBundle bundle, Stream target, CancellationToken ct);
+
+    /// <summary>Imports the ZIP of a bundle with files, which the user has uploaded (category <c>config.import</c>).</summary>
+    /// <param name="file">The uploaded ZIP.</param>
+    /// <param name="request">How.</param>
+    /// <param name="user">The user: the right to edit every type imported, and to store the files.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>
+    /// The report, as for <see cref="ImportAsync"/>; also <c>files.file.not_found</c>, <c>config.bundle.too_large</c>,
+    /// <c>config.import.file_missing</c>, <c>config.import.file_changed</c> or <c>config.import.file_refused</c>.
+    /// </returns>
+    Task<Result<ImportReport>> ImportPackageAsync(FileId file, ImportRequest request, ICurrentUser user, CancellationToken ct);
 
     /// <summary>Imports a bundle into a new draft (or only reports, for a dry run).</summary>
     /// <param name="bundle">The bundle.</param>

@@ -238,7 +238,17 @@
     "import": {
       "invalid_bundle": "The file is not a valid configuration bundle.",
       "unmapped_reference": "The file refers to {type} {id}, which could not be matched.",
-      "invalid_table": "This file cannot be imported ({reason}). Export the list again and keep its second row of field keys."
+      "invalid_table": "This file cannot be imported ({reason}). Export the list again and keep its second row of field keys.",
+      "file_missing": "\"{document}\" uses the file {file}, which is not in the bundle. Export it again.",
+      "file_changed": "The file \"{file}\" of \"{document}\" is damaged or was changed after the export. Export it again.",
+      "file_gone": "A file of this import was removed from the site in the meantime. Import again: it will be stored.",
+      "file_refused": "The file \"{file}\" of \"{document}\" was refused: {reason, select, type {its content is of a type that is not allowed} size {it is too large} name {its name is not allowed} infected {the virus scanner found a threat} category {it is not of the kind this document needs} other {its content is not allowed}}."
+    },
+    "export": {
+      "file_unavailable": "The file \"{file}\" of \"{document}\" cannot be read at the moment. Try again later, or export without this document."
+    },
+    "bundle": {
+      "too_large": "A bundle can hold at most {maxFiles, number} files and {maxMegabytes, number} MB. Export fewer objects at a time."
     },
     "version": {
       "not_found": "Configuration version {version} was not found."
@@ -298,6 +308,10 @@
     }
   },
   "expr": {
+    "attribute": {
+      "types_differ": "The device types have this attribute with different types ({types}). Limit the rule to types where it is the same.",
+      "unknown": "The device types have no attribute {name}. Known attributes: {known}."
+    },
     "calendar": {
       "unknown": "This calendar does not exist."
     },
@@ -800,6 +814,7 @@
       "absent_position": "The absent step position is not valid.",
       "action_invalid": "An alarm action has invalid parameters.",
       "calendar_unknown": "This calendar does not exist.",
+      "attributes_unchecked": "A condition of this rule uses an attribute of the device in a way that does not fit the attribute. The rule goes on as before; correct the condition when you next change it.",
       "types_left_out": "The rule does not watch these device types, which lack values it names: {types}.",
       "condition_not_bool": "The condition must evaluate to true or false.",
       "count_range": "The count is out of range.",
@@ -1110,6 +1125,7 @@
       "failed": "The automation ended as failed, as its flow says."
     },
     "expression": {
+      "attributes_unchecked": "The automation uses an attribute of the device in a way that does not fit the attribute. It goes on as before; correct the expression when you next change it.",
       "invalid": "The expression is not valid at position {start}.",
       "type": "This value is of the type {actual}, but {expected} is needed."
     },

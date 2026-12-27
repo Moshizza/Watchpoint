@@ -57,6 +57,10 @@ internal static class TileArchive
 
     private const int HeaderSize = 4 + (4 * 4);
     private const int EntrySize = 8 + 4;
+    private const int MaxTileBytes = 4 * 512 * 512;
+
+    /// <summary>The signature of a PNG, then its header chunk up to the height.</summary>
+    private const int PngHead = 8 + 4 + 4 + 4 + 4;
 
     /// <summary>Writes the archive; <paramref name="tiles"/> gives each tile's PNG, level by level, row by row.</summary>
     public static void Write(Stream target, TilePyramid pyramid, IEnumerable<byte[]> tiles)
@@ -105,6 +109,45 @@ internal static class TileArchive
             && pyramid.Levels == TilePyramid.Of(pyramid.Width, pyramid.Height).Levels ? pyramid : null;
     }
 
+    /// <summary>
+    /// Whether an archive that was not made here holds what one made here would: the header, the index, and one PNG of the right size for each
+    /// tile, one after the other to the end of the file. Of a PNG its header is read, as for any picture (FIL §6.3).
+    /// </summary>
+    public static async ValueTask<bool> IsWellFormedAsync(ReadAt read, long length, CancellationToken ct)
+    {
+        if (await ReadPyramidAsync(read, ct).ConfigureAwait(false) is not { } pyramid
+            || await read(HeaderSize, pyramid.Count * EntrySize, ct).ConfigureAwait(false) is not { } index)
+        {
+            return false;
+        }
+
+        long next = HeaderSize + index.Length;
+        var number = 0;
+        for (var level = 0; level < pyramid.Levels; level++)
+        {
+            var (width, height) = pyramid.Size(level);
+            var (columns, rows) = pyramid.Tiles(level);
+            for (var tile = 0; tile < columns * rows; tile++, number++)
+            {
+                var offset = BinaryPrimitives.ReadInt64LittleEndian(index.AsSpan(number * EntrySize));
+                var size = BinaryPrimitives.ReadInt32LittleEndian(index.AsSpan((number * EntrySize) + 8));
+                if (offset != next || size is < PngHead or > MaxTileBytes || await read(offset, PngHead, ct).ConfigureAwait(false) is not { } head
+                    || !IsPng(head, Math.Min(pyramid.TileSize, width - (tile % columns * pyramid.TileSize)), Math.Min(pyramid.TileSize, height - (tile / columns * pyramid.TileSize))))
+                {
+                    return false;
+                }
+
+                next += size;
+            }
+        }
+
+        return next == length;
+    }
+
+    private static bool IsPng(ReadOnlySpan<byte> head, int width, int height) =>
+        head.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) && head[12..16].SequenceEqual("IHDR"u8)
+        && BinaryPrimitives.ReadInt32BigEndian(head[16..]) == width && BinaryPrimitives.ReadInt32BigEndian(head[20..]) == height;
+
     /// <summary>A tile's PNG of an archive whose pyramid is known; <see langword="null"/> when there is no tile at that address.</summary>
     public static async ValueTask<byte[]?> ReadTileAsync(ReadAt read, TilePyramid pyramid, int level, int column, int row, CancellationToken ct)
     {
@@ -121,14 +164,14 @@ internal static class TileArchive
 
         var offset = BinaryPrimitives.ReadInt64LittleEndian(entry);
         var length = BinaryPrimitives.ReadInt32LittleEndian(entry.AsSpan(8));
-        return offset < HeaderSize || length <= 0 || length > 4 * 512 * 512 ? null : await read(offset, length, ct).ConfigureAwait(false);
+        return offset < HeaderSize || length <= 0 || length > MaxTileBytes ? null : await read(offset, length, ct).ConfigureAwait(false);
     }
 }
 
 /// <summary>Exactly <paramref name="length"/> bytes of an archive from <paramref name="offset"/>, or <see langword="null"/>.</summary>
 internal delegate ValueTask<byte[]?> ReadAt(long offset, int length, CancellationToken ct);
 
-/// <summary>Reading a stored file in pieces: a download's stream cannot seek, so each piece is its own range.</summary>
+/// <summary>Reading a stored file in pieces, each opened on its own: nothing stays open between two tiles.</summary>
 internal static class FileRanges
 {
     public static ReadAt Of(IFileStore files, FileId file) => async (offset, length, ct) =>

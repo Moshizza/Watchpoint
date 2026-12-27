@@ -2781,7 +2781,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Export a configuration bundle (selection, or everything under a location with dependencies) */
+        /** Export a configuration bundle (selection, or everything under a location with dependencies): JSON, or a ZIP when the documents use files */
         post: operations["Config_Export"];
         delete?: never;
         options?: never;
@@ -2798,7 +2798,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Import a bundle into a new draft, or report what it would do (dryRun) */
+        /** Import a bundle (JSON, or an uploaded ZIP of the category config.import) into a new draft, or report what it would do (dryRun) */
         post: operations["Config_Import"];
         delete?: never;
         options?: never;

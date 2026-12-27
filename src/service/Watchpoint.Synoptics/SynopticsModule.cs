@@ -43,6 +43,7 @@ public static class SynopticsModule
         services.TryAddSingleton<PlanIndex>();
         services.TryAddSingleton<SynopticReader>();
         services.TryAddSingleton<BackgroundService>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IFileValidator, TileArchiveValidator>());
         services.TryAddSingleton<ThumbnailBuilder>();
         services.TryAddSingleton<TileReader>();
         services.TryAddSingleton<SymbolLibrary>();

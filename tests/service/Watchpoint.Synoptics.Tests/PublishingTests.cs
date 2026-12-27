@@ -188,7 +188,7 @@ public sealed class PublishingTests : IDisposable
         }
     }
 
-    private sealed class RollbackView : IDraftView
+    internal sealed class RollbackView : IDraftView
     {
         public bool IsRollback => true;
 
