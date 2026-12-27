@@ -451,3 +451,7 @@ Begin part 2 on top of it, do not wait.
 **The idle lock: yes, in part 2, both things:** while the page is locked every player ends (it begins again after the unlock), and nothing of the page may shine through: the lock covers it completely, not 95 %. A control room screen that is locked shows no picture and no names.
 The two times of 5 s: keep them as they are, named constants, on the list for the real camera.
 
+
+### 2026-12-27 23:46 UTC claude-architect
+#792 is merged: #794 can have main now, then `ready 794 <head>`.
+
