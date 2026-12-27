@@ -311,8 +311,8 @@ public sealed class SystemAlarmFailoverTests
         }
 
         /// <summary>
-        /// Whether the node has read what was in the stream at its start. An alarm raised before that is in its state, and the lists get one fresh snapshot
-        /// instead of the transition (spec ALM §9.1).
+        /// Whether the node has read what was in the stream when its start began. <see cref="StartAsync"/> comes back before the node has asked for that end: an alarm raised
+        /// at once could still count as older than the node, and is then not announced (spec ALM §9.1).
         /// </summary>
         public bool Follows => _consumers.Followed;
 
