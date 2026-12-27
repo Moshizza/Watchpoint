@@ -40,7 +40,7 @@ src/ui/apps/web/
 | `OperationPlatform` member | Web implementation |
 |---|---|
 | `kind` | `"web"` |
-| `tokenStore` | Access token in memory only; refresh token in an **HttpOnly, Secure, SameSite=Strict cookie** scoped to `Path=/api/v1/auth` set by IDN when `clientKind=web` (IDN returns no refresh token in the body for web); refresh by `POST /api/v1/auth/refresh` with the cookie + CSRF header `X-Watchpoint-Csrf` (double-submit token from a non-HttpOnly cookie) |
+| `tokenStore` | Access token in memory only; refresh token in an **HttpOnly, Secure, SameSite=Strict cookie** `__Host-wp_rt` set when `clientKind=web` (`refreshToken` is `null` in every answer for web); refresh by `POST /api/v1/auth/refresh` with the cookie + header `X-Watchpoint-Csrf`, whose value the page reads from the cookie `__Host-wp_csrf` (IDN §6.3) |
 | `serverProfile()` | Same origin (`location.origin`) |
 | `openInNewWindow` | Not provided → UI shows "open in new tab" (`window.open` with `noopener`) for routes |
 | `bringToFront` | Not provided; Critical alarm → browser notification + title flashing |
@@ -48,9 +48,8 @@ src/ui/apps/web/
 | `playSound` | Web Audio; sounds are **unlocked** by the first user gesture after sign-in (banner "Click to enable alarm sounds" until unlocked); visibility-hidden tabs keep playing |
 | `storage` | `localStorage` namespaced per user id (preferences only, never tokens) |
 
-IDN changes (part of T6.08): sign-in/refresh endpoints support the cookie mode for `web`
-(`Set-Cookie` with `__Host-` prefix name `__Host-wp_rt`, rotation on each refresh, revocation
-deletes it), CSRF validation on cookie-based refresh, sign-out clears cookies.
+The service side of the session is IDN §6.3 (cookies, rotation, CSRF check, tabs, sign-out). The
+cookies need `https`; browsers make an exception for `localhost` (development).
 
 ## 5. Features and restrictions
 

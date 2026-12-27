@@ -1,12 +1,12 @@
 import { useCulture, useT } from '@watchpoint/i18n';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { PageError } from '../shared/ConfigPage.tsx';
 import type { ObjectRef } from '../shared/configApi.ts';
 import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
 import { useCodeText } from '../shared/problems.ts';
 import { useRegistryApi } from './queries.ts';
-import type { BundleImport, TableFormat, TableImport } from './registryApi.ts';
+import type { BundleImport, BundleSource, TableFormat, TableImport } from './registryApi.ts';
 import { registryTypes } from './registryTypes.ts';
 
 /** Columns of the CFG tabular mapping of each registry type (`ModuleObjectTypes.Registry`), by JSON pointer. */
@@ -94,12 +94,15 @@ const csvText = (rows: string[][]) =>
 
 const formatOf = (file: File): TableFormat => (file.name.toLowerCase().endsWith('.xlsx') ? 'xlsx' : 'csv');
 
+/** A bundle with files is a ZIP, whatever its name says. */
+const isZip = async (file: File) => (await file.slice(0, 2).text()) === 'PK';
+
 type Mode = 'export' | 'import' | 'bundle';
 
 /**
  * Import/export of a registry type (UIF §8): CSV/XLSX export with a column chooser; import = file → server-side parse
  * (dry run) → preview with per-row problems → apply (the server writes a new draft, which becomes the active one);
- * JSON bundle export/import of the selected objects (CFG §10.1).
+ * bundle export/import of the selected objects (CFG §10.1): JSON, or a ZIP when they use files.
  */
 export function ImportExportDialog(props: { type: string; selection: readonly ObjectRef[]; onClose(): void }) {
   const t = useT('app');
@@ -113,10 +116,21 @@ export function ImportExportDialog(props: { type: string; selection: readonly Ob
   const [chosen, setChosen] = useState<string[]>(columns);
   const [file, setFile] = useState<File | undefined>(undefined);
   const [preview, setPreview] = useState<{ check: TableImport; rows: string[][] } | undefined>(undefined);
-  const [bundle, setBundle] = useState<{ content: unknown; report: BundleImport } | undefined>(undefined);
+  const [bundle, setBundle] = useState<{ source: BundleSource; report: BundleImport } | undefined>(undefined);
+  const [sent, setSent] = useState<number | undefined>(undefined);
   const [dependencies, setDependencies] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
+
+  // Closing the dialog stops what is being sent.
+  const open = useRef<AbortController>(undefined);
+  useEffect(() => {
+    const controller = new AbortController();
+    open.current = controller;
+    return () => {
+      controller.abort();
+    };
+  }, []);
 
   const act = async (work: () => Promise<void>) => {
     setBusy(true);
@@ -174,14 +188,24 @@ export function ImportExportDialog(props: { type: string; selection: readonly Ob
   const checkBundle = (picked: File) =>
     act(async () => {
       setBundle(undefined);
-      const content: unknown = JSON.parse(await picked.text());
-      setBundle({ content, report: await registry.importBundle(content, true) });
+      const signal = open.current?.signal ?? AbortSignal.abort();
+      try {
+        const source = (await isZip(picked))
+          ? await registry.uploadBundle(picked, setSent, signal)
+          : { bundle: JSON.parse(await picked.text()) as unknown };
+        if (signal.aborted) {
+          return;
+        }
+        setBundle({ source, report: await registry.importBundle(source, true) });
+      } finally {
+        setSent(undefined);
+      }
     });
 
   const applyBundle = () =>
     act(async () => {
       if (bundle !== undefined) {
-        applied((await registry.importBundle(bundle.content, false)).draft);
+        applied((await registry.importBundle(bundle.source, false)).draft);
       }
     });
 
@@ -336,7 +360,8 @@ export function ImportExportDialog(props: { type: string; selection: readonly Ob
             {t('config.registry.importExport.bundleFile')}
             <input
               type="file"
-              accept=".json,application/json"
+              accept=".json,.zip,application/json,application/zip"
+              disabled={busy}
               onChange={(event) => {
                 const picked = event.target.files?.[0];
                 if (picked !== undefined) {
@@ -345,6 +370,11 @@ export function ImportExportDialog(props: { type: string; selection: readonly Ob
               }}
             />
           </label>
+          {sent === undefined ? null : (
+            <p role="status" className="text-sm">
+              {t('config.registry.importExport.sending', { part: sent })}
+            </p>
+          )}
           {bundle === undefined ? null : (
             <>
               <p data-testid="bundle-summary" className="text-sm">
@@ -355,6 +385,11 @@ export function ImportExportDialog(props: { type: string; selection: readonly Ob
                   conflicts: bundle.report.conflicts,
                 })}
               </p>
+              {(bundle.report.files ?? 0) === 0 ? null : (
+                <p className="text-sm">
+                  {t('config.registry.importExport.bundleFiles', { count: bundle.report.files })}
+                </p>
+              )}
               <ul className="text-sm">
                 {bundle.report.unmappedReferences.map((problem, index) => (
                   <li key={index}>{codeText(problem.code, problem.args)}</li>

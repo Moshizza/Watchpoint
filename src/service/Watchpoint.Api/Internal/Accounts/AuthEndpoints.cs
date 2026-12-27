@@ -81,19 +81,53 @@ internal static class AuthEndpoints
     private static async Task<IResult> RefreshAsync(RefreshBody body, HttpContext http, [FromServices] IAuthenticationService authentication)
     {
         var fields = new List<FieldError>();
-        Required(body.RefreshToken, "/refreshToken", fields);
         var client = Client(http, body.ClientKind, body.ClientInstanceId, body.WorkstationId, body.Side, fields);
+        var web = client is { Kind: ClientKind.Web };
+        if (!web)
+        {
+            Required(body.RefreshToken, "/refreshToken", fields);
+        }
+        else if (body.RefreshToken is not null)
+        {
+            // The web client never has the token (spec IDN §6.3).
+            fields.Add(FieldError.Create("/refreshToken", CommonErrorCodes.ValueNotAllowed));
+        }
+
         if (fields.Count > 0)
         {
             return HttpResults.Problem(CommonErrors.ValidationFailed(fields));
         }
 
-        var pair = await authentication.RefreshAsync(body.RefreshToken!, client!, http.RequestAborted).ConfigureAwait(false);
-        return pair.TryGetValue(out var tokens, out var error) ? ApiResults.Ok(await TokensAsync(tokens, http).ConfigureAwait(false)) : HttpResults.Problem(error);
+        var token = body.RefreshToken;
+        if (web && !WebSessionCookies.Read(http, out token, out var refused))
+        {
+            return HttpResults.Problem(refused);
+        }
+
+        var pair = await authentication.RefreshAsync(token!, client!, http.RequestAborted).ConfigureAwait(false);
+        if (pair.TryGetValue(out var tokens, out var error))
+        {
+            return ApiResults.Ok(await TokensAsync(tokens, http).ConfigureAwait(false));
+        }
+
+        if (web && error.Kind == ErrorKind.Unauthenticated)
+        {
+            WebSessionCookies.Clear(http);
+        }
+
+        return HttpResults.Problem(error);
     }
 
-    private static async Task<IResult> SignOutAsync(HttpContext http, [FromServices] IAuthenticationService authentication) =>
-        HttpResults.From(await authentication.SignOutAsync(http.CurrentUser().SessionId, http.RequestAborted).ConfigureAwait(false));
+    private static async Task<IResult> SignOutAsync(HttpContext http, [FromServices] IAuthenticationService authentication)
+    {
+        var done = await authentication.SignOutAsync(http.CurrentUser().SessionId, http.RequestAborted).ConfigureAwait(false);
+        if (done.IsSuccess && http.CurrentUser().ClientKind == ClientKind.Web)
+        {
+            WebSessionCookies.Clear(http);
+        }
+
+        return HttpResults.From(done);
+    }
 
     private static async Task<IResult> ChangePasswordAsync(ChangePasswordBody body, HttpContext http, [FromServices] IAuthenticationService authentication, [FromServices] IUserDirectory users)
     {
@@ -288,12 +322,24 @@ internal static class AuthEndpoints
             http.Request.Headers.UserAgent.ToString() is { Length: > 0 } agent ? agent : null, Side: sessionSide, WorkstationName: name);
     }
 
-    /// <summary>A token pair, with the nodes the client reconnects to when its node is lost (CLU §10; empty on a single node).</summary>
-    internal sealed record TokensDto(string AccessToken, DateTimeOffset AccessExpiresAt, string RefreshToken, DateTimeOffset RefreshExpiresAt, Guid SessionId, UserDto? User,
+    /// <summary>
+    /// A token pair, with the nodes the client reconnects to when its node is lost (CLU §10; empty on a single node). <paramref name="RefreshToken"/> is
+    /// <see langword="null"/> for the web client, which gets it in a cookie (<see cref="WebSessionCookies"/>).
+    /// </summary>
+    internal sealed record TokensDto(string AccessToken, DateTimeOffset AccessExpiresAt, string? RefreshToken, DateTimeOffset RefreshExpiresAt, Guid SessionId, UserDto? User,
         IReadOnlyList<ClientNodeDto> Nodes)
     {
-        public static TokensDto Of(TokenPair pair, UserDto? user, HttpContext http) =>
-            new(pair.AccessToken, pair.AccessExpiresAt, pair.RefreshToken, pair.RefreshExpiresAt, pair.Session.Value, user, ClientNodeDto.All(http));
+        /// <summary>The one place where tokens leave the service: every sign-in and every refresh ends here.</summary>
+        public static TokensDto Of(TokenPair pair, UserDto? user, HttpContext http)
+        {
+            var web = pair.ClientKind == ClientKind.Web;
+            if (web)
+            {
+                WebSessionCookies.Set(http, pair.RefreshToken);
+            }
+
+            return new(pair.AccessToken, pair.AccessExpiresAt, web ? null : pair.RefreshToken, pair.RefreshExpiresAt, pair.Session.Value, user, ClientNodeDto.All(http));
+        }
     }
 
     /// <summary>A node clients can reconnect to.</summary>

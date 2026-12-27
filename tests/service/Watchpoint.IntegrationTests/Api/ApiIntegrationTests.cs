@@ -59,6 +59,51 @@ public sealed class ApiIntegrationTests(ApiNodeFixture node) : IClassFixture<Api
         user["id"]!.GetValue<string>().ShouldBe(signed["user"]!["id"]!.GetValue<string>());
     }
 
+    /// <summary>The web client's session on a real node, with what a browser does with its cookies.</summary>
+    [Fact]
+    public async Task WEB_I_001_A_web_session_goes_on_with_its_cookie_in_two_tabs_and_ends_with_the_sign_out()
+    {
+        const string login = "web-i-001";
+        const string password = "Only-In-A-Cookie-1!";
+        using var admin = node.Client(node.AdminToken);
+        (await admin.PostAsJsonAsync("api/v1/users", new { login, displayName = "Web user", password, mustChangePassword = false }, Ct)).StatusCode.ShouldBe(HttpStatusCode.Created);
+
+        using var browser = node.Client();
+        using var signIn = await browser.PostAsJsonAsync("api/v1/auth/sign-in", new { login, password, clientKind = "web", clientInstanceId = login }, Ct);
+        signIn.StatusCode.ShouldBe(HttpStatusCode.OK, await signIn.Content.ReadAsStringAsync(Ct));
+        var jar = CookiesOf(signIn);
+        jar.Count.ShouldBe(2);
+
+        // Two tabs at the same moment: one renews, the other is told to come again and does.
+        var both = await Task.WhenAll(RefreshAsync(browser, login, jar), RefreshAsync(browser, login, jar));
+        both.Select(r => r.StatusCode).Order().ShouldBe([HttpStatusCode.OK, HttpStatusCode.Conflict]);
+        jar = CookiesOf(both.Single(r => r.IsSuccessStatusCode));
+        using var again = await RefreshAsync(browser, login, jar);
+        again.StatusCode.ShouldBe(HttpStatusCode.OK, await again.Content.ReadAsStringAsync(Ct));
+        jar = CookiesOf(again);
+        var body = JsonNode.Parse(await again.Content.ReadAsStringAsync(Ct))!;
+        body["user"]!["login"]!.GetValue<string>().ShouldBe(login);
+        body["refreshToken"].ShouldBeNull();
+
+        using var signedIn = node.Client(body["accessToken"]!.GetValue<string>());
+        using var signOut = await signedIn.PostAsync("api/v1/auth/sign-out", null, Ct);
+        signOut.IsSuccessStatusCode.ShouldBeTrue();
+        CookiesOf(signOut).Values.ShouldAllBe(v => v.Length == 0);
+        await ProblemAsync(await RefreshAsync(browser, login, jar), HttpStatusCode.Unauthorized, "identity.token.revoked");
+        Array.ForEach(both, r => r.Dispose());
+    }
+
+    private static Dictionary<string, string> CookiesOf(HttpResponseMessage response) =>
+        response.Headers.GetValues("Set-Cookie").Select(c => c.Split(';')[0].Split('=', 2)).ToDictionary(c => c[0], c => c[1]);
+
+    private static async Task<HttpResponseMessage> RefreshAsync(HttpClient client, string instance, Dictionary<string, string> jar)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "api/v1/auth/refresh") { Content = JsonContent.Create(new { clientKind = "web", clientInstanceId = instance }) };
+        request.Headers.Add("Cookie", string.Join("; ", jar.Select(c => $"{c.Key}={c.Value}")));
+        request.Headers.Add("X-Watchpoint-Csrf", jar["__Host-wp_csrf"]);
+        return await client.SendAsync(request, Ct);
+    }
+
     [Fact]
     public async Task API_I_001_Sign_in_then_GET_devices_with_the_token()
     {

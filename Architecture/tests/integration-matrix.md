@@ -127,6 +127,7 @@ responsible for adding the missing rows of its milestone.
 |---|---|
 | X-API-IDN-C-001 | Tokens issued by IDN accepted by API; revoked session rejected within 1 s across REST and hub |
 | X-API-IDN-C-002 | Client kind from IDN token drives `ConfigurationEndpoint` refusal for web/mobile |
+| X-API-IDN-C-003 | The cookies of the web client say to no endpoint but the refresh who somebody is: every other endpoint of a node answers as without them |
 | X-API-REG-C-001 | Every REG error code returned through the API maps to the documented HTTP status and has translations |
 | X-API-STA-C-001 | Live `devices` topic: snapshot equals `GET /states/batch` for the same ids at the same sequence |
 | X-API-STA-C-002 | Resume after reconnect uses STA ring; outside ring → snapshot |

@@ -152,7 +152,7 @@ internal sealed class FakeSessions : ISessionRegistry
 
     public IReadOnlyList<Session> ListActive(SessionQuery query) => [];
 
-    public Task<Result<Session>> GetAsync(SessionId id, CancellationToken ct) => throw new NotSupportedException();
+    public Task<Result<Session>> GetAsync(SessionId id, CancellationToken ct) => Task.FromResult<Result<Session>>(IdentityErrors.TokenInvalid());
 
     public Task<Result> RevokeAsync(SessionId id, string reason, UserId? actor, CancellationToken ct) => throw new NotSupportedException();
 

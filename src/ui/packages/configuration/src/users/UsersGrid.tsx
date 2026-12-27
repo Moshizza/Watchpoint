@@ -8,6 +8,7 @@ import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
+import { BeyondGiverSection } from './BeyondGiver.tsx';
 import { useAllUsers, useGroupRecords, usersKeys } from './queries.ts';
 import {
   isProtectedAccount,
@@ -259,7 +260,8 @@ function BulkDialog(props: { selection: readonly UserRecord[]; onClose(done: boo
 
 /**
  * `/config/users` (UIF §10): name, login, kind, groups, enabled, validity, last sign-in, MFA and the drift badge;
- * filters by text, group, kind and drift status; bulk actions on the selection or on a group, with confirmation.
+ * filters by text, group, kind and drift status; bulk actions on the selection or on a group, with confirmation; the
+ * grants beyond what their giver has now, on demand.
  */
 export function UsersPage() {
   const t = useT('app');
@@ -269,6 +271,7 @@ export function UsersPage() {
   const view = usePermission(configPermissions.usersView).allowed;
   const edit = usePermission(usersEdit).allowed;
   const reapply = usePermission('config.rights.edit').allowed;
+  const rights = usePermission(configPermissions.rightsView).allowed;
   const users = useAllUsers();
   const groups = useGroupRecords().data ?? [];
   const all = useMemo(() => users.data ?? [], [users.data]);
@@ -433,6 +436,7 @@ export function UsersPage() {
           </select>
         </div>
       </div>
+      {rights ? <BeyondGiverSection /> : null}
       <table className="w-full text-sm" data-testid="users-grid">
         <thead>
           <tr className="text-start">

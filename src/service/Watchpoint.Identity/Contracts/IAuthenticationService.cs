@@ -121,12 +121,14 @@ public sealed record MfaEnrolmentCompleted(TokenPair Tokens, RecoveryCodes Recov
 /// <param name="RefreshToken">Random refresh token (given to the client).</param>
 /// <param name="RefreshExpiresAt">Expiration instant of the refresh token.</param>
 /// <param name="Session">The session identifier.</param>
+/// <param name="ClientKind">The client the session is for: the API gives the refresh token of the Web client in a cookie only (spec IDN §6.3).</param>
 public sealed record TokenPair(
     string AccessToken,
     DateTimeOffset AccessExpiresAt,
     string RefreshToken,
     DateTimeOffset RefreshExpiresAt,
-    SessionId Session);
+    SessionId Session,
+    ClientKind ClientKind);
 
 /// <summary>Authentication service providing local sign-in, token refresh, and sign-out (spec IDN §6.1).</summary>
 public interface IAuthenticationService

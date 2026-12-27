@@ -12,6 +12,9 @@ namespace Watchpoint.Identity.Internal.Tokens;
 /// <summary>Manages refresh token generation, hashing (SHA-256), rotation, and reuse detection (spec IDN §6.3).</summary>
 internal sealed class RefreshTokenStore : IDisposable
 {
+    /// <summary>How long after its rotation a token of the web client is taken for that of another tab, and not for a stolen one (spec IDN §6.3).</summary>
+    internal static readonly TimeSpan OtherTab = TimeSpan.FromSeconds(10);
+
     private readonly IDbContextFactory<IdentityDbContext> _dbFactory;
     private readonly ISessionRegistry _sessionRegistry;
     private readonly TimeProvider _clock;
@@ -120,9 +123,11 @@ internal sealed class RefreshTokenStore : IDisposable
         }
 
         // Reuse detection: already rotated token presented -> revoke the whole session
-        if (tokenEntity.RotatedAt is not null)
+        if (tokenEntity.RotatedAt is { } rotatedAt)
         {
-            return await ReuseDetectedAsync(tokenEntity.SessionId, ct).ConfigureAwait(false);
+            return now - rotatedAt <= OtherTab && await IsOpenWebSessionAsync(db, tokenEntity.SessionId, client, ct).ConfigureAwait(false)
+                ? IdentityErrors.RefreshSuperseded()
+                : await ReuseDetectedAsync(tokenEntity.SessionId, ct).ConfigureAwait(false);
         }
 
         // Check token expiration
@@ -193,11 +198,22 @@ internal sealed class RefreshTokenStore : IDisposable
         catch (StorageException ex) when (ex.Error.Code.Value == "storage.concurrency.conflict")
         {
             // rotated_at is a concurrency token: another node rotated this token between the read and the write.
-            return await ReuseDetectedAsync(tokenEntity.SessionId, ct).ConfigureAwait(false);
+            return session.ClientKind == ClientKind.Web ? IdentityErrors.RefreshSuperseded() : await ReuseDetectedAsync(tokenEntity.SessionId, ct).ConfigureAwait(false);
         }
 
         return (newToken, newExpiresAt, session);
     }
+
+    /// <summary>
+    /// The tabs of a browser share one cookie, so two of them can send the same token at the same moment. The later one gets nothing and the session goes on;
+    /// it comes again with the new cookie. The same token after <see cref="OtherTab"/> is a reuse, as for every client.
+    /// </summary>
+    private async Task<bool> IsOpenWebSessionAsync(IdentityDbContext db, SessionId id, ClientContext client, CancellationToken ct) =>
+        (await _sessionRegistry.GetAsync(id, ct).ConfigureAwait(false)).TryGetValue(out var session, out _)
+        && session.ClientKind == ClientKind.Web && client.Kind == ClientKind.Web
+        && string.Equals(session.ClientInstanceId, client.ClientInstanceId, StringComparison.Ordinal)
+        && session.RevokedAt is null && !_sessionRegistry.IsRevoked(id)
+        && !await db.Sessions.AnyAsync(s => s.Id == id && s.RevokedAt != null, ct).ConfigureAwait(false);
 
     private async Task<Error> ReuseDetectedAsync(SessionId sessionId, CancellationToken ct)
     {

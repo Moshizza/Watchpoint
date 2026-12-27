@@ -509,7 +509,7 @@ tables, and the two of the alarm messages (ALM §14.1).
 | `his-events`, `his-events-sys` | The row of that id and time stays as it is, purged or erased names included; a row that is gone comes back, its day is noted and the privacy purge takes it again (HIS §12); retention drops it again |
 | `his-alarms`, `his-alarms-sys` | Timeline rows by record id; an occurrence only moves to a newer `(generation, sequence)` (HIS §5) |
 | `his-commands` | As the alarms |
-| `his-properties` | Rows by record id; a deadband property may keep a sample it left out the first time |
+| `his-properties` | Rows by record id; a deadband property may keep a sample it left out the first time. Gaps (HIS §5.1) begin and end again, by the time they began |
 | `alm-notify`, `alm-notify-sys` | One request per notification id, kept longer than the log keeps records: no message is sent twice. One that was never sent goes out, as late or not at all when its alarm is closed |
 
 A record of a day that the archive already holds (HIS §11) waits and is dropped by id when the day is taken again: no second row and no
@@ -903,7 +903,7 @@ would drop the first values, and since the last value cache has them, their repe
 | Partition queue | Bounded; when full, `IngestAsync` waits (back-pressure into the connector's sink) | 10,000 per partition |
 | Connection quota | Token bucket per connection: rate `Ingest:ConnectionRate`, burst `Ingest:ConnectionBurst` | 2,000/s, burst 20,000 |
 | Coalescing buffer | When the quota is exhausted: property observations stored as **latest per (target, path)** (older replaced, counted `Coalesced`); events and health appended FIFO | — |
-| Flooding fault | Coalescing active for more than 10 s, or FIFO part > 100,000 items → the connection gets health fault `flooding` (via IRT) and `IngestAsync` waits until the FIFO falls below 50,000 | — |
+| Flooding fault | Over quota for more than 10 s (short breaks included, see below), or FIFO part > 100,000 items → the connection gets health fault `flooding` (via IRT) and `IngestAsync` waits until the FIFO falls below 50,000 | — |
 | Events never dropped | Events and health observations are never discarded by the pipeline | — |
 
 Details (T1.10):
@@ -920,9 +920,16 @@ Details (T1.10):
   coalescing buffers, side-effect queues.
 - Flooding is signalled to `IIngestFloodingListener.OnFloodingChanged(connection, flooding, pending)`
   (implemented by IRT, IRT §8; calls for one connection arrive in order): raised once (log 1631),
-  cleared when the buffer of the connection is empty again (log 1632). While a connection is flooding
+  cleared when the connection is back within its quota (log 1632). While a connection is flooding
   and its FIFO part is at or above 50,000, a new `IngestAsync` of that connection waits before it adds
   anything.
+- **One flood is one signal** (T2.03e). A connection is over its quota from the first observation that has to wait (log 1630)
+  until none has waited for 2 s (log 1632); the 10 s of the fault count from the beginning and go on over shorter breaks. The
+  buffer itself is empty much earlier and more often: updates of 20 doors leave it in 10 ms at 2,000/s, so at every flush of the
+  source. Meanwhile observations pass directly and no call waits. So 1630 and 1632 come once per flood, a source that floods
+  without end is reported, a single burst is not, and the fault is cleared 2 s after the last observation that waited. That
+  is also so when the connection sends no more because it was removed or moved to another node; when the pipeline stops, the
+  flood ends at once.
 - When the pipeline stops, what still waits in a buffer is rejected with `pipeline.log.unavailable`.
 
 ### 8.1 Observations in a cluster (T9.02b)
@@ -1266,7 +1273,7 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-I-011 | I | Latency target | p95 received → subscribers done < 50 ms at 1,000 obs/s |
 | PIP-I-012 | I | Crash before ack loses nothing that was acknowledged | Eight producers ingest; the node's connections to the log are cut mid-batch without flush (in-process stand-in for a killed process) → after restart, every observation whose IngestAsync completed is in the log, once |
 | PIP-I-013 | I | Recovery handshake with real state module | Ingest, snapshot, ingest more, restart node → values restored and replay applied once; change detection continues from the restored values. Uses a stand-in for STA (snapshot, checkpoints, `ILastValueSource`) until T1.11; STA-I covers the real module |
-| PIP-I-014 | I | Coalescing under real load | One connection at 10× quota (quota scaled to 200/s by options) for 5 s; the quota runs on a clock of the test (T0.20o), NATS is real → events complete and in order, properties coalesced with the latest value in the log, quota respected, over quota once, flooding fault raised after 2 s then cleared |
+| PIP-I-014 | I | Coalescing under real load | One connection at 10× quota (quota scaled to 200/s by options) for 5 s; the quota runs on a clock of the test (T0.20o), NATS is real → events complete and in order, properties coalesced with the latest value in the log, quota respected, over quota once, flooding fault raised after 2 s, cleared 2 s after the last one that waited |
 | PIP-I-015 | I | Global config stream consumer | REG publishes `registry.changed` → consumer receives in order with revision |
 | PIP-I-016 | I | Host runs the pipeline | Host process with Registry and Pipeline modules on PostgreSQL and NATS → ready; the three streams exist |
 | PIP-I-017 | I | Log down during commits: everything published in order once it is back | Dedicated NATS; publisher running; NATS stopped; 5 registry batches commit at once (callers never wait for the log); 1611 logged; NATS back → consumer receives revisions 1…6 in order, all rows sent, 1612 logged (`IntegrationTests/Registry`) |

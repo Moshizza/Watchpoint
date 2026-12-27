@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS wp_history.property_hourly (
   count     bigint      NOT NULL,
   PRIMARY KEY (bucket, device_id, path)
 );
+CREATE INDEX IF NOT EXISTS property_hourly_series ON wp_history.property_hourly (device_id, path, bucket DESC);
 
 -- The watermark of each fallback job (spec HIS §10): the start of the next window still to compute.
 CREATE TABLE IF NOT EXISTS wp_history.aggregate_watermarks (

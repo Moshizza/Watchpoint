@@ -69,6 +69,53 @@ describe('auth provider', () => {
     });
   });
 
+  it('UIC-U-076 the web client refreshes with its cookie: no token in the body, the value of the readable cookie in a header', async () => {
+    vi.useFakeTimers();
+    try {
+      const answers: Record<string, unknown> = { '/api/v1/auth/refresh': { ...tokens(2), refreshToken: null } };
+      const web = setup('web', answers);
+      // No readable cookie: there is no session to go on with, and nothing is asked.
+      expect(await web.auth.refresh()).toBe(false);
+      web.store.csrfToken = () => undefined;
+      expect(await web.auth.refresh()).toBe(false);
+      expect(web.calls).toEqual([]);
+
+      web.store.csrfToken = () => 'csrf-1';
+      expect(await web.auth.refresh()).toBe(true);
+      expect(await web.auth.getAccessToken()).toBe('access-2');
+      expect(web.calls[0]?.body).toEqual({ clientKind: 'web', clientInstanceId: 'inst-1', workstationId: null });
+      expect(web.api.request.mock.calls[0]?.[2]).toMatchObject({
+        headers: { 'X-Watchpoint-Csrf': 'csrf-1' },
+        anonymous: true,
+      });
+      expect(web.store.loadRefreshToken).not.toHaveBeenCalled();
+      expect(web.store.saveRefreshToken).not.toHaveBeenCalled();
+
+      // Another tab was first: it comes again with the cookie of that one.
+      const other = new ApiError({ status: 409, code: 'identity.refresh.superseded' });
+      web.api.request.mockImplementationOnce(() => {
+        web.store.csrfToken = () => 'csrf-2';
+        return Promise.reject(other);
+      });
+      const again = web.auth.refresh();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await again).toBe(true);
+      expect(web.api.request.mock.lastCall?.[2]).toMatchObject({ headers: { 'X-Watchpoint-Csrf': 'csrf-2' } });
+
+      // First twice in a row: the session of this tab goes on all the same; one that has ended does not.
+      answers['/api/v1/auth/refresh'] = other;
+      const twice = web.auth.refresh();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(await twice).toBe(false);
+      expect(web.auth.session).toBeDefined();
+      answers['/api/v1/auth/refresh'] = new ApiError({ status: 401, code: 'identity.token.revoked' });
+      expect(await web.auth.refresh()).toBe(false);
+      expect(web.auth.session).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('IDN-U-170 a node that cannot check the session now (5xx) does not sign the user out; a refusal does', async () => {
     const answers: Record<string, unknown> = {
       '/api/v1/auth/sign-in': tokens(1),

@@ -25976,7 +25976,8 @@
           "min",
           "avg",
           "max",
-          "count"
+          "count",
+          "carried"
         ],
         "type": "object",
         "properties": {
@@ -25998,6 +25999,9 @@
           "count": {
             "type": "integer",
             "format": "int32"
+          },
+          "carried": {
+            "type": "boolean"
           }
         }
       },

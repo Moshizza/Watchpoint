@@ -78,4 +78,14 @@ internal sealed class PolicyResolver(ITypeCatalog catalog, IHistoryStore store, 
 
         return PropertyHistoryPolicy.EveryChange;
     }
+
+    /// <summary>Whether a property is a number: only those have a series (spec HIS §7.1).</summary>
+    /// <param name="type">The device type.</param>
+    /// <param name="path">The property path.</param>
+    /// <returns><see langword="true"/> for an integer or decimal property of the type.</returns>
+    public bool IsNumber(TypeRef type, string path) =>
+        catalog.Get(type).TryGetValue(out var definition, out _)
+        && PropertyPath.Parse(path).TryGetValue(out var propertyPath, out _)
+        && definition.Properties.TryGetValue(propertyPath, out var property)
+        && property.ValueType is "integer" or "decimal";
 }

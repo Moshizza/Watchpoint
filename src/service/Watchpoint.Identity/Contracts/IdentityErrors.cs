@@ -58,6 +58,14 @@ public static class IdentityErrors
     public static Error RefreshReused() =>
         Error.Create(ErrorKind.Unauthenticated, "identity.refresh.reused");
 
+    /// <summary>Conflict: another tab of the same browser refreshed the session a moment ago; its new cookie works.</summary>
+    public static Error RefreshSuperseded() =>
+        Error.Create(ErrorKind.Conflict, "identity.refresh.superseded");
+
+    /// <summary>Forbidden: the request does not prove that it comes from the web client's own page.</summary>
+    public static Error CsrfInvalid() =>
+        Error.Create(ErrorKind.Forbidden, "identity.csrf.invalid");
+
     /// <summary>NotFound: User does not exist.</summary>
     public static Error UserNotFound(UserId id) =>
         Error.Create(ErrorKind.NotFound, "identity.user.not_found", ("userId", id.ToString()));

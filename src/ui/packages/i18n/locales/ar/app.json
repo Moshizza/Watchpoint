@@ -1790,7 +1790,7 @@
         "modes": {
           "export": "تصدير جدول",
           "import": "استيراد جدول",
-          "bundle": "حزمة JSON"
+          "bundle": "حزمة"
         },
         "format": "الصيغة",
         "formats": {
@@ -1808,9 +1808,11 @@
         "apply": "التطبيق في مسودة جديدة",
         "applied": "كُتب الاستيراد في مسودة جديدة أصبحت المسودة النشطة.",
         "dependencies": "تضمين ما يعتمد عليه التحديد",
-        "exportBundle": "{count, plural, =0 {حدد أجهزة لتصدير حزمة} one {تصدير كائن واحد بصيغة JSON} other {تصدير # كائنات بصيغة JSON}}",
-        "bundleFile": "ملف الحزمة (JSON)",
-        "bundleSummary": "{creates} للإنشاء، {updates} للتعديل، {unchanged} دون تغيير، {conflicts} تعارضات"
+        "exportBundle": "{count, plural, =0 {حدد أجهزة لتصدير حزمة} one {تصدير كائن واحد} other {تصدير # كائنات}}",
+        "bundleFile": "ملف الحزمة (JSON أو ZIP)",
+        "bundleSummary": "{creates} للإنشاء، {updates} للتعديل، {unchanged} دون تغيير، {conflicts} تعارضات",
+        "bundleFiles": "{count, plural, zero {لا يُخزَّن أي ملف معها.} one {يُخزَّن معها ملف واحد.} two {يُخزَّن معها ملفان.} few {تُخزَّن معها # ملفات.} many {يُخزَّن معها # ملفًا.} other {يُخزَّن معها # ملف.}}",
+        "sending": "جارٍ إرسال الملف… {part, number, percent}"
       },
       "tableColumns": {
         "name": {
@@ -2287,6 +2289,39 @@
           "lastSignIn": "آخر تسجيل دخول",
           "mfa": "المصادقة المتعددة",
           "drift": "القالب"
+        }
+      },
+      "beyondGiver": {
+        "title": "صلاحيات تتجاوز ما يملكه مانحها الآن",
+        "explanation": "لم يكن بإمكان أحد أن يمنح إلا الصلاحيات التي يملكها، لكن ما يملكه ربما تغيّر منذ ذلك الحين. وجود صلاحية في هذه القائمة ليس خطأً وهي تبقى كما هي: تحقق مما إذا كانت لا تزال مطلوبة.",
+        "show": "عرض",
+        "counted": "{kind} ({count, number})",
+        "kinds": {
+          "beyondGiver": "تتجاوز ما يملكه المانح الآن",
+          "giverGone": "لم يعد المانح موجودًا",
+          "service": "منحتها الخدمة"
+        },
+        "none": "لا توجد صلاحية من هذا النوع.",
+        "shown": "المعروض {shown, number} من {count, number}",
+        "loadMore": "تحميل المزيد",
+        "service": "الخدمة",
+        "columns": {
+          "user": "المستخدم",
+          "grant": "الصلاحية",
+          "giver": "المانح",
+          "givenAt": "تاريخ المنح",
+          "reason": "السبب"
+        },
+        "reasons": {
+          "giver_disabled": "المانح معطّل، أو حسابه غير صالح الآن",
+          "self_change": "منحها المستخدم لنفسه",
+          "rights_edit_required": "لا يمكن للمانح تغيير الصلاحيات في هذه اللحظة",
+          "permission_not_held": "لا يملك المانح هذه الصلاحية الآن",
+          "schedule_not_held": "لا يملك المانح هذه الصلاحية في كل هذه الأوقات",
+          "scope_wider": "تشمل أكثر مما يملكه المانح الآن",
+          "constraints_weaker": "يملكها المانح الآن بقيود أشد",
+          "giverGone": "لم يعد المانح موجودًا",
+          "noGiver": "لا يوجد شخص مسجَّل كمانح"
         }
       },
       "drift": {

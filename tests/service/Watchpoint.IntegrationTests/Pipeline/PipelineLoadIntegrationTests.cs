@@ -181,20 +181,22 @@ public sealed class PipelineLoadIntegrationTests(NatsContainerFixture nats)
 
             calls.Add(ingest.IngestAsync(batch, Ct).AsTask());
 
-            // Over the quota since this batch: the drain waits on the clock for the next token.
+            // Over the quota since this batch: the drain waits on the clock for the next token, and the flood for its end.
             if (overQuota is null && node.Logs.WithEventId(1630).Any())
             {
                 overQuota = clock.GetTimestamp();
-                await clock.WaitForTimersAsync(1, Ct).WaitAsync(TestTimeouts.Container, Ct);
+                await clock.WaitForTimersAsync(2, Ct).WaitAsync(TestTimeouts.Container, Ct);
             }
+
+            flooding.Signals.ShouldBe(
+                overQuota is { } since && clock.GetElapsedTime(since) > options.FloodingAfter ? [true] : [], $"after batch {tick + 1}");
 
             // The next 50 ms: the drain takes what the quota allows and waits again.
             var timers = clock.TimersCreated;
             clock.Advance(step);
-            if (overQuota is { } since)
+            if (overQuota is not null)
             {
                 await clock.WaitForTimersAsync(timers + 1, Ct).WaitAsync(TestTimeouts.Container, Ct);
-                flooding.Signals.ShouldBe(clock.GetElapsedTime(since) > options.FloodingAfter ? [true] : [], $"after batch {tick + 1}");
             }
         }
 
@@ -204,16 +206,28 @@ public sealed class PipelineLoadIntegrationTests(NatsContainerFixture nats)
         node.Logs.WithEventId(1631).ShouldHaveSingleItem();
 
         // Everything completes: the buffer drains at the pace of the quota once the flood is over.
-        while (flooding.Signals.Count == 1)
+        var completed = Task.WhenAll(calls);
+        while (!completed.IsCompleted)
         {
             var timers = clock.TimersCreated;
             clock.Advance(step);
             await Eventually.UntilAsync(
-                () => clock.TimersCreated > timers || flooding.Signals.Count == 2, TestTimeouts.Container, "the buffer did not drain", ct: Ct);
+                () => clock.TimersCreated > timers || completed.IsCompleted, TestTimeouts.Container, "the buffer did not drain", ct: Ct);
         }
 
+        var results = await completed;
         var elapsed = clock.GetElapsedTime(quotaStart);
-        var results = await Task.WhenAll(calls).WaitAsync(TimingLimits.For(TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(90)), Ct);
+
+        // The fault is cleared once nothing has waited for two seconds.
+        flooding.Signals.ShouldBe([true]);
+        while (flooding.Signals.Count == 1)
+        {
+            var timers = clock.TimersCreated;
+            clock.Advance(options.WithinQuotaAfter);
+            await Eventually.UntilAsync(
+                () => clock.TimersCreated > timers || flooding.Signals.Count == 2, TestTimeouts.Container, "the flooding fault was not cleared", ct: Ct);
+        }
+
         flooding.Signals.ShouldBe([true, false]);
         node.Logs.WithEventId(1630).ShouldHaveSingleItem();
         node.Logs.WithEventId(1632).ShouldHaveSingleItem();

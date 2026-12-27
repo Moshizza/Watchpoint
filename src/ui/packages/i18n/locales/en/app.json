@@ -1790,7 +1790,7 @@
         "modes": {
           "export": "Export table",
           "import": "Import table",
-          "bundle": "JSON bundle"
+          "bundle": "Bundle"
         },
         "format": "Format",
         "formats": {
@@ -1808,9 +1808,11 @@
         "apply": "Apply to a new draft",
         "applied": "Import written to a new draft, now the active draft.",
         "dependencies": "Include what the selection depends on",
-        "exportBundle": "{count, plural, =0 {Select devices to export a bundle} one {Export # object as JSON} other {Export # objects as JSON}}",
-        "bundleFile": "Bundle file (JSON)",
-        "bundleSummary": "{creates} to create, {updates} to update, {unchanged} unchanged, {conflicts} conflicts"
+        "exportBundle": "{count, plural, =0 {Select devices to export a bundle} one {Export # object} other {Export # objects}}",
+        "bundleFile": "Bundle file (JSON or ZIP)",
+        "bundleSummary": "{creates} to create, {updates} to update, {unchanged} unchanged, {conflicts} conflicts",
+        "bundleFiles": "{count, plural, one {# file is stored with it.} other {# files are stored with it.}}",
+        "sending": "Sending the file… {part, number, percent}"
       },
       "tableColumns": {
         "name": {
@@ -2287,6 +2289,39 @@
           "lastSignIn": "Last sign-in",
           "mfa": "MFA",
           "drift": "Template"
+        }
+      },
+      "beyondGiver": {
+        "title": "Rights beyond what their giver has now",
+        "explanation": "People could only give the rights they had themselves, but what they have may have changed since. A right in this list is not wrong and stays as it is: check whether it is still wanted.",
+        "show": "Show",
+        "counted": "{kind} ({count, number})",
+        "kinds": {
+          "beyondGiver": "Beyond what the giver has now",
+          "giverGone": "The giver no longer exists",
+          "service": "Given by the service"
+        },
+        "none": "There is no such right.",
+        "shown": "{shown, number} of {count, number} shown",
+        "loadMore": "Load more",
+        "service": "The service",
+        "columns": {
+          "user": "User",
+          "grant": "Right",
+          "giver": "Given by",
+          "givenAt": "Given on",
+          "reason": "Reason"
+        },
+        "reasons": {
+          "giver_disabled": "The giver is disabled, or their account is not valid now",
+          "self_change": "The user gave it to themselves",
+          "rights_edit_required": "The giver may not change rights at this moment",
+          "permission_not_held": "The giver does not have this permission now",
+          "schedule_not_held": "The giver does not have this permission at all of these times",
+          "scope_wider": "It covers more than the giver has now",
+          "constraints_weaker": "The giver has it with stricter constraints now",
+          "giverGone": "The giver no longer exists",
+          "noGiver": "No person is recorded as giver"
         }
       },
       "drift": {

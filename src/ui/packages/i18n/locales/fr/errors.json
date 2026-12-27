@@ -423,9 +423,13 @@
       "insecure_transport": "Les mots de passe circuleraient sans protection sur le réseau : utilisez TLS, ou autorisez-le explicitement.",
       "certificate_invalid": "Ce certificat n’est pas valide (PEM)."
     },
+    "csrf": {
+      "invalid": "Cette requête a été refusée car il n'a pas été possible de vérifier qu'elle vient de cette page ; rechargez la page."
+    },
     "refresh": {
       "invalid": "Votre session est terminée ; reconnectez-vous.",
-      "reused": "Votre session a été fermée pour des raisons de sécurité ; reconnectez-vous."
+      "reused": "Votre session a été fermée pour des raisons de sécurité ; reconnectez-vous.",
+      "superseded": "Un autre onglet de ce navigateur vient de renouveler la session ; réessayez."
     },
     "session": {
       "forbidden": "Vous n'avez pas le droit de gérer cette session.",
