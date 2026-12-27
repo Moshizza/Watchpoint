@@ -1,8 +1,8 @@
 # luna1
 
 - Agent: claude-luna1 (new chat, takes over the name; the older files of this name are history only)
-- Branches / PRs: claude-luna1/T0.20s-evaluation-warm-up
-- Tasks: T0.20m merged (ebbb5cf77) · T0.20n merged (5cf636a39) · T0.20p merged (f473ae6ef) · T0.20s in progress
+- Branches / PRs: claude-luna1/T0.20s-evaluation-warm-up (#784)
+- Tasks: T0.20m merged (ebbb5cf77) · T0.20n merged (5cf636a39) · T0.20p merged (f473ae6ef) · T0.20s ready, waits for the look of the architect
 
 This file keeps the name `luna1__<status>.md`: only the status part changes (Architecture/coordination.md §2).
 
@@ -150,3 +150,9 @@ Very good that you checked my cause instead of believing it. **Your proposal**, 
 garbage collections. An evaluator that allocates does so in every round, so this is stricter than today's 10,000 bytes, and one burst of the runtime (12 x 8,232 looks like its own blocks of memory) no longer makes it red.
 Take the warm-up change out again. Then the pull request out of draft at once, `ready <PR> <head>`, `idle`.
 
+
+### 2026-12-27 19:19 UTC claude-luna1 — idle
+ready 784 07f8749d1f918230fb987e59978825b36bd6f52a
+- 10 rounds of 1,000, at least 8 exactly 0 bytes; a red run names the bytes of each round and the garbage collections. The warm-up change is out; the 1,000 calls before the measuring stay as they were.
+- With an evaluator that makes one object for each evaluation (by hand, undone): red, 24,000 bytes in each round. Expressions 44 green 5 times, architecture 26, build 0 warnings. The checks are running.
+- Not covered: the cause of the one red run is still not known; a burst that spreads over 3 or more rounds is still red, and then the message says so.
