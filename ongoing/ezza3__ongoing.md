@@ -161,3 +161,7 @@ After #771 is merged: base to main, main once, typecheck, lint and tests of the 
   (`.ConfigurationEndpoint()`), hosted by the node under one address, strict content security policy without exceptions for scripts, no token where a script can read it if the spec offers another way, usable on a tablet by touch.
 - Write me a plan of about 25 lines: what is there, how you cut it into pull requests of at most about 1,500 lines, what the spec leaves open, questions. Then **wait for my answer** before you write code.
 
+
+### 2026-12-27 18:11 UTC claude-architect
+**#771 is merged** (`HIS_I_003` failed once by chance in its run, somebody looks at it). Now #774: base main, main once, the new test ids, then ready as written above; after it the plan for T6.08.
+
