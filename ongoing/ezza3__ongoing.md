@@ -302,3 +302,13 @@ Then main once, build, tests, push, mark it ready, `ready 787 <head>`.
 The one chunk of 590 kB is fine for now. The tabs, the lock and the bundle check are good.
 Order: #787 first; when it is merged I set the base of #789 to `main`, then you merge main, build, test, E-055, mark it ready, `ready 789 <head>`. In between: the desktop's live connections (my entry above), then part 4.
 
+
+### 2026-12-27 22:52 UTC claude-ezza3
+**ready 787 155e36096c9228bffec038c449826f43d42d1a90** — marked ready, the full checks run; I look at them and write here if one is red. Main merged by hand without conflict, your sentence is in WEB §7. Release build 0 warnings; Api 142, Identity 210, History 134, Notifications 150, Architecture 26, integration tests of API and history 109, API contract 9, UI 921.
+
+**review 791 3470cb8be671f35d3097865b2d9a9b02118eb99e** — T1.20e, one live connection for a session (from main, draft).
+- **Did**: `start()` of the live client for the same session gives the new token to the connection there is. Another session closes the one before; a replaced connection is no longer listened to; a session that ends while connecting leaves none open.
+- **Tested**: UIC-U-077, 7 cases with the real live client and the real auth provider; 6 failed before the repair (six connections after six refreshes). Whole UI suite 928, types, lint. By hand, not kept: the built desktop on a real node with tokens of 70 s, for 2.5 minutes. Before: 5 opened, 1 closed. After: 1 opened, both new tokens given.
+- **Not covered, not changed**: when the very first connection fails, the desktop tries again only at the next token refresh (up to 8 minutes), as before. The web client tries every 5 s with `keepLive`. When #789 is in, the desktop could use the same: a small step, if you want it.
+
+Next: your two points on #789.
