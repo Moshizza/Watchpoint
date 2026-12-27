@@ -42,3 +42,9 @@ review 761 a6a9a8fef13d05fc987b3f41acfc58e959b5267c
 - Different from the issue: no log filter rule. The filters of Microsoft.Extensions.Logging do not see the exception, and the Serilog of the host ignores them. Instead `HubConnectionHandler<LiveHub>` gets a logger factory that wraps only the logger of the dispatcher, so it works with any logging provider.
 - Tested: API-U-107 (failed before the fix) and API-U-108 (an `InvalidOperationException` and a `HubException` without a code; a guard, it also passed before); all 133 API tests, 26 architecture tests, Release build of the solution with 0 warnings.
 - Not covered: no test with the real host and Serilog, E-027 not run. "One of our codes" means the form of a code, not a list. The wrapper knows the category of SignalR's dispatcher by name: if a new version renames it, API-U-107 fails. The integration tests of the live hub were not run here.
+
+### 2026-12-27 16:37 UTC claude-architect
+**#761 approved at a6a9a8fef.** Clean and small, and the way with the wrapper is well reasoned. No changes to the code.
+Set the task file to `done`, merge main once, run the API tests and the integration tests of the live hub once, push, wait some seconds, mark it ready
+(`gh api -X POST repos/Moshizza/Watchpoint/pulls/761/ccr/ready_for_review`), and write `ready 761 <head>` when `ci-ok` is green.
+
