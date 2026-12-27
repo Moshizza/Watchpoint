@@ -152,8 +152,8 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
   what the plan shows now, and by `synoptics/publish/<changeSetId>`, never removed, so that every version a rollback can
   return to keeps its files. While a draft can be published it references the files its documents use (CFG §4).
 - Every node reads the published documents from the database: there is no cache to keep in step.
-- Export bundles carry no files yet: a plan with a background imported on another site is refused with the missing file
-  named (issue #551).
+- Export bundles carry the files of the plans (CFG §10.1), background tiles included; an import stores them and puts their new
+  ids into the documents. Bringing them needs `config.synoptics.edit`, also for `synoptic.tiles`, which nobody uploads.
 
 ### 5.2 Reading (T6.01)
 
@@ -186,7 +186,7 @@ draft (its owner and whoever saved one of its entries, CFG §4 `Editors`; an inv
 `config.synoptics.edit`. A plan file the published version does not use yet must be readable by one of them, else it is
 `synoptics.binding.file_missing`.
 
-**Files** (`synoptic.plan`, `synoptic.symbol`, `synoptic.tiles` which only the background job writes, FIL §6.1): upload with `config.synoptics.edit`; read by the sender, by
+**Files** (`synoptic.plan`, `synoptic.symbol`, `synoptic.tiles` which only the background job writes or a bundle brings, FIL §6.1): upload with `config.synoptics.edit`; read by the sender, by
 `config.synoptics.view` over the site, and by whoever may open or configure a published plan that shows the file; delete by
 the sender or an editor of the whole site.
 
@@ -206,7 +206,9 @@ the sender or an editor of the whole site.
     decoded); a picture that does not decode to its end is `synoptics.background.unsupported` (`broken`). The orientation
     the file states (a photograph) is applied first: width and height are those a browser shows. Tiles of 512 px,
     level 0 the whole picture in one tile, halved per level (SkiaSharp), in one generated `*.wptiles` file of category
-    `synoptic.tiles` (header, fixed-width index, PNG tiles).
+    `synoptic.tiles` (header, fixed-width index, PNG tiles). An archive that comes in a bundle is read before it is kept
+    (`TileArchiveValidator`): the header, an index without gaps, for each tile a PNG header of exactly the size it must have, and
+    nothing after the last tile; else `files.content.invalid` (`check` = `tiles`).
   - **SVG** (already sanitised by FIL): kept as vector (`kind: svg`) up to 5 MB and 50,000 elements, else refused; the same
     holds when a document is validated. It is never rendered on the server, and a client shows it as a picture only, never
     as part of its page.

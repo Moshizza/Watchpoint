@@ -212,6 +212,9 @@ public sealed record Draft(
 {
     /// <summary>Gets what the draft was made to undo; <see langword="null"/> for any other draft.</summary>
     public DraftRollback? Rollback { get; init; }
+
+    /// <summary>Gets the files this one write must find and reference; without one of them it is undone (<see cref="Internal.Drafts.DraftFileGoneException"/>). Not stored.</summary>
+    internal IReadOnlyCollection<Guid> RequiredFiles { get; init; } = [];
 }
 
 /// <summary>What a rollback draft undoes (spec CFG §7.3).</summary>

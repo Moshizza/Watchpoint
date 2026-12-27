@@ -62,6 +62,24 @@ public static class ConfigurationErrors
     /// <summary><c>config.import.unmapped_reference</c>.</summary>
     public const string ImportUnmappedReference = "config.import.unmapped_reference";
 
+    /// <summary><c>config.import.file_missing</c>: a document uses a file the bundle does not bring (args <c>document</c>, <c>file</c>).</summary>
+    public const string ImportFileMissing = "config.import.file_missing";
+
+    /// <summary><c>config.import.file_changed</c>: a file of the bundle is not the one that was exported (args <c>document</c>, <c>file</c>).</summary>
+    public const string ImportFileChanged = "config.import.file_changed";
+
+    /// <summary><c>config.import.file_refused</c>: the file store refuses a file of the bundle (args <c>document</c>, <c>file</c>, <c>reason</c>: <c>type</c>, <c>size</c>, <c>name</c>, <c>infected</c>, <c>category</c>, <c>content</c>).</summary>
+    public const string ImportFileRefused = "config.import.file_refused";
+
+    /// <summary><c>config.import.file_gone</c>: a file was removed here while the import ran (args <c>file</c>); importing again stores it.</summary>
+    public const string ImportFileGone = "config.import.file_gone";
+
+    /// <summary><c>config.export.file_unavailable</c>: the content of a file a document uses cannot be read now (args <c>document</c>, <c>file</c>).</summary>
+    public const string ExportFileUnavailable = "config.export.file_unavailable";
+
+    /// <summary><c>config.bundle.too_large</c>: more than a bundle may hold (args <c>maxFiles</c>, <c>maxMegabytes</c>).</summary>
+    public const string BundleTooLarge = "config.bundle.too_large";
+
     /// <summary><c>config.version.not_found</c>.</summary>
     public const string VersionNotFound = "config.version.not_found";
 
@@ -100,7 +118,7 @@ public static class ConfigurationErrors
     [
         DraftNotFound, DraftNotOpen, DraftTooLarge, EntryInvalid, EntryOutdated, ReferenceMissing, ReferenceInUse, PublishInvalid, PublishConflict,
         PublishInProgress, ApprovalRequired, ApprovalSelfForbidden, LockHeldBy, LockNotSupported, ImportInvalidBundle, ImportUnmappedReference,
-        VersionNotFound, LicenceQuotaExceeded, SecretInvalid, FixRemoveField, FixSetDefault, FixSetNearest, PublishNotSupported, PublishFailed, PublishInterrupted, ApprovalRejected,
+        ImportFileMissing, ImportFileChanged, ImportFileRefused, ImportFileGone, ExportFileUnavailable, BundleTooLarge, VersionNotFound, LicenceQuotaExceeded, SecretInvalid, FixRemoveField, FixSetDefault, FixSetNearest, PublishNotSupported, PublishFailed, PublishInterrupted, ApprovalRejected,
         LockNotFound, ImportInvalidTable, SecretRequired, "api.client_kind.not_allowed",
     ];
 

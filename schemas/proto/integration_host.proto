@@ -653,6 +653,8 @@ message ContextRequest {
     InboundHttpRoute inbound_register = 14;
     // The path of a route registered before.
     string inbound_unregister = 15;
+    // Remote hosts: a write made while no node was there. Answered with ok, or iho.store.changed when the entry is none of the known.
+    StoreReplace store_replace = 16;
   }
 }
 
@@ -665,6 +667,14 @@ message InboundHttpRoute {
 message StoreSet {
   string key = 1;
   bytes value = 2;
+}
+
+message StoreReplace {
+  string key = 1;
+  // Absent: the entry is deleted.
+  optional bytes value = 2;
+  // SHA-256 of each value the host knows the node can have; an empty one stands for no entry.
+  repeated bytes known = 3;
 }
 
 message ContextReply {

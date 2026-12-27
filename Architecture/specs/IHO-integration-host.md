@@ -217,7 +217,7 @@ and reports the connection `Disconnected` (`hostRestarted`); commands may have b
 |---|---|
 | Sink | Host buffers reports of all its instances in one queue (same S1–S6 rules; at most 100 000, the oldest dropped beyond); sends an `ObservationBatch` as soon as the previous one is acknowledged, with what has accumulated (≤ `max_batch_items`, 500; no fixed time window: [ADR-003](../decisions/ADR-003-connector-isolation.md)); node ingests each item through its instance's IRT sink, flushes those sinks, then sends `ObservationAck(batch, counts per instance)` (accepted, rejected, unknown devices — S3). `FlushAsync` in the host completes when everything reported before it is acknowledged, with the instance's counts. **Held items** (T1.16f): the ack never waits for items the node's sink holds (IRT §7.4), else one unknown device would stall every connection of the host; it names them (`held`: indexes in the batch) and an `ObservationSettled(batch, items)` follows for each target once they are durable, rejected or dropped as unknown. `FlushAsync(devices)` in an isolated host waits for it; it is cancelled when the instance is disposed or the session is lost. If the connection stops first, no `ObservationSettled` is sent. What is held is bounded by the node's limits (IRT §7.4). Compatibility, without a new protocol version: an older host ignores the field and the message, an older node sends neither; both then behave as before T1.16f (held items count as durable). An `ObservationSettled` for a batch the host does not know is ignored. In a cluster the items of a partition that has no owner for the moment (IRT §8) are named in the same way (T9.02u) |
 | Device map | Node pushes full map at start, deltas on `Changed` |
-| Store | `ContextRequest store.get/set/delete` → node `IConnectionStore` (authoritative, replicated) |
+| Store | `ContextRequest store.get/set/delete` → node `IConnectionStore` (authoritative, replicated). Remote host without a node: §10 |
 | Secrets | `ContextRequest secret_get(fieldId)` → node checks the field id is declared for that connection (else `iho.secret.undeclared`, event 1959; the connector gets `UnauthorizedAccessException`), returns the value **only over the link** (local socket/pipe for isolated hosts; mTLS for remote); the host copies it into the `ConnectorSecret` and clears the received bytes; never cached longer than the `Use*` call. The host masks every secret value read in its logs |
 | Health, metrics, logging | Streamed; node re-emits through the connection's context (its tags, category `Watchpoint.Connector.<packageId>`). Log text is masked in the host; events are capped at `log_events_per_second` (200) per instance and second; the next event shipped carries the count dropped (event 1958, logged as the connector's). Trace level only while the protocol trace is on (IRT §8.1): `Initialize.protocol_trace_until_us`, then `ProtocolTraceUpdate` without a restart. Both are in the node's clock; the host corrects its own by the node time of `Welcome`. A remote host too old to know the message ignores it: its trace starts at the next initialization |
 | Inbound HTTP (T4.01c) | The connector's `RegisterHttpAsync` in the host sends `ContextRequest inbound_register` (path, auth as JSON); the node registers the route with its own `InboundRouter` (`https://<node>/integrations/<connectionId>/<path>`) and replies with the address, or `iho.inbound.path_in_use` / `iho.inbound.refused`. The node authenticates as declared (secrets never leave the node), forwards each call as `InboundCall` (method, path, query, headers, body, remote address) and waits ≤ `InboundTimeout` (30 s) for `InboundReply` (status, body, content type): none in time → 504, link down → 502, no session → 503. Routes are dropped when the link is lost or the instance disposed; the re-initialized instance registers them again. `inbound_unregister` removes one |
@@ -536,6 +536,25 @@ their devices. Isolated hosts belong to one machine and are not followed.
 - While the link is down, connectors keep running (the host is autonomous): commands are
   impossible (node unreachable) and `FlushAsync` in the host completes when data is **in the
   buffer** (durable locally) — so S4 (flush before cursor) still holds.
+- **Store writes without a node** (T9.02z). A cursor that waits for a node while its events are in the buffer is behind them, and the next
+  instance reads from the source again what the buffer still sends: twice in the log, with two ids. So while the link is down, `SetAsync`
+  and `DeleteAsync` of the connection store also complete when the write is in `buffer.db` (table `store_writes`), and a read gives it back.
+  - Of each key the write that goes to the node next is kept, and the last one after it, up to the limits of the store (IRT §8). The first is
+    not replaced by newer ones: a connection that always has something unconfirmed still gets its cursor to the node, step by step. Beyond the limits, or for a key this instance never read or
+    wrote, the call waits for a node. A write that was sent and got no answer is kept as well.
+  - The node gets a kept write **after it has confirmed every observation of the connection reported before it** (held ones included). A
+    cursor on the node is so never ahead of its events: if the host is lost first, or the connection moves to another host, these are read
+    again there, a second copy and not a loss.
+  - It is given with `store_replace`: the node writes it only while its entry is still one the host knows (SHA-256 of the last value read
+    or written and of those sent without an answer), compared and written in one step in the database. Else (`iho.store.changed`) the
+    connection ran elsewhere meanwhile and that value counts. A node too old for the request (`iho.context.unknown`) does not get it.
+  - The next instance on this host reads the last kept value as long as that comparison holds. From then on the instance before it writes nothing
+    any more, and the writes of a connection go one at a time.
+  - Writes for which nobody comes (the connection was deleted or runs elsewhere) go with `BufferMaxAge`.
+  - When the limits above drop **events** of a connection, its kept writes go too, and none is kept until there is a node again: a cursor
+    behind them reads them from the source.
+  - `buffer.db` protects the values as it does the observations: by the data folder (§8), as the node's database holds them unencrypted
+    too. Secrets belong in the vault, never in the store.
 - On reconnect: replay in sequence order at up to 20,000 observations/s; observations keep their
   `sourceTime` (the buffered time when the connector gave none), so histories are complete and
   ordered by source time. The replay keeps the order of the reports and the newer ones follow it, so the last value to
@@ -570,7 +589,7 @@ their devices. Isolated hosts belong to one machine and are not followed.
 `iho.pairing.rate_limited`, `iho.package.transfer_failed`, `iho.package.signature_invalid`,
 `iho.protocol.version_unsupported`, `iho.session.refused`, `iho.link.timeout`, `iho.link.lost`,
 `iho.secret.undeclared`, `iho.host.disabled` (restart of a disabled host; its connections fault with `irt.host.disabled`).
-Inbound HTTP forwarding (§5.3): `iho.inbound.path_in_use`, `iho.inbound.refused`. Host replies (§5.2): `iho.request.cancelled`, `iho.connector.fault`,
+Inbound HTTP forwarding (§5.3): `iho.inbound.path_in_use`, `iho.inbound.refused`. Host replies (§5.2): `iho.request.cancelled`, `iho.connector.fault`, `iho.store.changed` (§10),
 `iho.feature.not_implemented`, `iho.instance.exists`, `iho.instance.not_found`, `iho.instance.not_initialized`.
 Context requests a node cannot serve: `iho.context.unknown` (kind unknown to this node), `iho.context.failed` (store
 failure without a code of its own; store limits keep `irt.store.limit`).

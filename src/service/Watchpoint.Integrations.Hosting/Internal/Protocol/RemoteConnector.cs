@@ -519,6 +519,11 @@ internal sealed partial class RemoteConnector(IsolatedConnectorSpec spec, IConne
                 case ContextRequest.KindOneofCase.StoreDelete:
                     await context.Store.DeleteAsync(request.StoreDelete, CancellationToken.None).ConfigureAwait(false);
                     return new ContextReply { Ok = new Empty() };
+                case ContextRequest.KindOneofCase.StoreReplace when context.Store is IConditionalStore store:
+                    var replace = request.StoreReplace;
+                    return await store.ReplaceAsync(replace.Key, replace.HasValue ? replace.Value.Memory : null, [.. replace.Known.Select(k => k.ToByteArray())], CancellationToken.None).ConfigureAwait(false)
+                        ? new ContextReply { Ok = new Empty() }
+                        : new ContextReply { Error = Error.Conflict(HostingErrors.StoreChanged, ("key", replace.Key)).ToProto() };
                 case ContextRequest.KindOneofCase.SecretGet when !spec.SecretFields.Contains(request.SecretGet, StringComparer.Ordinal):
                     HostingLog.SecretUndeclared(logger, spec.ConnectionId, request.SecretGet);
                     return new ContextReply { Error = Error.Forbidden(HostingErrors.SecretUndeclared, ("field", request.SecretGet)).ToProto() };
@@ -541,9 +546,10 @@ internal sealed partial class RemoteConnector(IsolatedConnectorSpec spec, IConne
                     return new ContextReply { Error = Error.Unprocessable("iho.context.unknown", ("kind", request.KindCase.ToString())).ToProto() };
             }
         }
-        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException)
+        catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            // Store limits (irt.store.limit_exceeded: …) and bad keys: the code leads the message.
+            // Store limits (irt.store.limit: …) and bad keys: the code leads the message. A database that is away is an answer too: the
+            // connector must not wait for one that never comes.
             var code = ex.Message.Split(':', 2)[0];
             return new ContextReply { Error = Error.Unprocessable(ErrorCodeOrDefault(code), ("detail", ex.Message)).ToProto() };
         }
