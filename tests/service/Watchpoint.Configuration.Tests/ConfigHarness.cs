@@ -34,13 +34,13 @@ internal sealed class ConfigHarness
             Types.Register(type);
         }
 
-        Repository = new InMemoryDraftRepository();
+        Repository = new InMemoryDraftRepository(new DraftFiles(Types, Files, Files));
         Stored = new NotifyingDraftRepository(Repository, Feed);
         var secrets = new DraftSecrets(Vault);
         Validator = new DraftValidator(Types, Licence);
         Locks = new SoftLockService(LockStore, Types, Authorizer, Settings, Time, Notifier, null, Audit);
         Drafts = new DraftService(Stored, Types, Authorizer, secrets, Validator, Settings, TimeProvider.System, Locks);
-        ImportExport = new ImportExportService(Drafts, Types, Authorizer, Time, null, Audit);
+        ImportExport = new ImportExportService(Drafts, Types, Authorizer, Time, null, Audit, Files, Files);
         Approval = new TestApproval(Settings);
         Quick = new QuickEdit(Drafts, Types, Authorizer, Approval, Publisher, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, Audit);
     }
@@ -61,6 +61,9 @@ internal sealed class ConfigHarness
     public FakeAuthorizer Authorizer { get; } = new();
 
     public FakeVault Vault { get; } = new();
+
+    /// <summary>The files that bundles bring and take.</summary>
+    public ContentFiles Files { get; } = new();
 
     public FakePublisher Publisher { get; } = new();
 

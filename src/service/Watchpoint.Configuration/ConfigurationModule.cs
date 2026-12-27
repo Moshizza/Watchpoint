@@ -15,6 +15,7 @@ using Watchpoint.Configuration.Internal.Publish;
 using Watchpoint.Configuration.Internal.Storage;
 using Watchpoint.Configuration.Internal.Validation;
 using Watchpoint.Configuration.Internal.Versions;
+using Watchpoint.Files.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Storage.Contracts;
 
@@ -52,7 +53,9 @@ public static class ConfigurationModule
         services.AddSingleton<DraftService>();
         services.AddSingleton<IImportExportService>(sp => new ImportExportService(
             sp.GetRequiredService<DraftService>(), sp.GetRequiredService<IConfigObjectTypeRegistry>(), sp.GetRequiredService<IConfigurationAuthorizer>(),
-            sp.GetRequiredService<TimeProvider>(), sp.GetService<ILogger<ImportExportService>>(), sp.GetService<IConfigAudit>()));
+            sp.GetRequiredService<TimeProvider>(), sp.GetService<ILogger<ImportExportService>>(), sp.GetService<IConfigAudit>(),
+            sp.GetService<IFileStore>(), sp.GetService<IFileTransfer>()));
+        services.AddSingleton<IFileAccessPolicy, BundleUploadPolicy>();
         services.AddSingleton<IDraftService>(sp => sp.GetRequiredService<DraftService>());
         services.TryAddSingleton<IConfigObjectNames>(sp => new ConfigObjectNames(
             sp.GetRequiredService<IConfigObjectTypeRegistry>(), sp.GetRequiredService<IConfigurationAuthorizer>(), sp.GetService<IPublishStore>()));
@@ -65,6 +68,15 @@ public static class ConfigurationModule
             sp.GetRequiredService<ILogger<QuickEdit>>(),
             sp.GetService<IConfigAudit>()));
         return services;
+    }
+
+    /// <summary>Registers the file category of an uploaded configuration bundle (FIL §4).</summary>
+    /// <param name="services">The service provider, with the file store.</param>
+    public static void RegisterFileCategories(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.GetRequiredService<IFileCategories>().Register(new FileCategory(BundlePackage.Category, DraftFiles.OwnerModule, BundlePackage.MaxBytes,
+            new HashSet<string>(StringComparer.Ordinal) { "application/zip" }, DefaultRetention: TimeSpan.FromDays(1), QuotaBytes: 5 * BundlePackage.MaxBytes));
     }
 
     /// <summary>

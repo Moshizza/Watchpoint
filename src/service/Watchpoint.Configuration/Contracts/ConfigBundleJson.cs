@@ -19,7 +19,7 @@ public static class ConfigBundleJson
         {
             writer.WriteStartObject();
             writer.WriteString("format", ConfigBundle.FormatName);
-            writer.WriteNumber("version", ConfigBundle.FormatVersion);
+            writer.WriteNumber("version", bundle.Files.Count > 0 ? ConfigBundle.FilesFormatVersion : ConfigBundle.FormatVersion);
             writer.WriteString("exportedAt", bundle.ExportedAt.ToString("O", CultureInfo.InvariantCulture));
             writer.WriteStartObject("site");
             writer.WriteString("id", bundle.Site.Id);
@@ -38,6 +38,11 @@ public static class ConfigBundleJson
             }
 
             writer.WriteEndArray();
+            if (bundle.Files.Count > 0)
+            {
+                WriteFiles(writer, bundle.Files);
+            }
+
             writer.WriteEndObject();
         }
 
@@ -46,7 +51,7 @@ public static class ConfigBundleJson
 
     /// <summary>Reads a bundle.</summary>
     /// <param name="utf8Json">The UTF-8 JSON.</param>
-    /// <returns>The bundle, or <c>config.import.invalid_bundle</c> (args <c>reason</c>: <c>json</c>, <c>format</c>, <c>version</c>, <c>objects</c>, <c>object</c> with <c>index</c>).</returns>
+    /// <returns>The bundle, or <c>config.import.invalid_bundle</c> (args <c>reason</c>: <c>json</c>, <c>format</c>, <c>version</c>, <c>objects</c>, <c>object</c> and <c>files</c> with <c>index</c>).</returns>
     public static Result<ConfigBundle> Parse(ReadOnlyMemory<byte> utf8Json)
     {
         try
@@ -71,7 +76,8 @@ public static class ConfigBundleJson
             return Invalid("format");
         }
 
-        if (!root.TryGetProperty("version", out var version) || !version.TryGetInt32(out var number) || number != ConfigBundle.FormatVersion)
+        if (!root.TryGetProperty("version", out var version) || !version.TryGetInt32(out var number)
+            || number is not (ConfigBundle.FormatVersion or ConfigBundle.FilesFormatVersion))
         {
             return Invalid("version");
         }
@@ -107,8 +113,75 @@ public static class ConfigBundleJson
             index++;
         }
 
-        return new ConfigBundle(exportedAt, site, list);
+        var bundle = new ConfigBundle(exportedAt, site, list);
+        return number == ConfigBundle.FormatVersion ? bundle : ParseFiles(root, bundle);
     }
+
+    private static void WriteFiles(Utf8JsonWriter writer, IReadOnlyList<BundleFile> files)
+    {
+        writer.WriteStartArray("files");
+        foreach (var file in files)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("id", file.Id);
+            writer.WriteString("category", file.Category);
+            if (file.Missing)
+            {
+                writer.WriteBoolean("missing", true);
+            }
+            else
+            {
+                writer.WriteString("name", file.Name);
+                writer.WriteString("contentType", file.ContentType);
+                writer.WriteNumber("size", file.Size);
+                writer.WriteString("sha256", file.Sha256);
+            }
+
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+    }
+
+    private static Result<ConfigBundle> ParseFiles(JsonElement root, ConfigBundle bundle)
+    {
+        if (!root.TryGetProperty("files", out var files) || files.ValueKind != JsonValueKind.Array)
+        {
+            return Invalid("files");
+        }
+
+        List<BundleFile> list = [];
+
+        // An id says one thing in a bundle: every place that holds it is mapped to the same new id.
+        var ids = bundle.Objects.Select(o => o.Id).ToHashSet();
+        foreach (var item in files.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object || !Guid.TryParseExact(Text(item, "id", 36), "D", out var id) || !ids.Add(id) || Text(item, "category", 100) is not { } category)
+            {
+                return Invalid("files", list.Count);
+            }
+
+            if (item.TryGetProperty("missing", out var missing) && missing.ValueKind == JsonValueKind.True)
+            {
+                list.Add(new BundleFile(id, string.Empty, string.Empty, category, 0, string.Empty, Missing: true));
+            }
+            else if (Text(item, "name", 255) is { } name && Text(item, "contentType", 200) is { } type
+                && item.TryGetProperty("size", out var s) && s.ValueKind == JsonValueKind.Number && s.TryGetInt64(out var size) && size >= 0
+                && Text(item, "sha256", 64) is { Length: 64 } sha && sha.All(char.IsAsciiHexDigitLower))
+            {
+                list.Add(new BundleFile(id, name, type, category, size, sha));
+            }
+            else
+            {
+                return Invalid("files", list.Count);
+            }
+        }
+
+        return bundle with { Files = list };
+    }
+
+    private static string? Text(JsonElement item, string property, int max) =>
+        item.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text && text.Length <= max ? text : null;
 
     private static Error Invalid(string reason, int? index = null) => index is { } i
         ? Error.Create(ErrorKind.Validation, ConfigurationErrors.ImportInvalidBundle, ("reason", reason), ("index", i))

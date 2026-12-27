@@ -47,9 +47,12 @@ internal sealed class PlanFilePolicy(string category, PlanFileAccess access, ISi
 
     public string Category => category;
 
-    /// <summary>Whoever changes plans; nobody uploads tile archives, they are made here.</summary>
+    /// <summary>Whoever changes plans; nobody uploads tile archives, they are made here or come with a plan of another site.</summary>
     public async ValueTask<bool> CanUploadAsync(UploadTarget? target, ICurrentUser user, CancellationToken ct) =>
         category != SynopticTypes.TilesCategory && await user.HasPermissionAsync(_edit, ct).ConfigureAwait(false);
+
+    /// <summary>With a plan of another site its tiles come as well: whoever changes plans.</summary>
+    public ValueTask<bool> CanImportAsync(ICurrentUser user, CancellationToken ct) => user.HasPermissionAsync(_edit, ct);
 
     public ValueTask<bool> CanReadAsync(FileInfo file, IReadOnlyList<FileRef> references, ICurrentUser user, CancellationToken ct) =>
         access.MayReadAsync(file, references, user.UserId, sights.Of(user.UserId, user.ClientKind, user.IsAdministrator), ct);
