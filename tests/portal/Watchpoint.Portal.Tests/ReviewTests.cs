@@ -418,6 +418,11 @@ public sealed class ReviewTests(PortalDatabase database)
         (await ReadAsync("")).ShouldBe(ids);
         (await ReadAsync($"?after={ids[0]}")).ShouldBe(ids[1..]);
         (await ReadAsync($"?after={ids[2]}")).ShouldBeEmpty();
+
+        // Whoever sent them reads the newest first.
+        (await ReadAsync("?newest=true")).ShouldBe(Enumerable.Reverse(ids));
+        (await ReadAsync($"?newest=true&after={ids[2]}")).ShouldBe([ids[1], ids[0]]);
+        (await ReadAsync($"?newest=true&after={ids[0]}")).ShouldBeEmpty();
         await team.StatusAsync(HttpMethod.Post, $"requests/{ids[1]}/assign", new { revision = 0 });
         (await ReadAsync("?status=inReview")).ShouldBe([ids[1]]);
         (await ReadAsync($"?status=submitted&after={ids[0]}")).ShouldBe([ids[2]]);

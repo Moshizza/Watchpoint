@@ -10,9 +10,27 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "uploadRequest",
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestReceipt"
+                }
+              }
+            }
           }
         }
       }
@@ -615,11 +633,7 @@
             "name": "before",
             "in": "query",
             "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": [
-                "integer",
-                "string"
-              ],
+              "type": "integer",
               "format": "int64"
             }
           }
@@ -697,6 +711,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "listOrders",
         "parameters": [
           {
             "name": "after",
@@ -749,6 +764,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "getOrder",
         "parameters": [
           {
             "name": "id",
@@ -762,7 +778,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderView"
+                }
+              }
+            }
           }
         }
       }
@@ -832,7 +855,6 @@
             "in": "path",
             "required": true,
             "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": "integer",
               "format": "int32"
             }
@@ -925,6 +947,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "listRequests",
         "parameters": [
           {
             "name": "after",
@@ -942,6 +965,13 @@
             }
           },
           {
+            "name": "newest",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "status",
             "in": "query",
             "schema": {
@@ -951,7 +981,17 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RequestRow"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -1015,6 +1055,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "getRequest",
         "parameters": [
           {
             "name": "id",
@@ -1028,7 +1069,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestView"
+                }
+              }
+            }
           }
         }
       }
@@ -1038,6 +1086,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "addComment",
         "parameters": [
           {
             "name": "id",
@@ -1060,8 +1109,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           }
         }
       }
@@ -1236,6 +1285,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "listInstallations",
         "parameters": [
           {
             "name": "after",
@@ -1255,6 +1305,36 @@
                   "items": {
                     "$ref": "#/components/schemas/InstallationView"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/installations/{id}": {
+      "get": {
+        "tags": [
+          "Watchpoint.Portal.Tests"
+        ],
+        "operationId": "getInstallation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallationView"
                 }
               }
             }
@@ -1377,6 +1457,7 @@
         "tags": [
           "Watchpoint.Portal.Tests"
         ],
+        "operationId": "listLicences",
         "parameters": [
           {
             "name": "after",
@@ -1396,11 +1477,7 @@
             "name": "version",
             "in": "query",
             "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": [
-                "integer",
-                "string"
-              ],
+              "type": "integer",
               "format": "int32"
             }
           }
@@ -1441,7 +1518,6 @@
             "in": "path",
             "required": true,
             "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": "integer",
               "format": "int32"
             }
@@ -1497,11 +1573,7 @@
         "type": "object",
         "properties": {
           "revision": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "lines": {
@@ -1534,11 +1606,7 @@
         "type": "object",
         "properties": {
           "id": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int64"
           },
           "at": {
@@ -1575,6 +1643,36 @@
         },
         "additionalProperties": false
       },
+      "CheckKind": {
+        "enum": [
+          "usageAboveOrder",
+          "hardwareElsewhere",
+          "manyRehosts",
+          "countryNotInOrder",
+          "severalAddresses",
+          "oldVersion",
+          "otherKey"
+        ]
+      },
+      "CheckView": {
+        "required": [
+          "kind",
+          "values"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/CheckKind"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "Choice": {
         "required": [
           "lines"
@@ -1602,6 +1700,139 @@
         "properties": {
           "code": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CommentView": {
+        "required": [
+          "at",
+          "author",
+          "fromTeam",
+          "internal",
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "author": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "fromTeam": {
+            "type": "boolean"
+          },
+          "internal": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Difference": {
+        "required": [
+          "what",
+          "from",
+          "to"
+        ],
+        "type": "object",
+        "properties": {
+          "what": {
+            "type": "string"
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "DraftView": {
+        "required": [
+          "licenceId",
+          "version",
+          "type",
+          "model",
+          "edition",
+          "quotas",
+          "features",
+          "countries",
+          "currentLicenceId",
+          "currentVersion",
+          "differences"
+        ],
+        "type": "object",
+        "properties": {
+          "licenceId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "type": {
+            "$ref": "#/components/schemas/LicenceType"
+          },
+          "model": {
+            "$ref": "#/components/schemas/LicenceModel"
+          },
+          "edition": {
+            "type": "string"
+          },
+          "quotas": {
+            "$ref": "#/components/schemas/LicenceQuotas"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "countries": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "currentLicenceId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "currentVersion": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "differences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Difference"
+            }
           }
         },
         "additionalProperties": false
@@ -1739,13 +1970,21 @@
             "type": "boolean"
           },
           "openFlags": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
-              "integer",
-              "string"
+              "integer"
             ],
             "format": "int32"
+          },
+          "licence": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SiteLicence"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -1763,6 +2002,62 @@
         ]
       },
       "JsonElement": { },
+      "LicenceContent": {
+        "required": [
+          "edition",
+          "quotas",
+          "features"
+        ],
+        "type": "object",
+        "properties": {
+          "edition": {
+            "type": "string"
+          },
+          "quotas": {
+            "$ref": "#/components/schemas/LicenceQuotas"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "LicenceModel": {
+        "required": [
+          "kind"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/LicenceModelKind"
+          },
+          "supportUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "termEnd": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
       "LicenceModelKind": {
         "enum": [
           "perpetual",
@@ -1772,6 +2067,54 @@
           "nfr",
           "developer"
         ]
+      },
+      "LicenceQuotas": {
+        "type": "object",
+        "properties": {
+          "deviceUnits": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "desktopSeats": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "webSeats": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "mobileUsers": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "nodes": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "remoteHosts": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
       },
       "LicenceRow": {
         "required": [
@@ -1790,11 +2133,7 @@
             "type": "string"
           },
           "version": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "installationId": {
@@ -1827,9 +2166,39 @@
       "LicenceType": {
         "enum": [
           "hardwareBound",
-          "onlineValidated"
+          "onlineValidated",
+          null
+        ]
+      },
+      "LineView": {
+        "required": [
+          "id",
+          "orderNumber",
+          "site",
+          "item",
+          "chosen"
         ],
-        "default": "hardwareBound"
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "orderNumber": {
+            "type": "string"
+          },
+          "site": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "item": {
+            "$ref": "#/components/schemas/OrderItemView"
+          },
+          "chosen": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
       },
       "MeView": {
         "required": [
@@ -1941,28 +2310,16 @@
             "type": "string"
           },
           "quantity": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "site": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32",
             "default": 1
           },
           "line": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32",
             "default": 0
           }
@@ -2069,11 +2426,7 @@
         "type": "object",
         "properties": {
           "line": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "productCode": {
@@ -2089,11 +2442,7 @@
             ]
           },
           "quantity": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           }
         },
@@ -2109,11 +2458,7 @@
         "type": "object",
         "properties": {
           "number": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "codeEnding": {
@@ -2142,7 +2487,9 @@
           "id",
           "number",
           "customerId",
+          "customerName",
           "partnerId",
+          "partnerName",
           "model",
           "until",
           "createdAt",
@@ -2163,12 +2510,21 @@
             "type": "string",
             "format": "uuid"
           },
+          "customerName": {
+            "type": "string"
+          },
           "partnerId": {
             "type": [
               "null",
               "string"
             ],
             "format": "uuid"
+          },
+          "partnerName": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "model": {
             "$ref": "#/components/schemas/LicenceModelKind"
@@ -2341,11 +2697,7 @@
             ]
           },
           "amount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "disabled": {
@@ -2377,15 +2729,249 @@
         "type": "object",
         "properties": {
           "revision": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
           },
           "message": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequestKind": {
+        "enum": [
+          "activation",
+          "modification",
+          "rehost",
+          "renewal"
+        ]
+      },
+      "RequestReceipt": {
+        "required": [
+          "requestId",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RequestStatus"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequestRow": {
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "receivedAt",
+          "installationId",
+          "siteName",
+          "customerId",
+          "customerName"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RequestKind"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RequestStatus"
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "installationId": {
+            "type": "string"
+          },
+          "siteName": {
+            "type": "string"
+          },
+          "customerId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customerName": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequestSite": {
+        "required": [
+          "name",
+          "installationId",
+          "timezone",
+          "country"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "installationId": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "country": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequestStatus": {
+        "enum": [
+          "submitted",
+          "inReview",
+          "approved",
+          "issued",
+          "rejected",
+          "needsCorrection"
+        ]
+      },
+      "RequestUsage": {
+        "required": [
+          "deviceUnits",
+          "desktopSeats",
+          "webSeats",
+          "mobileUsers",
+          "nodes",
+          "remoteHosts",
+          "features"
+        ],
+        "type": "object",
+        "properties": {
+          "deviceUnits": {
+            "type": "number",
+            "format": "double"
+          },
+          "desktopSeats": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "webSeats": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "mobileUsers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "nodes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "remoteHosts": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequestView": {
+        "required": [
+          "request",
+          "revision",
+          "uploaded",
+          "hasCode",
+          "currentLicenceId",
+          "site",
+          "nodes",
+          "usage",
+          "watchpointVersion",
+          "createdAt",
+          "text",
+          "message",
+          "comments",
+          "team"
+        ],
+        "type": "object",
+        "properties": {
+          "request": {
+            "$ref": "#/components/schemas/RequestRow"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "uploaded": {
+            "type": "boolean"
+          },
+          "hasCode": {
+            "type": "boolean"
+          },
+          "currentLicenceId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "site": {
+            "$ref": "#/components/schemas/RequestSite"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "usage": {
+            "$ref": "#/components/schemas/RequestUsage"
+          },
+          "watchpointVersion": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "message": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "comments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommentView"
+            }
+          },
+          "team": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TeamView"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -2488,6 +3074,44 @@
         },
         "additionalProperties": false
       },
+      "SiteLicence": {
+        "required": [
+          "licenceId",
+          "version",
+          "revoked",
+          "edition",
+          "model",
+          "until",
+          "quotas"
+        ],
+        "type": "object",
+        "properties": {
+          "licenceId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "revoked": {
+            "type": "boolean"
+          },
+          "edition": {
+            "type": "string"
+          },
+          "model": {
+            "$ref": "#/components/schemas/LicenceModelKind"
+          },
+          "until": {
+            "type": "string",
+            "format": "date"
+          },
+          "quotas": {
+            "$ref": "#/components/schemas/LicenceQuotas"
+          }
+        },
+        "additionalProperties": false
+      },
       "StageView": {
         "required": [
           "stage"
@@ -2507,12 +3131,84 @@
         "type": "object",
         "properties": {
           "revision": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
+            "type": "integer",
             "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TeamView": {
+        "required": [
+          "assignedTo",
+          "firstApprovedBy",
+          "decidedBy",
+          "checks",
+          "lines",
+          "content",
+          "type",
+          "licence"
+        ],
+        "type": "object",
+        "properties": {
+          "assignedTo": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstApprovedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "decidedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckView"
+            }
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineView"
+            }
+          },
+          "content": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LicenceContent"
+              }
+            ]
+          },
+          "type": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LicenceType"
+              }
+            ]
+          },
+          "licence": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DraftView"
+              }
+            ]
           }
         },
         "additionalProperties": false

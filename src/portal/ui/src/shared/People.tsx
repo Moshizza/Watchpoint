@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { type FormEvent, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
@@ -7,11 +7,10 @@ import { Button, Choice, Done, Field, Problem, useAction } from './forms.tsx';
 import { Loading, Title } from './Frame.tsx';
 import { languages } from './language.ts';
 import { useApi, useMe } from './session.tsx';
+import { More, Table, usePages } from './Table.tsx';
 
 type User = Schema['UserView'];
 
-/** As many as the portal gives at once. */
-const pageSize = 100;
 const staffRoles = ['staff.sales', 'staff.licensing', 'staff.admin', 'staff.viewer'];
 
 /** Whose accounts: the own organisation's, or the staff's. */
@@ -30,17 +29,14 @@ function useScope() {
 function usePeople() {
   const api = useApi();
   const { staff, key } = useScope();
-  return useInfiniteQuery({
-    queryKey: key,
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
+  return usePages(
+    key,
+    (after: string | undefined) =>
       result(
-        api.client.GET('/api/v1/users', {
-          params: { query: { staff, ...(pageParam === undefined ? {} : { after: pageParam }) } },
-        }),
+        api.client.GET('/api/v1/users', { params: { query: { staff, ...(after === undefined ? {} : { after }) } } }),
       ),
-    getNextPageParam: (last) => (last.length === pageSize ? last.at(-1)?.id : undefined),
-  });
+    (last) => last.id,
+  );
 }
 
 export function People() {
@@ -62,48 +58,32 @@ export function People() {
       {people.isPending ? (
         <Loading />
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-start">
-            <thead>
-              <tr className="border-b border-wp-border">
-                {['name', 'email', 'roles', 'secondFactor', 'state'].map((column) => (
-                  <th key={column} scope="col" className="p-2 text-start">
-                    {t(`people.${column}`)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((user) => (
-                <tr key={user.id} className="border-b border-wp-border">
-                  <td className="p-2">
-                    <Link to={`/people/${user.id}`} className="underline">
-                      <bdi>{user.displayName}</bdi>
-                    </Link>
-                  </td>
-                  <td className="p-2">
-                    <bdi>{user.email}</bdi>
-                  </td>
-                  <td className="p-2">
-                    {user.roles.length === 0
-                      ? t('people.noRole')
-                      : user.roles.map((role) => t(`role.${role}`)).join(', ')}
-                  </td>
-                  <td className="p-2">
-                    {staff ? t('people.byProvider') : t(user.secondFactor ? 'people.on' : 'people.off')}
-                  </td>
-                  <td className="p-2">{t(user.disabled ? 'people.disabled' : 'people.active')}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table
+          label={t(staff ? 'people.staffTitle' : 'people.title')}
+          columns={['name', 'email', 'roles', 'secondFactor', 'state'].map((column) => t(`people.${column}`))}
+        >
+          {users.map((user) => (
+            <tr key={user.id} className="border-b border-wp-border">
+              <td className="p-2">
+                <Link to={`/people/${user.id}`} className="underline">
+                  <bdi>{user.displayName}</bdi>
+                </Link>
+              </td>
+              <td className="p-2">
+                <bdi>{user.email}</bdi>
+              </td>
+              <td className="p-2">
+                {user.roles.length === 0 ? t('people.noRole') : user.roles.map((role) => t(`role.${role}`)).join(', ')}
+              </td>
+              <td className="p-2">
+                {staff ? t('people.byProvider') : t(user.secondFactor ? 'people.on' : 'people.off')}
+              </td>
+              <td className="p-2">{t(user.disabled ? 'people.disabled' : 'people.active')}</td>
+            </tr>
+          ))}
+        </Table>
       )}
-      {people.hasNextPage && (
-        <Button look="quiet" disabled={people.isFetchingNextPage} onClick={() => void people.fetchNextPage()}>
-          {t('people.more')}
-        </Button>
-      )}
+      <More pages={people} />
     </>
   );
 }

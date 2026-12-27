@@ -5,7 +5,8 @@
     "language": "Langue",
     "skip": "Aller au contenu",
     "signOut": "Se déconnecter",
-    "tryAgain": "Réessayer"
+    "tryAgain": "Réessayer",
+    "more": "Afficher plus"
   },
   "menu": {
     "start": "Accueil",
@@ -16,7 +17,6 @@
     "back": "Retour à l’accueil"
   },
   "start": {
-    "title": "Bienvenue",
     "hello": "Vous êtes connecté en tant que {name}."
   },
   "signIn": {
@@ -35,13 +35,15 @@
     "needed": "Votre compte a besoin d’un second facteur avant de continuer.",
     "what": "Avec un second facteur, votre mot de passe seul ne suffit pas pour se connecter. Il vous faut une application d’authentification sur votre téléphone.",
     "start": "Configurer le second facteur",
-    "enterKey": "Saisissez cette clé dans votre application d’authentification comme compte basé sur l’heure, puis tapez le code affiché par l’application.",
+    "enterKey": "Ou saisissez cette clé dans l’application comme compte basé sur l’heure. Tapez ensuite le code affiché par l’application.",
     "open": "Ouvrir dans l’application de cet appareil",
     "confirm": "Activer",
     "codes": "Codes de secours",
     "codesText": "Le second facteur est activé. Conservez ces codes de secours en lieu sûr : chacun permet une connexion quand vous n’avez pas votre téléphone. Ils ne seront plus affichés.",
     "kept": "J’ai conservé ces codes",
-    "isOn": "Le second facteur est activé."
+    "isOn": "Le second facteur est activé.",
+    "scan": "Scannez ce code avec votre application d’authentification.",
+    "qr": "Code à scanner avec l’application d’authentification"
   },
   "password": {
     "title": "Choisir un mot de passe",
@@ -78,7 +80,6 @@
     "active": "Actif",
     "disabled": "Désactivé",
     "noRole": "Aucun",
-    "more": "Afficher plus",
     "add": "Ajouter une personne",
     "addText": "La personne reçoit un e-mail avec un lien pour choisir un mot de passe.",
     "language": "Langue des e-mails",
@@ -121,5 +122,139 @@
     "toCustomers": "Connexion des clients et partenaires",
     "noRole": "Votre compte n’a pas encore de rôle. Un administrateur lui en attribue un.",
     "roles": "Vos rôles : {roles}"
+  },
+  "sites": {
+    "title": "Sites",
+    "site": "Site",
+    "none": "Il n’y a pas encore de site. Un site apparaît ici avec sa première demande de licence.",
+    "name": "Nom",
+    "customer": "Client",
+    "country": "Pays",
+    "installation": "Installation",
+    "lastCheckIn": "Dernier contact",
+    "never": "Jamais",
+    "duplicate": "Cette installation fonctionne en double. Une seule peut utiliser la licence ; contactez notre équipe des licences s’il vous en faut une autre."
+  },
+  "licence": {
+    "title": "Licence",
+    "none": "Ce site n’a pas encore de licence.",
+    "until": "Valable jusqu’au",
+    "supportUntil": "Support jusqu’au",
+    "edition": "Édition",
+    "model": "Type de licence",
+    "unlimited": "Illimité",
+    "history": "Toutes les licences de ce site",
+    "number": "Numéro",
+    "version": "Version",
+    "issuedAt": "Émise le",
+    "file": "Fichier",
+    "download": "Télécharger",
+    "downloadVersion": "Télécharger la version {version}",
+    "revokedAt": "Retirée le {day}",
+    "state": {
+      "none": "Sans licence",
+      "valid": "Valable",
+      "ends": "Expire bientôt",
+      "over": "Expirée",
+      "supportEnds": "Valable, fin du support proche",
+      "supportOver": "Valable, sans support",
+      "revoked": "Retirée"
+    },
+    "editions": {
+      "essential": "Essential",
+      "professional": "Professional",
+      "enterprise": "Enterprise"
+    },
+    "models": {
+      "perpetual": "Perpétuelle",
+      "subscription": "Abonnement",
+      "trial": "Essai",
+      "demo": "Démonstration",
+      "nfr": "Interdite à la revente",
+      "developer": "Développeur"
+    },
+    "items": {
+      "edition": "Édition",
+      "deviceUnits": "Unités d’équipement",
+      "desktopSeats": "Postes de bureau",
+      "webSeats": "Postes web",
+      "mobileUsers": "Utilisateurs mobiles",
+      "nodes": "Serveurs",
+      "remoteHosts": "Hôtes distants",
+      "feature": "Fonction"
+    }
+  },
+  "requests": {
+    "title": "Demandes de licence",
+    "request": "Demande de licence",
+    "titleOf": "{kind} : {site}",
+    "none": "Il n’y a pas de demande.",
+    "receivedAt": "Reçue le",
+    "kind": "Type",
+    "state": "État",
+    "kinds": {
+      "activation": "Première licence",
+      "modification": "Modification de la licence",
+      "rehost": "Changement de matériel",
+      "renewal": "Renouvellement"
+    },
+    "status": {
+      "submitted": "Reçue",
+      "inReview": "En cours d’examen",
+      "approved": "Approuvée",
+      "issued": "Licence émise",
+      "rejected": "Refusée",
+      "needsCorrection": "Correction nécessaire"
+    },
+    "next": {
+      "submitted": "Notre équipe des licences va l’examiner.",
+      "inReview": "Notre équipe des licences l’examine.",
+      "approved": "La licence sera bientôt disponible.",
+      "issued": "Un site connecté reçoit sa licence tout seul. Pour un autre, téléchargez le fichier sur la page du site.",
+      "rejected": "Cette demande est terminée. Lisez le message ci-dessous.",
+      "needsCorrection": "Cette demande est terminée. Envoyez-en une nouvelle avec la correction ci-dessous."
+    },
+    "message": "Message de notre équipe des licences",
+    "uploaded": "La demande est arrivée.",
+    "facts": "Ce que le site a écrit",
+    "way": "Mode d’envoi",
+    "byPerson": "Par fichier",
+    "bySite": "Du site lui-même",
+    "code": "Code d’activation",
+    "withCode": "Joint à la demande",
+    "withoutCode": "Aucun",
+    "productVersion": "Version de Watchpoint",
+    "nodes": "Noms des serveurs",
+    "text": "Message du site"
+  },
+  "comments": {
+    "title": "Commentaires",
+    "none": "Il n’y a pas de commentaire.",
+    "team": "Équipe des licences",
+    "new": "Nouveau commentaire",
+    "send": "Envoyer"
+  },
+  "upload": {
+    "title": "Envoyer un fichier de demande",
+    "text": "Pour un site sans connexion à ce portail. Dans Watchpoint, créez la demande sur la page de la licence et enregistrez-la dans un fichier, puis envoyez-le ici.",
+    "file": "Fichier de demande (.wprq)",
+    "send": "Envoyer"
+  },
+  "orders": {
+    "title": "Commandes",
+    "order": "Commande",
+    "titleOf": "Commande {number}",
+    "none": "Il n’y a pas de commande.",
+    "number": "Numéro",
+    "partner": "Partenaire",
+    "createdAt": "Saisie le",
+    "countries": "Uniquement pour ces pays",
+    "codes": "Codes d’activation",
+    "used": "{used} sur {sites} utilisés",
+    "cancelled": "Annulée",
+    "site": "Site {number}",
+    "codeUsed": "Code utilisé",
+    "codeOpen": "Code pas encore utilisé",
+    "codeEnds": "Le code d’activation se termine par"
   }
 }

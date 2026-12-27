@@ -5,7 +5,8 @@
     "language": "Language",
     "skip": "Skip to content",
     "signOut": "Sign out",
-    "tryAgain": "Try again"
+    "tryAgain": "Try again",
+    "more": "Show more"
   },
   "menu": {
     "start": "Start",
@@ -16,7 +17,6 @@
     "back": "Back to the start"
   },
   "start": {
-    "title": "Welcome",
     "hello": "You are signed in as {name}."
   },
   "signIn": {
@@ -35,13 +35,15 @@
     "needed": "Your account needs a second factor before you can go on.",
     "what": "With a second factor, your password alone is not enough to sign in. You need an authenticator app on your phone.",
     "start": "Set up the second factor",
-    "enterKey": "Enter this key in your authenticator app as a time-based account, then type the code that the app shows.",
+    "enterKey": "Or enter this key in the app as a time-based account. Then type the code that the app shows.",
     "open": "Open in the app on this device",
     "confirm": "Turn on",
     "codes": "Recovery codes",
     "codesText": "The second factor is on. Keep these recovery codes in a safe place: each one signs you in once when you do not have your phone. They are not shown again.",
     "kept": "I have kept these codes",
-    "isOn": "The second factor is on."
+    "isOn": "The second factor is on.",
+    "scan": "Scan this code with your authenticator app.",
+    "qr": "Code to scan with the authenticator app"
   },
   "password": {
     "title": "Choose a password",
@@ -78,7 +80,6 @@
     "active": "Active",
     "disabled": "Disabled",
     "noRole": "None",
-    "more": "Show more",
     "add": "Add a person",
     "addText": "The person gets an e-mail with a link to choose a password.",
     "language": "Language of the e-mails",
@@ -121,5 +122,139 @@
     "toCustomers": "Sign-in for customers and partners",
     "noRole": "Your account has no role yet. An administrator gives it one.",
     "roles": "Your roles: {roles}"
+  },
+  "sites": {
+    "title": "Sites",
+    "site": "Site",
+    "none": "There are no sites yet. A site appears here with its first licence request.",
+    "name": "Name",
+    "customer": "Customer",
+    "country": "Country",
+    "installation": "Installation",
+    "lastCheckIn": "Last check-in",
+    "never": "Never",
+    "duplicate": "This installation runs twice. Only one of them may use the licence; ask our licensing team when you need another one."
+  },
+  "licence": {
+    "title": "Licence",
+    "none": "This site has no licence yet.",
+    "until": "Valid until",
+    "supportUntil": "Support until",
+    "edition": "Edition",
+    "model": "Kind of licence",
+    "unlimited": "Unlimited",
+    "history": "All licences of this site",
+    "number": "Number",
+    "version": "Version",
+    "issuedAt": "Issued",
+    "file": "File",
+    "download": "Download",
+    "downloadVersion": "Download version {version}",
+    "revokedAt": "Taken back on {day}",
+    "state": {
+      "none": "No licence",
+      "valid": "Valid",
+      "ends": "Ends soon",
+      "over": "Over",
+      "supportEnds": "Valid, support ends soon",
+      "supportOver": "Valid, without support",
+      "revoked": "Taken back"
+    },
+    "editions": {
+      "essential": "Essential",
+      "professional": "Professional",
+      "enterprise": "Enterprise"
+    },
+    "models": {
+      "perpetual": "Perpetual",
+      "subscription": "Subscription",
+      "trial": "Trial",
+      "demo": "Demonstration",
+      "nfr": "Not for resale",
+      "developer": "Developer"
+    },
+    "items": {
+      "edition": "Edition",
+      "deviceUnits": "Device units",
+      "desktopSeats": "Desktop seats",
+      "webSeats": "Web seats",
+      "mobileUsers": "Mobile users",
+      "nodes": "Servers",
+      "remoteHosts": "Remote hosts",
+      "feature": "Function"
+    }
+  },
+  "requests": {
+    "title": "Licence requests",
+    "request": "Licence request",
+    "titleOf": "{kind}: {site}",
+    "none": "There are no requests.",
+    "receivedAt": "Received",
+    "kind": "Kind",
+    "state": "State",
+    "kinds": {
+      "activation": "First licence",
+      "modification": "Change of the licence",
+      "rehost": "Move to other hardware",
+      "renewal": "Renewal"
+    },
+    "status": {
+      "submitted": "Received",
+      "inReview": "In review",
+      "approved": "Approved",
+      "issued": "Licence issued",
+      "rejected": "Rejected",
+      "needsCorrection": "Correction needed"
+    },
+    "next": {
+      "submitted": "Our licensing team will look at it.",
+      "inReview": "Our licensing team is looking at it.",
+      "approved": "The licence will be there shortly.",
+      "issued": "A site with a connection takes its licence by itself. For another one, download the file on the page of the site.",
+      "rejected": "This request is over. Read the message below.",
+      "needsCorrection": "This request is over. Send a new one with the correction below."
+    },
+    "message": "Message from our licensing team",
+    "uploaded": "The request has arrived.",
+    "facts": "What the site wrote",
+    "way": "How it came",
+    "byPerson": "As a file",
+    "bySite": "From the site itself",
+    "code": "Activation code",
+    "withCode": "With the request",
+    "withoutCode": "None",
+    "productVersion": "Version of Watchpoint",
+    "nodes": "Names of the servers",
+    "text": "Message of the site"
+  },
+  "comments": {
+    "title": "Comments",
+    "none": "There are no comments.",
+    "team": "Licensing team",
+    "new": "New comment",
+    "send": "Send"
+  },
+  "upload": {
+    "title": "Send a request file",
+    "text": "For a site without a connection to this portal. In Watchpoint, make the request on the page of the licence and save it as a file, then send it here.",
+    "file": "Request file (.wprq)",
+    "send": "Send"
+  },
+  "orders": {
+    "title": "Orders",
+    "order": "Order",
+    "titleOf": "Order {number}",
+    "none": "There are no orders.",
+    "number": "Number",
+    "partner": "Partner",
+    "createdAt": "Entered",
+    "countries": "Only for these countries",
+    "codes": "Activation codes",
+    "used": "{used} of {sites} used",
+    "cancelled": "Cancelled",
+    "site": "Site {number}",
+    "codeUsed": "Code used",
+    "codeOpen": "Code not used yet",
+    "codeEnds": "The activation code ends with"
   }
 }

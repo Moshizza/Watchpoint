@@ -1,6 +1,6 @@
+import { QrCode } from '@watchpoint/ui';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { QRCodeSVG } from 'qrcode.react';
 import { describe, expect, it, vi } from 'vitest';
 import { problem, renderOperation, tokens } from '../test-support/harness.tsx';
 import { secondFactorMs } from './SecondFactorStep.tsx';
@@ -125,7 +125,7 @@ describe('second factor', () => {
     await signIn(user);
     const code = await screen.findByLabelText(/Enter the six digits/);
     // The picture is the address of the server, and the key beside it is for who cannot scan.
-    const { container } = render(<QRCodeSVG value={uri} size={192} marginSize={4} />);
+    const { container } = render(<QrCode value={uri} title="" />);
     const drawing = (root: ParentNode) => [...root.querySelectorAll('path')].map((path) => path.getAttribute('d'));
     expect(drawing(screen.getByTestId('second-factor-qr'))).toEqual(drawing(container));
     expect(screen.getByText('ABCD EFGH IJ23 4567')).not.toBeNull();

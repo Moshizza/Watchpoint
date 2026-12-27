@@ -11,16 +11,16 @@ internal static class ReviewEndpoints
     public static void MapReview(this IEndpointRouteBuilder routes)
     {
         var api = routes.MapGroup("/api/v1");
-        api.MapGet("requests", async (string? status, string? installation, Guid? after, Actor actor, ReviewService review, CancellationToken ct) =>
+        api.MapGet("requests", async (string? status, string? installation, Guid? after, bool? newest, Actor actor, ReviewService review, CancellationToken ct) =>
         {
             // By name as in the answers, not by number.
             RequestStatus? wanted = Enum.TryParse<RequestStatus>(status, ignoreCase: true, out var known) && status.All(char.IsAsciiLetter) ? known : null;
-            return status is not null && wanted is null ? Problems.Invalid.ToResult() : Results.Ok(await review.RequestsAsync(actor, wanted, installation, after, ct));
-        }).Needs(Permission.ReadRequests);
+            return status is not null && wanted is null ? Problems.Invalid.ToResult() : Results.Ok(await review.RequestsAsync(actor, wanted, installation, after, newest ?? false, ct));
+        }).Needs(Permission.ReadRequests).Answers<IReadOnlyList<RequestRow>>("listRequests");
         api.MapGet("requests/{id:guid}/review", async (Guid id, Actor actor, ReviewService review, CancellationToken ct) =>
-            (await review.RequestAsync(actor, id, ct)).ToResult()).Needs(Permission.ReadRequests);
+            (await review.RequestAsync(actor, id, ct)).ToResult()).Needs(Permission.ReadRequests).Answers<RequestView>("getRequest");
         api.MapPost("requests/{id:guid}/comments", async (Guid id, NewComment comment, Actor actor, ReviewService review, CancellationToken ct) =>
-            (await review.CommentAsync(actor, id, comment, ct)).ToResult()).Needs(Permission.ReadRequests);
+            (await review.CommentAsync(actor, id, comment, ct)).ToResult()).Needs(Permission.ReadRequests).AnswersNothing("addComment");
         api.MapPost("requests/{id:guid}/assign", async (Guid id, Take change, Actor actor, ReviewService review, CancellationToken ct) =>
             (await review.AssignAsync(actor, id, change, ct)).ToResult()).Needs(Permission.ReviewRequests);
         api.MapPost("requests/{id:guid}/approve", async (Guid id, Approval change, Actor actor, ReviewService review, IssueService issue, CancellationToken ct) =>
@@ -41,7 +41,10 @@ internal static class ReviewEndpoints
         api.MapPost("requests/{id:guid}/correction", async (Guid id, Refusal change, Actor actor, ReviewService review, CancellationToken ct) =>
             (await review.RefuseAsync(actor, id, change, correct: true, ct)).ToResult()).Needs(Permission.ReviewRequests);
 
-        api.MapGet("installations", (string? after, Actor actor, SiteService sites, CancellationToken ct) => sites.InstallationsAsync(actor, after, ct)).Needs(Permission.ReadSites);
+        api.MapGet("installations", (string? after, Actor actor, SiteService sites, CancellationToken ct) => sites.InstallationsAsync(actor, after, ct))
+            .Needs(Permission.ReadSites).Answers<IReadOnlyList<InstallationView>>("listInstallations");
+        api.MapGet("installations/{id}", async (string id, Actor actor, SiteService sites, CancellationToken ct) =>
+            (await sites.InstallationAsync(actor, id, ct)).ToResult()).Needs(Permission.ReadSites).Answers<InstallationView>("getInstallation");
         api.MapPut("installations/{id}/duplicate", async (string id, DuplicateDecision decision, Actor actor, SiteService sites, CancellationToken ct) =>
             (await sites.SetDuplicateAsync(actor, id, decision, ct)).ToResult()).Needs(Permission.ReviewRequests);
         api.MapGet("flags", (SiteService sites, CancellationToken ct) => sites.FlagsAsync(ct)).Needs(Permission.ReviewRequests);

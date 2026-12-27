@@ -7,6 +7,10 @@ import { Gate } from '../shared/Gate.tsx';
 import { NotFound } from '../shared/NotFound.tsx';
 import { Forgotten, SetPassword } from '../shared/Password.tsx';
 import { NewPerson, People, Person } from '../shared/People.tsx';
+import { OrderPage, Orders } from '../shared/Orders.tsx';
+import { RequestPage, Requests } from '../shared/Requests.tsx';
+import { SitePage, Sites } from '../shared/Sites.tsx';
+import { Upload } from './Upload.tsx';
 import { SecondFactorSetup } from '../shared/SecondFactorSetup.tsx';
 import { may, useMe } from '../shared/session.tsx';
 import { SignIn } from '../shared/SignIn.tsx';
@@ -37,16 +41,34 @@ function SignedIn() {
   const t = useT();
   const me = useMe();
   const people = may(me, 'writeUsers');
+  const orders = may(me, 'readOrders');
+  const upload = may(me, 'createRequests') && (
+    <Link to="/upload" className="self-start underline">
+      {t('upload.title')}
+    </Link>
+  );
   return (
     <Frame
       entries={[
-        { to: '/', label: t('menu.start') },
+        { to: '/', label: t('sites.title') },
+        { to: '/requests', label: t('requests.title') },
+        ...(orders ? [{ to: '/orders', label: t('orders.title') }] : []),
         ...(people ? [{ to: '/people', label: t('people.title') }] : []),
         { to: '/account', label: t('menu.account') },
       ]}
     >
       <Routes>
-        <Route path="/" element={<Start people={people} />} />
+        <Route path="/" element={<Sites>{upload}</Sites>} />
+        <Route path="/sites/:id" element={<SitePage />} />
+        <Route path="/requests" element={<Requests>{upload}</Requests>} />
+        <Route path="/requests/:id" element={<RequestPage />} />
+        {may(me, 'createRequests') && <Route path="/upload" element={<Upload />} />}
+        {orders && (
+          <>
+            <Route path="/orders" element={<Orders />} />
+            <Route path="/orders/:id" element={<OrderPage />} />
+          </>
+        )}
         <Route path="/account" element={<Account />} />
         {people && (
           <>
@@ -58,31 +80,6 @@ function SignedIn() {
         <Route path="*" element={<NotFound />} />
       </Routes>
     </Frame>
-  );
-}
-
-function Start({ people }: { people: boolean }) {
-  const t = useT();
-  const me = useMe();
-  return (
-    <>
-      <Title>{t('start.title')}</Title>
-      <p>{t('start.hello', { name: me.displayName })}</p>
-      <ul className="flex list-disc flex-col gap-1 ps-6">
-        {people && (
-          <li>
-            <Link to="/people" className="underline">
-              {t('people.title')}
-            </Link>
-          </li>
-        )}
-        <li>
-          <Link to="/account" className="underline">
-            {t('menu.account')}
-          </Link>
-        </li>
-      </ul>
-    </>
   );
 }
 

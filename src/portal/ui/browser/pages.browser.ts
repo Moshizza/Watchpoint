@@ -72,7 +72,7 @@ async function linkIn(mailTo: string): Promise<string> {
   throw new Error('No e-mail came.');
 }
 
-test('LPT-I-011 a customer signs in, sets up the second factor and invites a colleague', async ({
+test('LPT-I-011 a customer signs in, sees its sites, sends a request and invites a colleague', async ({
   browser,
   context,
   page,
@@ -101,7 +101,26 @@ test('LPT-I-011 a customer signs in, sets up the second factor and invites a col
   await accessible(page, 'recovery codes');
   const recovery = await page.locator('ul li').first().innerText();
   await page.getByRole('button', { name: 'I have kept these codes' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Sites' })).toBeFocused();
+
+  await accessible(page, 'sites');
+  await page.getByRole('table').getByRole('link').click();
+  await expect(page.getByText('Licence issued')).toBeVisible();
+  await accessible(page, 'site');
+  const download = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Download version 1' }).click();
+  await (await download).saveAs(`${value('PORTAL_FILES')}/licence.wplic`);
+
+  await page.getByRole('navigation').getByRole('link', { name: 'Licence requests' }).click();
+  await page.getByRole('link', { name: 'Send a request file' }).click();
+  await page.getByLabel('Request file (.wprq)').setInputFiles(`${value('PORTAL_FILES')}/request.wprq`);
+  await accessible(page, 'upload');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByText('The request has arrived.')).toBeVisible();
+  await page.getByLabel('New comment').fill('The site has no connection.');
+  await page.getByRole('button', { name: 'Send' }).click();
+  await expect(page.getByRole('region', { name: 'Comments' }).getByRole('listitem')).toContainText('no connection');
+  await accessible(page, 'request');
 
   await page.getByRole('navigation').getByRole('link', { name: 'People' }).click();
   await accessible(page, 'people');
@@ -121,7 +140,7 @@ test('LPT-I-011 a customer signs in, sets up the second factor and invites a col
   await expect(page.getByRole('heading', { name: 'My account' })).toBeVisible();
   expect(files.filter((file) => file.includes('staff'))).toEqual([]);
   await page.goto('/staff/people');
-  await expect(page.getByRole('heading', { name: 'Welcome' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sites' })).toBeVisible();
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByLabel('Password')).toBeVisible();
 
@@ -131,7 +150,7 @@ test('LPT-I-011 a customer signs in, sets up the second factor and invites a col
   await page.getByRole('button', { name: 'Sign in' }).click();
   await page.getByLabel('Code').fill(recovery);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Welcome' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sites' })).toBeVisible();
   expect(wrong).toEqual([]);
 
   const other = await browser.newContext({ locale: 'fr-FR' });

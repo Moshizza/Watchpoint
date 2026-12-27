@@ -247,6 +247,7 @@ CSS variables (light, dark — default for control rooms — and high-contrast t
 | `ConnectionBanner` | Live status: red banner when disconnected with "last update at …" |
 | `ConfirmDialog` | Used by commands (M2) and destructive actions |
 | `Toaster` | `sonner` |
+| `QrCode` | A code to scan with a phone, drawn on the machine (`qrcode.react`): black on white in every theme, no style of its own, so a strict content policy allows it |
 
 All components: keyboard accessible, `aria-*` labels from translations, visible focus,
 `prefers-reduced-motion` respected.

@@ -17,3 +17,4 @@ export * from './components/LocalizedNameInput.tsx';
 export * from './components/DateTimeInput.tsx';
 export * from './components/DurationInput.tsx';
 export * from './components/Toaster.tsx';
+export * from './components/QrCode.tsx';

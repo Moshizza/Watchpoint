@@ -1,15 +1,20 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Watchpoint.Licensing.Format;
 using Watchpoint.Portal.Accounts;
 using Watchpoint.Portal.Audit;
+using Watchpoint.Portal.Issuance;
 using Watchpoint.Portal.Storage;
 using Watchpoint.Portal.Web;
 
 namespace Watchpoint.Portal.Sites;
 
-/// <summary><paramref name="OpenFlags"/> only for the staff.</summary>
+/// <summary><paramref name="Licence"/> is the newest one, also when it was taken back; <paramref name="OpenFlags"/> only for the staff.</summary>
 internal sealed record InstallationView(
-    string Id, string Name, string? Country, Guid CustomerId, string CustomerName, DateTimeOffset FirstSeenAt, DateTimeOffset? LastCheckInAt, bool Duplicate, int? OpenFlags);
+    string Id, string Name, string? Country, Guid CustomerId, string CustomerName, DateTimeOffset FirstSeenAt, DateTimeOffset? LastCheckInAt, bool Duplicate, int? OpenFlags, SiteLicence? Licence = null);
+
+/// <summary><paramref name="Until"/>: the last day of the support of a perpetual licence, of the licence itself for the other models.</summary>
+internal sealed record SiteLicence(string LicenceId, int Version, bool Revoked, string Edition, LicenceModelKind Model, DateOnly Until, LicenceQuotas Quotas);
 
 internal sealed record FlagView(Guid Id, string InstallationId, string SiteName, string CustomerName, FlagKind Kind, JsonElement Reason, DateTimeOffset RaisedAt);
 
@@ -23,14 +28,31 @@ internal sealed class SiteService(PortalDbContext db, TimeProvider time)
 {
     private const int PageSize = 100;
 
-    public async Task<IReadOnlyList<InstallationView>> InstallationsAsync(Actor actor, string? after, CancellationToken ct) => await (
-        from installation in db.Installations
+    public Task<IReadOnlyList<InstallationView>> InstallationsAsync(Actor actor, string? after, CancellationToken ct) =>
+        ReadAsync(actor, db.Installations.Where(i => after == null || EF.Functions.Collate(i.Id, "C").CompareTo(after) > 0), ct);
+
+    public async Task<Outcome<InstallationView>> InstallationAsync(Actor actor, string id, CancellationToken ct) =>
+        await ReadAsync(actor, db.Installations.Where(i => i.Id == id), ct) is [var installation] ? installation : Problems.NotFound;
+
+    private async Task<IReadOnlyList<InstallationView>> ReadAsync(Actor actor, IQueryable<Installation> installations, CancellationToken ct)
+    {
+        var read = await (
+        from installation in installations
         join customer in db.OrganisationsOf(actor) on installation.CustomerId equals customer.Id
-        where after == null || EF.Functions.Collate(installation.Id, "C").CompareTo(after) > 0
         orderby EF.Functions.Collate(installation.Id, "C")
         select new InstallationView(
             installation.Id, installation.Name, installation.Country, customer.Id, customer.Name, installation.FirstSeenAt, installation.LastCheckInAt, installation.DuplicateSince != null,
-            actor.IsStaff ? db.Flags.Count(f => f.InstallationId == installation.Id && f.ClosedAt == null) : null)).Take(PageSize).ToListAsync(ct);
+            actor.IsStaff ? db.Flags.Count(f => f.InstallationId == installation.Id && f.ClosedAt == null) : null, null)).Take(PageSize).ToListAsync(ct);
+        var ids = read.ConvertAll(i => i.Id);
+        var licences = (await (
+            from licence in db.NewestLicences()
+            join draft in db.LicenceDrafts on licence.RequestId equals draft.RequestId
+            where ids.Contains(licence.InstallationId)
+            select new { licence.InstallationId, Revoked = licence.RevokedAt != null, draft.Payload }).ToListAsync(ct)).ToDictionary(l => l.InstallationId);
+        return read.ConvertAll(i => licences.GetValueOrDefault(i.Id) is { } licence && LicenceFile.ReadPayload(licence.Payload) is { } payload
+            ? i with { Licence = new SiteLicence(payload.LicenceId, payload.Version, licence.Revoked, payload.Edition, payload.Model.Kind, DraftView.Until(payload.Model), payload.Quotas) }
+            : i);
+    }
 
     /// <summary>The flags that wait for a person, the oldest first.</summary>
     public async Task<IReadOnlyList<FlagView>> FlagsAsync(CancellationToken ct) => [.. (await (

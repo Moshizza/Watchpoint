@@ -199,7 +199,7 @@ internal sealed class Browser(HttpMessageHandler server) : IDisposable
         request.Content = body switch
         {
             null => null,
-            string csv => new StringContent(csv, Encoding.UTF8, "text/csv"),
+            string file => new StringContent(file, Encoding.UTF8, path.EndsWith("upload", StringComparison.Ordinal) ? "application/octet-stream" : "text/csv"),
             _ => JsonContent.Create(body),
         };
         var uri = new Uri(_client.BaseAddress!, request.RequestUri!);

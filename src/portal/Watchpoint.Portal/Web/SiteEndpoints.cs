@@ -16,6 +16,7 @@ internal static class SiteEndpoints
     /// <summary>The rate limit of new requests: they are rare, and each one is work for a person.</summary>
     public const string RequestLimit = "requests";
 
+    private const string FileType = "application/octet-stream";
     private const int LongestCheckIn = 16 * 1024;
 
     public static void MapSites(this IEndpointRouteBuilder routes)
@@ -33,7 +34,7 @@ internal static class SiteEndpoints
 
         routes.MapPost("/api/v1/requests/upload", async (HttpRequest request, Actor actor, RequestIntake intake, CancellationToken ct) =>
             (await request.ReadTextAsync(LicenceRequestFile.MaxLength, ct) is { } file ? await intake.SubmitAsync(file, actor, ct) : Problems.RequestInvalid).ToResult())
-            .Needs(Permission.CreateRequests);
+            .Accepts<string>(FileType).Needs(Permission.CreateRequests).Answers<RequestReceipt>("uploadRequest");
     }
 
     /// <summary>The body as text, or <see langword="null"/> when it is longer than <paramref name="most"/> bytes or not UTF-8.</summary>

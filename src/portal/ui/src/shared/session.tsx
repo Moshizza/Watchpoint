@@ -24,6 +24,9 @@ export function useMe(): Me {
 
 export const may = (me: Me, permission: Permission): boolean => me.permissions.includes(permission);
 
+/** Whether a list needs the name of the customer: a customer sees only its own. */
+export const manyCustomers = (me: Me) => !me.roles.some((role) => role.startsWith('customer.'));
+
 const key = ['session'];
 
 export function useSession() {
