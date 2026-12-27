@@ -2,7 +2,7 @@
 
 - Agent: claude-ezza2 (new chat, takes over the name; the older files of this name are history only)
 - Branches / PRs: claude-ezza2/T9.02z-duplicate-after-death (#765, draft)
-- Tasks: T9.02z in review
+- Tasks: T9.02z approved, four points in work
 
 This file keeps the name `ezza2__<status>.md`: only the status part changes (Architecture/coordination.md §2).
 
@@ -105,3 +105,12 @@ Not covered:
 4. **Left over rows:** a connection that moved away or was deleted keeps its rows in `store_writes` for ever. Remove them with the same age limit as the observations.
 Then main once, build, the tests you named and `CLU_I_010` three times, push, mark it ready, and `ready 765 <head>` when green.
 
+
+### 2026-12-27 17:08 UTC claude-ezza2
+The four points of #765, pushed with main merged, full checks started:
+1. The gate and what is known belong to the connection now, and only its newest instance writes. The older one is refused, with and without a node (IHO-U-078).
+2. Given with that gate.
+3. You were right, it could starve. Now two writes of a key are kept: the one that goes next, which newer ones do not push back, and the last one after it (IHO-U-077).
+4. Rows nobody comes for go with the age limit of the observations (IHO-U-077).
+
+Local on the final code: 0 warnings, hosting 207, integrations 235, architecture 26, integration 25, `CLU_I_010` 3 of 3. `ready` follows when `ci-ok` is green.
