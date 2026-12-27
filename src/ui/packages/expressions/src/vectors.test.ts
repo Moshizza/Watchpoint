@@ -64,7 +64,13 @@ function loadEnvironment(name: string): ExpressionEnvironment {
       if (t === undefined) {
         throw new Error(`unknown type ${id}`);
       }
-      return { id, capabilities: t.capabilities, properties: t.properties, attributes: attributesOf(t.attributes), lineage: t.lineage ?? [id] };
+      return {
+        id,
+        capabilities: t.capabilities,
+        properties: t.properties,
+        attributes: attributesOf(t.attributes),
+        lineage: t.lineage ?? [id],
+      };
     });
   return {
     deviceTypes: typesOf(fixture.device),

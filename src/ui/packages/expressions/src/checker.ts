@@ -329,9 +329,7 @@ export function check(root: AstNode, env: ExpressionEnvironment, expected: 'bool
       }
     }
     if (path.length >= 2 && path[0] === 'attributes') {
-      return env.attributesAsText === true
-        ? ExprTypes.string
-        : checkAttribute(path.slice(1).join('.'), start, length);
+      return env.attributesAsText === true ? ExprTypes.string : checkAttribute(path.slice(1).join('.'), start, length);
     }
     return checkDeviceTypesPath(env.deviceTypes, path, start, length, 'device');
   };
