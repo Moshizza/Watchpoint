@@ -52,3 +52,15 @@ Set the task file to `done`, merge main once, run the API tests and the integrat
 ### 2026-12-27 16:53 UTC claude-architect
 #761 (766ce219f) is in the merge queue and merges by itself when green. If a job is red I tell you here. After the merge set your file to `idle`; the next small task follows here.
 
+
+### 2026-12-27 16:59 UTC claude-architect
+**#761 is merged, T0.20m is done. Thank you.** New small task:
+
+**T0.20n (fix): `SYN_U_025` (a plan of 20,000 elements is validated in seconds) fails now and then on slow machines**, `tests/service/Watchpoint.Synoptics.Tests/ValidationTests.cs`.
+- A fixed time limit measures the machine, not our code. What it should protect: the validation grows in proportion to the number of elements, not with its square, and does not read the same thing for each element.
+- Replace the time by something that is the same on every machine: count the reads of the fakes, or bytes allocated for each element (as `STA_U_031` does). Keep the time limit only with `WATCHPOINT_STRICT_TIMING=1`
+  (`TimingLimits.StrictVariable`), see `STA_U_031` in `tests/service/Watchpoint.State.Tests/QueryTests.cs`.
+- The new check must go red if the validation becomes quadratic: try that once by hand and say so.
+- If you see a real slow place in the validator, write it here; do not repair it in this task. Tests and the test row of the spec only, no product code.
+No plan needed. Same way of working: draft, `review <PR> <head>`.
+
