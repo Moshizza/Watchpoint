@@ -34,7 +34,7 @@ internal sealed class ConfigHarness
             Types.Register(type);
         }
 
-        Repository = new InMemoryDraftRepository();
+        Repository = new InMemoryDraftRepository(new DraftFiles(Types, Files, Files));
         Stored = new NotifyingDraftRepository(Repository, Feed);
         var secrets = new DraftSecrets(Vault);
         Validator = new DraftValidator(Types, Licence);

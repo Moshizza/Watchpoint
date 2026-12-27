@@ -11,7 +11,7 @@ internal sealed class FileTransfer(FileStore store, FileAccessControl access) : 
 {
     public ValueTask<bool> CanImportAsync(string category, ICurrentUser user, CancellationToken ct) => access.CanImportAsync(category, user, ct);
 
-    public Task<Result> CheckAsync(NewFile file, Stream content, CancellationToken ct) => store.CheckAsync(file, content, ct);
+    public Task<Result<string>> CheckAsync(NewFile file, Stream content, CancellationToken ct) => store.CheckAsync(file, content, ct);
 
     public async Task<FileInfo?> FindSameAsync(string category, string sha256, FileId? preferred, ICurrentUser user, CancellationToken ct)
     {

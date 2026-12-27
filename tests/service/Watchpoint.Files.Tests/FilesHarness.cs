@@ -160,7 +160,15 @@ internal sealed class FakeScanner : IFileScanner
 {
     public ScanResult Result { get; set; } = new(ScanVerdict.Clean);
 
-    public ValueTask<ScanResult> ScanAsync(Stream content, CancellationToken ct) => ValueTask.FromResult(Result);
+    /// <summary>Called when a scan begins.</summary>
+    public Action? Scanning { get; set; }
+
+    public ValueTask<ScanResult> ScanAsync(Stream content, CancellationToken ct)
+    {
+        Scanning?.Invoke();
+        ct.ThrowIfCancellationRequested();
+        return ValueTask.FromResult(Result);
+    }
 }
 
 internal sealed class RecordingAudit : IAuditSink

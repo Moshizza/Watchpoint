@@ -469,7 +469,7 @@ WP_CFG nor a caller who left loses it; and `config.approvalRequested`, `config.a
 `approvedBy`/`approvedAt` when it was approved or scheduled (`ApprovalInfo` keeps the approver until the scheduled time). Objects are type and id, at most
 1,000; the correlation id is the draft's; the reason is the comment, or the reason of the rejection. Documents, and so secrets, are never in a record.
 The publish of a rollback draft (`Draft.Rollback`) also writes `config.rolledBack` (`undoneVersion` or `restoredVersion`). `config.lockBroken` (`heldBy`), `config.imported` (into a
-draft; not a dry run) and `config.exported` have the objects and, for files, `format` (`bundle`, `csv`, `xlsx`) and the number per type. An export writes its record before the data
+draft; not a dry run) and `config.exported` have the objects and, for files, `format` (`bundle`, `csv`, `xlsx`) and the number per type; the import of a bundle with files also `filesStored` and `filesReused`. An export writes its record before the data
 leaves: when that fails, there is no export.
 
 Metrics: `watchpoint.config.publishes` by `outcome` (`published`, `invalid`, `conflict`, `rejected`, `failed`).
@@ -659,6 +659,8 @@ as before, whatever node wrote them. With files the export is a ZIP (`applicatio
   listed as `missing` and imports like a file that is not there: the module names it in the draft. When only such files are used the bundle is
   version 1. Content that cannot be read now (`files.blob.elsewhere`, `files.blob.missing`) is `config.export.file_unavailable` before the first
   byte is sent (args `document`, `file`). The ZIP is written while it is sent; nothing is kept on the node.
+- With several nodes the import must reach the node that took the upload until files are replicated (T9.03): another one answers
+  `files.blob.elsewhere` (FIL §8).
 - **Sending it.** The ZIP is uploaded like any file (category `config.import`, FIL §4: 1 day; whoever may edit a type may send one, only
   the sender sees it), then `POST /config/import { file, mode, dryRun, mapping, draftName }` with its id, first as a dry run. The body with
   `bundle` stays for version 1; a version 2 there is `invalid_bundle` (`files`).
@@ -666,16 +668,17 @@ as before, whatever node wrote them. With files the export is a ZIP (`applicatio
   for an export as well. Each file also has the limit of its category.
 - **A bundle is not trusted.** The end record of the ZIP is checked before its directory is read (no 64-bit form, no comment, nothing between
   or after, `reason` = `zip`). The entries are exactly those of the list (`entries`); no name in it is used as a path. The size and the
-  SHA-256 of a file must be those of the list.
+  SHA-256 of a file must be those of the list; what is unpacked is counted while it is read.
 - **Import.** Every document must have its files: else `config.import.file_missing`; a file that is not as listed is
   `config.import.file_changed`; one the file store refuses is `config.import.file_refused` (`reason`: `type`, `size`, `name`, `infected`,
   `category`, `content`). All three name the `document` and the `file`. A full disk, a full quota or an absent scanner is told as it is.
   Needs the edit permission of the types and the category's rule for files that come this way (FIL §6.1 `CanImport`).
-- A file the site has already (same category and content, one the user may read; the same id first) is used again; the others go through
-  `IFileStore.PutAsync` with every check of an upload, each content once. The new ids replace the old ones in every document. On the
+- Every file is checked first as if it were stored (`IFileTransfer.CheckAsync`), so a refused bundle stores nothing. A file the site has
+  already (same category, same content **as it is kept**, so after an SVG was cleaned; one the user may read; the same id first) is used
+  again; the others go through `IFileStore.PutAsync` with every check of an upload, each content once. The new ids replace the old ones in every document. On the
   same site a file that was lost comes back, and the documents that use it are updates. `files` in the report counts what is stored.
 - A dry run checks the same and keeps nothing. The files are stored before the draft and without a reference; the draft references them in
-  the transaction of its entries (§4). So an import that is refused, stopped or discarded leaves files that the file store collects (FIL §7).
+  the transaction of its entries (§4), which is undone when one of them is gone by then: `config.import.file_gone` (`file`), and no draft. So an import that is refused, stopped or discarded leaves files that the file store collects (FIL §7).
 
 ### 10.2 Tabular (CSV/XLSX)
 
@@ -722,7 +725,7 @@ Errors: `config.draft.not_found`, `config.draft.not_open`, `config.draft.too_lar
 `config.reference.in_use`, `config.publish.invalid`, `config.publish.conflict`,
 `config.publish.in_progress`, `config.approval.required`, `config.approval.self_forbidden`,
 `config.lock.held_by`, `config.lock.not_supported`, `config.import.invalid_bundle`,
-`config.import.unmapped_reference`, `config.import.file_missing`, `config.import.file_changed`, `config.import.file_refused`,
+`config.import.unmapped_reference`, `config.import.file_missing`, `config.import.file_changed`, `config.import.file_refused`, `config.import.file_gone`,
 `config.export.file_unavailable`, `config.bundle.too_large` (T6.01c), `config.version.not_found`, `config.licence.quota_exceeded`, `config.secret.invalid`,
 `config.publish.not_supported`, `config.publish.failed`, `config.publish.interrupted` (T3.02g), `config.approval.rejected` (T3.02), `config.lock.not_found`,
 `config.import.invalid_table`, `config.secret.required` (T3.03), the fix codes

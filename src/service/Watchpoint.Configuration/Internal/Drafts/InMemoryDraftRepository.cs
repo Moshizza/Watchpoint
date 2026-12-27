@@ -36,7 +36,7 @@ internal sealed class InMemoryDraftRepository(DraftFiles? files = null) : IDraft
                 return false;
             }
 
-            _drafts[draft.Id] = stored with { Draft = draft, Secrets = secrets ?? stored.Secrets };
+            _drafts[draft.Id] = stored with { Draft = draft with { RequiredFiles = [] }, Secrets = secrets ?? stored.Secrets };
         }
 
         await WriteFilesAsync(draft, ct).ConfigureAwait(false);
