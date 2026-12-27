@@ -19,7 +19,7 @@ namespace Watchpoint.Integrations.Internal.Connections;
 /// The video calls and the moves of cameras of every connection of the cluster (spec IRT §7.7, VID §5, §7): here when this node runs the connection, else a question to the node that
 /// does. The answer can hold the password of a camera, so both are sealed: a listener on the event log servers reads nothing, and nobody but a node can ask.
 /// </summary>
-internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership ownership, INodeCalls calls, INodeSeal seal, TimeProvider time, ILogger<NodeVideoChannel> logger)
+internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership ownership, INodeCalls calls, INodeSeal seal, TimeProvider time, ILogger<NodeVideoChannel> logger, Func<IVideoPictures?>? pictures = null)
     : BackgroundService, IConnectionVideoChannel, IPtzChannel
 {
     public const string Topic = "video";
@@ -31,10 +31,11 @@ internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership o
     private static readonly TimeSpan _patience = IConnectionVideoChannel.Timeout + _skew;
     private static readonly TimeSpan _interval = TimeSpan.FromSeconds(5);
 
-    /// <summary>Time, one-time value, and what is asked: <see cref="Call"/> or <see cref="Move"/>.</summary>
+    /// <summary>Time, one-time value, and what is asked: <see cref="Call"/>, <see cref="Move"/> or <see cref="Store"/>.</summary>
     private const int Head = 8 + 16 + 1;
     private const byte Call = 0;
     private const byte Move = 1;
+    private const byte Store = 2;
 
     private readonly Dictionary<ConnectionId, Listener> _listening = [];
     /// <summary>The questions of the last seconds: none is answered twice.</summary>
@@ -49,6 +50,16 @@ internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership o
         }
 
         return (await AskAsync(connection, Call, request.Json, ct).ConfigureAwait(false)).TryGetValue(out var answer, out var error) ? new VideoMessage(answer, default) : error;
+    }
+
+    public async Task<Result<FileId>> StoreAsync(ConnectionId connection, VideoMessage request, JsonElement note, CancellationToken ct)
+    {
+        if (IsHere(connection))
+        {
+            return await StoreHereAsync(connection, request, note, ct).ConfigureAwait(false);
+        }
+
+        return (await AskAsync(connection, Store, StoreQuestion.Write(request, note), ct).ConfigureAwait(false)).TryGetValue(out var answer, out var error) ? StoreAnswer.Read(answer) : error;
     }
 
     public async Task<Result> MoveAsync(ConnectionId connection, DeviceKey camera, PtzOperation operation, PtzCaller caller, CancellationToken ct)
@@ -226,6 +237,12 @@ internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership o
             return seal.Seal(Answer(connection, new Guid(question.AsSpan(8, 16))), await MoveHereAsync(connection, PtzQuestion.Read(body.Span)).ConfigureAwait(false));
         }
 
+        if (question[Head - 1] == Store)
+        {
+            var (call, note) = StoreQuestion.Read(body.Span);
+            return seal.Seal(Answer(connection, new Guid(question.AsSpan(8, 16))), StoreAnswer.Write(await StoreHereAsync(connection, call, note, CancellationToken.None).ConfigureAwait(false)));
+        }
+
         var answered = await local.CallAsync(connection, new VideoMessage(body, default), CancellationToken.None).ConfigureAwait(false);
         var answer = answered.TryGetValue(out var message, out var refused) ? message : VideoCalls.Refuse(refused);
         if (answer.Data.Length > 0 || answer.Json.Length > INodeCalls.MaxMessageBytes / 2)
@@ -235,6 +252,16 @@ internal sealed class NodeVideoChannel(ConnectionManager local, IWorkOwnership o
         }
 
         return seal.Seal(Answer(connection, new Guid(question.AsSpan(8, 16))), answer.Json.Span);
+    }
+
+    private async Task<Result<FileId>> StoreHereAsync(ConnectionId connection, VideoMessage request, JsonElement note, CancellationToken ct)
+    {
+        if (pictures?.Invoke() is not { } keeper)
+        {
+            return VideoProviderErrors.SourceFailedError();
+        }
+
+        return (await local.CallAsync(connection, request, ct).ConfigureAwait(false)).TryGetValue(out var answer, out var error) ? await keeper.StoreAsync(answer, note, ct).ConfigureAwait(false) : error;
     }
 
     /// <summary>Moves a camera for another node, with the lease that node knows: this one may have lost the connection since.</summary>

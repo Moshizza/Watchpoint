@@ -13,6 +13,7 @@ using Watchpoint.Commands.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Registry.Contracts;
 using Watchpoint.Scheduling.Contracts;
 using Watchpoint.State.Contracts;
 using Watchpoint.Storage.Contracts;
@@ -74,7 +75,10 @@ public static class AutomationsModule
         // Starts by hand and the end of runs (AUT §7.6), on every node.
         services.AddSingleton<AutomationControl>();
         services.AddSingleton<OperatorQuestions>();
+        services.AddSingleton<Internal.Trial.DryRun>();
+        services.AddSingleton<DryRuns>();
         services.AddSingleton<IAutomationStarts, AutomationStarts>();
+        services.AddSingleton<AutomationHooks>();
         return services;
     }
 

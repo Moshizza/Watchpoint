@@ -298,25 +298,26 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
     private async Task<IReadOnlySet<Guid>> ReadRecordedAsync(int partition, CancellationToken ct)
     {
         var from = _time.GetUtcNow() - _readBack;
-        var ids = new HashSet<Guid>();
-        if (await _reader.FindSequenceAsync(LogStream.Log, partition, from, ct).ConfigureAwait(false) is { } log)
-        {
-            await foreach (var record in _reader.ReadPartitionAsync(partition, log, ct).ConfigureAwait(false))
-            {
-                ids.Add(record.Envelope.Id);
-            }
-        }
 
-        // What belongs to no device, such as a system alarm, is in the system stream.
-        if (await _reader.FindSequenceAsync(LogStream.Sys, null, from, ct).ConfigureAwait(false) is { } sys)
-        {
-            await foreach (var record in _reader.ReadGlobalAsync(LogStream.Sys, sys, ct).ConfigureAwait(false))
-            {
-                ids.Add(record.Envelope.Id);
-            }
-        }
+        // What belongs to no device, such as a system alarm, is in the system stream. Both at once: the caller waits.
+        var read = await Task.WhenAll(ReadIdsAsync(LogStream.Log, partition), ReadIdsAsync(LogStream.Sys, null)).ConfigureAwait(false);
+        return read.SelectMany(static ids => ids).ToHashSet();
 
-        return ids;
+        async Task<List<Guid>> ReadIdsAsync(LogStream stream, int? of)
+        {
+            var ids = new List<Guid>();
+            var end = await _reader.GetRecoverySequenceAsync(stream, ct).ConfigureAwait(false);
+            if (await _reader.FindSequenceAsync(stream, of, from, end, ct).ConfigureAwait(false) is { } first)
+            {
+                var records = of is { } p ? _reader.ReadPartitionsAsync(new HashSet<int> { p }, first, end, ct) : _reader.ReadGlobalAsync(stream, first, end, ct);
+                await foreach (var record in records.ConfigureAwait(false))
+                {
+                    ids.Add(record.Envelope.Id);
+                }
+            }
+
+            return ids;
+        }
     }
 
     private void Tidy()

@@ -228,7 +228,13 @@ device, a live attribute the document no longer has is removed, and a document w
 `customFields` (values by the key of their definition) and `geometry` (`latitude`, `longitude`, `azimuth`, `fieldOfView`, `range`) are each the
 whole of it: a value or member left out is removed, `{}` clears, a document without the member leaves the device's as they are (T3.12c);
 a `registry.location` document has `name`, `kind`, `parentId`, `timeZone`, `address` (T3.12)
-and `customFields`, like the device's (T3.12e).
+and `customFields`, like the device's (T3.12e). `registry.site` (`name`, `timeZone`, `address`) and `registry.location` have `coordinates` (`latitude`,
+`longitude`, T1.26), the whole of it as a geometry: `{}` clears, a document without the member leaves them as they are; both or neither, in their bounds, else a
+problem at `/coordinates/<member>`. The tables of locations have a column for each.
+
+A draft that gives the site another time zone gets the warning `registry.site.time_zone_moves` (`from`, `to`) at `/timeZone` (T1.26). It says what follows from
+the publish on (times on the screens, automations at fixed times, alarm rules, calendars and rosters without a time zone of their own, new reports) and what does
+not (report schedules that exist); whoever publishes confirms it, as every warning.
 
 **A draft creates a device only from a discovered one** (T3.02i). The document of a device names `connectionId` and `nativeId`; neither ever changes, and
 documents from before that lack them stay valid for updates and rollbacks. For a device to create, the document decides `locationId`, `name`, `tags`,

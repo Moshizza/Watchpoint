@@ -4,6 +4,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Video.Contracts;
 using Watchpoint.Video.Internal.Gateway;
+using Watchpoint.Video.Internal.Pictures;
 using Watchpoint.Video.Internal.Proxy;
 using Watchpoint.Video.Internal.Ptz;
 using Watchpoint.Video.Internal.Streams;
@@ -12,12 +13,15 @@ namespace Watchpoint.Video.Internal;
 
 /// <summary><see cref="IVideoService"/> and <see cref="IVideoGateways"/>: rights first, then the limit, then the connector.</summary>
 internal sealed class VideoService(
-    VideoRights rights, ICameras cameras, StreamBroker broker, Tickets tickets, Viewers viewers, PtzSessions ptz, GatewayMonitor monitor, ISessionRegistry sessions,
+    VideoRights rights, ICameras cameras, StreamBroker broker, Tickets tickets, Viewers viewers, PtzSessions ptz, GatewayMonitor monitor, Frames frames, ISessionRegistry sessions,
     RefreshTokenOptions signIn, VideoSettings settings, VideoMetrics metrics, TimeProvider time, string node)
     : IVideoService, IVideoGateways
 {
     /// <summary>Where a client opens a stream.</summary>
     public const string SocketPath = "/video/v1/ws";
+
+    /// <summary>The longest range of a timeline.</summary>
+    public static readonly TimeSpan LongestTimeline = TimeSpan.FromDays(31);
 
     /// <summary>Where a client moves a camera.</summary>
     public const string PtzPath = "/video/v1/ptz";
@@ -32,7 +36,7 @@ internal sealed class VideoService(
 
         return cameras.Find(camera).TryGetValue(out var found, out error)
             && (await found.Provider.GetCapabilitiesAsync(found.Handle, ct).ConfigureAwait(false)).TryGetValue(out var capabilities, out error)
-            ? capabilities
+            ? capabilities with { Snapshot = capabilities.Snapshot || (capabilities.Live && frames.Available) }
             : cameras.Shown(camera, error);
     }
 
@@ -44,18 +48,67 @@ internal sealed class VideoService(
             return error;
         }
 
+        return await TicketAsync(camera, profile, requester, () => broker.GetAsync(camera, profile, ct), ct).ConfigureAwait(false);
+    }
+
+    public async Task<Result<StreamTicket>> RequestPlaybackAsync(DeviceId camera, DateTimeOffset start, double speed, VideoRequester requester, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(requester);
+        if (!rights.CheckPlayback(camera, requester, start).TryGetValue(out _, out var error))
+        {
+            return error;
+        }
+
+        if (!cameras.Find(camera).TryGetValue(out var found, out error)
+            || !(await found.Provider.GetCapabilitiesAsync(found.Handle, ct).ConfigureAwait(false)).TryGetValue(out var can, out error))
+        {
+            return cameras.Shown(camera, error);
+        }
+
+        if (!can.Playback || (speed != 1 && !can.PlaybackSpeeds.Contains(speed)))
+        {
+            return VideoProviderErrors.UnsupportedError(can.Playback ? "speed" : "playback");
+        }
+
+        return start >= time.GetUtcNow() ? VideoProviderErrors.NoRecordingError()
+            : await TicketAsync(camera, StreamProfile.Main, requester, () => broker.PlayAsync(camera, new Playback(start, speed), ct), ct).ConfigureAwait(false);
+    }
+
+    public async Task<Result<RecordingTimeline>> GetTimelineAsync(DeviceId camera, DateTimeOffset from, DateTimeOffset until, VideoRequester requester, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(requester);
+
+        // Refused only when nothing of the range may be seen: otherwise what is too old is not in the answer.
+        if (!rights.CheckPlayback(camera, requester, until).TryGetValue(out var limit, out var error))
+        {
+            return error;
+        }
+
+        if (until <= from || until - from > LongestTimeline)
+        {
+            return CommonErrors.ValidationFailed([FieldError.Create("/to", CommonErrorCodes.ValueOutOfRange)]);
+        }
+
+        from = limit.Earliest is { } earliest && from < earliest ? earliest : from;
+        return cameras.Find(camera).TryGetValue(out var found, out error)
+            && (await found.Provider.GetTimelineAsync(found.Handle, from, until, ct).ConfigureAwait(false)).TryGetValue(out var timeline, out error)
+            ? new RecordingTimeline(Within(timeline.Recordings, from, until), Within(timeline.Motion, from, until), [.. timeline.Bookmarks.Where(b => b.At >= from && b.At < until)])
+            : cameras.Shown(camera, error);
+    }
+
+    /// <summary>Whatever the connector gives, nobody gets more than they asked for and may see.</summary>
+    private static List<VideoRange> Within(IReadOnlyList<VideoRange> ranges, DateTimeOffset from, DateTimeOffset to) =>
+        [.. ranges.Where(r => r.To > from && r.From < to).Select(r => new VideoRange(r.From < from ? from : r.From, r.To > to ? to : r.To))];
+
+    private async Task<Result<StreamTicket>> TicketAsync(DeviceId camera, StreamProfile profile, VideoRequester requester, Func<Task<Result<LiveStream>>> prepare, CancellationToken ct)
+    {
         if (viewers.CountOf(requester.User) + tickets.OpenFor(requester.User) >= settings.MaxStreamsPerUser)
         {
             metrics.Ticket(VideoErrors.LimitReached);
             return VideoErrors.LimitReachedError(settings.MaxStreamsPerUser);
         }
 
-        if (!(await broker.GetAsync(camera, profile, ct).ConfigureAwait(false)).TryGetValue(out var stream, out error))
-        {
-            return error;
-        }
-
-        if (!(await UntilAsync(requester, ct).ConfigureAwait(false)).TryGetValue(out var until, out error))
+        if (!(await prepare().ConfigureAwait(false)).TryGetValue(out var stream, out var error) || !(await UntilAsync(requester, ct).ConfigureAwait(false)).TryGetValue(out var until, out error))
         {
             return error;
         }

@@ -117,6 +117,12 @@ internal sealed class CommandOperationHandler(CommandProcessor processor, Comman
             return new CommandOperationResult(State: StateOf(emitter, command.Id));
         }
 
+        // A node that comes back late asks for a child that was asked for in its place (CMD §10).
+        if (command.GroupId is { } group && processor.GroupSink?.ChildOf(group, command.Target) is { } child)
+        {
+            return new CommandOperationResult(State: child);
+        }
+
         // Only an accepted command holds its client key, and only one does: the requests of the same content all come here.
         if (command.ClientCommandId is { } key
             && directory.Reserve(command.Issuer.Identity, key, command.Id, command.RequestedAt, command.ClientContent) is { } holder)
@@ -132,7 +138,8 @@ internal sealed class CommandOperationHandler(CommandProcessor processor, Comman
 
     private CommandOperationResult Refuse(ICommandEmitter emitter, PartitionOperation operation, CommandOperationItem item)
     {
-        var recorded = Recorded(operation, item.Id);
+        var recorded = Recorded(operation, item.Id)
+            || (item.Refusal!.GroupId is { } group && processor.GroupSink?.ChildOf(group, item.Target!.Value) is not null);
         if (!recorded)
         {
             emitter.Emit(codec.Rejection(item.Refusal!, item.Target!.Value, item.Correlation, item.At) with { Id = PartitionOperation.RecordId(operation.Id, item.Id.Value, 0) });

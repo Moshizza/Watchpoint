@@ -102,7 +102,8 @@ public static class IntegrationsServiceCollectionExtensions
         services.AddSingleton<Live.IConnectionStatusFeed, Live.ConnectionManagerStatusFeed>();
         services.AddLiveTopic<Live.ConnectionsTopic>();
         services.AddSingleton<IConnectionCommandChannel>(sp => sp.GetRequiredService<ConnectionManager>());
-        services.AddSingleton<NodeVideoChannel>();
+        // The pictures are the video module's, which depends on this channel.
+        services.AddSingleton(sp => ActivatorUtilities.CreateInstance<NodeVideoChannel>(sp, new Func<IVideoPictures?>(sp.GetService<IVideoPictures>)));
         services.AddSingleton<IConnectionVideoChannel>(sp => sp.GetRequiredService<NodeVideoChannel>());
         services.AddSingleton<IPtzChannel>(sp => sp.GetRequiredService<NodeVideoChannel>());
         services.AddHostedService(sp => sp.GetRequiredService<NodeVideoChannel>());

@@ -32,14 +32,17 @@ internal sealed class UnstoredEvents(
             List<JournalEvent> found = [];
             if (Position(now, HistoryConsumers.Events) is { } stored)
             {
-                var from = Math.Max(stored + 1, await reader.GetLastSequenceAsync(ct).ConfigureAwait(false) - MaxRecords);
-                await CollectAsync(reader.ReadPartitionsAsync(_partitions, from, ct), global: false, found).ConfigureAwait(false);
+                // Read up to the end that was asked for: a quiet cluster needs up to a second to prove one, and a client waits (spec PIP §5.4).
+                var last = await reader.GetLastSequenceAsync(ct).ConfigureAwait(false);
+                await CollectAsync(reader.ReadPartitionsAsync(_partitions, Math.Max(stored + 1, last - MaxRecords), last, ct), global: false, found).ConfigureAwait(false);
             }
 
             if (Position(now, HistoryConsumers.SystemEvents) is { } storedSystem)
             {
-                var last = (await reader.GetEndAsync(LogStream.Sys, ct).ConfigureAwait(false))?.LastSequence ?? 0;
-                await CollectAsync(reader.ReadGlobalAsync(LogStream.Sys, Math.Max(storedSystem + 1, last - MaxRecords), ct), global: true, found).ConfigureAwait(false);
+                var last = (await reader.GetEndAsync(LogStream.Sys, ct).ConfigureAwait(false))?.LastSequence;
+                var from = Math.Max(storedSystem + 1, (last ?? 0) - MaxRecords);
+                var records = last is { } end ? reader.ReadGlobalAsync(LogStream.Sys, from, end, ct) : reader.ReadGlobalAsync(LogStream.Sys, from, ct);
+                await CollectAsync(records, global: true, found).ConfigureAwait(false);
             }
 
             return found;

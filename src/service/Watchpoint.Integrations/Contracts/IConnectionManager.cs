@@ -197,6 +197,17 @@ public interface IConnectionCommandChannel
     bool SupportsBatch(ConnectionId connection);
 }
 
+/// <summary>What becomes of a picture on the node that has it (spec VID §5): pictures do not travel between the nodes.</summary>
+public interface IVideoPictures
+{
+    /// <summary>Stores the picture of a call.</summary>
+    /// <param name="answer">The answer of the provider, a picture or a refusal; read with <see cref="Loading.Video.VideoCalls.PictureOf"/>.</param>
+    /// <param name="note">What the asking node said about it.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The id of the file, or why there is none.</returns>
+    Task<Result<FileId>> StoreAsync(Loading.Video.VideoMessage answer, System.Text.Json.JsonElement note, CancellationToken ct);
+}
+
 /// <summary>The video calls of running connections (spec IRT §7.1, VID §5), used by the video module on the node that runs the connection.</summary>
 public interface IConnectionVideoChannel
 {
@@ -209,6 +220,14 @@ public interface IConnectionVideoChannel
     /// <param name="ct">Cancellation.</param>
     /// <returns>The answer; <c>video.camera.no_provider</c> when the connector has no video.</returns>
     Task<Result<Loading.Video.VideoMessage>> CallAsync(ConnectionId connection, Loading.Video.VideoMessage request, CancellationToken ct);
+
+    /// <summary>Runs a call whose answer is a picture, and has it stored by the node that runs the connection (<see cref="IVideoPictures"/>).</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="request">The call.</param>
+    /// <param name="note">What to say about it to <see cref="IVideoPictures"/> there.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The id of the file, or why there is none.</returns>
+    Task<Result<FileId>> StoreAsync(ConnectionId connection, Loading.Video.VideoMessage request, System.Text.Json.JsonElement note, CancellationToken ct);
 }
 
 /// <summary>Admission of a new connection by the licence (LIC §10); existing connections are never asked.</summary>

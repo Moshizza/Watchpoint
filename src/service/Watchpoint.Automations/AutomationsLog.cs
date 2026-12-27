@@ -65,6 +65,12 @@ internal static partial class AutomationsLog
     [LoggerMessage(2918, LogLevel.Warning, "Automation {Key} was not started {Count} times from {Since:O} on, because no node was there at those times; the next one after them was {At:O}")]
     public static partial void StartsLeftOut(ILogger logger, string key, int count, DateTimeOffset since, DateTimeOffset at);
 
+    [LoggerMessage(2919, LogLevel.Warning, "A webhook request for automation {Key} was refused: {Reason} (at most once a minute for each reason)")]
+    public static partial void HookRefused(ILogger logger, string key, string reason);
+
+    [LoggerMessage(2921, LogLevel.Warning, "The webhook secret of the deleted automation {Id} could not be deleted")]
+    public static partial void HookSecretLeft(ILogger logger, Guid id, Exception exception);
+
     [LoggerMessage(2931, LogLevel.Error, "The trigger of automation {Key} could not be evaluated for record {RecordId}")]
     public static partial void TriggerFailed(ILogger logger, string key, Guid recordId, Exception exception);
 }

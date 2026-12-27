@@ -86,6 +86,28 @@ const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(reso
 const posts = (h: Awaited<ReturnType<typeof openDetails>>['h'], prefix = '/api/v1/alarms') =>
   h.server.requests.filter((r) => r.method === 'POST' && r.url.pathname.startsWith(prefix));
 
+/** Uploads answered at once: `status` 201 with this file id, else a problem. */
+function stubUploads(id: string) {
+  const uploads = { status: 201, urls: [] as string[] };
+  class Xhr {
+    status = 0;
+    responseText = '';
+    upload = {};
+    onload?: () => void;
+    open = (_method: string, url: string) => void uploads.urls.push(url);
+    setRequestHeader = () => undefined;
+    send = () => {
+      this.status = uploads.status;
+      this.responseText = JSON.stringify(
+        uploads.status === 201 ? { id } : { status: uploads.status, code: 'files.disk.full' },
+      );
+      this.onload?.();
+    };
+  }
+  vi.stubGlobal('XMLHttpRequest', Xhr);
+  return uploads;
+}
+
 const procedure = (steps: Procedure['steps']): Procedure => ({ id: 'p1', name: 'Door procedure', steps, version: 3 });
 
 describe('alarm details', () => {
@@ -173,7 +195,7 @@ describe('alarm details', () => {
     expect(ids()).toEqual(['intruder', 'police', 'report']);
   });
 
-  it('UIO-U-048 procedure: input types including photo upload (mock)', async () => {
+  it('UIO-U-048 procedure: input types', async () => {
     const { h } = await openDetails({
       procedure: procedure([
         { id: 'badge', kind: 'input', label: 'Badge number', mandatory: false, parameters: { type: 'number' } },
@@ -184,7 +206,6 @@ describe('alarm details', () => {
           mandatory: false,
           parameters: { type: 'choice', choices: [{ value: 'wind', label: 'Wind' }] },
         },
-        { id: 'photo', kind: 'input', label: 'Photo of the door', mandatory: false, parameters: { type: 'photo' } },
       ]),
     });
     const input = screen.getByTestId('step-input') as HTMLInputElement;
@@ -192,16 +213,57 @@ describe('alarm details', () => {
     fireEvent.change(input, { target: { value: '4711' } });
     fireEvent.click(screen.getByTestId('step-save'));
     fireEvent.click(screen.getByTestId('step-choice-wind'));
-    const file = new File(['x'], 'door.jpg', { type: 'image/jpeg' });
-    fireEvent.change(screen.getByTestId('step-photo'), { target: { files: [file] } });
     await waitFor(() =>
       expect(posts(h).map((r) => [r.url.pathname.split('/').at(-1), r.body])).toEqual([
         ['badge', { value: '4711' }],
         ['cause', { value: 'wind' }],
-        ['photo', { value: 'door.jpg' }],
       ]),
     );
-    expect(plain(screen.getByTestId('step-photo-attached').textContent)).toContain('door.jpg');
+  });
+
+  it('UIO-U-146 the photo of a step is sent for the alarm and the answer names it', async () => {
+    const id = '01a2b0e6-7220-7f2d-a4bc-2b9a98a417c6';
+    const uploads = stubUploads(id);
+    try {
+      const { h, details } = await openDetails({
+        procedure: procedure([
+          { id: 'photo', kind: 'input', label: 'Photo of the door', mandatory: true, parameters: { type: 'photo' } },
+        ]),
+        timeline: [entry(0, 'alarm.procedureAnswered', 'active', { step: 'photo', answer: id, attachments: [id] })],
+        routes: { 'GET /api/v1/files/{id}': () => ({ id, name: 'door.jpg', contentType: 'image/jpeg' }) },
+      });
+      const pick = (file: File) => fireEvent.change(screen.getByTestId('step-photo'), { target: { files: [file] } });
+
+      // What is no photo is refused here.
+      pick(new File(['x'], 'plan.pdf', { type: 'application/pdf' }));
+      expect(screen.getByTestId('step-photo-refused')).toBeTruthy();
+      expect(uploads.urls).toEqual([]);
+
+      // Without the file there is no answer, and it can be chosen again.
+      uploads.status = 503;
+      pick(new File(['x'], 'door.jpg', { type: 'image/jpeg' }));
+      await waitFor(() => expect(uploads.urls).toHaveLength(1));
+      await waitFor(() => expect((screen.getByTestId('step-photo') as HTMLInputElement).disabled).toBe(false));
+      expect(posts(h)).toEqual([]);
+
+      uploads.status = 201;
+      pick(new File(['x'], 'door.jpg', { type: 'image/jpeg' }));
+      await waitFor(() =>
+        expect(posts(h).map((r) => [r.url.pathname, r.body])).toEqual([
+          ['/api/v1/alarms/al-1/procedure/photo', { value: id }],
+        ]),
+      );
+      expect(uploads.urls.at(-1)).toContain('entityId=al-1');
+      const steps = within(details).getByTestId('procedure');
+      expect((await within(steps).findByTestId('timeline-file-name')).textContent).toBe('door.jpg');
+
+      // The timeline names the step and has the photo, not its id.
+      const line = within(details).getByTestId('timeline-entry');
+      expect(within(line).getByTestId('timeline-detail').textContent).toBe('Photo of the door');
+      expect((await within(line).findByTestId('timeline-file-name')).textContent).toBe('door.jpg');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('UIO-U-049 procedure: action button executes command with rights', async () => {

@@ -48,6 +48,23 @@ public sealed class StreamTests
     }
 
     [Fact]
+    public async Task VID_U_034_No_two_streams_have_the_same_name_and_none_says_of_which_camera_it_is()
+    {
+        await using var node = await VideoHarness.StartAsync();
+        var cameras = Enumerable.Range(1, 20).Select(i => TestIds.Device(i)).ToList();
+        foreach (var camera in cameras)
+        {
+            foreach (var profile in new[] { StreamProfile.Main, StreamProfile.Sub, StreamProfile.Auto })
+            {
+                await node.Broker.GetAsync(camera, profile, VideoHarness.Ct);
+            }
+        }
+
+        node.Go2rtc.Streams.Count.ShouldBe(60);
+        node.Go2rtc.Streams.Keys.ShouldAllBe(n => !cameras.Any(c => n.Contains(c.Value.ToString("N"), StringComparison.Ordinal)));
+    }
+
+    [Fact]
     public async Task VID_U_005_Everybody_who_watches_a_camera_shares_its_stream()
     {
         await using var node = await VideoHarness.StartAsync();
@@ -100,7 +117,7 @@ public sealed class StreamTests
 
         await node.AdvanceUntilAsync(() => node.Broker.Count == 0);
 
-        await Eventually.UntilAsync(() => node.Go2rtc.Streams.Count == 0, ct: Ct);
+        await Eventually.UntilAsync(() => node.Go2rtc.Streams.IsEmpty, ct: Ct);
     }
 
     [Fact]

@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using Watchpoint.Licensing.Format;
@@ -153,8 +152,8 @@ public sealed class StackTests(StackFixture stack) : IClassFixture<StackFixture>
     [Fact]
     public async Task LPT_I_008_A_scan_with_ZAP_finds_nothing_serious()
     {
-        // The other tests name things with 32 random hex digits, and ZAP takes thirteen decimal ones in a row for the number of a credit card.
-        // One such name is always there. The portal's own ids have hyphens and never have so many.
+        // ZAP takes twelve or more decimal digits in a row for the number of a credit card. The other tests name things with 32 random hex digits, and the last
+        // group of an id has twelve of them: both can be decimal by chance (CardNumbers). One such name is always there.
         const string LooksLikeACard = "aaaaaaaa4111111111111111aaaaaaaa";
         var named = await stack.Portal.AddOrganisationAsync(OrganisationKind.Customer);
         await stack.Portal.WithDbAsync(db => db.Organisations.Where(o => o.Id == named.Id).ExecuteUpdateAsync(o => o.SetProperty(x => x.Name, LooksLikeACard), PortalHarness.Ct));
@@ -179,9 +178,7 @@ public sealed class StackTests(StackFixture stack) : IClassFixture<StackFixture>
             var page = new Uri(card.GetProperty("uri").GetString()!).PathAndQuery;
             using var answer = await viewer.SendAsync(HttpMethod.Get, page);
             var number = card.GetProperty("evidence").GetString()!;
-            var names = Regex.Matches(await answer.Content.ReadAsStringAsync(PortalHarness.Ct), $"[0-9a-f]*{Regex.Escape(number)}[0-9a-f]*");
-            names.ShouldNotBeEmpty();
-            names.ShouldAllBe(name => name.Length == 32, $"{number} in {page}");
+            CardNumbers.OnlyInNamesAndIds(await answer.Content.ReadAsStringAsync(PortalHarness.Ct), number).ShouldBeTrue($"{number} in {page}");
         }
 
         alerts.Where(a => a.GetProperty("pluginid").GetString() != "10062").ShouldAllBe(a => a.GetProperty("riskcode").GetString() != "3" && a.GetProperty("riskcode").GetString() != "2");

@@ -848,12 +848,50 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         (await store.WriteEventsAsync([oldRow, recentRow], Ct)).ShouldBe(2);
 
         var result = await store.ApplyRetentionAsync(new Dictionary<string, TimeSpan> { ["events"] = TimeSpan.FromDays(7) }, now, _noArchive, Ct);
-        result.ChunksDropped.ShouldContainKeyAndValue("events", 0); // TimescaleDB drops on its own schedule, not synchronously.
+        result.ChunksDropped.ShouldContainKeyAndValue("events", 1);
+        (await ScalarAsync<long>(db.ConnectionString, "SELECT count(*) FROM wp_history.events")).ShouldBe(1);
 
+        // The limit is as before: from now on the job of the policy drops.
+        (await store.WriteEventsAsync([EventRow(now.AddDays(-300))], Ct)).ShouldBe(1);
+        result = await store.ApplyRetentionAsync(new Dictionary<string, TimeSpan> { ["events"] = TimeSpan.FromDays(7) }, now, _noArchive, Ct);
+        result.ChunksDropped.ShouldContainKeyAndValue("events", 0);
         await RunJobAsync(db.ConnectionString, "events", "%retention%");
 
         (await ScalarAsync<long>(db.ConnectionString, "SELECT count(*) FROM wp_history.events")).ShouldBe(1);
         (await ScalarAsync<long>(db.ConnectionString, $"SELECT count(*) FROM wp_history.events WHERE id = '{recentRow.Id}'")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task HIS_I_052_A_shorter_retention_takes_effect_without_a_background_worker()
+    {
+        await postgres.StartAsync(Ct);
+        var db = await postgres.CreateDatabaseAsync("his_i_052", Ct);
+        _owned.Add(db);
+        var storage = new StorageNode(db.ConnectionString);
+        _owned.Add(storage);
+        var store = storage.Provider.CreateHistoryStore(storage.Database);
+        var now = Now();
+
+        // As on a server whose workers are all busy: no job of this database starts.
+        await StopSchedulerAsync(db.ConnectionString);
+        await store.EnsureSchemaAsync(now, Ct);
+        await store.EnsureAggregatesSchemaAsync(Ct);
+        static Dictionary<string, TimeSpan> Limits(int events) => new() { ["events"] = TimeSpan.FromDays(events), ["alarms"] = TimeSpan.FromDays(1095), [HistoryAggregates.EventsHourly] = TimeSpan.FromDays(1095) };
+        await store.ApplyRetentionAsync(Limits(365), now, _noArchive, Ct);
+        (await store.WriteEventsAsync([EventRow(now.AddDays(-200)), EventRow(now.AddDays(-20)), EventRow(now.AddDays(-1))], Ct)).ShouldBe(3);
+
+        (await store.ApplyRetentionAsync(Limits(100), now, _noArchive, Ct)).ChunksDropped["events"].ShouldBe(1);
+        (await ScalarAsync<long>(db.ConnectionString, "SELECT count(*) FROM wp_history.events")).ShouldBe(2);
+
+        // What cannot be dropped now does not keep the new limit from being set: its job tries again, and reports.
+        await ExecuteSqlAsync(db.ConnectionString, """
+            DO $$ BEGIN EXECUTE format('CREATE VIEW public.pin AS SELECT * FROM %s', (SELECT c FROM show_chunks('wp_history.events', older_than => INTERVAL '7 days') c LIMIT 1)); END $$
+            """);
+        (await store.ApplyRetentionAsync(Limits(7), now, _noArchive, Ct)).ChunksDropped["events"].ShouldBe(0);
+        (await ScalarAsync<long>(db.ConnectionString, "SELECT count(*) FROM wp_history.events")).ShouldBe(2);
+        (await ScalarAsync<bool>(db.ConnectionString, """
+            SELECT (config->>'drop_after')::interval = INTERVAL '7 days' FROM timescaledb_information.jobs WHERE hypertable_name = 'events' AND proc_name = 'policy_retention'
+            """)).ShouldBeTrue();
     }
 
     [Fact]

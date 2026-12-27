@@ -256,8 +256,18 @@ public sealed class RightsIntegrationTests(PostgresContainerFixture postgres) : 
 
     private static Alarm AlarmOn(DeviceId? device, int priority) => new()
     {
-        Id = AlarmId.New(), RuleId = AlarmRuleId.New(), RuleVersion = 1, RuleKey = "forced", Source = new AlarmSource(device), Partition = 0, State = AlarmState.Active,
-        Priority = priority, InitialPriority = priority, Title = Message.Of("alarms.title"), RaisedAt = Noon, LastOccurrenceAt = Noon,
+        Id = AlarmId.New(),
+        RuleId = AlarmRuleId.New(),
+        RuleVersion = 1,
+        RuleKey = "forced",
+        Source = new AlarmSource(device),
+        Partition = 0,
+        State = AlarmState.Active,
+        Priority = priority,
+        InitialPriority = priority,
+        Title = Message.Of("alarms.title"),
+        RaisedAt = Noon,
+        LastOccurrenceAt = Noon,
     };
 
     [Fact]
@@ -354,7 +364,7 @@ public sealed class RightsIntegrationTests(PostgresContainerFixture postgres) : 
         await a.Store.ReplaceAsync(user, [], Ct);
         await a.Store.ReplaceAsync(template, [Grant(template, "operate.devices.view")], Ct);
         b.Store.GetGrants(user).Count.ShouldBe(1);
-        (await b.Mapping.ApplyTemplateAsync(user, template, Guid.NewGuid(), "CN=Guards", Ct)).Value.ShouldBe(1);
+        (await b.Mapping.ApplyTemplateAsync(user, template, Guid.NewGuid(), "CN=Guards", true, Ct)).Value.ShouldBe(1);
 
         b.Store.GetGrants(user).Single().Permission.Value.ShouldBe("operate.devices.view");
         (await b.Persistence.LoadGrantsAsync(Ct)).Where(g => g.User == user).Single().Permission.Value.ShouldBe("operate.devices.view");
