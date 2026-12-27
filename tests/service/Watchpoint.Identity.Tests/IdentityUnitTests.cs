@@ -653,8 +653,9 @@ public sealed class IdentityUnitTests : IDisposable
         var oldRefresh = signin!.Tokens.RefreshToken;
         var sessionId = signin.Tokens.Session;
 
-        // Legitimate rotation
-        await auth.RefreshAsync(oldRefresh, client, Ct);
+        // Legitimate rotation, whose answer arrived: the new token was used
+        var next = await auth.RefreshAsync(oldRefresh, client, Ct);
+        await auth.RefreshAsync(next.Value.RefreshToken, client, Ct);
 
         // Reusing the old rotated token -> session revoked
         var reuseResult = await auth.RefreshAsync(oldRefresh, client, Ct);

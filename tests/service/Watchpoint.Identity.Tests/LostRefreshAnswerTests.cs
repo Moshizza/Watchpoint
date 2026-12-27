@@ -36,10 +36,15 @@ public sealed class LostRefreshAnswerTests : IDisposable
     {
         var (auth, client, first) = await SignedAsync(kind);
         (await auth.RefreshAsync(first.RefreshToken, client, Ct)).IsSuccess.ShouldBeTrue();
+
+        // For ten seconds it may be a request of the same moment, which gets nothing and ends nothing.
+        _harness.Clock.Advance(TimeSpan.FromSeconds(10));
+        (await auth.RefreshAsync(first.RefreshToken, client, Ct)).Error.Code.Value.ShouldBe(Superseded);
+        _harness.SessionRegistry.IsRevoked(first.Session).ShouldBeFalse();
         _harness.Audit.Of(Repeated).ShouldBeEmpty();
 
         // This answer is lost too: the token of before is still the direct predecessor of the newest one.
-        _harness.Clock.Advance(TimeSpan.FromMinutes(1));
+        _harness.Clock.Advance(TimeSpan.FromSeconds(1));
         (await auth.RefreshAsync(first.RefreshToken, client, Ct)).IsSuccess.ShouldBeTrue();
         _harness.Clock.Advance(TimeSpan.FromMinutes(1));
         var received = await auth.RefreshAsync(first.RefreshToken, client, Ct);
@@ -97,6 +102,7 @@ public sealed class LostRefreshAnswerTests : IDisposable
         _harness.Admissions.Add(refusal);
         var (auth, client, first) = await SignedAsync(ClientKind.Desktop);
         var lost = (await auth.RefreshAsync(first.RefreshToken, client, Ct)).Value;
+        _harness.Clock.Advance(TimeSpan.FromMinutes(1));
         refusal.Now = true;
         (await auth.RefreshAsync(first.RefreshToken, client, Ct)).Error.Code.Value.ShouldBe("maintenance.active");
         refusal.Now = false;

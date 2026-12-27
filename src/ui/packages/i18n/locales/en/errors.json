@@ -440,7 +440,7 @@
     "refresh": {
       "invalid": "Your session has ended; please sign in again.",
       "reused": "Your session was closed for security reasons; please sign in again.",
-      "superseded": "Another tab of this browser has just renewed the session; please try again."
+      "superseded": "The session has just been renewed by another request; please try again."
     },
     "session": {
       "forbidden": "You are not allowed to manage this session.",
