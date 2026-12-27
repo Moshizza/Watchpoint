@@ -28,7 +28,8 @@ public sealed class HistorySeriesHttpTests(ApiNodeFixture node) : IClassFixture<
         var door = devices.First(d => d!.ToJsonString().Contains("\"ac.door", StringComparison.Ordinal))!["id"]!.GetValue<Guid>();
         var (seen, hidden) = (analogs[0], analogs[1]);
 
-        // Two days ago, where the simulator has written nothing: two values in the first minute, none in the second, one in the third.
+        // Two days ago, where the simulator has written nothing: two values in the first minute, none in the second, in which
+        // the device was not reachable, one in the third.
         var now = DateTimeOffset.UtcNow.AddDays(-2);
         var from = new DateTimeOffset(now.UtcTicks - (now.UtcTicks % TimeSpan.TicksPerMinute), TimeSpan.Zero);
         await using (var connection = new NpgsqlConnection(node.ConnectionString))
@@ -37,7 +38,8 @@ public sealed class HistorySeriesHttpTests(ApiNodeFixture node) : IClassFixture<
             await using var seed = new NpgsqlCommand("""
                 INSERT INTO wp_history.property_changes (time, device_id, path, v_num, quality, record_id)
                 SELECT @from + v.after * interval '1 second', d.id, 'measurement.value', v.value, 0, gen_random_uuid()
-                FROM (VALUES (5, 10), (10, 20), (130, 30)) v(after, value), (VALUES (@seen), (@hidden)) d(id)
+                FROM (VALUES (5, 10), (10, 20), (130, 30)) v(after, value), (VALUES (@seen), (@hidden)) d(id);
+                INSERT INTO wp_history.value_gaps SELECT id, '', @from + interval '1 minute', @from + interval '2 minutes' FROM (VALUES (@seen), (@hidden)) d(id)
                 """, connection);
             seed.Parameters.AddWithValue("from", from);
             seed.Parameters.AddWithValue("seen", seen);
