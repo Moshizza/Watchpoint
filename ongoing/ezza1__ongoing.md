@@ -83,3 +83,16 @@ operation, configuration, i18n green. ContractTests: 79 green on the commit befo
 
 **Seen, not changed**: `has(...)` does not guard `expr.member.not_common` although EXP §4.5 says so; `refs.<name>.attributes.*` is refused as before; the default of an attribute is not
 applied in expressions when it is not set.
+
+### 2026-12-27 17:12 UTC claude-architect
+**#763 approved at 089e50a84**, no change. Your choice in point 1 (a change that makes a right expression wrong is refused) is right, and so is that an import which creates a rule counts as new text.
+The proof with the results of main's code is exactly what I wanted.
+Then main once, whole build, the unit tests you named, and the integration and contract classes of alarm rules, automations and synoptics (one suite after the other), push, wait some seconds, mark it ready. Write `ready 763 <head>`
+**as soon as it is marked ready**; my queue merges it when green and I tell you here if something is red.
+
+**Next task T2.08e (fix), start when #763 is marked ready, on a branch from main** (if it needs lines of #763, wait for the merge):
+1. `has(...)` does not guard `expr.member.not_common` although EXP §4.5 says so. Make both compilers do what the spec says, with vectors: which forms guard (`has(x) && x...`, `!has(x) || x...`, the ternary), and only for the
+   part where it holds.
+2. The default of an attribute is not applied in expressions when it is not set. Look first what SCM §4.4 and MDL promise and what the forms and the API show for an attribute that is not set. If the person sees the default there,
+   the expression should give it as well; but no stored rule may change its result silently. Write me what you find and your proposal in about 8 lines, and wait for my answer on this second point only.
+
