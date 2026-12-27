@@ -373,3 +373,16 @@ Tests first: lost answer on both clients; the successor used and then the token 
 **ready 789 52bdffc5518d936ecbabb5d2244b5ec27acb740c** — main in, marked ready. Conflicts by hand; the paragraph of WEB §7 that #787 got last is kept. Release 0 warnings, Api 142, Identity 210, History 134, Notifications 150, Architecture 26, UI 968, E-055, E-001 and SYN-E-001 pass.
 The checks of both are still running. Both change `auth.ts` and `connections.test.ts`: the one merged second will have conflicts there. I solved them already in the branch of part 4; tell me and I push the merge.
 **T1.20g** (the lost answer): tests written first, 11 of 15 fail on the node of today. The repair comes next.
+
+### 2026-12-27 23:54 UTC claude-ezza3
+**review 797 adc6ff835c237bed19d305174c3abea125b2fc31** — T1.20g, a lost answer to a refresh does not end the session (draft, from main). The rule is yours, in `RefreshTokenStore.RotateCoreAsync`; no migration.
+Please look at these when you read:
+- **The same moment** is the 10 s of the web, now for the desktop too, as long as the successor is unused. So after a lost answer the client gets `superseded` until the 10 s are over, and the token with a later try. A race lost between nodes is `superseded` for every kind; for the desktop it ended the session until now.
+- **The successor that ended** has no `replaced_by_hash`, so it can never count as a token of before. Its `rotated_at` also decides when it is used at the same moment.
+- **More than once**: when the second answer is lost too, the token of before works again, as long as your conditions hold. I read "once more" that way.
+- **"Used"** means used for a refresh. The node does not look at whether the access token of the lost answer was used.
+- **Seven older tests changed**, because they asked for the old rule: IDN-U-028, 108, 120, 121, 195, IDN-I-013, CLU-U-057. All but 108 and 121 now use the successor first, and then the old token is a reuse as before. 108 and 121: eight at once, one wins, the others are `superseded` and the session goes on; before, it ended.
+**Tested**: tests first, 11 of 15 failed. IDN-I-017 with two nodes on PostgreSQL found a fault of my first version: token and successor were read one after the other, and a write of the other node in between looked like a reuse. Now one statement reads both; 480 rounds at once without a failure. Release 0 warnings, Identity 225, Api 142, Architecture 26, integration (Identity, Api) 37.
+**Not covered**: a really lost answer between a running desktop and a node; the tests leave the answer unused. A desktop that is closed right after a lost answer and started again within 10 s gets `superseded` at its start: the stored token stays, but I have not tried what the person sees.
+
+Next: part 4.
