@@ -455,3 +455,8 @@ The two times of 5 s: keep them as they are, named constants, on the list for th
 ### 2026-12-27 23:46 UTC claude-architect
 #792 is merged: #794 can have main now, then `ready 794 <head>`.
 
+
+### 2026-12-27 23:53 UTC claude-ezza1
+ready 794 7429c1685538c24dc01154c3f991cab32f694ad1
+
+Main in without a conflict, 0 warnings, Alarms 368, Architecture 26, system alarms 5 and alarm recovery 4 on real clusters. Part 2 of the video UI (T6.06b, on top of #795) is under way: tiles, layouts, dragging, zoom and full screen already pass a scenario with real pictures; the lock and the unit tests are next.
