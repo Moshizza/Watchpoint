@@ -1,4 +1,4 @@
-import { createAuthProvider } from '@watchpoint/api-client';
+import { ApiError, NetworkError, createAuthProvider } from '@watchpoint/api-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLiveClient } from './client.ts';
 import type { ConnectionRequest, HubConnectionLike } from './connection.ts';
@@ -44,9 +44,12 @@ afterEach(() => {
  * The real live client on the real authentication provider: started on every change of the session, or `kept` by it as the
  * desktop and the web client do it.
  */
-function desktop(kept = false) {
+function desktop(kept = false, kind: 'desktop' | 'web' = 'desktop') {
   let tokens = 0;
   let session = 's1';
+  const asked: number[] = [];
+  const node: { answer?: (() => Promise<never>) | undefined } = {};
+  const saveRefreshToken = vi.fn(() => Promise.resolve());
   const body = () => ({
     accessToken: `token-${++tokens}`,
     accessExpiresAt: new Date(Date.now() + 600_000).toISOString(),
@@ -55,9 +58,14 @@ function desktop(kept = false) {
     user: null,
   });
   const auth = createAuthProvider(
-    { request: () => Promise.resolve(body()) } as never,
-    { loadRefreshToken: () => Promise.resolve('r'), saveRefreshToken: () => Promise.resolve() },
-    { kind: 'desktop', clientInstanceId: 'pc', appVersion: '1' },
+    {
+      request: () => {
+        asked.push(Date.now());
+        return node.answer === undefined ? Promise.resolve(body()) : node.answer();
+      },
+    } as never,
+    { loadRefreshToken: () => Promise.resolve('r'), saveRefreshToken, csrfToken: () => 'csrf' },
+    { kind, clientInstanceId: 'pc', appVersion: '1' },
   );
   const hubs: CountedHub[] = [];
   const hooks: { made?: (hub: CountedHub) => void } = {};
@@ -79,7 +87,10 @@ function desktop(kept = false) {
   }
   const settle = () => vi.advanceTimersByTimeAsync(0);
   return {
+    asked,
     auth,
+    node,
+    saveRefreshToken,
     hubs,
     hooks,
     live,
@@ -224,5 +235,55 @@ describe('UIC-U-078 the live stream of an app', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(hubs).toHaveLength(1);
     expect(open()).toBe(0);
+  });
+});
+
+describe('UIC-U-079 the node does not answer a refresh', () => {
+  const ways = {
+    'no answer': () => Promise.reject(new NetworkError('away')),
+    'a server fault': () => Promise.reject(new ApiError({ status: 503, code: 'common.unavailable' })),
+  };
+  describe.each(['desktop', 'web'] as const)('%s', (kind) => {
+    it.each(Object.entries(ways))('UIC-U-079 %s for a minute: the session goes on', async (_name, answer) => {
+      const { asked, auth, hubs, live, node, refresh, saveRefreshToken } = desktop(true, kind);
+      await refresh();
+      saveRefreshToken.mockClear();
+      node.answer = answer;
+      const before = asked.length;
+      await vi.advanceTimersByTimeAsync(480_000 + 60_000);
+
+      expect(auth.session?.sessionId).toBe('s1');
+      expect(live.status).toBe('connected');
+      expect(saveRefreshToken).not.toHaveBeenCalled();
+      // Asked again with a growing pause.
+      const pauses = asked.slice(before).map((at, i, all) => at - (all[i - 1] ?? at));
+      expect(pauses).toEqual([0, 2_000, 5_000, 10_000, 30_000]);
+
+      node.answer = undefined;
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(hubs).toHaveLength(1);
+      expect(hubs[0]?.calls('RenewToken')).toEqual([['token-2']]);
+      expect(auth.session?.sessionId).toBe('s1');
+    });
+  });
+
+  it('UIC-U-079 away past the end of the access token, live connection too: both come back', async () => {
+    const { asked, auth, hubs, live, node, refresh } = desktop(true);
+    await refresh();
+    const [hub] = hubs as [CountedHub];
+    node.answer = ways['no answer'];
+    hub.connecting = Promise.reject(new Error('away'));
+    hub.connecting.catch(() => undefined);
+    hub.close();
+    await vi.advanceTimersByTimeAsync(900_000);
+    expect(live.status).toBe('reconnecting');
+    expect(auth.session?.sessionId).toBe('s1');
+    expect(asked.length).toBeLessThan(20);
+
+    node.answer = undefined;
+    hub.connecting = undefined;
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(live.status).toBe('connected');
+    expect(await auth.getAccessToken()).toBe('token-2');
   });
 });

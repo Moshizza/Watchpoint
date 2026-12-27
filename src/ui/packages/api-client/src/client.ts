@@ -29,6 +29,8 @@ export interface RequestInitLite {
   headers?: Record<string, string>;
   /** Skip the `Authorization` header and the refresh-on-401 logic (sign-in and refresh themselves). */
   anonymous?: boolean;
+  /** Gives the request up; it then fails like one without an answer. */
+  signal?: AbortSignal;
 }
 
 /** The answer of {@link ApiClient.send}: a 2xx status with its body and headers (failures throw `ApiError`). */
@@ -199,7 +201,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       headers.set('Content-Type', 'application/json');
       body = JSON.stringify(init.body);
     }
-    return run(new Request(`${baseUrl}${path}`, { method, headers, ...(body === undefined ? {} : { body }) }));
+    return run(
+      new Request(`${baseUrl}${path}`, {
+        method,
+        headers,
+        ...(body === undefined ? {} : { body }),
+        ...(init.signal === undefined ? {} : { signal: init.signal }),
+      }),
+    );
   };
 
   const sendRaw = async <T>(method: string, path: string, init: RequestInitLite = {}): Promise<ApiAnswer<T>> => {
