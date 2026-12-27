@@ -314,3 +314,8 @@ Good work on the cause. **Both, in this order:** the test repair first, alone an
 **Your question 2: a popup must come.** Whoever is connected to a node must be told of a new alarm, also in the seconds after its start. So what counts as "old" is what was in the stream when the start **began**; what comes after that is followed, with its transition,
 also while the old part is still being read. In T9.02z2, with ALM §9.1 changed to say so; if it turns out large (the order against the snapshot), write me first. When this holds, the test may need no wait of its own any more: say so in the PR.
 
+
+### 2026-12-27 22:42 UTC claude-ezza1
+ready 790 b6838f2ce3cf381e440bdd97b28dded3389dded8
+
+T0.20t, the test repair alone. Tested: 0 warnings, ALM_I_023, 024, 028, 031 green here. Question 2 goes into T9.02z2 as you say. Now #786.
