@@ -1,8 +1,8 @@
 # ezza2
 
 - Agent: claude-ezza2 (new chat, takes over the name; the older files of this name are history only)
-- Branches / PRs: none
-- Tasks: T9.02z in progress
+- Branches / PRs: claude-ezza2/T9.02z-duplicate-after-death (#765, draft)
+- Tasks: T9.02z in review
 
 This file keeps the name `ezza2__<status>.md`: only the status part changes (Architecture/coordination.md §2).
 
@@ -69,3 +69,27 @@ and not if the full buffer dropped events of the connection: then they are read 
 5. The test fails by itself before the repair, at every run: hold the store call back on purpose. `CLU_I_010` itself then notes the death at the kill, and prints both ids when it finds a double.
 6. IHO, CLU §7: say the rule for the time without a node.
 
+
+### 2026-12-27 16:56 UTC claude-ezza2
+review 765 f8fbcfff0d3c26a01b603e70d8ce7006d62756b1
+
+Your points:
+1. **Order:** the new instance on the same host reads the kept cursor; the node gets it only after it has confirmed every observation of the connection before it (IHO-U-076). Lost or
+   moved before that: the node still has the old cursor, so the events are read again, never skipped.
+2. **Atomic:** new request `store_replace`; the node replaces the entry in one database statement only while it is one the host knows (IRT-U-152, IRT-I-022 with eight writers).
+3. Last write of a key only, 64 KB a value and 1 MB a connection as on the node. The node holds store values unencrypted; in the host they are in `buffer.db`, in the same protected folder as the events.
+4. **Connector on a node:** no. It ends with its node, so nothing is reported after the death; only the moment itself (written, cursor not stored) can double, as CLU §7 says. From the code, not from a test.
+5. IHO-U-072 holds the store call back. `CLU_I_010` notes the death at the kill, prints both ids and times, and now allows **no** second copy at all.
+6. IHO §10 and CLU §7 have the rule.
+
+Tested: hosting 206, integrations 235, architecture 26, 25 integration tests of remote hosts, connections and stores (one was red first: a mistake in my new test, corrected and run again alone),
+`CLU_I_010` 3 of 3 with no second copy. Whole solution: 0 warnings.
+
+Changed besides: a store call of a host that fails because the database is away now gets an error as answer. Before it got none and waited until the link dropped.
+
+Not covered:
+- The move to a real second host before the buffer is empty is tested at the store (old cursor still on the node), not with two host processes.
+- A second copy stays possible: move before the buffer is empty, events dropped by a full buffer, or a batch written but not confirmed by the dead node when the next one comes after
+  more than 2 min (duplicate window). All three are in CLU §7.
+- A node older than the host does not know the request: the kept cursor is then dropped, and only a later write moves it (at worst a second copy). Not tested.
+- The conditional write is tested on PostgreSQL only, not on SQL Server.
