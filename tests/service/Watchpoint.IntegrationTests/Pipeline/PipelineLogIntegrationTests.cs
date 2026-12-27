@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
+using NATS.Client.JetStream;
 using NATS.Client.JetStream.Models;
 using NATS.Net;
 using Shouldly;
@@ -529,6 +530,68 @@ public sealed class PipelineLogIntegrationTests(NatsContainerFixture nats)
 
         rig.Received.ShouldBe([1L, .. Enumerable.Range((int)first, 12 - (int)first + 1).Select(n => (long)n)]);
         rig.Rewinds.Count.ShouldBe(1, "one loss, one rewind");
+    }
+
+    [Theory(DisplayName = "PIP_I_035: a record that another reader takes while this one rewinds the consumer is not lost")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PIP_I_035_A_record_taken_by_another_reader_during_a_rewind(bool useReset)
+    {
+        await nats.StartAsync(Ct);
+        var scope = nats.CreateScope($"{nameof(PIP_I_035_A_record_taken_by_another_reader_during_a_rewind)}_{useReset}");
+        await using var writer = await PipelineNode.StartAsync(nats.Url, PipelineNode.OptionsFor(scope), Ct);
+        await using var relay = new StallingRelay(nats.Url);
+        var options = PipelineNode.OptionsFor(scope);
+        options.UseConsumerReset = useReset;
+        await using var node = await PipelineNode.StartAsync(relay.Url, options, Ct);
+        var device = DeviceId.New();
+        await writer.Writer.AppendAsync([.. Enumerable.Range(1, 3).Select(n => writer.Envelope(device, n))], Ct);
+        var settings = new LogConsumerOptions(100, TimeSpan.FromMilliseconds(500), AckWait: TimeSpan.FromSeconds(4));
+
+        // A reader that died with three records in its hands.
+        await using (var dead = writer.Consumers.CreateDurable("shared", LogStream.Log, [RecordKinds.Health], settings))
+        {
+            await foreach (var batch in dead.ReadBatchesAsync(Ct))
+            {
+                batch.Records.Count.ShouldBe(3);
+                break;
+            }
+        }
+
+        // The reader before this one, on its way out: its request waits at the server. It takes what it gets and is gone.
+        await using var client = new NatsClient(nats.Url);
+        var shared = await client.CreateJetStreamContext().GetConsumerAsync(writer.StreamName(LogStream.Log), "shared", Ct);
+        var leaving = Task.Run(async () => await shared.NextAsync<byte[]>(opts: new NatsJSNextOpts { Expires = TimeSpan.FromSeconds(30) }, cancellationToken: Ct), Ct);
+        await Eventually.UntilAsync(async () =>
+        {
+            await shared.RefreshAsync(Ct);
+            return shared.Info.NumWaiting == 1;
+        }, TestTimeouts.Container, "the request of the leaving reader waits", ct: Ct);
+
+        // This one finds what the dead one left and begins again after the last acknowledged record. The answer of the server takes a while.
+        var rewinding = relay.StallOnAsync(useReset ? "CONSUMER.RESET." : "CONSUMER.DELETE.");
+        List<long> received = [];
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        await using var consumer = node.Consumers.CreateDurable("shared", LogStream.Log, [RecordKinds.Health], settings);
+        var reading = Task.Run(async () =>
+        {
+            await foreach (var batch in consumer.ReadBatchesAsync(stop.Token))
+            {
+                received.AddRange(batch.Records.Select(node.NumberOf));
+                await batch.AckAsync(stop.Token);
+            }
+        }, Ct);
+        await rewinding.WaitAsync(TestTimeouts.Container, Ct);
+        if (useReset)
+        {
+            (await leaving.WaitAsync(TestTimeouts.Container, Ct)).ShouldNotBeNull();
+        }
+
+        relay.Resume();
+        await Eventually.UntilAsync(() => received.Count >= 3, TestTimeouts.Container, "every record arrives", ct: Ct);
+        received.ShouldBe([1L, 2L, 3L]);
+        await stop.CancelAsync();
+        await reading;
     }
 
     /// <summary>A durable consumer whose connection to the server can stall, and a writer whose connection does not.</summary>
