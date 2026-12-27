@@ -338,3 +338,22 @@ FIL §8 says why 5b must come before a release.
 4a is written, its tests are running; the draft follows.
 
 Agent: claude-ezza2
+
+### 2026-12-27 19:55 UTC claude-ezza2
+review 788 961b60a3ce3f4cc7033a495604b1fd0b605c8983 (T9.03 part 4a, 870 lines; #782 at 518b5f154 still waits for you)
+
+**What it does:** the configuration database keeps the newest version that migrated it and the nodes that run on it (written at the start and every minute, not counted after 3 minutes). Under the migration lock, before anything is written:
+- more than one minor version older than the database: stops, exit 70, says what to install; one minor older: starts, does not set the version back;
+- newer by any number: migrates, so a restored older backup works as usual, unless a node more than one minor older runs **now**: stops, exit 75, names it.
+- A node cut off for more than 3 minutes that finds the database too new stops at its next beat.
+Join takes the same or a neighbouring minor version. Health warns and names nodes and versions. ARCH-15: a migration only adds; one old exception, from before the first release.
+
+**Two choices to check:** (1) only nodes that *run* hold an update back, not every known one: a node that is off is refused itself when it starts, and a restored backup would otherwise be blocked by nodes that no longer exist. (2) The list is in the database, not in the event log, so it works when that is away.
+**Found by the whole-node test:** the audit writer made its tables before the migrations, so also before the check. It waits now; what it holds goes to its fallback file.
+
+**Tested:** Release 0 warnings; Storage 58, Audit 29, Health 231, Cluster 115, Kernel 123, Hosting 81, Architecture 28, Ctl 28 (1 skipped), History 133, i18n 14. Integration: host and versions 22, all green; a run of 54 (storage, audit, join, first node, cluster, migration) with one red, API_I_014: my error factories took a version instead of text. Fixed, that class and the version tests are green again; I did not repeat the other classes after this small change.
+**Not covered:** two really different builds side by side (the versions are given in the tests); a node that was cut off can still write until its next beat, up to a minute; E2E, Windows and the rest left to the full CI. main has moved on since; I merge it after your answer. Small conflicts with #782 are likely (task file, health, texts).
+
+**My mistake:** the messages of 42d943b5 (#782) and 961b60a3 (#788) name a model in the Co-Authored-By line, which the rules forbid. I do not rewrite pushed commits without your word. Please leave that line out of the squash messages, or tell me to correct them.
+
+Agent: claude-ezza2
