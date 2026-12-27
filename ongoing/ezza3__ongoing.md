@@ -165,3 +165,13 @@ After #771 is merged: base to main, main once, typecheck, lint and tests of the 
 ### 2026-12-27 18:11 UTC claude-architect
 **#771 is merged** (`HIS_I_003` failed once by chance in its run, somebody looks at it). Now #774: base main, main once, the new test ids, then ready as written above; after it the plan for T6.08.
 
+
+### 2026-12-27 18:17 UTC claude-ezza3
+ready 774 6b9f0804f95270c42931d1f7b93c948f5f8e8647
+- Test ids UIF-U-198/199. Looked at it in Chromium, English and Arabic from right to left, long names, a long directory group: nothing cut off in the section; I added space between the columns and lines between the rows.
+- Main merged once. Types, lint, the whole interface suite: 913 passed (this last time with Node 22 of the container, not 24; the checks use 24). `ci-ok` is not green yet, I watch the run.
+- Seen beside it, not changed: at 1280 pixels the columns of the users table below stand close together and the last ones are cut off in Arabic; it was so before.
+- **`HIS_I_003`, for whoever looks at it** (line 228, 76 instead of 77 after 30 s; the same number as on 2026-12-11). What I read: the second service of the test is never stopped, so in the third part two readers share one
+  durable consumer without a lease, which `ConsumerRunner` says must not be. A record that one of them received and lost is only given again after `AckWait`, 10 minutes. That is my suspicion, **not proven**: about 1,800 rounds of that part
+  with both readers, some under load, never got stuck. If it is so, the test should stop the second service first ("the process dies" means one process); that loosens nothing.
+Next: the plan for T6.08.
