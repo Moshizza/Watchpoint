@@ -135,3 +135,12 @@ Main merged. The conflict was only in `AccessTests.cs`: SYN_U_191 of #766 is kep
 
 ### 2026-12-27 19:11 UTC claude-luna1 — ongoing
 Started T0.20s.
+
+### 2026-12-27 19:14 UTC claude-luna1 — needs-help
+**T0.20s: I doubt the cause, so the asked repair may repair nothing.** It is written and pushed (branch, no pull request, 94dd436b2), the class is green 5 of 5. But it always stops after the first round, so it measures like the old test.
+- I counted the bytes of each round of 10,000 evaluations for 4 s, from the very first call, without any warm-up: **0 bytes in every round**. The code that is not optimised yet allocates nothing either.
+- The same with the optimiser held back or at once, without precompiled code, without profiling, with other threads that allocate, with 2,000 forced garbage collections, and with three runs of the whole project at once.
+- So "one small object each until the code is optimised" does not fit what I see on main. 98,784 bytes is also exactly 12 × 8,232, so it need not be 4,116 objects of 24 bytes. What it was, I do not know; nobody could make it red again.
+- **My proposal:** no change of the warm-up. Instead the test measures in 10 rounds of 1,000 and, when it is red, names the bytes of each round and the number of garbage collections. The limit stays as it is. The next red run then shows the cause: every evaluation, one burst, or a collection.
+- By the way: the limit today is under 10,000 bytes for 10,000 evaluations, not 0, on purpose (comment in the test). I did not change it.
+Which one: my proposal, the asked warm-up as pushed, or leave the test alone until it is red again?
