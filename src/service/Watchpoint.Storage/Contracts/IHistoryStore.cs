@@ -106,6 +106,37 @@ public interface IHistoryStore
     /// <exception cref="HistoryQueryTimeoutException">The statement timeout elapsed.</exception>
     Task<IReadOnlyList<HistorySeriesRow>> QuerySeriesAsync(HistorySeriesRequest request, TimeSpan timeout, CancellationToken ct);
 
+    /// <summary>Reads what is needed to say which value held in a bucket without a row: one query for the values before the period, one for the gaps.</summary>
+    /// <param name="request">The request.</param>
+    /// <param name="timeout">The statement timeout.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The values and gaps.</returns>
+    /// <exception cref="HistoryQueryTimeoutException">The statement timeout elapsed.</exception>
+    Task<HistoryKnown> QueryKnownAsync(HistoryKnownRequest request, TimeSpan timeout, CancellationToken ct);
+
+    /// <summary>Stores gaps (spec HIS §5.1). Written twice, the same batch changes nothing.</summary>
+    /// <param name="ends">The ends of gaps stored earlier; applied first.</param>
+    /// <param name="gaps">The new gaps. One that lasts is left out while the entity and path have one already.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task.</returns>
+    Task WriteGapsAsync(IReadOnlyList<HistoryGapEnd> ends, IReadOnlyList<HistoryGap> gaps, CancellationToken ct);
+
+    /// <summary>Returns the entity and path of every gap that lasts.</summary>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The keys.</returns>
+    Task<IReadOnlyList<(Guid EntityId, string Path)>> GetOpenGapsAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Says that history has recorded up to a time. When it had said so last more than <paramref name="tolerance"/> before
+    /// <paramref name="runningSince"/>, no node ran in between: that is a gap of everything.
+    /// </summary>
+    /// <param name="until">The time up to which the log is written.</param>
+    /// <param name="runningSince">Since when this node runs.</param>
+    /// <param name="tolerance">A pause that is no gap.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task.</returns>
+    Task RecordedAsync(DateTimeOffset until, DateTimeOffset runningSince, TimeSpan tolerance, CancellationToken ct);
+
     /// <summary>Statistics of the alarms a filter selects, per period and group.</summary>
     /// <param name="request">The request.</param>
     /// <param name="timeout">The statement timeout.</param>

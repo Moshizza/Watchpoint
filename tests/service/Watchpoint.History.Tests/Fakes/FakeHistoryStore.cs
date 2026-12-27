@@ -125,6 +125,21 @@ internal sealed class FakeHistoryStore : IHistoryStore
 
     public List<HistoryAlarmStatsRequest> AlarmStatsRequests { get; } = [];
 
+    public List<(IReadOnlyList<HistoryGapEnd> Ends, IReadOnlyList<HistoryGap> Gaps)> GapWrites { get; } = [];
+
+    /// <summary>The gaps that last when a node begins to record.</summary>
+    public List<(Guid EntityId, string Path)> OpenGaps { get; } = [];
+
+    public List<(DateTimeOffset Until, DateTimeOffset RunningSince)> Recorded { get; } = [];
+
+    public Task<HistoryKnown> QueryKnownAsync(HistoryKnownRequest request, TimeSpan timeout, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task WriteGapsAsync(IReadOnlyList<HistoryGapEnd> ends, IReadOnlyList<HistoryGap> gaps, CancellationToken ct) => Write(() => GapWrites.Add((ends, gaps)), 0);
+
+    public Task<IReadOnlyList<(Guid EntityId, string Path)>> GetOpenGapsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<(Guid, string)>>([.. OpenGaps]);
+
+    public Task RecordedAsync(DateTimeOffset until, DateTimeOffset runningSince, TimeSpan tolerance, CancellationToken ct) => Write(() => Recorded.Add((until, runningSince)), 0);
+
     public Task<IReadOnlyList<HistoryAlarmStatsRow>> AlarmStatsAsync(HistoryAlarmStatsRequest request, TimeSpan timeout, CancellationToken ct)
     {
         AlarmStatsRequests.Add(request);

@@ -233,7 +233,10 @@ public sealed record HistorySeriesRequest(Guid DeviceId, string Path, DateTimeOf
 /// <param name="Avg">Bucket average.</param>
 /// <param name="Max">Bucket maximum.</param>
 /// <param name="Count">Number of stored points (1 for raw points).</param>
-public sealed record HistorySeriesRow(DateTimeOffset Time, decimal? VNum, string? VText, bool? VBool, string? VJson, decimal? Min, decimal? Avg, decimal? Max, int Count);
+/// <param name="Last">The number of the last row of the bucket; <see langword="null"/> when that row has none or its quality was not good.</param>
+/// <param name="LastAt">The time of that row; in an hour read from the aggregate the start of the hour.</param>
+public sealed record HistorySeriesRow(DateTimeOffset Time, decimal? VNum, string? VText, bool? VBool, string? VJson, decimal? Min, decimal? Avg, decimal? Max, int Count,
+    decimal? Last = null, DateTimeOffset? LastAt = null);
 
 /// <summary>A filter of a count request: the column holds one of the values (as text).</summary>
 /// <param name="Column">A whitelisted column (<see cref="HistoryCountColumns"/>).</param>

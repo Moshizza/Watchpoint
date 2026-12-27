@@ -53,6 +53,15 @@ internal sealed class LazyHistoryStore(Func<IHistoryStore> create, HistoryConfig
     public Task<IReadOnlyList<HistorySeriesRow>> QuerySeriesAsync(HistorySeriesRequest request, TimeSpan timeout, CancellationToken ct) =>
         Inner.QuerySeriesAsync(request, timeout, ct);
 
+    public Task<HistoryKnown> QueryKnownAsync(HistoryKnownRequest request, TimeSpan timeout, CancellationToken ct) => Inner.QueryKnownAsync(request, timeout, ct);
+
+    public Task WriteGapsAsync(IReadOnlyList<HistoryGapEnd> ends, IReadOnlyList<HistoryGap> gaps, CancellationToken ct) => Inner.WriteGapsAsync(ends, gaps, ct);
+
+    public Task<IReadOnlyList<(Guid EntityId, string Path)>> GetOpenGapsAsync(CancellationToken ct) => Inner.GetOpenGapsAsync(ct);
+
+    public Task RecordedAsync(DateTimeOffset until, DateTimeOffset runningSince, TimeSpan tolerance, CancellationToken ct) =>
+        Inner.RecordedAsync(until, runningSince, tolerance, ct);
+
     public Task<IReadOnlyList<HistoryAlarmStatsRow>> AlarmStatsAsync(HistoryAlarmStatsRequest request, TimeSpan timeout, CancellationToken ct) =>
         Inner.AlarmStatsAsync(request, timeout, ct);
 

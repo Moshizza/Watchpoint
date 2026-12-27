@@ -8,7 +8,10 @@ using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.History.Internal.Writers;
 
-/// <summary>Applies the history policy to <c>property</c> records and stores the ones it keeps (spec HIS §6).</summary>
+/// <summary>
+/// Applies the history policy to <c>property</c> records and stores the ones it keeps (spec HIS §6); from these and the <c>health</c> records
+/// it finds the times in which a number was not known (§5.1). One consumer reads both, so neither is ahead of the other.
+/// </summary>
 internal sealed class PropertyWriter(
     ILogRecordTypeRegistry registry,
     IHistoryEnrichment enrichment,
@@ -16,6 +19,7 @@ internal sealed class PropertyWriter(
     LastStoredCache cache,
     Privacy.PersonalFields personal,
     IHistoryStore store,
+    Gaps.GapRecorder gaps,
     ILogger logger,
     string consumer)
 {
@@ -27,37 +31,50 @@ internal sealed class PropertyWriter(
     {
         await policies.RefreshAsync(ct).ConfigureAwait(false);
         List<(HistoryPropertyRow Row, PropertyHistoryPolicy Policy)> candidates = [];
+        List<Gaps.KnownFrom> known = [];
         foreach (var record in records)
         {
             var envelope = record.Envelope;
+            if (envelope.Kind == RecordKinds.Health && (envelope.Dev?.Value ?? envelope.Srv?.Value) is { } entity)
+            {
+                if (Body<HealthRecordBody>(record) is { } health)
+                {
+                    known.Add(new(entity, HistoryGaps.Unreachable, health.Connectivity is Connectivity.Online or Connectivity.Degraded, envelope.Ts, record.Sequence));
+                }
+
+                continue;
+            }
+
             if (envelope.Kind != RecordKinds.Property || envelope.Dev is not { } device)
             {
                 continue;
             }
 
-            PropertyRecordBody body;
-            try
+            if (Body<PropertyRecordBody>(record) is not { } body)
             {
-                body = record.BodyAs<PropertyRecordBody>(registry);
-            }
-            catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException)
-            {
-                HistoryLog.RecordSkipped(logger, consumer, envelope.Id, envelope.Kind, ex.GetType().Name);
                 continue;
             }
 
             var source = enrichment.ForDevice(device);
             var policy = source is null ? PropertyHistoryPolicy.EveryChange : policies.Resolve(device, source.TypeRef, body.Path);
+            var columns = ValueColumns.From(WithoutPersonal(body.Path, body.Value));
+            if (source is not null && policies.IsNumber(source.TypeRef, body.Path))
+            {
+                // With mode "none" the value is not known from its first change on: until then the one stored before holds.
+                known.Add(new(device.Value, body.Path, body.Quality == Quality.Good && columns.Num is not null && policy.Mode != HistoryMode.None, envelope.Ts, record.Sequence));
+            }
+
             if (policy.Mode is HistoryMode.None or HistoryMode.Periodic)
             {
                 continue;
             }
 
-            var columns = ValueColumns.From(WithoutPersonal(body.Path, body.Value));
             candidates.Add((
                 new HistoryPropertyRow(envelope.Ts, device.Value, body.Path, columns.Num, columns.Text, columns.Bool, columns.Json, (short)body.Quality, envelope.Src, envelope.Id),
                 policy));
         }
+
+        await gaps.ApplyAsync(known, ct).ConfigureAwait(false);
 
         // The latest stored row of every deadband property seen for the first time since start (or since the cache was emptied).
         var overlay = new Dictionary<(Guid Device, string Path), HistoryPropertyRow>();
@@ -99,6 +116,20 @@ internal sealed class PropertyWriter(
         }
 
         return written;
+    }
+
+    private TBody? Body<TBody>(LogRecord record)
+        where TBody : class
+    {
+        try
+        {
+            return record.BodyAs<TBody>(registry);
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+        {
+            HistoryLog.RecordSkipped(logger, consumer, record.Envelope.Id, record.Envelope.Kind, ex.GetType().Name);
+            return null;
+        }
     }
 
     /// <summary>
