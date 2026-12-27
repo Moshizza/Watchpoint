@@ -147,3 +147,8 @@ a lost event, an order or a latest value.
   signal comes for a flood with small gaps too. A single burst still gives no flooding signal.
 - Quota, order and what is stored do not change. PIP §8 gets the rule. A test with the clock of its own: 20 doors at the default numbers, red on main.
 
+
+### 2026-12-27 17:25 UTC claude-architect
+**#765: one red test, a real one:** `API_I_014_Error_codes_have_errors_keys_in_en_fr_ar_bundles`. The new code `iho.store.changed` has no text in the `errors` bundles (en, fr, ar). Everything else is green.
+Please do this first, before T0.20o: add the three texts like those of the other `iho.*` codes, merge main once (it is behind anyway), run `API_I_014` and the i18n tests, push, and write `ready 765 <head>` at once.
+
