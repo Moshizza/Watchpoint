@@ -633,6 +633,8 @@ Errors: `cluster.disabled`, `cluster.no_quorum`, `cluster.join.token_invalid`, `
 | 3558 | Information | The licence covers this node: it is not on standby any more |
 | 3559 | Warning | No other node can work: this one takes over although it is on standby |
 | 3560 | Information | This node is on standby and has given its work back |
+| 3561 | Warning | The bucket {Bucket} that carries files between the nodes does not answer, it is made again |
+| 3562 | Information | Parts of a file that was not sent stay in the bucket {Bucket} for an hour at most |
 
 Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quorum` (gauge),
 `watchpoint.cluster.leases.owned` (gauge per node), `watchpoint.cluster.failover.duration`

@@ -383,6 +383,11 @@ Errors: `files.file.not_found`, `files.file.referenced`, `files.category.unknown
 | 2334 | Error | File collection or integrity check failed |
 | 2335 | Error | The file directory {Directory} does not belong to this database … set Files:AdoptStore to {Value} |
 | 2336 | Error | {Orphans} of {Total} blobs have no file in the database: they are kept |
+| 2337 | Warning | Content {Sha256} could not be {What} for a copy, tried again |
+| 2338 | Warning | Content {Sha256} is not on this disk any more, or is damaged: it is fetched from another node |
+| 2339 | Debug | The other nodes cannot be reached for file copies |
+| 2340 | Error | This node takes no more copies of files: the free disk space is at the reserve |
+| 2341 | Error | Copying files failed, tried again |
 
 Metrics: `watchpoint.files.bytes` (gauge per category), `watchpoint.files.uploads` (counter,
 result), `watchpoint.files.downloads` (counter, category).
