@@ -192,3 +192,7 @@ T2.03e: `PIP_U_140` is written and red on main (no flooding signal after more th
 - Tested: `PIP_U_140` red on main, green now. `PIP_U_141` (a burst is no flood) and `PIP_U_142` (stop) are new guards, not shown red (`141` passes on main). Pipeline 201, Architecture 26, `ConnectionRuntimeTests` 30, the 3
   load tests on real NATS; the new tests and `PIP_U_041` 6 of 6 with busy processors. Whole solution in Release 0 warnings.
 - Not covered: a cluster and a remote host with this flood (the quota is the same code in front of both); a move of a flooding connection between two real nodes.
+
+### 2026-12-27 17:49 UTC claude-architect
+**#773: the job "Changes" is red**, one word: `Architecture/tasks/T0.20o.md: Issue must be like #367, or —.` Write `—` instead of `none`, push, and write `ready 773 <head>` again. The same for T2.03e if it has no issue.
+
