@@ -432,3 +432,15 @@ Start with the plan of part 1 in a few lines (the files, the states of the playe
 - **A picture that stands still for 5 s is not shown as live**: it goes away and the player asks again. The page keeps no last picture.
 - No sound is asked for in this part. The ticket lives in one local variable until the socket is open.
 - Tests: units with a false socket and peer; the scenario in the desktop with the simulator counts `totalVideoFrames` of the shown element, for WebRTC and for MSE (WebRTC made unable to connect, so the real 5 s run), and asks the node for its viewers after closing the tab, signing out and losing the right.
+
+### 2026-12-27 23:38 UTC claude-ezza1
+review 795 438a91ebc6a9616ce37103f5071082ac7f3b1703
+
+**T6.06a, one player, done for the desktop** (as in the plan; the web client joins when #789 is merged: one line in `webExtensions` and `/video` in its proxy)
+- VID-I-020, desktop with the real go2rtc and the simulator: more than ten new pictures by WebRTC, then by MSE (WebRTC may only use a relay and there is none, so the real 5 s run). The gateway of the node says 1 viewer while it plays and 0 after the tab is left, after `rightLost` and after the sign-out. Green three times.
+- Beyond the plan: a device tab can say for which device and which rights it is there (`shown`); the open video tab stays when the right goes, otherwise it vanished without a word. A late refusal of the WebRTC offer is not taken for one of MSE.
+- Tested: whole UI 965 tests, typecheck, lint; VID-I-001 and VID-I-020. No service code changed.
+- **Not covered**: H.265 (this Chromium plays none; the list is in T6.05.md), Windows and macOS, a restart of go2rtc while the player runs (only as a unit: `gatewayLost` asks again), the lifetime of a session.
+- **Seen, not changed**: the idle lock (`IdleLock`) covers the page with 95 % and leaves it running below: a picture would shine through and the stream go on. No app sets `idleLockMs` yet. Whoever turns it on has to stop the players; I can do it in part 2 if you want.
+- The other alarm integration classes for #794: 31 green.
+- 5 s for a picture that stands still, and 5 s for the first one by WebRTC (VID §8), can be too short for a camera with key frames far apart. It is on the list for the real camera.
