@@ -55,6 +55,24 @@ public sealed class PipelineStatisticsTests
         (await source.ReadAsync(Ct)).ShouldBeNull();
     }
 
+    [Fact]
+    public async Task PIP_U_138_Marks_do_not_count_in_the_rate_of_the_log()
+    {
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 3, 1, 10, 0, 0, TimeSpan.Zero));
+        var broker = new FakeStatistics();
+        var source = new EventLogStatisticsSource(broker, new PipelineOptions { MinStreamBytes = 64 }, time);
+        broker.Sample = broker.Sample with { StreamBytes = 1000, StreamMessages = 15, StreamMarks = 5, StreamLastSequence = 15 };
+        await source.ReadAsync(Ct);
+
+        time.Advance(TimeSpan.FromMinutes(1));
+        broker.Sample = broker.Sample with { StreamMessages = 25, StreamMarks = 15, StreamLastSequence = 25 };
+        (await source.ReadAsync(Ct))!.IngestBytesPerSecond.ShouldBe(0, "only marks were written");
+
+        time.Advance(TimeSpan.FromMinutes(1));
+        broker.Sample = broker.Sample with { StreamLastSequence = 85 };
+        (await source.ReadAsync(Ct))!.IngestBytesPerSecond.ShouldBe(50, "60 records of 100 bytes in 120 s");
+    }
+
     private sealed class FakeStatistics : ILogBrokerStatistics
     {
         public bool IsConnected { get; set; } = true;

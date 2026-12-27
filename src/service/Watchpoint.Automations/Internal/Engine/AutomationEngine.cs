@@ -12,6 +12,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Registry.Contracts;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Automations.Internal.Engine;
@@ -323,8 +324,9 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
         /// <param name="request">The sequence of the request in <c>WP_LOG</c>; 0 for a start by hand.</param>
         private async Task DecideAsync(RunStart start, long request)
         {
+            var live = await engine._catalog.InForceAsync(start.Automation, start.Version, ct).ConfigureAwait(false);
             var compiled = await FindAsync(start).ConfigureAwait(false);
-            if (RefusalOf(start, compiled) is { } refusal)
+            if (RefusalOf(start, live, compiled) is { } refusal)
             {
                 await SkipAsync(start, refusal, request).ConfigureAwait(false);
                 return;
@@ -377,9 +379,9 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
         }
 
         /// <summary>Why a start does not run, whatever else runs.</summary>
-        private string? RefusalOf(RunStart start, CompiledAutomation? compiled)
+        private string? RefusalOf(RunStart start, LiveAutomation? live, CompiledAutomation? compiled)
         {
-            if (!engine._catalog.All.TryGetValue(start.Automation, out var live))
+            if (live is null)
             {
                 return AutomationErrors.AutomationDeleted;
             }
@@ -413,8 +415,9 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
             while (Store.Queued().FirstOrDefault(q => q.Automation == automation && q.Key == key) is { } next
                 && !Store.Open().Any(r => r.Automation == automation && r.Key == key))
             {
+                var live = await engine._catalog.InForceAsync(next.Automation, next.Version, ct).ConfigureAwait(false);
                 var compiled = await FindAsync(next).ConfigureAwait(false);
-                if ((Store.IsCancelled(next.Run) ? AutomationErrors.RunCancelled : RefusalOf(next, compiled)) is { } refusal)
+                if ((Store.IsCancelled(next.Run) ? AutomationErrors.RunCancelled : RefusalOf(next, live, compiled)) is { } refusal)
                 {
                     await SkipAsync(next, refusal, 0).ConfigureAwait(false);
                 }
@@ -598,7 +601,7 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                 return;
             }
 
-            engine._catalog.All.TryGetValue(run.Automation, out var live);
+            var live = await engine._catalog.InForceAsync(run.Automation, run.Version, ct).ConfigureAwait(false);
             if (await engine._catalog.FindAsync(run.Automation, run.Version, ct).ConfigureAwait(false) is not { } compiled)
             {
                 await FinishAsync(run, live is null ? new RunEvent.Finished(RunStatus.Cancelled, AutomationErrors.AutomationDeleted, null, PlaceOf(run))
@@ -862,7 +865,8 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                     return new StepResult(0, 0, AutomationErrors.StepOutcomeUnknown, Run: run);
                 }
 
-                if (Request(own, call, step.Run, began, out var refusal) is not { } request)
+                var live = await engine._catalog.InForceAsync(call.Automation, 0, ct).ConfigureAwait(false);
+                if (Request(own, call, live, step.Run, began, out var refusal) is not { } request)
                 {
                     return new StepResult(0, 0, refusal);
                 }
@@ -914,10 +918,10 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
         }
 
         /// <summary>The request for another automation; <see langword="null"/> when it cannot be started now, whatever was published.</summary>
-        private StartRequestedBody? Request(Automation own, EffectRequest.Start call, AutomationRunId from, DateTimeOffset at, out string? refusal)
+        private StartRequestedBody? Request(Automation own, EffectRequest.Start call, LiveAutomation? live, AutomationRunId from, DateTimeOffset at, out string? refusal)
         {
             refusal = null;
-            if (!engine._catalog.All.TryGetValue(call.Automation, out var live))
+            if (live is null)
             {
                 refusal = AutomationErrors.AutomationDeleted;
             }

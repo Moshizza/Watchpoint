@@ -6,6 +6,8 @@ namespace Watchpoint.Pipeline.Internal.Log;
 /// <summary>Stream names and subjects of the event log (spec PIP §5.1), with the configured prefixes.</summary>
 internal sealed class LogNaming(string subjectPrefix, string streamPrefix)
 {
+    private const string Mark = "._end";
+
     public LogNaming(PipelineOptions options)
         : this(options.SubjectPrefix, options.StreamPrefix)
     {
@@ -28,6 +30,19 @@ internal sealed class LogNaming(string subjectPrefix, string streamPrefix)
     public string Subject(LogStream stream, int partition, string kind) => stream == LogStream.Log
         ? string.Create(CultureInfo.InvariantCulture, $"{Root(stream)}.{CheckPartition(partition):00}.{kind}")
         : Root(stream) + "." + kind;
+
+    /// <summary>
+    /// The subject of the marks that prove the end of a quiet stream (spec PIP §5.4): <c>wp.log._end</c>. No kind of a record begins with an
+    /// underscore. Only a filter for everything of a stream matches it, so <see cref="IsMark"/> is asked wherever records are made of messages.
+    /// </summary>
+    public string MarkSubject(LogStream stream) => Root(stream) + Mark;
+
+    /// <summary>The same by the name of the stream; <see langword="null"/> for a stream that is not of the log.</summary>
+    public string? MarkSubject(string streamName) =>
+        Enum.GetValues<LogStream>().Where(s => StreamName(s) == streamName).Select(MarkSubject).FirstOrDefault();
+
+    /// <summary>Whether a message is a mark: it is no record, and nothing is missing where it stands.</summary>
+    public static bool IsMark(string subject) => subject.EndsWith(Mark, StringComparison.Ordinal);
 
     /// <summary>The filter of one partition: <c>wp.log.&lt;pp&gt;.&gt;</c>.</summary>
     public string PartitionFilter(int partition) =>

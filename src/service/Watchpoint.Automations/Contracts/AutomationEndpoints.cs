@@ -9,7 +9,9 @@ using Watchpoint.Automations.Internal.Control;
 using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Automations.Internal.Engine;
 using Watchpoint.Automations.Internal.History;
+using Watchpoint.Automations.Internal.Trial;
 using Watchpoint.Automations.Internal.Triggers;
+using Watchpoint.Configuration.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -31,6 +33,12 @@ public static class AutomationPermissions
 
     /// <summary>Answer the questions of automations.</summary>
     public const string Answer = "automations.answer";
+
+    /// <summary>See the configuration of automations.</summary>
+    public const string ConfigView = "config.automations.view";
+
+    /// <summary>Change the configuration of automations.</summary>
+    public const string ConfigEdit = "config.automations.edit";
 }
 
 /// <summary>The HTTP endpoints of the automations (spec AUT §11). The documents are edited through the drafts of the configuration.</summary>
@@ -48,6 +56,12 @@ public static class AutomationEndpoints
         var automations = endpoints.MapGroup("/api/v1/automations").WithTags("Automations");
         automations.MapGet("/", List).RequirePermission(AutomationPermissions.View).OperationRead().WithName("Automations_List").WithSummary("The published automations the caller may see");
         automations.MapPost("/{id:guid}/start", StartAsync).RequirePermission(AutomationPermissions.Run).WithName("Automations_Start").WithSummary("Start an automation by hand");
+        automations.MapPost("/{id:guid}/hook-secret", MakeHookSecretAsync).RequirePermission(AutomationPermissions.ConfigEdit).ConfigurationEndpoint().WithName("Automations_MakeHookSecret")
+            .WithSummary("Make the secret of a webhook, shown once; an older one counts no more");
+        automations.MapPost("/{id:guid}/test", Test).RequirePermission(AutomationPermissions.ConfigEdit).ConfigurationEndpoint().Heavy().WithName("Automations_Test")
+            .WithSummary("Go through an automation, published or not, without doing anything");
+        automations.MapPost("/hooks/{id:guid}", TakeHookAsync).AllowAnonymous().WithMetadata(new RequestSizeLimitAttribute(AutomationHooks.MaxBody)).WithName("Automations_Hook")
+            .WithSummary("Start an automation from another system (signature validated)");
         var runs = endpoints.MapGroup("/api/v1/automation-runs").WithTags("Automations");
         runs.MapGet("/", ListRunsAsync).RequirePermission(AutomationPermissions.View).WithPaging().OperationRead().WithName("AutomationRuns_List").WithSummary("Runs and starts that did not run, the newest first");
         runs.MapGet("/{id:guid}", GetRunAsync).RequirePermission(AutomationPermissions.View).OperationRead().WithName("AutomationRuns_Get").WithSummary("A run with its steps");
@@ -64,6 +78,14 @@ public static class AutomationEndpoints
             .RequirePermission(AutomationPermissions.Answer).WithName("AutomationTasks_Answer").WithSummary("Answer a question of an automation: the first answer counts");
         return endpoints;
     }
+
+    /// <summary>The body of <c>hook-secret</c>.</summary>
+    internal sealed record HookSecretBody(string? StepUpToken);
+
+    /// <summary>The secret of a webhook.</summary>
+    /// <param name="Path">Where to send to.</param>
+    /// <param name="Secret">The secret: it cannot be read again.</param>
+    internal sealed record HookSecretDto(string Path, string Secret);
 
     /// <summary>The body of <c>answer</c>.</summary>
     internal sealed record AnswerBody(string? Answer);
@@ -199,6 +221,166 @@ public static class AutomationEndpoints
     {
         var started = await control.StartAsync(AutomationId.From(id), new StartByHand(body?.Parameters, body?.StepUpToken, body?.ClientKey), CallerOf(http), ct).ConfigureAwait(false);
         return HttpResults.From(started, run => Results.Json(new StartedDto(run.Value), ApiJson.Options, statusCode: StatusCodes.Status202Accepted));
+    }
+
+    private static async Task<IResult> MakeHookSecretAsync(Guid id, HookSecretBody? body, HttpContext http, [FromServices] AutomationHooks hooks, CancellationToken ct) =>
+        HttpResults.From(await hooks.MakeSecretAsync(AutomationId.From(id), body?.StepUpToken, CallerOf(http), ct).ConfigureAwait(false),
+            secret => ApiResults.Ok(new HookSecretDto(AutomationHooks.PathOf(AutomationId.From(id)), secret)));
+
+    /// <summary>The body of <c>test</c>.</summary>
+    /// <param name="Document">The document to go through; without it the published one.</param>
+    /// <param name="Trigger">The values of <c>trigger</c>: <c>device</c>, and what the trigger gives (<c>payload</c>, <c>parameters</c>, …).</param>
+    /// <param name="Steps">What steps give, by step; the others do what they should.</param>
+    internal sealed record TestBody(JsonElement? Document, JsonElement? Trigger, IReadOnlyDictionary<string, TestStepBody>? Steps);
+
+    /// <summary>What a step gives in a dry run.</summary>
+    /// <param name="Outcome"><c>succeeded</c>, <c>failed</c> or <c>timedOut</c>.</param>
+    /// <param name="Answer">The answer to its question.</param>
+    internal sealed record TestStepBody(TrialOutcome Outcome, string? Answer);
+
+    /// <summary>A dry run.</summary>
+    /// <param name="Problems">What is wrong with the automation.</param>
+    /// <param name="Run">What happened; <see langword="null"/>: it cannot run.</param>
+    internal sealed record TestDto(IReadOnlyList<TestProblemDto> Problems, TestRunDto? Run);
+
+    /// <summary>A problem of the document.</summary>
+    internal sealed record TestProblemDto(string Severity, string Code, IReadOnlyDictionary<string, object?> Args, string? Path);
+
+    /// <summary>What happened in a dry run, on its own clock.</summary>
+    /// <param name="Status">How it ended.</param>
+    /// <param name="Error">Why it did not succeed.</param>
+    /// <param name="Message">What the flow says at its end.</param>
+    /// <param name="StartedAt">When it began.</param>
+    /// <param name="FinishedAt">When it ended.</param>
+    /// <param name="Steps">The first 1,000 steps.</param>
+    /// <param name="StepCount">All steps.</param>
+    /// <param name="FailureAlarm">The alarm it would have raised because it failed.</param>
+    /// <param name="Assumed">What was supposed, because the request did not say it.</param>
+    internal sealed record TestRunDto(RunStage Status, string? Error, string? Message, DateTimeOffset StartedAt, DateTimeOffset FinishedAt, IReadOnlyList<TestStepDto> Steps, int StepCount,
+        TestEffectDto? FailureAlarm, IReadOnlyList<TestAssumptionDto> Assumed);
+
+    /// <summary>Something a dry run supposed.</summary>
+    /// <param name="What"><c>step</c>: it did what it should, or nobody answered; <c>triggerValue</c>: the flow asks for it and it is empty; <c>triggerCondition</c>: it holds; <c>calendar</c>: it does not
+    /// exist and is never active; <c>deviceState</c>: it stays as it is now.</param>
+    /// <param name="Name">The step, value or calendar.</param>
+    internal sealed record TestAssumptionDto(TrialSubject What, string? Name);
+
+    /// <summary>A step of a dry run.</summary>
+    /// <param name="Number">Its number.</param>
+    /// <param name="Step">The step.</param>
+    /// <param name="StartedAt">When it began.</param>
+    /// <param name="CompletedAt">When it ended; <see langword="null"/>: the run ended first.</param>
+    /// <param name="Branch">The branch it took.</param>
+    /// <param name="Error">Why it failed.</param>
+    /// <param name="Cause">The step in its flows that failed.</param>
+    /// <param name="Values">What it gave the flow.</param>
+    /// <param name="Effects">What it would have done.</param>
+    internal sealed record TestStepDto(int Number, string Step, DateTimeOffset StartedAt, DateTimeOffset? CompletedAt, string? Branch, string? Error, string? Cause,
+        IReadOnlyDictionary<string, string> Values, IReadOnlyList<TestEffectDto> Effects);
+
+    /// <summary>What a step would have done.</summary>
+    /// <param name="Kind"><c>command</c>, <c>raiseAlarm</c>, <c>changeAlarm</c>, <c>message</c>, <c>question</c> or <c>startAutomation</c>.</param>
+    internal sealed record TestEffectDto(string Kind)
+    {
+        /// <summary>Gets the command.</summary>
+        public string? Command { get; init; }
+
+        /// <summary>Gets its arguments, or the parameters of the automation to start.</summary>
+        public JsonElement? Arguments { get; init; }
+
+        /// <summary>Gets how many devices take the command.</summary>
+        public int? DeviceCount { get; init; }
+
+        /// <summary>Gets how many refuse it: the identity has no right there, or they do not know it, or it may not see them.</summary>
+        public int? RefusedCount { get; init; }
+
+        /// <summary>Gets the first 100 devices, those that refuse it first.</summary>
+        public IReadOnlyList<TestDeviceDto>? Devices { get; init; }
+
+        /// <summary>Gets the device of an alarm.</summary>
+        public Guid? DeviceId { get; init; }
+
+        /// <summary>Gets the alarm that changes.</summary>
+        public Guid? AlarmId { get; init; }
+
+        /// <summary>Gets what happens to it: <c>priority</c>, <c>comment</c> or <c>close</c>.</summary>
+        public string? Change { get; init; }
+
+        /// <summary>Gets the automation to start.</summary>
+        public Guid? AutomationId { get; init; }
+
+        /// <summary>Gets the subject of a message.</summary>
+        public string? Subject { get; init; }
+
+        /// <summary>Gets the text.</summary>
+        public string? Text { get; init; }
+
+        /// <summary>Gets the priority.</summary>
+        public string? Priority { get; init; }
+
+        /// <summary>Gets who gets the message.</summary>
+        public MessageRecipients? To { get; init; }
+    }
+
+    /// <summary>A device a command would go to; without a name when the identity may not see it, or it does not exist.</summary>
+    internal sealed record TestDeviceDto(Guid Id, string? Name, bool Refuses);
+
+    private static IResult Test(Guid id, TestBody? body, HttpContext http, [FromServices] DryRuns runs, CancellationToken ct) => HttpResults.From(
+        runs.Test(AutomationId.From(id), new TrialRequest(body?.Document is { ValueKind: not JsonValueKind.Null } document ? document : null, body?.Trigger,
+            (body?.Steps ?? new Dictionary<string, TestStepBody>()).ToDictionary(s => s.Key, s => new TrialAnswer(s.Value.Outcome, s.Value.Answer), StringComparer.Ordinal)),
+            http.CurrentUser().UserId, ct),
+        tested => ApiResults.Ok(new TestDto([.. tested.Problems.Select(p => new TestProblemDto(p.Severity == ProblemSeverity.Error ? "error" : "warning", p.Code, p.Args, p.Path))],
+            tested.Trial is { } trial ? ToDto(trial) : null)));
+
+    private static TestRunDto ToDto(Trial trial) => new(Enum.Parse<RunStage>(trial.Status.ToString()), trial.Error, trial.Message, trial.StartedAt, trial.EndedAt,
+        [.. trial.Steps.Select(s => new TestStepDto(s.Number, s.Id, s.StartedAt, s.EndedAt, s.Branch, s.Error, s.Cause, s.Values.ToDictionary(v => v.Key, v => FlowContext.TextOf(v.Value)),
+            [.. s.Effects.Select(ToDto)]))],
+        trial.StepCount, trial.Alarm is { } alarm ? ToDto(new EffectRequest.Raise(alarm)) : null, [.. trial.Assumed.Select(a => new TestAssumptionDto(a.What, a.Name))]);
+
+    private static TestEffectDto ToDto(TrialEffect effect) => effect switch
+    {
+        TrialEffect.Command c => new TestEffectDto("command")
+        {
+            Command = c.Request.Path.Value,
+            Arguments = c.Request.Arguments,
+            Priority = c.Request.Priority is { } priority ? JsonNamingPolicy.CamelCase.ConvertName(priority.ToString()) : null,
+            DeviceCount = c.Devices.Count,
+            RefusedCount = c.Refused.Count,
+            Devices = [.. c.Refused.Select(d => new TestDeviceDto(d.Id.Value, d.Name, true)).Concat(c.Devices.Select(d => new TestDeviceDto(d.Id.Value, DeviceObject.NameOf(d), false)))
+                .Take(100)],
+        },
+        TrialEffect.Asks a => new TestEffectDto("question") { Text = a.Asked.Text.Default },
+        TrialEffect.Other o => ToDto(o.Request),
+        _ => throw new InvalidOperationException(effect.GetType().Name),
+    };
+
+    private static TestEffectDto ToDto(EffectRequest request) => request switch
+    {
+        EffectRequest.Raise r => new TestEffectDto("raiseAlarm") { Text = r.Alarm.Text, Priority = r.Alarm.Priority.ToString(CultureInfo.InvariantCulture), DeviceId = r.Alarm.Device?.Value },
+        EffectRequest.Change c => new TestEffectDto("changeAlarm")
+        {
+            AlarmId = c.What.Alarm.Value,
+            Change = JsonNamingPolicy.CamelCase.ConvertName(c.What.Kind.ToString()),
+            Priority = c.What.Priority?.ToString(CultureInfo.InvariantCulture),
+            Text = c.What.Text,
+        },
+        EffectRequest.Send s => new TestEffectDto("message")
+        {
+            Subject = s.Message.Subject,
+            Text = s.Message.Text,
+            Priority = JsonNamingPolicy.CamelCase.ConvertName(s.Message.Priority.ToString()),
+            To = s.Message.To,
+        },
+        EffectRequest.Start s => new TestEffectDto("startAutomation") { AutomationId = s.Automation.Value, Arguments = s.Parameters },
+        _ => throw new InvalidOperationException(request.GetType().Name),
+    };
+
+    private static async Task<IResult> TakeHookAsync(Guid id, HttpContext http, [FromServices] AutomationHooks hooks, CancellationToken ct)
+    {
+        using var body = new MemoryStream();
+        await http.Request.Body.CopyToAsync(body, ct).ConfigureAwait(false);
+        return HttpResults.From(await hooks.TakeAsync(AutomationId.From(id), http.Request.Headers[HookSignature.Header].FirstOrDefault(), body.ToArray(), ct).ConfigureAwait(false),
+            () => Results.StatusCode(StatusCodes.Status202Accepted));
     }
 
     private static async Task<IResult> DoneAsync(Task<Result> change) => HttpResults.From(await change.ConfigureAwait(false), () => Results.NoContent());

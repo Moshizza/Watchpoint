@@ -45,7 +45,7 @@ test('X-UIF-CFG-C-001 a draft is created, a device edited in it, compared and pu
   await navigator.getByRole('link', { name: 'Locations', exact: true }).click();
   const locked = page.waitForResponse((response) => response.url().includes('/config/locks/registry.location/'));
   await page.getByTestId('locations-tree').getByRole('button', { name: 'HQ', exact: true }).click();
-  await page.locator('a[href*="/config/locations/"]').first().click();
+  await page.getByRole('link', { name: /^Open .?HQ.?$/ }).click();
   expect((await locked).ok(), 'soft lock of the location').toBe(true);
   await expect(page.getByTestId('object-editor').getByLabel('Default name')).not.toHaveValue('');
 

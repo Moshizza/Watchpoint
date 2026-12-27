@@ -364,6 +364,38 @@ public sealed class IssuingTests(PortalDatabase database)
         (await stranger.RefusalAsync(HttpMethod.Get, "installations/nobody")).ShouldBe((HttpStatusCode.NotFound, "portal.not_found"));
     }
 
+    [Fact]
+    public async Task LPT_U_133_A_site_keeps_its_number_and_the_highest_version_is_its_present_licence()
+    {
+        await using var signer = await SignerHarness.StartAsync();
+        await using var portal = await StartAsync(signer);
+        using var team = await portal.SignedInAsync(null, Roles.StaffLicensing);
+        var bank = await portal.AddOrganisationAsync(OrganisationKind.Customer);
+        var (site, first) = await SiteAsync(portal, bank);
+        await ApproveAsync(team, first);
+        var number = (await ShownAsync()).Number;
+        (await team.StatusAsync(HttpMethod.Post, $"licences/{number}/revoke", new { reason = "Not paid" })).ShouldBe(HttpStatusCode.NoContent);
+        (await ShownAsync()).ShouldBe((number, 1, true));
+
+        await ApproveAsync(team, await SendAsync(site));
+        (await ShownAsync()).ShouldBe((number, 2, false));
+        var history = (await team.JsonAsync(HttpMethod.Get, $"licences?installation={site.InstallationId}")).EnumerateArray().ToList();
+        history.Select(l => (l.GetProperty("licenceId").GetString(), l.GetProperty("version").GetInt32())).ShouldBe([(number, 2), (number, 1)]);
+
+        // A licence that got a new version because the signer knew the old one was approved before the one that it follows.
+        await portal.WithDbAsync(db => db.Licences.Where(l => l.Version == 2).ExecuteUpdateAsync(l => l.SetProperty(x => x.IssuedAt, DateTimeOffset.UnixEpoch), PortalHarness.Ct));
+        var (_, answer) = await site.CheckInAsync(site.Sign(site.CheckIn(number)));
+        answer.GetProperty("revoked").GetBoolean().ShouldBeFalse();
+        signer.Product.Read(answer.GetProperty("licence").GetString()!).Value.Payload.Version.ShouldBe(2);
+        site.Dispose();
+
+        async Task<(string Number, int Version, bool Revoked)> ShownAsync()
+        {
+            var licence = (await team.JsonAsync(HttpMethod.Get, "installations"))[0].GetProperty("licence");
+            return (licence.GetProperty("licenceId").GetString()!, licence.GetProperty("version").GetInt32(), licence.GetProperty("revoked").GetBoolean());
+        }
+    }
+
     private Task<PortalHarness> StartAsync(SignerHarness signer, Dictionary<string, string?>? settings = null) =>
         PortalHarness.StartAsync(database, new(signer.Portal.Concat(settings ?? [])), services => services.AddSingleton(signer.Product));
 

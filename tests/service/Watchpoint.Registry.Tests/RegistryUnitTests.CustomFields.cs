@@ -189,6 +189,30 @@ public sealed partial class RegistryUnitTests
     }
 
     [Fact]
+    public async Task REG_U_091_Coordinates_of_the_site_and_of_a_location()
+    {
+        const string Range = "common.value.out_of_range";
+        RegistryChange.UpsertLocation Place(double latitude, double longitude) => new(Root with { Coordinates = new GeoPoint(latitude, longitude, null) });
+        RegistryChange.UpdateSite Site(double latitude, double longitude) => new(_snapshot.Site with { Address = "1 Main Street", Coordinates = new GeoPoint(latitude, longitude, null) });
+
+        (await ErrorsAsync(ApplyAsync(Place(90.1, 0)))).ShouldBe([$"/changes/0/location/coordinates/latitude {Range}"]);
+        (await ErrorsAsync(ApplyAsync(Site(0, -180.1)))).ShouldBe([$"/changes/0/site/coordinates/longitude {Range}"]);
+        (await ErrorsAsync(ApplyAsync(Site(double.NaN, 0)))).ShouldBe([$"/changes/0/site/coordinates/latitude {Range}"]);
+
+        (await ApplyAsync(Site(-90, 180), Place(48.85, 2.35))).IsSuccess.ShouldBeTrue();
+        await using var db = new RegistryDbContext(_options, _info);
+        var stored = await RegistrySnapshotLoader.LoadAsync(db, _snapshot.Site.Id, NullLogger.Instance, TestContext.Current.CancellationToken);
+        foreach (var (site, root) in new[] { (_reader.Site, Root), (stored.Site, stored.Locations[Root.Id]) })
+        {
+            (site.Address, site.Coordinates).ShouldBe(("1 Main Street", new GeoPoint(-90, 180, null)));
+            root.Coordinates.ShouldBe(new GeoPoint(48.85, 2.35, null));
+        }
+
+        (await ApplyAsync(new RegistryChange.UpsertLocation(Root with { Coordinates = null }))).IsSuccess.ShouldBeTrue();
+        Root.Coordinates.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task REG_U_079_Geometry_merge_and_bounds()
     {
         var (_, devices) = await SeedQueryDevicesAsync(("d", "ac.door", [], null));

@@ -45,9 +45,9 @@ internal sealed class SiteService(PortalDbContext db, TimeProvider time)
             actor.IsStaff ? db.Flags.Count(f => f.InstallationId == installation.Id && f.ClosedAt == null) : null, null)).Take(PageSize).ToListAsync(ct);
         var ids = read.ConvertAll(i => i.Id);
         var licences = (await (
-            from licence in db.Licences
+            from licence in db.NewestLicences()
             join draft in db.LicenceDrafts on licence.RequestId equals draft.RequestId
-            where ids.Contains(licence.InstallationId) && !db.Licences.Any(l => l.InstallationId == licence.InstallationId && l.Version > licence.Version)
+            where ids.Contains(licence.InstallationId)
             select new { licence.InstallationId, Revoked = licence.RevokedAt != null, draft.Payload }).ToListAsync(ct)).ToDictionary(l => l.InstallationId);
         return read.ConvertAll(i => licences.GetValueOrDefault(i.Id) is { } licence && LicenceFile.ReadPayload(licence.Payload) is { } payload
             ? i with { Licence = new SiteLicence(payload.LicenceId, payload.Version, licence.Revoked, payload.Edition, payload.Model.Kind, DraftView.Until(payload.Model), payload.Quotas) }

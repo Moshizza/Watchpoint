@@ -372,7 +372,8 @@ internal sealed class PartitionFollower : IAsyncDisposable
             return;
         }
 
-        var end = await _services.Reader.GetLastSequenceAsync(_stop.Token).ConfigureAwait(false);
+        // Only after a change of the ownership, which waits for it.
+        var end = await _services.Reader.GetRecoverySequenceAsync(LogStream.Log, _stop.Token).ConfigureAwait(false);
         _position ??= end;
         var partitions = _behind.ToHashSet();
         if (partitions.Count == 0)
@@ -397,13 +398,8 @@ internal sealed class PartitionFollower : IAsyncDisposable
         if (from <= end)
         {
             var pending = new Dictionary<int, List<LogRecord>>();
-            await foreach (var record in _services.Reader.ReadPartitionsAsync(partitions, from, _stop.Token).ConfigureAwait(false))
+            await foreach (var record in _services.Reader.ReadPartitionsAsync(partitions, from, end, _stop.Token).ConfigureAwait(false))
             {
-                if (record.Sequence > end)
-                {
-                    break;
-                }
-
                 var p = record.Envelope.P;
                 var batch = pending.TryGetValue(p, out var known) ? known : pending[p] = [];
                 batch.Add(record);

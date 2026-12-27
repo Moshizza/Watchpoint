@@ -1,10 +1,17 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Watchpoint.Api.Contracts.Live;
+using Watchpoint.Files.Contracts;
+using Watchpoint.Integrations.Contracts;
+using Watchpoint.Storage.Contracts;
 using Watchpoint.Video.Contracts;
 using Watchpoint.Video.Internal;
+using Watchpoint.Video.Internal.Exports;
 using Watchpoint.Video.Internal.Gateway;
 using Watchpoint.Video.Internal.Proxy;
+using Watchpoint.Video.Internal.Pictures;
 using Watchpoint.Video.Internal.Ptz;
+using Watchpoint.Video.Internal.Storage;
 using Watchpoint.Video.Internal.Streams;
 
 namespace Watchpoint.Video;
@@ -37,11 +44,36 @@ public static class VideoModule
         services.AddSingleton<AccessWatch>();
         services.AddSingleton<PtzSessions>();
         services.AddSingleton<StreamBroker>();
+        services.AddSingleton<Frames>();
+        services.AddSingleton<PictureFiles>();
+        services.AddSingleton<PictureService>();
+        services.AddSingleton<IVideoPictureService>(sp => sp.GetRequiredService<PictureService>());
+        services.AddSingleton<IVideoPictures>(sp => sp.GetRequiredService<PictureFiles>());
+        services.AddSingleton<IFileAccessPolicy, PicturePolicy>();
+        services.AddModuleStorage<VideoDbContext>(VideoDbContext.ModuleName, providers => providers.Add<VideoPostgresDbContext>("postgres"));
+        services.AddSingleton<ExportStore>();
+        services.AddSingleton<ExportPasswords>();
+        services.AddSingleton<ExportChanges>();
+        services.AddSingleton<ExportAudit>();
+        services.AddSingleton<ExportService>();
+        services.AddSingleton<ExportWorker>();
+        services.AddSingleton<IFileAccessPolicy, ExportFiles>();
+        services.AddLiveTopic<ExportsTopic>();
         services.AddSingleton<Viewers>();
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<VideoService>(sp, node));
         services.AddSingleton<IVideoService>(sp => sp.GetRequiredService<VideoService>());
         services.AddSingleton<IVideoGateways>(sp => sp.GetRequiredService<VideoService>());
         return services;
+    }
+
+    /// <summary>Makes the files of video known (spec FIL §4).</summary>
+    /// <param name="services">The service provider.</param>
+    public static void RegisterFileCategories(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var categories = services.GetRequiredService<IFileCategories>();
+        PictureFiles.Register(categories);
+        ExportFiles.Register(categories);
     }
 
     /// <summary>Starts the media gateway, once the node has cleaned up the programs an earlier one left. Does not wait for it.</summary>
@@ -52,6 +84,7 @@ public static class VideoModule
         services.GetRequiredService<Viewers>();
         services.GetRequiredService<StreamBroker>().Start();
         services.GetRequiredService<GatewayMonitor>().Start();
+        services.GetRequiredService<ExportWorker>().Start();
     }
 
     /// <summary>Stops watching the gateway; the supervisor stops it after that.</summary>
@@ -60,6 +93,7 @@ public static class VideoModule
     public static async Task StopAsync(IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        await services.GetRequiredService<ExportWorker>().DisposeAsync().ConfigureAwait(false);
         await services.GetRequiredService<StreamBroker>().DisposeAsync().ConfigureAwait(false);
         await services.GetRequiredService<GatewayMonitor>().DisposeAsync().ConfigureAwait(false);
     }

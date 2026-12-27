@@ -19,6 +19,7 @@ using Watchpoint.Testing.Logging;
 using Watchpoint.Video.Contracts;
 using Watchpoint.Video.Internal;
 using Watchpoint.Video.Internal.Gateway;
+using Watchpoint.Video.Internal.Pictures;
 using Watchpoint.Video.Internal.Proxy;
 using Watchpoint.Video.Internal.Ptz;
 using Watchpoint.Video.Internal.Streams;
@@ -41,10 +42,11 @@ internal sealed class VideoHarness : IAsyncDisposable
         Monitor = new GatewayMonitor(Go2rtc, Go2rtc, Go2rtc, Settings, Time, _loggers.CreateLogger<GatewayMonitor>());
         Tickets = new Tickets(Time);
         Broker = new StreamBroker(Cameras, Go2rtc, Monitor, Tickets, Settings, Time, _loggers.CreateLogger<StreamBroker>());
+        Frames = new Frames(Broker, Go2rtc, Go2rtc, Time);
         var watch = new AccessWatch(Rights, Sessions, Cameras, Time);
         Viewers = new Viewers(Broker, Go2rtc, Monitor, Tickets, watch, Audit, Cameras, Names, Metrics, Time, _loggers.CreateLogger<Viewers>());
         Ptz = new PtzSessions(Rights, Cameras, Lock, Tickets, watch, Names, Metrics, Time);
-        Service = new VideoService(Rights, Cameras, Broker, Tickets, Viewers, Ptz, Monitor, Sessions, new RefreshTokenOptions(TimeSpan.FromHours(12), default, default, default), Settings, Metrics, Time, "node-1");
+        Service = new VideoService(Rights, Cameras, Broker, Tickets, Viewers, Ptz, Monitor, Frames, Sessions, new RefreshTokenOptions(TimeSpan.FromHours(12), default, default, default), Settings, Metrics, Time, "node-1");
     }
 
     public static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -81,6 +83,8 @@ internal sealed class VideoHarness : IAsyncDisposable
 
     public StreamBroker Broker { get; }
 
+    public Frames Frames { get; }
+
     public Viewers Viewers { get; }
 
     public FakePtz Lock { get; } = new();
@@ -101,10 +105,12 @@ internal sealed class VideoHarness : IAsyncDisposable
         (await Service.RequestLiveAsync(Camera, profile, who ?? Alice, Ct)).Value;
 
     /// <summary>Opens a stream with a new ticket.</summary>
-    public async Task<TestViewer> WatchAsync(VideoRequester? who = null, CancellationTokenSource? gone = null)
+    public async Task<TestViewer> WatchAsync(VideoRequester? who = null, CancellationTokenSource? gone = null) => await OpenAsync(await TicketAsync(who), who, gone);
+
+    /// <summary>Opens the stream of a ticket.</summary>
+    public async Task<TestViewer> OpenAsync(StreamTicket ticket, VideoRequester? who = null, CancellationTokenSource? gone = null)
     {
-        who ??= Alice;
-        var grant = Viewers.Admit((await TicketAsync(who)).Ticket, who.Address).Value;
+        var grant = Viewers.Admit(ticket.Ticket, (who ?? Alice).Address).Value;
         var (near, far) = await SocketPair.CreateAsync();
         var before = Go2rtc.Signallings.Count;
         var served = Viewers.ServeAsync(grant, far, gone?.Token ?? CancellationToken.None);
@@ -162,6 +168,7 @@ internal sealed class VideoHarness : IAsyncDisposable
         await Broker.DisposeAsync();
         await Monitor.DisposeAsync();
         Go2rtc.Dispose();
+        Frames.Dispose();
         Metrics.Dispose();
         _loggers.Dispose();
     }
@@ -274,10 +281,15 @@ internal sealed class FakeCameras : ICameras
     /// <summary>Gets or sets why there is no camera.</summary>
     public Error? Missing { get; set; }
 
-    public Result<CameraProvider> Find(DeviceId camera) =>
-        Missing is { } missing ? missing : new CameraProvider(FakePtz.Connection, new DeviceHandle(new("root", camera.ToString()), "video.camera", "1.0", new Dictionary<string, WpValue>(), []), Provider);
+    /// <summary>Gets the cameras of other connections.</summary>
+    public ConcurrentDictionary<DeviceId, ConnectionId> Connections { get; } = new();
 
-    public string? NameOf(DeviceId camera) => "Gate";
+    public Result<CameraProvider> Find(DeviceId camera) =>
+        Missing is { } missing ? missing : new CameraProvider(Connections.GetValueOrDefault(camera, FakePtz.Connection), new DeviceHandle(new("root", camera.ToString()), "video.camera", "1.0", new Dictionary<string, WpValue>(), []), Provider);
+
+    public string Name { get; set; } = "Gate";
+
+    public string? NameOf(DeviceId camera) => Name;
 
     public Error Shown(DeviceId camera, Error error) => error;
 }
@@ -286,6 +298,52 @@ internal sealed class FakeCameras : ICameras
 internal sealed class ScriptedLive : ScriptedVideoProvider, IVideoProvider
 {
     public StreamSource Source { get; set; } = new(new Uri("rtsp://10.0.0.5/live"), new StreamCredentials("viewer", Password), null, "h264", false);
+
+    public DateTimeOffset? PlaybackEnds { get; set; }
+
+    public RecordingTimeline? Timeline { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the system gives pictures.</summary>
+    public bool GivesPictures { get; set; } = true;
+
+    async ValueTask<Result<VideoSnapshot>> IVideoProvider.GetSnapshotAsync(DeviceHandle camera, DateTimeOffset? at, CancellationToken ct) =>
+        GivesPictures ? await GetSnapshotAsync(camera, at, ct) : VideoProviderErrors.UnsupportedError("snapshot");
+
+    /// <summary>Gets or sets what the system says of an export.</summary>
+    public VideoExportStatus ExportStatus { get; set; } = new(VideoExportState.Running, 0.25);
+
+    /// <summary>Gets or sets the finished file.</summary>
+    public byte[] ExportFile { get; set; } = [.. Enumerable.Range(0, (2 * VideoExportStatus.MaxChunk) + 7).Select(i => (byte)i)];
+
+    /// <summary>Gets or sets a value indicating whether an export can have a password.</summary>
+    public bool ExportPassword { get; set; } = true;
+
+    /// <summary>Gets or sets what a start waits for.</summary>
+    public Task Starting { get; set; } = Task.CompletedTask;
+
+    async ValueTask<Result<VideoCapabilities>> IVideoProvider.GetCapabilitiesAsync(DeviceHandle camera, CancellationToken ct) =>
+        (await GetCapabilitiesAsync(camera, ct)).TryGetValue(out var can, out var error) ? can with { ExportPassword = ExportPassword } : error;
+
+    async ValueTask<Result<VideoExportHandle>> IVideoProvider.StartExportAsync(VideoExportRequest request, CancellationToken ct)
+    {
+        await Starting.WaitAsync(ct);
+        return await StartExportAsync(request, ct);
+    }
+
+    ValueTask<Result<VideoExportStatus>> IVideoProvider.GetExportStatusAsync(VideoExportHandle handle, CancellationToken ct) =>
+        ValueTask.FromResult<Result<VideoExportStatus>>(Refusal is { } refusal ? refusal : ExportStatus);
+
+    ValueTask<Result<ReadOnlyMemory<byte>>> IVideoProvider.ReadExportAsync(VideoExportHandle handle, long offset, int count, CancellationToken ct)
+    {
+        Calls.Add($"read {offset}");
+        return ValueTask.FromResult<Result<ReadOnlyMemory<byte>>>(Refusal is { } refusal ? refusal : (ReadOnlyMemory<byte>)ExportFile.AsMemory((int)offset, Math.Min(count, ExportFile.Length - (int)offset)));
+    }
+
+    async ValueTask<Result<StreamSource>> IVideoProvider.GetPlaybackSourceAsync(DeviceHandle camera, DateTimeOffset start, double speed, CancellationToken ct) =>
+        (await GetPlaybackSourceAsync(camera, start, speed, ct)).TryGetValue(out var source, out var error) ? source with { ExpiresAt = PlaybackEnds, Url = new Uri(source.Url, $"/play/{Calls.Count}") } : error;
+
+    async ValueTask<Result<RecordingTimeline>> IVideoProvider.GetTimelineAsync(DeviceHandle camera, DateTimeOffset from, DateTimeOffset until, CancellationToken ct) =>
+        Timeline is { } timeline ? timeline : await GetTimelineAsync(camera, from, until, ct);
 
     ValueTask<Result<StreamSource>> IVideoProvider.GetLiveSourceAsync(DeviceHandle camera, StreamProfile profile, CancellationToken ct)
     {
@@ -299,6 +357,9 @@ internal sealed class FakeGrants : IRightsEvaluator
 {
     public ConcurrentDictionary<string, string> Denied { get; } = new();
 
+    /// <summary>Gets what one person may not do.</summary>
+    public ConcurrentDictionary<UserId, string> DeniedFor { get; } = new();
+
     public GrantConstraints Limits { get; set; } = GrantConstraints.None;
 
     public List<(UserId User, string Permission, AuthorizationTarget Target, ClientKind? Client)> Asked { get; } = [];
@@ -310,7 +371,8 @@ internal sealed class FakeGrants : IRightsEvaluator
             Asked.Add((user, permission.Value, target, client));
         }
 
-        return Denied.TryGetValue(permission.Value, out var code) ? new(false, GrantConstraints.None, code) : new(true, Limits, null);
+        return DeniedFor.TryGetValue(user, out var none) && none == permission.Value ? new(false, GrantConstraints.None, "common.forbidden")
+            : Denied.TryGetValue(permission.Value, out var code) ? new(false, GrantConstraints.None, code) : new(true, Limits, null);
     }
 
     public bool HasPermission(UserId user, PermissionCode permission, DateTimeOffset now) => throw new NotSupportedException();
@@ -354,6 +416,9 @@ internal sealed class FakeAudit : IAuditSink
     /// <summary>Gets or sets a value indicating whether nothing can be written.</summary>
     public bool Fails { get; set; }
 
+    /// <summary>Gets or sets what happens while a record is written.</summary>
+    public Func<AuditRecord, Task>? Meanwhile { get; set; }
+
     public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
     {
         if (Fails)
@@ -362,6 +427,6 @@ internal sealed class FakeAudit : IAuditSink
         }
 
         Records.Enqueue(record);
-        return ValueTask.CompletedTask;
+        return new ValueTask(Meanwhile?.Invoke(record) ?? Task.CompletedTask);
     }
 }

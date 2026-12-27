@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
+using Shouldly;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Video.Contracts;
 using Watchpoint.Video.Internal.Gateway;
@@ -13,7 +15,7 @@ internal sealed class FakeGo2rtc : IGatewayClient, IGatewayProcess, IGatewayFile
 {
     private readonly List<WebSocket> _sockets = [];
 
-    public Dictionary<string, string> Streams { get; } = [];
+    public ConcurrentDictionary<string, string> Streams { get; } = new();
 
     /// <summary>Gets what was done with streams, in order.</summary>
     public List<string> Calls { get; } = [];
@@ -25,6 +27,11 @@ internal sealed class FakeGo2rtc : IGatewayClient, IGatewayProcess, IGatewayFile
     public string? Version { get; set; } = "1.11.0";
 
     public bool Installed { get; set; } = true;
+
+    public bool HasDecoder { get; set; } = true;
+
+    /// <summary>Gets or sets what a picture of a stream is, by the name of the stream.</summary>
+    public Func<string, CancellationToken, Task<Result<byte[]>>> Frame { get; set; } = (_, _) => Task.FromResult<Result<byte[]>>((byte[])[0xFF, 0xD8, 0xFF, 7]);
 
     public string Program => "/opt/watchpoint/go2rtc";
 
@@ -92,9 +99,15 @@ internal sealed class FakeGo2rtc : IGatewayClient, IGatewayProcess, IGatewayFile
 
     public Task<Result> DeleteStreamAsync(string name, CancellationToken ct)
     {
-        Streams.Remove(name);
+        Streams.TryRemove(name, out _);
         Calls.Add("delete");
         return Task.FromResult(Result.Success());
+    }
+
+    public Task<Result<byte[]>> FrameAsync(string name, int maxBytes, CancellationToken ct)
+    {
+        Streams.ShouldContainKey(name);
+        return Frame(name, ct);
     }
 
     public Task<IReadOnlyList<string>?> ConsumersAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<string>?>(Version is null ? null : [.. Consumers]);

@@ -729,8 +729,14 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
         }
 
         var answers = new Dictionary<string, ProcedureAnswer>(alarm.ProcedureAnswers) { [stepId] = answer };
-        return Single(Store(new AlarmTransition("alarm.procedureAnswered", alarm with { ProcedureAnswers = answers }, actor, at,
-            new Dictionary<string, object?> { ["step"] = stepId, ["answer"] = answer.Value, ["falseAlarm"] = answer.FalseAlarm })));
+        var detail = new Dictionary<string, object?> { ["step"] = stepId, ["answer"] = answer.Value, ["falseAlarm"] = answer.FalseAlarm };
+        if (Procedures.ProcedureRules.PhotoOf(step, answer.Value) is { } photo)
+        {
+            // Named as a comment names its files (ALM §7.5).
+            detail["attachments"] = new List<string> { photo.Value.ToString() };
+        }
+
+        return Single(Store(new AlarmTransition("alarm.procedureAnswered", alarm with { ProcedureAnswers = answers }, actor, at, detail)));
     }
 
     private static Result<IReadOnlyList<AlarmTransition>> Single(AlarmTransition t) => new[] { t };

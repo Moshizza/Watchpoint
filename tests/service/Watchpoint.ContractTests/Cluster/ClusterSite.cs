@@ -10,6 +10,7 @@ using Watchpoint.ContractTests.Integrations;
 using Watchpoint.Integration.Simulator.Engine;
 using Watchpoint.IntegrationTests.Cluster;
 using Watchpoint.IntegrationTests.Host;
+using Watchpoint.IntegrationTests.Video;
 using Watchpoint.Integrations.Testing;
 using Watchpoint.Pipeline.Internal.Log;
 using Watchpoint.Pipeline.Contracts;
@@ -49,9 +50,12 @@ internal sealed class ClusterSite : IAsyncDisposable
     /// <summary>Gets a value indicating whether the first node makes the connection to the simulated system; else the test does.</summary>
     public bool Connects { get; init; } = true;
 
+    /// <summary>Gets a value indicating whether every node has a media gateway.</summary>
+    public bool Video { get; init; }
+
     public string Database => _db.ConnectionString;
 
-    public static async Task<ClusterSite> StartAsync(PostgresContainerFixture postgres, string name, SimulatorSettings simulator, bool connects = true)
+    public static async Task<ClusterSite> StartAsync(PostgresContainerFixture postgres, string name, SimulatorSettings simulator, bool connects = true, bool video = false)
     {
         var db = await postgres.CreateDatabaseAsync("Contract." + name, Ct);
         var nats = await NatsTestCluster.StartAsync(3, Ct);
@@ -63,7 +67,7 @@ internal sealed class ClusterSite : IAsyncDisposable
             SimulatorPackage.Stage(Simulators.ContentSource, AppContext.BaseDirectory, Path.Combine(package, "builtin", "simulator"), key);
         }
 
-        return new ClusterSite(db, nats, sim, package) { Connects = connects };
+        return new ClusterSite(db, nats, sim, package) { Connects = connects, Video = video };
     }
 
     /// <summary>Starts a node on a NATS server. The first one makes the site; the others have its secrets and its certificate authority, as a node that joins (CLU §4.1).</summary>
@@ -117,6 +121,12 @@ internal sealed class ClusterSite : IAsyncDisposable
             // Work changes hands only by the failures of a test, not to spread it (CLU §9).
             ["Cluster"] = new JsonObject { ["Enabled"] = "true", ["Rebalance"] = new JsonObject { ["Enabled"] = "false" } },
         };
+        if (Video)
+        {
+            await Go2rtcBinary.InstallAsync(Path.Combine(folder, "bin"), Ct);
+            sections["Video"] = new JsonObject { ["WebRtcPort"] = TestPorts.Free() };
+        }
+
         if (_siteId is not null)
         {
             sections["Site"] = new JsonObject { ["Id"] = _siteId };

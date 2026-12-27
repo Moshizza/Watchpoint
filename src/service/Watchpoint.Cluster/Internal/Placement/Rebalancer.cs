@@ -54,15 +54,15 @@ internal sealed class Rebalancer
             return 0;
         }
 
-        var left = rules.MaxMovesPerMinute - _moves.All.Count(m => now - m.At < TimeSpan.FromMinutes(1));
+        var left = rules.MaxMovesPerMinute - _moves.All.Count(m => !m.Drain && now - m.At < TimeSpan.FromMinutes(1));
         if (left <= 0 || _moves.All.Any(m => _moves.IsPending(m, _leases.Find(new LeaseKey(m.Key)))))
         {
             return 0;
         }
 
         // A node that has just joined takes nothing during its settle delay (§6): what moved to it would wait there.
-        var nodes = _membership.Members.Where(m => m.State == NodeState.Active).ToList();
-        if (nodes.Exists(n => _membership.AppearedAt(n.Id) is { } appeared && now - appeared < _settings.SettleDelay + _settings.HeartbeatInterval + _settings.HeartbeatInterval))
+        var nodes = _membership.Members.Where(m => m.State == NodeState.Active && !_ownership.IsDrained(m.Id)).ToList();
+        if (nodes.Exists(n => !_membership.HasSettled(n.Id)))
         {
             return 0;
         }
@@ -78,7 +78,7 @@ internal sealed class Rebalancer
                 return 0;
             }
 
-            work.Add(new PlacedWork(constraint, weight, owner, !_moves.All.Any(m => m.Key == constraint.Key.Value && now - m.At < rules.Rest)));
+            work.Add(new PlacedWork(constraint, weight, owner, !_moves.All.Any(m => !m.Drain && m.Key == constraint.Key.Value && now - m.At < rules.Rest)));
         }
 
         var moves = _engine.Rebalance(new PlacementSnapshot(nodes, work, rules.Threshold, left, rules.MaxBacklog));
@@ -92,7 +92,7 @@ internal sealed class Rebalancer
         _due = true;
         var values = moves.Select(m => (Move: m, Lease: _leases.Find(m.Key))).Where(m => m.Lease?.Owner == m.Move.From)
             .Select(m => new MoveValue(m.Move.Key.Value, m.Move.From.Value, m.Move.To.Value, m.Lease!.Token.Value, now)).ToList();
-        if (values.Count == 0 || !await _moves.TryAddAsync(values, now - rules.Rest, ct).ConfigureAwait(false))
+        if (values.Count == 0 || !await _moves.TryAddAsync(values, _ => true, ct).ConfigureAwait(false))
         {
             return 0;
         }

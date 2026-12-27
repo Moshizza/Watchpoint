@@ -44,7 +44,7 @@ internal sealed class PtzSession(PtzSessions sessions, TicketGrant grant, WebSoc
     {
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var reading = ReadAsync(ct);
-        List<Task<string>> parts = [reading, MoveAsync(stop.Token), LookAsync(stop.Token), watch.UntilLostAsync(grant, VideoRights.Ptz, stop.Token)];
+        List<Task<string>> parts = [reading, MoveAsync(stop.Token), LookAsync(stop.Token), watch.UntilLostAsync(grant, stop.Token)];
         var reason = EndReasons.Shutdown;
         try
         {

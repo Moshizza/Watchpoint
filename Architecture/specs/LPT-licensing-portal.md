@@ -231,7 +231,8 @@ is over; the site sends a new one.
 **The licence.** `LicenceBuilder` makes the payload when the request is approved, and it is kept word for word (`licence_drafts`):
 
 - The first licence of an installation gets a number `LIC-<year>-<9 random digits>` and version 1; the next ones keep the number and take the
-  next version, also while the one before is not signed yet.
+  next version, also while the one before is not signed yet and after it was taken back. So an installation never has two numbers, and its present
+  licence is the one with the highest version, everywhere: in the list of sites and in the answer to a check-in.
 - Customer and site from the request and its installation, partner from the order that has the edition, nodes with their footprints from the
   request, quotas and features from the chosen lines (§6.3).
 - The chosen orders have one model (`portal.request.models_differ`); the latest `until` counts: `supportUntil` for perpetual, the end of that day

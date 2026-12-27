@@ -48,7 +48,13 @@ internal sealed class AlarmAttachmentCleaner(AlarmRuntime runtime, ILeaseGate ga
         var until = time.GetUtcNow() - MinAge;
         var gone = 0;
         var asked = new HashSet<AlarmId>();
-        foreach (var file in (await files.ListAsync(AlarmAttachments.Category, ct).ConfigureAwait(false)).Where(f => f.CreatedAt < until))
+        var all = new List<Files.Contracts.FileInfo>();
+        foreach (var category in new[] { AlarmAttachments.Category, AlarmAttachments.PictureCategory })
+        {
+            all.AddRange((await files.ListAsync(category, ct).ConfigureAwait(false)).Where(f => f.CreatedAt < until));
+        }
+
+        foreach (var file in all)
         {
             if (AlarmAttachments.AlarmOf(await references.GetAsync(file.Id, ct).ConfigureAwait(false)) is not { } alarm || !asked.Add(alarm))
             {
@@ -64,7 +70,7 @@ internal sealed class AlarmAttachmentCleaner(AlarmRuntime runtime, ILeaseGate ga
 
             // All files of the alarm at once, so that the history is asked once for each alarm.
             foreach (var old in (await references.FilesOfAsync(AlarmAttachments.OwnerModule, AlarmAttachments.EntityType, alarm.Value, ct).ConfigureAwait(false))
-                .Where(f => f.CreatedAt < until && kept?.Contains(f.Id) == false))
+                .Where(f => f.CreatedAt < until && kept is not null && !kept.Contains(f.Id) && !(kept.Exists && f.Category.Code == AlarmAttachments.PictureCategory)))
             {
                 foreach (var reference in (await references.GetAsync(old.Id, ct).ConfigureAwait(false)).Where(r => AlarmAttachments.AlarmOf([r]) == alarm))
                 {
@@ -77,10 +83,10 @@ internal sealed class AlarmAttachmentCleaner(AlarmRuntime runtime, ILeaseGate ga
     }
 
     /// <summary>
-    /// The files an alarm keeps: those its comments name, and none once the history no longer has it. <see langword="null"/> while an open alarm is
-    /// not in the history yet: then nothing is known.
+    /// The files an alarm keeps: those its comments name and the pictures its actions took, and none once the history no longer has it.
+    /// <see langword="null"/> while an open alarm is not in the history yet: then nothing is known.
     /// </summary>
-    private async Task<Result<IReadOnlySet<FileId>?>> KeptAsync(IHistoryQueries history, AlarmId alarm, CancellationToken ct)
+    private async Task<Result<Kept?>> KeptAsync(IHistoryQueries history, AlarmId alarm, CancellationToken ct)
     {
         if (!(await history.GetAlarmTimelineAsync(alarm, ct).ConfigureAwait(false)).TryGetValue(out var timeline, out var error))
         {
@@ -96,11 +102,11 @@ internal sealed class AlarmAttachmentCleaner(AlarmRuntime runtime, ILeaseGate ga
 
             if (raisedAt is null)
             {
-                return Result.Success<IReadOnlySet<FileId>?>(new HashSet<FileId>());
+                return Result.Success<Kept?>(new Kept(false, new HashSet<FileId>()));
             }
         }
 
-        return Result.Success(timeline.Count == 0 ? null : AlarmAttachments.Named(timeline));
+        return Result.Success(timeline.Count == 0 ? null : new Kept(true, AlarmAttachments.Named(timeline)));
     }
 
     /// <inheritdoc />
@@ -126,5 +132,13 @@ internal sealed class AlarmAttachmentCleaner(AlarmRuntime runtime, ILeaseGate ga
                 AlarmsLog.AttachmentCleaningFailed(logger, ex);
             }
         }
+    }
+
+    /// <summary>What is known about the files of an alarm.</summary>
+    /// <param name="Exists">Whether the alarm is still there.</param>
+    /// <param name="Named">The files its comments name.</param>
+    private sealed record Kept(bool Exists, IReadOnlySet<FileId> Named)
+    {
+        public bool Contains(FileId file) => Named.Contains(file);
     }
 }

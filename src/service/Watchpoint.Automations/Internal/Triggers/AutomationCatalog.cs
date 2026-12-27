@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Automations.Internal.Compile;
@@ -7,6 +8,7 @@ using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Automations.Internal.Storage;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Automations.Internal.Triggers;
 
@@ -81,6 +83,37 @@ internal sealed class AutomationCatalog(IAutomationStore store, FlowCompiler com
         }
 
         Loaded?.Invoke();
+    }
+
+    /// <summary>
+    /// An automation as it is in force for something that names a version of it. Another node can have read a publish a moment earlier and act on it already: what is not known
+    /// here yet, or only in an older version, is not taken as deleted or switched off before the database was asked.
+    /// </summary>
+    /// <param name="id">The automation.</param>
+    /// <param name="version">The version named; 0: any.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The automation; <see langword="null"/> when it is deleted.</returns>
+    public async ValueTask<LiveAutomation?> InForceAsync(AutomationId id, long version, CancellationToken ct)
+    {
+        var live = All.GetValueOrDefault(id);
+        if (live is not null && live.Version >= version)
+        {
+            return live;
+        }
+
+        try
+        {
+            if (await store.FindAsync(id.Value, ct).ConfigureAwait(false) is { } row && row.Version > (live?.Version ?? 0))
+            {
+                await LoadAsync(ct).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is StorageException or DbException)
+        {
+            AutomationsLog.WaitingForDatabase(logger, live?.Automation?.Key ?? id.Value.ToString("D"), ex);
+        }
+
+        return All.GetValueOrDefault(id);
     }
 
     /// <summary>A version, in force or replaced.</summary>
