@@ -322,6 +322,12 @@ Durable consumer rules (at-least-once, **in stream order**):
   rewound consumer, so a record that has left the stream meanwhile is not waited for. Otherwise newer records
   would be acknowledged first, and the late ones dropped by sequence. Nothing handled is handled again: a rewind
   happens only while no batch is open, and records up to the last acknowledged one are dropped by sequence.
+- **Another reader's last request** (T9.02y2). A durable consumer has one reader at a time, held by a lease (CLU §5). The one that loses the lease stops asking
+  before the next one can hold it, but a request of it may still wait at the server and take a record nobody receives. The next reader notices it as any
+  record lost on the way, because it counts from the number of deliveries that the server gives **in the answer to the rewind**. Until T9.02y2 it asked for that
+  number afterwards: a record taken in between was counted, never missed, and dropped by sequence when it came again. That could lose a record for good, without
+  a log line, for the readers of a durable consumer: the six of the history (HIS §5) and the two of the alarm notifications (ALM). Followers
+  (automations, group commands, live events) and the partitions keep their own position and were not concerned.
 - A NATS outage is retried with back-off (log 1602); the consumer resumes by itself.
 
 Follower rules (T9.02g), for work that **every** node of a cluster does with the whole stream. A durable consumer is shared by the nodes
