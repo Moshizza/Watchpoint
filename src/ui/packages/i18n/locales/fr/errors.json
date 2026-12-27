@@ -749,6 +749,9 @@
     "secret": {
       "undeclared": "Le connecteur a demandé le champ secret {field}, que ses paramètres ne déclarent pas."
     },
+    "store": {
+      "changed": "Les données enregistrées de la connexion ont été modifiées entre-temps ; la modification plus ancienne de l'hôte d'intégration n'a pas été appliquée."
+    },
     "inbound": {
       "path_in_use": "Une autre connexion reçoit déjà les requêtes sur ce chemin.",
       "refused": "Le point d'entrée a été refusé ({reason})."

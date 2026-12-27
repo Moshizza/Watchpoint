@@ -143,6 +143,9 @@ public static class HostingErrors
     /// <summary><c>iho.secret.undeclared</c>: a connector asked for a secret field its connection does not declare.</summary>
     public const string SecretUndeclared = "iho.secret.undeclared";
 
+    /// <summary><c>iho.store.changed</c>: a store write a remote host made while no node was there came after another one.</summary>
+    public const string StoreChanged = "iho.store.changed";
+
     /// <summary>
     /// The <see cref="Exception.Data"/> key under which an exception thrown for a connector fault in an isolated host carries the
     /// type name of the connector's own exception (e.g. <c>InvalidOperationException</c>).

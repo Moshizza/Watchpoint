@@ -749,6 +749,9 @@
     "secret": {
       "undeclared": "The connector asked for the secret field {field}, which its settings do not declare."
     },
+    "store": {
+      "changed": "The saved data of this connection was changed in the meantime; the older change from the integration host was not applied."
+    },
     "inbound": {
       "path_in_use": "Another connection already receives requests on this path.",
       "refused": "The inbound endpoint was refused ({reason})."

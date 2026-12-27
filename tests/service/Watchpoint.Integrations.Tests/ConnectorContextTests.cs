@@ -193,6 +193,33 @@ public sealed class ConnectorContextTests
     }
 
     [Fact]
+    public async Task IRT_U_152_A_store_value_is_replaced_only_while_it_is_one_the_writer_knows()
+    {
+        var repository = new InMemoryConnectionRepository();
+        var id = ConnectionId.New();
+        await using var h = new ConnectionHarness();
+        using var store = new ConnectionStore(id, repository, h.Logger);
+        static byte[] Hash(byte value) => System.Security.Cryptography.SHA256.HashData([value]);
+
+        // An empty hash stands for no entry.
+        (await store.ReplaceAsync("cursor", new byte[] { 1 }, [Hash(9)], Ct)).ShouldBeFalse();
+        (await store.ReplaceAsync("cursor", new byte[] { 1 }, [[]], Ct)).ShouldBeTrue();
+        (await store.GetAsync("cursor", Ct)).ShouldBe([1]);
+
+        // Another node wrote: this one remembers 1, the database has 5.
+        await repository.SetAsync(id, "cursor", [5], Ct);
+        (await store.ReplaceAsync("cursor", new byte[] { 2 }, [Hash(1)], Ct)).ShouldBeFalse();
+        (await store.GetAsync("cursor", Ct)).ShouldBe([5]);
+        (await store.ReplaceAsync("cursor", new byte[] { 6 }, [Hash(1), Hash(5)], Ct)).ShouldBeTrue();
+        (await repository.LoadAsync(id, Ct))["cursor"].ShouldBe([6]);
+        (await store.ReplaceAsync("cursor", null, [Hash(6)], Ct)).ShouldBeTrue();
+        (await store.GetAsync("cursor", Ct)).ShouldBeNull();
+
+        var tooBig = await Should.ThrowAsync<ConnectionStoreLimitException>(store.ReplaceAsync("cursor", new byte[(64 * 1024) + 1], [[]], Ct).AsTask());
+        tooBig.Error.Code.Value.ShouldBe(IntegrationErrors.StoreLimit);
+    }
+
+    [Fact]
     public async Task IRT_U_053_Scheduler_paused_when_disconnected()
     {
         await using var h = new ConnectionHarness();

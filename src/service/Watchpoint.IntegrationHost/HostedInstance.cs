@@ -22,6 +22,7 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
     private RequestGate? _gate;
     private SecretRedaction _redaction = new([]);
     private HostInbound? _inbound;
+    private HostStore? _store;
     private readonly Lock _lock = new();
     private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Task? _disposal;
@@ -58,6 +59,9 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
     }
 
     public Task<Reply> ExecuteAsync(Request request, CancellationToken ct) => CountedAsync(() => ExecuteCoreAsync(request, ct));
+
+    /// <summary>Gives the node the store writes kept while there was none (IHO §10), once their observations are confirmed.</summary>
+    public Task PushStoreWritesAsync() => _store?.PushAsync() ?? Task.CompletedTask;
 
     /// <summary>Counts a connector call: the instance has not ended while one has not returned.</summary>
     private async Task<T> CountedAsync<T>(Func<Task<T>> call)
@@ -120,7 +124,7 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
         var logging = new HostLoggerFactory(Id, info.PackageId, _redaction, IsTraceOn, session.Logs, session.Time);
         using var settings = JsonDocument.Parse(init.SettingsJson.Length == 0 ? "{}" : init.SettingsJson);
         var context = new ConnectorContext(
-            info, settings.RootElement.Clone(), new HostSecrets(Id, session, _redaction), sink, Map, new HostStore(Id, session), scheduler, _gate, health,
+            info, settings.RootElement.Clone(), new HostSecrets(Id, session, _redaction), sink, Map, _store = new HostStore(Id, init.Info.Id, session), scheduler, _gate, health,
             new ConnectorHttp(init.AllowInsecureHttp), _inbound = new HostInbound(Id, session, init.Permissions.ToHashSet(StringComparer.Ordinal), init.InboundTcp, session.Loggers.CreateLogger("Watchpoint.Connector." + info.PackageId), session.Time,
                 count => new HostMetrics(Id, session).SetGauge("inbound_tcp_refused", count)), new HostMetrics(Id, session), logging, session.Time, _stopping.Token);
         var result = await _connector.InitializeAsync(context, ct).ConfigureAwait(false);
