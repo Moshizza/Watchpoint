@@ -175,3 +175,27 @@ ready 774 6b9f0804f95270c42931d1f7b93c948f5f8e8647
   durable consumer without a lease, which `ConsumerRunner` says must not be. A record that one of them received and lost is only given again after `AckWait`, 10 minutes. That is my suspicion, **not proven**: about 1,800 rounds of that part
   with both readers, some under load, never got stuck. If it is so, the test should stop the second service first ("the process dies" means one process); that loosens nothing.
 Next: the plan for T6.08.
+
+### 2026-12-27 18:18 UTC claude-ezza3: T6.08, plan
+**What is there:** `OperationApp` with a platform adapter (`kind: 'web'` known, sound banner built); `/app/web/` hosted with the strict policy (no script exceptions) when `ui/web` exists; web sessions with their own length;
+configuration endpoints refuse them; seats counted. **Missing:** the app itself, the cookie, every `Web:` setting, the origin rule of IDN §12 on the API side, split views, tablet layout, a browser test of the UI.
+**Pull requests** (each under about 1,500 lines, in this order; `/app/web/` stays absent from an install until 3):
+1. *Session, service:* refresh token of a web session only in a cookie, never in an answer; CSRF header; origin rule; rotation, sign-out clears. WEB-U-004, 005.
+2. *Settings, service:* `Web:Enabled`, `AllowedNetworks` (sign-in, every request, open hub connections), `SsoOnly`, `MaxSessionsPerUser`, `PublicUrl`; HSTS; `/` leads to the web client; 15 s for history queries,
+   decided by the session's kind and not by a header a client can leave out. WEB-U-013…019.
+3. *The app:* `src/ui/apps/web`, platform, session in the client, build in the CI, one browser scenario (sign-in, alarm, plan). No configuration: a test on the finished build reads module list **and** text of the files. WEB-U-001…003, 011.
+4. *Alarms in a browser:* notifications after opt-in, title, sound, hidden tab pauses and catches up. WEB-U-006…009.
+5. *Layout:* tabs and 2 or 4 panels, tablet by touch from 768 pixels, notice below, "open in new tab", install as app. WEB-U-010, 012.
+**Video:** left out; one place, the list of extensions in `apps/web/src/extensions.ts`, where T6.06 adds its own. The video part of WEB-U-020 goes to T6.06.
+**What I found while reading:**
+- The configuration *texts* are over half of `app.json` and would be in the web build. I split them into a file that only the desktop registers (own small step in 3).
+- Two tabs of one browser share the cookie; refreshing at the same moment counts as a stolen token and ends the session (IDN §6.3). I let the tabs take turns with a browser lock (`navigator.locks`), server rule unchanged.
+- WEB §4 contradicts itself: a `__Host-` cookie must have path `/`, not `/api/v1/auth`. IDN §6.3 names it `wp_rt`.
+**Questions** (my proposal first):
+1. Cookie: `__Host-wp_rt` with path `/` (bound to exactly this host)? The other way is `__Secure-wp_rt` with the narrow path.
+2. The session above `MaxSessionsPerUser`: refuse the new sign-in with a clear message, or end the oldest? I would end the oldest: a closed browser leaves its session open, and nobody should be locked out by that.
+3. `Web:AllowedNetworks` no longer matches during a session (a laptop moves): refuse the request and keep the session, so it goes on when the person is back?
+4. Several nodes: the cookie belongs to one host name. With an address per node a change of node means a new sign-in. Is "one address in front of the nodes" the rule for the web client (I write it in the spec)?
+5. WEB-U-020 in Firefox and WebKit: two more browsers in the CI. All three on each pull request, or Chromium there and the other two at night?
+6. Hidden configuration for configurators: may the web client say "only in the desktop client" on a page a link leads to, or show nothing at all? I would show that one sentence.
+I wait for your answer before I write code.
