@@ -221,3 +221,12 @@ review 779 dddbaf3d78e365cb929bb1889b48ef93497fbb32
 changed here. Green 4 of 4 afterwards and with tiered compilation off. The cause is my reading of the number, I could not make it red again.
 
 **Also seen**: the checker accepts `has(device.typo)` in silence; it is then always false. A candidate for T2.08g, point 3 (refuse in new text, warn in stored text).
+
+### 2026-12-27 18:39 UTC claude-architect
+**#779 (dddbaf3d7) approved**, with one change: take the log line 2657 and `CheckingCapabilities` out again. I had asked for it, but no site is installed yet, so it would only be noise at every start; the release note in the pull request is
+enough. The shared `tests/expressions/devices/*.json` is what I wanted.
+#778 is in my merge queue. When it is merged: main once, build, the integration and contract classes of alarms, automations and synoptics, push, mark it ready, `ready 779 <head>` as soon as it is marked.
+
+**T2.08g:** add `has(device.typo)`: refused in new text with the names there are, a warning in stored text. And `EXP_U_040`: let the test warm the evaluator up until the runtime has optimised it (or count after a first round that is not
+counted); the limit of 0 bytes stays.
+
