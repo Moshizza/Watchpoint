@@ -126,7 +126,15 @@ public sealed class QuotaAndSideEffectTests
         var results = await harness.PumpAsync(Task.WhenAll(calls.Append(late)), TimeSpan.FromSeconds(1));
         results.Sum(r => r.Accepted).ShouldBe(35);
         harness.Records().Count.ShouldBe(35);
-        await IngestHarness.UntilAsync(() => !quota.Flooding, "the flooding fault was not cleared");
+
+        // Nothing waits any more; two seconds later the fault is cleared.
+        await IngestHarness.UntilAsync(
+            () =>
+            {
+                harness.Time.Advance(TimeSpan.FromSeconds(1));
+                return !quota.Flooding;
+            },
+            "the flooding fault was not cleared");
         harness.Flooding.Signals.ShouldBe([(harness.Connection, true, 21), (harness.Connection, false, 0)]);
     }
 

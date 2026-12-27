@@ -45,8 +45,11 @@ internal sealed class IngestOptions
     /// <summary>Posted work items waiting per partition.</summary>
     public int ControlQueueCapacity { get; set; } = 1024;
 
-    /// <summary>How long coalescing may last before the connection is flooding.</summary>
+    /// <summary>How long a connection may be over its quota, shorter breaks included, before it is flooding.</summary>
     public TimeSpan FloodingAfter { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long nothing may have waited for the quota before a connection is back within it.</summary>
+    public TimeSpan WithinQuotaAfter { get; set; } = TimeSpan.FromSeconds(2);
 
     /// <summary>Waiting events and health observations above which the connection is flooding.</summary>
     public int FloodingHigh { get; set; } = 100_000;
