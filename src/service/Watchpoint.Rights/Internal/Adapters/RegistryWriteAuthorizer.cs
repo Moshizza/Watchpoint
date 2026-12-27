@@ -32,8 +32,7 @@ internal sealed class RegistryWriteAuthorizer(IRightsEvaluator evaluator, IRegis
             created[location.Location.Id] = location.Location.ParentId;
         }
 
-        var links = new Lazy<Dictionary<LinkId, DeviceLink>>(() => _places.Links().DistinctBy(l => l.Id).ToDictionary(l => l.Id));
-        return batch.Changes.SelectMany(c => Places(c, id => created.GetValueOrDefault(id), links)).Distinct().All(p => Covers(user, p));
+        return batch.Changes.SelectMany(c => Places(c, id => created.GetValueOrDefault(id))).Distinct().All(p => Covers(user, p));
     }
 
     private static bool Same(IReadOnlyList<TagId> a, IReadOnlyList<TagId> b) => a.ToHashSet().SetEquals(b);
@@ -41,7 +40,7 @@ internal sealed class RegistryWriteAuthorizer(IRightsEvaluator evaluator, IRegis
     private bool Covers(UserId user, AuthorizationTarget place) => evaluator.Authorize(user, _edit, place, time.GetUtcNow()).Allowed;
 
     /// <summary>Every place a change touches: where the object is, where it goes, and what goes with it.</summary>
-    private IEnumerable<AuthorizationTarget> Places(RegistryChange change, Func<LocationId, LocationId?> parentOf, Lazy<Dictionary<LinkId, DeviceLink>> links)
+    private IEnumerable<AuthorizationTarget> Places(RegistryChange change, Func<LocationId, LocationId?> parentOf)
     {
         switch (change)
         {
@@ -83,11 +82,11 @@ internal sealed class RegistryWriteAuthorizer(IRightsEvaluator evaluator, IRegis
             case RegistryChange.DeleteDevice delete:
                 return registry.GetDevice(delete.Id).IsSuccess ? [RegistryPlaces.On(delete.Id), .. Descendants(delete.Id).Select(RegistryPlaces.On)] : [RegistryPlaces.Site];
             case RegistryChange.UpsertLink { Link: var link }:
-                return links.Value.TryGetValue(link.Id, out var changed)
+                return registry.GetLink(link.Id).TryGetValue(out var changed, out _)
                     ? [_places.At(changed.From), _places.At(changed.To), _places.At(link.From), _places.At(link.To)]
                     : [_places.At(link.From), _places.At(link.To)];
             case RegistryChange.DeleteLink delete:
-                return links.Value.TryGetValue(delete.Id, out var removed) ? [_places.At(removed.From), _places.At(removed.To)] : [RegistryPlaces.Site];
+                return registry.GetLink(delete.Id).TryGetValue(out var removed, out _) ? [_places.At(removed.From), _places.At(removed.To)] : [RegistryPlaces.Site];
             default:
                 return [RegistryPlaces.Site];
         }
