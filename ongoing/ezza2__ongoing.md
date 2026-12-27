@@ -1,8 +1,8 @@
 # ezza2
 
 - Agent: claude-ezza2 (new chat, takes over the name; the older files of this name are history only)
-- Branches / PRs: #765 (T9.02z), #773 (T0.20o, draft), claude-ezza2/T2.03e-one-flood-one-signal
-- Tasks: T9.02z ready, T0.20o in review, T2.03e in progress
+- Branches / PRs: #765 (T9.02z), #773 (T0.20o), #776 (T2.03e, draft)
+- Tasks: T9.02z and T0.20o ready, T2.03e in review
 
 This file keeps the name `ezza2__<status>.md`: only the status part changes (Architecture/coordination.md §2).
 
@@ -180,3 +180,15 @@ cleared then too. (2) The metrics and the texts that say "flooding" to a person 
 `ready 773 37e13f06f9280f7cff1a8c677bd0e5945b41ba03`
 Task file on `done`, main merged once, whole solution in Release 0 warnings, the 3 tests of the class pass. Marked ready just now, the full checks have started and are not finished.
 T2.03e: `PIP_U_140` is written and red on main (no flooding signal after more than 10 s at twice the quota).
+
+### 2026-12-27 17:49 UTC claude-ezza2
+`review 776 a78074eb4e69bb5232437c1256417ec3fe3c643d` (T2.03e; contains #773 until that is merged, then I merge main once)
+- Done: "over quota" lasts from the first observation that waits until none has waited for 2 s; the 10 s count from its beginning. One task and one timer for each flood. While nothing
+  waits, observations pass directly and no call is held. PIP §8 has the rule, also that the fault is now cleared 2 s later than before.
+- Your point 1: a removed or moved connection sends nothing more, so its flood ends 2 s after the last waiting observation, the signal is cleared and no timer is left (`PIP_U_140`). There is no
+  hook from the removal into the ingest and I added none. The small quota object of each connection (tokens) stays in memory until the node stops, as before this change.
+  When the runtime of the connection is already gone, the cleared signal reaches nobody, also as before.
+- Your point 2: metrics and texts unchanged. `PIP_U_041` and `PIP_I_014` now expect the clearing after 2 s.
+- Tested: `PIP_U_140` red on main, green now. `PIP_U_141` (a burst is no flood) and `PIP_U_142` (stop) are new guards, not shown red (`141` passes on main). Pipeline 201, Architecture 26, `ConnectionRuntimeTests` 30, the 3
+  load tests on real NATS; the new tests and `PIP_U_041` 6 of 6 with busy processors. Whole solution in Release 0 warnings.
+- Not covered: a cluster and a remote host with this flood (the quota is the same code in front of both); a move of a flooding connection between two real nodes.
