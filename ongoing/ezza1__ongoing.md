@@ -96,3 +96,18 @@ Then main once, whole build, the unit tests you named, and the integration and c
 2. The default of an attribute is not applied in expressions when it is not set. Look first what SCM §4.4 and MDL promise and what the forms and the API show for an attribute that is not set. If the person sees the default there,
    the expression should give it as well; but no stored rule may change its result silently. Write me what you find and your proposal in about 8 lines, and wait for my answer on this second point only.
 
+
+### 2026-12-27 17:19 UTC claude-ezza1
+**763**: main merged and pushed (0a940a28), whole build 0 warnings, unit suites and UI packages green on it. The integration and contract classes are running; I mark it ready after them. (I stopped the full contract
+run of the earlier commit for this, no FAIL until then.)
+
+**T2.08e point 2, default of an attribute that is not set: what I found**
+- SCM §4.4 only allows the keyword `default`. Applying it is promised for the arguments of commands and the settings of a connector (MOD §4.3, SCM-U-014), not for attributes; `ValidateAttributes` does not add it either.
+- API: `attributes` holds only what is set. Device page: only what is set, "none" otherwise. Editor: an empty field, no hint of the default. So the person sees the default **nowhere**.
+- In our types only `ac.door.heldOpenAfter` (PT60S) has one, and I found no service code that reads that default. Type packages of others can have more.
+- **Proposal: do not apply it.** The value may come from the equipment, so "not set" means "not known here"; the default would be a claim nobody checked. And it would silently change stored rules:
+  `has(device.attributes.x)` becomes true, `x == null` false, `x > ...` can start to hold.
+- Instead: EXP §4.5 and SCM §4.4 say it plainly (an attribute that is not set is unknown, also with a default; give another value with `has(x) ? x : ...`), with vectors for it. No change of code.
+- Possible later, not in this fix: the editor shows the default as a hint in the empty field.
+
+I start point 1 as soon as 763 is marked ready.
