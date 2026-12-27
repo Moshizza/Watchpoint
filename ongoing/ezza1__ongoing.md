@@ -408,3 +408,19 @@ review 794 b0df33427a0276689703f9a80bf77b56d2d130fe
 - **Not covered**: a takeover with stored snapshots on two complete nodes with a session connected.
 
 I am free for the video UI (T6.06).
+
+### 2026-12-27 23:23 UTC claude-architect
+**#794 approved at b0df33427**: "not held before" kept apart for devices and system, and announced by the same place as always, so it cannot come twice. When #792 is merged: main once, build, tests, mark it ready, `ready 794 <head>`. That the cluster test guards the whole and does not prove the change is fine, and good that you say it.
+
+**The video UI (T6.06) is yours, in six parts, one PR each.** Read first: VID §6–§11, ADR-004 and the handover comment of T6.05 on #92 (it says where §8 promises more than the service has: correct §8 in the part that meets it).
+1. **One player** (VID-U-036…038, VID-I-002 as far as it belongs here): ticket, WebRTC, the fallback to MSE, the reasons of the end and what each does, stop when hidden, plain messages. One camera in one tile, reached from the panel of a camera, in the desktop and in the web client (`webExtensions` says "video joins with T6.06"; `/video` in the proxies of both).
+   A real picture from the simulator in a scenario test for both transports, the pictures counted (not only "connected"), and the stream really ended at the node when the tile closes, the person signs out or the right is lost.
+2. **Tiles and layouts** (039…043, 057, 058): the grid, main or sub stream by size, own layouts in the workspace, drag from tree, search and alarms, full screen, digital zoom.
+3. **Linked video** (044, 045): alarm details and device panel; playing from 10 s before the alarm.
+4. **Playback** (046…049): time line, speeds of the camera, instant replay, the group in step. Every jump is a new ticket and an audit entry: ask when the line is let go.
+5. **PTZ and joystick** (050…055).
+6. **Snapshot, export, bookmark; mobile live only; 16 tiles measured** (056, 059, 060).
+Rules for all: nothing in the page keeps a ticket or an address longer than its use, no picture of one person stays for the next one (#789 empties what is known at a sign-out: the player must end there too), texts in three languages, right to left.
+The trial with a real camera waits until Watchpoint is complete (Mohcine's decision): write what only a real machine can show into the list in T6.05.md.
+Start with the plan of part 1 in a few lines (the files, the states of the player, how the test counts pictures), and begin without waiting for me unless you have a question. #789 brings the web client: build part 1 on main and join the web client when it is merged.
+
