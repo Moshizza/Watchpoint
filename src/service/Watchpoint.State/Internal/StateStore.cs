@@ -115,21 +115,6 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
             return StateErrors.QueryInvalidCondition(query.Where.Path.Value);
         }
 
-        var ids = new List<Guid>();
-        var cursor = (string?)null;
-        do
-        {
-            var devicePage = _registry.QueryDevices(query.Devices, new PageRequest(PageRequest.MaxLimit, cursor));
-            foreach (var device in devicePage.Items)
-            {
-                ids.Add(device.Id.Value);
-            }
-
-            cursor = devicePage.NextCursor;
-        }
-        while (cursor is not null);
-
-        ids.Sort();
         var after = Guid.Empty;
         if (page.Cursor is { } encoded)
         {
@@ -143,7 +128,7 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
         }
 
         var matched = new List<DeviceState>();
-        foreach (var id in ids)
+        foreach (var id in DevicesOf(query, after))
         {
             if (id.CompareTo(after) <= 0)
             {
@@ -155,12 +140,7 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
                 continue;
             }
 
-            if (query.States is { } states && !states.Contains(state.Summary.State))
-            {
-                continue;
-            }
-
-            if (query.Where is { } where && !MatchesCondition(state, where))
+            if (!Matches(state, query))
             {
                 continue;
             }
@@ -1111,6 +1091,70 @@ internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
     }
 
     private PartitionStateStore PartitionOf(Guid id) => _partitions[Partitioning.Of(id)];
+
+    /// <summary>
+    /// The devices that the registry filters and the rights of a query allow, in the order of their ids (spec STA §6.6). When few states meet the condition,
+    /// the registry is asked about those only and not about the whole site; it always is the one that decides which of them the caller may see.
+    /// </summary>
+    private List<Guid> DevicesOf(StateQuery query, Guid after)
+    {
+        var devices = query.Devices;
+        if (devices.Ids is not { Count: > 0 } && (query.States is not null || query.Where is not null) && FewMatching(query, after) is { } few)
+        {
+            // No ids at all would mean every device.
+            if (few.Count == 0)
+            {
+                return [];
+            }
+
+            devices = devices with { Ids = few };
+        }
+
+        var ids = new List<Guid>();
+        var cursor = (string?)null;
+        do
+        {
+            var devicePage = _registry.QueryDevices(devices, new PageRequest(PageRequest.MaxLimit, cursor));
+            foreach (var device in devicePage.Items)
+            {
+                ids.Add(device.Id.Value);
+            }
+
+            cursor = devicePage.NextCursor;
+        }
+        while (cursor is not null);
+
+        ids.Sort();
+        return ids;
+    }
+
+    /// <summary>The entities after an id whose state meets the condition; <see langword="null"/> when they are more than one page of the registry.</summary>
+    private List<DeviceId>? FewMatching(StateQuery query, Guid after)
+    {
+        var found = new List<DeviceId>();
+        foreach (var partition in _partitions)
+        {
+            foreach (var (id, state) in partition.Entities)
+            {
+                if (!Matches(state, query) || id.CompareTo(after) <= 0)
+                {
+                    continue;
+                }
+
+                if (found.Count == PageRequest.MaxLimit)
+                {
+                    return null;
+                }
+
+                found.Add(DeviceId.From(id));
+            }
+        }
+
+        return found;
+    }
+
+    private static bool Matches(DeviceState state, StateQuery query) =>
+        (query.States is not { } states || states.Contains(state.Summary.State)) && (query.Where is not { } where || MatchesCondition(state, where));
 
     private static bool MatchesCondition(DeviceState state, PropertyCondition where) =>
         state.Properties.TryGetValue(where.Path, out var property) && property.Value is { } value && value.Equals(where.EqualsValue);
