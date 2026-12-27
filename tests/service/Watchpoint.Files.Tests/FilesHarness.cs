@@ -70,11 +70,11 @@ internal sealed class FilesHarness : IDisposable
 
     public RecordingAudit Audit { get; } = new();
 
-    public FileStore Create(NodeId node, string? directory = null, bool acceptOnScanError = false)
+    public FileStore Create(NodeId node, string? directory = null, bool acceptOnScanError = false, IFileValidator[]? validators = null)
     {
         var settings = Settings(node, directory, acceptOnScanError);
         return new FileStore(Factory, new LocalBlobStore(settings.Directory, Disk, settings.MinFreeBytes), Categories, Replicator,
-            [new ImageValidator(), new SvgSanitizer(), new PdfValidator()], Scanner, Audit, settings, Status, Clock, NullLogger<FileStore>.Instance);
+            validators ?? [new ImageValidator(), new SvgSanitizer(), new PdfValidator()], Scanner, Audit, settings, Status, Clock, NullLogger<FileStore>.Instance);
     }
 
     public const string Kept = "test.kept";
