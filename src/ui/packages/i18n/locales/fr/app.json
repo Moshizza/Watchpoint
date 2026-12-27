@@ -1809,8 +1809,10 @@
         "applied": "Import écrit dans un nouveau brouillon, désormais actif.",
         "dependencies": "Inclure les dépendances de la sélection",
         "exportBundle": "{count, plural, =0 {Sélectionnez des équipements pour exporter un paquet} one {Exporter # objet en JSON} other {Exporter # objets en JSON}}",
-        "bundleFile": "Fichier de paquet (JSON)",
-        "bundleSummary": "{creates} à créer, {updates} à modifier, {unchanged} inchangés, {conflicts} conflits"
+        "bundleFile": "Fichier de paquet (JSON ou ZIP)",
+        "bundleSummary": "{creates} à créer, {updates} à modifier, {unchanged} inchangés, {conflicts} conflits",
+        "bundleFiles": "{count, plural, one {# fichier est enregistré avec.} many {# fichiers sont enregistrés avec.} other {# fichiers sont enregistrés avec.}}",
+        "sending": "Envoi du fichier… {part, number, percent}"
       },
       "tableColumns": {
         "name": {

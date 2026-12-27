@@ -318,8 +318,10 @@ and saved on their own (`PATCH /connections/{id}`), at once; the form says so be
   `GET /config/tables/{type}`) with column chooser (CSV: the chosen columns kept client-side, with the id column and
   the key row so the file re-imports; XLSX holds every column); import: file pick → server-side parse
   (`POST /config/tables/{type}?dryRun=true`) → preview table with per-row problems (an error blocks) → apply: the
-  server writes a new draft, which becomes the active one. JSON bundle export/import of selected objects (CFG §10.1,
-  `POST /config/export` / `POST /config/import`, dry run first). Files come through `ApiClient.download`.
+  server writes a new draft, which becomes the active one. Bundle export/import of selected objects (CFG §10.1,
+  `POST /config/export` / `POST /config/import`, dry run first): JSON, or a ZIP when they use files. A ZIP (known by its first
+  bytes) is sent once, in pieces (`uploadFile`, FIL §6.1; its progress is shown), and checked and imported by its id; an upload that
+  fails is cancelled. The check says how many files are stored. Files come through `ApiClient.download`.
 
 ## 9. Alarm rules and procedures (T3.13)
 

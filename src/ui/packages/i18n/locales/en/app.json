@@ -1809,8 +1809,10 @@
         "applied": "Import written to a new draft, now the active draft.",
         "dependencies": "Include what the selection depends on",
         "exportBundle": "{count, plural, =0 {Select devices to export a bundle} one {Export # object as JSON} other {Export # objects as JSON}}",
-        "bundleFile": "Bundle file (JSON)",
-        "bundleSummary": "{creates} to create, {updates} to update, {unchanged} unchanged, {conflicts} conflicts"
+        "bundleFile": "Bundle file (JSON or ZIP)",
+        "bundleSummary": "{creates} to create, {updates} to update, {unchanged} unchanged, {conflicts} conflicts",
+        "bundleFiles": "{count, plural, one {# file is stored with it.} other {# files are stored with it.}}",
+        "sending": "Sending the file… {part, number, percent}"
       },
       "tableColumns": {
         "name": {
