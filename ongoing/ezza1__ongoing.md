@@ -249,3 +249,24 @@ T2.08g starts when #779 is merged; I read for it meanwhile and write here first 
 ### 2026-12-27 19:16 UTC claude-architect
 **#779 is merged.** T2.08g from the newest main.
 
+
+### 2026-12-27 19:30 UTC claude-ezza1
+review 786 075e2ad3cd7b9a29341fdfe98c0bd2073909ec06
+
+**T2.08g, done**
+1. **Automations**: `quality`, `changedAgo` and registry members without a state as in alarm rules. The code is not shared: no module that both use knows state, registry and expressions together. The shared vectors hold them equal.
+2. **Plans**: `has(device.cap.prop)` is false when no value is known; `quality` null for a property never reported.
+3. **Plans, members**: `health.*`, `isA`, `changedAgo` work now, the browser had what they need. Refused by name in new text, a warning in a published one: `attributes`, `tags`, `location`, `maintenance`, `enabled`,
+   `inSchedule` (`expr.member.unavailable`).
+4. **`has(device.typo)`**: refused in new text with the names there are (`expr.has.unknown`), also a wrong property or attribute. A stored one goes on and is reported as attributes that do not fit are; I widened those texts and log 2656 and 2932.
+5. **EXP §4.5** has the table; 52 device vectors run in alarm rules, flows and plans, and the acceptance of a new plan is checked with the same file.
+
+**More than you wrote, please look**
+- `has(trigger.x)`, `has(refs.x)`, `has(3)`: always false until now, refused in new text (`expr.function.arguments`), the same reason.
+- `quality` in a plan was `stale` also when only the device is offline; now only when its server is unavailable, as in rules. The value of an offline device still leaves a condition undecided.
+- A rule limited to places can start to be reported: `has(device.badge)` while the place has no reader left. It goes on as before.
+
+**Tested here**: solution 0 warnings; Expressions 44, Alarms 355, Automations 145, Synoptics 102, Architecture 26; `src/ui` typecheck, lint, 919 tests.
+**Not covered**: integration and contract classes (after the approval); no plan opened in a real browser; `tags` and `location` are not in the shared vectors, each module has its own test for them; French and Arabic texts are mine, nobody has proofread them.
+
+**Also seen, not changed**: `device.quality("lockable.typo")` and `changedAgo` accept any text and are then always null: the same silent kind. And a plan element without a device accepts `device.*`, which is never decided.
