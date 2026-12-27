@@ -817,6 +817,8 @@ public interface IWorkstationService
 | `identity.settings.invalid` / `unknown_key` | Validation | Start-up only (§7.1) |
 | `identity.token.invalid` / `expired` / `revoked` | Unauthenticated | No detail; `invalid` also for a bad or used change token |
 | `identity.refresh.invalid` / `reused` | Unauthenticated | `reused` revokes the session |
+| `identity.refresh.superseded` | Conflict | Web client only: another tab renewed the session at most 10 s ago; nothing is revoked, the client comes again with the new cookie (§6.3) |
+| `identity.csrf.invalid` | Forbidden | Web client only: the refresh does not prove that it comes from the page itself (§6.3) |
 | `identity.sessions.unconfirmed` | Unavailable | This node could not read the revoked sessions for 60 s (§6.2); only the operation side can be read |
 | `identity.user.not_found` | NotFound | |
 | `identity.user.login_taken` | Validation | |
