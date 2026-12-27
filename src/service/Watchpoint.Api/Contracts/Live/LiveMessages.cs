@@ -60,7 +60,7 @@ public sealed record ResyncMessage(string SubscriptionId, string Reason);
 public sealed record NoticeMessage(string Code, IReadOnlyDictionary<string, string> Args, string Severity);
 
 /// <summary>The server is about to close the connection (spec API §8.3).</summary>
-/// <param name="Reason"><c>sessionRevoked</c>, <c>tokenExpired</c>, <c>maintenance</c>, <c>overloaded</c> or <c>shutdown</c>.</param>
+/// <param name="Reason"><c>sessionRevoked</c>, <c>signedInElsewhere</c>, <c>networkNotAllowed</c>, <c>tokenExpired</c>, <c>maintenance</c>, <c>overloaded</c> or <c>shutdown</c>.</param>
 public sealed record ClosingMessage(string Reason);
 
 /// <summary>Methods a client calls on the hub (spec API §8.2).</summary>

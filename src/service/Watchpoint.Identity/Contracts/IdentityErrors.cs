@@ -66,6 +66,18 @@ public static class IdentityErrors
     public static Error CsrfInvalid() =>
         Error.Create(ErrorKind.Forbidden, "identity.csrf.invalid");
 
+    /// <summary>Forbidden: this node does not let the web client in (<c>Web:Enabled</c>).</summary>
+    public static Error ClientKindDisabled() =>
+        Error.Create(ErrorKind.Forbidden, "identity.client_kind.disabled");
+
+    /// <summary>Forbidden: the web client is not allowed from this network (<c>Web:AllowedNetworks</c>).</summary>
+    public static Error WebNetworkNotAllowed() =>
+        Error.Create(ErrorKind.Forbidden, "identity.web.network_not_allowed");
+
+    /// <summary>Forbidden: the web client signs in through the organisation's provider only (<c>Web:SsoOnly</c>).</summary>
+    public static Error WebSsoOnly() =>
+        Error.Create(ErrorKind.Forbidden, "identity.web.sso_only");
+
     /// <summary>NotFound: User does not exist.</summary>
     public static Error UserNotFound(UserId id) =>
         Error.Create(ErrorKind.NotFound, "identity.user.not_found", ("userId", id.ToString()));
