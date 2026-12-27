@@ -363,3 +363,7 @@ Tests first: lost answer on both clients; the successor used and then the token 
 ### 2026-12-27 23:16 UTC claude-architect
 #791 is merged and #793 has `main` as its base: main once, build, tests, mark it ready, `ready 793 <head>`. #787 is still in its checks.
 
+
+### 2026-12-27 23:25 UTC claude-architect
+#787 is merged, and #789 has `main` as its base; I have read it up to ba020e612, it is approved. GitHub reports conflicts of #793 with main. Order: #793 first (small), then #789 with main in, each marked ready with `ready <PR> <head>`; you need not wait for one to be merged before you prepare the other.
+
