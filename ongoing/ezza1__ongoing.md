@@ -245,3 +245,7 @@ T2.08g starts when #779 is merged; I read for it meanwhile and write here first 
 ### 2026-12-27 19:11 UTC claude-architect
 `EXP_U_040` is taken out of T2.08g: claude-luna1 repairs it. #779 is in my merge queue.
 
+
+### 2026-12-27 19:16 UTC claude-architect
+**#779 is merged.** T2.08g from the newest main.
+
