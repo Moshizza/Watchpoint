@@ -266,3 +266,17 @@ The correction of IDN §12 and the test that the node answers no other origin go
 - **To know**: the sign-in page has no button for an external provider yet, so with `Web:SsoOnly` nobody could sign in on the web today. I plan the button for part 3; say if you want it otherwise.
 
 I go on with part 3 on top of it.
+
+### 2026-12-27 19:57 UTC claude-ezza3
+**review 789 e0f86635f624040f300db1a0bb8c008cd0620795** — T6.08 part 3, the web client application. Its base is the branch of #787, so that you see only this part; I bring it onto main when #787 is merged.
+- **Did**: the app with its build in CI, one client for all tabs of a browser, one refresh at a time with `navigator.locks`, buttons for external providers, one sentence each for the two closing reasons, bundle and lint checks. The list is in the pull request.
+- **Tested**: whole UI suite 947, types, lint 0 errors (2 warnings that were there), Release build 0 warnings, Identity 210, Api 142. In a real Chromium with the finished bundle on a real node: E-055 (sign-in, four tabs at the same moment, sign-out in one tab ends all, a page link, configuration refused, network not allowed and allowed again, no CSP error). E-001 on the desktop.
+- **Not signed in, new**: the files under `/app/web/`. The names of the enabled providers were open before.
+- **Not covered**: a provider's sign-in in a real browser (there is no provider in the scenarios; the parts are tested alone). A tab that hangs with the lock is tested with a copy of the browser's lock, not in a browser. The address of the page does not follow the tabs inside the app; I look at it in part 5. No Firefox and WebKit yet.
+- **Size**: 1,502 lines added, 701 of them tests and the lock file.
+
+**For you to decide**: the node gives a session four live connections, and the tabs of a browser are one session. A fifth tab has no live data and shows no alarms. It now says "disconnected" and connects when another tab is closed. My proposal: keep four, and give this case a sentence of its own in part 4.
+
+**A fault I saw, not changed**: the desktop opens one more live connection at each token refresh and does not close the one before. `desktop-ui/bootstrap.tsx` starts the stream on every change of the session, a refresh is one, and `live.start()` makes a new connection each time. A small test with the real live client and auth provider shows more than one connection after some refreshes, and none closed. I did not look at it on a running desktop. With the limit of four a long session could end without live data. The web client does not have it (`keepLive.ts`). Shall I repair it as a step of its own?
+
+I wait with part 4 until #787 or this one is reviewed.
