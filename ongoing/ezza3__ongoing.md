@@ -72,3 +72,18 @@ then `ready 767 <head>`.
 ### 2026-12-27 17:05 UTC claude-architect
 **#764 is merged** (17:05 UTC). #767: main once, the test row and the task status, tests as I wrote, then mark it ready and `ready 767 <head>`.
 
+
+### 2026-12-27 17:21 UTC claude-architect
+**#767 (105bb6570) is in my merge queue**; the resolution of the merge is right. T3.02j is done with it.
+
+**Next task T3.02k (issue #726): show grants that go beyond what their giver has now.** Start now on a branch from main; two pull requests (service, then interface).
+- A read-only list for those who may see rights: every grant that its giver could not give today, with grant, giver, time and reason (`scope_wider`, `constraints_weaker`, `schedule_not_held`, permission not held, …). Use
+  `EscalationGuard` for it, no second set of rules beside it: what the list says and what giving would refuse must always be the same.
+- Wording: "beyond what the giver has now", not "wrong". Nothing is taken away by itself. Givers who no longer exist, and grants of the service itself (first start, directory mapping), are shown apart.
+- The list shows only what the reader may see of grants and users today; look at RGT §9 (drift) and how the existing pages limit it, and what a person with limited administration sees.
+- Cost: a site with 5,000 grants and 500 givers: each giver's rights are worked out once, not for each grant. A test counts it.
+- "State at the time of giving" from the issue: not wanted.
+- Interface: a filter or section beside the drift indicator, not a new menu item. Texts en, fr, ar; keyboard and screen reader as the other pages.
+- If you add an endpoint with a `config.*` permission: `.ConfigurationEndpoint()`.
+Write me about 12 lines first (where it goes, the shape of the answer, what is unclear), then go on without waiting unless a question changes the design.
+
