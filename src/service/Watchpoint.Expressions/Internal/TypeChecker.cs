@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Text.RegularExpressions;
 using Watchpoint.Expressions.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -15,6 +16,9 @@ internal sealed class TypeChecker
     private readonly List<string> _referencedRefs = [];
     private readonly List<string> _referencedCalendars = [];
     private bool _usesNow;
+
+    /// <summary>The properties <c>has(...)</c> found before the part being checked.</summary>
+    private ImmutableHashSet<string> _guarded = Guards.None;
 
     public TypeChecker(ExpressionEnvironment environment, ExpectedType expected)
     {
@@ -490,7 +494,7 @@ internal sealed class TypeChecker
                 return ExprType.Unknown;
             }
 
-            if (typesWithoutProp.Count > 0)
+            if (typesWithoutProp.Count > 0 && !(targetName == "device" && _guarded.Contains(propPath.ToString())))
             {
                 _diagnostics.Add(new Diagnostic(
                     DiagnosticSeverity.Error,
@@ -1023,10 +1027,25 @@ internal sealed class TypeChecker
         return ExprType.Unknown;
     }
 
+    /// <summary>Checks a part that counts only when a condition before it let it: with the properties that are there then.</summary>
+    private ExprType CheckGuarded(AstNode node, ImmutableHashSet<string> guarded)
+    {
+        var before = _guarded;
+        _guarded = before.Union(guarded);
+        var type = CheckNode(node);
+        _guarded = before;
+        return type;
+    }
+
     private ExprType CheckBinary(BinaryNode binary)
     {
         var left = CheckNode(binary.Left);
-        var right = CheckNode(binary.Right);
+        var right = binary.Operator switch
+        {
+            "&&" => CheckGuarded(binary.Right, Guards.Unless(binary.Left, excluded: false)),
+            "||" => CheckGuarded(binary.Right, Guards.Unless(binary.Left, excluded: true)),
+            _ => CheckNode(binary.Right),
+        };
 
         switch (binary.Operator)
         {
@@ -1233,8 +1252,8 @@ internal sealed class TypeChecker
             ReportTypeMismatch("?:", "bool", condType.Kind.ToString().ToLowerInvariant(), cond.Condition.Start, cond.Condition.Length);
         }
 
-        var trueType = CheckNode(cond.TrueBranch);
-        var falseType = CheckNode(cond.FalseBranch);
+        var trueType = CheckGuarded(cond.TrueBranch, Guards.Unless(cond.Condition, excluded: false));
+        var falseType = CheckGuarded(cond.FalseBranch, Guards.Unless(cond.Condition, excluded: true));
 
         if (trueType.IsNumericWith(falseType))
         {

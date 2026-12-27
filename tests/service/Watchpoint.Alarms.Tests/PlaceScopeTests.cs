@@ -1,11 +1,14 @@
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Engine;
 using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Alarms.Internal.Storage;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Expressions.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Time;
+using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
 using Xunit;
@@ -38,6 +41,42 @@ public sealed class PlaceScopeTests
 
         compiler.Compile(Measurement(new RuleScope(Devices: [analog]))).Problems.ShouldBeEmpty();
         compiler.Compile(Measurement(new RuleScope(LocationsSubtree: [_room]))).Problems.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ALM_U_272_A_rule_may_use_a_property_only_some_types_have_behind_has()
+    {
+        using var provider = TemplateTests.StandardLibrary();
+        var compiler = Compiler(provider);
+        Add("generic.analog-input");
+        Add("ac.door");
+        var rule = Harness.Rule(new RuleTrigger.OnState("has(device.measurement.value) && device.measurement.value > 30"), key: "too.hot") with
+        {
+            Id = AlarmRuleId.New(),
+            Scope = new RuleScope(LocationsSubtree: [_room]),
+        };
+
+        var compiled = compiler.Compile(rule);
+
+        compiled.Problems.ShouldBeEmpty();
+        compiler.Compile(rule, stored: true).LeftOut.ShouldBeEmpty();
+        var harness = new Harness();
+        compiled.Compiled!.At("/trigger/condition")!
+            .Evaluate(new EvaluationContext(Ids.T0, SiteTimeZone.FromIana("UTC").Value, Ids.D1, new Door(), null, harness.Calendars, harness.DeviceSource!)).AsCondition().ShouldBeFalse();
+    }
+
+    /// <summary>A device that measures nothing.</summary>
+    private sealed class Door : IExprObject
+    {
+        public bool TryGetMember(string name, out WpValue value)
+        {
+            value = WpValue.Null;
+            return false;
+        }
+
+        public bool HasMember(string name) => false;
+
+        public bool TryCallMethod(string name, IReadOnlyList<WpValue> arguments, out WpValue result) => TryGetMember(name, out result);
     }
 
     [Fact]
