@@ -365,3 +365,20 @@ Next task, **T9.02z3**, both for system alarms and for alarms of devices. The ru
 An alarm that ended in the meantime, or was acknowledged, gives no popup; the lists show it. Not in it: alarms from before the start, a site with one node. I think that needs no change in the recovery of the pipeline: compare, after the partition is recovered, the active alarms with what was announced here
 (what was followed is known by its position). Write me the plan first in a few lines, with how the node knows "raised after my start began" for alarms of devices when the clocks of two nodes differ. After that: the video UI (T6.06), the largest open part; I write its first step when you are there.
 
+
+### 2026-12-27 23:07 UTC claude-ezza1
+#792: I mark it ready when #790 is merged.
+
+**Plan T9.02z3** (read in the code, nothing written yet). You are right, the pipeline needs no change.
+- **No clock and no time of the alarm.** The node follows every partition from its start, so it already holds each alarm that it announced and each one from before its start. **An active alarm that is there after a takeover and that this node did not hold before is
+  one it never announced.** Two clocks that differ change nothing.
+- **How**: when a snapshot replaces the alarms of a partition, or a replay adds one, `AlarmRuntime` keeps the ids it held before. When the partition is complete it compares: state `Active` (so not acknowledged, not ended, not shelved) and not held before → `Raised`, once,
+  the same way as today. The lists already get their fresh snapshot.
+- **Complete** is for alarms of devices `OnPartitionsRecovered` (snapshot, then replay, then this call; also `OnFollowing`, when a takeover failed), for system alarms the end of the replay of `WP_SYS`. They are compared apart: they share partitions but are complete at different moments.
+- **The start**: the first time a partition is complete nothing is compared. Then all it holds counts as known.
+- **One hole I would close with it**: a node that could not read the stored snapshots at its start does not know the old alarms. Its first takeover with a snapshot would show a popup for every one of them. For such a partition the first snapshot counts as its start: no popup.
+- Tests, red on main first: alarm only in the snapshot; alarm only in the replayed records; both for device and system; acknowledged or ended meanwhile: none; held before: none; a second takeover: none; start: none; no snapshot at the start: none. And one on a real cluster: a node cut off
+  while the alarm is raised takes the partition over and announces it once.
+- **Not in it, unless you say so**: the `Popup` **action** of a rule (`alarm.actionExecuted`), when its record was not read before the takeover. The state does not say that it ran, only the record does. The popup of the rule itself comes.
+
+Is this right? I start when you say so.
