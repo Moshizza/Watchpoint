@@ -127,7 +127,8 @@ internal sealed class FileIntegrityCheck(IDbContextFactory<FilesDbContext> facto
         var remote = await replicator.FetchMissingAsync(sha256, ct).ConfigureAwait(false);
         if (remote is null)
         {
-            return Repair.NoCopy;
+            // None, or put in its place already.
+            return await CheckAsync(sha256, ct).ConfigureAwait(false) == Found.Good ? Repair.Done : Repair.NoCopy;
         }
 
         await using (remote.ConfigureAwait(false))

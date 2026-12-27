@@ -40,7 +40,7 @@ Log event ids: 2300–2349 ([README §8](../README.md#8-observability-convention
 Watchpoint.Files/
 ├── Contracts/
 │   ├── FileId.cs, FileInfo.cs, FileCategory.cs, FileRef.cs, IFileStore.cs, IFileReferences.cs
-│   ├── IFileValidator.cs, IFileScanner.cs, IFileReplicator.cs
+│   ├── IFileValidator.cs, IFileScanner.cs, IFileReplicator.cs, IFileTransport.cs
 │   └── FileErrors.cs
 ├── Internal/
 │   ├── Blobs/LocalBlobStore.cs (content-addressed), BlobPath.cs
@@ -107,9 +107,9 @@ public interface IFileValidator { IReadOnlySet<string> ContentTypes { get; } str
     ValueTask<Result<ValidatedFile>> ValidateAsync(Stream content, NewFile file, CancellationToken ct); }
 // ValidatedFile(Stream? Replacement, IReadOnlyDictionary<string,string> Metadata); ScanResult(ScanVerdict Verdict, string? Detail)
 public interface IFileScanner { ValueTask<ScanResult> ScanAsync(Stream content, CancellationToken ct); }  // Clean | Infected(name) | Error
-public interface IFileReplicator                                   // M9 (CLU); single node: NoopReplicator
+public interface IFileReplicator                                   // §8; single node: NoopReplicator
 {
-    ValueTask OnStoredAsync(FileInfo file, CancellationToken ct);  // replicate blob to peers
+    ValueTask OnStoredAsync(FileInfo file, CancellationToken ct);  // tells the other nodes
     ValueTask<Stream?> FetchMissingAsync(string sha256, CancellationToken ct);  // blob absent locally → get from a peer
 }
 ```
@@ -304,22 +304,50 @@ served as attachments only.
   content is kept until a file is deleted. A blob that is **absent** or cannot be read counts as an integrity issue but
   changes no file: reading answers `files.blob.missing`, the check looks for it each time, and the file works when it is back.
 
-## 8. Replication interface (implemented in M9)
+## 8. Copies on every node
 
-`FileStore` calls `IFileReplicator.OnStoredAsync` after storing; `OpenAsync` calls
-`FetchMissingAsync` when metadata exists but the blob is missing locally (another node stored it).
-Single node: `NoopReplicator` (a blob lost on the node that stored it → `files.blob.missing`, health error).
+In a cluster every node has its own copy of every file, so that a file is still there when the node that took it is gone. The database says which
+files exist and which node has which content (`blobs.stored_at`); each node compares that with what it has and gets what it lacks. `IFileTransport` (CLU §10) only carries content between the nodes; what is on the way can be lost at any time. A single node has no
+transport and copies nothing (`NoopReplicator`; a lost blob → `files.blob.missing`, health error).
 
-Until replication exists (T9.03), a file lives on the node that stored it (`files.node_id`). Another node serves its metadata,
-and answers `files.blob.elsewhere` (503, args `node`) for its content and for chunks of its upload sessions: no proxy, no
-redirect, no health error, never a quarantine. The collector of a node purges only that node's blobs.
+1. A node **asks** for content it lacks (`blobs.wanted_at`), when a running node has it and there is room for it on its disk.
+2. One of the running nodes that have it **sends** it. Whose turn it is changes every minute, so a node that cannot send holds nobody up. A node that finds
+   its own content lost or damaged while it sends takes it back from the way and asks for it like any other.
+3. Whoever asked **keeps** it: written to `tmp`, hashed, flushed, and renamed under the lock of the blob only when the SHA-256 is right and the file still
+   exists. A crash in between leaves nothing that looks like a file. Content that is not right is taken off the way and sent again.
+4. What nobody asks for any more is **taken off the way**.
+
+- **How often**: at news of a stored file and every 30 s a node looks at the files of the last 2 minutes; news that come during a look become one more look. All
+  files are looked at every 10 minutes, and when a node comes or goes: 2,000 files in one question, from the newest to the oldest, waiting while 200 contents are asked for (new
+  files may add 200 more). So no question grows with the number of files. Measured with 500,000 files on 3 nodes (PostgreSQL 17 in a container): a look at news 8 to 10 ms,
+  whether nothing, 1,000 or all files are missing; a look at all files 7 to 11 s in 251 steps, its slowest question 79 ms; the count for health 1.4 ms.
+- **What is copied**: available files up to 1 GB, not in a category with `Replicated: false`. Never content that is quarantined, failed its integrity check or
+  is deleted, not even when another file with the same content is good. An upload has no file before it was checked, so it is not copied either.
+- **Order**: what somebody wants to read now, then new files before old ones.
+- **Rate**: a node reads for copies at most `Files:CopyBytesPerSecond`, sending and receiving together, on a connection of its own.
+- **Too large for the way**: a file larger than what the bucket could be made for (CLU §10) is not asked for and holds up no other. Health counts these files
+  (`fileCopiesTooLarge`); with a larger bucket they are copied after the next look at all files.
+- **Disk**: a node stops asking when a copy would touch the reserve (`Files:MinFreeBytes`) and says so in health (`fileCopiesDiskFull`); it goes on by itself when
+  there is room.
+- **Reading** a file whose copy is not there yet asks for it first and waits up to 10 s, then `files.blob.elsewhere` (503, args `node`); it comes all the same, and
+  the next question finds it. Content that no running node has is answered at once.
+- **What was there before** (a node that joins a cluster, an update) counts as a copy once it was read and its hash was right. When the directory of a node is
+  another one (§7), its copies are looked at anew.
+- **Health** (HLT §5): the files that running nodes lack (`files.replicationBacklog`), as each node counted them at its last look at all files (`stores.copies_missing`, at
+  most 10 minutes old, 1 minute while copies arrive), and per node `node.<id>.fileCopies`, a warning when it takes none: disk, or
+  the nodes could not reach each other for 5 minutes (`fileCopiesUnreachable`), or files are too large for the way.
+- **Not yet** (T9.03, part 5b): files over 1 GB stay on the node that stored them; the integrity check reads only what its node stored; a purge removes the content
+  on that node, and the copies elsewhere go with the sweep for blobs without a row (§7). So **a purged file stays on the other nodes for up to 7 days**: part 5b
+  must come before a release.
+
+Upload sessions stay on the node that took them: another one answers `files.blob.elsewhere` for their chunks.
 
 ## 9. Data (`wp_files`)
 
 | Table | Columns |
 |---|---|
 | `files` | id, name, content_type, size, sha256 char(64), category, created_by, created_by_module, created_at, expires_at, metadata jsonb, state smallint, deleted_at, released_at, integrity_failed, node_id, revision (row lock) — index sha256, (category, created_at), expires_at |
-| `blobs` | node_id, sha256, revision — PK (node_id, sha256); the lock of a blob |
+| `blobs` | node_id, sha256, revision, stored_at (the node has it, verified), wanted_at (it asks for it; the latest first) — PK (node_id, sha256); the lock of a blob; index wanted_at where not null |
 | `stores` | node_id (PK), store_id |
 | `category_usage` | category (PK), revision; the lock under which a quota is checked |
 | `file_refs` | file_id, owner_module, entity_type, entity_id, role — PK (file_id, owner_module, entity_type, entity_id, role); index (owner_module, entity_type, entity_id) |
@@ -331,6 +359,7 @@ redirect, no health error, never a quarantine. The collector of a node purges on
 |---|---|
 | `Paths:Files` | `<Data>/files` |
 | `Files:MinFreeBytes` | 5 GB |
+| `Files:CopyBytesPerSecond` | 20971520 (20 MB), at least 1 MB; the most a node reads for copies in a second (§8) |
 | `Files:UnreferencedGrace` | 24 h |
 | `Files:AdoptStore` | — (the value error 2335 names) |
 | `Files:AllowLargeSweep` | false |
@@ -361,6 +390,11 @@ Errors: `files.file.not_found`, `files.file.referenced`, `files.category.unknown
 | 2334 | Error | File collection or integrity check failed |
 | 2335 | Error | The file directory {Directory} does not belong to this database … set Files:AdoptStore to {Value} |
 | 2336 | Error | {Orphans} of {Total} blobs have no file in the database: they are kept |
+| 2337 | Warning | Content {Sha256} could not be {What} for a copy, tried again |
+| 2338 | Warning | Content {Sha256} is not on this disk any more, or is damaged: it is fetched from another node |
+| 2339 | Debug | The other nodes cannot be reached for file copies |
+| 2340 | Error | This node takes no more copies of files: the free disk space is at the reserve |
+| 2341 | Error | Copying files failed, tried again |
 
 Metrics: `watchpoint.files.bytes` (gauge per category), `watchpoint.files.uploads` (counter,
 result), `watchpoint.files.downloads` (counter, category).

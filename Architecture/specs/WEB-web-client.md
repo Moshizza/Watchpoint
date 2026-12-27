@@ -74,25 +74,49 @@ cookies need `https`; browsers make an exception for `localhost` (development).
   events) and resumed with resync on visibility; the alarm subscription stays active.
 - Live client's slow-consumer handling: the hub coalesces for slow connections (API §8); the
   client shows "Connection is slow — some updates are grouped".
-- History queries from the web client use the API's lower priority class (API sets
-  `X-Watchpoint-Client: web` → query budget and statement timeout 15 s instead of 30 s; API
-  change in T6.08).
+- A history query of a web session has 15 s instead of 30 s (`History:WebQueryTimeout`, HIS §13). The
+  kind is that of the session's token; nothing the request says about itself counts.
 
 ## 7. Node-side settings (T6.08)
 
 | Key | Default | Effect |
 |---|---|---|
-| `Web:Enabled` | true | `/app/web/` served; false → 404 and web sign-in refused (`identity.client_kind.disabled`) |
-| `Web:AllowedNetworks` | [] (all) | CIDRs allowed for web sessions (checked at sign-in and on every request with `ck=web`) |
-| `Web:SsoOnly` | false | Web sign-in only through OIDC providers |
-| `Web:MaxSessionsPerUser` | 3 | |
-| `Web:PublicUrl` | null | Used for deep links in notifications (NOT §6.2) when the site is behind a reverse proxy |
+| `Web:Enabled` | true | `/app/web/` served; false → 404, and web sign-in, refresh and every request refused (`identity.client_kind.disabled`) |
+| `Web:AllowedNetworks` | [] (all) | CIDRs allowed for web sessions, checked at sign-in, at refresh and on every request with `ck=web` (`identity.web.network_not_allowed`) |
+| `Web:SsoOnly` | false | Web sign-in only through OIDC providers; a password is refused before it is looked at (`identity.web.sso_only`), `/system/info` says `webSsoOnly` |
+| `Web:MaxSessionsPerUser` | 3 (1–100) | One web session more ends the oldest one of that person |
+| `Web:PublicUrl` | null | The address people open, `https://host[:port]` without a path (`http` for the own machine only). The links of notifications lead to `<url>/app/web` unless `Notifications:PublicWebUrl` names another address (NOT §13) |
+| `Web:Hsts` | false | HSTS for `Web:PublicUrl`, which must be `https` |
+
+The kind of a client is what the client says it is. So `Web:AllowedNetworks` rules the web client and does not replace the site's firewall: who must
+not reach a node at all is kept away by the network.
+
+A wrong value or an unknown key stops the start, as in IDN §7.1.
+
+- **One address** in front of the nodes is the rule for the web client: the cookie of a session belongs to
+  one host name. A site that gives each node its own address works too, but whoever changes to another
+  node signs in again. The nodes need not know the address in front, except by `Web:PublicUrl`.
+- **Networks**: a refused request changes nothing about the session, which goes on when the person is back and
+  ends when it would have ended; its live connections are closed with `networkNotAllowed`. The address is that of
+  the connection; one that a proxy or load balancer forwards counts only when the request comes from a
+  proxy named in `Http:TrustedProxies` (API §4 row 1, the one place for every client). The files under `/app/web/`
+  are the same for everybody and are not covered.
+- **Sessions per person**: the oldest web session is revoked (`signedInElsewhere`), with an audit entry
+  `identity.sessionRevoked` that names both sessions, and the page is told `signedInElsewhere`. Of two sign-ins at the same moment on two
+  nodes one session too many may stay, until the next sign-in.
+- `/` leads to `/app/web/` when the web client is there (Development: `/app/desktop/`). A path under
+  `/app/web/` without a file extension, outside `assets/`, is a page of the app and is answered with `index.html`.
 
 Seats: concurrent web sessions limited by licence (LIC, M7) through `ISessionAdmission`.
 
 CSP for `/app/web/` as DSK §5 plus `connect-src 'self' wss://<host>` and the video signalling
-paths (same origin), `media-src 'self' blob:`; no inline scripts; `Strict-Transport-Security:
-max-age=31536000` when served over HTTPS (always, except Development).
+paths (same origin), `media-src 'self' blob:`; no inline scripts. No answer carries
+`Access-Control-Allow-Origin`: no other origin may read one.
+
+**HSTS** (`Strict-Transport-Security: max-age=31536000`) only when `Web:Hsts` is on, and only for a request to the host of
+`Web:PublicUrl`: a browser that has seen it no longer lets anybody pass a certificate warning, for a year. On a
+site with a certificate of its own that not every browser knows, it would lock people out. Switch it
+on when every browser trusts the certificate of the public address; the proxy in front must hand on the `Host`.
 
 ## 8. Tests
 
@@ -114,8 +138,8 @@ max-age=31536000` when served over HTTPS (always, except Development).
 | WEB-U-014 | `Web:AllowedNetworks` enforced at sign-in and per request |
 | WEB-U-015 | `Web:SsoOnly` hides local sign-in and refuses password sign-in for web |
 | WEB-U-016 | Max sessions per user |
-| WEB-U-017 | CSP and HSTS headers on `/app/web/` |
-| WEB-U-018 | Web history queries use lower budget (statement timeout 15 s) |
+| WEB-U-017 | CSP on `/app/web/`; HSTS only when switched on, and only for the host of `Web:PublicUrl` |
+| WEB-U-018 | Web history queries use lower budget (statement timeout 15 s), decided by the kind of the session |
 | WEB-U-019 | Deep links with `Web:PublicUrl` |
 | WEB-U-020 | Cross-browser smoke (Playwright: Chromium, Firefox, WebKit): sign-in, alarm ack, synoptic open, video tile (Chromium/Firefox) |
 

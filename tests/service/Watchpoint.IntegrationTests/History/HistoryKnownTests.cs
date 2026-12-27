@@ -448,6 +448,9 @@ public sealed class HistoryKnownTests(PostgresContainerFixture postgres, NatsCon
             var db = await postgres.CreateDatabaseAsync("known_" + Guid.NewGuid().ToString("N")[..12], Ct);
             _owned.Add(db);
             cs = db.ConnectionString;
+
+            // Before the aggregates exist: their policy is due at once, and TimescaleDB refuses a refresh next to another one.
+            await ExecuteAsync(cs, "SELECT _timescaledb_functions.stop_background_workers()");
         }
         else
         {

@@ -423,6 +423,13 @@
       "insecure_transport": "Passwords would cross the network unprotected: use TLS, or allow it explicitly.",
       "certificate_invalid": "This is not a valid certificate (PEM)."
     },
+    "client_kind": {
+      "disabled": "The web client is switched off on this site."
+    },
+    "web": {
+      "network_not_allowed": "The web client cannot be used from this network.",
+      "sso_only": "In the web client, sign in with your organisation's account."
+    },
     "csrf": {
       "invalid": "This request was refused because it could not be checked that it comes from this page; reload the page."
     },

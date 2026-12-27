@@ -9,10 +9,12 @@ using Watchpoint.Audit.Contracts;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Cluster.Internal;
 using Watchpoint.Cluster.Internal.Failover;
+using Watchpoint.Cluster.Internal.Files;
 using Watchpoint.Cluster.Internal.Leases;
 using Watchpoint.Cluster.Internal.Membership;
 using Watchpoint.Cluster.Internal.Ownership;
 using Watchpoint.Cluster.Internal.Placement;
+using Watchpoint.Files.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Time;
@@ -158,6 +160,11 @@ public static class ClusterModule
                 sp.GetRequiredService<PlacementOrders>(),
                 ct => sp.GetRequiredService<Rebalancer>().RunAsync(sp.GetRequiredService<ILeaseGate>(), ct), Time(sp), sp.GetRequiredService<ILogger<ClusterRuntime>>(),
                 sp.GetService<IEventLogServers>());
+        });
+        services.AddSingleton<IFileTransport>(sp =>
+        {
+            var nats = sp.GetRequiredService<IEventLogConnectionOptions>();
+            return new ObjectStoreTransport(() => nats.Create("watchpoint-files"), settings, sp.GetRequiredService<MembershipService>(), Time(sp), Logger<ObjectStoreTransport>(sp));
         });
         services.AddSingleton<IClusterLifecycle>(sp => sp.GetRequiredService<ClusterRuntime>());
         services.AddHealthChecks().AddCheck<ClusterHealthCheck>(HealthCheckName, HealthStatus.Degraded, ["ready"]);
