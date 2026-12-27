@@ -1,5 +1,6 @@
 using Shouldly;
 using Watchpoint.History.Internal.Gaps;
+using Watchpoint.History.Tests.Fakes;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
@@ -75,13 +76,27 @@ public sealed class HistoryGapTests
         using var h = new HistoryHarness();
         var recorder = new GapRecorder(h.Store);
 
-        await recorder.DisabledAsync([_door], At(0), Ct);
-        await recorder.DisabledAsync([_door], At(1), Ct);
-        await recorder.DisabledAsync([], At(2), Ct);
+        var other = HistoryHarness.Door2.Value;
+        h.Store.OpenGaps.Add((other, HistoryGaps.Disabled));
+        var registry = new SeriesRegistry { Revision = 0 };
+        var watch = new RecordingWatch(h.Store, recorder, h.Settings, h.Time, h.Logger<RecordingWatch>(), registry);
+        var start = h.Time.GetUtcNow();
+
+        // History starts before the registry is loaded: that nothing is disabled in it says nothing.
+        await watch.TickAsync(Ct);
+        h.Store.GapWrites.ShouldBeEmpty();
+
+        (registry.Revision, registry.Disabled) = (5, [HistoryHarness.Door, HistoryHarness.Door2]);
+        await watch.TickAsync(Ct);
+        h.Time.Advance(TimeSpan.FromMinutes(1));
+        await watch.TickAsync(Ct);
+        (registry.Revision, registry.Disabled) = (6, []);
+        await watch.TickAsync(Ct);
 
         h.Store.GapWrites.Count.ShouldBe(2);
-        h.Store.GapWrites[0].Gaps.ShouldBe([new HistoryGap(_door, HistoryGaps.Disabled, At(0), null, 0)]);
-        h.Store.GapWrites[1].Ends.ShouldBe([new HistoryGapEnd(_door, HistoryGaps.Disabled, At(2), 0)]);
+        h.Store.GapWrites[0].Gaps.ShouldBe([new HistoryGap(_door, HistoryGaps.Disabled, start, null, 0)]);
+        h.Store.GapWrites[1].Ends.ShouldBe(
+            [new HistoryGapEnd(_door, HistoryGaps.Disabled, start.AddMinutes(1), 0), new HistoryGapEnd(other, HistoryGaps.Disabled, start.AddMinutes(1), 0)], ignoreOrder: true);
     }
 
     [Fact(DisplayName = "HIS_U_091: history says up to when it has recorded: now, or while a batch waits for the database the time of its first record")]

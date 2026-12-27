@@ -67,7 +67,8 @@ internal sealed partial class PostgresHistoryStore
                     await end.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
                 }
 
-                // A repeated batch finds its own rows: it may end one that lasted, and takes nothing back.
+                // A repeated batch finds its own rows: it may end one that lasted, and takes nothing back. One without a length begins again: when a
+                // replaced log is read a second time, an end from before it can have ended it.
                 await using var insert = new NpgsqlCommand(
                     """
                     INSERT INTO wp_history.value_gaps AS v (entity_id, path, started, ended, seq)
@@ -77,7 +78,7 @@ internal sealed partial class PostgresHistoryStore
                       SELECT 1 FROM wp_history.value_gaps o WHERE o.entity_id = g.entity_id AND o.path = g.path AND o.ended IS NULL AND o.started <> g.started)
                     ORDER BY g.entity_id, g.path, g.started, g.place DESC
                     ON CONFLICT (entity_id, path, started) DO UPDATE SET ended = EXCLUDED.ended, seq = EXCLUDED.seq
-                    WHERE EXCLUDED.seq > v.seq OR (v.ended IS NULL AND EXCLUDED.ended IS NOT NULL)
+                    WHERE EXCLUDED.seq > v.seq OR v.ended <= v.started OR (v.ended IS NULL AND EXCLUDED.ended IS NOT NULL)
                     """,
                     connection,
                     transaction);

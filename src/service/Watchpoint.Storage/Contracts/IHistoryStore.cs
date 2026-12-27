@@ -106,7 +106,7 @@ public interface IHistoryStore
     /// <exception cref="HistoryQueryTimeoutException">The statement timeout elapsed.</exception>
     Task<IReadOnlyList<HistorySeriesRow>> QuerySeriesAsync(HistorySeriesRequest request, TimeSpan timeout, CancellationToken ct);
 
-    /// <summary>Reads what is needed to say which value held in a bucket without a row: one query for the values before the period, one for the gaps.</summary>
+    /// <summary>Reads what is needed to say which value held in a bucket without a row: one query for the values before the period, one for the gaps, one for the time recorded.</summary>
     /// <param name="request">The request.</param>
     /// <param name="timeout">The statement timeout.</param>
     /// <param name="ct">Cancellation.</param>

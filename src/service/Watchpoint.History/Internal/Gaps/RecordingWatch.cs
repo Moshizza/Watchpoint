@@ -79,7 +79,8 @@ internal sealed class RecordingWatch(IHistoryStore store, GapRecorder gaps, Hist
     {
         try
         {
-            if (registry is not null && registry.Revision is var revision && revision != _revision)
+            // Revision 0: the registry is not loaded yet, or has nothing. History starts first, and would end every gap of a disabled device.
+            if (registry is not null && registry.Revision is not 0 and var revision && revision != _revision)
             {
                 await gaps.DisabledAsync(Disabled(registry), time.GetUtcNow(), ct).ConfigureAwait(false);
                 _revision = revision;

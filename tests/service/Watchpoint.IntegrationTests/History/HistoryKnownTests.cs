@@ -61,6 +61,11 @@ public sealed class HistoryKnownTests(PostgresContainerFixture postgres, NatsCon
         (await GapsAsync(store, [door, server, lamp], t.AddMinutes(-1), t.AddHours(1))).ShouldBe(
             [(door, "", 0, 5), (door, "", 8, null), (server, "", 0, 0), (door, Path, 0, null), (lamp, "", 0, null)], ignoreOrder: true);
 
+        // A replaced log is read a second time: the end closed the gap that begins after it, whose own record comes next.
+        await store.WriteGapsAsync([], [new(server, "", t, null, 1)], Ct);
+        (await store.GetOpenGapsAsync(Ct)).ShouldContain((server, ""));
+        await store.WriteGapsAsync([new(server, "", t, 2)], [], Ct);
+
         // Only those that touch the period, and only of who was asked for.
         (await GapsAsync(store, [door], t.AddMinutes(5), t.AddMinutes(8))).ShouldBe([(door, Path, 0, null)]);
 

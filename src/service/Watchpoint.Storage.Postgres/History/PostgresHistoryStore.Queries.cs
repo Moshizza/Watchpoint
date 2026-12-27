@@ -238,7 +238,8 @@ internal sealed partial class PostgresHistoryStore
                      {LastNumber} AS last, count(p.v_num) AS count, max(p.time) AS last_at
               FROM runs CROSS JOIN LATERAL (
                 SELECT time, v_num, quality, record_id FROM wp_history.property_changes
-                WHERE device_id = @device AND path = @path AND time >= runs.start AND time < runs.stop) p
+                WHERE device_id = @device AND path = @path AND time >= runs.start AND time < runs.stop
+                  AND time >= @from AND time < @to) p -- known when it is planned: only the chunks of the period are looked at
               GROUP BY 1 HAVING count(p.v_num) > 0)
             SELECT date_bin(@bucket, bucket, @origin) AS b, min(min), sum(avg * count) / sum(count), max(max), sum(count)::bigint,
                    (array_agg(last ORDER BY bucket DESC))[1], max(last_at)

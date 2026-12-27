@@ -509,7 +509,7 @@ tables, and the two of the alarm messages (ALM §14.1).
 | `his-events`, `his-events-sys` | The row of that id and time stays as it is, purged or erased names included; a row that is gone comes back, its day is noted and the privacy purge takes it again (HIS §12); retention drops it again |
 | `his-alarms`, `his-alarms-sys` | Timeline rows by record id; an occurrence only moves to a newer `(generation, sequence)` (HIS §5) |
 | `his-commands` | As the alarms |
-| `his-properties` | Rows by record id; a deadband property may keep a sample it left out the first time |
+| `his-properties` | Rows by record id; a deadband property may keep a sample it left out the first time. Gaps (HIS §5.1) begin and end again, by the time they began |
 | `alm-notify`, `alm-notify-sys` | One request per notification id, kept longer than the log keeps records: no message is sent twice. One that was never sent goes out, as late or not at all when its alarm is closed |
 
 A record of a day that the archive already holds (HIS §11) waits and is dropped by id when the day is taken again: no second row and no

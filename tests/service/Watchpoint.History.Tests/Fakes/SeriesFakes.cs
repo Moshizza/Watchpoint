@@ -83,7 +83,10 @@ internal sealed class SeriesUser(params DeviceId[] devices) : ICurrentUser, IVis
 /// <summary>Knows the two doors of the harness; their server and the one above; the other queries do not work.</summary>
 internal sealed class SeriesRegistry : IRegistryReader
 {
-    public long Revision => 1;
+    public long Revision { get; set; } = 1;
+
+    /// <summary>The disabled devices; a page holds one.</summary>
+    public IReadOnlyList<DeviceId> Disabled { get; set; } = [];
 
     public Site Site => throw new NotSupportedException();
 
@@ -119,9 +122,18 @@ internal sealed class SeriesRegistry : IRegistryReader
 
     public IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both) => throw new NotSupportedException();
 
-    public Page<Device> QueryDevices(DeviceQuery query, PageRequest page) => throw new NotSupportedException();
+    public Page<Device> QueryDevices(DeviceQuery query, PageRequest page)
+    {
+        if (query.Enabled != false)
+        {
+            throw new NotSupportedException();
+        }
 
-    public Page<Server> QueryServers(ServerQuery query, PageRequest page) => throw new NotSupportedException();
+        var at = page.Cursor is { } cursor ? int.Parse(cursor, System.Globalization.CultureInfo.InvariantCulture) : 0;
+        return new Page<Device>([.. Disabled.Skip(at).Take(1).Select(d => GetDevice(d).Value)], at + 1 < Disabled.Count ? (at + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) : null);
+    }
+
+    public Page<Server> QueryServers(ServerQuery query, PageRequest page) => query.Enabled == false ? new([], null) : throw new NotSupportedException();
 
     public IReadOnlyList<Tag> GetTags() => throw new NotSupportedException();
 
