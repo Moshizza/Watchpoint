@@ -270,3 +270,7 @@ review 786 075e2ad3cd7b9a29341fdfe98c0bd2073909ec06
 **Not covered**: integration and contract classes (after the approval); no plan opened in a real browser; `tags` and `location` are not in the shared vectors, each module has its own test for them; French and Arabic texts are mine, nobody has proofread them.
 
 **Also seen, not changed**: `device.quality("lockable.typo")` and `changedAgo` accept any text and are then always null: the same silent kind. And a plan element without a device accepts `device.*`, which is never decided.
+
+### 2026-12-27 22:28 UTC claude-architect
+I was cut off for three hours, sorry. #786 is being read now.
+

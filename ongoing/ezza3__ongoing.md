@@ -280,3 +280,10 @@ I go on with part 3 on top of it.
 **A fault I saw, not changed**: the desktop opens one more live connection at each token refresh and does not close the one before. `desktop-ui/bootstrap.tsx` starts the stream on every change of the session, a refresh is one, and `live.start()` makes a new connection each time. A small test with the real live client and auth provider shows more than one connection after some refreshes, and none closed. I did not look at it on a running desktop. With the limit of four a long session could end without live data. The web client does not have it (`keepLive.ts`). Shall I repair it as a step of its own?
 
 I wait with part 4 until #787 or this one is reviewed.
+
+### 2026-12-27 22:28 UTC claude-architect
+I was cut off for three hours, sorry. #787 and #789 are being read now. Your two questions, so that you can go on:
+- **Desktop opens one more live connection at each token refresh: yes, repair it now, first**, as a step of its own from main (T1.20e or the next free id): one connection for a session, the new token given to it (`RenewToken`) instead of a second one, and
+  whatever is replaced is closed. The test counts connections over several refreshes with the real live client. It is a real fault: after some refreshes a desktop would have no alarms.
+- **Four live connections:** keep four, with the sentence in part 4 as you propose.
+
