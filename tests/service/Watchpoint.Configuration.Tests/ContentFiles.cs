@@ -1,4 +1,6 @@
+using System.Data.Common;
 using System.Security.Cryptography;
+using System.Text;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -7,9 +9,15 @@ using FileInfo = Watchpoint.Files.Contracts.FileInfo;
 
 namespace Watchpoint.Configuration.Tests;
 
-/// <summary>A file store in memory that keeps contents. It refuses content that starts with <c>bad:</c> with the code that follows.</summary>
-internal sealed class ContentFiles : IFileStore, IFileTransfer
+/// <summary>A file store in memory that keeps contents. It refuses content that starts with <c>bad:</c> with the code that follows, and cleans <c>&lt;script/&gt;</c> out of a drawing.</summary>
+internal sealed class ContentFiles : IFileStore, IFileTransfer, IFileReferences
 {
+    /// <summary>What drafts reference.</summary>
+    public Dictionary<Guid, IReadOnlyList<FileRef>> References { get; } = [];
+
+    /// <summary>A file that goes as soon as it is held: the collector is faster than the draft.</summary>
+    public bool CollectHeld { get; set; }
+
     public Dictionary<Guid, (FileInfo Info, byte[] Content)> Stored { get; } = [];
 
     /// <summary>Files whose content is on another node.</summary>
@@ -48,10 +56,11 @@ internal sealed class ContentFiles : IFileStore, IFileTransfer
 
     public ValueTask<bool> CanImportAsync(string category, ICurrentUser user, CancellationToken ct) => ValueTask.FromResult(!Denied.Contains(category));
 
-    public async Task<Result> CheckAsync(NewFile file, Stream content, CancellationToken ct)
+    public async Task<Result<string>> CheckAsync(NewFile file, Stream content, CancellationToken ct)
     {
         Checked++;
-        return (await ReadAsync(file, content, ct)).Refused is { } refused ? refused : Result.Success();
+        var (bytes, refused) = await ReadAsync(file, content, ct);
+        return refused is null ? Hash(bytes) : refused;
     }
 
     /// <summary>Everybody reads their own files only.</summary>
@@ -62,8 +71,29 @@ internal sealed class ContentFiles : IFileStore, IFileTransfer
     public Task<Result> HoldAsync(FileId id, CancellationToken ct)
     {
         Held.Add(id.Value);
-        return Task.FromResult(Stored.ContainsKey(id.Value) ? Result.Success() : NotFound());
+        var held = Stored.ContainsKey(id.Value) ? Result.Success() : NotFound();
+        if (CollectHeld)
+        {
+            Stored.Remove(id.Value);
+        }
+
+        return Task.FromResult(held);
     }
+
+    public Task<Result> ReplaceForEntityAsync(string ownerModule, string entityType, Guid entityId, IReadOnlyList<FileRef> references, DbConnection? connection, DbTransaction? transaction,
+        CancellationToken ct)
+    {
+        References[entityId] = references;
+        return Task.FromResult(Result.Success());
+    }
+
+    public Task<Result> AddAsync(FileRef reference, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result> RemoveAsync(FileRef reference, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<FileRef>> GetAsync(FileId file, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<IReadOnlyList<FileInfo>> FilesOfAsync(string ownerModule, string entityType, Guid entityId, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<IReadOnlyList<FileInfo>> ListAsync(string category, CancellationToken ct) => throw new NotSupportedException();
 
@@ -78,8 +108,8 @@ internal sealed class ContentFiles : IFileStore, IFileTransfer
         using var read = new MemoryStream();
         await content.CopyToAsync(read, ct);
         var bytes = read.ToArray();
-        var text = System.Text.Encoding.UTF8.GetString(bytes);
-        return (bytes, file.ExpectedSha256 is { } expected && expected != Hash(bytes) ? Error.Unprocessable(FileErrors.UploadHashMismatch)
+        var text = Encoding.UTF8.GetString(bytes);
+        return (Encoding.UTF8.GetBytes(text.Replace("<script/>", "", StringComparison.Ordinal)), file.ExpectedSha256 is { } expected && expected != Hash(bytes) ? Error.Unprocessable(FileErrors.UploadHashMismatch)
             : text.StartsWith("bad:", StringComparison.Ordinal) ? text == "bad:" + FileErrors.DiskFull ? Error.Unavailable(FileErrors.DiskFull) : Error.Unprocessable(text[4..]) : null);
     }
 }

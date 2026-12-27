@@ -1,11 +1,15 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Configuration.Internal.Drafts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Host.Modules;
 using Watchpoint.IntegrationTests.Testing;
@@ -42,7 +46,9 @@ public sealed partial class ModuleConfigIntegrationTests
         using var exported = await there.PostAsJsonAsync("/api/v1/config/export", new { types = _plansOnly }, Ct);
         exported.StatusCode.ShouldBe(HttpStatusCode.OK, source.Problems());
         exported.Content.Headers.ContentType!.MediaType.ShouldBe("application/zip");
-        var upload = await UploadAsync(here, await exported.Content.ReadAsByteArrayAsync(Ct));
+        // The drawing as a node that cleans less would send it: this one cleans it, and must still find it the second time.
+        var upload = await UploadAsync(here, WithDrawing(await exported.Content.ReadAsByteArrayAsync(Ct), drawing.Value,
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"5\" height=\"5\"><script>1</script><rect width=\"5\" height=\"5\"/></svg>"));
 
         Task<long> StoredAsync() => target.ScalarAsync<long>("SELECT count(*) FROM wp_files.files WHERE category <> 'config.import'", Ct);
         var preview = await ImportAsync(here, upload, dryRun: true);
@@ -68,8 +74,63 @@ public sealed partial class ModuleConfigIntegrationTests
         var again = await ImportAsync(here, upload, dryRun: false);
         again.GetProperty("files").GetInt32().ShouldBe(0);
         (await StoredAsync()).ShouldBe(2);
+        (await target.ScalarAsync<long>("SELECT count(*) FROM wp_files.files WHERE content_type = 'image/svg+xml'", Ct)).ShouldBe(1);
         (await target.Services.GetRequiredService<IDraftService>().DiscardAsync(DraftId.From(again.GetProperty("draft").GetGuid()), _alice, Ct)).IsSuccess.ShouldBeTrue();
         (await target.ScalarAsync<long>("SELECT count(*) FROM wp_files.file_refs WHERE entity_type = 'draft'", Ct)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task CFG_I_035_A_draft_that_must_have_a_file_is_not_written_without_it()
+    {
+        await using var node = await StartAsync("cfg-i035", [], services => services.AddSingleton<ISights, SeesAll>(), new FilesModule(), new SynopticsModule());
+        var files = node.Services.GetRequiredService<IFileStore>();
+        var picture = (await files.PutAsync(new NewFile("floor.png", "image/png", "synoptic.plan", _alice, null), new MemoryStream(OnePixel()), Ct)).Value.Id;
+        var drafts = node.Services.GetRequiredService<DraftService>();
+        var draft = (await drafts.CreateAsync(Watchpoint.Kernel.Text.LocalizedName.Of("Import"), _alice, Ct)).Value;
+        var plan = Guid.CreateVersion7();
+        var entry = new EntryRequest(new ConfigObjectRef("synoptics.document", plan), EntryOperation.Create, null, JsonDocument.Parse($$$"""
+            {"schemaVersion":1,"id":"{{{plan}}}","kind":"plan","name":{"en":"Ground floor"},"canvas":{"width":1,"height":1,"background":{"file":"{{{picture.Value}}}","kind":"image"}},
+             "layers":[{"id":"{{{Guid.CreateVersion7()}}}","name":{"en":"Devices"}}],"elements":[]}
+            """).RootElement);
+        (await files.DeleteAsync(picture, "test", Ct)).IsSuccess.ShouldBeTrue();
+
+        var refused = await drafts.AddEntriesAsync(draft.Id, _alice, draft.Version, [entry], validate: true, Ct, [picture.Value]);
+
+        refused.Error.Code.Value.ShouldBe(ConfigurationErrors.ImportFileGone);
+        var stored = (await drafts.GetAsync(draft.Id, _alice, Ct)).Value;
+        stored.Version.ShouldBe(draft.Version);
+        stored.Entries.ShouldBeEmpty();
+    }
+
+    /// <summary>The ZIP with other bytes for one file, and the list to match.</summary>
+    private static byte[] WithDrawing(byte[] zip, Guid file, string drawing)
+    {
+        var bytes = Encoding.UTF8.GetBytes(drawing);
+        using var target = new MemoryStream();
+        target.Write(zip);
+        using (var archive = new ZipArchive(target, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            JsonNode bundle;
+            using (var read = archive.GetEntry("bundle.json")!.Open())
+            {
+                bundle = JsonNode.Parse(read)!;
+            }
+
+            var listed = bundle["files"]!.AsArray().Single(f => f!["id"]!.GetValue<Guid>() == file)!;
+            listed["size"] = bytes.Length;
+            listed["sha256"] = Convert.ToHexStringLower(SHA256.HashData(bytes));
+            Replace(archive, "bundle.json", Encoding.UTF8.GetBytes(bundle.ToJsonString()));
+            Replace(archive, "files/" + file, bytes);
+        }
+
+        return target.ToArray();
+
+        static void Replace(ZipArchive archive, string name, byte[] content)
+        {
+            archive.GetEntry(name)!.Delete();
+            using var write = archive.CreateEntry(name).Open();
+            write.Write(content);
+        }
     }
 
     private static async Task<Guid> TilesAsync(HttpClient client, FileId picture)

@@ -107,6 +107,67 @@ public sealed class BundleFileTests
         Imported().Count.ShouldBe(2);
         (await FilesOfAsync(again))["Ground"].ShouldBe([here["a floor"], here["a photo"]]);
         _target.Files.Held.Distinct().ShouldBe(here.Values, ignoreOrder: true);
+        _target.Files.References[again.Draft!.Value.Value].Select(r => r.File.Value).ShouldBe(here.Values, ignoreOrder: true);
+        _target.Audit.ImportedFiles.ShouldBe([new ImportedFiles(2, 0), new ImportedFiles(0, 2)]);
+    }
+
+    [Fact]
+    public async Task CFG_U_146_A_drawing_that_is_cleaned_is_found_again_by_what_it_became()
+    {
+        var drawing = _source.Files.Add("<svg><script/></svg>"u8.ToArray(), name: "a.svg", type: "image/svg+xml");
+        var alike = _source.Files.Add("<svg></svg>"u8.ToArray(), name: "b.svg", type: "image/svg+xml");
+        _plans.Put(1, "Ground", drawing, alike);
+        var zip = await ZipAsync(await ExportAsync());
+
+        (await ImportAsync(zip, dryRun: true)).ShouldBeSuccess().Files.ShouldBe(1);
+        var report = (await ImportAsync(zip)).ShouldBeSuccess();
+        report.Files.ShouldBe(1);
+        var stored = Imported().ShouldHaveSingleItem();
+        stored.Content.ShouldBe("<svg></svg>"u8.ToArray());
+        (await FilesOfAsync(report))["Ground"].ShouldBe([stored.Info.Id.Value, stored.Info.Id.Value]);
+
+        (await ImportAsync(zip)).ShouldBeSuccess().Files.ShouldBe(0);
+        Imported().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task CFG_U_155_A_file_that_goes_before_the_draft_is_written_stops_the_import()
+    {
+        _plans.Put(1, "Ground", _source.Files.Add(_floor));
+        var zip = await ZipAsync(await ExportAsync());
+        var here = _target.Files.Add(_floor, by: Alice);
+        _target.Files.CollectHeld = true;
+
+        (await ImportAsync(zip)).ShouldFailWith(ConfigurationErrors.ImportFileGone).Args["file"].ShouldBe(here.ToString());
+        (await _target.Drafts.ListAsync(Alice, true, Ct)).ShouldBeEmpty();
+        _target.Audit.Others.ShouldBeEmpty();
+
+        // Again, it is stored: there is none any more.
+        (await ImportAsync(zip)).ShouldBeSuccess().Files.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CFG_U_149_What_is_unpacked_is_counted_and_not_what_the_zip_says_of_it(bool document)
+    {
+        // Much more comes out than the directory, the entry and the list say.
+        var floor = _source.Files.Add(_floor);
+        _plans.Put(1, "Ground", floor);
+        var bundle = await ExportAsync();
+        var json = ConfigBundleJson.Write(bundle);
+        var zip = document
+            ? Lying([("bundle.json", [.. json, .. new byte[100_000]]), ("files/" + floor, _floor)], "bundle.json", json.Length)
+            : Lying([("bundle.json", json), ("files/" + floor, [.. _floor, .. new byte[100_000]])], "files/" + floor, _floor.Length);
+
+        // The reader stops at the size of the directory, which must be that of the list: only bytes with the listed hash are used.
+        (await ImportAsync(zip)).ShouldBeSuccess();
+        Imported().ShouldHaveSingleItem().Content.ShouldBe(_floor);
+
+        // And whatever a reader gives, nothing past the listed size is taken.
+
+        await using var counted = new CountedStream(new MemoryStream(new byte[10]), 9);
+        await Should.ThrowAsync<InvalidDataException>(() => counted.CopyToAsync(Stream.Null, Ct));
     }
 
     [Fact]
@@ -372,6 +433,17 @@ public sealed class BundleFileTests
         }
 
         return target.ToArray();
+    }
+
+    /// <summary>A ZIP whose directory gives an entry another unpacked size than it has.</summary>
+    private static byte[] Lying((string Name, byte[] Content)[] entries, string name, int size)
+    {
+        var zip = ZipOf(entries);
+
+        // The last place with the name is the directory; the unpacked size is 22 bytes before it (24 of 46).
+        var at = zip.AsSpan().LastIndexOf(Encoding.UTF8.GetBytes(name)) - 22;
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(zip.AsSpan(at), size);
+        return zip;
     }
 
     /// <summary>The compressed data of the file is broken; its size stays.</summary>

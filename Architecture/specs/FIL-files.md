@@ -97,7 +97,8 @@ public interface IFileReferences
 public interface IFileTransfer
 {
     ValueTask<bool> CanImportAsync(string category, ICurrentUser user, CancellationToken ct);   // the category's policy (§6.1)
-    Task<Result> CheckAsync(NewFile file, Stream content, CancellationToken ct);                // every check of PutAsync but the quota; keeps nothing
+    Task<Result<string>> CheckAsync(NewFile file, Stream content, CancellationToken ct);        // every check of PutAsync but the quota; keeps nothing;
+                                                                                                // the SHA-256 of what would be kept (after cleaning)
     Task<FileInfo?> FindSameAsync(string category, string sha256, FileId? preferred, ICurrentUser user, CancellationToken ct);
     Task<Result> HoldAsync(FileId id, CancellationToken ct);                                    // the grace of an unused file (§7) starts again
 }

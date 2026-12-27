@@ -105,8 +105,12 @@ internal sealed class BundlePackage : IAsyncDisposable
         }
     }
 
-    /// <summary>The content of a file of the list that is not missing. It ends after the size the list gives; damaged data is an <see cref="InvalidDataException"/>.</summary>
-    public Task<Stream> OpenAsync(BundleFile file, CancellationToken ct) => _archive.GetEntry(NameOf(file))!.OpenAsync(ct);
+    /// <summary>
+    /// The content of a file of the list that is not missing. What comes out is counted: more than the list says, and damaged data, is an
+    /// <see cref="InvalidDataException"/>.
+    /// </summary>
+    public async Task<Stream> OpenAsync(BundleFile file, CancellationToken ct) =>
+        new CountedStream(await _archive.GetEntry(NameOf(file))!.OpenAsync(ct).ConfigureAwait(false), file.Size);
 
     /// <summary>The size the ZIP gives for a file of the list; <see langword="null"/> when it is not in it.</summary>
     public long? SizeOf(BundleFile file) => _archive.GetEntry(NameOf(file))?.Length;
@@ -126,10 +130,11 @@ internal sealed class BundlePackage : IAsyncDisposable
         }
 
         var bytes = new byte[json.Length];
-        var stream = await json.OpenAsync(ct).ConfigureAwait(false);
+        var stream = new CountedStream(await json.OpenAsync(ct).ConfigureAwait(false), json.Length);
         await using (stream.ConfigureAwait(false))
         {
-            if (await stream.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, ct).ConfigureAwait(false) != bytes.Length)
+            if (await stream.ReadAtLeastAsync(bytes, bytes.Length, throwOnEndOfStream: false, ct).ConfigureAwait(false) != bytes.Length
+                || await stream.ReadAsync(new byte[1], ct).ConfigureAwait(false) != 0)
             {
                 return Invalid("zip");
             }

@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Files.Contracts;
@@ -24,6 +23,11 @@ internal sealed class BundleFiles(BundlePackage package, ICurrentUser user, IFil
     /// <summary>The first document that uses a file: the one a refusal names.</summary>
     private readonly Dictionary<Guid, BundleObject> _usedBy = [];
 
+    /// <summary>The SHA-256 each file has once it is stored.</summary>
+    private readonly Dictionary<Guid, string> _kept = [];
+
+    private readonly HashSet<Guid> _stored = [];
+
     /// <summary>The files of the bundle that this site has already, with their ids here.</summary>
     public Dictionary<Guid, Guid> Same { get; } = [];
 
@@ -34,10 +38,7 @@ internal sealed class BundleFiles(BundlePackage package, ICurrentUser user, IFil
         return name.Length <= MaxNameLength ? name : name[..MaxNameLength];
     }
 
-    /// <summary>
-    /// Checks that every document has its files, that the user may store them, and which ones this site has. For a dry run the others are
-    /// checked as if they were stored.
-    /// </summary>
+    /// <summary>Checks that every document has its files, that the user may store them, that the file store takes them, and which ones this site has. Keeps nothing.</summary>
     public async Task<Error?> CheckAsync(CancellationToken ct)
     {
         if (Collect() is { } missing)
@@ -53,27 +54,29 @@ internal sealed class BundleFiles(BundlePackage package, ICurrentUser user, IFil
             }
         }
 
+        // Every file is checked before the first one is stored, also those the site has: a damaged bundle is not taken for whole.
         foreach (var file in _usedBy.Keys.Select(id => _listed[id]))
         {
-            if (await transfer.FindSameAsync(file.Category, file.Sha256, FileId.From(file.Id), user, ct).ConfigureAwait(false) is { } same)
+            var refused = await ReadAsync(file, async (f, content) =>
             {
-                // What the bundle holds is checked all the same: a damaged one is not taken for whole.
-                if (!await IsAsListedAsync(file, ct).ConfigureAwait(false))
+                if (!(await transfer.CheckAsync(f, content, ct).ConfigureAwait(false)).TryGetValue(out var kept, out var refusal))
                 {
-                    return Refused(file, ConfigurationErrors.ImportFileChanged);
+                    return refusal;
                 }
 
-                if (dryRun || (await transfer.HoldAsync(same.Id, ct).ConfigureAwait(false)).IsSuccess)
-                {
-                    Same[file.Id] = same.Id.Value;
-                    continue;
-                }
-            }
-
-            if (dryRun && await ReadAsync(file, async (f, content) => (await transfer.CheckAsync(f, content, ct).ConfigureAwait(false)) is { IsSuccess: false } refusal ? refusal.Error : null, ct)
-                .ConfigureAwait(false) is { } refused)
+                _kept[file.Id] = kept;
+                return null;
+            }, ct).ConfigureAwait(false);
+            if (refused is not null)
             {
                 return refused;
+            }
+
+            // By the content as it is kept: a drawing that is cleaned is found again too.
+            if (await transfer.FindSameAsync(file.Category, _kept[file.Id], FileId.From(file.Id), user, ct).ConfigureAwait(false) is { } same
+                && (dryRun || (await transfer.HoldAsync(same.Id, ct).ConfigureAwait(false)).IsSuccess))
+            {
+                Same[file.Id] = same.Id.Value;
             }
         }
 
@@ -85,7 +88,13 @@ internal sealed class BundleFiles(BundlePackage package, ICurrentUser user, IFil
 
     /// <summary>The files to store for these objects, each content once.</summary>
     public IReadOnlyList<BundleFile> New(IEnumerable<Guid> objects) =>
-        [.. objects.SelectMany(o => _uses.GetValueOrDefault(o, [])).Where(id => !Same.ContainsKey(id)).Distinct().Select(id => _listed[id]).DistinctBy(f => (f.Category, f.Sha256))];
+        [.. objects.SelectMany(o => _uses.GetValueOrDefault(o, [])).Where(id => !Same.ContainsKey(id)).Distinct().Select(id => _listed[id]).DistinctBy(f => (f.Category, _kept[f.Id]))];
+
+    /// <summary>How many files these objects use that the site had already.</summary>
+    public int Reused(IEnumerable<Guid> objects) => objects.SelectMany(o => _uses.GetValueOrDefault(o, [])).Where(Same.ContainsKey).Select(id => Same[id]).Distinct().Count();
+
+    /// <summary>Whether this is a file of this site that the import stored or found.</summary>
+    public bool IsHere(Guid file) => _stored.Contains(file) || Same.ContainsValue(file);
 
     /// <summary>Stores files of <see cref="New"/>; the ids of the bundle with the new ones, also of files with the same content.</summary>
     public async Task<Result<Dictionary<Guid, Guid>>> StoreAsync(IReadOnlyList<BundleFile> files, CancellationToken ct)
@@ -100,9 +109,10 @@ internal sealed class BundleFiles(BundlePackage package, ICurrentUser user, IFil
                     return refusal;
                 }
 
-                foreach (var alike in _listed.Values.Where(l => !l.Missing && l.Category == file.Category && l.Sha256 == file.Sha256))
+                _stored.Add(info.Id.Value);
+                foreach (var alike in _kept.Where(k => k.Value == _kept[file.Id] && _listed[k.Key].Category == file.Category))
                 {
-                    stored[alike.Id] = info.Id.Value;
+                    stored[alike.Key] = info.Id.Value;
                 }
 
                 return null;
@@ -177,22 +187,6 @@ internal sealed class BundleFiles(BundlePackage package, ICurrentUser user, IFil
         catch (InvalidDataException)
         {
             return Refused(file, ConfigurationErrors.ImportFileChanged);
-        }
-    }
-
-    private async Task<bool> IsAsListedAsync(BundleFile file, CancellationToken ct)
-    {
-        try
-        {
-            var content = await package.OpenAsync(file, ct).ConfigureAwait(false);
-            await using (content.ConfigureAwait(false))
-            {
-                return Convert.ToHexStringLower(await SHA256.HashDataAsync(content, ct).ConfigureAwait(false)) == file.Sha256;
-            }
-        }
-        catch (InvalidDataException)
-        {
-            return false;
         }
     }
 

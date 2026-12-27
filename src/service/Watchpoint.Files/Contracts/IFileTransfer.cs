@@ -21,15 +21,15 @@ public interface IFileTransfer
     /// <param name="file">What it is.</param>
     /// <param name="content">The bytes, read once.</param>
     /// <param name="ct">The cancellation token.</param>
-    /// <returns>The refusal storing it would give, if any.</returns>
-    Task<Result> CheckAsync(NewFile file, Stream content, CancellationToken ct);
+    /// <returns>The SHA-256 of what would be kept, which is not that of the content when a validator changes it (an SVG that is cleaned); or the refusal.</returns>
+    Task<Result<string>> CheckAsync(NewFile file, Stream content, CancellationToken ct);
 
     /// <summary>
     /// A file of the category that has this content already, among those the user may read: that others have stored the same content is
     /// told to nobody.
     /// </summary>
     /// <param name="category">The category code.</param>
-    /// <param name="sha256">The SHA-256 of the content, in hexadecimal.</param>
+    /// <param name="sha256">The SHA-256 of the content as it is kept, in hexadecimal.</param>
     /// <param name="preferred">The file to choose when it is one of them; else the newest.</param>
     /// <param name="user">The user.</param>
     /// <param name="ct">The cancellation token.</param>

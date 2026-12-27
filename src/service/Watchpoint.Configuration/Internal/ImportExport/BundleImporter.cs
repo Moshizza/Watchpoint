@@ -121,7 +121,8 @@ internal sealed class BundleImporter(DraftService drafts, IConfigObjectTypeRegis
         }
 
         DraftId? draftId = null;
-        var newFiles = files?.New(bundle.Objects.Select(o => o.Id).Where(id => !matched.Contains(id))) ?? [];
+        var imported = bundle.Objects.Select(o => o.Id).Where(id => !matched.Contains(id)).ToList();
+        var newFiles = files?.New(imported) ?? [];
         if (!request.DryRun)
         {
             // Before the draft, which references them with its entries: whatever stops the import leaves files nothing uses (FIL §7).
@@ -135,13 +136,15 @@ internal sealed class BundleImporter(DraftService drafts, IConfigObjectTypeRegis
                 entries = [.. entries.Select(e => e with { Content = NodeJson.ToElement(JsonPointers.RemapIds(JsonNode.Parse(e.Content!.Value.GetRawText()), stored)) })];
             }
 
+            // The draft is written only where these are still there: one this site had may go at any moment until then.
+            var required = files is null ? [] : entries.SelectMany(e => types.Find(e.Ref.Type)!.GetFiles(e.Content!.Value)).Select(u => u.File).Where(files.IsHere).ToHashSet();
             var created = await drafts.CreateCoreAsync(request.DraftName ?? LocalizedName.Of("Import"), actor, hidden: false, ct).ConfigureAwait(false);
             if (!created.TryGetValue(out var draft, out var createError))
             {
                 return createError;
             }
 
-            if (!(await drafts.AddEntriesAsync(draft.Id, actor, draft.Version, entries, validate: true, ct).ConfigureAwait(false)).TryGetValue(out _, out var addError))
+            if (!(await drafts.AddEntriesAsync(draft.Id, actor, draft.Version, entries, validate: true, ct, required).ConfigureAwait(false)).TryGetValue(out _, out var addError))
             {
                 await drafts.DiscardAsync(draft.Id, actor, ct).ConfigureAwait(false);
                 return addError;
@@ -150,7 +153,8 @@ internal sealed class BundleImporter(DraftService drafts, IConfigObjectTypeRegis
             draftId = draft.Id;
             int creates = Count(ImportAction.Create), updates = Count(ImportAction.Update);
             ConfigurationLog.Imported(logger, draft.Id.Value, actor.Value, creates, updates);
-            await audit.RecordAsync(logger, "config.imported", draft.Id.Value, a => a.ImportedAsync(draft.Id, actor, "bundle", [.. entries.Select(e => e.Ref)], CancellationToken.None))
+            await audit.RecordAsync(logger, "config.imported", draft.Id.Value, a => a.ImportedAsync(draft.Id, actor, "bundle", [.. entries.Select(e => e.Ref)],
+                files is null ? null : new ImportedFiles(newFiles.Count, files.Reused(imported)), CancellationToken.None))
                 .ConfigureAwait(false);
         }
 

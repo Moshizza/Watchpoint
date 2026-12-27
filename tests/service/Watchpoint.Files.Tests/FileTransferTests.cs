@@ -38,7 +38,17 @@ public sealed class FileTransferTests : IDisposable
         (await Transfer.CheckAsync(file, new MemoryStream(Png()), Ct)).Error.Code.Value.ShouldBe(FileErrors.UploadHashMismatch);
         (await Transfer.CheckAsync(NewPng(), new MemoryStream(Encoding.UTF8.GetBytes("no picture")), Ct)).Error.Code.Value.ShouldBe(FileErrors.TypeMismatch);
 
-        (await Transfer.CheckAsync(NewPng() with { ExpectedSha256 = Hash(Png()) }, new MemoryStream(Png()), Ct)).IsSuccess.ShouldBeTrue();
+        (await Transfer.CheckAsync(NewPng() with { ExpectedSha256 = Hash(Png()) }, new MemoryStream(Png()), Ct)).Value.ShouldBe(Hash(Png()));
+
+        // Cut off while the content is scanned.
+        using (var stop = new CancellationTokenSource())
+        {
+            _h.Scanner.Scanning = stop.Cancel;
+            await Should.ThrowAsync<OperationCanceledException>(() => Transfer.CheckAsync(NewPng(), new MemoryStream(Png()), stop.Token));
+            _h.Scanner.Scanning = null;
+        }
+
+        _h.TempFiles().ShouldBeEmpty();
         _h.Scanner.Result = new ScanResult(ScanVerdict.Infected, "test");
         (await Transfer.CheckAsync(NewPng(), new MemoryStream(Png()), Ct)).Error.Code.Value.ShouldBe(FileErrors.Infected);
 
@@ -124,11 +134,16 @@ public sealed class FileTransferTests : IDisposable
     }
 
     [Fact]
-    public async Task FIL_U_027_A_cleaned_drawing_is_the_same_when_it_is_cleaned_again()
+    public async Task FIL_U_027_A_check_says_what_a_cleaned_drawing_becomes_and_cleaning_it_again_changes_nothing()
     {
         var file = NewPng("a.svg") with { ContentType = "image/svg+xml" };
-        var first = await _h.PutAsync(Encoding.UTF8.GetBytes(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><script>x</script><g id='a'>\n <text style=\"fill: red\">A &amp; é</text></g><rect width='1'/></svg>"), file);
+        var drawing = Encoding.UTF8.GetBytes(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><script>x</script><g id='a'>\n <text style=\"fill: red\">A &amp; é</text></g><rect width='1'/></svg>");
+        var kept = (await Transfer.CheckAsync(file with { ExpectedSha256 = Hash(drawing) }, new MemoryStream(drawing), Ct)).Value;
+        _h.TempFiles().ShouldBeEmpty();
+        var first = await _h.PutAsync(drawing, file);
+        kept.ShouldBe(first.Sha256);
+        kept.ShouldNotBe(Hash(drawing));
         var again = await _h.PutAsync(await File.ReadAllBytesAsync(_h.BlobPath(first.Sha256), Ct), file);
 
         again.Sha256.ShouldBe(first.Sha256);

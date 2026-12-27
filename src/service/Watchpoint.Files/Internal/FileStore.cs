@@ -1,4 +1,5 @@
 using System.Data.Common;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -53,12 +54,12 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
     }
 
     /// <summary>Every check of <see cref="PutAsync(NewFile, Stream, CancellationToken)"/> but the quota; nothing is kept.</summary>
-    public async Task<Result> CheckAsync(NewFile file, Stream content, CancellationToken ct)
+    public async Task<Result<string>> CheckAsync(NewFile file, Stream content, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(content);
-        return (await StoreAsync(file, content, file.ExpectedSha256, null, keep: false, ct).ConfigureAwait(false)).TryGetValue(out _, out var refused)
-            ? Result.Success() : refused;
+        return (await StoreAsync(file, content, file.ExpectedSha256, null, keep: false, ct).ConfigureAwait(false)).TryGetValue(out var kept, out var refused)
+            ? kept.Sha256 : refused;
     }
 
     /// <summary>The available files of a category with this content, the preferred one first, then the newest; not those whose content is lost here.</summary>
@@ -424,9 +425,19 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
 
             if (!keep)
             {
-                // The refusal is what matters: this file exists nowhere.
-                replacement?.Dispose();
-                return ToInfo(NewRow(category, name, type, temp.Size, temp.Sha256, null, null, null, "{}"), category);
+                // This file exists nowhere: it only says what would be kept.
+                var (size, sha) = (temp.Size, temp.Sha256);
+                if (replacement is not null)
+                {
+                    await using (replacement.ConfigureAwait(false))
+                    {
+                        (size, sha) = (replacement.Length, Convert.ToHexStringLower(await SHA256.HashDataAsync(replacement, ct).ConfigureAwait(false)));
+                    }
+                }
+
+                return size > category.MaxFileBytes
+                    ? Error.Unprocessable(FileErrors.SizeTooLarge, ("limit", category.MaxFileBytes))
+                    : ToInfo(NewRow(category, name, type, size, sha, null, null, null, "{}"), category);
             }
 
             if (replacement is null)

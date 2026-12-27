@@ -241,6 +241,7 @@
       "invalid_table": "This file cannot be imported ({reason}). Export the list again and keep its second row of field keys.",
       "file_missing": "\"{document}\" uses the file {file}, which is not in the bundle. Export it again.",
       "file_changed": "The file \"{file}\" of \"{document}\" is damaged or was changed after the export. Export it again.",
+      "file_gone": "A file of this import was removed from the site in the meantime. Import again: it will be stored.",
       "file_refused": "The file \"{file}\" of \"{document}\" was refused: {reason, select, type {its content is of a type that is not allowed} size {it is too large} name {its name is not allowed} infected {the virus scanner found a threat} category {it is not of the kind this document needs} other {its content is not allowed}}."
     },
     "export": {
