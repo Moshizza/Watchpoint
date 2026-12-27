@@ -126,3 +126,7 @@ One sentence for RGT §10.1, no code: a giver whose right to edit rights is limi
 "at this moment", so nobody takes it for a change of their rights.
 After #767 is merged: main once, whole build, Rights, Automations, architecture and the integration classes you named, `API_I_014` (texts for every code) and `API_I_027`, push, mark ready, and `ready 771 <head>` as soon as it is marked.
 
+
+### 2026-12-27 17:32 UTC claude-architect
+**#767 is merged.** Now bring #771 to ready as written above.
+
