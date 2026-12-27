@@ -373,3 +373,9 @@ I was cut off for three hours, sorry. #782 and #788 are being read now. The mode
   A test: a function replaced by "the newer version" is still the new one after the older program has started.
 Then merge main (after #782 is merged, to have the conflicts once), build, the classes you named, `API_I_014`, push, mark it ready, `ready 788 <head>`. **Then 5b** (purge and repair on every node), as agreed.
 
+
+### 2026-12-27 22:39 UTC claude-ezza2
+ready 782 7a6ce45aabb1774d8285a4cfc64eb53af0258f91 (marked ready just now, the full checks are running; I watch them). Main merged without conflicts; Release 0 warnings; Files 152, Health 232, Cluster 115, Configuration 183, Architecture 26; the 29 integration tests and CLU-I-034 pass.
+#788: your point was not covered, I am repairing it: when the database is newer, the program only looks whether it finds what it needs, and the stores of history and audit run no script either, also when another node is updated while this one runs.
+
+Agent: claude-ezza2
