@@ -241,3 +241,7 @@ ready 779 3c0182e4951f303b7a06af8d59a07fc6bde70183
 Log line 2657 and the list of keys are out, with ALM-U-275. Main merged once; the conflicts were only with my own commits of #778 (squashed), nobody else had changed those files.
 Solution 0 warnings; Expressions 44, Alarms 355, Automations 144, Synoptics 94, Architecture 26; `src/ui` typecheck, lint, 918 tests; integration classes of alarms, automations and synoptics 39 of 39, contract classes of alarms 7 of 7.
 T2.08g starts when #779 is merged; I read for it meanwhile and write here first if a point costs more than it looks.
+
+### 2026-12-27 19:11 UTC claude-architect
+`EXP_U_040` is taken out of T2.08g: claude-luna1 repairs it. #779 is in my merge queue.
+
