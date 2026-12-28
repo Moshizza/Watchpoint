@@ -1,23 +1,18 @@
-import type { ExpressionEnvironment } from '@watchpoint/expressions';
 import { useT } from '@watchpoint/i18n';
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Trash2 } from 'lucide-react';
-import { useId, useState } from 'react';
-import { durationText } from '../alarms/summary.ts';
-import { useExpressionText } from '../alarms/queries.ts';
-import { FieldProblems, type EditorParts } from '../forms/ObjectEditor.tsx';
+import { useState } from 'react';
+import { FieldProblems } from '../forms/ObjectEditor.tsx';
 import { fieldClass } from '../registry/fields.tsx';
-import { useNameText } from '../registry/queries.ts';
-import type { LocalizedName } from '../shared/configApi.ts';
 import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
-import { editableSteps, type AutomationDocument, type EditableStep } from './automationTypes.ts';
+import type { EditableStep } from './automationTypes.ts';
 import {
   allSteps,
   changeOutcomes,
   changeStep,
   ends,
   freeId,
+  heldFlows,
   insertStep,
-  knownTypes,
   listFlow,
   moveStep,
   removeStep,
@@ -31,137 +26,9 @@ import {
   type Place,
   type StepNode,
 } from './flow.ts';
-import { controlId, isMembers, textOf } from './parts.tsx';
-import { useListedAutomations } from './queries.ts';
-import { commandText, newStep, shownFields, StepForm } from './stepForms.tsx';
-
-interface FlowProps {
-  flow: FlowDocument;
-  /** Where the flow stands in the document; empty for the automation itself. */
-  pointer: string;
-  parts: EditorParts;
-  document: AutomationDocument;
-  env: ExpressionEnvironment;
-  onChange(flow: FlowDocument): void;
-}
-
-const isEditable = (type: string): type is EditableStep => (editableSteps as readonly string[]).includes(type);
-
-/** The name of a type of step; one this version does not know is called by the word of the document. */
-function useStepType() {
-  const t = useT('app');
-  return (type: string) => (knownTypes.has(type) ? t(`config.automations.steps.types.${type}`) : type);
-}
-
-/** What a step does, in a few words beside its name. */
-function useStepSummary() {
-  const text = useExpressionText();
-  const nameText = useNameText();
-  const { list } = useListedAutomations();
-  return (step: StepNode): string => {
-    switch (step.type) {
-      case 'command':
-        return textOf(step['command']) === '' ? '' : commandText(text, textOf(step['command']));
-      case 'if':
-      case 'waitUntil':
-        return textOf(step['condition']);
-      case 'switch':
-        return textOf(step['value']);
-      case 'wait':
-        return durationText(textOf(step['duration']));
-      case 'setVariable':
-        return textOf(step['variable']) === '' ? '' : `${textOf(step['variable'])} = ${textOf(step['value'])}`;
-      case 'raiseAlarm':
-        return textOf(step['text']);
-      case 'notify':
-        return textOf(step['subject']);
-      case 'updateAlarm':
-        return textOf(step['comment']);
-      case 'comment':
-        return textOf(step['text']);
-      case 'closeAlarm':
-        return textOf(step['report']);
-      case 'askOperator':
-        return isMembers(step['text']) ? textOf(step['text']['default']) : '';
-      case 'startAutomation':
-        return nameText(
-          list.find((automation) => automation.id === step['automationId'])?.document['name'] as
-            LocalizedName | undefined,
-        );
-      case 'repeat':
-        return typeof step['count'] === 'number' ? `× ${String(step['count'])}` : '';
-      case 'end':
-        return textOf(step['message']);
-      default:
-        return '';
-    }
-  };
-}
-
-/** A new step at the end of a list, before the step at which the run ends. */
-function AddStep(props: { place: string; onAdd(type: EditableStep): void }) {
-  const t = useT('app');
-  const id = useId();
-  const [type, setType] = useState<EditableStep>('command');
-  return (
-    <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="add-step">
-      <label htmlFor={id} className="sr-only">
-        {t('config.automations.steps.newType', { place: props.place })}
-      </label>
-      <select
-        id={id}
-        className={fieldClass}
-        value={type}
-        onChange={(event) => {
-          setType(event.target.value as EditableStep);
-        }}
-      >
-        {editableSteps.map((candidate) => (
-          <option key={candidate} value={candidate}>
-            {t(`config.automations.steps.types.${candidate}`)}
-          </option>
-        ))}
-      </select>
-      <button
-        type="button"
-        className={buttonClass}
-        aria-label={t('config.automations.steps.addTo', { place: props.place })}
-        onClick={() => {
-          props.onAdd(type);
-        }}
-      >
-        {t('config.automations.steps.add')}
-      </button>
-    </div>
-  );
-}
-
-/** The flows a step holds: its `body`, or its `branches` with a name (AUT §4). */
-function heldFlows(
-  step: StepNode,
-): { path: string; name?: string; flow: FlowDocument; put(flow: FlowDocument): StepNode }[] {
-  if ((step.type === 'repeat' || step.type === 'try') && isMembers(step['body'])) {
-    return [{ path: 'body', flow: step['body'], put: (body) => ({ ...step, body }) }];
-  }
-  const { branches } = step;
-  return step.type === 'parallel' && Array.isArray(branches)
-    ? (branches as unknown[]).flatMap((branch, at) =>
-        isMembers(branch)
-          ? [
-              {
-                path: `branches/${at}`,
-                name: textOf(branch['name']),
-                flow: branch,
-                put: (flow: FlowDocument) => ({
-                  ...step,
-                  branches: (branches as unknown[]).map((other, index) => (index === at ? flow : other)),
-                }),
-              },
-            ]
-          : [],
-      )
-    : [];
-}
+import { controlId } from './parts.tsx';
+import { newStep, StepForm } from './stepForms.tsx';
+import { AddStep, problemsAt, useStepSummary, useStepType, useWayTitle, type FlowProps } from './stepView.tsx';
 
 /**
  * The steps of an automation or of a step that holds others, one below the other (AUT §9): the ways of a decision are
@@ -171,6 +38,7 @@ export function StepsEditor(props: FlowProps) {
   const t = useT('app');
   const typeText = useStepType();
   const summary = useStepSummary();
+  const wayTitle = useWayTitle();
   const { flow, pointer, parts, document, env, onChange } = props;
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [refused, setRefused] = useState(false);
@@ -222,18 +90,7 @@ export function StepsEditor(props: FlowProps) {
     }
     const at = `${pointer}/nodes/${nodes.indexOf(step)}`;
     const isOpen = open.has(step.id);
-    const claimed = !isOpen
-      ? []
-      : [
-          ...(isEditable(step.type) ? shownFields[step.type] : []),
-          ...heldFlows(step).flatMap((held) => (held.name === undefined ? [] : [`${held.path}/name`])),
-        ];
-    // Problems of the fields stand at the fields while these are open, all others here.
-    const messages = Object.entries(parts.errors)
-      .filter(([path]) => path === at || path.startsWith(`${at}/`))
-      .filter(([path]) => !claimed.some((field) => path === `${at}/${field}` || path.startsWith(`${at}/${field}/`)))
-      .filter(([path]) => !(isOpen && heldFlows(step).some((held) => path.startsWith(`${at}/${held.path}/nodes/`))))
-      .map(([, message]) => message);
+    const messages = problemsAt(parts, step, at, isOpen);
     const name = nameOf(step.id);
     const panel = `${controlId(at)}-form`;
     return (
@@ -339,7 +196,7 @@ export function StepsEditor(props: FlowProps) {
               way.block,
               { step: step.id, branch: way.branch },
               following,
-              `${name}: ${caseText(step, way.branch) ?? way.branch}`,
+              `${name}: ${wayTitle(step, way.branch)}`,
             )}
           </WayBox>
         ))}
@@ -471,21 +328,10 @@ export function StepsEditor(props: FlowProps) {
   );
 }
 
-/** The value a way of a `switch` is for: its name says nothing to a person. */
-function caseText(step: StepNode, branch: string): string | undefined {
-  const cases = step.type === 'switch' && Array.isArray(step['cases']) ? (step['cases'] as unknown[]) : [];
-  const equals = cases.filter(isMembers).find((given) => given['branch'] === branch)?.['equals'];
-  return equals === undefined ? undefined : JSON.stringify(equals);
-}
-
-const branchTexts = new Set(['then', 'else', 'met', 'timeout', 'done', 'failed', 'default']);
-
 /** One way of a decision, indented, with its outcome as the title. */
 function WayBox(props: { step: StepNode; branch: string; children: React.ReactNode }) {
-  const t = useT('app');
   const { step, branch } = props;
-  const known = branchTexts.has(branch) && (step.type !== 'switch' || branch === 'default');
-  const title = known ? t(`config.automations.steps.branches.${branch}`) : (caseText(step, branch) ?? branch);
+  const title = useWayTitle()(step, branch);
   return (
     <section
       className="ms-6 flex flex-col gap-2 border-s-2 border-wp-border ps-3"

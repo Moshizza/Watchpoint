@@ -303,13 +303,13 @@ describe('the editor of an automation', () => {
     expectNoUntranslatedText(screen.getByTestId('automation-steps'));
     await openStep(user, 'tell');
 
-    await addStep(user, 'Decide: yes or no (check): then', 'wait');
+    await addStep(user, 'Decide: yes or no (check): Yes', 'wait');
     expect(edgesOf(await saved(h, user))).toEqual(
       ['check.then>tell', 'check.else>dream', 'tell>wait', 'wait>done', 'dream>done'].sort(),
     );
     // One way ends the run instead of going on.
     await user.selectOptions(
-      screen.getByRole('combobox', { name: named('What follows: Decide: yes or no (check): then') }),
+      screen.getByRole('combobox', { name: named('What follows: Decide: yes or no (check): Yes') }),
       'stop',
     );
     expect(edgesOf(await saved(h, user))).not.toContain('wait>done');
@@ -352,7 +352,7 @@ describe('the editor of an automation', () => {
     const h = await render({ initialEntries: ['/config/automations/a1'] });
     const user = userEvent.setup();
     await openStep(user, 'tell');
-    await addStep(user, 'Decide: yes or no (check): then', 'command');
+    await addStep(user, 'Decide: yes or no (check): Yes', 'command');
     const form = await openStep(user, 'command');
     await user.selectOptions(within(form).getByRole('combobox', { name: 'Which devices' }), 'trigger');
     await within(form).findByRole('option', { name: /lock\.unlock/ });
@@ -384,7 +384,7 @@ describe('the editor of an automation', () => {
     const h = await render({ initialEntries: ['/config/automations/a1'] });
     const user = userEvent.setup();
     await openStep(user, 'tell');
-    const place = 'Decide: yes or no (check): then';
+    const place = 'Decide: yes or no (check): Yes';
     await addStep(user, place, 'command');
     expect(nodesOf(await saved(h, user)).at(-1)?.['target']).toEqual({ deviceId: '{{trigger.device}}' });
     const form = await openStep(user, 'command');
@@ -407,7 +407,7 @@ describe('the editor of an automation', () => {
   it('AUT-U-068 the forms of the other steps write what the service reads', async () => {
     const h = await render({ initialEntries: ['/config/automations/a1'] });
     const user = userEvent.setup();
-    const place = 'Decide: yes or no (check): then';
+    const place = 'Decide: yes or no (check): Yes';
     await openStep(user, 'tell');
     await addStep(user, place, 'setVariable');
     let form = await openStep(user, 'setVariable');
@@ -680,7 +680,7 @@ describe('the editor of an automation', () => {
   it('AUT-U-193 the alarm steps are about the alarm of the start, or one a step before raised', async () => {
     const h = await render({ initialEntries: ['/config/automations/a1'] });
     const user = userEvent.setup();
-    const place = 'Decide: yes or no (check): then';
+    const place = 'Decide: yes or no (check): Yes';
     await openStep(user, 'tell');
     await addStep(user, place, 'comment');
     let form = await openStep(user, 'comment');
@@ -709,7 +709,7 @@ describe('the editor of an automation', () => {
       { id: 'updateAlarm', type: 'updateAlarm', alarm: '{{trigger.alarm}}', priority: 900 },
     ]);
     // On the other way no step raised one.
-    await addStep(user, 'Decide: yes or no (check): else', 'comment');
+    await addStep(user, 'Decide: yes or no (check): No', 'comment');
     form = await openStep(user, 'comment2');
     expect(within(form).queryByRole('option', { name: named('The alarm of the step tell') })).toBeNull();
   });
@@ -732,7 +732,7 @@ describe('the editor of an automation', () => {
     });
     const user = userEvent.setup();
     await openStep(user, 'tell');
-    await addStep(user, 'Decide: yes or no (check): then', 'askOperator');
+    await addStep(user, 'Decide: yes or no (check): Yes', 'askOperator');
     const form = await openStep(user, 'askOperator');
     await user.click(await within(form).findByRole('checkbox', { name: 'Gate' }));
     expect(within(form).queryByRole('checkbox', { name: 'Gone' })).toBeNull();
@@ -791,7 +791,7 @@ describe('the editor of an automation', () => {
     const h = await render({ initialEntries: ['/config/automations/a1'], automations: [night, daily, lights] });
     const user = userEvent.setup();
     await openStep(user, 'tell');
-    await addStep(user, 'Decide: yes or no (check): then', 'startAutomation');
+    await addStep(user, 'Decide: yes or no (check): Yes', 'startAutomation');
     const form = await openStep(user, 'startAutomation');
     const which = within(form).getByRole('combobox', { name: 'Automation' });
     await within(which).findByRole('option', { name: 'Lights' });
@@ -814,7 +814,7 @@ describe('the editor of an automation', () => {
   it('AUT-U-196 a decision by a value has a way for each; one with steps is not taken out', async () => {
     const h = await render({ initialEntries: ['/config/automations/a1'] });
     const user = userEvent.setup();
-    const place = 'Decide: yes or no (check): then';
+    const place = 'Decide: yes or no (check): Yes';
     await openStep(user, 'tell');
     await addStep(user, place, 'switch');
     const form = await openStep(user, 'switch');
@@ -848,7 +848,7 @@ describe('the editor of an automation', () => {
   it('AUT-U-197 steps that hold others: made empty, filled inside, and removed only after a question', async () => {
     const h = await render({ initialEntries: ['/config/automations/a1'] });
     const user = userEvent.setup();
-    const place = 'Decide: yes or no (check): then';
+    const place = 'Decide: yes or no (check): Yes';
     await openStep(user, 'tell');
     await addStep(user, place, 'parallel');
     const form = await openStep(user, 'parallel');

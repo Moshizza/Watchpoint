@@ -48,7 +48,8 @@ export const stepsOf = (flow: FlowDocument): StepNode[] =>
     (node): node is StepNode => isRecord(node) && typeof node['id'] === 'string' && typeof node['type'] === 'string',
   );
 
-const edgesOf = (flow: FlowDocument): FlowEdge[] | undefined => {
+/** The edges; `undefined` when they are not written as edges are. */
+export const edgesOf = (flow: FlowDocument): FlowEdge[] | undefined => {
   const edges = listOf(flow, 'edges');
   return edges?.every(
     (edge): edge is FlowEdge =>
@@ -474,6 +475,40 @@ export function changeOutcomes(flow: FlowDocument, id: string, step: StepNode): 
     list,
     stepsOf(changed).filter((candidate) => !lost.has(candidate.id)),
   );
+}
+
+/** A flow that a step holds, with its place in the step and how the step takes another one. */
+export interface HeldFlow {
+  path: string;
+  /** Only the ways of a `parallel` have one. */
+  name?: string;
+  flow: FlowDocument;
+  put(flow: FlowDocument): StepNode;
+}
+
+/** The flows a step holds that can be edited: its `body`, or its `branches` with a name (AUT §4). */
+export function heldFlows(step: StepNode): HeldFlow[] {
+  if ((step.type === 'repeat' || step.type === 'try') && isRecord(step['body'])) {
+    return [{ path: 'body', flow: step['body'], put: (body) => ({ ...step, body }) }];
+  }
+  const { branches } = step;
+  return step.type === 'parallel' && Array.isArray(branches)
+    ? (branches as unknown[]).flatMap((branch, at) =>
+        isRecord(branch)
+          ? [
+              {
+                path: `branches/${at}`,
+                name: typeof branch['name'] === 'string' ? branch['name'] : '',
+                flow: branch,
+                put: (flow: FlowDocument) => ({
+                  ...step,
+                  branches: (branches as unknown[]).map((other, index) => (index === at ? flow : other)),
+                }),
+              },
+            ]
+          : [],
+      )
+    : [];
 }
 
 /** The flows a step holds: its `body`, or its `branches` (AUT §4). */

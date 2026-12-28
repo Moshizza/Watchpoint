@@ -4658,6 +4658,46 @@
         "make": "Make a new secret",
         "once": "Copy the secret into the other system now. It is shown only once, and the one before does not work any more.",
         "stepUp": "Whoever has the secret can start this automation from outside. A secret made before stops working at once."
+      },
+      "drawing": {
+        "view": "Show the steps as",
+        "views": {
+          "list": "List",
+          "drawing": "Drawing"
+        },
+        "undo": "Undo",
+        "redo": "Redo",
+        "loading": "Loading…",
+        "problems": "{count, plural, one {# problem} other {# problems}}",
+        "holds": "{count, plural, one {# step inside} other {# steps inside}}",
+        "way": "From {from} to {to} {way}",
+        "inside": "Steps inside others",
+        "outermost": "All steps",
+        "intoWay": "into the chosen way",
+        "after": "after {step}",
+        "alone": "not connected yet",
+        "arrange": "Arrange again",
+        "refused": "This is not possible here: a run never goes back to a step it has been at.",
+        "faulty": "Steps with problems:",
+        "removeWay": "Remove this connection",
+        "hint": "Choose a step to change it. Draw from the lower edge of a step to another one to connect them. Hold Ctrl to zoom with the wheel.",
+        "remove": "Remove",
+        "open": "Open the steps inside",
+        "openNamed": "Open the steps of {name}",
+        "keys": {
+          "step": "Press Enter to choose the step, the arrow keys to move it and Delete to remove it.",
+          "stepOnly": "Press Enter to choose the step.",
+          "moved": "The step was moved.",
+          "way": "Press Enter to choose the connection and Delete to remove it."
+        },
+        "controls": {
+          "title": "Drawing",
+          "zoomIn": "Larger",
+          "zoomOut": "Smaller",
+          "fit": "Show everything",
+          "map": "Overview",
+          "handle": "Connection point"
+        }
       }
     }
   },
