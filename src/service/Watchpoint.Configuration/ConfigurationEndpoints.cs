@@ -45,8 +45,8 @@ public static class ConfigurationEndpoints
         drafts.MapGet("/", async (bool? mine, HttpContext http, [FromServices] IDraftService s) =>
         {
             var list = await s.ListAsync(http.CurrentUser().UserId, mine ?? false, http.RequestAborted).ConfigureAwait(false);
-            return ApiResults.Ok(new { items = list.OrderByDescending(d => d.UpdatedAt).Select(DraftSummaryDto.Of) });
-        }).Config("Drafts_List", "Drafts the caller owns (mine=true), or also collaborates on or may approve");
+            return ApiResults.Items(list.OrderByDescending(d => d.UpdatedAt).Select(DraftSummaryDto.Of));
+        }).Produces<ItemsDto<DraftSummaryDto>>().Config("Drafts_List", "Drafts the caller owns (mine=true), or also collaborates on or may approve");
 
         drafts.MapPost("/", async (CreateDraftBody body, HttpContext http, [FromServices] IDraftService s) =>
         {
@@ -57,17 +57,17 @@ public static class ConfigurationEndpoints
 
             var result = await s.CreateAsync(name, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false);
             return HttpResults.From(result, d => HttpResults.CreatedVersioned("/api/v1/drafts/" + d.Id.Value.ToString("D"), DraftDto.Of(d), d.Version));
-        }).Config("Drafts_Create", "Create an open draft");
+        }).Produces<DraftDto>(StatusCodes.Status201Created).Config("Drafts_Create", "Create an open draft");
 
         drafts.MapGet("/{id:guid}", async (Guid id, HttpContext http, [FromServices] IDraftService s) =>
             (await s.ReadAsync(DraftId.From(id), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false)).TryGetValue(out var reading, out var error)
                 ? HttpResults.Versioned(DraftDto.Of(await VisibleAsync(http, reading.Draft).ConfigureAwait(false), reading.HiddenEntries), reading.Draft.Version)
                 : HttpResults.Problem(error))
-            .Config("Drafts_Get", "A draft with its entries (summary) and problems; ETag = draft version");
+            .Produces<DraftDto>().Config("Drafts_Get", "A draft with its entries (summary) and problems; ETag = draft version");
 
         drafts.MapDelete("/{id:guid}", async (Guid id, HttpContext http, [FromServices] IDraftService s) =>
             HttpResults.From(await s.DiscardAsync(DraftId.From(id), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), Results.NoContent))
-            .Config("Drafts_Discard", "Discard a draft (owner)");
+            .Produces(StatusCodes.Status204NoContent).Config("Drafts_Discard", "Discard a draft (owner)");
 
         drafts.MapPut("/{id:guid}/entries", async (Guid id, EntryBody body, HttpContext http, [FromServices] IDraftService s) =>
         {
@@ -84,8 +84,8 @@ public static class ConfigurationEndpoints
 
             var problems = await VisibleAsync(http, set.Problems).ConfigureAwait(false);
             return HttpResults.Versioned(
-                new EntryResultDto(DraftDto.Of(await VisibleAsync(http, set.Draft).ConfigureAwait(false)), set.Entry is { } e ? EntryDto.Of(e) : null, [.. problems.Select(ProblemDto.Of)]), set.Draft.Version);
-        }).Config("Drafts_SetEntry", "Add or replace the entry of an object (If-Match: draft version)").Versioned();
+                new EntryResultDto(DraftDto.Of(await VisibleAsync(http, set.Draft).ConfigureAwait(false)), set.Entry is { } e ? DraftEntryDto.Of(e) : null, [.. problems.Select(ProblemDto.Of)]), set.Draft.Version);
+        }).Produces<EntryResultDto>().Config("Drafts_SetEntry", "Add or replace the entry of an object (If-Match: draft version)").Versioned();
 
         drafts.MapPost("/{id:guid}/discovered", async (Guid id, AddDiscoveredBody body, HttpContext http, [FromServices] DiscoveredToDraft s) =>
         {
@@ -98,7 +98,7 @@ public static class ConfigurationEndpoints
                 ? HttpResults.Versioned(new DiscoveredAddedDto(DraftDto.Of(await VisibleAsync(http, added.Draft).ConfigureAwait(false)), added.Added,
                     [.. added.Refused.Select(r => new DiscoveredRefusalDto(r.NativeId, r.Reason.Code.Value, r.Reason.Args))]), added.Draft.Version)
                 : HttpResults.Problem(refused);
-        }).Config("Drafts_AddDiscovered", "Import discovered devices with the draft: one entry per device, up to 500 (If-Match: draft version)").Versioned();
+        }).Produces<DiscoveredAddedDto>().Config("Drafts_AddDiscovered", "Import discovered devices with the draft: one entry per device, up to 500 (If-Match: draft version)").Versioned();
 
         drafts.MapGet("/{id:guid}/entries/{entryId:guid}", async (Guid id, Guid entryId, HttpContext http, [FromServices] IDraftService s) =>
         {
@@ -111,14 +111,14 @@ public static class ConfigurationEndpoints
             var draft = reading.Draft;
 
             return draft.Entries.FirstOrDefault(e => e.EntryId == entryId) is { } entry
-                ? HttpResults.Versioned(EntryDto.Of(entry), draft.Version)
+                ? HttpResults.Versioned(DraftEntryDto.Of(entry), draft.Version)
                 : HttpResults.Problem(Error.Create(ErrorKind.NotFound, ConfigurationErrors.EntryInvalid, ("reason", "not_found"), ("entryId", entryId)));
-        }).Config("Drafts_GetEntry", "An entry with its document");
+        }).Produces<DraftEntryDto>().Config("Drafts_GetEntry", "An entry with its document");
 
         drafts.MapDelete("/{id:guid}/entries/{entryId:guid}", async (Guid id, Guid entryId, HttpContext http, [FromServices] IDraftService s) =>
             await DraftResultAsync(http, await s.RemoveEntryAsync(DraftId.From(id), http.CurrentUser().UserId, http.ExpectedVersion()!.Value, entryId, http.RequestAborted)
                 .ConfigureAwait(false)).ConfigureAwait(false))
-            .Config("Drafts_RemoveEntry", "Revert one object (If-Match: draft version)").Versioned();
+            .Produces<DraftDto>().Config("Drafts_RemoveEntry", "Revert one object (If-Match: draft version)").Versioned();
 
         drafts.MapPost("/{id:guid}/entries/{entryId:guid}/rebase", async (Guid id, Guid entryId, RebaseBody? body, HttpContext http, [FromServices] IDraftPublisher p,
             [FromServices] IConfigObjectTypeRegistry types, [FromServices] IConfigObjectNames names) =>
@@ -140,12 +140,12 @@ public static class ConfigurationEndpoints
                 new RebaseDto(r.Merged, r.Conflicts, r.LiveVersion, DraftDto.Of(await VisibleAsync(http, r.Draft).ConfigureAwait(false)), r.Base, r.Live, r.Mine,
                     await ShownNames.OfAsync(http, types, names, states).ConfigureAwait(false)),
                 r.Draft.Version);
-        }).Config("Drafts_Rebase", "Three-way merge an entry with live; with resolved, take the resolution (If-Match: draft version)").Versioned();
+        }).Produces<RebaseDto>().Config("Drafts_Rebase", "Three-way merge an entry with live; with resolved, take the resolution (If-Match: draft version)").Versioned();
 
         drafts.MapGet("/{id:guid}/objects/{type}/{objectId:guid}", async (Guid id, string type, Guid objectId, HttpContext http, [FromServices] IDraftService s) =>
             HttpResults.From(await s.GetObjectAsync(DraftId.From(id), http.CurrentUser().UserId, new ConfigObjectRef(type, objectId), http.RequestAborted).ConfigureAwait(false),
-                o => ApiResults.Ok(new DraftObjectDto(o.Source, o.Document is { } d ? new DocumentDto(RefDto.Of(d.Ref), d.Version, d.Content) : null, o.LiveVersion))))
-            .Config("Drafts_GetObject", "An object as the draft would leave it (draft content or live)");
+                o => ApiResults.Ok(new DraftObjectDto(o.Source, o.Document is { } d ? new ConfigDocumentDto(RefDto.Of(d.Ref), d.Version, d.Content) : null, o.LiveVersion))))
+            .Produces<DraftObjectDto>().Config("Drafts_GetObject", "An object as the draft would leave it (draft content or live)");
 
         drafts.MapGet("/{id:guid}/diff", async (Guid id, HttpContext http, [FromServices] IDraftService s, [FromServices] IConfigObjectTypeRegistry types,
             [FromServices] IConfigObjectNames objectNames) =>
@@ -171,8 +171,8 @@ public static class ConfigurationEndpoints
             }
 
             var names = await ShownNames.OfAsync(http, types, objectNames, documents).ConfigureAwait(false);
-            return HttpResults.Versioned(new { items, hiddenEntries = reading.HiddenEntries, names }, draft.Version);
-        }).Config("Drafts_Diff", "Per-entry diff against live (CFG §7.4), with the names of the objects by id (CFG §7.5)");
+            return HttpResults.Versioned(new DraftDiffDto(items, reading.HiddenEntries, names), draft.Version);
+        }).Produces<DraftDiffDto>().Config("Drafts_Diff", "Per-entry diff against live (CFG §7.4), with the names of the objects by id (CFG §7.5)");
 
         drafts.MapPost("/{id:guid}/validate", async (Guid id, HttpContext http, [FromServices] IDraftService s, [FromServices] ConfigurationSettings settings,
             [FromServices] IJobRegistry jobs) =>
@@ -205,7 +205,7 @@ public static class ConfigurationEndpoints
                     ? Result.Success<JsonElement?>(JsonSerializer.SerializeToElement(DraftSummaryDto.Of(validated), ApiJson.Options))
                     : Result.Failure<JsonElement?>(failed);
             }));
-        }).Config("Drafts_Validate", "Validate the whole draft (202 with a job for drafts over ValidationChunkSize entries)");
+        }).Produces<DraftDto>().AnswersJob().Config("Drafts_Validate", "Validate the whole draft (202 with a job for drafts over ValidationChunkSize entries)");
 
         drafts.MapPost("/{id:guid}/collaborators", async (Guid id, CollaboratorBody body, HttpContext http, [FromServices] IDraftService s) =>
         {
@@ -216,7 +216,7 @@ public static class ConfigurationEndpoints
 
             return await DraftResultAsync(http, await s.AddCollaboratorAsync(DraftId.From(id), http.CurrentUser().UserId, expected, UserId.From(body.User), http.RequestAborted)
                 .ConfigureAwait(false)).ConfigureAwait(false);
-        }).Config("Drafts_AddCollaborator", "Add a collaborator (owner; If-Match: draft version)").Versioned();
+        }).Produces<DraftDto>().Config("Drafts_AddCollaborator", "Add a collaborator (owner; If-Match: draft version)").Versioned();
 
         drafts.MapPost("/{id:guid}/publish", async (Guid id, PublishBody? body, HttpContext http, [FromServices] IDraftPublisher p, [FromServices] ConfigurationSettings settings) =>
         {
@@ -233,11 +233,11 @@ public static class ConfigurationEndpoints
             var result = await p.PublishDraftAsync(DraftId.From(id), http.CurrentUser().UserId, expected, body?.Comment, body?.PublishAt,
                 body?.StepUpToken is { Length: > 0 } token ? new PublishProof(token, http.CurrentUser().SessionId) : null, http.RequestAborted).ConfigureAwait(false);
             return await OutcomeAsync(http, id, result).ConfigureAwait(false);
-        }).Config("Drafts_Publish", "Publish now, schedule (publishAt) or request approval, by settings (If-Match: draft version)").Versioned();
+        }).Produces<PublishOutcomeDto>().Produces<PublishOutcomeDto>(StatusCodes.Status202Accepted).Config("Drafts_Publish", "Publish now, schedule (publishAt) or request approval, by settings (If-Match: draft version)").Versioned();
 
         drafts.MapPost("/{id:guid}/approve", async (Guid id, HttpContext http, [FromServices] IDraftPublisher p) =>
             await OutcomeAsync(http, id, await p.ApproveAsync(DraftId.From(id), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false)).ConfigureAwait(false))
-            .Config("Drafts_Approve", "Approve a draft awaiting approval (not by its requester)");
+            .Produces<PublishOutcomeDto>().Produces<PublishOutcomeDto>(StatusCodes.Status202Accepted).Config("Drafts_Approve", "Approve a draft awaiting approval (not by its requester)");
 
         drafts.MapPost("/{id:guid}/reject", async (Guid id, ReasonBody body, HttpContext http, [FromServices] IDraftPublisher p) =>
         {
@@ -247,7 +247,7 @@ public static class ConfigurationEndpoints
             }
 
             return HttpResults.From(await p.RejectAsync(DraftId.From(id), http.CurrentUser().UserId, body.Reason, http.RequestAborted).ConfigureAwait(false), Results.NoContent);
-        }).Config("Drafts_Reject", "Reject a draft awaiting approval (it is open again with the reason)");
+        }).Produces(StatusCodes.Status204NoContent).Config("Drafts_Reject", "Reject a draft awaiting approval (it is open again with the reason)");
     }
 
     private static void MapVersions(RouteGroupBuilder versions)
@@ -268,7 +268,7 @@ public static class ConfigurationEndpoints
 
             var page = await s.ListAsync(new VersionQuery(type, objectId, from, to), paging.Page, http.RequestAborted).ConfigureAwait(false);
             return ApiResults.Page([.. page.Items.Select(v => VersionDto.Of(v, names))], page.NextCursor);
-        }).Config("Versions_List", "Configuration versions, newest first").WithPaging();
+        }).Produces<PageDto<VersionDto>>().Config("Versions_List", "Configuration versions, newest first").WithPaging();
 
         versions.MapGet("/{version:long}", async (long version, HttpContext http, [FromServices] IVersionService s, [FromServices] IConfigObjectTypeRegistry types,
             [FromServices] IConfigurationAuthorizer authorizer, [FromServices] IConfigObjectNames objectNames, [FromServices] IUserNames names) =>
@@ -300,7 +300,7 @@ public static class ConfigurationEndpoints
             return ApiResults.Ok(new VersionDetailDto(VersionDto.Of(detail.Version, names), [.. detail.Entries.Where(e => visible.Contains(e.Ref)).Select(AppliedEntryDto.Of)],
                 [.. detail.Diff.Where(e => visible.Contains(e.Ref)).Select(DiffEntryDto.Of)],
                 await ShownNames.OfAsync(http, types, objectNames, documents).ConfigureAwait(false)));
-        }).Config("Versions_Get", "A version with its entries and diff (entries of the objects the caller may view)");
+        }).Produces<VersionDetailDto>().Config("Versions_Get", "A version with its entries and diff (entries of the objects the caller may view)");
 
         versions.MapPost("/{version:long}/rollback", async (long version, RollbackBody? body, HttpContext http, [FromServices] IVersionService s, [FromServices] IDraftService drafts) =>
         {
@@ -314,7 +314,7 @@ public static class ConfigurationEndpoints
             return (await drafts.GetAsync(id, actor, http.RequestAborted).ConfigureAwait(false)).TryGetValue(out var d, out var missing)
                 ? HttpResults.CreatedVersioned("/api/v1/drafts/" + d.Id.Value.ToString("D"), DraftDto.Of(await VisibleAsync(http, d).ConfigureAwait(false)), d.Version)
                 : HttpResults.Problem(missing);
-        }).Config("Versions_Rollback", "Create a draft undoing a version (restore=true: undoing every version after it)");
+        }).Produces<DraftDto>(StatusCodes.Status201Created).Config("Versions_Rollback", "Create a draft undoing a version (restore=true: undoing every version after it)");
 
         versions.MapGet("/{version:long}/objects/{type}/{objectId:guid}", async (long version, string type, Guid objectId, HttpContext http, [FromServices] IVersionService s,
             [FromServices] IConfigObjectTypeRegistry types, [FromServices] IConfigurationAuthorizer authorizer) =>
@@ -332,7 +332,7 @@ public static class ConfigurationEndpoints
             }
 
             return HttpResults.From(await s.GetObjectAtVersionAsync(reference, version, http.RequestAborted).ConfigureAwait(false), ApiResults.Ok);
-        }).Config("Versions_GetObject", "An object's document as it was right after a version");
+        }).Produces<JsonElement>().Config("Versions_GetObject", "An object's document as it was right after a version");
     }
 
     private static void MapLocks(RouteGroupBuilder locks)
@@ -341,11 +341,11 @@ public static class ConfigurationEndpoints
             await s.GetAsync(new ConfigObjectRef(type, objectId), http.RequestAborted).ConfigureAwait(false) is { } held
                 ? ApiResults.Ok(LockDto.Of(held, names))
                 : Results.NoContent())
-            .Config("Locks_Get", "The soft lock of an object (204 when none)");
+            .Produces<LockDto>().Produces(StatusCodes.Status204NoContent).Config("Locks_Get", "The soft lock of an object (204 when none)");
 
         locks.MapPost("/{type}/{objectId:guid}", async (string type, Guid objectId, [FromServices] ILockService s, [FromServices] IUserNames names, HttpContext http) =>
             HttpResults.From(await s.AcquireAsync(new ConfigObjectRef(type, objectId), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), l => ApiResults.Ok(LockDto.Of(l, names))))
-            .Config("Locks_Acquire", "Acquire the soft lock of an object; the holder gets it again under a new id");
+            .Produces<LockDto>().Config("Locks_Acquire", "Acquire the soft lock of an object; the holder gets it again under a new id");
 
         locks.MapPost("/{lockId:guid}/renew", async (Guid lockId, [FromServices] ILockService s, [FromServices] IUserNames names, HttpContext http) =>
         {
@@ -355,26 +355,26 @@ public static class ConfigurationEndpoints
             }
 
             return HttpResults.From(await s.RenewAsync(lockId, http.RequestAborted).ConfigureAwait(false), l => ApiResults.Ok(LockDto.Of(l, names)));
-        }).Config("Locks_Renew", "Renew a soft lock (holder)");
+        }).Produces<LockDto>().Config("Locks_Renew", "Renew a soft lock (holder)");
 
         locks.MapDelete("/{lockId:guid}", async (Guid lockId, [FromServices] ILockService s, HttpContext http) =>
         {
             return await HoldsAsync(s, lockId, http).ConfigureAwait(false) && await s.ReleaseAsync(lockId, http.RequestAborted).ConfigureAwait(false)
                 ? Results.NoContent()
                 : HttpResults.Problem(Error.Create(ErrorKind.NotFound, ConfigurationErrors.LockNotFound, ("lockId", lockId)));
-        }).Config("Locks_Release", "Release a soft lock (holder; config.lock.not_found when it is gone or was taken again)");
+        }).Produces(StatusCodes.Status204NoContent).Config("Locks_Release", "Release a soft lock (holder; config.lock.not_found when it is gone or was taken again)");
 
         locks.MapPost("/{type}/{objectId:guid}/break", async (string type, Guid objectId, ReasonBody body, [FromServices] ILockService s, HttpContext http) =>
             HttpResults.From(await s.BreakAsync(new ConfigObjectRef(type, objectId), http.CurrentUser().UserId, body.Reason ?? string.Empty, http.RequestAborted).ConfigureAwait(false),
                 Results.NoContent))
-            .Config("Locks_Break", "Break another user's soft lock (config.locks.break, reason required)");
+            .Produces(StatusCodes.Status204NoContent).Config("Locks_Break", "Break another user's soft lock (config.locks.break, reason required)");
     }
 
     private static void MapImportExport(RouteGroupBuilder config)
     {
         config.MapGet("/settings", ([FromServices] ConfigurationSettings settings) =>
             ApiResults.Ok(new ConfigSettingsDto(settings.PublishCommentRequired, settings.ApprovalRequiredFor)))
-            .Config("Config_Settings", "Publish settings the configuration UI shows: comment required, types needing approval");
+            .Produces<ConfigSettingsDto>().Config("Config_Settings", "Publish settings the configuration UI shows: comment required, types needing approval");
 
         config.MapPost("/export", async (ExportBody? body, [FromServices] IImportExportService s, HttpContext http) =>
         {
@@ -408,7 +408,7 @@ public static class ConfigurationEndpoints
             return ConfigBundleJson.Parse(body.Bundle ?? default).TryGetValue(out var bundle, out var invalid)
                 ? HttpResults.From(await s.ImportAsync(bundle, request, user.UserId, http.RequestAborted).ConfigureAwait(false), r => ApiResults.Ok(ImportReportDto.Of(r)))
                 : HttpResults.Problem(invalid);
-        }).Config("Config_Import", "Import a bundle (JSON, or an uploaded ZIP of the category config.import) into a new draft, or report what it would do (dryRun)").Heavy();
+        }).Produces<ImportReportDto>().Config("Config_Import", "Import a bundle (JSON, or an uploaded ZIP of the category config.import) into a new draft, or report what it would do (dryRun)").Heavy();
 
         config.MapGet("/tables/{type}", async (string type, string? format, string? culture, [FromServices] IImportExportService s, HttpContext http) =>
         {
@@ -435,7 +435,7 @@ public static class ConfigurationEndpoints
             await http.Request.Body.CopyToAsync(buffer, http.RequestAborted).ConfigureAwait(false);
             var result = await s.ImportTableAsync(type, tableFormat, buffer.ToArray(), dryRun ?? false, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false);
             return HttpResults.From(result, r => ApiResults.Ok(TableImportDto.Of(r)));
-        }).Config("Config_ImportTable", "Import a CSV or XLSX table (request body) into a new draft, or check it (dryRun)").Heavy();
+        }).Produces<TableImportDto>().Config("Config_ImportTable", "Import a CSV or XLSX table (request body) into a new draft, or check it (dryRun)").Heavy();
     }
 
     /// <summary><c>common.forbidden</c> without a permission: the caller may view none of the object types involved.</summary>

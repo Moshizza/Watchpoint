@@ -143,6 +143,23 @@ public sealed class PlatformTests
     }
 
     [Fact]
+    public async Task API_U_111_A_failed_job_says_what_its_message_needs()
+    {
+        await using var host = await ApiHost.StartAsync(_ => { });
+        using var client = host.ClientFor();
+        var registry = (JobRegistry)host.Services.GetRequiredService<IJobRegistry>();
+        var job = registry.Start("test.fail", host.Tokens.ClaimsOf(client.DefaultRequestHeaders.Authorization!.Parameter!).UserId,
+            (_, _) => Task.FromResult<Result<JsonElement?>>(Error.Unavailable("test.down").WithArg("reason", "no_route")));
+        await registry.WhenFinishedAsync(job.Id);
+
+        using var answer = JsonDocument.Parse(await client.GetStringAsync("/api/v1/jobs/" + job.Id, Ct));
+
+        var error = answer.RootElement.GetProperty("error");
+        error.GetProperty("code").GetString().ShouldBe("test.down");
+        error.GetProperty("args").GetProperty("reason").GetString().ShouldBe("no_route");
+    }
+
+    [Fact]
     public async Task API_U_023_Jobs_visible_only_to_owner_or_administrator()
     {
         await using var host = await ApiHost.StartAsync(_ => { });

@@ -25,8 +25,8 @@ internal static class SystemEndpoints
         system.MapGet("/nodes", Nodes).RequireAuthentication().WithName("System_ListNodes").WithSummary("Nodes of the site for client failover");
 
         var jobs = endpoints.MapGroup("/api/v1/jobs").WithTags("Jobs");
-        jobs.MapGet("/{id:guid}", GetJob).RequireAuthentication().WithName("Jobs_GetJob").WithSummary("Job status, progress and result");
-        jobs.MapDelete("/{id:guid}", CancelJob).RequireAuthentication().WithName("Jobs_CancelJob").WithSummary("Cancel a running job");
+        jobs.MapGet("/{id:guid}", GetJob).RequireAuthentication().Produces<JobDto>().WithName("Jobs_GetJob").WithSummary("Job status, progress and result");
+        jobs.MapDelete("/{id:guid}", CancelJob).RequireAuthentication().Produces<JobDto>().WithName("Jobs_CancelJob").WithSummary("Cancel a running job");
     }
 
     private static IResult Info(SystemInfo info, IServiceProvider services, TimeProvider time) => Results.Json(new SystemInfoDto(
@@ -83,8 +83,8 @@ internal sealed record JobDto(Guid JobId, string Kind, string Status, int Progre
     JobErrorDto? Error, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt)
 {
     public static JobDto Of(JobInfo job) => new(job.Id, job.Kind, JsonNamingPolicy.CamelCase.ConvertName(job.Status.ToString()), job.Progress,
-        job.ProgressMessageKey, job.Result, job.Error is { } e ? new JobErrorDto(e.Code.Value, e.MessageKey) : null, job.StartedAt, job.FinishedAt);
+        job.ProgressMessageKey, job.Result, job.Error is { } e ? new JobErrorDto(e.Code.Value, e.MessageKey, e.Args) : null, job.StartedAt, job.FinishedAt);
 }
 
 /// <summary>The error of a failed job.</summary>
-internal sealed record JobErrorDto(string Code, string MessageKey);
+internal sealed record JobErrorDto(string Code, string MessageKey, IReadOnlyDictionary<string, object?> Args);

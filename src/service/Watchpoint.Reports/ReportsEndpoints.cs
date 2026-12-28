@@ -83,7 +83,7 @@ public static class ReportsEndpoints
         api.MapPost("/reports/preview", PreviewAsync).RequirePermission(ReportPermissions.Run).Heavy().Produces<PreviewDto>().WithName("Reports_Preview")
             .WithSummary("A report as an HTML document, tables cut at 200 rows");
 
-        api.MapPost("/reports/runs", StartAsync).RequirePermission(ReportPermissions.Run).Heavy().WithName("Reports_Run").WithSummary("Makes the files of a report (job; the result names the run)");
+        api.MapPost("/reports/runs", StartAsync).RequirePermission(ReportPermissions.Run).Heavy().AnswersJob().WithName("Reports_Run").WithSummary("Makes the files of a report (job; the result names the run)");
 
         api.MapGet("/reports/runs", async (HttpContext http, [FromServices] RunStore runs, bool? all) =>
         {
@@ -102,7 +102,7 @@ public static class ReportsEndpoints
 
             var page = await runs.ListAsync(all == true ? null : user.UserId, paging.Page, http.RequestAborted).ConfigureAwait(false);
             return HttpResults.From(page, p => ApiResults.Page([.. p.Items.Select(r => RunDto.Of(r, user.UserId))], p.NextCursor));
-        }).RequirePermission(ReportPermissions.Run).WithPaging().WithName("Reports_ListRuns").WithSummary("The runs of the caller, newest first; with all=true those of everybody");
+        }).RequirePermission(ReportPermissions.Run).WithPaging().Produces<PageDto<RunDto>>().WithName("Reports_ListRuns").WithSummary("The runs of the caller, newest first; with all=true those of everybody");
 
         api.MapGet("/reports/runs/{id:guid}", async (Guid id, HttpContext http, [FromServices] RunStore runs) =>
         {
@@ -114,11 +114,11 @@ public static class ReportsEndpoints
         }).RequirePermission(ReportPermissions.Run).Produces<RunDto>().WithName("Reports_GetRun").WithSummary("One run with its files");
         api.MapGet("/report-people", async (HttpContext http, [FromServices] ReportPeople people, string? text, Guid[]? id) =>
             await NamesAsync(http, id, page => Task.FromResult(people.Users(text, id ?? [], page))).ConfigureAwait(false))
-            .RequirePermission(ReportPermissions.Operators).WithPaging().WithName("Reports_ListPeople").WithSummary("The users a report can be about: names only; with id only these");
+            .RequirePermission(ReportPermissions.Operators).WithPaging().Produces<PageDto<ReportPerson>>().WithName("Reports_ListPeople").WithSummary("The users a report can be about: names only; with id only these");
 
         api.MapGet("/report-people/groups", async (HttpContext http, [FromServices] ReportPeople people, string? text, Guid[]? id) =>
             await NamesAsync(http, id, page => Task.FromResult(people.Groups(http.CurrentUser().Language, text, id ?? [], page))).ConfigureAwait(false))
-            .RequirePermission(ReportPermissions.Operators).WithPaging().WithName("Reports_ListPeopleGroups").WithSummary("The user groups a report can be about: names only; with id only these");
+            .RequirePermission(ReportPermissions.Operators).WithPaging().Produces<PageDto<ReportPerson>>().WithName("Reports_ListPeopleGroups").WithSummary("The user groups a report can be about: names only; with id only these");
 
         MapSchedules(api);
         return endpoints;
@@ -145,7 +145,7 @@ public static class ReportsEndpoints
 
         api.MapGet("/report-schedules/recipients", async (HttpContext http, [FromServices] ScheduleRecipients recipients, string? text, Guid[]? id) =>
             await NamesAsync(http, id, page => recipients.ListAsync(text, id ?? [], page, http.RequestAborted)).ConfigureAwait(false))
-            .RequirePermission(ReportPermissions.ScheduleManage).WithPaging().WithName("ReportSchedules_ListRecipients")
+            .RequirePermission(ReportPermissions.ScheduleManage).WithPaging().Produces<PageDto<ScheduleRecipient>>().WithName("ReportSchedules_ListRecipients")
             .WithSummary("The users and external contacts a schedule can be for: names only; with id only these");
 
         api.MapGet("/report-schedules/{id:guid}", async (Guid id, HttpContext http, [FromServices] ScheduleService schedules) =>
@@ -173,7 +173,7 @@ public static class ReportsEndpoints
 
         api.MapDelete("/report-schedules/{id:guid}", async (Guid id, HttpContext http, [FromServices] ScheduleService schedules) =>
             HttpResults.From(await schedules.DeleteAsync(id, http.CurrentUser(), http.RequestAborted).ConfigureAwait(false), () => Results.NoContent()))
-            .RequirePermission(ReportPermissions.Schedule).WithName("ReportSchedules_Delete").WithSummary("Deletes a schedule; the reports it made stay");
+            .RequirePermission(ReportPermissions.Schedule).Produces(StatusCodes.Status204NoContent).WithName("ReportSchedules_Delete").WithSummary("Deletes a schedule; the reports it made stay");
 
         api.MapPost("/report-schedules/{id:guid}/run-now", async (Guid id, HttpContext http, [FromServices] ScheduleService schedules) =>
             HttpResults.From(await schedules.RunNowAsync(id, http.CurrentUser(), http.RequestAborted).ConfigureAwait(false),

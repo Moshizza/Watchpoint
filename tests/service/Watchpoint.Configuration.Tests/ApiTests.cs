@@ -21,6 +21,8 @@ namespace Watchpoint.Configuration.Tests;
 public sealed class ApiTests
 {
     private const string Location = "registry.location";
+    private static IReadOnlyList<string> FieldsOf(JsonElement answer) => [.. answer.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal)];
+
     private static readonly UserId Alice = ConfigHarness.Alice;
     private static readonly UserId Bob = ConfigHarness.Bob;
 
@@ -146,7 +148,10 @@ public sealed class ApiTests
 
         // Live moved on meanwhile: the diff says so, against the live document.
         h.Publish.LiveLocation(1, "Hall C", version: 2);
-        var diff = (await ReadAsync(await alice.GetAsync($"/api/v1/drafts/{draft}/diff", TestContext.Current.CancellationToken))).GetProperty("items");
+        var whole = await ReadAsync(await alice.GetAsync($"/api/v1/drafts/{draft}/diff", TestContext.Current.CancellationToken));
+        FieldsOf(whole).ShouldBe(["hiddenEntries", "items", "names"]);
+        var diff = whole.GetProperty("items");
+        FieldsOf(diff[0]).ShouldBe(["baseVersion", "changedMeanwhile", "changes", "entryId", "liveVersion", "operation", "ref"]);
         diff.GetArrayLength().ShouldBe(1);
         diff[0].GetProperty("changedMeanwhile").GetBoolean().ShouldBeTrue();
         diff[0].GetProperty("liveVersion").GetInt64().ShouldBe(2);
@@ -159,6 +164,8 @@ public sealed class ApiTests
         (await ReadAsync(reverted)).GetProperty("entries").GetArrayLength().ShouldBe(0);
 
         var mine = await ReadAsync(await alice.GetAsync("/api/v1/drafts?mine=true", TestContext.Current.CancellationToken));
+        FieldsOf(mine).ShouldBe(["items"]);
+        FieldsOf(mine.GetProperty("items")[0]).ShouldBe(["entryCount", "errors", "id", "name", "owner", "status", "updatedAt", "version", "warnings"]);
         mine.GetProperty("items").EnumerateArray().Select(d => d.GetProperty("id").GetGuid()).ShouldContain(draft);
         (await ReadAsync(await h.Client(Bob).GetAsync("/api/v1/drafts", TestContext.Current.CancellationToken))).GetProperty("items").GetArrayLength().ShouldBe(0);
         (await CodeAsync(await h.Client(Bob).GetAsync($"/api/v1/drafts/{draft}", TestContext.Current.CancellationToken))).ShouldBe("config.draft.not_found");
