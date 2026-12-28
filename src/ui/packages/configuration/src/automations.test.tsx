@@ -355,6 +355,30 @@ describe('the editor of an automation', () => {
     expect(step?.['arguments']).toEqual({ seconds: 7 });
   });
 
+  it('AUT-U-186 a new command never goes to every device because nobody chose', async () => {
+    const h = await render({ initialEntries: ['/config/automations/a1'] });
+    const user = userEvent.setup();
+    await openStep(user, 'tell');
+    const place = 'Decide: yes or no (check): then';
+    await addStep(user, place, 'command');
+    expect(nodesOf(await saved(h, user)).at(-1)?.['target']).toEqual({ deviceId: '{{trigger.device}}' });
+    const form = await openStep(user, 'command');
+    const choice = within(form).getByRole('combobox', { name: 'Which devices' });
+    const said = /Choose at least one device, place, type, category or tag/;
+    expect(form.textContent).not.toMatch(said);
+    await user.selectOptions(choice, 'selector');
+    expect(form.textContent).toMatch(said);
+    await user.click(within(form).getByRole('checkbox', { name: /Video/ }));
+    expect(form.textContent).not.toMatch(said);
+    expect(nodesOf(await saved(h, user)).at(-1)?.['target']).toEqual({ selector: { categories: ['video'] } });
+
+    // Started by a person there is no such device: one is to be chosen.
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Started by' }), 'manual');
+    await addStep(user, place, 'command');
+    expect(nodesOf(await saved(h, user)).at(-1)?.['target']).toEqual({ deviceId: '' });
+    expect((await openStep(user, 'command2')).textContent).toContain('Choose the device.');
+  });
+
   it('AUT-U-068 the forms of the other steps write what the service reads', async () => {
     const h = await render({ initialEntries: ['/config/automations/a1'] });
     const user = userEvent.setup();

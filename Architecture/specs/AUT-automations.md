@@ -470,6 +470,8 @@ it would do.
 - **Steps as a list** (`flow.ts`): `edges` are read as a list, the ways of a decision indented below it, and each way says where it goes on when that is not the next step. A change
   rewrites only the edges it is about. Edges that a list cannot say (two beginnings, a circle, ways that cross) are never rewritten: the steps are then shown in the order of the
   document, for changing and removing only.
+- **A command never goes to every device because something was left out**: a new one goes to the device that started the automation, or to one device still to be chosen. A choice
+  that names nothing is refused, here and by the service (`aut.target.unlimited`); who means the whole site chooses its top place.
 - **Whose rights count** is said above the choice of the identity. What a step asks for and the identity may not do comes from the check of the draft (§5.1), so before the publish,
   at the step.
 
@@ -528,7 +530,7 @@ Health (HLT §5): `configuration.automations` is an error when an automation tha
 Live topic `automationRuns` (filter automation ids/status) and `automationTasks` (own).
 
 Problems of a document (§5): `aut.key.duplicate`, `aut.block.not_available`, `aut.trigger.event_unknown`,
-`aut.trigger.scope_empty`, `aut.trigger.no_property`, `aut.trigger.never`, `aut.call.not_called`, `aut.call.disabled`, `aut.call.circle`, `aut.call.too_deep`, `aut.call.breaks_caller`, `aut.call.breaks_alarms`, `aut.call.parameters`, `aut.call.failed`, `aut.flow.empty`, `aut.flow.too_deep`, `aut.flow.start_unclear`, `aut.flow.cycle`, `aut.flow.step_unknown`, `aut.flow.branch_twice`,
+`aut.trigger.scope_empty`, `aut.target.unlimited`, `aut.trigger.no_property`, `aut.trigger.never`, `aut.call.not_called`, `aut.call.disabled`, `aut.call.circle`, `aut.call.too_deep`, `aut.call.breaks_caller`, `aut.call.breaks_alarms`, `aut.call.parameters`, `aut.call.failed`, `aut.flow.empty`, `aut.flow.too_deep`, `aut.flow.start_unclear`, `aut.flow.cycle`, `aut.flow.step_unknown`, `aut.flow.branch_twice`,
 `aut.flow.branch_unknown`, `aut.expression.invalid`, `aut.expression.type`, `aut.placeholder.unknown`, `aut.calendar.unknown`,
 `aut.variable.unknown`, `aut.command.unsupported`, `aut.command.approval_required`, `aut.target.empty`, `aut.target.not_published`,
 `aut.identity.unusable`, `aut.identity.missing_rights`, `aut.identity.rights_by_calendar`, `aut.identity.priorities`, `aut.identity.not_delegable`,

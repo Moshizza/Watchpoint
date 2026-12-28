@@ -4156,6 +4156,7 @@
           "device": "Un équipement",
           "selector": "Tous les équipements qui conviennent"
         },
+        "chooseDevice": "Choisissez l’équipement.",
         "triggerPlace": "À l’emplacement de l’équipement qui l’a démarrée",
         "command": "Commande",
         "arguments": "Paramètres de la commande",

@@ -4156,6 +4156,7 @@
           "device": "One device",
           "selector": "All devices that fit"
         },
+        "chooseDevice": "Choose the device.",
         "triggerPlace": "At the place of the device that started it",
         "command": "Command",
         "arguments": "Settings of the command",

@@ -9,6 +9,7 @@ import { useExpressionText } from '../alarms/queries.ts';
 import { DevicePick, ScopeBuilder } from '../alarms/ScopeBuilder.tsx';
 import { FieldProblems, type EditorParts } from '../forms/ObjectEditor.tsx';
 import { RecipientsField } from '../notifications/recipients.tsx';
+import { useCodeText } from '../shared/problems.ts';
 import { deviceTriggers, type AutomationDocument, type EditableStep } from './automationTypes.ts';
 import type { StepNode } from './flow.ts';
 import {
@@ -34,11 +35,26 @@ export interface StepFormProps {
   onChange(step: StepNode): void;
 }
 
+const triggerDevice = '{{trigger.device}}';
+const triggerPlace = '{{trigger.location}}';
+
+const hasTriggerDevice = (document: AutomationDocument) => {
+  const trigger = document['trigger'];
+  return isMembers(trigger) && deviceTriggers.includes(textOf(trigger['kind']));
+};
+
 /** A new step with what it needs to be understood; what only a person can say is empty. */
-export function newStep(type: EditableStep, id: string): StepNode {
+export function newStep(type: EditableStep, id: string, document: AutomationDocument): StepNode {
   switch (type) {
     case 'command':
-      return { id, type, target: { selector: {} }, command: '', await: 'completed' };
+      // Never all devices because nobody chose: the one that started it, or one still to be chosen.
+      return {
+        id,
+        type,
+        target: { deviceId: hasTriggerDevice(document) ? triggerDevice : '' },
+        command: '',
+        await: 'completed',
+      };
     case 'raiseAlarm':
       return { id, type, text: '', priority: 300 };
     case 'notify':
@@ -71,14 +87,6 @@ function useWords() {
   return (key: string, words: readonly string[]) =>
     words.map((value) => ({ value, label: t(`config.automations.${key}.${value}`) }));
 }
-
-const triggerDevice = '{{trigger.device}}';
-const triggerPlace = '{{trigger.location}}';
-
-const hasTriggerDevice = (document: AutomationDocument) => {
-  const trigger = document['trigger'];
-  return isMembers(trigger) && deviceTriggers.includes(textOf(trigger['kind']));
-};
 
 /** What happens after the step failed; without a choice, what the automation says. */
 function OnFailure(props: StepFormProps & { set(name: string, value: unknown): void }) {
@@ -115,6 +123,7 @@ type TargetKind = 'trigger' | 'device' | 'selector';
 function TargetForm(props: StepFormProps & { set(name: string, value: unknown): void }) {
   const t = useT('app');
   const words = useWords();
+  const codeText = useCodeText();
   const target = isMembers(props.step['target']) ? props.step['target'] : {};
   const deviceId = target['deviceId'];
   const kind: TargetKind = deviceId === undefined ? 'selector' : deviceId === triggerDevice ? 'trigger' : 'device';
@@ -122,12 +131,19 @@ function TargetForm(props: StepFormProps & { set(name: string, value: unknown): 
   const places = selector.locationsSubtree ?? [];
   const pointer = `${props.pointer}/target`;
   const fromDevice = hasTriggerDevice(props.document);
+  // Said at once, not only when it is saved: a choice that names nothing is not "all".
+  const missing =
+    kind === 'selector' && Object.keys(selector).length === 0
+      ? [codeText('aut.target.unlimited')]
+      : kind === 'device' && textOf(deviceId) === ''
+        ? [t('config.automations.steps.chooseDevice')]
+        : [];
   return (
     <div className="flex flex-col gap-2">
       <ChoicePart
         label={t('config.automations.steps.target')}
         pointer={pointer}
-        parts={props.parts}
+        parts={missing.length === 0 ? props.parts : { ...props.parts, messagesUnder: () => [] }}
         value={kind}
         options={words('steps.targets', [
           ...(fromDevice || kind === 'trigger' ? ['trigger'] : []),
@@ -178,6 +194,7 @@ function TargetForm(props: StepFormProps & { set(name: string, value: unknown): 
           />
         </>
       ) : null}
+      <FieldProblems messages={missing} />
     </div>
   );
 }

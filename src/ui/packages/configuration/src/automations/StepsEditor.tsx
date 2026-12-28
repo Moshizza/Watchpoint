@@ -177,7 +177,7 @@ export function StepsEditor(props: FlowProps) {
   const add = (place: Place, block: Block, type: EditableStep) => {
     const id = freeId(document, type);
     const last = steps.find((step) => step.id === block.steps.at(-1)?.id);
-    const next = insertStep(flow, place, block.steps.length - (ends(last) ? 1 : 0), newStep(type, id));
+    const next = insertStep(flow, place, block.steps.length - (ends(last) ? 1 : 0), newStep(type, id, document));
     apply(next);
     if (next !== undefined) {
       setOpen(new Set([...open, id]));

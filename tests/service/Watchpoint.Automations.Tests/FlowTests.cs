@@ -52,7 +52,7 @@ public sealed class FlowTests : IDisposable
         Problems(d => Node(d, 1)["id"] = "unlock").ShouldBe(["common.value.duplicate /nodes/1/id"]);
         Problems(d => Node(d, 0)["timout"] = "PT5S").ShouldBe(["common.value.not_allowed /nodes/0/timout"]);
         Problems(d => Node(d, 0)["timeout"] = "15").ShouldBe(["common.value.invalid_format /nodes/0/timeout"]);
-        Problems(d => Node(d, 0)["target"]!["selector"] = new JsonObject()).ShouldBe(["common.value.required /nodes/0/target/selector"]);
+        Problems(d => Node(d, 0)["target"]!["selector"] = new JsonObject()).ShouldBe(["aut.target.unlimited /nodes/0/target/selector"]);
         Problems(d => Node(d, 0)["target"]!["selector"]!["locationsSubtree"]![0] = "here").ShouldBe(["common.value.invalid_format /nodes/0/target/selector/locationsSubtree/0"]);
         Problems(d => Node(d, 3)["message"] = "{{vars.note").ShouldBe(["common.value.invalid_format /nodes/3/message"]);
         Problems(d => d["trigger"]!["scope"] = new JsonObject()).ShouldBe(["aut.trigger.scope_empty /trigger/scope"]);
