@@ -14,7 +14,7 @@ export interface OperationServices {
   extensions: readonly OperationExtension[];
   /** Live connection status; the host passes `liveStatus.set` as the live client's `onStatus`. */
   liveStatus: LiveStatusFeed;
-  /** Terminal live-stream reasons (`sessionRevoked`, `maintenance`) forwarded by the app's live client. */
+  /** Terminal live-stream reasons (`sessionRevoked`, `networkNotAllowed`, `maintenance` …) forwarded by the app's live client. */
   sessionEvents?: SessionEvents;
   /** Inactivity after which the UI locks and asks for the password again (SessionPolicy.IdleLock); no lock when absent. */
   idleLockMs?: number;

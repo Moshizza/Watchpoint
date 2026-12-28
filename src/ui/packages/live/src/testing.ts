@@ -134,6 +134,7 @@ export function stubAuth(session?: Partial<SessionInfo>): AuthProvider & { refre
     beginMfaEnrolment: () => Promise.reject(new Error('not used')),
     completeMfaEnrolment: () => Promise.reject(new Error('not used')),
     changePassword: () => Promise.reject(new Error('not used')),
+    exchangeExternal: () => Promise.reject(new Error('not used')),
     signOut: () => Promise.resolve(),
     subscribe: () => () => undefined,
   };

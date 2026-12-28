@@ -85,6 +85,7 @@ export interface OperationPlatform {
 | Site header | Site name from `/system/info`; desktop shows the selected connection profile (DSK) |
 | Language selector | en / fr / ar, switches immediately (RTL for ar), remembered per workstation |
 | Login, password | Required; password field with show/hide; Enter submits |
+| Providers | Web client only (WEB §4): a button for each; without password sign-in (`webSsoOnly`) no login and password |
 | Errors | `translateError` (e.g. "Login or password incorrect.", "Account locked until 10:42.") |
 | Steps | `next: changePassword` → change password form with policy hints from field errors; `next: mfa`, `next: mfaEnrolment` → §4.1.1. The idle lock has the same steps |
 | Maintenance | Error `maintenance.active` → full-page message with initiator, reason, expected end (time zone of the workstation); the same when a maintenance closes the session. It asks `GET /system/status` every 30 s and gives the form back, without the password, at the end; *Sign in with another account* gives it back at once, for who keeps access (MNT §5.4) |
@@ -114,7 +115,8 @@ Layout per [desktop client §3.1](../../docs/clients/desktop-client.md#31-main-w
 | Global search (Ctrl+K) | Searches devices (REG text), locations; results grouped; Enter opens |
 | User menu | Language, theme (dark/light/high contrast), time display (user vs site time zone), about (versions), sign out |
 | Connection banner | From `LiveClient` status and REST failures: red banner "Connection to the server lost — reconnecting… Last update 10:41:05"; all live values show a stale marker while disconnected |
-| Session events | `Closing(sessionRevoked)` → sign-in page with message; idle lock (SessionPolicy.IdleLock) → lock overlay requiring password (re-sign-in reusing the session if still valid). While it is locked **nothing of the page is on the screen**: everything else in the document is taken off it (also dialogs, menus and what is added meanwhile), full screen ends, video players end (VID §8), no key reaches the page, and an OS notification says that there is an alarm, not which |
+| Session events | `Closing(sessionRevoked)`, `Closing(signedInElsewhere)` → sign-in page with message; `Closing(networkNotAllowed)` → WEB §4; idle lock (SessionPolicy.IdleLock) → lock overlay requiring password (re-sign-in reusing the session if still valid). While it is locked **nothing of the page is on the screen**: everything else in the document is taken off it (also dialogs, menus and what is added meanwhile), full screen ends, video players end (VID §8), no key reaches the page, and an OS notification says that there is an alarm, not which |
+| Next person | When the session ends or its person changes, what was read is dropped: answers of the node, device states, lists; the page of the one before is not opened. The same person goes on with the page, and the idle unlock keeps everything (T6.08) |
 | Preferences | Panel sizes, last route, favourites stored through `platform.storage` per user id |
 
 ## 5. Device explorer (part 1)
@@ -222,7 +224,7 @@ Opened in the context panel or as a dialog/window (pop-up rules §9).
 | Critical | Loops until every critical alarm visible to the user is acknowledged; the loop restarts if a new critical arrives |
 | Mute | "Mute 5 min" button for users with permission `alarms.mute`; always shows a muted indicator |
 | Pop-up | When a new alarm with priority band ≥ user setting (default High) arrives: desktop → `platform.bringToFront()` + details opened; background tab/web → OS/browser notification (`platform.showOsNotification`) |
-| Browser autoplay | Web: sounds enabled after the first user interaction; banner "Click to enable alarm sounds" until then |
+| Browser autoplay | Web: sounds enabled after the first user interaction; banner "Click to enable alarm sounds" until then. It goes away when the click is complete, not when the button goes down: the page moves up with it, and the click would miss its target |
 | Multiple windows | Only one window per client instance plays sounds (leader election through `BroadcastChannel` on web, IPC on desktop) |
 
 ### 9.1 As built (T2.14)

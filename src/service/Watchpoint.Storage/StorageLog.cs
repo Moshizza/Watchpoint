@@ -47,4 +47,23 @@ internal static partial class StorageLog
 
     [LoggerMessage(EventId = 1226, Level = LogLevel.Warning, Message = "Nothing written in {Part}: another node changed it and that could not be read")]
     public static partial void WriteRefused(ILogger logger, Exception exception, string part);
+
+    [LoggerMessage(EventId = 1227, Level = LogLevel.Critical,
+        Message = "This is Watchpoint {Program}, but the database was migrated by Watchpoint {Database}, which it does not understand. This program changed nothing. Install Watchpoint {Database} here, or restore a backup made with {Program}")]
+    public static partial void ProgramTooOld(ILogger logger, Version program, Version database);
+
+    [LoggerMessage(EventId = 1228, Level = LogLevel.Critical,
+        Message = "This is Watchpoint {Program}, and these nodes still run on a version that is too old to work with its database: {Nodes}. Nothing was changed. Update them one minor version after the other, or stop them, then start this node again")]
+    public static partial void NodesTooOld(ILogger logger, Version program, string nodes);
+
+    [LoggerMessage(EventId = 1229, Level = LogLevel.Warning, Message = "The other nodes could not be told in the database whether this program runs: {Reason}")]
+    public static partial void VersionNotSaid(ILogger logger, string reason);
+
+    [LoggerMessage(EventId = 1230, Level = LogLevel.Critical,
+        Message = "The database is being updated to Watchpoint {Database}, and that update has not finished: this program misses {Missing}. Nothing was changed. Start a node with Watchpoint {Database} first, then this one")]
+    public static partial void DatabaseIncomplete(ILogger logger, Version database, string missing);
+
+    [LoggerMessage(EventId = 1231, Level = LogLevel.Information,
+        Message = "The database is of the newer version {Database}: this program ({Program}) uses its tables as they are and changes none of them")]
+    public static partial void DatabaseNewer(ILogger logger, Version database, Version program);
 }

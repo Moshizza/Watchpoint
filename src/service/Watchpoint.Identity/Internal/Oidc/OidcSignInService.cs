@@ -47,7 +47,7 @@ internal sealed partial class OidcSignInService : IOidcSignIn
     internal static readonly TimeSpan MetadataLifetime = TimeSpan.FromHours(1);
     internal static readonly TimeSpan KeysRefreshInterval = TimeSpan.FromSeconds(30);
     internal const string MobileRedirect = "watchpoint://auth/callback";
-    internal const string WebRedirect = "/auth/callback";
+    internal const string WebRedirect = WebClientOptions.AppPath + "/auth/callback";
 
     private static readonly string[] _algorithms =
     [
@@ -87,7 +87,7 @@ internal sealed partial class OidcSignInService : IOidcSignIn
 
     /// <summary>
     /// Whether a redirect is allowed for a client kind (spec IDN §9, IDN-U-047, IDN-U-048): desktop exactly
-    /// <c>http://127.0.0.1:&lt;port&gt;/callback</c> (RFC 8252 loopback, any port), web exactly <c>/auth/callback</c>
+    /// <c>http://127.0.0.1:&lt;port&gt;/callback</c> (RFC 8252 loopback, any port), web exactly <c>/app/web/auth/callback</c>
     /// (same origin), mobile exactly <c>watchpoint://auth/callback</c>; nothing for API clients.
     /// </summary>
     internal static bool IsAllowedRedirect(ClientKind kind, string? redirect)

@@ -9,7 +9,7 @@ export interface LiveClientOptions {
   url: string;
   auth: AuthProvider;
   onStatus?: (status: LiveStatus) => void;
-  /** The server ended the stream for good (`sessionRevoked`, `maintenance`): sign out or show the maintenance screen. */
+  /** The server ended the stream for good (`sessionRevoked`, `signedInElsewhere`, `networkNotAllowed`, `maintenance`): sign out or show the maintenance screen. */
   onClosing?: (reason: string) => void;
   /** Connection factory (tests); defaults to the SignalR connection with the MessagePack protocol. */
   createConnection?: (request: ConnectionRequest) => HubConnectionLike;
@@ -139,7 +139,12 @@ const healQuietMs = 60_000;
 export const accessEndedReason = 'common.forbidden';
 /** The server sends one `Resync` per open list; they arrive together. */
 const rightsCoalesceMs = 250;
-const fatalClosings: ReadonlySet<string> = new Set(['sessionRevoked', 'maintenance']);
+const fatalClosings: ReadonlySet<string> = new Set([
+  'sessionRevoked',
+  'signedInElsewhere',
+  'networkNotAllowed',
+  'maintenance',
+]);
 
 function toApiError(error: WireError): ApiError {
   return new ApiError({
@@ -306,23 +311,26 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     await invoke('RenewToken', token);
   };
 
-  const scheduleRenewal = () => {
+  /** `failures`: refreshes in a row that did not work; the next one waits longer each time. */
+  const scheduleRenewal = (failures = 0) => {
     clearTimeout(renewal);
     const expires = options.auth.session?.accessExpiresAt;
     if (stopped || expires === undefined) {
       return;
     }
-    const delay = Math.max(0, (expires - now()) * renewalFraction);
+    const delay = failures > 0 ? reconnectDelay(failures) : Math.max(0, (expires - now()) * renewalFraction);
     renewal = setTimeout(() => {
       void (async () => {
+        let renewed = false;
         try {
-          if (await options.auth.refresh()) {
+          renewed = await options.auth.refresh();
+          if (renewed) {
             await giveToken();
           }
         } catch {
           // See giveToken.
         }
-        scheduleRenewal();
+        scheduleRenewal(renewed ? 0 : failures + 1);
       })();
     }, delay);
   };

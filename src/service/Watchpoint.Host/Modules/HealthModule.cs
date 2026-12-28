@@ -259,7 +259,15 @@ public sealed class HealthModule : IWatchpointModule
                 [.. (membership?.Members ?? []).Where(m => m is { State: NodeState.Standby or NodeState.Draining or NodeState.Drained, StandbyUntil: not null }).Select(m => new StandbyNodeSample(m.Id.Value, m.Name, m.StandbyUntil!.Value))])
             {
                 UnmetPins = [.. UnmetPins()],
+                MixedVersions = MixedVersions(membership?.Members ?? []),
             };
+
+        /// <summary>A node that has left says nothing; one that is out of reach may be in the middle of its update.</summary>
+        internal static IReadOnlyList<string> MixedVersions(IReadOnlyList<NodeInfo> members)
+        {
+            var nodes = members.Where(m => m.State != NodeState.Left).OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            return nodes.DistinctBy(m => m.Version).Count() < 2 ? [] : [.. nodes.Select(m => $"{m.Name} ({m.Version})")];
+        }
 
         /// <summary>The pin of a connection that was deleted or is switched off says nothing.</summary>
         private IEnumerable<UnmetPinSample> UnmetPins()

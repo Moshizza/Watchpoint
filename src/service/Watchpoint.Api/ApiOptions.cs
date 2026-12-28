@@ -12,7 +12,7 @@ public sealed class ApiOptions
     /// <summary>Gets or sets the rate limits (<c>Api:RateLimits:*</c>, API §4.2).</summary>
     public ApiRateLimits RateLimits { get; set; } = new();
 
-    /// <summary>Gets or sets a value indicating whether the node runs in Production (HSTS, HTTPS redirection; OpenAPI off).</summary>
+    /// <summary>Gets or sets a value indicating whether the node runs in Production (HTTPS redirection; OpenAPI off).</summary>
     public bool IsProduction { get; set; } = true;
 
     /// <summary>

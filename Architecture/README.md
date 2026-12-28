@@ -16,7 +16,7 @@ for implementation, and the discrepancy must be reported (issue labelled `docs-m
 | [build-order.md](build-order.md) | Milestones in build order; each ends with something runnable |
 | [tasks.md](tasks.md) | Task sheet: how to take a task; one file per task in `tasks/` (dependencies, specs, tests, owner, status), one per agent in `agents/` |
 | [specs/](specs/) | One specification per module or connector |
-| [tests/](tests/) | Cross-module test specifications: [integration matrix](tests/integration-matrix.md), [end-to-end scenarios](tests/e2e-scenarios.md), [performance tests](tests/performance-tests.md), [security tests](tests/security-tests.md) |
+| [tests/](tests/) | Cross-module test specifications: [integration matrix](tests/integration-matrix.md), [end-to-end scenarios](tests/e2e-scenarios.md), [performance tests](tests/performance-tests.md), [security tests](tests/security-tests.md), [what only a real machine can show](tests/real-machines.md) |
 
 ## 2. How to read a spec
 

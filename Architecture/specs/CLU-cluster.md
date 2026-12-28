@@ -48,7 +48,7 @@ Watchpoint.Cluster/
 │   ├── Ownership/OwnershipService.cs (partitions, connections, singletons)
 │   ├── ClusterRuntime.cs (IClusterLifecycle), ClusterMetrics.cs, ClusterHealthCheck.cs, ClusterWriteGate.cs
 │   ├── Placement/PlacementEngine.cs, LeasePlacement.cs, LoadReporter.cs, Rebalancer.cs                   (T9.03)
-│   ├── Drain/DrainService.cs, Upgrade/VersionCompatibility.cs                         (T9.03)
+│   ├── Drain/DrainService.cs                                                              (T9.03)
 │   ├── Files/ObjectStoreTransport.cs (FIL IFileTransport over JetStream Object Store)
 │   └── Storage/ClusterDbContext.cs                                                     (open item below)
 ├── ClusterModule.cs (AddWatchpointCluster), ClusterLog.cs
@@ -141,7 +141,7 @@ A node that joins gets every secret of the site, so this exchange trusts neither
   certificate the server showed with the answer (§4.5): only then it knows the CA whose hash is in the token.
 - **Once**: the token is used up (compare-and-set) just before the answer is made; the same request again gets nothing. Unknown, used, expired and wrong are
   one answer after the same work. The audit record `cluster.nodeJoined` is written before the answer.
-- **A refusal costs nothing** once the token is proved: another version, an id or name that is a member, fields or CSRs that cannot be used, two nodes without a
+- **A refusal costs nothing** once the token is proved: a version that does not work with this one (§10), an id or name that is a member, fields or CSRs that cannot be used, two nodes without a
   witness that nobody accepted (`withoutWitness`, with the token or the request: one that stops, stops both), no quorum. It is told, logged and audited. An
   unproved request is only logged.
 - **The database** must have an address every node reaches: with `localhost` no token is made (`cluster.join.database_local`).
@@ -528,10 +528,12 @@ public interface IPlacementSource                                               
   Observations that arrive meanwhile wait for the next owner (PIP §8.1): none is lost or written twice (CLU-I-029).
   **Measured** with three servers on one machine, 40 runs, 24 partitions given away at once under load: a partition has no owner for 0.2 s in the middle and 0.9 s at most; the
   longest call of a sender that reports for all of them took 1.3 s.
-- **Rolling upgrade**: versions within the same minor (or N/N+1 minor) can coexist; schema
-  migrations are backward compatible for one minor (expand/contract rule, STO); the newest node
-  never takes singletons that require the new schema until all nodes report it (version gates in
-  `VersionCompatibility`); DEP drives: drain → upgrade → undrain per node.
+- **Rolling upgrade**: nodes of the same or of two neighbouring minor versions work side by side, for as long as it takes; health says so and names the nodes with
+  their versions (`cluster.versions`, a warning). DEP drives: drain → upgrade → undrain per node, one minor version at a time.
+  - **Join**: a node of another version than the same or a neighbouring minor one is refused (`cluster.version.incompatible`, `VersionCompatibility` in the kernel).
+  - **Start**: a program that does not fit the database, or the nodes that run on it, stops before it changes anything (STO §6.3). That works without the event log.
+  - Migrations only add (STO §6.3), so the older nodes still find what they use.
+  - **Not yet** (T9.03, part 4b): the newest node takes no singleton that needs the new schema until all nodes have it.
 - **Client node list**: `/auth/sign-in` and `/auth/refresh` responses include `nodes: [{ url,
   roles }]` (front nodes) — UIC live client reconnect logic tries them in order of last success;
   API `GET /api/v1/cluster/nodes/public`. Optional virtual IP/DNS documented in deployment.
@@ -655,7 +657,6 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 | CLU-U-053…060 | Client reconnect lists; live stream resume after node loss; auth tokens valid on all nodes |
 | CLU-U-061…068 | Placement: eligibility (roles, pins, OS, remote host affinity), scores, determinism, rebalance thresholds and move limits, no moves during floods |
 | CLU-U-069…074 | Drain handover zero-gap order; undrain; remove node |
-| CLU-U-075…078 | Version compatibility gates and mixed-version window |
 | CLU-U-079…080 | A file stored on one node gets to the others and nothing stays on the way; large files only when somebody asks |
 | CLU-U-081 | Node with a foreign `Site:Id` (REG §4 R1 mismatch) stays not ready (reason `siteId`) and does not join |
 | CLU-U-082 | R3 lane throughput measured (PIP §5.4): records/s per partition and over 64 partitions written to the test output; below 2,000/s per partition the atomic-batch path is required before T9.02 |
