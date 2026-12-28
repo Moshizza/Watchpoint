@@ -994,7 +994,8 @@
     "journals": "Journals",
     "events": "Events",
     "commands": "Commands",
-    "synoptics": "Synoptics"
+    "synoptics": "Synoptics",
+    "automations": "Automations"
   },
   "deviceList": {
     "title": "Devices",
@@ -5564,6 +5565,104 @@
       "bookmark": "Bookmark, {time}: {text}{others, plural, =0 {} one { and one more} other { and # more}}",
       "nothing": "Nothing was recorded in this time.",
       "notRead": "The recordings could not be read: {reason}"
+    }
+  },
+  "automations": {
+    "notAllowed": "You may not see automations.",
+    "otherReason": "Something went wrong ({code}).",
+    "device": "Device",
+    "alarm": "Alarm",
+    "status": {
+      "requested": "Asked for",
+      "queued": "Waiting",
+      "running": "Running",
+      "held": "Paused",
+      "succeeded": "Done",
+      "failed": "Failed",
+      "cancelled": "Ended early",
+      "timedOut": "Took too long",
+      "skipped": "Did not run"
+    },
+    "tasks": {
+      "title": "Questions for you",
+      "none": "No automation asks you anything now.",
+      "waiting": "{count, plural, one {# question waits} other {# questions wait}}",
+      "until": "Until {time}",
+      "yes": "Yes",
+      "no": "No",
+      "answer": "Answer",
+      "send": "Send"
+    },
+    "start": {
+      "title": "Start by hand",
+      "open": "Start {name}…",
+      "openShort": "Start…",
+      "close": "Close {name}",
+      "closeShort": "Close",
+      "notSet": "Not set"
+    },
+    "runs": {
+      "title": "Runs",
+      "automation": "Automation",
+      "anyAutomation": "All automations",
+      "status": "Status",
+      "anyStatus": "Any status",
+      "open": "Not over yet",
+      "period": "Time",
+      "anyTime": "Any time",
+      "last": {
+        "hour": "Last hour",
+        "day": "Last 24 hours",
+        "week": "Last 7 days"
+      },
+      "columns": {
+        "requested": "Time",
+        "automation": "Automation",
+        "status": "Status",
+        "startedBy": "Started by",
+        "took": "Took",
+        "remark": "Remark"
+      },
+      "times": "{count, plural, one {# time} other {# times}}",
+      "heldBy": "Paused by {name}",
+      "maintenance": "Paused by maintenance",
+      "cancelledBy": "Ended by {name}",
+      "none": "No runs.",
+      "more": "Show more"
+    },
+    "run": {
+      "title": "Automation run",
+      "back": "All runs",
+      "pause": "Pause",
+      "resume": "Go on",
+      "cancel": "End the run",
+      "cancelTitle": "End this run?",
+      "cancelText": "It stops at once. What it did already is not taken back.",
+      "openAlarm": "Open the alarm",
+      "openCaller": "Open the run",
+      "messageLeftOut": "Not kept here, because it could be about a person.",
+      "facts": {
+        "startedBy": "Started by",
+        "caller": "Started from",
+        "requestedAt": "Asked for",
+        "startedAt": "Started",
+        "finishedAt": "Ended",
+        "held": "Paused",
+        "cancelledBy": "Ended by",
+        "error": "Reason",
+        "message": "Message"
+      },
+      "steps": "Steps",
+      "noSteps": "No steps yet.",
+      "at": "Now at",
+      "outcomes": {
+        "done": "done",
+        "failed": "failed",
+        "underWay": "under way",
+        "unfinished": "not finished"
+      },
+      "way": "way: {way}",
+      "devices": "{succeeded, plural, one {# device did it} other {# devices did it}}{failed, plural, =0 {} one {, # did not} other {, # did not}}"
     }
   }
 }

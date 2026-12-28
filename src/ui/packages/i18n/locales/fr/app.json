@@ -994,7 +994,8 @@
     "journals": "Journaux",
     "events": "Événements",
     "commands": "Commandes",
-    "synoptics": "Synoptiques"
+    "synoptics": "Synoptiques",
+    "automations": "Automatisations"
   },
   "deviceList": {
     "title": "Équipements",
@@ -5564,6 +5565,104 @@
       "bookmark": "Signet, {time} : {text}{others, plural, =0 {} one { et un autre} other { et # autres}}",
       "nothing": "Rien n’a été enregistré pendant cette période.",
       "notRead": "Les enregistrements n’ont pas pu être lus : {reason}"
+    }
+  },
+  "automations": {
+    "notAllowed": "Vous ne pouvez pas voir les automatisations.",
+    "otherReason": "Un problème est survenu ({code}).",
+    "device": "Appareil",
+    "alarm": "Alarme",
+    "status": {
+      "requested": "Demandée",
+      "queued": "En attente",
+      "running": "En cours",
+      "held": "En pause",
+      "succeeded": "Terminée",
+      "failed": "Échouée",
+      "cancelled": "Arrêtée",
+      "timedOut": "Trop longue",
+      "skipped": "Non exécutée"
+    },
+    "tasks": {
+      "title": "Questions pour vous",
+      "none": "Aucune automatisation ne vous pose de question.",
+      "waiting": "{count, plural, one {# question en attente} other {# questions en attente}}",
+      "until": "Jusqu’à {time}",
+      "yes": "Oui",
+      "no": "Non",
+      "answer": "Réponse",
+      "send": "Envoyer"
+    },
+    "start": {
+      "title": "Démarrer à la main",
+      "open": "Démarrer {name}…",
+      "openShort": "Démarrer…",
+      "close": "Fermer {name}",
+      "closeShort": "Fermer",
+      "notSet": "Non défini"
+    },
+    "runs": {
+      "title": "Exécutions",
+      "automation": "Automatisation",
+      "anyAutomation": "Toutes les automatisations",
+      "status": "État",
+      "anyStatus": "Tous les états",
+      "open": "Pas encore finies",
+      "period": "Période",
+      "anyTime": "Toute période",
+      "last": {
+        "hour": "Dernière heure",
+        "day": "Dernières 24 heures",
+        "week": "7 derniers jours"
+      },
+      "columns": {
+        "requested": "Heure",
+        "automation": "Automatisation",
+        "status": "État",
+        "startedBy": "Démarrée par",
+        "took": "Durée",
+        "remark": "Remarque"
+      },
+      "times": "{count, plural, one {# fois} other {# fois}}",
+      "heldBy": "Mise en pause par {name}",
+      "maintenance": "En pause pour maintenance",
+      "cancelledBy": "Arrêtée par {name}",
+      "none": "Aucune exécution.",
+      "more": "Afficher plus"
+    },
+    "run": {
+      "title": "Exécution d’automatisation",
+      "back": "Toutes les exécutions",
+      "pause": "Mettre en pause",
+      "resume": "Reprendre",
+      "cancel": "Arrêter l’exécution",
+      "cancelTitle": "Arrêter cette exécution ?",
+      "cancelText": "Elle s’arrête aussitôt. Ce qui a déjà été fait n’est pas annulé.",
+      "openAlarm": "Ouvrir l’alarme",
+      "openCaller": "Ouvrir l’exécution",
+      "messageLeftOut": "Non conservé ici, car il pourrait concerner une personne.",
+      "facts": {
+        "startedBy": "Démarrée par",
+        "caller": "Démarrée depuis",
+        "requestedAt": "Demandée",
+        "startedAt": "Démarrée",
+        "finishedAt": "Finie",
+        "held": "En pause",
+        "cancelledBy": "Arrêtée par",
+        "error": "Raison",
+        "message": "Message"
+      },
+      "steps": "Étapes",
+      "noSteps": "Aucune étape pour l’instant.",
+      "at": "Actuellement à",
+      "outcomes": {
+        "done": "faite",
+        "failed": "échouée",
+        "underWay": "en cours",
+        "unfinished": "non finie"
+      },
+      "way": "voie : {way}",
+      "devices": "{succeeded, plural, one {# appareil l’a fait} other {# appareils l’ont fait}}{failed, plural, =0 {} one {, # non} other {, # non}}"
     }
   }
 }
