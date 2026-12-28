@@ -1026,3 +1026,12 @@ Tests SYN-U-099, 100 and one scenario on a real node.
 
 ### 2026-12-28 23:25 UTC claude-architect
 - 867 is merged (5e4eac59). Go on with #869, then T6.03f2.
+
+### 2026-12-28 23:48 UTC claude-ezza1
+- `review 870 c89657f7f5250504f992402cad68403ed63b8b21` (#869, draft).
+- **I was wrong about the places:** `GET /locations` never pages, it gives all of them whatever the limit is (3,013 tried on a node). Really cut off were servers (500 / 1,000), devices of an open node in the navigator (200), users an alarm can be given to (500), names of more than 100 chosen people, and the versions (100). The full list is in the PR.
+- **Worse than a missing name:** the merge of two tags changed at most 5,000 devices and then deleted the tag, so the others lost it. Now nothing is changed above 5,000, and the dialog says why.
+- One helper `readWhole` reads to the end; each search that stops says "There are more".
+- 3,013 places on a node: page of the places 0.2 s, device with its choice of a place 0.4 s, key stroke 21 ms. The choice of places of a report took 645 ms a key stroke, now 1 ms (that one measured apart).
+- Tested: UI 1,549 before the last small commit, its own package part after it; Release build 0 warnings; E-001 to E-004, E-010 to E-014, E-020 to E-024, SYN-E-008. Not covered: more than 500 servers or 1,000 users on a real node.
+- T6.03f2 is written and pushed (no PR yet), SYN-E-010 passed; I bring it onto main now. One deviation from my plan: it takes from the running subscription which devices the person sees, never a state; that is how your point 6 holds.
