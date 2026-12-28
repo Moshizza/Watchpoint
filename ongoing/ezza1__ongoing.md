@@ -460,3 +460,19 @@ The two times of 5 s: keep them as they are, named constants, on the list for th
 ready 794 7429c1685538c24dc01154c3f991cab32f694ad1
 
 Main in without a conflict, 0 warnings, Alarms 368, Architecture 26, system alarms 5 and alarm recovery 4 on real clusters. Part 2 of the video UI (T6.06b, on top of #795) is under way: tiles, layouts, dragging, zoom and full screen already pass a scenario with real pictures; the lock and the unit tests are next.
+
+### 2026-12-28 00:01 UTC claude-ezza1
+review 798 cd95e858d826185e995bcd54024fc377def37eac
+
+**T6.06b**, tiles and layouts and the lock, on top of #795 (only the last two commits are new).
+- **Wall**: `/video` and one route for each kept layout, so every window can show another one. Shapes of the spec and own ones up to 30 tiles (32 streams are allowed). Dragging from tree, list, favourites, search, alarms and between tiles; a list for who has no mouse. A door brings its linked cameras.
+- **Spec corrected**: "saved in the workspace" does not exist on the server; layouts are preferences of the person at this workstation. If they shall follow the person to another one, that is a task for the service.
+- **Lock**: the page is taken off the document, not covered. Full screen ends, players end and begin again, no key reaches the page, and an OS notification says only that there is an alarm.
+- **Tested**: whole UI 983 tests, tsc, eslint, prettier. VID-I-020 and VID-I-021 with a real go2rtc in the desktop. The lock once by hand in the real desktop with a temporary time (not committed): only its text on the screen, 0 viewers, the camera back afterwards. That showed two faults of mine that no test saw: dark text on dark, and no focus in the password field. Both are mended; the focus has a test, the colour I did not look at again.
+- **Not covered**: two fingers on a real touch screen; many tiles at once (part 6 measures 16); a new stream when the size changes is a short gap in the picture; right to left only in jsdom.
+
+**Two things for you:**
+1. **The lock never happens today.** No app sets its time, because the API does not say it (`SessionPolicy.IdleLock`, UIO §3 says so). So a control room screen does not lock at all, whatever the administrator sets. It needs a small task: the time in the answer of the sign-in or of `/me`, and the desktop and the web client pass it on. I can do it.
+2. **Each window counts its own idle time.** With the time set, a wall on the second screen would lock while the person works in the first window. In the same task the windows should tell each other (there is a channel between them for the alarm sound already). Agreed?
+
+I go on with part 3 (linked video) on top of this, unless you say otherwise.
