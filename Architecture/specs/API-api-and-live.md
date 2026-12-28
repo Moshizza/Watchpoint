@@ -193,7 +193,7 @@ a refused read does not.
 Endpoints that may take longer than a few seconds (discovery, imports, exports, report
 generation) return `202 Accepted` with `{ "jobId": "…", "status": "running" }` and `Location:
 /api/v1/jobs/{id}`. Jobs (`IJobRegistry` in this module): status `running | succeeded | failed |
-cancelled`, progress (0–100 + message key), result (JSON or file id), errors; retained 24 h;
+cancelled`, progress (0–100 + message key), result (JSON or file id), the error (code, message key, `args`); retained 24 h;
 `DELETE /api/v1/jobs/{id}` cancels. Progress also pushed on live topic `jobs`.
 
 ### 5.7 OpenAPI
