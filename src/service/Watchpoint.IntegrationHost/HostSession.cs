@@ -789,17 +789,20 @@ internal sealed partial class HostSession : IAsyncDisposable
 
     private async Task StopAllAsync(TimeSpan grace)
     {
+        // All of them are known as leaving before one is taken out: what they report until they have stopped is kept, and so is the cursor
+        // of what they reported (ConnectionOf). Else an event is lost, or the next instance reads it again and it gets a second id.
         var instances = _instances.Values.ToList();
+        foreach (var instance in instances)
+        {
+            instance.Leaving = true;
+            Retire(instance);
+        }
+
         _instances.Clear();
         using var timeout = new CancellationTokenSource(grace);
 
         // Bounded: a connector that ignores the token is left behind (and remembered), the others and the session go on.
-        await Task.WhenAll(instances.Select(i =>
-        {
-            i.Leaving = true;
-            Retire(i);
-            return LeaveAsync(i, i.StopAndDisposeAsync(timeout.Token), grace + _stopMargin);
-        })).ConfigureAwait(false);
+        await Task.WhenAll(instances.Select(i => LeaveAsync(i, i.StopAndDisposeAsync(timeout.Token), grace + _stopMargin))).ConfigureAwait(false);
     }
 
     [LoggerMessage(1, LogLevel.Error, "The node refused the session: {Reason}")]
