@@ -30,18 +30,18 @@ public static class PrivacyEndpoints
         var g = endpoints.MapGroup("/api/v1/privacy").WithTags("Privacy");
         g.MapPost("/search", (SubjectBody? body, HttpContext http, [FromServices] SubjectRequests requests) =>
             Reference(body?.PersonRef) is { } error ? HttpResults.Problem(error) : ApiResults.Accepted(requests.StartSearch(http.CurrentUser().UserId, body!.PersonRef!)))
-            .RequirePermission(Permission).Heavy().WithName("Privacy_Search").WithSummary("Find what the history holds about a person (job)");
+            .RequirePermission(Permission).Heavy().AnswersJob().WithName("Privacy_Search").WithSummary("Find what the history holds about a person (job)");
         g.MapPost("/export", (SubjectBody? body, HttpContext http, [FromServices] SubjectRequests requests) =>
             Reference(body?.PersonRef) is { } error ? HttpResults.Problem(error) : ApiResults.Accepted(requests.StartExport(http.CurrentUser().UserId, body!.PersonRef!)))
-            .RequirePermission(Permission).Heavy().WithName("Privacy_Export").WithSummary("Export what the history holds about a person (job)");
+            .RequirePermission(Permission).Heavy().AnswersJob().WithName("Privacy_Export").WithSummary("Export what the history holds about a person (job)");
         g.MapGet("/export/{jobId:guid}/file", (Guid jobId, HttpContext http, [FromServices] SubjectRequests requests) =>
             requests.Open(jobId, http.CurrentUser().UserId) is { } file
                 ? Results.File(file.Stream, file.ContentType, file.Name)
                 : HttpResults.Problem(EventErrors.NotFound(jobId)))
             .RequirePermission(Permission).WithName("Privacy_ExportFile").WithSummary("Download the export of a person");
-        g.MapPost("/erase", EraseAsync).RequirePermission(Permission).Heavy().WithName("Privacy_Erase").WithSummary("Erase a person from the history (job)");
+        g.MapPost("/erase", EraseAsync).RequirePermission(Permission).Heavy().AnswersJob().WithName("Privacy_Erase").WithSummary("Erase a person from the history (job)");
         g.MapPost("/purge/preview", (HttpContext http, [FromServices] SubjectRequests requests) => ApiResults.Accepted(requests.StartPreview(http.CurrentUser().UserId)))
-            .RequirePermission(Permission).Heavy().WithName("Privacy_PreviewPurge").WithSummary("Count what the next purge removes (job)");
+            .RequirePermission(Permission).Heavy().AnswersJob().WithName("Privacy_PreviewPurge").WithSummary("Count what the next purge removes (job)");
         return endpoints;
     }
 

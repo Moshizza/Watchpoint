@@ -23,7 +23,9 @@ public sealed class MqttVendorSimulator : IVendorSimulator
         var options = new MqttServerOptionsBuilder()
             .WithDefaultEndpoint()
             .WithDefaultEndpointBoundIPAddress(IPAddress.Loopback)
+            .WithDefaultEndpointBoundIPV6Address(IPAddress.None)
             .WithDefaultEndpointPort(port)
+            .WithPersistentSessions()
             .Build();
 
         _server = new MqttFactory().CreateMqttServer(options);
@@ -131,7 +133,7 @@ public sealed class MqttConformanceTests : ConnectorConformanceTests<MqttConnect
             ["port"] = s.Port,
             ["allowPlain"] = true,
             ["tls"] = new { enabled = false },
-            ["cleanSession"] = true,
+            ["cleanSession"] = false,
             ["mappings"] = new object[]
             {
                 new
@@ -176,6 +178,9 @@ public sealed class MqttConformanceTests : ConnectorConformanceTests<MqttConnect
     {
         return new Dictionary<string, string>();
     }
+
+    // QoS 1 in a session the broker keeps: what is not acknowledged is sent again.
+    protected override (string Device, string Other)? KeptEvents => ("sensor-1", "sensor-2");
 
     protected override ConformanceOptions Options => new()
     {

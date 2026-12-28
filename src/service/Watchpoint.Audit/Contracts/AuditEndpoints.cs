@@ -23,11 +23,11 @@ public static class AuditEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var g = endpoints.MapGroup("/api/v1/audit").WithTags("Audit").RequirePermission(ViewPermission);
-        g.MapGet("/", QueryAsync).WithPaging().WithName("Audit_Query").WithSummary("Query the audit trail");
+        g.MapGet("/", QueryAsync).WithPaging().Produces<PageDto<EntryDto>>().WithName("Audit_Query").WithSummary("Query the audit trail");
         g.MapGet("/export", ExportAsync).Heavy().WithName("Audit_Export").WithSummary("Export the audit trail as CSV (audited)");
-        g.MapGet("/verification", LatestVerificationAsync).WithName("Audit_GetVerification").WithSummary("Latest verification report per chain");
-        g.MapPost("/verification", StartVerification).WithName("Audit_StartVerification").WithSummary("Verify a chain on demand (job)");
-        g.MapGet("/{id:long}", GetAsync).WithName("Audit_Get").WithSummary("One audit entry with details");
+        g.MapGet("/verification", LatestVerificationAsync).Produces<PageDto<VerificationReport>>().WithName("Audit_GetVerification").WithSummary("Latest verification report per chain");
+        g.MapPost("/verification", StartVerification).AnswersJob().WithName("Audit_StartVerification").WithSummary("Verify a chain on demand (job)");
+        g.MapGet("/{id:long}", GetAsync).Produces<EntryDto>().WithName("Audit_Get").WithSummary("One audit entry with details");
         return endpoints;
     }
 

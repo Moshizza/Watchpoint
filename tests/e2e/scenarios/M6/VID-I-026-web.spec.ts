@@ -70,4 +70,14 @@ test('VID-I-026 the browser saves the file of an export, also over a cut', async
   const ticket = new URL(download.url()).searchParams.get('ticket') ?? '';
   expect(ticket).toHaveLength(43);
   expect(await readFile(node.logFile, 'utf8')).not.toContain(ticket);
+
+  // The camera is moved in its own tab as on the wall.
+  await page.goto(page.url().replace('/video/exports', `/devices/${camera.id}`));
+  await page.getByRole('tab', { name: 'Video' }).click();
+  await expect(page.locator('[data-player="playing"]')).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Move the camera' }).click();
+  await expect(page.locator('[data-ptz="ready"]')).toBeVisible();
+  await page.keyboard.down('ArrowLeft');
+  await expect(page.getByText('You control this camera')).toBeVisible();
+  await page.keyboard.up('ArrowLeft');
 });

@@ -14,6 +14,7 @@ public sealed class RunStoreTests : IDisposable
 {
     private readonly Harness _h = new();
     private long _sequence;
+    private string _last = "none";
 
     public void Dispose() => _h.Dispose();
 
@@ -29,9 +30,15 @@ public sealed class RunStoreTests : IDisposable
         {
             for (var looked = 0; looked < 200_000; looked++)
             {
-                var place = store.PlaceOf(Volatile.Read(ref current).Value);
+                var asked = Volatile.Read(ref current).Value;
+                var place = store.PlaceOf(asked);
                 object?[] places = [place.Open, place.Queued, place.Asked, place.Ended];
-                places.Count(p => p is not null).ShouldBe(1);
+                if (places.Count(p => p is not null) != 1)
+                {
+                    // It was red once and nobody could say why (#846): what was seen, and what is there a moment later.
+                    Assert.Fail($"Look {looked}, run {asked}: {place}. Now: {store.PlaceOf(asked)}. Last record: {Volatile.Read(ref _last)}, position {store.Position}.");
+                }
+
                 place.IsNowhere.ShouldBeFalse();
             }
         }, Harness.Ct);
@@ -61,7 +68,10 @@ public sealed class RunStoreTests : IDisposable
     private StartRequestedBody Request(AutomationId automation) => new(automation, 1, _h.Time.GetUtcNow(), new Dictionary<string, WpValue>());
 
     /// <summary>The next record of the log; a request has the id of its run.</summary>
-    private void Apply<T>(RunStore store, string kind, T body, AutomationRunId run) => store.Apply(
-        new LogRecord(++_sequence, new LogEnvelope(kind == AutomationRecords.StartRequested ? run.Value : Guid.CreateVersion7(), kind, _h.Time.GetUtcNow(), null, 0, null, null,
+    private void Apply<T>(RunStore store, string kind, T body, AutomationRunId run)
+    {
+        Volatile.Write(ref _last, $"{kind} of {run}");
+        store.Apply(new LogRecord(++_sequence, new LogEnvelope(kind == AutomationRecords.StartRequested ? run.Value : Guid.CreateVersion7(), kind, _h.Time.GetUtcNow(), null, 0, null, null,
             RecordOrigin.System, new RecordCorrelation(AutomationRun: run), _h.Records.SerializeBody(kind, body))), _h.Records);
+    }
 }

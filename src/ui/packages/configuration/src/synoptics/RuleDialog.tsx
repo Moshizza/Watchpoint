@@ -6,6 +6,7 @@ import { celDiagnostics } from '../alarms/celLanguage.ts';
 import { useExpressionText } from '../alarms/queries.ts';
 import { fieldClass } from '../registry/fields.tsx';
 import { AddDialog } from './AddDialog.tsx';
+import { IconField } from './IconField.tsx';
 import {
   conditionOf,
   draftOf,
@@ -221,7 +222,7 @@ function ConditionFields(props: {
 
 const colour = /^#[0-9a-f]{6}([0-9a-f]{2})?$/i;
 
-function EffectFields(props: { does: RuleDraft['does']; onChange(does: RuleDraft['does']): void }) {
+function EffectFields(props: { does: RuleDraft['does']; withIcon: boolean; onChange(does: RuleDraft['does']): void }) {
   const t = useT('app');
   const id = useId();
   const { does, onChange } = props;
@@ -268,6 +269,15 @@ function EffectFields(props: { does: RuleDraft['does']; onChange(does: RuleDraft
           </div>
         );
       })}
+      {props.withIcon ? (
+        <IconField
+          value={typeof does.icon === 'string' ? does.icon : undefined}
+          none={t('config.synoptics.icons.none')}
+          onChange={(icon) => {
+            set('icon', icon);
+          }}
+        />
+      ) : null}
       <label htmlFor={`${id}-badge`}>{t('config.synoptics.rules.badge')}</label>
       <input
         id={`${id}-badge`}
@@ -313,6 +323,8 @@ export function RuleDialog(props: {
   bound: BoundDevice;
   /** The rule as it is; without one a new one is written. */
   rule: unknown;
+  /** The element is a device: its symbol can give way to an icon. */
+  withIcon?: boolean;
   /** Only a condition, for when the element is shown at all. */
   conditionOnly?: boolean;
   disabled: boolean;
@@ -356,6 +368,7 @@ export function RuleDialog(props: {
       ) : null}
       {conditionOnly === true ? null : (
         <EffectFields
+          withIcon={props.withIcon === true}
           does={draft.does}
           onChange={(does) => {
             setDraft({ ...draft, does });

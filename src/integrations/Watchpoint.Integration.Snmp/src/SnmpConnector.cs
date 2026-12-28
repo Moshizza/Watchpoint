@@ -13,6 +13,7 @@ using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Sdk;
 using Watchpoint.Integration.Sdk.Polling;
+using Watchpoint.Integration.Sdk.Resilience;
 using Watchpoint.Integration.Snmp.Commands;
 using Watchpoint.Integration.Snmp.Mib;
 using Watchpoint.Integration.Snmp.Polling;
@@ -79,6 +80,7 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     private CancellationToken _run;
     /// <summary>The informs of <see cref="Informs"/> whose events the sink still holds (C-SNMP §6.3): not acknowledged yet.</summary>
     private readonly ConcurrentDictionary<string, bool> _heldInforms = new(StringComparer.Ordinal);
+    private readonly UnfinishedReports _unfinished = new();
     private readonly UnknownSourceLog _unknownLog = new(UnknownSourceLogInterval);
     private int _inventoryPending;
     private DateTimeOffset _informsFullLogged = DateTimeOffset.MinValue;
@@ -445,6 +447,7 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     protected override async ValueTask DisconnectAsync(CancellationToken ct)
     {
         Context.Devices.Changed -= OnDevicesChanged;
+        await _unfinished.FinishAsync().ConfigureAwait(false);
         if (_trapRegistration is { } registration)
         {
             _trapRegistration = null;
@@ -897,20 +900,31 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             string.Join(", ", events.Select(e => server + "/" + e.Device + " " + e.Event))));
         if (notification.IsInform)
         {
-            // Acknowledge once the event is durable (or rejected): an unacknowledged inform is sent again.
-            await Context.Sink.FlushAsync(ct).ConfigureAwait(false);
-            var settled = Context.Sink.FlushAsync([.. events.Select(e => new DeviceKey(server, e.Device)).Distinct()], CancellationToken.None).AsTask();
-            if (settled.IsCompleted)
-            {
-                await settled.ConfigureAwait(false);
-                await AcknowledgeAsync(datagram, notification, ct).ConfigureAwait(false);
-            }
-            else
-            {
-                // Held for a device that is not imported yet: wait apart, the traps behind it go on. The sink bounds how many wait.
-                _heldInforms[informKey] = true;
-                _ = AcknowledgeWhenSettledAsync(datagram, notification, informKey, settled);
-            }
+            var accepting = AcceptInformAsync(datagram, notification, informKey, [.. events.Select(e => new DeviceKey(server, e.Device)).Distinct()], ct);
+            _unfinished.Add(accepting);
+            await accepting.ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Acknowledges an inform once its events are durable (or rejected): an unacknowledged one is sent again. Also when the connector stops
+    /// meanwhile, or the next instance reports the events a second time.
+    /// </summary>
+    private async Task AcceptInformAsync(UdpDatagram datagram, TrapNotification inform, string key, IReadOnlyCollection<DeviceKey> devices, CancellationToken ct)
+    {
+        using var grace = new StopGrace(ct);
+        await Context.Sink.FlushAsync(grace.Token).ConfigureAwait(false);
+        var settled = Context.Sink.FlushAsync(devices, CancellationToken.None).AsTask();
+        if (settled.IsCompleted)
+        {
+            await settled.ConfigureAwait(false);
+            await AcknowledgeAsync(datagram, inform, grace.Token).ConfigureAwait(false);
+        }
+        else
+        {
+            // Held for a device that is not imported yet: wait apart, the traps behind it go on. The sink bounds how many wait.
+            _heldInforms[key] = true;
+            _unfinished.Add(AcknowledgeWhenSettledAsync(datagram, inform, key, settled));
         }
     }
 

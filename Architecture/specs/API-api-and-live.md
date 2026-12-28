@@ -204,6 +204,13 @@ cancelled`, progress (0–100 + message key), result (JSON or file id), errors; 
   committed file differs from the generated one (`API-I-015`).
 - Every endpoint has an operation id `<Tag>_<Verb><Noun>` (e.g. `Devices_ListDevices`), summary,
   response types, problem responses, permission (`x-wp-permission`), `x-wp-config`.
+- **Every endpoint names each good answer**: `Produces<T>()` with a named type, `Produces(204)` for one without a body. The interface takes its types from
+  there, so nobody writes them by hand (API-I-030, with the exceptions in `AnswersToName`: files and images, and until T1.27 is through the operations that are still
+  to do). What a converter writes as a text (ids, dates, durations, paths, versions: `ApiTextType`) is a string in the document; a `WpValue` is `{ k, v }`;
+  a type that is written as another object (a JSON schema: `ApiObjectType`) is an object with any fields.
+- **What is named is true**: every test host of the API compares each JSON answer with the named type (`Watchpoint.Testing.Api`): a field the type does not have, one that
+  is missing, a null where the type says never, or another status. The answer becomes a 500 that says what differs, so the test that asked fails (API-U-110). A test
+  project that hosts the API compiles `Module/AnswerTypesModule.cs`; nothing else switches it on.
 
 ## 6. System endpoints (owned by API)
 
@@ -370,6 +377,8 @@ generated formatters) — schemas listed per topic (§8.5) and exported as TypeS
 | `system` | `{}` | node info, maintenance status, licence banner state, cluster alert (`drainedAlone`, CLU §10) | changes | always available |
 | `jobs` | `{ "ids": [...] }` | job status | progress changes | own jobs |
 | `synoptics` | `{}` or `{ "ids": [...] }` (≤ 20) | `{ id, version, view?, removed }` (SYN §7.4) | same, all of one change in one delta | only plans the caller may open; 10 subscriptions per connection |
+| `automationRuns` | `{}` | `{ id, automationId, status, at }` (AUT §10): the runs that are not over; `status` requested, queued, running, held | same, one run; also `ended` | `automations.view` on the whole place of the automation, asked with every item |
+| `automationTasks` | `{}` | `{ run, number, open }` (AUT §7.4): the open questions for the caller | same, all of one change in one delta; `open: false` when it is over | `automations.answer`; only the questions the caller may answer |
 | `videoExports` | `{}` | `{ id, state, progress, fileId?, error? }` (VID §10) | same | needs `video.export`; the caller's own, the last 50 first, and those they may approve |
 
 Modules add topics (M2: `alarms`, `events`, `commands`) through:

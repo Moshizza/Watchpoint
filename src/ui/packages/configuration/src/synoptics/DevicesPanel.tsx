@@ -7,11 +7,9 @@ import { PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass } from '../shared/Dialog.tsx';
 import type { PlanDocument } from './document.ts';
 import type { Command } from './history.ts';
+import { mostShown } from './limits.ts';
 import { placedDevices } from './placing.ts';
 import { PositionsDialog } from './PositionsDialog.tsx';
-
-/** The most devices the list shows; more are found by a place, a server or a name. */
-const mostShown = 1_000;
 
 /** The devices of the site, those on the plan ticked; the others are dragged onto it, or put there by a button. */
 export function DevicesPanel(props: {

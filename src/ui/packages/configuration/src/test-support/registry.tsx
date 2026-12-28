@@ -77,7 +77,7 @@ export const customFieldsData: CustomFieldRecord[] = [
 export function device(id: string, name: string, extra: Partial<DeviceRecord> = {}): DeviceRecord {
   return {
     id,
-    type: { id: 'acme.camera', version: 1 },
+    type: { id: 'acme.camera', version: '1.0.0' },
     serverId: 's1',
     parentId: null,
     nativeId: `native-${id}`,

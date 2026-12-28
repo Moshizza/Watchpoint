@@ -178,6 +178,7 @@ stored in a registered category. v1 categories:
 | `POST /api/v1/files/uploads/{id}/complete` | same | Verify sha256, validate, scan → `FileInfo` (job for > 500 MB) |
 | `GET /api/v1/files/{id}` | category view permission | Metadata |
 | `GET /api/v1/files/{id}/content` | same, or valid signature | Download; `Range` supported (206), `ETag: "<sha256>"`, `If-None-Match` (304), `Content-Disposition` attachment by default, `inline` only for images/PDF in allowed categories; `X-Content-Type-Options: nosniff`; SVG served with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'` |
+| `POST /api/v1/files/{id}/ticket` | same | An address that downloads the file once (§6.6) |
 | `DELETE /api/v1/files/uploads/{id}` | the session's user | Cancel: the session, its bytes and its quota reservation go. 409 `files.upload.completing` while a completion runs; a finished session is only forgotten, its file stays |
 | `DELETE /api/v1/files/{id}` | owner module rule | Soft delete (refused if referenced: `files.file.referenced`) |
 
@@ -273,6 +274,19 @@ No PDF library: a strict check that refuses what it cannot read, so some legitim
 
 It is not a full parser: an object hidden inside the data of another stream and rearranged by a predictor is not seen. PDFs are
 served as attachments only.
+
+### 6.6 Download tickets (T6.06g)
+
+For a file that a browser writes to the disk by itself, however large it is: it cannot send a token, and the page would need the whole file in its memory. `POST /api/v1/files/{id}/ticket` (whoever
+may read the file) → `{ url, expiresAt }`, with `?ticket=` 256 random bits, of which the node keeps a hash in its memory.
+
+- It begins **one** download within 30 s, of this file, from the network address that asked. The session and the right are asked again. A request that is refused does not use it up.
+- **After a cut** the same address goes on with a `Range` that does not begin at 0, until 10 min after the last byte; session, right and address are asked again each time. From the beginning it needs a new
+  ticket (`files.url.invalid_signature`; too late: `files.url.expired`).
+- Always an attachment. The audit and `no-store` are those of every download (§6.1). The ticket stands in no log.
+- A person has at most 20; the oldest that sends nothing makes room. When 20 are being sent: `files.download.too_many`.
+- Only the node that gave it knows it. When that node is gone the download fails, and the next press of the button asks the node the page is on then.
+- A download that runs is not ended when the right goes meanwhile, as one with a token is not.
 
 ## 7. References, GC and retention
 
@@ -382,7 +396,7 @@ Errors: `files.file.not_found`, `files.file.referenced`, `files.category.unknown
 `files.size.too_large`, `files.content.type_not_allowed`, `files.content.type_mismatch`,
 `files.content.invalid` (validator), `files.content.infected`, `files.scanner.unavailable`, `files.quota.exceeded`,
 `files.disk.full`, `files.upload.not_found`, `files.upload.range_invalid`,
-`files.upload.completing`, `files.upload.incomplete`, `files.upload.too_many`, `files.upload.hash_mismatch`, `files.url.invalid_signature`, `files.url.expired`,
+`files.upload.completing`, `files.upload.incomplete`, `files.upload.too_many`, `files.upload.hash_mismatch`, `files.download.too_many`, `files.url.invalid_signature`, `files.url.expired`,
 `files.content.range_invalid`, `files.blob.missing`, `files.blob.elsewhere`.
 
 ## 11. Observability

@@ -335,6 +335,13 @@
           "Watchpoint.Kernel": "[1.0.0, )"
         }
       },
+      "watchpoint.testing.api": {
+        "type": "Project",
+        "dependencies": {
+          "Watchpoint.Api": "[1.0.0, )",
+          "Watchpoint.Testing": "[1.0.0, )"
+        }
+      },
       "EFCore.NamingConventions": {
         "type": "CentralTransitive",
         "requested": "[10.0.1, )",

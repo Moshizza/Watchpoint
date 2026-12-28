@@ -435,6 +435,51 @@ describe('clicks on a plan', () => {
     app.unmount();
   });
 
+  it('SYN-U-365 closes the card with Escape after a command that was asked about', async () => {
+    const sent: { arguments: unknown }[] = [];
+    const button = plan.elements.find((e) => (e as { type: string }).type === 'commandButton');
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/synoptics/{id}': () => ({
+        version: 1,
+        document: { ...plan, elements: [{ ...button, command: 'doorMode.setMode', arguments: { mode: 'unlocked' } }] },
+      }),
+      'GET /api/v1/devices/{id}/commands': () => [
+        {
+          command: 'doorMode.setMode',
+          parameters: {
+            type: 'object',
+            properties: { mode: { type: 'string', enum: ['unlocked', 'lockedDown'] }, until: { type: 'timestamp' } },
+            required: ['mode'],
+          },
+          effectiveRisk: 'sensitive',
+          requiresReason: false,
+          requiresStepUp: false,
+          requiresApproval: false,
+          batchable: true,
+        },
+      ],
+      'POST /api/v1/commands': async ({ request }) => {
+        sent.push((await request.json()) as (typeof sent)[number]);
+        return { id: 'c1', isGroup: false, state: 'requested', targetCount: 1 };
+      },
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Unlock' }));
+    const card = await screen.findByRole('dialog', { name: 'Element details' });
+    const trigger = await within(card).findByTestId('command-button');
+    trigger.focus();
+    fireEvent.click(trigger);
+    fireEvent.click(await within(card).findByTestId('command-parameters-send'));
+    fireEvent.click(await screen.findByTestId('dialog-confirm'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    // The focus is in the card again, not lost with the form that was there.
+    await waitFor(() => expect(card.contains(globalThis.document.activeElement)).toBe(true));
+    fireEvent.keyDown(globalThis.document.activeElement ?? globalThis.document.body, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Element details' })).toBeNull());
+    app.unmount();
+  });
+
   it('SYN-U-359 shows what a command button fixes without a field: it is sent whatever would be chosen there', async () => {
     const sent: { arguments: unknown }[] = [];
     const button = plan.elements.find((e) => (e as { type: string }).type === 'commandButton');

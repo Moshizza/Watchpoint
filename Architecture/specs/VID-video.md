@@ -279,7 +279,7 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
 
 ## 9. PTZ controls and joystick (T6.06e)
 
-In the live tiles of the wall, for `video.ptz` and a camera that can move (`capabilities.ptz`); each control only when the camera can do it. Not over a recording.
+In the live tiles of the wall and in the tab *Video* of a camera (there without a joystick), for `video.ptz` and a camera that can move (`capabilities.ptz`); each control only when the camera can do it. Not over a recording.
 
 - **Moving the camera** begins with the button of the tile, the key `p` or the joystick, and ends with them, with Escape, and when nobody sees the tile. One tile of a window at a
   time. While it is on, the tile has a connection of its own to the camera (§7) and shows the whole picture: the digital zoom rests, and its keys and the pointer move the camera.
@@ -354,7 +354,7 @@ writes a little later than now: when it says that it has no recording of an alar
 - **An export**: in the bar, of the camera, or of all tiles that play in step. The range begins a minute before what is shown, in whole minutes. There is a password, typed twice, when the system of every
   camera can use one. The reason, the proof and the second person are asked for when the service says so: the client does not know the grant.
 - **Page** `/video/exports` for `video.export`: those that wait for a decision of the person, then the last 50 of their own, with the progress from the live topic, the SHA-256, save, cancel, approve and
-  refuse. The file goes through the memory of the page before it is saved.
+  refuse. The browser or the shell writes the file to the disk by itself, with a ticket (FIL §6.6), and goes on after a cut.
 
 ## 11. API
 

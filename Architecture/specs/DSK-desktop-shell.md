@@ -166,7 +166,7 @@ and proxies `/api` and `/hub` to the node (§8).
 | Navigation (detail) | A page can navigate only within its own origin: switching between a node and `app://local` is done by the main process only; `will-frame-navigate` is guarded too |
 | Frames | A frame inside the node's page (a plan's web page widget, SYN §4) may go to `https` addresses of other origins, never the node's own; which ones is the node's `frame-src`, and a redirect elsewhere shows nothing. Nothing a frame asks for is offered to the system browser or another program; it has no preload or bridge (IPC is taken from the main frame only), gets no permission, opens no window; an untrusted certificate stays refused. The main frame is guarded as above |
 | Background traffic | Chromium's component updater is disabled (`--disable-component-update`): the shell talks to its nodes only |
-| Downloads | `will-download`: save dialog, only from the profile origin |
+| Downloads | `will-download`: save dialog, only from the profile origin. A file that comes from the node goes on after a cut (1, 2, 4 … 30 s, until 10 min without a byte: FIL §6.6), and a notification says when it is saved or failed |
 | Updates of Electron | Quarterly or on security advisories (DEP) |
 
 ## 7. Preload bridge and token storage (part 1)

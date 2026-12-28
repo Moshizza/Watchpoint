@@ -39,6 +39,13 @@ const routes: NonNullable<HarnessOptions['routes']> = {
       .map(row),
     nextCursor: null,
   }),
+  'GET /api/v1/devices/{id}': ({ params }) => row(params['id'] ?? ''),
+  'GET /api/v1/devices/{id}/links': () => ({ items: [], nextCursor: null }),
+  'GET /api/v1/types/{id}/versions/{version}': ({ params }) => ({
+    ref: params,
+    capabilities: { video: {} },
+    properties: {},
+  }),
   // The one that stands still is c3.
   'GET /api/v1/video/cameras/{id}/capabilities': ({ params }) => (params['id'] === 'c3' ? { ...can, ptz: [] } : can),
   'GET /api/v1/video/cameras/{id}/presets': () => ({
@@ -304,12 +311,18 @@ describe('VID-U-140 in the tab of a camera', () => {
     });
     const result = await axe.run(picture, { rules: { 'color-contrast': { enabled: false } } });
     expect(result.violations.map((v) => v.id)).toEqual([]);
+    act(() => {
+      socket().tell(mine());
+    });
     fireEvent.keyDown(picture, { key: 'Escape' });
     expect(said().at(-1)).toMatchObject({ action: 'release' });
     expect(screen.queryByRole('button', { name: 'Up' })).toBeNull();
 
     await user.click(await move());
     await answers(2);
+    act(() => {
+      socket().tell(mine());
+    });
     await user.click(screen.getByRole('button', { name: 'Again from 30 s ago' }));
     expect(said().at(-1)).toMatchObject({ action: 'release' });
     await user.click(await screen.findByRole('button', { name: 'Back to live' }));

@@ -60,7 +60,7 @@ public sealed class RemoteHostAfterFailoverTests(PostgresContainerFixture postgr
         host.HasExited.ShouldBeFalse(host.Output);
 
         // No second copy at the death either: the host keeps the events and the cursor together until a node has both (IHO §10).
-        (await load.CheckAsync([], TimeSpan.FromSeconds(60))).ShouldBeEmpty();
+        (await load.CheckAsync([], TimeSpan.FromSeconds(60))).ShouldBeEmpty("the host said:" + Environment.NewLine + host.Output);
     }
 
     private static async Task<JsonNode> PostAsync(ClusterSite.Node node, string path, JsonObject body)

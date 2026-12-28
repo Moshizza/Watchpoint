@@ -161,7 +161,14 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
   let placed = false;
   let backgroundKey: string | undefined;
   // The editor hides nothing: an element that a rule hides must still be found and changed.
-  const looks = createStageLooks({ options, pictures, elements, drawn: () => nodes, isShown: () => true });
+  const looks = createStageLooks({
+    options,
+    pictures,
+    elements,
+    drawn: () => nodes,
+    isShown: () => true,
+    scale: () => konva.scaleX(),
+  });
 
   const toPlan = (at: At): At => ({
     x: (at.x - konva.x()) / konva.scaleX(),
@@ -220,6 +227,7 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
     }
     const shown = konva.scaleX() >= labelsFrom;
     nodes.forEach(({ label }) => label?.visible(shown));
+    looks.viewed();
     if (scene.background?.kind === 'tiles') {
       const { x, y } = toPlan({ x: 0, y: 0 });
       const end = toPlan({ x: konva.width(), y: konva.height() });

@@ -5,6 +5,7 @@ using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Sdk;
+using Watchpoint.Integration.Sdk.Resilience;
 using Watchpoint.Integration.Simulator.Embedded;
 using Watchpoint.Integration.Simulator.Engine;
 using Watchpoint.Integration.Simulator.Mapping;
@@ -176,6 +177,7 @@ public sealed partial class SimulatorConnector : ConnectorBase,
 
     protected override async ValueTask DisconnectAsync(CancellationToken ct)
     {
+        await _cursor.FinishAsync();
         if (_embeddedTransport != null)
         {
             await _embeddedTransport.DisposeAsync();
@@ -242,7 +244,9 @@ public sealed partial class SimulatorConnector : ConnectorBase,
 
             if (reported.Count > 0)
             {
-                await _cursor.AdvanceAsync(reported, ct);
+                // Reported: their cursor is stored though the connector stops.
+                using var storing = new StopGrace(ct);
+                await _cursor.AdvanceAsync(reported, storing.Token);
             }
         }
         else if (_remoteTransport != null)

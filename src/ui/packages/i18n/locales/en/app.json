@@ -994,7 +994,8 @@
     "journals": "Journals",
     "events": "Events",
     "commands": "Commands",
-    "synoptics": "Synoptics"
+    "synoptics": "Synoptics",
+    "automations": "Automations"
   },
   "deviceList": {
     "title": "Devices",
@@ -1711,7 +1712,8 @@
           "data": "Device data",
           "camera": "Camera view",
           "command": "Command button",
-          "automation": "Automation button"
+          "automation": "Automation button",
+          "icon": "Icon"
         },
         "how": {
           "box": "Drag from corner to corner, or press Enter to put one into the middle. Shift: equal sides. Escape: stop.",
@@ -1787,7 +1789,8 @@
           "title": "Lines"
         },
         "camera": "Camera",
-        "emptyAsked": "What is left empty is asked for when the button is pressed."
+        "emptyAsked": "What is left empty is asked for when the button is pressed.",
+        "newIcon": "New icon"
       },
       "arrange": {
         "title": "Arrange",
@@ -1989,7 +1992,8 @@
           "stroke": "line",
           "blink": "blinks",
           "badge": "badge",
-          "visibility": "hidden or shown"
+          "visibility": "hidden or shown",
+          "icon": "icon"
         },
         "noNumber": "Write a number.",
         "needsEffect": "Choose what changes when the condition holds."
@@ -2000,6 +2004,76 @@
         "from": "Limit {number, number} from",
         "colour": "Colour of limit {number, number}",
         "remove": "Remove limit {number, number}"
+      },
+      "icons": {
+        "title": "Icon",
+        "none": "As ever",
+        "other": "The icon {name} is not among these. It stays until you choose another one.",
+        "door-open": "Open door",
+        "door-closed": "Closed door",
+        "door-closed-locked": "Locked door",
+        "lock": "Lock",
+        "lock-open": "Open lock",
+        "key-round": "Key",
+        "cctv": "Surveillance camera",
+        "video": "Video",
+        "video-off": "No video",
+        "bell": "Bell",
+        "bell-ring": "Ringing bell",
+        "bell-off": "Silent bell",
+        "siren": "Siren",
+        "flame": "Fire",
+        "fire-extinguisher": "Fire extinguisher",
+        "thermometer": "Temperature",
+        "droplets": "Water",
+        "wind": "Air",
+        "fan": "Fan",
+        "zap": "Electricity",
+        "zap-off": "No electricity",
+        "plug": "Plug",
+        "battery-warning": "Battery low",
+        "lightbulb": "Light",
+        "lightbulb-off": "Light off",
+        "wifi": "Wireless",
+        "wifi-off": "No wireless",
+        "server": "Server",
+        "monitor": "Screen",
+        "phone": "Telephone",
+        "mic": "Microphone",
+        "volume-2": "Loudspeaker",
+        "user": "Person",
+        "users": "People",
+        "accessibility": "Accessible",
+        "car": "Car",
+        "truck": "Lorry",
+        "square-parking": "Parking",
+        "building": "Building",
+        "arrow-up-down": "Lift",
+        "log-in": "Entrance",
+        "log-out": "Exit",
+        "map-pin": "Place",
+        "info": "Information",
+        "triangle-alert": "Warning",
+        "octagon-alert": "Danger",
+        "circle-alert": "Alarm",
+        "circle-check": "In order",
+        "circle-x": "Not in order",
+        "ban": "Forbidden",
+        "shield": "Protected",
+        "shield-alert": "Protection broken",
+        "eye": "Seen",
+        "eye-off": "Not seen",
+        "wrench": "Maintenance",
+        "power": "Switch",
+        "power-off": "Switched off",
+        "heart-pulse": "First aid",
+        "package": "Parcel",
+        "footprints": "Motion"
+      },
+      "symbols": {
+        "symbol": "Symbol",
+        "ofType": "That of its type",
+        "notRead": "The symbols could not be read."
       }
     },
     "locks": {
@@ -5588,6 +5662,104 @@
       "approve": "Approve",
       "reject": "Refuse",
       "rejectText": "The person who asked sees your reason."
+    }
+  },
+  "automations": {
+    "notAllowed": "You may not see automations.",
+    "otherReason": "Something went wrong ({code}).",
+    "device": "Device",
+    "alarm": "Alarm",
+    "status": {
+      "requested": "Asked for",
+      "queued": "Waiting",
+      "running": "Running",
+      "held": "Paused",
+      "succeeded": "Done",
+      "failed": "Failed",
+      "cancelled": "Ended early",
+      "timedOut": "Took too long",
+      "skipped": "Did not run"
+    },
+    "tasks": {
+      "title": "Questions for you",
+      "none": "No automation asks you anything now.",
+      "waiting": "{count, plural, one {# question waits} other {# questions wait}}",
+      "until": "Until {time}",
+      "yes": "Yes",
+      "no": "No",
+      "answer": "Answer",
+      "send": "Send"
+    },
+    "start": {
+      "title": "Start by hand",
+      "open": "Start {name}…",
+      "openShort": "Start…",
+      "close": "Close {name}",
+      "closeShort": "Close",
+      "notSet": "Not set"
+    },
+    "runs": {
+      "title": "Runs",
+      "automation": "Automation",
+      "anyAutomation": "All automations",
+      "status": "Status",
+      "anyStatus": "Any status",
+      "open": "Not over yet",
+      "period": "Time",
+      "anyTime": "Any time",
+      "last": {
+        "hour": "Last hour",
+        "day": "Last 24 hours",
+        "week": "Last 7 days"
+      },
+      "columns": {
+        "requested": "Time",
+        "automation": "Automation",
+        "status": "Status",
+        "startedBy": "Started by",
+        "took": "Took",
+        "remark": "Remark"
+      },
+      "times": "{count, plural, one {# time} other {# times}}",
+      "heldBy": "Paused by {name}",
+      "maintenance": "Paused by maintenance",
+      "cancelledBy": "Ended by {name}",
+      "none": "No runs.",
+      "more": "Show more"
+    },
+    "run": {
+      "title": "Automation run",
+      "back": "All runs",
+      "pause": "Pause",
+      "resume": "Go on",
+      "cancel": "End the run",
+      "cancelTitle": "End this run?",
+      "cancelText": "It stops at once. What it did already is not taken back.",
+      "openAlarm": "Open the alarm",
+      "openCaller": "Open the run",
+      "messageLeftOut": "Not kept here, because it could be about a person.",
+      "facts": {
+        "startedBy": "Started by",
+        "caller": "Started from",
+        "requestedAt": "Asked for",
+        "startedAt": "Started",
+        "finishedAt": "Ended",
+        "held": "Paused",
+        "cancelledBy": "Ended by",
+        "error": "Reason",
+        "message": "Message"
+      },
+      "steps": "Steps",
+      "noSteps": "No steps yet.",
+      "at": "Now at",
+      "outcomes": {
+        "done": "done",
+        "failed": "failed",
+        "underWay": "under way",
+        "unfinished": "not finished"
+      },
+      "way": "way: {way}",
+      "devices": "{succeeded, plural, one {# device did it} other {# devices did it}}{failed, plural, =0 {} one {, # did not} other {, # did not}}"
     }
   }
 }

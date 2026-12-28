@@ -8,7 +8,7 @@ export type RegistryValue = string | number | boolean | null | Record<string, un
 /** `GET /devices` and `GET /devices/{id}` (REG §11, `DeviceDto`). */
 export interface DeviceRecord {
   id: string;
-  type: { id: string; version: number };
+  type: { id: string; version: string };
   serverId: string;
   parentId: string | null;
   nativeId: string;

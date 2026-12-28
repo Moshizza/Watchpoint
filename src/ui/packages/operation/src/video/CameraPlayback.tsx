@@ -21,7 +21,8 @@ export function CameraPlayback(props: { camera: string; cameraName: string }) {
   const root = useRef<HTMLDivElement>(null);
   const handRef = useRef<Hand>(null);
   const [wanted, setWanted] = useState(false);
-  const movable = take === undefined && (can?.ptz.length ?? 0) > 0 && codes.includes(operationPermissions.videoPtz);
+  const { ptz = [] } = can ?? {};
+  const movable = take === undefined && ptz.length > 0 && codes.includes(operationPermissions.videoPtz);
   const moving = wanted && movable;
   return (
     <div className="flex flex-col gap-2">
@@ -31,6 +32,7 @@ export function CameraPlayback(props: { camera: string; cameraName: string }) {
         ref={root}
         role="group"
         aria-label={cameraName}
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={moving ? 0 : -1}
         className="relative focus:outline-none focus-visible:ring-2 focus-visible:ring-wp-accent"
         onKeyDown={(event) => {
@@ -44,7 +46,7 @@ export function CameraPlayback(props: { camera: string; cameraName: string }) {
           <PtzControls
             camera={camera}
             cameraName={cameraName}
-            can={can?.ptz ?? []}
+            can={ptz}
             root={root}
             handRef={handRef}
             onClose={() => {

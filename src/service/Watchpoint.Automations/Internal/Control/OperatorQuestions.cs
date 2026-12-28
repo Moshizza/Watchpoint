@@ -30,12 +30,13 @@ internal sealed class OperatorQuestions(RunStore runs, RunJournal journal, Autom
     /// <summary>The open questions somebody may answer, the one whose time is over first at the top.</summary>
     /// <param name="caller">Who.</param>
     /// <returns>The questions.</returns>
-    public IReadOnlyList<OpenQuestion> For(Caller caller)
-    {
-        ArgumentNullException.ThrowIfNull(caller);
-        var now = time.GetUtcNow();
-        return MayAnswer(caller) ? [.. runs.Open().SelectMany(Of).Where(q => q.Step.Until > now && IsFor(q.Question.Audience, caller)).OrderBy(q => q.Step.Until)] : [];
-    }
+    public IReadOnlyList<OpenQuestion> For(Caller caller) => For(caller, runs.Open());
+
+    /// <summary>The open questions of one run that somebody may answer. The other runs are not looked at.</summary>
+    /// <param name="caller">Who.</param>
+    /// <param name="run">The run.</param>
+    /// <returns>The questions; none: the run is over or not known.</returns>
+    public IReadOnlyList<OpenQuestion> For(Caller caller, AutomationRunId run) => runs.Find(run) is { } open ? For(caller, [open]) : [];
 
     /// <summary>Answers a question.</summary>
     /// <param name="run">The run.</param>
@@ -52,7 +53,7 @@ internal sealed class OperatorQuestions(RunStore runs, RunJournal journal, Autom
             await journal.CatchUpAsync(token).ConfigureAwait(false);
 
             // One that is not for them is as one that does not exist.
-            if (runs.IsCancelled(run) || For(caller).FirstOrDefault(q => q.Run.Id == run && q.Step.Number == number) is not { } open)
+            if (runs.IsCancelled(run) || For(caller, run).FirstOrDefault(q => q.Step.Number == number) is not { } open)
             {
                 return Error.Conflict(AutomationErrors.TaskOver);
             }
@@ -76,6 +77,16 @@ internal sealed class OperatorQuestions(RunStore runs, RunJournal journal, Autom
             return true;
         }, ct).ConfigureAwait(false);
         return done.TryGetValue(out _, out var error) ? Result.Success() : error;
+    }
+
+    private IReadOnlyList<OpenQuestion> For(Caller caller, IReadOnlyList<RunState> open)
+    {
+        ArgumentNullException.ThrowIfNull(caller);
+        var now = time.GetUtcNow();
+        List<OpenQuestion> waiting = [.. open.SelectMany(Of).Where(q => q.Step.Until > now)];
+
+        // Most changes are of runs that ask nothing: then nobody's rights are looked up.
+        return waiting.Count > 0 && MayAnswer(caller) ? [.. waiting.Where(q => IsFor(q.Question.Audience, caller)).OrderBy(q => q.Step.Until)] : [];
     }
 
     private static IEnumerable<OpenQuestion> Of(RunState run) =>
