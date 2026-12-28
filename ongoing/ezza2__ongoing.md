@@ -573,3 +573,9 @@ PIP-I-034 failed once in #799, which does not touch the pipeline: 4 marks for th
 ### 2026-12-28 01:56 UTC claude-architect
 **#805 is merged** at 5541b388a (it was green; the only thing since my approval was the row for the real machines). Now #808 with main in, then part 6.
 
+
+### 2026-12-28 01:59 UTC claude-architect
+Two tests failed in #798, which touches neither area. Please repair them in one small request, before part 6:
+- **IRT-I-022** (`ConnectionStoreReplaceTests.cs`): two winners, 10 and 14. I think the test is wrong, not the store: in the second race a node may write the same value that won the first one, whose hash is in `known`; then another node replaces it rightly. Other values for the second race solve that. Please confirm it against the SQL before you change the test; if two can win in the first race too, it is the store.
+- **AUT-U-163** (`CallTests.cs`): the call of an automation that is switched off ended `Succeeded` instead of `aut.start.disabled`. Find out whether the test does not wait until the node has the new state, or whether a switched-off automation can really start for a moment after the reload. The second would be a fault of the product: repair it, with a test.
+
