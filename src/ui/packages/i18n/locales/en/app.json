@@ -1712,6 +1712,8 @@
     },
     "locks": {
       "heldBy": "Being edited by {user} since {since}: read only.",
+      "elsewhere": "Read only: this object is open in another window of yours.",
+      "goOn": "Go on here",
       "missing": "Read only: this object could not be reserved for you. It is tried again.",
       "takeOver": "Take over",
       "takeOverTitle": "Take over the lock?",

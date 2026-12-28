@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { readPlan } from './document.ts';
 import { drawList, type DrawOptions } from './drawList.ts';
+import { looksOf } from './looks.ts';
 import { migrate } from './migrations.ts';
 
 const vectors = join(import.meta.dirname, '../../../../../../tests/vectors/synoptics');
@@ -150,6 +151,50 @@ describe('synoptic documents', () => {
       ['t', ''],
       ['a', 'broken'],
     ]);
+  });
+
+  it('SYN-U-277 leaves out what a group or smart symbol around it hides, by the same answer as for one element', () => {
+    const shown = (elements: object[], more: object = {}, hidden = false) =>
+      drawList(plan(elements, more), { ...options, leaveOutHidden: !hidden }).map((i) => i.id);
+    const hides = { state: ['alarm'] };
+    const conditions = [
+      hides,
+      { state: ['unknown'] },
+      { property: 'door.position', equals: 'open' },
+      { expression: 'device.overall == "alarm"' },
+      { expression: 'not (' },
+    ];
+    const answers = conditions.map((visibleWhen) => {
+      const alone = drawList(plan([element('t', 'text', { text: { en: 'A' }, visibleWhen })]), options);
+      const looks = looksOf(alone, {
+        devices: new Map(),
+        counts: new Map(),
+        connected: true,
+        culture: 'en',
+        counted: () => '',
+      });
+      const inGroup = shown([element('t', 'text'), element('g', 'group', { children: ['t'], visibleWhen })]);
+      expect(inGroup.length === 1, JSON.stringify(visibleWhen)).toBe(looks.get('t')?.visible);
+      return inGroup.length === 1;
+    });
+    // Hidden only when it is certain.
+    expect(answers).toEqual([false, true, true, true, true]);
+
+    // Any group around it, however deep; what is beside it stays.
+    const nested = [
+      element('t', 'text'),
+      element('inner', 'group', { children: ['t'], visibleWhen: { state: ['unknown'] } }),
+      element('outer', 'group', { children: ['inner'], visibleWhen: hides }),
+      element('other', 'text'),
+    ];
+    expect(shown(nested)).toEqual(['other']);
+    const symbols = { smartSymbols: [{ id: 's', name: { en: 'S' }, elements: [element('a', 'text')] }] };
+    const instance = (more: object) => [element('i', 'smartSymbolInstance', { definition: 's', ...more })];
+    expect(shown(instance({}), symbols)).toEqual(['i/0']);
+    expect(shown(instance({ visibleWhen: hides }), symbols)).toEqual([]);
+    // The editor shows everything.
+    expect(shown(nested, {}, true)).toEqual(['t', 'other']);
+    expect(shown(instance({ visibleWhen: hides }), symbols, true)).toEqual(['i/0']);
   });
 
   it('SYN-U-148 places the children of a group inside it, and ends at a cycle', () => {
