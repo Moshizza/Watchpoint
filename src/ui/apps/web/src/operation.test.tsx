@@ -139,7 +139,8 @@ describe('operation in a browser', () => {
     const refused = () => problem(403, 'identity.web.network_not_allowed');
     const sentence = 'The web client cannot be used from this network.';
     const tokenStore = {
-      loadRefreshToken: () => Promise.resolve('refresh-1'),
+      csrfToken: () => 'csrf',
+      loadRefreshToken: () => Promise.resolve(undefined),
       saveRefreshToken: () => Promise.resolve(),
     };
     /** Signed in, then refused; `answer` is what the node says to the next refresh. */
