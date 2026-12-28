@@ -5324,6 +5324,17 @@
       "full": "Full screen",
       "leaveFull": "Leave full screen",
       "clear": "Remove from the tile"
+    },
+    "recordingAt": "Recording, {time}",
+    "recorded": "Recording of {camera}",
+    "linked": {
+      "title": "Cameras",
+      "from": "From 10 s before the alarm",
+      "fromOf": "From 10 s before the alarm: {camera}",
+      "live": "Back to live",
+      "liveOf": "Back to live: {camera}",
+      "all": "Show all {count, number} cameras",
+      "error": "The linked cameras could not be read: {reason}"
     }
   }
 }
