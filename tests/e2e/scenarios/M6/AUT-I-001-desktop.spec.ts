@@ -118,7 +118,10 @@ test('AUT-I-001 a fire opens the doors and tells the guard, a lockdown afterward
   // It is switched off, and a test of it sends nothing.
   const enabled = page.getByRole('checkbox', { name: 'Switched on' });
   await expect(enabled).not.toBeChecked();
-  await page.getByTestId('automation-test').getByRole('button', { name: 'Test', exact: true }).click();
+  const panel = page.getByTestId('automation-test');
+  await panel.getByRole('textbox', { name: 'Device that starts it' }).fill('Zone 001-01');
+  await panel.getByRole('button', { name: /Zone 001-01/ }).first().click();
+  await panel.getByRole('button', { name: 'Test', exact: true }).click();
   await expect(page.getByTestId('test-result')).toContainText(/Would send .*Door 0001/);
   await switchOn(page);
 
@@ -129,7 +132,8 @@ test('AUT-I-001 a fire opens the doors and tells the guard, a lockdown afterward
   await expect(check).toContainText('Nothing stands against it');
   await form.getByRole('button', { name: 'Make the automation' }).click();
   await switchOn(page);
-  await publishDraft(page, 'Fire and lockdown');
+  // Publishing what acts on its own asks for the password again.
+  await Promise.all([publishDraft(page, 'Fire and lockdown'), confirmIdentity(page)]);
 
   // The doors are locked down when the contact reports the fire: they open.
   await clearMail();
@@ -150,7 +154,10 @@ test('AUT-I-001 a fire opens the doors and tells the guard, a lockdown afterward
   // The last command counts: a lockdown that somebody confirms closes the same doors.
   await page.getByRole('radio', { name: 'Operation' }).click();
   await page.getByRole('navigation', { name: 'Navigator' }).getByRole('button', { name: 'Automations' }).click();
-  await page.getByTestId('automation-start').getByRole('button', { name: /^Start/ }).click();
+  const card = page.getByTestId('automation-start');
+  await card.getByRole('button', { name: /^Start/ }).click();
+  await card.getByRole('button', { name: 'Start', exact: true }).click();
+  await confirmIdentity(page);
   await page.getByTestId('automation-task').getByRole('button', { name: 'Yes' }).click({ timeout: 20_000 });
   await expect.poll(modes, { timeout: 30_000 }).toEqual(doors.map(() => 'lockedDown'));
   expect(await admin.property(zone.id, 'zoneInput.state')).toBe('active');
@@ -161,4 +168,10 @@ async function switchOn(page: Page): Promise<void> {
   await page.getByRole('checkbox', { name: 'Switched on' }).check();
   await page.getByRole('toolbar', { name: 'Editor actions' }).getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText('Saved in the draft')).toBeVisible();
+}
+
+async function confirmIdentity(page: Page): Promise<void> {
+  const dialog = page.getByRole('dialog', { name: 'Confirm your identity' });
+  await dialog.getByLabel('Password').fill(adminPassword);
+  await dialog.getByRole('button', { name: 'Verify' }).click();
 }
