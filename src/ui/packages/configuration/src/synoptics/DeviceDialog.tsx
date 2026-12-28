@@ -1,12 +1,11 @@
-import { useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { num, str } from '@watchpoint/operation/synoptics';
 import { useState } from 'react';
-import { useRegistryApi } from '../registry/queries.ts';
 import { AddDialog, type AddProps } from './AddDialog.tsx';
 import { tidy } from './commands.ts';
 import { DeviceField } from './DeviceField.tsx';
 import type { NewElement } from './drawing.ts';
+import { useDevice } from './useBoundDevice.ts';
 
 /**
  * Asks for the device of a symbol or of a camera view. A view is drawn as it is written in the plan (spec SYN §4.1), so what
@@ -14,16 +13,11 @@ import type { NewElement } from './drawing.ts';
  */
 export function DeviceDialog(props: AddProps & { metersPerUnit: number | undefined }) {
   const t = useT('app');
-  const registry = useRegistryApi();
   const { element, disabled, changing, onAdd, onClose, metersPerUnit } = props;
   const [device, setDevice] = useState(str(element.device));
   const [asKnown, setAsKnown] = useState(false);
   const view = element.type === 'cameraCone';
-  const found = useQuery({
-    queryKey: ['config', 'synoptics', 'geometry', device],
-    enabled: view && device !== undefined,
-    queryFn: () => registry.device(device ?? ''),
-  });
+  const found = useDevice(view ? device : undefined);
   const { azimuth, fieldOfView, range } = found.data?.geometry ?? {};
   // Metres mean something only on a plan with a scale.
   const reach = metersPerUnit === undefined || typeof range !== 'number' ? undefined : tidy(range / metersPerUnit);
@@ -46,7 +40,7 @@ export function DeviceDialog(props: AddProps & { metersPerUnit: number | undefin
       onClose={onClose}
       onSubmit={submit}
     >
-      <DeviceField value={device} onChange={setDevice} />
+      <DeviceField camera={view} value={device} onChange={setDevice} />
       {isKnown ? (
         <label className="flex items-center gap-2">
           <input

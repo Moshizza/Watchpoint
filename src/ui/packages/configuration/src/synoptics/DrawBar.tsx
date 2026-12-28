@@ -8,6 +8,8 @@ import {
   LayoutDashboard,
   Link,
   Minus,
+  SquarePower,
+  Workflow,
   MousePointer2,
   MoveUpRight,
   Pentagon,
@@ -33,6 +35,8 @@ const icons: Readonly<Record<Tool, LucideIcon>> = {
   widget: LayoutDashboard,
   data: Gauge,
   camera: Cctv,
+  command: SquarePower,
+  automation: Workflow,
 };
 
 /** The tools that draw. */
