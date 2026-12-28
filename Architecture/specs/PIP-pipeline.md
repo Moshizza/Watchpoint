@@ -101,7 +101,7 @@ Common stream settings: file storage, `Duplicates` window 2 minutes (dedup by
 `StreamProvisioner` (contract `IEventLogSetup.EnsureStreamsAsync`, run by the host in startup
 phase `Infrastructure`, order 20) creates or updates the streams idempotently, `WP_LOG` last:
 
-- missing stream → created;
+- missing streams → created, all planned together (below);
 - settings that drifted from the configuration (max age, max bytes, duplicate window, max message
   size, replicas, direct access, discard policy) → stream updated (log 1603);
 - a difference JetStream cannot change — other subjects, storage type, retention policy, delete or
@@ -109,9 +109,22 @@ phase `Infrastructure`, order 20) creates or updates the streams idempotently, `
   touched;
 - JetStream **reserves** `MaxBytes` of every stream against its file store limit (`10047
   insufficient storage`; the bundled server's limit is 20 % of the free disk, min 10 GB, HST §7.4,
-  less than the 24 GB the defaults ask for on most machines). When the reservation is refused the
-  size is halved until it fits (never below the current size of an existing stream, floor 64 MB)
-  and a warning is logged (1604); only when nothing fits does start-up fail;
+  less than the 25 GB the defaults ask for on most machines). How much is free cannot be asked for; a size is refused or not. So
+  **the sizes of all missing streams are planned before the first one is made** (#865): the node reserves their sum with one empty
+  stream (`WP_ROOM`, deleted at once) and lowers a common limit by a quarter and a third in turn until it fits, floor 64 MB. The largest
+  stream gives way first (15 GB: `WP_LOG` 10 GB, the others as asked; 4 GB: all four 960 MB). Then the real ones are made; each
+  smaller one is a warning (1604). When not even the floors fit **nothing is made**: `pipeline.stream.no_room` with the bytes needed, in the
+  log and in the readiness check;
+- one node at a time plans: it holds the empty stream `WP_SETUP`, which reserves nothing. A second node waits and then finds the
+  streams. Both streams are deleted at the end; what a node left that stopped in between is taken away by the next start, after the
+  same holder was there for 30 s. Who took over like that waits 2 s and plans only when the stream is still its own, because several nodes may have waited (log 1686 when a node could not delete its own);
+- **what is there keeps its size**. An update that raises it is halved until it fits, never below the current size. When a server that
+  joins has no room for its copies, its start fails with `pipeline.stream.no_room` and the size of all streams together; the streams stay as they were,
+  except that small ones that did fit may already have their copies;
+- **a disk that is really full** (measured with the pinned server): the bundled server takes at least 10 GB as its limit, also with less
+  free, so the streams are made and the disk fills later. Then the server stops accepting: a write gets no answer (`pipeline.log.unavailable`), also after
+  space is there again, until the server is restarted. Every acknowledged record is kept. Health warns long before: free space of the
+  data, log and event-log folders below 15 % or 20 GB is a warning, 5 % or 5 GB an error (HLT);
 - NATS not reachable → retried for `Log:AppendTimeout` (log 1602), then `pipeline.log.unavailable`;
 - **cluster still forming** (CLU §5): JetStream answers `10005 no suitable peers for placement` to
   the creation or update of a stream until the meta leader has heard from enough peers. The node
@@ -123,7 +136,7 @@ phase `Infrastructure`, order 20) creates or updates the streams idempotently, `
   cluster too small for `Log:Replicas` answers the same and fails after the same time. Every other
   refusal fails at once (`pipeline.stream.incompatible`);
 - **lack of storage in a cluster**: an update answers 10047, a creation 10005. 10005 is treated like
-  10047 (size halved down to the floor, then `pipeline.stream.incompatible`) only when its
+  10047 (smaller sizes down to the floor, then `pipeline.stream.no_room`) only when its
   description names `insufficient storage` and neither `peer offline` nor `miscellaneous issue`
   (compared ignoring case). A server counts a peer it has not heard from under one of those two,
   never as short of storage, so a forming cluster never reduces the size. Any other text is waited
@@ -131,8 +144,8 @@ phase `Infrastructure`, order 20) creates or updates the streams idempotently, `
 - **reservations in a cluster** (T9.02j, #461): the meta leader places a stream by what each server last reported, and a server reports
   a changed reservation at most once a second. Streams created faster than that together reserved more than there is; nothing in
   JetStream refuses it, and it does not go away: then `WP_LOG` fits at no size (10005 `insufficient storage`), the node does not start,
-  and an update to a smaller size is refused too (10047). So with `Log:Replicas` > 1 the node waits 2 s before it creates a stream after the first
-  one, also when another node created the one before. Only the first start of a cluster waits (4 s in all). The wait is fixed because the
+  and an update to a smaller size is refused too (10047). So with copies the node waits 2 s before it plans beside
+  streams that are there, 2 s after the reservation of the plan is gone, and 2 s before existing streams grow. Only a start that makes streams waits. The wait is fixed because the
   state cannot be asked for: a client without the system account sees neither the limit of a server nor what the meta leader knows of it.
   **A cluster that already has too much reserved** does not recover by waiting. The operator raises `max_file_store` on every NATS server
   above the sum of the reservations (`reserved_storage` in `/jsz`) and restarts the servers; the streams and their records stay. The
@@ -1090,6 +1103,7 @@ A setting out of range stops the start (exit code 78, HST §4).
 | `pipeline.observation.superseded` | Conflict | Cluster (§8.1): the connection runs on another node now, which reads the present values itself |
 | `cluster.fence.stale_token` | Conflict | Cluster (CLU §5): another writer appended to the partition; this node is fenced out |
 | `pipeline.stream.incompatible` | Internal | Existing stream conflicts in a setting that cannot be changed, or JetStream has no storage for it (start-up, §5.1) |
+| `pipeline.stream.no_room` | Internal | JetStream has less room than the streams need at least: args `needed` (bytes), `neededGb` (rounded up to 0.1), `streams` (start-up, §5.1) |
 | `pipeline.stream.too_few_peers` | Unavailable | The NATS cluster could not place a stream on its replicas for 5 minutes (start-up, §5.1) |
 
 Log errors are raised as `PipelineException` (carrying the `Error`): the writer and reader
@@ -1148,6 +1162,7 @@ contracts return values, not `Result`.
 | 1683 | Warning | {Capacity} records of devices this node does not know wait for the registry; older values give way from now on |
 | 1684 | Information | No record waits for the registry any more; {Dropped} older values were given up since the node started |
 | 1685 | Warning | The registry could not be compared with the database before partitions were read again: records of a device created meanwhile may be missed |
+| 1686 | Warning | The empty stream {Stream} of the start could not be deleted; the next start does it (§5.1) |
 | 1682 | Error | Operation {Name} ({OperationId}) failed on partition {Partition} (§8.3) |
 
 Closing never fails a stop: a client that cannot write its last messages (the server does not keep up, or is gone,

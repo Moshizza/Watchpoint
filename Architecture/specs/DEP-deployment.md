@@ -117,7 +117,7 @@ the console/log and shown by `wpctl setup token`).
 | 4 Administrator | Login, password (policy meter), e-mail; MFA enrolment (TOTP QR) recommended |
 | 5 Licence | Start trial, request activation (online/offline file), or import `.wplic` |
 | 6 Deployment shape | Single node / join existing cluster (join token) / prepare for cluster (witness instructions) |
-| 7 Summary | Checks (database, NATS, certificates, ports, disk, clock), apply → service restarts into normal mode; link to desktop client download |
+| 7 Summary | Checks (database, NATS, certificates, ports, disk, clock; too little room for the event log: `pipeline.stream.no_room` with the bytes needed, PIP §5.1), apply → service restarts into normal mode; link to desktop client download |
 
 Backend `Watchpoint.Setup`: state machine persisted in `<data>/setup/state.json` (resumable),
 each step validated server-side; completion writes settings, creates DB schemas (migration
