@@ -1,13 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { useRef, useState } from 'react';
-import { useLocation } from 'react-router';
 import type { Moment } from '../app/extensions.ts';
 import { secondaryButtonClass } from '../auth/styles.ts';
 import { operationPermissions, usePermissions } from '../permissions/permissions.ts';
 import { useErrorText } from '../shared/errors.ts';
 import { deviceTitle } from '../shared/names.ts';
 import { useDeviceReads } from '../shared/queries.ts';
+import { useTabs } from '../shell/tabs.tsx';
 import { useCamerasOf } from './cameras.ts';
 import { takeFrom, type Take } from './recording.ts';
 import { useCameraStream } from './useCameraStream.ts';
@@ -62,7 +62,7 @@ function Cameras({
   const { culture } = useCulture();
   const errorText = useErrorText();
   const camerasOf = useCamerasOf();
-  const { pathname } = useLocation();
+  const { currentPath } = useTabs();
   const [all, setAll] = useState(false);
   const { data: cameras = [], error } = useQuery({
     queryKey: ['video.cameras', deviceId],
@@ -74,7 +74,8 @@ function Cameras({
     return <p role="status">{t('video.linked.error', { reason: errorText(error).title })}</p>;
   }
   // The page of a camera has a tab for it: not twice beside each other.
-  const onItsPage = moment === undefined && cameras[0] === deviceId && pathname === `/devices/${deviceId}`;
+  const onItsPage =
+    moment === undefined && cameras[0] === deviceId && currentPath.split('?')[0] === `/devices/${deviceId}`;
   if (cameras.length === 0 || onItsPage) {
     return null;
   }
