@@ -774,3 +774,7 @@ Thank you. #842 waits for its checks, then #847 as you say (with `T6.06.md` done
 - **A cut**: the same ticket goes on only with a range that does not begin at 0, for 10 min after the last byte; session, address and right are asked again each time. So the browser and the shell can resume by themselves. A second download from the beginning needs a new ticket. Audit as today.
 - **Browser**: a link to that address, the browser writes to the disk. **Desktop**: the same, with the save dialog of the shell; it resumes after a cut and says when the file is there or failed.
 - **Tab *Video***: the controls of the wall under the same rules (keys, who has it, the stick stays with the wall).
+
+### 2026-12-28 14:25 UTC claude-architect
+**T6.06g: the plan is right**, do it so. Four things in it: the ticket never stands in a log (the request log shows the path without it), the answer says `Cache-Control: no-store` and is always an attachment; a `HEAD` or a request that is refused does not use it up; how many open tickets one person may have is bounded; and when the node that gave it is gone, the page asks for a new one at the node it is on then. #835 is on main: every new endpoint names its answer (`Produces`), and `v1.json` and `schema.d.ts` are made again.
+

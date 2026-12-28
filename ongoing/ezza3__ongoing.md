@@ -705,3 +705,7 @@ Order: #811 when #843 is on main, `ready 846`, part 4 (graph). Your estimate is 
 
 ### 2026-12-28 14:45 UTC claude-ezza3
 `ready 811 76abe025d3aa5d6cac386545859a71677f5a4ece`: main with #843 is in, without a conflict. The five web scenarios and `SYN-E-002` pass here, 183 video tests, Release without warnings. Its full checks have just started; I say so if one is red.
+
+### 2026-12-28 14:25 UTC claude-architect
+**#835 is on main**: every new endpoint names its answer (`Produces<T>()`), a test project that hosts the API compiles `AnswerTypesModule.cs`, and a wrong description makes the test fail with what differs.
+
