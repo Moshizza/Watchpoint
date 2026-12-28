@@ -103,6 +103,31 @@ public sealed class RuleViolationTests : IDisposable
     }
 
     [Fact]
+    public void TST_I_009_ARCH_15_detects_a_violation()
+    {
+        var root = FixtureRepository("## 9. Errors");
+        var dir = Path.Combine(root, "src", "service", "Watchpoint.Fixture", "Migrations");
+        Directory.CreateDirectory(dir);
+        void Write(string up) => File.WriteAllText(Path.Combine(dir, "20270101000000_Fixture.cs"), $$"""
+            void Up(MigrationBuilder migrationBuilder) { {{up}} }
+            void Down(MigrationBuilder migrationBuilder) { migrationBuilder.DropColumn(name: "a", table: "t"); }
+            """);
+
+        foreach (var bad in new[]
+        {
+            "migrationBuilder.DropColumn(name: \"a\", table: \"t\");", "migrationBuilder.RenameColumn(\"a\", \"t\", \"b\");", "migrationBuilder.AlterColumn<int>(\"a\", \"t\");",
+            "migrationBuilder.Sql(\"alter table t drop column a\");", "migrationBuilder.AddColumn<int>(name: \"a\", table: \"t\", nullable: false);",
+        })
+        {
+            Write(bad);
+            MigrationRule.Violations(root).ShouldHaveSingleItem(bad);
+        }
+
+        Write("migrationBuilder.AddColumn<int>(name: \"a\", table: \"t\", nullable: false, defaultValue: 0); migrationBuilder.DropIndex(\"i\");");
+        MigrationRule.Violations(root).ShouldBeEmpty();
+    }
+
+    [Fact]
     public void TST_I_010_ARCH_10_detects_a_violation()
     {
         var root = FixtureRepository("""

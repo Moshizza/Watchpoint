@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Identity.Contracts;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Secrets.Contracts;
 
@@ -140,7 +141,7 @@ internal sealed class ClusterJoin(
             return CommonErrors.ValidationFailed([CommonErrors.InvalidFormatAt("/publicKey", "ECDH P-256 public key")]);
         }
 
-        if (request.Version != node.Version)
+        if (!VersionCompatibility.WorkTogether(request.Version, node.Version))
         {
             return ClusterErrors.VersionIncompatible(node.Version, request.Version!);
         }
