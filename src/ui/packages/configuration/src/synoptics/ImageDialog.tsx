@@ -1,6 +1,6 @@
 import { useT } from '@watchpoint/i18n';
 import { useOperation } from '@watchpoint/operation';
-import { num } from '@watchpoint/operation/synoptics';
+import { num, pictureSize } from '@watchpoint/operation/synoptics';
 import { useEffect, useId, useRef, useState } from 'react';
 import { fieldClass } from '../registry/fields.tsx';
 import { PageError } from '../shared/ConfigPage.tsx';
@@ -15,20 +15,13 @@ const largest = 50 * 1024 * 1024;
 /** The box as drawn, or as much of it as the picture fills with its own proportions. */
 async function fitted(element: NewElement, file: File): Promise<NewElement> {
   try {
-    const { width, height, close } = await createImageBitmap(file).then((picture) => ({
-      width: picture.width,
-      height: picture.height,
-      close: () => {
-        picture.close();
-      },
-    }));
-    close();
+    const { width, height } = await pictureSize(file);
     const [w, h] = [num(element.w, 0), num(element.h, 0)];
     const scale = Math.min(w / width, h / height);
     const side = (length: number) => Math.max(1, Math.round(length * scale * 100) / 100);
     return scale > 0 && Number.isFinite(scale) ? { ...element, w: side(width), h: side(height) } : element;
   } catch {
-    // Not known here, as for a drawing in SVG: it is pulled into shape on the plan.
+    // Its size cannot be told here: it is pulled into shape on the plan.
     return element;
   }
 }
@@ -37,11 +30,17 @@ async function fitted(element: NewElement, file: File): Promise<NewElement> {
 export function ImageDialog({ element, disabled, onAdd, onClose }: AddProps) {
   const t = useT('app');
   const { api } = useOperation();
-  const id = useId();
+  const field = useId();
   const [file, setFile] = useState<File>();
   const [error, setError] = useState<unknown>();
   const [part, setPart] = useState<number>();
+  /** Sent and complete, while the plan cannot be changed. */
+  const [stored, setStored] = useState<NewElement>();
   const sending = useRef<AbortController>(undefined);
+  const locked = useRef(disabled);
+  useEffect(() => {
+    locked.current = disabled;
+  }, [disabled]);
   // Closed or gone: nothing is sent any more, and the server is told.
   useEffect(
     () => () => {
@@ -58,10 +57,18 @@ export function ImageDialog({ element, disabled, onAdd, onClose }: AddProps) {
     setPart(0);
     try {
       const sent = { content: picture, name: picture.name, category: 'synoptic.plan', contentType: picture.type };
-      const stored = await uploadFile(api, sent, setPart, stop.signal);
+      const id = await uploadFile(api, sent, setPart, stop.signal);
       const placed = await fitted(element, picture);
-      if (!stop.signal.aborted) {
-        onAdd({ ...placed, file: stored });
+      const complete = { ...placed, file: id };
+      if (stop.signal.aborted) {
+        return;
+      }
+      if (locked.current) {
+        // The lock was lost meanwhile: it is added when the plan can be changed again, without sending it anew.
+        setStored(complete);
+        setPart(undefined);
+      } else {
+        onAdd(complete);
       }
     } catch (failure) {
       if (!stop.signal.aborted) {
@@ -73,23 +80,27 @@ export function ImageDialog({ element, disabled, onAdd, onClose }: AddProps) {
   return (
     <AddDialog
       title={t('config.synoptics.draw.newImage')}
-      ready={file !== undefined && !wrong && part === undefined && !disabled}
+      ready={file !== undefined && !wrong && part === undefined}
+      disabled={disabled}
       onClose={onClose}
       onSubmit={() => {
-        if (file !== undefined) {
+        if (stored !== undefined) {
+          onAdd(stored);
+        } else if (file !== undefined) {
           void send(file);
         }
       }}
     >
-      <label htmlFor={id}>{t('config.synoptics.draw.picture')}</label>
+      <label htmlFor={field}>{t('config.synoptics.draw.picture')}</label>
       <input
-        id={id}
+        id={field}
         type="file"
         accept={kinds.join()}
         className={fieldClass}
         disabled={part !== undefined}
         onChange={(event) => {
           setFile(event.target.files?.[0]);
+          setStored(undefined);
           setError(undefined);
         }}
       />

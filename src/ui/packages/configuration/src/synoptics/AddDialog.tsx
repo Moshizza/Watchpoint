@@ -17,12 +17,15 @@ export function AddDialog(props: {
   title: string;
   /** Everything it needs is there. */
   ready: boolean;
+  /** The plan cannot be changed now. */
+  disabled: boolean;
   onSubmit(): void;
   onClose(): void;
   children: ReactNode;
 }) {
   const t = useT('app');
   const form = useId();
+  const ready = props.ready && !props.disabled;
   return (
     <Dialog
       title={props.title}
@@ -33,7 +36,7 @@ export function AddDialog(props: {
           <button type="button" className={buttonClass} onClick={props.onClose}>
             {t('form.cancel')}
           </button>
-          <button type="submit" form={form} className={primaryButtonClass} disabled={!props.ready}>
+          <button type="submit" form={form} className={primaryButtonClass} disabled={!ready}>
             {t('config.synoptics.draw.add')}
           </button>
         </>
@@ -44,12 +47,13 @@ export function AddDialog(props: {
         className="flex flex-col gap-3 text-sm"
         onSubmit={(event) => {
           event.preventDefault();
-          if (props.ready) {
+          if (ready) {
             props.onSubmit();
           }
         }}
       >
         {props.children}
+        <p role="status">{props.disabled ? t('config.synoptics.draw.waits') : ''}</p>
       </form>
     </Dialog>
   );

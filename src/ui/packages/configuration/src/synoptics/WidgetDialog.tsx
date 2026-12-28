@@ -40,7 +40,8 @@ export function WidgetDialog({ element, disabled, onAdd, onClose }: AddProps) {
   return (
     <AddDialog
       title={t('config.synoptics.draw.newWidget')}
-      ready={held !== undefined && !disabled}
+      ready={held !== undefined}
+      disabled={disabled}
       onClose={onClose}
       onSubmit={() => {
         onAdd({ ...element, widget: kind, ...held });

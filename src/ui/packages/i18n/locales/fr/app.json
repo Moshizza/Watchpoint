@@ -1720,7 +1720,8 @@
         },
         "picture": "Image (PNG, JPEG ou SVG, 50 Mo au maximum)",
         "noPicture": "Ce fichier n’est pas une image PNG, JPEG ou SVG de 50 Mo au maximum.",
-        "sending": "Envoi de l’image"
+        "sending": "Envoi de l’image",
+        "waits": "Le plan ne peut pas être modifié pour le moment. Votre saisie reste ici jusque-là."
       },
       "arrange": {
         "title": "Disposer",
