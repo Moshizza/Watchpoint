@@ -32,6 +32,9 @@ public static class PipelineErrors
     /// <summary>Code of <see cref="StreamTooFewPeers"/>.</summary>
     public const string StreamTooFewPeersCode = "pipeline.stream.too_few_peers";
 
+    /// <summary>Code of <see cref="StreamsNoRoom"/>.</summary>
+    public const string StreamsNoRoomCode = "pipeline.stream.no_room";
+
     /// <summary>Code of <see cref="ObservationMalformed"/>.</summary>
     public const string ObservationMalformedCode = "pipeline.observation.malformed";
 
@@ -132,4 +135,16 @@ public static class PipelineErrors
     /// <returns>The error (Unavailable).</returns>
     public static Error StreamTooFewPeers(string stream, int replicas, string reason) =>
         Error.Create(ErrorKind.Unavailable, StreamTooFewPeersCode, ("stream", stream), ("replicas", replicas)) with { DeveloperDetail = reason };
+
+    /// <summary>JetStream has less room than the smallest sizes of the streams need.</summary>
+    /// <param name="needed">The bytes the streams need at least; less than that is free.</param>
+    /// <param name="streams">How many streams need them.</param>
+    /// <param name="reason">The refusal of JetStream (for developers).</param>
+    /// <returns>The error (Internal).</returns>
+    public static Error StreamsNoRoom(long needed, int streams, string reason) =>
+        Error.Create(ErrorKind.Internal, StreamsNoRoomCode, ("needed", needed), ("streams", streams)) with
+        {
+            DeveloperDetail = $"JetStream cannot reserve {needed} bytes, the least for {streams} stream(s); less than that is free: {reason}. Raise max_file_store on every "
+                + "NATS server and restart them (the bundled server takes 20 % of the free disk: free or add disk space); no data is lost.",
+        };
 }

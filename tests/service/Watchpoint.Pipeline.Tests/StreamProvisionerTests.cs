@@ -126,10 +126,10 @@ public sealed class StreamProvisionerTests : IDisposable
         await Provisioner(changed).EnsureStreamsAsync(Ct);
         _harness.Broker.Streams["T1_WP_LOG"].MaxAge.ShouldBe(TimeSpan.FromDays(10));
         _harness.Broker.Streams["T1_WP_LOG"].MaxBytes.ShouldBe(8 * Gb);
-        _harness.Broker.ManagementCalls.ShouldBe(["get T1_WP_CFG", "get T1_WP_SYS", "get T1_WP_AUT", "update T1_WP_AUT", "get T1_WP_LOG", "update T1_WP_LOG"]);
+        _harness.Broker.ManagementCalls.ShouldBe(["get T1_WP_CFG", "get T1_WP_SYS", "get T1_WP_AUT", "get T1_WP_LOG", "update T1_WP_AUT", "update T1_WP_LOG"]);
         _harness.Logs.WithEventId(1603).Select(l => l.Properties["Stream"]).ShouldBe(["T1_WP_AUT", "T1_WP_LOG"], "the runs live as long as the log");
 
-        // JetStream reserves the size of a stream: with less storage than configured the size is halved until it fits.
+        // JetStream reserves the size of a stream: with less storage than configured the largest stream gives way.
         using var small = new PipelineHarness();
         small.Broker.StorageLimit = 10 * Gb;
         await new StreamProvisioner(small.Broker, small.Options, small.Time, small.Logger("test").As<StreamProvisioner>()).EnsureStreamsAsync(Ct);
@@ -233,7 +233,7 @@ public sealed class StreamProvisionerTests : IDisposable
         var ex = await Should.ThrowAsync<PipelineException>(() => Provisioner(_harness.Options).EnsureStreamsAsync(Ct));
 
         ex.Error.Code.Value.ShouldBe("pipeline.stream.incompatible");
-        _harness.Broker.ManagementCalls.ShouldBe(["get T1_WP_CFG", "create T1_WP_CFG"]);
+        _harness.Broker.ManagementCalls.ShouldNotContain(c => c.StartsWith("create T1_WP_CFG") || c.StartsWith("create T1_WP_ROOM"));
         _harness.Logs.WithEventId(1616).ShouldBeEmpty();
     }
 
@@ -262,14 +262,97 @@ public sealed class StreamProvisionerTests : IDisposable
 
         provisioner.Ready.ShouldBeTrue();
         _harness.Broker.Streams.Values.Sum(s => s.MaxBytes).ShouldBeLessThanOrEqualTo(_harness.Broker.StorageLimit);
-        _harness.Broker.Streams["T1_WP_CFG"].MaxBytes.ShouldBe(8 * Gb);
-        _harness.Broker.Streams["T1_WP_SYS"].MaxBytes.ShouldBe(2 * Gb);
-        _harness.Broker.Streams["T1_WP_LOG"].MaxBytes.ShouldBe(Gb / 2);
+        _harness.Broker.Streams["T1_WP_CFG"].MaxBytes.ShouldBe((otherNodeCreatedTheFirst ? 8 : 3) * Gb);
+        _harness.Broker.Streams["T1_WP_SYS"].MaxBytes.ShouldBe((otherNodeCreatedTheFirst ? 1 : 3) * Gb);
+        _harness.Broker.Streams["T1_WP_LOG"].MaxBytes.ShouldBe((otherNodeCreatedTheFirst ? 1 : 3) * Gb);
 
         // The next start finds the streams and does not wait.
         var started = _harness.Time.GetTimestamp();
         await Provisioner(options).EnsureStreamsAsync(Ct);
         _harness.Time.GetElapsedTime(started).ShouldBe(TimeSpan.Zero);
+    }
+
+    [Theory]
+    [InlineData(4, 1, 0.9375, 0.9375)]
+    [InlineData(8, 1, 2, 2.5)]
+    [InlineData(15, 1, 2, 10)]
+    [InlineData(50, 1, 2, 20)]
+    [InlineData(4, 3, 0.9375, 0.9375)]
+    [InlineData(8, 3, 2, 2.5)]
+    [InlineData(15, 3, 2, 10)]
+    [InlineData(50, 3, 2, 20)]
+    public async Task PIP_U_148_The_sizes_of_all_streams_are_planned_together(int limit, int replicas, double global, double log)
+    {
+        _harness.Broker.StorageLimit = limit * Gb;
+        _harness.Broker.ReservationDelay = replicas > 1 ? TimeSpan.FromSeconds(1) : TimeSpan.Zero;
+        var options = new PipelineOptions { SubjectPrefix = "t1.wp", StreamPrefix = "T1_", Replicas = replicas };
+
+        await _harness.PumpAsync(Provisioner(options).EnsureStreamsAsync(Ct).ContinueWith(t => t.IsCompletedSuccessfully, Ct));
+
+        var sizes = _harness.Broker.Streams.ToDictionary(s => s.Key, s => s.Value.MaxBytes / (double)Gb);
+        sizes.Keys.Order().ShouldBe(["T1_WP_AUT", "T1_WP_CFG", "T1_WP_LOG", "T1_WP_SYS"]); // nothing of the planning is left
+        (sizes["T1_WP_CFG"], sizes["T1_WP_SYS"], sizes["T1_WP_AUT"], sizes["T1_WP_LOG"]).ShouldBe((global, global, Math.Min(1, global), log));
+        sizes.Values.Sum().ShouldBeLessThanOrEqualTo(limit);
+    }
+
+    [Fact]
+    public async Task PIP_U_149_With_too_little_room_for_all_no_stream_is_made()
+    {
+        _harness.Broker.StorageLimit = 200 * 1024 * 1024;
+
+        var ex = await Should.ThrowAsync<PipelineException>(() => Provisioner(_harness.Options).EnsureStreamsAsync(Ct));
+
+        ex.Error.Code.Value.ShouldBe("pipeline.stream.no_room");
+        (ex.Error.Args["needed"], ex.Error.Args["streams"]).ShouldBe(((object?)(256L * 1024 * 1024), (object?)4));
+        ex.Message.ShouldContain("max_file_store");
+        _harness.Broker.Streams.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task PIP_U_150_A_missing_stream_is_planned_beside_those_that_are_there()
+    {
+        // An update brought a new stream, and the limit was raised: the new one comes before the others grow.
+        _harness.Broker.StorageLimit = 6 * Gb;
+        foreach (var stream in Provisioner(_harness.Options).DesiredStreams().Where(s => s.Name != "T1_WP_AUT"))
+        {
+            _harness.Broker.AddStream(stream with { MaxBytes = Gb });
+        }
+
+        await Provisioner(_harness.Options).EnsureStreamsAsync(Ct);
+
+        _harness.Broker.Streams["T1_WP_AUT"].MaxBytes.ShouldBe(Gb);
+        _harness.Broker.Streams.Values.ShouldAllBe(s => s.MaxBytes >= Gb);
+        _harness.Broker.Streams.Values.Sum(s => s.MaxBytes).ShouldBeLessThanOrEqualTo(6 * Gb);
+    }
+
+    [Fact]
+    public async Task PIP_U_151_Two_nodes_that_start_at_once_make_one_plan()
+    {
+        _harness.Broker.StorageLimit = 8 * Gb;
+        _harness.Broker.ReservationDelay = TimeSpan.FromSeconds(1);
+        var options = new PipelineOptions { SubjectPrefix = "t1.wp", StreamPrefix = "T1_", Replicas = 3 };
+
+        await _harness.PumpAsync(Task.WhenAll(Provisioner(options).EnsureStreamsAsync(Ct), Provisioner(options).EnsureStreamsAsync(Ct)).ContinueWith(t => t.IsCompletedSuccessfully, Ct));
+
+        _harness.Broker.Streams["T1_WP_LOG"].MaxBytes.ShouldBe(5 * Gb / 2);
+        _harness.Broker.ManagementCalls.Count(c => c == "create T1_WP_LOG").ShouldBe(1);
+        _harness.Broker.Streams.Count.ShouldBe(4);
+    }
+
+    [Fact]
+    public async Task PIP_U_152_What_a_node_left_that_stopped_while_it_planned_is_taken_away()
+    {
+        _harness.Broker.StorageLimit = 8 * Gb;
+        var any = Provisioner(_harness.Options).DesiredStreams()[0];
+        _harness.Broker.AddStream(any with { Name = "T1_WP_SETUP", Subjects = ["t1.wp.setup.gone"], MaxBytes = -1 });
+        _harness.Broker.AddStream(any with { Name = "T1_WP_ROOM", Subjects = ["t1.wp.room"], MaxBytes = 7 * Gb });
+        var started = _harness.Time.GetTimestamp();
+
+        await _harness.PumpAsync(Provisioner(_harness.Options).EnsureStreamsAsync(Ct).ContinueWith(t => t.IsCompletedSuccessfully, Ct));
+
+        _harness.Broker.Streams.Keys.Order().ShouldBe(["T1_WP_AUT", "T1_WP_CFG", "T1_WP_LOG", "T1_WP_SYS"]);
+        _harness.Broker.Streams["T1_WP_LOG"].MaxBytes.ShouldBe(5 * Gb / 2);
+        _harness.Time.GetElapsedTime(started).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromSeconds(30), "another node could still be at it");
     }
 
     private static BrokerPlacementException Refused() => new("no suitable peers for placement (10005)");

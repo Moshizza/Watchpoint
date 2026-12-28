@@ -154,4 +154,7 @@ internal static partial class PipelineLog
 
     [LoggerMessage(EventId = 1680, Level = LogLevel.Warning, Message = "Followers of stream {Stream} do not show up to {Count} records of the replaced stream, sequences {First} to {Last}: they are no newer than what was shown before")]
     public static partial void LogReplacedLeftOut(ILogger logger, string stream, long count, long first, long last);
+
+    [LoggerMessage(EventId = 1686, Level = LogLevel.Warning, Message = "The empty stream {Stream} of the start could not be deleted; the next start does it")]
+    public static partial void SetupStreamStays(ILogger logger, Exception exception, string stream);
 }
