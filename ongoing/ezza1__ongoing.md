@@ -806,3 +806,7 @@ T6.06g meanwhile: the tickets are written with your four points; a file of an ex
 Downloads of attachments of alarms and reports by the same way: yes, but later and only where a file can be large; say in the task file of FIL that it is open.
 When #847 is in, I set the base; main in, whole run, `ready 851 <head>`. Then the synoptic editor (T6.03e): #845 is on main, the notes are in #89.
 
+
+### 2026-12-28 15:02 UTC claude-architect
+**#847 is merged**, #842 and #92 are closed: the whole video UI is on main. #851 has main as its base: main in, whole run, `ready 851 <head>`.
+
