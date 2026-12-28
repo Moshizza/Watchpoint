@@ -17,6 +17,7 @@
     "reconnecting": "Reconnecting",
     "disconnected": "Disconnected",
     "tooMany": "This session has live data in as many tabs as it may. Close another one to see live data here.",
+    "slow": "The connection is slow. Some updates are grouped.",
     "lastUpdateAt": "Last update at {time}"
   },
   "nav": {
@@ -929,6 +930,16 @@
     "tabs": "Tabs",
     "closeTab": "Close tab",
     "newTab": "New tab",
+    "split": {
+      "label": "Panels side by side",
+      "1": "One panel",
+      "2": "Two panels",
+      "4": "Four panels"
+    },
+    "toggleNavigator": "Open or close the navigator",
+    "toggleContext": "Open or close the selection details",
+    "smallScreen": "This screen is small for Watchpoint. A tablet or a computer shows more at once.",
+    "closeNotice": "Close the notice",
     "navigator": "Navigator",
     "context": "Selection details",
     "live": {

@@ -17,6 +17,7 @@
     "reconnecting": "Reconnexion en cours",
     "disconnected": "Déconnecté",
     "tooMany": "Cette session reçoit déjà les données en direct dans le nombre maximal d'onglets. Fermez-en un pour les voir ici.",
+    "slow": "La connexion est lente. Certaines mises à jour sont regroupées.",
     "lastUpdateAt": "Dernière mise à jour à {time}"
   },
   "nav": {
@@ -929,6 +930,16 @@
     "tabs": "Onglets",
     "closeTab": "Fermer l'onglet",
     "newTab": "Nouvel onglet",
+    "split": {
+      "label": "Panneaux côte à côte",
+      "1": "Un panneau",
+      "2": "Deux panneaux",
+      "4": "Quatre panneaux"
+    },
+    "toggleNavigator": "Ouvrir ou fermer le navigateur",
+    "toggleContext": "Ouvrir ou fermer les détails de la sélection",
+    "smallScreen": "Cet écran est petit pour Watchpoint. Une tablette ou un ordinateur en montre davantage.",
+    "closeNotice": "Fermer l'avis",
     "navigator": "Navigateur",
     "context": "Détails de la sélection",
     "live": {
