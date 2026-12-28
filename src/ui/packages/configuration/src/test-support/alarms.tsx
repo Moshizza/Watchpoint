@@ -208,10 +208,12 @@ class FakeEditor implements CelEditorInstance {
   readonly textarea: HTMLTextAreaElement;
   readonly listeners = new Set<() => void>();
   readOnly = false;
+  readonly theme: string;
   readonly model: CelModel;
 
   constructor(container: HTMLElement, options: Record<string, unknown>) {
     this.textarea = document.createElement('textarea');
+    this.theme = String(options['theme'] ?? '');
     this.textarea.value = String(options['value'] ?? '');
     this.textarea.setAttribute('aria-label', String(options['ariaLabel'] ?? ''));
     this.textarea.dataset['language'] = String(options['language'] ?? '');
@@ -280,6 +282,8 @@ export interface FakeMonaco {
   >;
   hover: Map<string, { provideHover(model: CelModel, position: CelPosition): unknown }>;
   markers: Map<CelModel, CelMarker[]>;
+  /** Those that were set, the last one counts. */
+  themes: string[];
 }
 
 /** A Monaco stand-in for jsdom: records what the CEL language registers and the markers set. */
@@ -291,6 +295,7 @@ export function fakeMonaco(): FakeMonaco {
     completion: new Map(),
     hover: new Map(),
     markers: new Map(),
+    themes: [],
   };
   const runtime: MonacoRuntime = {
     languages: {
@@ -312,6 +317,9 @@ export function fakeMonaco(): FakeMonaco {
     editor: {
       setModelMarkers: (model, _owner, markers) => {
         fake.markers.set(model, markers);
+      },
+      setTheme: (name) => {
+        fake.themes.push(name);
       },
       create: (container, options) => {
         const editor = new FakeEditor(container, options);

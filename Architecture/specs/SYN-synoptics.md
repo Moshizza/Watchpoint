@@ -340,11 +340,14 @@ are workspaces. Until then a tile says that video is not available and such a li
   (the lower one below the upper one), up to 10 limits with their colours, decimals and the text around a value.
   **Camera view** (`DeviceDialog.tsx`): drawn from the camera to where it looks. The angle of view the registry has goes into the plan by itself, its direction and range only when that is asked for:
   up on a plan need not be north, and the range, in metres, needs a plan with a scale. What the registry has later does not reach the plan.
-  **Buttons and series** (T6.03d5): command button, automation button, and the widgets chart and video tile. A command button offers only the commands the type of the device has, an automation button
-  those that can be started by hand, and their forms say that whoever presses them needs the right.
+  **Buttons** (T6.03d5, `CommandDialog.tsx`, `AutomationDialog.tsx`). A command button offers the commands the type of its device has, with their parameters, its text and the question before it; an
+  automation button those that are started by hand, with theirs. Both say that what the button may do is decided when it is pressed, by the rights of whoever presses it. A button for a group keeps its
+  group until a device is chosen, one for an automation that is not offered keeps that.
+  **Chart and video tile** are kinds of the widget: a chart has up to 20 recorded numbers, each with a name, at first that of its device. A video tile and a camera view offer cameras only
+  (devices whose type has `video`); a device that is written there stays.
   A text asks for its words first, a link for its plan, location or address, a widget for its kind and what that one cannot be without, an image for its
   picture (sent as `synoptic.plan`, put into the drawn box with its own proportions). While the plan cannot be changed the dialog keeps what was entered or sent. Addresses are checked against the list of the server before the draft is;
-  when the list cannot be read only their form is. Chart and video tile come with the devices panel, links to a workspace with the workspaces. Zones do not snap to lines of the background.
+  when the list cannot be read only their form is. Links to a workspace come with the workspaces. Zones do not snap to lines of the background.
 - **Corners** (`corners.ts`). Each corner of a line, polygon or zone has a handle, up to 60 of them; pulled, it goes to the grid and the other elements. By number
   every corner can be moved, one added in the middle of what follows, and one removed as long as enough are left (three of an area, two of a line).
 - **Placing.** What is moved goes to the sides and middles of the elements that stay, within 6 pixels of the screen, with a guide that joins the

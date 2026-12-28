@@ -32,8 +32,16 @@ export interface CelEditorInstance {
 export interface MonacoRuntime extends MonacoApi {
   editor: MonacoApi['editor'] & {
     create(container: HTMLElement, options: Record<string, unknown>): CelEditorInstance;
+    /** For all editors on the page. */
+    setTheme(name: string): void;
   };
 }
+
+/** The colours of the editor that go with those of the page (`applyTheme`). */
+const themeNow = () => {
+  const theme = document.documentElement.dataset['theme'];
+  return theme === 'light' ? 'vs' : theme === 'high-contrast' ? 'hc-black' : 'vs-dark';
+};
 
 export type MonacoLoader = () => Promise<MonacoRuntime>;
 
@@ -183,6 +191,7 @@ export function CelEditor(props: {
         const instance = runtime.editor.create(container.current, {
           value: latest.current.value,
           language: celLanguageId,
+          theme: themeNow(),
           readOnly: latest.current.readOnly === true,
           minimap: { enabled: false },
           lineNumbers: 'off',
@@ -233,6 +242,20 @@ export function CelEditor(props: {
       element?.removeEventListener('keydown', keep);
     };
   }, []);
+
+  useEffect(() => {
+    if (!ready) {
+      return undefined;
+    }
+    const follow = () => monaco.current?.editor.setTheme(themeNow());
+    // The page may have changed while the editor was loaded.
+    follow();
+    const observer = new MutationObserver(follow);
+    observer.observe(document.documentElement, { attributeFilter: ['data-theme'] });
+    return () => {
+      observer.disconnect();
+    };
+  }, [ready]);
 
   // A value set from outside (the condition builder, a reload) replaces the editor's text.
   useEffect(() => {

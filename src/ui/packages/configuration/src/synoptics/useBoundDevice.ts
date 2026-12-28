@@ -10,6 +10,8 @@ import { useRegistryApi } from '../registry/queries.ts';
 const notInPlans = ['attributes', 'tags', 'location', 'maintenance', 'enabled', 'inSchedule', 'event'];
 const noProperties: ReadonlyMap<string, PropertyInfo> = new Map();
 
+const noCommands: NonNullable<TypeDefinition['commands']> = {};
+
 /** Whether a condition holds now; `unknown` when that cannot be said, `wrong` when it cannot be worked out at all. */
 export type Now = 'yes' | 'no' | 'unknown' | 'wrong';
 
@@ -54,6 +56,7 @@ export function useBoundDevice(device: string | undefined) {
       ),
     [definition],
   );
+  const commands = definition?.commands ?? noCommands;
   /** The answer the viewer would give (spec SYN §4.2). */
   const judge = useCallback(
     (when: unknown): Now => {
@@ -77,7 +80,17 @@ export function useBoundDevice(device: string | undefined) {
     env,
     properties,
     unrecorded,
+    commands,
     judge,
   };
+}
+/** A device as the registry has it. */
+export function useDevice(device: string | undefined) {
+  const registry = useRegistryApi();
+  return useQuery({
+    queryKey: ['config', 'synoptics', 'device', device],
+    enabled: device !== undefined,
+    queryFn: () => registry.device(device ?? ''),
+  });
 }
 export type BoundDevice = ReturnType<typeof useBoundDevice>;

@@ -56,15 +56,20 @@ export function useProcedureRecords() {
   return useQuery({ queryKey: alarmKeys.procedures, queryFn: () => alarms.procedures() });
 }
 
+interface ManualAutomation {
+  id: string;
+  name: LocalizedName;
+  trigger: string;
+  parameters?: { name: string; type: string; required: boolean }[];
+}
+
 /** The automations a person can start, for a procedure step; none when the caller may not see them. */
 export function useManualAutomations() {
   const { api } = useOperation();
   return useQuery({
     queryKey: ['alarms', 'manualAutomations'],
     queryFn: async () =>
-      (
-        await api.send<{ id: string; name: LocalizedName; trigger: string }[]>('GET', '/api/v1/automations')
-      ).body.filter((a) => a.trigger === 'manual'),
+      (await api.send<ManualAutomation[]>('GET', '/api/v1/automations')).body.filter((a) => a.trigger === 'manual'),
     retry: false,
   });
 }

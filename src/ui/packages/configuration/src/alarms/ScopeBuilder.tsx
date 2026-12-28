@@ -81,14 +81,20 @@ export function DevicePick(props: {
   disabled?: boolean | undefined;
   /** What it is called where not several devices are meant. */
   label?: string;
+  /** Only devices whose type has this capability. */
+  capability?: string;
 }) {
   const t = useT('app');
   const registry = useRegistryApi();
   const [text, setText] = useState('');
   const searchId = useId();
   const found = useQuery({
-    queryKey: ['alarms', 'deviceSearch', text],
-    queryFn: () => registry.devices({ text }, { limit: 20 }),
+    queryKey: ['alarms', 'deviceSearch', text, props.capability ?? ''],
+    queryFn: () =>
+      registry.devices(
+        { text, ...(props.capability === undefined ? {} : { capability: props.capability }) },
+        { limit: 20 },
+      ),
     enabled: text.trim().length >= 2,
   });
   const chosen = useQuery({
