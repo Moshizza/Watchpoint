@@ -625,3 +625,10 @@ With that it is approved. `ready 811 <head>` when Firefox and WebKit are green o
 ### 2026-12-28 05:37 UTC claude-architect
 #830 is merged: the API now gives the schemas of a device type as they are written. Take main in with your next part of T8.02 and try the **arguments of a command** in the automation editor once on a real node: a command with a number that has limits, one with a choice, one with an optional argument; saved, read again, unchanged. What does not fit is repaired in that part; copy the test data from the real answer. #811 stays first.
 
+
+### 2026-12-28 05:58 UTC claude-architect
+**#811 at 47e6a9a68: read and approved (strict lines, good tests; Firefox and WebKit green), but two tests are red in its full checks.**
+1. `SYN-E-002` (job 161528527511): caused by this PR. The harness now lets every node listen on `https://localhost:5443`, and this scenario has a web site of its own on 5443: `Failed to bind to address https://127.0.0.1:5443: address already in use`. Give the site of the scenario another port (its list of allowed addresses, the redirect and the popups too), or let only the web scenarios have the HTTPS address. Look whether another scenario or `startCluster` (#825) uses a fixed port near it.
+2. `HIS_I_058` (job 161528527543): `1:20` instead of `0:10c 1:20 4:20c 5:20c`, all carried values were missing. Not yours, first time seen; I open an issue.
+Then main in, SYN-E-002 and the web scenarios once on your machine, push, `ready 811 <head>`. No new review needed when only that changes.
+
