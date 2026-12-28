@@ -242,7 +242,7 @@ public sealed class IdentitySecurityTests : IDisposable
     }
 
     [Fact]
-    public async Task IDN_U_108_Concurrent_refresh_with_one_token_rotates_once_and_revokes_the_session()
+    public async Task IDN_U_108_Concurrent_refresh_with_one_token_rotates_once_and_the_session_goes_on()
     {
         await _harness.UserDirectory.CreateAsync(new NewUser("race.user", "Race User"), Password, _systemCtx, Ct);
         var signed = (SignInOutcome.Signed)(await _harness.CreateAuthService().SignInLocalAsync(new SignInRequest("race.user", Password, _desktop), Ct)).Value;
@@ -252,12 +252,15 @@ public sealed class IdentitySecurityTests : IDisposable
             () => _harness.RefreshStore.RotateRefreshTokenAsync(token, _desktop, Ct), Ct)));
 
         results.Count(r => r.IsSuccess).ShouldBe(1);
-        results.Where(r => !r.IsSuccess).ShouldAllBe(r => r.Error.Code.Value == "identity.refresh.reused");
-        _harness.SessionRegistry.IsRevoked(signed.Tokens.Session).ShouldBeTrue();
+        results.Where(r => !r.IsSuccess).ShouldAllBe(r => r.Error.Code.Value == "identity.refresh.superseded");
+        _harness.SessionRegistry.IsRevoked(signed.Tokens.Session).ShouldBeFalse();
 
-        // The one new token died with the session.
+        // There is one new token, and once it was used the old one is a reuse, at once.
         var winner = results.Single(r => r.IsSuccess).Value.NewToken;
-        (await _harness.RefreshStore.RotateRefreshTokenAsync(winner, _desktop, Ct)).IsSuccess.ShouldBeFalse();
+        var last = (await _harness.RefreshStore.RotateRefreshTokenAsync(winner, _desktop, Ct)).Value.NewToken;
+        (await _harness.RefreshStore.RotateRefreshTokenAsync(token, _desktop, Ct)).Error.Code.Value.ShouldBe("identity.refresh.reused");
+        _harness.SessionRegistry.IsRevoked(signed.Tokens.Session).ShouldBeTrue();
+        (await _harness.RefreshStore.RotateRefreshTokenAsync(last, _desktop, Ct)).IsSuccess.ShouldBeFalse();
 
         // Tokens are stored hashed only.
         await using var db = await _harness.DbFactory.CreateDbContextAsync(Ct);
@@ -284,13 +287,14 @@ public sealed class IdentitySecurityTests : IDisposable
         var later = (await _harness.RefreshStore.RotateRefreshTokenAsync(next, web, Ct)).Value.NewToken;
 
         // Only the same browser is taken for another tab: anybody else with a used token ends the session, at once.
-        // The same token after ten seconds is a reuse too.
+        // The same token after ten seconds is a reuse too, when its successor was used.
+        var last = (await _harness.RefreshStore.RotateRefreshTokenAsync(later, web, Ct)).Value.NewToken;
         _harness.Clock.Advance(TimeSpan.FromSeconds(10));
         (await _harness.RefreshStore.RotateRefreshTokenAsync(next, web, Ct)).Error.Code.Value.ShouldBe("identity.refresh.superseded");
         _harness.Clock.Advance(TimeSpan.FromSeconds(1));
         (await _harness.RefreshStore.RotateRefreshTokenAsync(next, web, Ct)).Error.Code.Value.ShouldBe("identity.refresh.reused");
         _harness.SessionRegistry.IsRevoked(signed.Tokens.Session).ShouldBeTrue();
-        (await _harness.RefreshStore.RotateRefreshTokenAsync(later, web, Ct)).IsSuccess.ShouldBeFalse();
+        (await _harness.RefreshStore.RotateRefreshTokenAsync(last, web, Ct)).IsSuccess.ShouldBeFalse();
 
         var second = (SignInOutcome.Signed)(await _harness.CreateAuthService().SignInLocalAsync(new SignInRequest("tabs.user", Password, web), Ct)).Value;
         (await _harness.RefreshStore.RotateRefreshTokenAsync(second.Tokens.RefreshToken, web, Ct)).IsSuccess.ShouldBeTrue();
@@ -678,6 +682,7 @@ public sealed class IdentitySecurityTests : IDisposable
         after.Value.RefreshToken.ShouldNotBe(signed.Tokens.RefreshToken);
         (await _harness.TokenService.ValidateAccessTokenAsync(after.Value.AccessToken)).IsSuccess.ShouldBeTrue();
 
+        (await during.RefreshAsync(after.Value.RefreshToken, _desktop, Ct)).IsSuccess.ShouldBeTrue();
         (await during.RefreshAsync(signed.Tokens.RefreshToken, _desktop, Ct)).Error.Code.Value.ShouldBe("identity.refresh.reused");
         _harness.SessionRegistry.IsRevoked(signed.Tokens.Session).ShouldBeTrue();
     }
@@ -705,14 +710,15 @@ public sealed class IdentitySecurityTests : IDisposable
             Ct)));
 
         results.Count(r => r.IsSuccess).ShouldBe(1);
-        results.Where(r => !r.IsSuccess).ShouldAllBe(r => r.Error.Code.Value == "identity.refresh.reused");
+        results.Where(r => !r.IsSuccess).ShouldAllBe(r => r.Error.Code.Value == "identity.refresh.superseded");
         hook.Calls.ShouldBe(1);
-        _harness.SessionRegistry.IsRevoked(signed.Tokens.Session).ShouldBeTrue();
+        _harness.SessionRegistry.IsRevoked(signed.Tokens.Session).ShouldBeFalse();
 
         // Reuse is detected before the user and admission checks, whatever they would say.
         hook.Refuse = true;
         var again = await SignedAsync(auth, "refresh.race2");
-        (await _harness.RefreshStore.RotateRefreshTokenAsync(again.Tokens.RefreshToken, _desktop, Ct)).IsSuccess.ShouldBeTrue();
+        var next = await _harness.RefreshStore.RotateRefreshTokenAsync(again.Tokens.RefreshToken, _desktop, Ct);
+        (await _harness.RefreshStore.RotateRefreshTokenAsync(next.Value.NewToken, _desktop, Ct)).IsSuccess.ShouldBeTrue();
         var before = hook.Calls;
         (await auth.RefreshAsync(again.Tokens.RefreshToken, _desktop, Ct)).Error.Code.Value.ShouldBe("identity.refresh.reused");
         hook.Calls.ShouldBe(before);

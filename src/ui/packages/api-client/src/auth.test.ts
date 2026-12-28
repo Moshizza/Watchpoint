@@ -333,3 +333,21 @@ describe('auth provider', () => {
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('UIC-U-080 the start of the app', () => {
+  it('UIC-U-080 asks once when there is nothing to wait for', async () => {
+    const good = setup('desktop', { '/api/v1/auth/refresh': tokens(1) }, 'stored');
+    expect(await Promise.all([good.auth.resume(), good.auth.resume()])).toEqual([true, true]);
+    expect(await good.auth.resume()).toBe(true);
+    expect(good.calls).toHaveLength(1);
+
+    const away = setup('desktop', { '/api/v1/auth/refresh': new NetworkError('away') }, 'stored');
+    expect(await away.auth.resume()).toBe(false);
+    expect(await away.auth.resume()).toBe(false);
+    expect(away.calls).toHaveLength(1);
+
+    const none = setup('desktop', {}, undefined);
+    expect(await none.auth.resume()).toBe(false);
+    expect(none.calls).toHaveLength(0);
+  });
+});

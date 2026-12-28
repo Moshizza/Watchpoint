@@ -286,6 +286,7 @@ export function createApiWithAuth(options: ApiWithAuthOptions): { api: ApiClient
   const lazyAuth: AuthProvider = {
     getAccessToken: () => holder.auth?.getAccessToken() ?? Promise.resolve(undefined),
     refresh: () => holder.auth?.refresh() ?? Promise.resolve(false),
+    resume: () => holder.auth?.resume() ?? Promise.resolve(false),
     signIn: (login, password) => requireAuth(holder).signIn(login, password),
     verifyMfa: (token, method, code) => requireAuth(holder).verifyMfa(token, method, code),
     beginMfaEnrolment: (token) => requireAuth(holder).beginMfaEnrolment(token),
