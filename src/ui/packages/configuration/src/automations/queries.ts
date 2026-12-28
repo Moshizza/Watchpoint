@@ -118,7 +118,11 @@ const kindOf = (document: AutomationDocument): string => {
 };
 
 /** What the expressions of an automation can name (AUT §4.1): `trigger`, `vars`, `steps`, and `device` with some triggers. */
-export function useAutomationModel(document: AutomationDocument): { env: ExpressionEnvironment; events: string[] } {
+export function useAutomationModel(document: AutomationDocument): {
+  env: ExpressionEnvironment;
+  events: string[];
+  payloadOf(event: string): string[];
+} {
   const kind = kindOf(document);
   const hasDevice = deviceTriggers.includes(kind);
   const scope = (document['trigger'] as { scope?: RuleScope } | undefined)?.scope ?? {};
@@ -131,5 +135,5 @@ export function useAutomationModel(document: AutomationDocument): { env: Express
     }),
     [hasDevice, model.types],
   );
-  return { env, events: model.events };
+  return { env, events: model.events, payloadOf: model.payloadOf };
 }
