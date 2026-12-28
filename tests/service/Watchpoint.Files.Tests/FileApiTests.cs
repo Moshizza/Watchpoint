@@ -38,7 +38,10 @@ public sealed class FileApiTests : IAsyncLifetime
     private readonly Policy _secretPolicy = new(Secret);
     private readonly Tokens _tokens = new();
     private readonly Names _names = new();
+    private readonly Sessions _sessions;
     private WebApplication _app = null!;
+
+    public FileApiTests() => _sessions = new Sessions(_h.Clock);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -51,7 +54,7 @@ public sealed class FileApiTests : IAsyncLifetime
         var services = builder.Services;
         services.AddSingleton<TimeProvider>(_h.Clock);
         services.AddSingleton<ITokenService>(_tokens);
-        services.AddSingleton<ISessionRegistry>(new NoSessions());
+        services.AddSingleton<ISessionRegistry>(_sessions);
         services.AddSingleton<IAuditSink>(_h.Audit);
         services.AddSingleton<IUserNames>(_names);
         services.AddSingleton<IFileCategories>(_h.Categories);
@@ -63,6 +66,7 @@ public sealed class FileApiTests : IAsyncLifetime
         services.AddSingleton<ISecretVault, FileHttpTests.FakeVault>();
         services.AddSingleton<FilesMetrics>();
         services.AddSingleton<DownloadAudit>();
+        services.AddSingleton<DownloadTickets>();
         services.AddSingleton<FileAccessControl>();
         services.AddSingleton<UrlSigner>();
         services.AddSingleton<FileUrlService>();
@@ -302,6 +306,149 @@ public sealed class FileApiTests : IAsyncLifetime
         File.Exists(_h.BlobPath(Hash(Png(100)))).ShouldBeTrue();
     }
 
+    private static async Task<(HttpStatusCode Status, byte[] Body, string? Code)> LoadAsync(HttpClient client, string url, long? from = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        if (from is { } first)
+        {
+            request.Headers.Range = new RangeHeaderValue(first, null);
+        }
+
+        using var response = await client.SendAsync(request, Ct);
+        return (response.StatusCode, await response.Content.ReadAsByteArrayAsync(Ct), response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable ? null : (await JsonAsync(response)).GetProperty("code").GetString());
+    }
+
+    private static async Task<string> TicketAsync(HttpClient client, FileInfo file)
+    {
+        using var response = await client.PostAsync($"/api/v1/files/{file.Id.Value}/ticket", null, Ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        response.Headers.CacheControl!.NoStore.ShouldBeTrue();
+        return (await JsonAsync(response)).GetProperty("url").GetString()!;
+    }
+
+    [Fact]
+    public async Task FIL_U_053_A_ticket_begins_one_download_and_goes_on_after_a_cut()
+    {
+        var file = await _h.PutAsync(Png(), NewPng(category: Secret));
+        var other = await _h.PutAsync(Png(41), NewPng(category: Secret));
+        using var client = Client();
+        using var browser = _app.GetTestServer().CreateClient();
+        var url = await TicketAsync(client, file);
+
+        (await LoadAsync(browser, url.Replace(file.Id.Value.ToString("D"), other.Id.Value.ToString("D"), StringComparison.Ordinal))).Code.ShouldBe(FileErrors.InvalidSignature);
+        var whole = await LoadAsync(browser, url);
+        (whole.Status, whole.Body.Length).ShouldBe((HttpStatusCode.OK, 40));
+        _h.Audit.Records.ShouldHaveSingleItem().Action.Value.ShouldBe("files.downloaded");
+
+        // Once: from the beginning it needs a new ticket. The rest of a download that was cut does not.
+        (await LoadAsync(browser, url)).Code.ShouldBe(FileErrors.InvalidSignature);
+        (await LoadAsync(browser, url, 0)).Code.ShouldBe(FileErrors.InvalidSignature);
+        var rest = await LoadAsync(browser, url, 30);
+        rest.Status.ShouldBe(HttpStatusCode.PartialContent);
+        rest.Body.ShouldBe(Png()[30..]);
+
+        // The time counts from the last byte.
+        _h.Clock.Advance(DownloadTickets.Rest - TimeSpan.FromSeconds(1));
+        (await LoadAsync(browser, url, 30)).Status.ShouldBe(HttpStatusCode.PartialContent);
+        _h.Clock.Advance(DownloadTickets.Rest - TimeSpan.FromSeconds(1));
+        (await LoadAsync(browser, url, 30)).Status.ShouldBe(HttpStatusCode.PartialContent);
+        _h.Clock.Advance(DownloadTickets.Rest);
+        (await LoadAsync(browser, url, 30)).Code.ShouldBe(FileErrors.UrlExpired);
+
+        var late = await TicketAsync(client, file);
+        _h.Clock.Advance(DownloadTickets.Life);
+        (await LoadAsync(browser, late)).Code.ShouldBe(FileErrors.UrlExpired);
+    }
+
+    [Fact]
+    public async Task FIL_U_054_A_ticket_ends_with_the_session_and_the_right()
+    {
+        var file = await _h.PutAsync(Png(), NewPng(category: Secret));
+        using var client = Client();
+        using var browser = _app.GetTestServer().CreateClient();
+        var url = await TicketAsync(client, file);
+        (await LoadAsync(browser, url)).Status.ShouldBe(HttpStatusCode.OK);
+
+        _secretPolicy.Allow = false;
+        (await LoadAsync(browser, url, 30)).Code.ShouldBe(FileErrors.FileNotFound);
+        (await client.PostAsync($"/api/v1/files/{file.Id.Value}/ticket", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await browser.PostAsync($"/api/v1/files/{file.Id.Value}/ticket", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        _secretPolicy.Allow = true;
+        (await LoadAsync(browser, url, 30)).Status.ShouldBe(HttpStatusCode.PartialContent);
+
+        _sessions.Revoked = true;
+        (await LoadAsync(browser, url, 30)).Code.ShouldBe(FileErrors.UrlExpired);
+        _sessions.Revoked = false;
+        _sessions.Until = _h.Clock.GetUtcNow();
+        (await LoadAsync(browser, url, 30)).Code.ShouldBe(FileErrors.UrlExpired);
+    }
+
+    [Fact]
+    public void FIL_U_053_A_ticket_is_for_one_address_and_waits_while_something_is_sent()
+    {
+        var tickets = new DownloadTickets(_h.Clock);
+        var grant = new DownloadGrant(FileId.New(), new FileHttpTests.FakeUser(), "10.0.0.1");
+        var ticket = tickets.Issue(grant).Value.Ticket;
+
+        tickets.Use(ticket, grant.File, "10.0.0.2", goesOn: false).Error.Code.Value.ShouldBe(FileErrors.InvalidSignature);
+        var first = tickets.Use(ticket, grant.File, "10.0.0.1", goesOn: false).Value;
+        first.Grant.ShouldBe(grant);
+        first.Sent();
+
+        // A slow download takes longer than any limit; the cut of its connection may not be known yet when it goes on.
+        _h.Clock.Advance(TimeSpan.FromHours(3));
+        tickets.Issue(grant);
+        tickets.Use(ticket, grant.File, "10.0.0.1", goesOn: true).Value.Dispose();
+        first.Dispose();
+        first.Dispose();
+        _h.Clock.Advance(DownloadTickets.Rest);
+        tickets.Use(ticket, grant.File, "10.0.0.1", goesOn: true).Error.Code.Value.ShouldBe(FileErrors.UrlExpired);
+    }
+
+    [Fact]
+    public void FIL_U_055_A_person_has_a_limited_number_of_tickets()
+    {
+        var tickets = new DownloadTickets(_h.Clock);
+        var grant = new DownloadGrant(FileId.New(), new FileHttpTests.FakeUser(), "10.0.0.1");
+        var given = new List<string>();
+        for (var i = 0; i <= DownloadTickets.MaxPerUser; i++)
+        {
+            given.Add(tickets.Issue(grant).Value.Ticket);
+            _h.Clock.Advance(TimeSpan.FromMilliseconds(1));
+        }
+
+        // The oldest made room; those that send are never taken away.
+        tickets.Use(given[0], grant.File, "10.0.0.1", goesOn: false).IsSuccess.ShouldBeFalse();
+        var running = given.Skip(1).Select(t => tickets.Use(t, grant.File, "10.0.0.1", goesOn: false).Value).ToList();
+        tickets.Issue(grant).Error.Code.Value.ShouldBe(FileErrors.DownloadTooMany);
+        tickets.Issue(grant with { User = new FileHttpTests.FakeUser() }).IsSuccess.ShouldBeTrue();
+        running[3].Dispose();
+        tickets.Issue(grant).IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task FIL_U_055_A_request_that_is_refused_does_not_use_a_ticket_up()
+    {
+        var file = await _h.PutAsync(Png(), NewPng(category: Secret));
+        using var client = Client();
+        using var browser = _app.GetTestServer().CreateClient();
+        var url = await TicketAsync(client, file);
+
+        using var head = new HttpRequestMessage(HttpMethod.Head, url);
+        (await browser.SendAsync(head, Ct)).IsSuccessStatusCode.ShouldBeFalse();
+        _secretPolicy.Allow = false;
+        (await LoadAsync(browser, url)).Code.ShouldBe(FileErrors.FileNotFound);
+        _secretPolicy.Allow = true;
+        (await LoadAsync(browser, url, 4000)).Status.ShouldBe(HttpStatusCode.RequestedRangeNotSatisfiable);
+
+        // A picture as well: it is there to be saved, never shown.
+        using var saved = await browser.GetAsync(url + "&disposition=inline", Ct);
+        saved.StatusCode.ShouldBe(HttpStatusCode.OK);
+        saved.Content.Headers.ContentDisposition!.DispositionType.ShouldBe("attachment");
+        saved.Headers.CacheControl!.NoStore.ShouldBeTrue();
+        (await LoadAsync(browser, url)).Code.ShouldBe(FileErrors.InvalidSignature);
+    }
+
     private HttpClient Client()
     {
         var client = _app.GetTestServer().CreateClient();
@@ -369,11 +516,16 @@ public sealed class FileApiTests : IAsyncLifetime
         public string? NameOf(UserId? id) => All;
     }
 
-    private sealed class NoSessions : ISessionRegistry
+    private sealed class Sessions(TimeProvider time) : ISessionRegistry
     {
+        public bool Revoked { get; set; }
+
+        public DateTimeOffset Until { get; set; } = time.GetUtcNow().AddHours(1);
+
         public IReadOnlyList<Session> ListActive(SessionQuery query) => [];
 
-        public Task<Result<Session>> GetAsync(SessionId id, CancellationToken ct) => throw new NotSupportedException();
+        public Task<Result<Session>> GetAsync(SessionId id, CancellationToken ct) =>
+            Task.FromResult(Result.Success(new Session(id, default, ClientKind.Desktop, "test", null, null, null, null, Until.AddHours(-2), Until.AddHours(-1), Until, null, null)));
 
         public Task<Result> RevokeAsync(SessionId id, string reason, UserId? actor, CancellationToken ct) => throw new NotSupportedException();
 
@@ -381,7 +533,7 @@ public sealed class FileApiTests : IAsyncLifetime
 
         public Task<int> RevokeWhereAsync(Func<Session, bool> predicate, string reason, CancellationToken ct) => throw new NotSupportedException();
 
-        public bool IsRevoked(SessionId id) => false;
+        public bool IsRevoked(SessionId id) => Revoked;
 
         public void Touch(SessionId id)
         {

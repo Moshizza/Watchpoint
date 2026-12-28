@@ -284,6 +284,48 @@ describe('VID-U-053 who has the camera', () => {
   });
 });
 
+describe('VID-U-140 in the tab of a camera', () => {
+  it('VID-U-140 the same controls and keys; they end with Escape, with a recording and with the tab', async () => {
+    const user = userEvent.setup();
+    await open([], { initialEntries: ['/devices/c1'] });
+    await user.click(await screen.findByRole('tab', { name: 'Video' }));
+    const move = () => screen.findByRole('button', { name: 'Move the camera' });
+    await user.click(await move());
+    await answers();
+    // The keys are there at once.
+    const picture = screen.getByRole('group', { name: 'Quay' });
+    expect(document.activeElement).toBe(picture);
+    fireEvent.keyDown(picture, { key: 'ArrowLeft' });
+    expect(said()).toEqual([expect.objectContaining({ action: 'move', pan: -0.5 })]);
+    fireEvent.keyUp(picture, { key: 'ArrowLeft' });
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Up' }), { button: 0, pointerId: 1 });
+    await waitFor(() => {
+      expect(said().at(-1)).toMatchObject({ action: 'move', tilt: 0.5 });
+    });
+    const result = await axe.run(picture, { rules: { 'color-contrast': { enabled: false } } });
+    expect(result.violations.map((v) => v.id)).toEqual([]);
+    fireEvent.keyDown(picture, { key: 'Escape' });
+    expect(said().at(-1)).toMatchObject({ action: 'release' });
+    expect(screen.queryByRole('button', { name: 'Up' })).toBeNull();
+
+    await user.click(await move());
+    await answers(2);
+    await user.click(screen.getByRole('button', { name: 'Again from 30 s ago' }));
+    expect(said().at(-1)).toMatchObject({ action: 'release' });
+    await user.click(await screen.findByRole('button', { name: 'Back to live' }));
+    expect((await move()).getAttribute('aria-pressed')).toBe('false');
+    expect(sockets()).toHaveLength(2);
+  });
+
+  it('VID-U-140 not without the right, nor for a camera that stands still', async () => {
+    const user = userEvent.setup();
+    await open([], { initialEntries: ['/devices/c3'] });
+    await user.click(await screen.findByRole('tab', { name: 'Video' }));
+    await screen.findByRole('button', { name: 'Again from 30 s ago' });
+    expect(screen.queryByRole('button', { name: 'Move the camera' })).toBeNull();
+  });
+});
+
 describe('VID-U-137 a connection that ends', () => {
   it('VID-U-137 the zoom slider that was held then is back in the middle, and works at the next press', async () => {
     await moving();

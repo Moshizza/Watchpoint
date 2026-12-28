@@ -9,7 +9,9 @@ type TextKey =
   | 'quit'
   | 'closeAll'
   | 'closeAllDetail'
-  | 'closeAllConfirm';
+  | 'closeAllConfirm'
+  | 'saved'
+  | 'notSaved';
 export type MainTexts = Readonly<Record<TextKey, string>>;
 
 /** The few strings the main process shows itself (dialogs, title); local pages carry their own bundles. */
@@ -26,6 +28,8 @@ const texts = {
     closeAll: 'Close all Watchpoint windows?',
     closeAllDetail: 'Other windows are open. Closing the main window closes them too; they open again next time.',
     closeAllConfirm: 'Close all',
+    saved: 'The file is saved',
+    notSaved: 'The file could not be saved completely',
   },
   fr: {
     openExternal: 'Ouvrir ce lien dans votre navigateur ?',
@@ -40,6 +44,8 @@ const texts = {
     closeAllDetail:
       'D’autres fenêtres sont ouvertes. Fermer la fenêtre principale les ferme aussi ; elles se rouvriront la prochaine fois.',
     closeAllConfirm: 'Tout fermer',
+    saved: 'Le fichier est enregistré',
+    notSaved: 'Le fichier n’a pas pu être enregistré entièrement',
   },
   ar: {
     openExternal: 'هل تريد فتح هذا الرابط في متصفح الويب؟',
@@ -53,6 +59,8 @@ const texts = {
     closeAll: 'هل تريد إغلاق كل نوافذ Watchpoint؟',
     closeAllDetail: 'توجد نوافذ أخرى مفتوحة. إغلاق النافذة الرئيسية يغلقها أيضًا، وستُفتح مجددًا في المرة القادمة.',
     closeAllConfirm: 'إغلاق الكل',
+    saved: 'تم حفظ الملف',
+    notSaved: 'تعذّر حفظ الملف كاملًا',
   },
 } satisfies Record<string, Record<TextKey, string>>;
 

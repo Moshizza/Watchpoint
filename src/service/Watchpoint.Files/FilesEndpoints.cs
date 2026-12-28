@@ -29,6 +29,9 @@ public sealed record FileDto(Guid Id, string Name, string ContentType, long Size
 public sealed record CreateUploadBody(string? Name, string? Category, long Size, string? Sha256 = null, string? ContentType = null,
     string? OwnerModule = null, string? EntityType = null, Guid? EntityId = null, string? Role = null);
 
+/// <summary>An address that begins one download until <see cref="ExpiresAt"/> (spec FIL §6.6).</summary>
+public sealed record DownloadTicketDto(string Url, DateTimeOffset ExpiresAt);
+
 /// <summary>A resumable upload; <see cref="Received"/> holds <c>[first, last]</c> byte ranges, <see cref="FileId"/> the file once done.</summary>
 public sealed record UploadDto(Guid UploadId, long Size, long ChunkSize, DateTimeOffset ExpiresAt, IReadOnlyList<long[]> Received,
     Guid? FileId = null);
@@ -68,6 +71,8 @@ public static class FilesEndpoints
         // Open to all: a signed address carries its own right, and the handler asks for sign-in when there is none.
         group.MapGet("{id:guid}/content", DownloadAsync).AllowAnonymous().CarriesOwnRight().WithName("Files_Download")
             .Produces(StatusCodes.Status200OK, contentType: "application/octet-stream");
+        group.MapPost("{id:guid}/ticket", TicketAsync).RequireAuthentication().WithName("Files_RequestDownload").Produces<DownloadTicketDto>()
+            .WithSummary("An address that downloads a file once, for this session, on this node");
         group.MapDelete("{id:guid}", DeleteAsync).RequireAuthentication().WithName("Files_Delete").Produces(StatusCodes.Status204NoContent);
         return endpoints;
     }
@@ -203,8 +208,8 @@ public static class FilesEndpoints
                 f => ApiResults.Ok(Dto(f)));
 
     private static async Task<IResult> DownloadAsync(Guid id, HttpContext http, [FromServices] FileAccessControl access, [FromServices] FileUrlService urls,
-        [FromServices] IFileStore store, [FromServices] IAuditSink audit, [FromServices] FilesMetrics metrics, [FromServices] DownloadAudit downloads, long? exp, Guid? u, string? disposition,
-        string? kid, string? sig)
+        [FromServices] IFileStore store, [FromServices] IAuditSink audit, [FromServices] FilesMetrics metrics, [FromServices] DownloadAudit downloads, [FromServices] DownloadTickets tickets,
+        [FromServices] ISessionRegistry sessions, [FromServices] TimeProvider time, long? exp, Guid? u, string? disposition, string? kid, string? sig, string? ticket)
     {
         var ct = http.RequestAborted;
         if (id == Guid.Empty)
@@ -214,7 +219,47 @@ public static class FilesEndpoints
 
         FileInfo file;
         Guid userId;
-        if (sig is not null)
+        DownloadTickets.Lease? lease = null;
+        if (ticket is not null)
+        {
+            var info = await store.GetInfoAsync(FileId.From(id), ct).ConfigureAwait(false);
+            if (!info.TryGetValue(out var wanted, out var missing))
+            {
+                return HttpResults.Problem(missing);
+            }
+
+            if (!tickets.Use(ticket, wanted.Id, AddressOf(http), DownloadResult.GoesOn(http.Request, wanted)).TryGetValue(out var use, out var refused))
+            {
+                return HttpResults.Problem(refused);
+            }
+
+            try
+            {
+                // The session and the right may have gone since the ticket was given, or since the cut.
+                var user = use.Grant.User;
+                var session = await sessions.GetAsync(user.SessionId, ct).ConfigureAwait(false);
+                if (sessions.IsRevoked(user.SessionId) || !session.TryGetValue(out var found, out _) || found.RevokedAt is not null || found.ExpiresAt <= time.GetUtcNow())
+                {
+                    return HttpResults.Problem(Error.Forbidden(FileErrors.UrlExpired));
+                }
+
+                var readable = await access.ReadableAsync(wanted.Id, user, ct).ConfigureAwait(false);
+                if (!readable.TryGetValue(out var allowed, out var error))
+                {
+                    return HttpResults.Problem(error);
+                }
+
+                (file, userId, lease) = (allowed, user.UserId.Value, use);
+            }
+            finally
+            {
+                if (lease is null)
+                {
+                    use.Dispose();
+                }
+            }
+        }
+        else if (sig is not null)
         {
             var refused = exp is { } expires && u is { } user && disposition is not null && kid is not null
                 ? await urls.VerifyAsync(id, new SignedQuery(expires, user, disposition, kid, sig), ct).ConfigureAwait(false)
@@ -249,8 +294,9 @@ public static class FilesEndpoints
             (file, userId) = (allowed, current.UserId.Value);
         }
 
-        return new DownloadResult(file, store, disposition == "inline")
+        return new DownloadResult(file, store, inline: lease is null && disposition == "inline")
         {
+            Ended = () => lease?.Dispose(),
             Sending = async token =>
             {
                 metrics.Downloaded(file.Category.Code);
@@ -274,9 +320,32 @@ public static class FilesEndpoints
                         }
                     }
                 }
+
+                lease?.Sent();
             },
         };
     }
+
+    private static async Task<IResult> TicketAsync(Guid id, HttpContext http, [FromServices] FileAccessControl access, [FromServices] DownloadTickets tickets)
+    {
+        if (id == Guid.Empty)
+        {
+            return NotFound(id);
+        }
+
+        var user = http.CurrentUser();
+        var readable = await access.ReadableAsync(FileId.From(id), user, http.RequestAborted).ConfigureAwait(false);
+        if (!readable.TryGetValue(out var file, out var error))
+        {
+            return HttpResults.Problem(error);
+        }
+
+        http.Response.Headers.CacheControl = "no-store";
+        return HttpResults.From(tickets.Issue(new DownloadGrant(file.Id, user, AddressOf(http))),
+            t => ApiResults.Ok(new DownloadTicketDto($"/api/v1/files/{file.Id.Value:D}/content?ticket={t.Ticket}", t.ExpiresAt)));
+    }
+
+    private static string? AddressOf(HttpContext http) => http.Connection.RemoteIpAddress?.ToString();
 
     private static async Task<IResult> DeleteAsync(Guid id, HttpContext http, [FromServices] FileAccessControl access, [FromServices] IFileStore store)
     {
