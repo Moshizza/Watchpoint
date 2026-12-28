@@ -87,6 +87,23 @@ describe('WEB-U-010 one window', () => {
     expect(tabs()).toHaveLength(1);
   });
 
+  it('WEB-U-010 the tabs of all pages have a name, not an address', async () => {
+    for (const [path, name] of [
+      ['/alarms', 'Alarms'],
+      ['/alarms/a1', 'Alarms'],
+      ['/events?category=access', 'Events'],
+      ['/commands', 'Commands'],
+      ['/reports/runs', 'Reports'],
+      ['/synoptics', 'Plans'],
+      ['/explore', 'Explorer'],
+    ] as const) {
+      const h = await start({ initialEntries: [path] });
+      await screen.findByRole('tablist');
+      expect(tabs()).toEqual([name]);
+      h.unmount();
+    }
+  });
+
   it('WEB-U-010 nothing of more windows; the desktop has no panels', async () => {
     const h = await start();
     await screen.findByTestId('alarms-page');
