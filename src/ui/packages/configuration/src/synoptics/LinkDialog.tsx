@@ -11,12 +11,14 @@ const kinds = ['synoptic', 'location', 'url'] as const;
 type Kind = (typeof kinds)[number];
 
 /** Asks where a new link leads, and what is written on it. */
-export function LinkDialog({ element, disabled, onAdd, onClose, plan }: AddProps & { plan: string }) {
+export function LinkDialog({ element, disabled, changing, onAdd, onClose, plan }: AddProps & { plan: string }) {
   const t = useT('app');
   const { culture } = useCulture();
-  const [kind, setKind] = useState<Kind>('synoptic');
-  const [targets, setTargets] = useState<Partial<Record<Kind, string>>>({});
-  const [text, setText] = useState<Text>({});
+  const [targets, setTargets] = useState<Partial<Record<Kind, string>>>(
+    () => ((element as Readonly<Record<string, unknown>>)['target'] ?? {}) as Partial<Record<Kind, string>>,
+  );
+  const [kind, setKind] = useState<Kind>(() => kinds.find((one) => targets[one] !== undefined) ?? 'synoptic');
+  const [text, setText] = useState<Text>((element.text as Text | undefined) ?? {});
   const [published, drafted] = [usePlans().data, useDraftPlans().data];
   const mayLead = useAddresses('link');
   // The draft's own come last: a plan that is new there, or has another name.
@@ -29,12 +31,13 @@ export function LinkDialog({ element, disabled, onAdd, onClose, plan }: AddProps
   };
   return (
     <AddDialog
-      title={t('config.synoptics.draw.newLink')}
+      title={t(changing === true ? 'config.synoptics.properties.changing' : 'config.synoptics.draw.newLink')}
+      confirm={changing === true ? t('config.synoptics.apply') : undefined}
       ready={target !== '' && allowed === true}
       disabled={disabled}
       onClose={onClose}
       onSubmit={() => {
-        onAdd({ ...element, target: { [kind]: target }, ...(isWritten(text) ? { text: written(text) } : {}) });
+        onAdd({ ...element, target: { [kind]: target }, text: isWritten(text) ? written(text) : undefined });
       }}
     >
       <label className="flex flex-col gap-1">

@@ -153,6 +153,8 @@ export const replaceElement = (id: string, to: NewElement): Command =>
         .filter((key) => !keep.includes(key))
         .forEach((key) => next.delete(key));
     }
+    // A member that was taken off is not written.
+    [...next].filter(([, value]) => value === undefined).forEach(([key]) => next.delete(key));
     return { ...Object.fromEntries(next), id: e.id, layer: e.layer } as PlanElement;
   });
 

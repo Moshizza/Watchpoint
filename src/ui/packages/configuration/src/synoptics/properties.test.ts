@@ -43,6 +43,11 @@ describe('the properties of elements', () => {
     const keys = (of: PlanElement[]) => commonFields(of).map((f) => f.key);
     expect(keys([a, b])).toEqual(expect.arrayContaining(['fontSize', 'colour', 'align', 'minZoom']));
     expect(keys([a, shape])).toEqual(['minZoom', 'maxZoom']);
+    // A name is each one's own.
+    const zones = documentOf([{ type: 'zone' }, { type: 'zone' }]).elements as PlanElement[];
+    expect(keys(zones.slice(0, 1))).toContain('label');
+    expect(keys(zones)).not.toContain('label');
+    expect(keys(zones)).toContain('opacity');
     const field = (key: string) => commonFields([a, b]).find((f) => f.key === key);
     // Not written is the usual value: the first one has letters of 16.
     expect(valueOf([a, b], field('fontSize'))).toEqual({ mixed: true });

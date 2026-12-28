@@ -1716,12 +1716,16 @@
           "eventList": "Event list",
           "stateCounters": "State counters",
           "text": "Text",
-          "webPage": "Web page"
+          "webPage": "Web page",
+          "videoTile": "Video tile",
+          "chart": "Chart",
+          "image": "Image"
         },
         "picture": "Picture (PNG, JPEG or SVG, at most 50 MB)",
         "noPicture": "This file is not a PNG, JPEG or SVG picture of at most 50 MB.",
         "sending": "Sending the picture",
-        "waits": "The plan cannot be changed now. What you entered stays here until it can."
+        "waits": "The plan cannot be changed now. What you entered stays here until it can.",
+        "keptFilter": "This list is for more places or devices than are shown here. They stay until you choose another location."
       },
       "arrange": {
         "title": "Arrange",
@@ -1818,6 +1822,44 @@
         },
         "lines": "This file has more than {count, number} lines. Divide it into several.",
         "devices": "There are more than {count, number} devices here. Close this, choose a location or a server, and open the file again."
+      },
+      "properties": {
+        "title": "Properties",
+        "mixed": "Different",
+        "change": "Change…",
+        "changing": "Change",
+        "choose": "Choose: {name}",
+        "label": "Name",
+        "showLabel": "Show the name",
+        "onClick": "A click opens",
+        "onClickIs": {
+          "panel": "The summary",
+          "page": "The page of the device",
+          "video": "The video",
+          "navigate": "The plan of the location"
+        },
+        "location": "Location",
+        "opacity": "Filling (%)",
+        "azimuth": "Direction (degrees)",
+        "fov": "Angle of view (degrees)",
+        "stroke": "Line",
+        "strokeWidth": "Line width",
+        "fill": "Fill",
+        "fontSize": "Letter size",
+        "weight": "Weight",
+        "weightIs": {
+          "normal": "Normal",
+          "bold": "Bold"
+        },
+        "align": "Alignment",
+        "alignIs": {
+          "start": "Start",
+          "center": "Centre",
+          "end": "End"
+        },
+        "colour": "Colour",
+        "minZoom": "Shown from zoom (%)",
+        "maxZoom": "Shown up to zoom (%)"
       }
     },
     "locks": {

@@ -1716,12 +1716,16 @@
           "eventList": "Liste d’événements",
           "stateCounters": "Compteurs d’états",
           "text": "Texte",
-          "webPage": "Page web"
+          "webPage": "Page web",
+          "videoTile": "Vignette vidéo",
+          "chart": "Graphique",
+          "image": "Image"
         },
         "picture": "Image (PNG, JPEG ou SVG, 50 Mo au maximum)",
         "noPicture": "Ce fichier n’est pas une image PNG, JPEG ou SVG de 50 Mo au maximum.",
         "sending": "Envoi de l’image",
-        "waits": "Le plan ne peut pas être modifié pour le moment. Votre saisie reste ici jusque-là."
+        "waits": "Le plan ne peut pas être modifié pour le moment. Votre saisie reste ici jusque-là.",
+        "keptFilter": "Cette liste concerne plus d’emplacements ou d’équipements que ceux affichés ici. Ils restent jusqu’à ce que vous choisissiez un autre emplacement."
       },
       "arrange": {
         "title": "Disposer",
@@ -1818,6 +1822,44 @@
         },
         "lines": "Ce fichier a plus de {count, number} lignes. Divisez-le en plusieurs.",
         "devices": "Il y a plus de {count, number} équipements ici. Fermez, choisissez un emplacement ou un serveur, puis rouvrez le fichier."
+      },
+      "properties": {
+        "title": "Propriétés",
+        "mixed": "Différent",
+        "change": "Modifier…",
+        "changing": "Modifier",
+        "choose": "Choisir : {name}",
+        "label": "Nom",
+        "showLabel": "Afficher le nom",
+        "onClick": "Un clic ouvre",
+        "onClickIs": {
+          "panel": "Le résumé",
+          "page": "La page de l’équipement",
+          "video": "La vidéo",
+          "navigate": "Le plan de l’emplacement"
+        },
+        "location": "Emplacement",
+        "opacity": "Remplissage (%)",
+        "azimuth": "Direction (degrés)",
+        "fov": "Angle de vue (degrés)",
+        "stroke": "Trait",
+        "strokeWidth": "Épaisseur du trait",
+        "fill": "Remplissage",
+        "fontSize": "Taille des lettres",
+        "weight": "Graisse",
+        "weightIs": {
+          "normal": "Normal",
+          "bold": "Gras"
+        },
+        "align": "Alignement",
+        "alignIs": {
+          "start": "Début",
+          "center": "Centre",
+          "end": "Fin"
+        },
+        "colour": "Couleur",
+        "minZoom": "Affiché à partir du zoom (%)",
+        "maxZoom": "Affiché jusqu’au zoom (%)"
       }
     },
     "locks": {

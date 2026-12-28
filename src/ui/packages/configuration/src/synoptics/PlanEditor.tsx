@@ -1,5 +1,5 @@
 import { useCulture, useT } from '@watchpoint/i18n';
-import { drawList, pick, readPlan, type Text } from '@watchpoint/operation/synoptics';
+import { drawList, pick, readPlan } from '@watchpoint/operation/synoptics';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import type { Problem } from '../shared/configApi.ts';
@@ -14,6 +14,7 @@ import { CornerFields } from './CornerFields.tsx';
 import { DevicesPanel } from './DevicesPanel.tsx';
 import { DrawBar } from './DrawBar.tsx';
 import { add, elementOf, wayOf, type NewElement, type Tool } from './drawing.ts';
+import { ElementList } from './ElementList.tsx';
 import { EditorCanvas } from './EditorCanvas.tsx';
 import type { EditorStage } from './editorStage.ts';
 import { GeometryFields } from './GeometryFields.tsx';
@@ -25,6 +26,8 @@ import { rootsOf, type At } from './picking.ts';
 import { around, arranged, putDevices, symbolSize } from './placing.ts';
 import { asksFor, NewDialog } from './NewDialog.tsx';
 import { PlanDialog } from './PlanDialog.tsx';
+import { replaceElement } from './properties.ts';
+import { PropertyFields } from './PropertyFields.tsx';
 import type { Session } from './session.ts';
 import { SideTabs } from './SideTabs.tsx';
 import { useAids } from './useAids.ts';
@@ -69,6 +72,8 @@ export function PlanEditor(props: {
   const [drawing, setDrawing] = useState(false);
   /** What was drawn and is not complete by its place alone. */
   const [unfinished, setUnfinished] = useState<NewElement>();
+  /** What is changed in the dialog it was made in. */
+  const [edited, setEdited] = useState<PlanElement>();
   const name = pick(document.name, culture);
 
   const act = useCallback(
@@ -81,15 +86,6 @@ export function PlanEditor(props: {
     const byId = new Map(document.elements.map((e) => [e.id, e]));
     return rootIds(document).flatMap((id) => byId.get(id) ?? []);
   }, [document]);
-  /** What the list calls an element: its kind, and what is written on it. */
-  const titleOf = useCallback(
-    (element: PlanElement) => {
-      const written = pick((element.label ?? element.text) as Text | undefined, culture);
-      const kind = t(`config.synoptics.types.${element.type}`);
-      return written === '' ? kind : `${kind} · ${written}`;
-    },
-    [t, culture],
-  );
   const reveal = (element: string) => {
     const root = rootsOf(document).get(element);
     if (root !== undefined) {
@@ -295,27 +291,14 @@ export function PlanEditor(props: {
           <SideTabs
             elements={
               <>
-                <label className="flex flex-col gap-1">
-                  <span className="font-medium">{t('config.synoptics.elements', { count: roots.length })}</span>
-                  <select
-                    multiple
-                    size={12}
-                    className="rounded border border-wp-border bg-wp-surface p-1"
-                    value={selection}
-                    onChange={(event) => {
-                      session.select(
-                        [...event.target.options].flatMap((option) => (option.selected ? [option.value] : [])),
-                      );
-                    }}
-                  >
-                    {roots.map((element) => (
-                      <option key={element.id} value={element.id}>
-                        {titleOf(element)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <ElementList elements={roots} selection={selection} onSelect={session.select} />
                 <div role="status">{arrange.lost ? <p>{t('config.synoptics.arrange.lost')}</p> : null}</div>
+                <PropertyFields
+                  elements={roots.filter((e) => selection.includes(e.id))}
+                  readOnly={locked}
+                  onChange={act}
+                  onEdit={setEdited}
+                />
                 {single === undefined ? null : (
                   <>
                     <GeometryFields key={single.id} element={single} item={item} readOnly={locked} onChange={act} />
@@ -390,6 +373,21 @@ export function PlanEditor(props: {
           }}
           onClose={() => {
             setUnfinished(undefined);
+          }}
+        />
+      )}
+      {edited === undefined ? null : (
+        <NewDialog
+          element={edited}
+          plan={document.id}
+          disabled={readOnly || changeable(document, [edited.id]).size === 0}
+          changing
+          onAdd={(element) => {
+            act('property', replaceElement(edited.id, element));
+            setEdited(undefined);
+          }}
+          onClose={() => {
+            setEdited(undefined);
           }}
         />
       )}
