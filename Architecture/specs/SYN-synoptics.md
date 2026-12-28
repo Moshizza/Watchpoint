@@ -48,7 +48,7 @@ Watchpoint.Synoptics/
 packages/operation/src/synoptics/      the viewer: document.ts (reading), migrations.ts, drawList.ts (what is drawn, without Konva), itemNodes.ts,
 │                                       stage.ts, stageLooks.ts (states), tileLayer.ts, live and page parts; kit.ts is what the editor draws with
 packages/configuration/src/synoptics/  the editor, desktop only: document.ts, history.ts (undo), commands.ts, picking.ts (no React, no Konva),
-│                                       saver.ts, planStore.ts, session.ts (saving), editorStage.ts, EditorCanvas, PlanEditor
+│                                       saver.ts, planStore.ts, session.ts (saving), editorStage.ts, EditorCanvas, PlanEditor, PlansConfigPage
 ```
 
 ## 4. Document model (T6.01)
@@ -311,9 +311,10 @@ are workspaces. Until then a tile says that video is not available and such a li
 
 ### 9.1 Canvas and tools
 
-- Desktop configuration side, route `/config/synoptics/{id}`; edits go to the active CFG draft (soft lock while open, UIF §5.8). Without an
-  active draft the plan is shown as the caller may see it (§5.2) and cannot be changed: the whole document is given only through a draft, and
-  there is no quick edit.
+- Desktop configuration side: the list `/config/synoptics` (published plans the caller may open, §5.2, so it needs
+  `operate.devices.view` beside `config.synoptics.view`, and the plans of the active draft; new, copy, delete, export with files) and the
+  editor `/config/synoptics/{id}`; edits go to the active CFG draft (soft lock while open, UIF §5.8). Without an active draft the plan is
+  shown as the caller may see it and cannot be changed: the whole document is given only through a draft, and there is no quick edit.
 - Tools: select (marquee, shift-add), pan, rectangle/ellipse/polygon/polyline/line/arrow, zone
   polygon (snap to background lines optional), text, image, link, widget placement.
 - Rulers, grid (size per document), snapping to grid and to other elements' edges/centres with

@@ -5,13 +5,14 @@ import { useDrafts } from '../drafts/DraftProvider.tsx';
 import type { Problem } from '../shared/configApi.ts';
 import { buttonClass } from '../shared/Dialog.tsx';
 import { useCodeText } from '../shared/problems.ts';
-import { moveBy, remove } from './commands.ts';
+import { moveBy, remove, setPlan } from './commands.ts';
 import { changeable, rootIds, type PlanDocument, type PlanElement } from './document.ts';
 import { EditorCanvas } from './EditorCanvas.tsx';
 import type { EditorStage } from './editorStage.ts';
 import { GeometryFields } from './GeometryFields.tsx';
 import type { Command, PlanModel } from './history.ts';
 import { rootsOf } from './picking.ts';
+import { PlanDialog } from './PlanDialog.tsx';
 import type { Session } from './session.ts';
 
 const arrows: Readonly<Record<string, readonly [number, number]>> = {
@@ -47,6 +48,7 @@ export function PlanEditor(props: {
   const { document, selection } = model;
   const [stage, setStage] = useState<EditorStage>();
   const [panning, setPanning] = useState(false);
+  const [settings, setSettings] = useState(false);
   const name = pick(document.name, culture);
 
   const act = useCallback(
@@ -173,6 +175,13 @@ export function PlanEditor(props: {
         {tool('zoomIn', () => stage?.zoomBy(1.25))}
         {tool('zoomOut', () => stage?.zoomBy(0.8))}
         {tool('fit', () => stage?.fit())}
+        {tool(
+          'settings',
+          () => {
+            setSettings(true);
+          },
+          readOnly,
+        )}
         <div className="flex flex-1 items-center justify-end gap-2 text-sm">{props.saving}</div>
       </div>
       <div className="flex min-h-0 flex-1 gap-3">
@@ -245,6 +254,26 @@ export function PlanEditor(props: {
           )}
         </aside>
       </div>
+      {settings ? (
+        <PlanDialog
+          title={t('config.synoptics.settings')}
+          confirm={t('config.synoptics.apply')}
+          initial={{
+            name: document.name,
+            location: document.location ?? undefined,
+            width: document.canvas.width,
+            height: document.canvas.height,
+          }}
+          sized
+          onConfirm={(to) => {
+            act('settings', setPlan(to));
+            setSettings(false);
+          }}
+          onClose={() => {
+            setSettings(false);
+          }}
+        />
+      ) : null}
     </div>
   );
 }
