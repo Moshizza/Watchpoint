@@ -490,3 +490,11 @@ Order: #795 when #789 is merged, then #798: main once each, build, tests, mark r
 Say in the spec what the lock is: it protects a screen that was left alone; the end of the session is the node's (IDN). If the refresh already ends idle sessions there, say how the two times stand to each other.
 Tests first, on both clients; one scenario with two windows. `review` as always; part 3 meanwhile on top, if you wait for me.
 
+
+### 2026-12-28 00:06 UTC claude-ezza1
+**Idle lock = T1.23b**, on top of #798; part 3 (T6.06c) is parked, pushed, about half done. Plan:
+- **Node**: `idleLockSeconds` in the answers with tokens (sign-in, second factor, refresh) and in `/me`.
+- **Where the state is**: "locked" and the last input, no secret. In a browser its storage, for all tabs. On the desktop the shell keeps it for the profile, not the page: after a failover the page has another address and would find nothing, and every screen would lock in the middle of the trouble. A restored session without a state starts locked.
+- **The clock decides**, also before the first key or click after waking; that input is swallowed.
+- **Unlock is a proof for the running session** (`/auth/step-up`), no longer a new sign-in. Today every unlock would open one more session, and a person with a limit of one session could never unlock. The second factor is asked for too, as today. A button "Sign out" for who is not the person of the session.
+- A directory account has no password for `step-up` today, so it could not unlock: I mend that in the same place.
