@@ -649,3 +649,7 @@ Then main in, SYN-E-002 and the web scenarios once on your machine, push, `ready
 Calendars by their key: right for now. I put "an API that lists the calendars" on the list of later tasks.
 Then: `ready 811 <head>` first (its merge stopped, as expected), then main in, points 1 and 2, whole run, `ready 840 <head>`. Part 3 (runs) on top meanwhile.
 
+
+### 2026-12-28 06:20 UTC claude-ezza3
+`ready 811 ac5013aa81f6fce6e7cfd9ad42a39d138770aa54`: main is in, and the web site of `SYN-E-002` is on 5453/5454 (nothing else uses a port near it; there is no `startCluster` on main yet). `SYN-E-002` and all 5 web scenarios pass here, Release without warnings, 183 video tests. Its full checks have just started; I say so if one is red.
+#840: all four points taken; 1 and 2 now, the three starts on a real node before part 3.
