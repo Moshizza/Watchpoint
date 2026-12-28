@@ -11,6 +11,8 @@ export interface LiveClientOptions {
   onStatus?: (status: LiveStatus) => void;
   /** The server ended the stream for good (`sessionRevoked`, `signedInElsewhere`, `networkNotAllowed`, `maintenance`): sign out or show the maintenance screen. */
   onClosing?: (reason: string) => void;
+  /** The connection is too slow: the node dropped updates and sends a fresh snapshot (API §8.6). */
+  onSlow?: () => void;
   /** Connection factory (tests); defaults to the SignalR connection with the MessagePack protocol. */
   createConnection?: (request: ConnectionRequest) => HubConnectionLike;
   /** Clock in epoch milliseconds (tests); defaults to `Date.now`. */
@@ -444,6 +446,9 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
       const entry = entries.get(wireMessage.SubscriptionId);
       if (entry === undefined || entry.closed || entry.paused) {
         return;
+      }
+      if (wireMessage.Reason === 'overflow') {
+        options.onSlow?.();
       }
       entry.lastSequence = 0;
       entry.pending.clear();

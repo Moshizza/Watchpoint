@@ -69,6 +69,7 @@ export async function startWebClient(root: HTMLElement, browser: Window & typeof
     onStatus: (status) => liveStatus.set(status),
     onClosing: (reason) => sessionEvents.emit(reason),
     onTooMany: () => liveStatus.tooMany(),
+    onSlow: () => liveStatus.slow(),
   });
   pauseWhileHidden(browser.document, stream.live);
   auth.subscribe((session) => {

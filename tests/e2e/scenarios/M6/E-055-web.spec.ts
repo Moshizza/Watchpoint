@@ -1,6 +1,6 @@
 /**
  * E-055 — Web client operation only (Architecture/tests/e2e-scenarios.md §7): the finished bundle as the node serves it, in
- * Chromium. Steps 1, 2, 4 and 5; video (3) comes with T6.06.
+ * Chromium. Steps 1 (also one window with panels), 2, 4 and 5; video (3) comes with T6.06.
  */
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import {
@@ -181,6 +181,53 @@ test('E-055 web client: an alarm while the tab is hidden', async () => {
   await expect(alarm.getByTestId('details-title')).toContainText('Door forced');
   await alarm.getByTestId('details-acknowledge').click();
   await expect(alarm.getByTestId('details-acknowledged')).toBeVisible();
+
+  expect(problems).toEqual([]);
+});
+
+test('E-055 web client: one window with tabs, panels and a small screen', async () => {
+  const page = await context.newPage();
+  await page.goto(node.url);
+  await signInOnWeb(page, adminLogin, adminPassword);
+  const tab = page.getByRole('tab');
+  const panel = page.getByTestId('panel');
+  const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/web\/explore$/);
+
+  // The address is that of the tab: the browser's back and forward move the tab, and a reload keeps everything.
+  await page.getByText('Events', { exact: true }).first().click();
+  await expect(page).toHaveURL(/\/app\/web\/events/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/explore$/);
+  await expect(page.getByRole('button', { name: 'Forward' })).toBeEnabled();
+  await page.goForward();
+  await expect(page).toHaveURL(/\/events/);
+
+  await press('Two panels');
+  await expect(panel).toHaveCount(2);
+  await panel.nth(1).click();
+  await expect(page).toHaveURL(/\/explore$/);
+  await page.reload();
+  await expect(panel).toHaveCount(2);
+  await expect(panel.nth(1)).toHaveAttribute('data-active', 'true');
+  await expect(tab).toHaveCount(2);
+  await page.goBack();
+  await expect(panel).toHaveCount(2);
+  await expect(page).toHaveURL(/\/app\/web\//);
+
+  // A tablet: the side panels come when asked for. A phone: the same, with a word about it.
+  const navigator = page.getByTestId('app-shell-navigator');
+  await expect(navigator).toBeVisible();
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await expect(navigator).toBeHidden();
+  await expect(page.getByTestId('small-screen')).toBeHidden();
+  await press('Open or close the navigator');
+  await expect(navigator).toBeVisible();
+  await press('Open or close the navigator');
+  await expect(page.getByRole('button', { name: 'User menu' })).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(page.getByTestId('small-screen')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'User menu' })).toBeInViewport({ ratio: 1 });
 
   expect(problems).toEqual([]);
 });

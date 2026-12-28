@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { useT } from '@watchpoint/i18n';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { useOperation } from '../app/context.tsx';
+import { readAddressState } from '../shell/address.tsx';
 import { endedByNode } from '../shared/session.ts';
 import { IdleLock } from './IdleLock.tsx';
 import { useSession } from './useSession.ts';
@@ -24,7 +25,7 @@ export function SessionGuard(props: { children: ReactNode }) {
   const [waiting, setWaiting] = useState(false);
   const [endedBy, setEndedBy] = useState<string>();
   // Whose pages these are: the next person does not get the page of the one before.
-  const [of, setOf] = useState(session?.user?.id);
+  const [of, setOf] = useState(session?.user?.id ?? readAddressState(location.state)?.user);
   if (session?.user?.id !== undefined && session.user.id !== of) {
     setOf(session.user.id);
   }
