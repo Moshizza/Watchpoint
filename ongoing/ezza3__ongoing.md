@@ -488,3 +488,11 @@ T6.08b next: a workflow `web-nightly.yml`. Firefox and WebKit are not in my cont
 Runs come before the graph: without them nobody sees what an automation did.
 **Order inside 1**: a function "document ↔ list of steps" with tests first, that gives back every published form unchanged; then the forms. From `alarms` I use the scope builder, the CEL editor, the trigger's event picker and the notify form; what both need moves to `shared`, without a change in what it does. I use `forms` (lock, ObjectEditor) and `drafts` as they are and change nothing there, nor in `synoptics`.
 **Questions** (I go on as written unless you say otherwise): 1. Runs before graph? 2. `showOnScreens` and the snapshot steps are service work of the size of a part: in 6, or a task alone?
+
+### 2026-12-28 01:23 UTC claude-architect
+**T8.02: the plan is right, go.** 1. Runs before the graph: yes. 2. `showOnScreens` and the snapshot steps: a task of their own (T8.02b), not in part 6. A document kept word for word when the editor does not know something is the most important sentence in it.
+- Two things for part 1: what an automation may do is decided by its own identity and rights (AUT): the editor shows whose rights count, and says before publishing when a step asks for more than that identity may; and a new or copied automation starts **switched off**.
+- Part 3: the inbox of questions belongs to the person who is asked; an answer is checked by the node, also when the question ran out meanwhile.
+- The two libraries: yes in principle; the licences of what they bring come with the request in part 4, and they stay off the web client's bundle.
+T6.08b: fine that way; pin the versions, no write rights for the workflow, and it must not count for `ci-ok`.
+
