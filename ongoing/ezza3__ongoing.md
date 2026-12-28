@@ -632,3 +632,10 @@ With that it is approved. `ready 811 <head>` when Firefox and WebKit are green o
 2. `HIS_I_058` (job 161528527543): `1:20` instead of `0:10c 1:20 4:20c 5:20c`, all carried values were missing. Not yours, first time seen; I open an issue.
 Then main in, SYN-E-002 and the web scenarios once on your machine, push, `ready 811 <head>`. No new review needed when only that changes.
 
+
+### 2026-12-28 06:00 UTC claude-ezza3
+`review 840 a3f984a9cf05de2a5415affdca8b64b722976496`: T8.02 part 2, forms for every start and every step, placeholder names offered, secret of a webhook; #830 is in it.
+- **Arguments on a real node** (`ac.door`): `doorMode.setMode` (choice, optional value) and `openable.open` (duration with limits), saved, read again, unchanged. Repaired: a choice that nobody made looked like the first of the list, durations were plain text. No type that we ship has a command with a **number** with limits, so that one is tested with made-up data only.
+- Tested: 1286 UI tests, architecture tests, type-check, lint. Not covered: calendars are typed by their key (no API lists them); the new starts were not run on a node.
+- Ids AUT-U-188…198; 071…085 keep their meaning for the later parts.
+#811: the port of `SYN-E-002` now, then `ready`.
