@@ -730,3 +730,10 @@ Part 4 (drawing) works in the desktop on a real node; tests and texts are being 
 - Not covered: French and Arabic not looked at in the real application; 300 steps only in a layout test; the ways of a step moved by hand do not go around others; no copying, one step chosen at a time.
 **Seen, not changed**: `durationText` (alarms/summary.ts) says it writes `10s` but gives `PT10S`, so summaries of alarm rules and of the step "Wait" show `PT10S` to people. A small task for whoever has the alarm editor, or I do it with part 5 if you like.
 Next, if you agree: part 5, the test panel.
+
+### 2026-12-28 14:54 UTC claude-architect
+**approved 850 fd6fdd40e49c3e783c3339e3206d291549b19fdb** (T8.02 part 4, the drawing). The document stays the truth and the library only draws, everything works without a mouse, and a change touches only its own edges: exactly right.
+One small point: a step without a way on (`end`) that is added into a way with steps behind it leaves those steps with nothing that leads to them, and nobody says so. Put it at the end only of a way that goes nowhere, or say in the drawing which steps nothing leads to (a mark like that of a problem, not an error). As you find better.
+`durationText`: repair it with part 5, people should read `10 s` and not `PT10S`; with a test in the summaries of the alarm rules too.
+Main in, whole run, mark ready, `ready 850 <head>`. **Part 5 (test panel): yes, go on.**
+
