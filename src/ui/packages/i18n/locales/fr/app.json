@@ -967,7 +967,8 @@
     "placeholder": "Rechercher équipements et lieux (Ctrl+K)",
     "devices": "Équipement",
     "locations": "Lieu",
-    "empty": "Aucun résultat"
+    "empty": "Aucun résultat",
+    "more": "Il y en a d’autres. Écrivez une plus grande partie du nom pour les trouver."
   },
   "userMenu": {
     "label": "Menu utilisateur",
@@ -2408,7 +2409,8 @@
         "key": "Clé",
         "family": "Famille",
         "usageTitle": "Utilisée par",
-        "usage": "{more, select, more {plus de {count, number} équipements} other {{count, plural, =0 {aucun équipement} one {# équipement} other {# équipements}}}}"
+        "usage": "{more, select, more {plus de {count, number} équipements} other {{count, plural, =0 {aucun équipement} one {# équipement} other {# équipements}}}}",
+        "tooMany": "{count, number} équipements portent cette étiquette, et {limit, number} au plus peuvent être modifiés à la fois. Rien n’a été modifié : retirez d’abord l’étiquette de certains d’entre eux."
       },
       "importExport": {
         "open": "Importer / exporter",
@@ -4962,7 +4964,8 @@
           "failed": "Essai : étape {number}, échouée{times, plural, one {} other {, # fois}}",
           "unfinished": "Essai : étape {number}, non terminée{times, plural, one {} other {, # fois}}"
         },
-        "eventsUnread": "Les événements passés ne peuvent pas être lus : {reason}"
+        "eventsUnread": "Les événements passés ne peuvent pas être lus : {reason}",
+        "latest": "Les {count, number} derniers événements."
       },
       "templates": {
         "open": "À partir d’un modèle",
@@ -5329,7 +5332,8 @@
         "cancel": "Annuler",
         "save": "Enregistrer"
       },
-      "historyFailed": "Impossible de lire l’historique."
+      "historyFailed": "Impossible de lire l’historique.",
+      "olderEvents": "Seuls les derniers événements ont été parcourus. Les plus anciens sont dans le journal des événements."
     },
     "units": {
       "percent": "%",

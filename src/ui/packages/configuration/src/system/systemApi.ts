@@ -1,4 +1,4 @@
-import type { ApiClient } from '@watchpoint/api-client';
+import { readWhole, type ApiClient } from '@watchpoint/api-client';
 import { useOperation } from '@watchpoint/operation';
 import { useMemo } from 'react';
 import type { Page } from '../users/usersApi.ts';
@@ -231,7 +231,7 @@ export function systemApi(api: ApiClient) {
       params.set('format', 'csv');
       return api.download('GET', `/api/v1/audit/export?${params.toString()}`);
     },
-    verification: () => get<Page<VerificationReport>>('/api/v1/audit/verification'),
+    verification: () => readWhole<VerificationReport>(api, '/api/v1/audit/verification'),
     verifyNow: async () => (await api.send<JobRecord>('POST', '/api/v1/audit/verification', { body: {} })).body,
     job: (id: string) => get<JobRecord>(`/api/v1/jobs/${enc(id)}`),
   };

@@ -53,7 +53,12 @@ function LocationsTree(props: { selectedId: string | undefined; onSelect(path: s
     const items = locations.data?.items ?? [];
     const children = new Map<string | null, typeof items>();
     for (const item of items) {
-      children.set(item.parentId, [...(children.get(item.parentId) ?? []), item]);
+      const siblings = children.get(item.parentId);
+      if (siblings === undefined) {
+        children.set(item.parentId, [item]);
+      } else {
+        siblings.push(item);
+      }
     }
     const build = (parentId: string | null): NavNode[] =>
       (children.get(parentId) ?? [])

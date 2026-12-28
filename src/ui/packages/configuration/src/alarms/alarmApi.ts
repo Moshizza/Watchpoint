@@ -1,5 +1,5 @@
 import { typeInfoOf, type TypeDefinition } from '@watchpoint/operation';
-import type { ApiAnswer, ApiClient } from '@watchpoint/api-client';
+import { readWhole, type ApiAnswer, type ApiClient } from '@watchpoint/api-client';
 import { ifMatch, type LocalizedName } from '../shared/configApi.ts';
 
 /** `RuleScope` (ALM §4.1): every set member narrows the scope; `system` is the system-event scope. */
@@ -238,8 +238,8 @@ export function alarmApi(api: ApiClient) {
       api
         .send<ConditionTest>('POST', '/api/v1/alarm-rules/test-condition', { body: { expression, deviceId } })
         .then((answer) => answer.body),
-    userGroups: () => get<{ items: UserGroupRecord[] }>('/api/v1/user-groups'),
-    types: () => get<{ items: TypeSummary[] }>('/api/v1/types?role=device'),
+    userGroups: () => readWhole<UserGroupRecord>(api, '/api/v1/user-groups'),
+    types: () => readWhole<TypeSummary>(api, '/api/v1/types', { role: 'device' }),
     typeDefinition: (ref: { id: string; version: string }) =>
       get<TypeDefinition>(`/api/v1/types/${enc(ref.id)}/versions/${enc(ref.version)}`),
   };

@@ -1,5 +1,6 @@
 import { useT } from '@watchpoint/i18n';
 import { useState } from 'react';
+import { MoreFound } from '../shared/MoreFound.tsx';
 
 export interface Named {
   readonly id: string;
@@ -14,8 +15,8 @@ export function PlanSearch(props: { entries: readonly Named[]; onChoose: (id: st
   const t = useT('app');
   const [text, setText] = useState('');
   const wanted = text.trim().toLocaleLowerCase();
-  const found =
-    wanted === '' ? [] : props.entries.filter((e) => e.name.toLocaleLowerCase().includes(wanted)).slice(0, offered);
+  const matching = wanted === '' ? [] : props.entries.filter((e) => e.name.toLocaleLowerCase().includes(wanted));
+  const found = matching.slice(0, offered);
   return (
     <form
       role="search"
@@ -62,6 +63,9 @@ export function PlanSearch(props: { entries: readonly Named[]; onChoose: (id: st
               </li>
             ))
           )}
+          <li>
+            <MoreFound more={matching.length > found.length} />
+          </li>
         </ul>
       )}
     </form>

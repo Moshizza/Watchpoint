@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import type { ApiClient, ApiError } from '@watchpoint/api-client';
 import { useApiClient, useApiMutation, useApiQuery } from '@watchpoint/api-client/react';
 import { useCallback, useState } from 'react';
@@ -228,16 +228,37 @@ export function useRecipientSearch(text: string, enabled: boolean) {
   );
 }
 
+/** The most ids one request may name. */
+const mostIds = 100;
+
+/** The entries of a list with these ids, however many there are: asked for in blocks. */
+function useNamesOf<T>(path: string, ids: readonly string[], enabled: boolean) {
+  const api = useApiClient();
+  const wanted = [...new Set(ids)].sort();
+  return keptQuery(
+    useQuery<{ items: T[] }, ApiError>({
+      queryKey: [path, 'names', wanted],
+      queryFn: async () => {
+        const blocks = Array.from({ length: Math.ceil(wanted.length / mostIds) }, (_, at) =>
+          wanted.slice(at * mostIds, (at + 1) * mostIds),
+        );
+        const pages = await Promise.all(
+          blocks.map((block) => {
+            const query = new URLSearchParams([...block.map((id) => ['id', id]), ['limit', String(mostIds)]]);
+            return api.request('GET', `${path}?${query.toString()}`) as Promise<Page<T>>;
+          }),
+        );
+        return { items: pages.flatMap((page) => page.items) };
+      },
+      enabled: enabled && wanted.length > 0,
+      staleTime: 60_000,
+    }),
+  );
+}
+
 /** The names of the people of a schedule; who is not there any more has none. */
 export function useRecipientNames(ids: readonly string[], enabled: boolean) {
-  const id = [...new Set(ids)].sort();
-  return keptQuery(
-    useApiQuery<Page<Recipient>>(
-      `${schedules}/recipients`,
-      { query: { id, limit: 100 } },
-      { enabled: enabled && id.length > 0, staleTime: 60_000 },
-    ),
-  );
+  return useNamesOf<Recipient>(`${schedules}/recipients`, ids, enabled);
 }
 
 const people = { users: '/api/v1/report-people', userGroups: '/api/v1/report-people/groups' } as const;
@@ -255,14 +276,7 @@ export function usePeopleSearch(kind: keyof typeof people, text: string, enabled
 
 /** The names of the chosen ones; who is not there any more has none. */
 export function usePeopleNames(kind: keyof typeof people, ids: readonly string[], enabled: boolean) {
-  const id = [...new Set(ids)].sort().slice(0, 100);
-  return keptQuery(
-    useApiQuery<Page<NamedItem>>(
-      people[kind],
-      { query: { id, limit: 100 } },
-      { enabled: enabled && id.length > 0, staleTime: 60_000 },
-    ),
-  );
+  return useNamesOf<NamedItem>(people[kind], ids, enabled);
 }
 
 export type { ReportFormat };
