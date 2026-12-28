@@ -33,7 +33,7 @@ public sealed class PopupTests : AlarmRig
     public PopupTests()
     {
         _granted.Groups[_operators] = [_member.UserId];
-        _popups = new AlarmPopups(_runtime, _rights, _actions, _time, _sessions);
+        _popups = new AlarmPopups(_runtime, () => _rights, _actions, _time, _sessions);
         _popups.Changed += _changed.Add;
     }
 
@@ -219,7 +219,7 @@ public sealed class PopupTests : AlarmRig
         (await _service.AcknowledgeAsync(acknowledged.Id, _op, Ct)).IsSuccess.ShouldBeTrue();
 
         using var again = new AlarmRuntime(_rules, new AlarmRecordCodec(_runtime.Registry), _runtime.Registry);
-        var popups = new AlarmPopups(again, _rights, new AlarmPopupChannel(), _time);
+        var popups = new AlarmPopups(again, () => _rights, new AlarmPopupChannel(), _time);
         foreach (var alarm in new[] { waits, escalated, Current(acknowledged.Id) })
         {
             again.Partition(alarm.Partition).Load(alarm);
