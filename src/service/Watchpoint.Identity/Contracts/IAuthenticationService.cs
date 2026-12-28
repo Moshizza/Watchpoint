@@ -110,6 +110,21 @@ public sealed record StepUpRequest(string? Password = null, string? Totp = null,
 /// <param name="ExpiresAt">When it expires (5 min after issue).</param>
 public sealed record StepUpProof(string StepUpToken, DateTimeOffset ExpiresAt);
 
+/// <summary>What a person gives at a locked screen (spec UIO §4.2).</summary>
+/// <param name="Password">The password of the session's user.</param>
+/// <param name="Totp">The code of the second factor, when the person needs one.</param>
+public sealed record UnlockRequest(string Password, string? Totp = null);
+
+/// <summary>Whether a locked screen may show itself again.</summary>
+public enum UnlockOutcome
+{
+    /// <summary>It is the person of the session.</summary>
+    Unlocked,
+
+    /// <summary>The password is right; the code of the second factor is missing.</summary>
+    SecondFactorRequired,
+}
+
 /// <summary>Result of a completed MFA enrolment during sign-in: the session tokens and the recovery codes shown once.</summary>
 /// <param name="Tokens">The tokens.</param>
 /// <param name="RecoveryCodes">The recovery codes (never shown again).</param>
@@ -219,6 +234,16 @@ public interface IAuthenticationService
     /// <param name="session">The session of the command.</param>
     /// <returns>Success, or <c>identity.stepup.required</c>.</returns>
     Result ValidateStepUp(string stepUpToken, SessionId session);
+
+    /// <summary>
+    /// Checks that the person of a session is at a screen that was locked after its idle time (spec IDN §10, UIO §4.2). It gives no proof and
+    /// no token: it opens nothing but the screen. Wrong answers count for the lockout.
+    /// </summary>
+    /// <param name="session">The session of the locked client.</param>
+    /// <param name="request">What the person gave.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Unlocked or what is still missing; <c>identity.stepup.invalid</c> for a wrong password or code.</returns>
+    Task<Result<UnlockOutcome>> UnlockAsync(SessionId session, UnlockRequest request, CancellationToken ct);
 
     /// <summary>
     /// Completes the password change required flow using a changeToken. The sign-in then continues at step 8: the outcome

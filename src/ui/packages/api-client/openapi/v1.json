@@ -13771,7 +13771,17 @@
         "operationId": "Automations_ListDocuments",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentDto"
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -13828,7 +13838,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -13874,7 +13891,17 @@
         "operationId": "Automations_ListIdentities",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/IdentityDto"
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -19844,6 +19871,61 @@
         }
       }
     },
+    "/api/v1/auth/unlock": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "The person of the session is at its locked screen: gives no token",
+        "operationId": "Auth_Unlock",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnlockBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnlockedDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sessions": {
       "get": {
         "tags": [
@@ -23258,6 +23340,31 @@
           }
         }
       },
+      "DocumentDto": {
+        "required": [
+          "id",
+          "version",
+          "canRun",
+          "document"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "canRun": {
+            "type": "boolean"
+          },
+          "document": {
+            "$ref": "#/components/schemas/JsonElement"
+          }
+        }
+      },
       "DraftOfEditDto": {
         "required": [
           "draftId"
@@ -24308,6 +24415,26 @@
           }
         }
       },
+      "IdentityDto": {
+        "required": [
+          "id",
+          "name",
+          "usable"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "usable": {
+            "type": "boolean"
+          }
+        }
+      },
       "IdentityProviderKind": {
         "enum": [
           "ldap",
@@ -24545,7 +24672,6 @@
         }
       },
       "JsonElement": { },
-      "JsonNode": { },
       "KioskExitBody": {
         "required": [
           "login",
@@ -25915,18 +26041,8 @@
         ]
       },
       "ParameterSchema": {
-        "required": [
-          "rawElement"
-        ],
         "type": "object",
-        "properties": {
-          "rawElement": {
-            "$ref": "#/components/schemas/JsonElement"
-          },
-          "rawNode": {
-            "$ref": "#/components/schemas/JsonNode"
-          }
-        }
+        "additionalProperties": { }
       },
       "PasswordBody": {
         "required": [
@@ -29406,6 +29522,48 @@
             "format": "double"
           }
         }
+      },
+      "UnlockBody": {
+        "required": [
+          "password",
+          "totp"
+        ],
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "totp": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "UnlockedDto": {
+        "required": [
+          "unlocked",
+          "next"
+        ],
+        "type": "object",
+        "properties": {
+          "unlocked": {
+            "type": "boolean",
+            "description": "Whether the screen may open."
+          },
+          "next": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "What is still needed: `totp`, or null."
+          }
+        },
+        "description": "The answer of `unlock`."
       },
       "UploadDto": {
         "required": [

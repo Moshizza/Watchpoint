@@ -4903,6 +4903,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The person of the session is at its locked screen: gives no token */
+        post: operations["Auth_Unlock"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sessions": {
         parameters: {
             query?: never;
@@ -5747,6 +5764,14 @@ export interface components {
             locationId: null | string;
             tags: null | string[];
         };
+        DocumentDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            version: number;
+            canRun: boolean;
+            document: components["schemas"]["JsonElement"];
+        };
         DraftOfEditDto: {
             /** Format: uuid */
             draftId: null | string;
@@ -5992,6 +6017,12 @@ export interface components {
         HookSecretBody: {
             stepUpToken: null | string;
         };
+        IdentityDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            usable: boolean;
+        };
         /** @enum {unknown} */
         IdentityProviderKind: "ldap" | "oidc" | null;
         IgnoreBody: {
@@ -6050,7 +6081,6 @@ export interface components {
             expiresAt: string;
         };
         JsonElement: unknown;
-        JsonNode: unknown;
         KioskExitBody: {
             login: null | string;
             password: null | string;
@@ -6471,8 +6501,7 @@ export interface components {
         /** @enum {unknown} */
         ParameterKind: "timeRange" | "scope" | "users" | "userGroups" | "priority" | "text" | "number" | "boolean" | "enum" | "devices" | "property";
         ParameterSchema: {
-            rawElement: components["schemas"]["JsonElement"];
-            rawNode?: components["schemas"]["JsonNode"];
+            [key: string]: unknown;
         };
         PasswordBody: {
             password: null | string;
@@ -7287,6 +7316,17 @@ export interface components {
             devices: number;
             /** Format: double */
             units: number;
+        };
+        UnlockBody: {
+            password: null | string;
+            totp: null | string;
+        };
+        /** @description The answer of `unlock`. */
+        UnlockedDto: {
+            /** @description Whether the screen may open. */
+            unlocked: boolean;
+            /** @description What is still needed: `totp`, or null. */
+            next: null | string;
         };
         UploadDto: {
             /** Format: uuid */
@@ -22756,7 +22796,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["DocumentDto"][];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -22821,7 +22863,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["DocumentDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -22884,7 +22928,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["IdentityDto"][];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -29641,6 +29687,66 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Auth_Unlock: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnlockBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnlockedDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {

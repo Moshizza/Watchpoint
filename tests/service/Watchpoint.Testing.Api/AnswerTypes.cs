@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -88,7 +89,8 @@ public static class AnswerTypes
             return answer.Passed ? null : $"{name} answers {status} without a body, but names {match.Type.Name}.";
         }
 
-        var differences = JsonShape.Differences(answer.Held, match.Type, [.. http.RequestServices.GetServices<ApiTextType>().Select(t => t.Type)]);
+        var differences = JsonShape.Differences(answer.Held, match.Type, http.RequestServices.GetServices<ApiTextType>().Select(t => (t.Type, JsonValueKind.String))
+            .Concat(http.RequestServices.GetServices<ApiObjectType>().Select(t => (t.Type, JsonValueKind.Object))).DistinctBy(t => t.Type).ToDictionary());
         return differences.Count == 0 ? null : $"{name} does not answer what it names ({match.Type.Name}):\n{string.Join('\n', differences)}";
     }
 
