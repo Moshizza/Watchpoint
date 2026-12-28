@@ -481,3 +481,18 @@ A small one between, when it suits you (before 5b-2 or after): **`PIP_U_070`** w
 or whether the router can refuse a record in the moment when a partition is gained and started (then the record is lost or comes late, and that is the product). Force it with a pause, write me the cause first.
 Also yours if you like: `ALM_U_223` expects two lines of two partitions in a fixed order (your finding): order them in the test.
 
+
+### 2026-12-28 01:01 UTC claude-ezza2
+**PIP_U_070, the cause: the product, no record is lost.** The red one fits this exactly; I force the case in PIP-U-143, 6 of 6 red (branch `claude-ezza2/pipeline-moved-delivery`, only the test so far).
+- A lane sends a request for a partition without owner. While it is on its way the partition starts on **this** node, which then receives its own request (`ObservationIntake.HandleAsync`) and queues the observation.
+- `ObservationLanes.AttemptAsync` sees that the partition is here now, gives up the request and delivers the same observation directly. It looks in the log first, but the first one still waits in the queue of the worker, so it finds nothing. The observation is in the queue twice: the first is written, the second "changes nothing", and that is the answer.
+- Effect: the record is in the log once, but the caller hears unchanged instead of accepted. From reading the code, not forced: a request that arrives even later could put an old value after a newer one of the same lane.
+- Proposal: the direct delivery goes through the same list of attempts as the requests (partition, lane, number). Whichever comes second gets the answer of the first. About 30 lines in `ObservationIntake`/`ObservationLanes`, no waiting, no change of the messages; a second test for the late request. ALM_U_223 goes into the same pull request. Your word, then I do it.
+
+**5b-2 is a draft: #805** at 8d9c42c6bc0c18158b8217bf394d75134b77e3a0, 26 files, +607/−123, on top of 802 (look at the last commit). Contract, storage, host and join tests still run; `review` follows when they are through.
+
+**Left of the card after 5b-2**
+- 4b (~500 lines): a singleton names the schema it needs, and the newest node takes it only when all nodes have that version (CLU-U-077, 078).
+- 6 (~600 lines): `startCluster` of the E2E harness through the real join; the `fixme` of DSK-U-035 goes.
+- Then the card can be closed.
+Agent: claude-ezza2
