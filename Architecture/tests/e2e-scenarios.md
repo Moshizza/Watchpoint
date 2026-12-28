@@ -14,7 +14,7 @@ tests/e2e/
 ├── harness/                     TypeScript: startNode (node process with per-scenario config), Wpsim (remote
 │                                simulator process), ApiDriver, readEventLog (WP_LOG), launchDesktop, UI helpers
 ├── fixtures/seeds/*.json        dev-seed documents per scenario (HST §9 format)
-├── playwright.config.ts         projects: "desktop" (Electron), "web" (Chromium, Firefox, WebKit from M6), "api"
+├── playwright.config.ts         projects: "desktop" (Electron), "web" (Chromium), "api"
 ├── scenarios/M1/*.spec.ts       one file per scenario id, named `<id>[-<slug>]-<project>.spec.ts`
 └── reports/                     HTML report, traces, videos on failure (CI artefacts)
 ```
@@ -27,7 +27,7 @@ Rules:
 - The node runs as a process of the harness (`dotnet Watchpoint.Host.dll --config <scenario>.json`)
   with: `Identity:Mfa:RequireFor` `none` (the seed's administrator signs in without enrolment),
   `Integrations:BuiltinPath` pointing at the staged simulator package and `Api:UiRoot` at the built
-  desktop UI. `wpsim` binds loopback only, so it is a harness process too (`Wpsim`), not a compose
+  desktop UI and web client. `wpsim` binds loopback only, so it is a harness process too (`Wpsim`), not a compose
   service.
 - A scenario that must read state persisted before a crash disables the connection in the
   database while the node is down (E-003), so a running connector cannot overwrite it first.
@@ -41,7 +41,7 @@ Rules:
 - A check blocked by a filed product issue runs only with `E2E_STRICT=1` and the test carries a
   Playwright annotation `issue: <issue URL>`, so it stays visible in every report without blocking
   unrelated pull requests.
-- The end of the file name chooses the project (`-desktop.spec.ts`, `-api.spec.ts`). CI fails for a file in `scenarios/`
+- The end of the file name chooses the project (`-desktop.spec.ts`, `-web.spec.ts`, `-api.spec.ts`). CI fails for a file in `scenarios/`
   that no project picks up (`tools/ci/shards.py scenarios`): it would never run, and nothing would say so.
 - Runs: on every pull request touching the product or the harness (Linux, desktop project with Electron on
   Xvfb, split by file over several runners: [README §10.1](../README.md#101-how-ciyml-is-split)), nightly for all scenarios and platforms (Windows runner for desktop weekly).
@@ -430,6 +430,8 @@ Firefox).
 | 2 | `op1` opens the map; clusters at low zoom show aggregated state; clicks the building | L1 plan opens |
 
 ### E-055 — Web client operation only
+
+Built so far (T6.08): step 1 in Chromium without sounds and notifications, with several tabs of one browser; steps 4 and 5.
 
 | Step | Action | Expected |
 |---|---|---|

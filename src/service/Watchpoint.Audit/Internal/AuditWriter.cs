@@ -17,6 +17,7 @@ internal sealed class AuditWriter : IAuditSink, IHostedService, IAsyncDisposable
     private readonly TimeProvider _clock;
     private readonly ILogger<AuditWriter> _logger;
     private readonly AuditMetrics _metrics;
+    private readonly Task _mayWrite;
     private readonly FallbackFile _fallback;
     private readonly Channel<Pending> _channel;
     private readonly CancellationTokenSource _abort = new();
@@ -28,13 +29,14 @@ internal sealed class AuditWriter : IAuditSink, IHostedService, IAsyncDisposable
     private int _inFiles;
     private int _disposed;
 
-    public AuditWriter(IAuditStore store, AuditSettings settings, TimeProvider clock, ILogger<AuditWriter> logger, AuditMetrics metrics)
+    public AuditWriter(IAuditStore store, AuditSettings settings, TimeProvider clock, ILogger<AuditWriter> logger, AuditMetrics metrics, DatabaseGate? gate = null)
     {
         _store = store;
         _settings = settings;
         _clock = clock;
         _logger = logger;
         _metrics = metrics;
+        _mayWrite = gate?.Opened ?? Task.CompletedTask;
         _fallback = new FallbackFile(settings.FallbackDirectory, clock, logger);
         _channel = Channel.CreateBounded<Pending>(new BoundedChannelOptions(settings.ChannelCapacity)
         {
@@ -104,6 +106,12 @@ internal sealed class AuditWriter : IAuditSink, IHostedService, IAsyncDisposable
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         _channel.Writer.TryComplete();
+        if (!_mayWrite.IsCompleted)
+        {
+            // The start was refused: what was taken goes to the file, and into the trail when a program that fits runs.
+            await _abort.CancelAsync().ConfigureAwait(false);
+        }
+
         try
         {
             await _loop.WaitAsync(_settings.ShutdownTimeout, _clock, cancellationToken).ConfigureAwait(false);
@@ -185,6 +193,8 @@ internal sealed class AuditWriter : IAuditSink, IHostedService, IAsyncDisposable
         Interlocked.Exchange(ref _writingSince, _clock.GetUtcNow().UtcTicks);
         try
         {
+            // This runs before the migrations: a program that does not fit the database must not make its tables.
+            await _mayWrite.WaitAsync(abort).ConfigureAwait(false);
             await InitialiseAsync(abort).ConfigureAwait(false);
             Interlocked.Exchange(ref _writingSince, 0);
             _started.TrySetResult();

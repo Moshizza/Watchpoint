@@ -18,6 +18,8 @@ export interface SiteInfo {
   version: string;
   siteName: string | null;
   supportedCultures: string[];
+  /** Only when true: the web client has no password sign-in here (spec WEB §7). */
+  webSsoOnly?: boolean;
 }
 
 /** `GET /system/info` (anonymous): the site name and supported cultures. */

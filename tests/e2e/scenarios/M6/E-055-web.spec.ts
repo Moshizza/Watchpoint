@@ -1,0 +1,121 @@
+/**
+ * E-055 — Web client operation only (Architecture/tests/e2e-scenarios.md §7): the finished bundle as the node serves it, in
+ * Chromium. Steps 1 (sign-in, tabs, links), 4 and 5; alarms in a hidden tab (2) come with their part of T6.08, video (3) with T6.06.
+ */
+import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import {
+  adminLogin,
+  adminPassword,
+  launchChromium,
+  operatorLogin,
+  operatorPassword,
+  signInOnWeb,
+  startNode,
+  type RunningNode,
+} from '../../harness/index.ts';
+
+let node: RunningNode;
+let browser: Browser;
+let context: BrowserContext;
+let problems: string[];
+
+test.beforeEach(async () => {
+  node = await startNode({ seed: 'm2-site.json' });
+  browser = await launchChromium();
+  context = await browser.newContext({ locale: 'en-US' });
+  problems = [];
+  // What the page's policy (CSP) refuses is an error on the console, and nothing else says it.
+  context.on('console', (message) => {
+    if (message.type() === 'error' && message.text().includes('Content Security Policy')) {
+      problems.push(message.text());
+    }
+  });
+  context.on('weberror', (error) => problems.push(String(error.error())));
+});
+
+test.afterEach(async () => {
+  await browser?.close();
+  const errors = (await node?.unexpectedErrors()) ?? [];
+  await node?.dispose();
+  expect(errors, 'node logged unexpected errors').toEqual([]);
+});
+
+const live = (page: Page) => page.locator('[data-status="connected"]');
+
+test('E-055 web client: sign-in, tabs of one browser, links, no configuration, networks', async () => {
+  // Step 1: `/` leads to the web client; a link to a page of it asks for the sign-in and then opens that page.
+  const page = await context.newPage();
+  await page.goto(node.url);
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await signInOnWeb(page, operatorLogin, operatorPassword);
+  await expect(live(page)).toBeVisible();
+
+  // The page has no refresh token: neither can a script read the cookie nor is anything of the session stored.
+  const cookies = await context.cookies();
+  expect(cookies.find((c) => c.name === '__Host-wp_rt')).toMatchObject({
+    httpOnly: true,
+    secure: true,
+    sameSite: 'Strict',
+  });
+  expect(await page.evaluate(() => document.cookie)).not.toContain('wp_rt');
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((key) => /token/i.test(key)))).toEqual([]);
+
+  // Three more tabs at the same moment, and the first one loaded again: each goes on with the one session.
+  const tabs = await Promise.all([1, 2, 3].map(() => context.newPage()));
+  await Promise.all([page.reload(), ...tabs.map((tab) => tab.goto(`${node.url}/app/web/alarms`))]);
+  for (const tab of [page, ...tabs]) {
+    await expect(tab.getByRole('button', { name: 'User menu' })).toBeVisible();
+    await expect(live(tab)).toBeVisible();
+  }
+  await expect(tabs[0]!.getByTestId('alarms-page')).toBeVisible();
+
+  // The node gives a session four live connections (API §8.7): a tab too many says that it has none, and gets one later.
+  const extra = await context.newPage();
+  await extra.goto(`${node.url}/app/web/`);
+  await expect(extra.locator('header [data-status="disconnected"]')).toBeVisible();
+  await expect(extra.getByTestId('connection-banner')).toBeVisible();
+  await tabs.pop()!.close();
+  await expect(live(extra)).toBeVisible({ timeout: 30_000 });
+  tabs.push(extra);
+
+  // The sign-out of one tab ends the session of all.
+  await tabs[0]!.getByRole('button', { name: 'User menu' }).click();
+  await tabs[0]!.getByRole('menuitem', { name: 'Sign out' }).click();
+  for (const tab of [page, ...tabs]) {
+    await expect(tab.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  }
+  expect((await context.cookies()).map((c) => c.name)).not.toContain('__Host-wp_rt');
+  await Promise.all(tabs.map((tab) => tab.close()));
+
+  // Step 4: an administrator sees no configuration here, and the node refuses it to the web client's token.
+  const answer = page.waitForResponse((r) => r.url().endsWith('/api/v1/auth/sign-in'));
+  await signInOnWeb(page, adminLogin, adminPassword);
+  const { accessToken, refreshToken } = (await (await answer).json()) as Record<string, unknown>;
+  expect(refreshToken ?? null).toBeNull();
+  await expect(page.getByText('Configuration', { exact: true })).toHaveCount(0);
+  const refused = await page.request.post(`${node.url}/api/v1/drafts`, {
+    headers: { Authorization: `Bearer ${String(accessToken)}` },
+    data: { name: 'x' },
+  });
+  expect(refused.status()).toBe(403);
+  expect(((await refused.json()) as { code: string }).code).toBe('api.client_kind.not_allowed');
+
+  // Step 5: this network is not allowed any more: the open page says so, and the session is kept.
+  await node.stop();
+  await node.configure({ Web: { AllowedNetworks: ['192.0.2.0/24'] } });
+  await node.start();
+  const sentence = page.getByRole('heading', { name: 'The web client cannot be used from this network.' });
+  await expect(sentence).toBeVisible({ timeout: 60_000 });
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeEnabled();
+  await expect(sentence).toBeVisible();
+
+  await node.stop();
+  await node.configure({ Web: { AllowedNetworks: ['192.0.2.0/24', '127.0.0.0/8', '::1/128'] } });
+  await node.start();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('button', { name: 'User menu' })).toBeVisible();
+  await expect(live(page)).toBeVisible();
+
+  expect(problems).toEqual([]);
+});

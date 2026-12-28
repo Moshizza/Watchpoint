@@ -160,6 +160,9 @@ public sealed record ClusterSample(int? Servers, IReadOnlyList<RemovedNodeSample
 {
     /// <summary>Gets the pinned connections that cannot run on their node now and run elsewhere.</summary>
     public IReadOnlyList<UnmetPinSample> UnmetPins { get; init; } = [];
+
+    /// <summary>Gets the nodes with their versions while these differ; empty when all have the same.</summary>
+    public IReadOnlyList<string> MixedVersions { get; init; } = [];
 }
 
 /// <summary>A node on standby (spec CLU §4.6).</summary>
