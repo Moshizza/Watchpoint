@@ -342,6 +342,7 @@ public interface IWorkOwnership
     bool IsClustered { get; }                          // false: owns everything, no fences
     bool OwnsPartition(int partition);
     ulong? PartitionFence(int partition);              // lease token while owned
+    ulong? PartitionLease(int partition);              // token of the current lease, whichever node holds it (PIP §8.1)
     bool OwnsConnection(ConnectionId connection);
     ulong? ConnectionFence(ConnectionId connection);
     void DeclareConnections(IReadOnlyCollection<ConnectionId> connections);   // the connections IRT runs when owned

@@ -110,6 +110,9 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
 - Conditions: `state` (overall states), `property` + `in`/`equals`/`gt`/`lt`, or `expression`
   (CEL subset via EXP, checked at save: syntax, types, cost ≤ 1,000 steps). First matching rule
   per visual channel (fill, stroke, icon, blink, badge, visibility) wins; type defaults last.
+- An element is visible only when every group and smart symbol instance around it is. These have no device, so their `visibleWhen` does not follow
+  live data: a `state` is `unknown`, and what cannot be said is shown. What is hidden is nowhere in the viewer: not in the list, the search or as a
+  widget. A widget over the drawing also keeps to the zoom range of its layer, of itself and of the groups around it. The editor shows everything.
 - A stored expression whose attributes do not fit (T2.08d, EXP §4.5) goes on as before in the client. While the published plan holds it for the same device, or when a rollback
   brings it back, saving the plan gives a warning (`synoptics.expression.invalid`); a new one is an error. The same holds for what a plan does not know (tags, location, attributes,
   maintenance, enabled, `inSchedule`, `event`, and `device` where the element shows none) and for `has(...)` of something the type does not have (T2.08g; table in EXP §4.5). The problem carries the `diagnostic` and the `name`.
@@ -271,6 +274,7 @@ the sender or an editor of the whole site.
 | Right-click / long-press / menu key | Context menu of a device, kept inside the drawing: acknowledge those of its alarms the caller may (else disabled with the reason), open in a new window (desktop), copy the link (§8); show video comes with the video pages |
 | Click zone / link | Navigate (push history). A zone or link of a location opens its first plan, else says there is none. A link to a web address opens outside (new window, no way back), only if listed |
 | Command button | A click opens a card with the same button as elsewhere (CMD confirmations, reason, four-eyes), only when the caller may run the command; `arguments` are not asked for, `confirm` is added to the confirmation, which still names the command and device. A `group` button lists its devices (types, place and below, one tag; at most 200) and commands the devices this person sees, and sends through the same panel as a selection, whose number is that number; several tags are refused until they have one meaning |
+| Automation button | A click opens a card that asks "Start <name>?"; `parameters` are not asked for. The node decides by the rights of who presses it, with a fresh proof where the automation needs one (AUT §6). One that is off, gone, not started by hand, not fit to run or not for this person cannot be started, and the card says which. One card is one start (one `clientKey`), however often it is pressed. The card then reads the run until it is decided, and says that it runs, waits, or was not started and why (AUT §7.2) |
 | Wheel / pinch | Zoom around pointer; keyboard `+`/`-`/`0` (fit), arrows pan |
 | Tab | The drawing takes the keys that zoom and move it; the list beside it holds one control per interactive element, row by row from the side the language starts at; Enter does what a click does |
 | Search (Ctrl+F while the plan has the focus, or its button) | Device/label search within the document → centre and pulse for 5 s (a still ring with reduced motion) |
@@ -330,6 +334,16 @@ are workspaces. Until then a tile says that video is not available and such a li
   editor the write is repeated on the new version, with any other nothing is written and the person chooses between the other version and
   keeping their own as a copy. Without a confirmed lock, or without a draft, nothing is changed or
   written, and unsaved work stays in the editor.
+- **Arranging.** Aligning and distributing go by what is seen (turned elements by the box around them); what is locked counts for the line and
+  stays. The order changes within a layer. A group looks as its elements did, lies where the uppermost was and has all of them on its
+  layer; taken apart they keep place, turn and size. A name or `visibleWhen` of the group itself
+  goes with it, which the editor says until the next change. What is locked, or on a locked layer, does not react on the drawing: it is selected in the
+  list, where it can be unlocked.
+- **Keys** (`keys.ts`, one place for all with Ctrl): a Latin letter as typed; on a layout of another script the letter at the place of the key.
+  The order goes by Ctrl+↑/↓, with Shift to the front or back: brackets need AltGr on many keyboards. Cutting takes and copies what is free.
+- **Copying** stays in the window: from one plan to another with new ids and all bindings, an element on its layer where the plan has it, else on
+  the uppermost free one, a smart symbol with its definition. It does not go through the clipboard of the system, whose content could be
+  anything, and is not given to another person who signs in.
 - A problem of the draft (`/elements/{n}/…`) selects its element, by the document as it was last saved.
 
 ### 9.2 Panels

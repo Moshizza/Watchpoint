@@ -199,6 +199,30 @@ describe('plan pages', () => {
     height.mockRestore();
   });
 
+  it.each([
+    ['ar', 'rtl'],
+    ['en', 'ltr'],
+  ] as const)(
+    'SYN-U-249 the texts of a plan are written in the direction of the language (%s)',
+    async (culture, to) => {
+      const app = await renderOperation({
+        routes,
+        signedIn: true,
+        culture,
+        initialEntries: ['/synoptics/p1'],
+        extensions: [synopticsExtension],
+      });
+      await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+      act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+      await waitFor(() => expect(Konva.stages.at(-1)?.find('Text').length).toBeGreaterThan(0));
+      const texts = Konva.stages.at(-1)?.find('Text') ?? [];
+      expect(new Set(texts.map((text) => text.getAttr('direction') as string))).toEqual(new Set([to]));
+      // The plan itself is not mirrored.
+      expect(screen.getByRole('application').getAttribute('dir')).toBe('ltr');
+      app.unmount();
+    },
+  );
+
   it('SYN-U-156 offers the plans in the navigator, as a screen and not as a journal', async () => {
     const app = await open('/explore', {
       'GET /api/v1/me/permissions': () => ({ permissions: ['operate.devices.view'] }),
@@ -370,6 +394,150 @@ describe('clicks on a plan', () => {
     expect(within(card).queryByTestId('command-button')).toBeNull();
     fireEvent.keyDown(card, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Element details' })).toBeNull();
+    app.unmount();
+  });
+
+  const automation = (more: object = {}) => ({
+    id: 'a1',
+    name: { default: 'Night mode', translations: {} },
+    enabled: true,
+    canRun: true,
+    trigger: 'manual',
+    mayStart: true,
+    needsStepUp: false,
+    ...more,
+  });
+  const openAutomation = async (routes: Record<string, Handler>) => {
+    const button = {
+      id: 'n',
+      type: 'automationButton',
+      layer: 'l',
+      automation: 'a1',
+      text: { en: 'Night' },
+      parameters: { level: 2 },
+    };
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/synoptics/{id}': () => ({ version: 1, document: { ...document('Desk'), elements: [button] } }),
+      ...routes,
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    const press = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Night' }));
+      return within(await screen.findByRole('dialog', { name: 'Element details' }));
+    };
+    return { app, press };
+  };
+
+  it('SYN-U-338 an automation button asks first, and presses that follow each other start one run', async () => {
+    const bodies: { parameters: unknown; clientKey: string }[] = [];
+    let answer: () => unknown = () => problem(503, 'common.unavailable');
+    const { app, press } = await openAutomation({
+      'GET /api/v1/automations': () => [automation()],
+      'POST /api/v1/automations/{id}/start': async ({ request }) => {
+        bodies.push((await request.json()) as (typeof bodies)[number]);
+        return answer() as object;
+      },
+      'GET /api/v1/automation-runs/{id}': () => ({ run: { status: 'running', error: null } }),
+    });
+    let card = await press();
+    expect((await card.findByRole('heading')).textContent?.replaceAll(/[\u2068\u2069]/g, '')).toBe('Start Night mode?');
+    expect(bodies).toEqual([]);
+    // No answer: asked again it is the same start.
+    const start = () => card.getByRole('button', { name: 'Start' });
+    fireEvent.click(start());
+    fireEvent.click(start());
+    expect(await card.findByRole('alert')).toBeDefined();
+    answer = () => ({ run: 'run-1' });
+    fireEvent.click(start());
+    expect(await card.findByText('Started.')).toBeDefined();
+    expect(card.queryByRole('button', { name: 'Start' })).toBeNull();
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]?.parameters).toEqual({ level: 2 });
+    expect(bodies[1]?.clientKey).toBe(bodies[0]?.clientKey);
+    // Pressed on the plan once more it is another one, and is asked about again.
+    card = await press();
+    fireEvent.click(await card.findByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(bodies).toHaveLength(3));
+    expect(bodies[2]?.clientKey).not.toBe(bodies[0]?.clientKey);
+    app.unmount();
+  });
+
+  it.each([
+    ['skipped', 'aut.start.running', /was running already/],
+    ['skipped', 'aut.identity.missing_rights', /may not do this/],
+    ['queued', null, /waits for its turn/],
+    ['failed', 'aut.step.command_failed', /did not finish/],
+    ['succeeded', null, /^Started\.$/],
+  ])('SYN-U-340 what became of the start is said: %s, %s', async (status, error, words) => {
+    // Its log is written a moment after the answer.
+    let reads = 0;
+    const { app, press } = await openAutomation({
+      'GET /api/v1/automations': () => [automation()],
+      'POST /api/v1/automations/{id}/start': () => ({ run: 'run-1' }),
+      'GET /api/v1/automation-runs/{id}': () => {
+        reads += 1;
+        return reads === 1 ? problem(404, 'aut.run.not_found') : { run: { status, error } };
+      },
+    });
+    const card = await press();
+    const start = await card.findByRole('button', { name: 'Start' });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fireEvent.click(start);
+      expect(await card.findByText(/Waiting for the answer/)).toBeDefined();
+      expect(card.queryByText(/Started/)).toBeNull();
+      await waitFor(() => expect(reads).toBe(1));
+      await act(() => vi.advanceTimersByTimeAsync(1500));
+      expect(await card.findByText(words)).toBeDefined();
+      expect(card.queryByText(/[{}]/)).toBeNull();
+      const before = reads;
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      // What waits is looked at again; the rest is known.
+      expect(reads > before).toBe(status === 'queued');
+    } finally {
+      vi.useRealTimers();
+    }
+    app.unmount();
+  });
+
+  it.each([
+    ['switched off', () => [automation({ enabled: false, mayStart: false })], /switched off/],
+    ['gone, or not seen', () => [], /not there/],
+    ['started by something else only', () => [automation({ trigger: 'schedule', mayStart: false })], /by hand/],
+    ['not fit to run', () => [automation({ canRun: false, mayStart: false })], /cannot run/],
+    ['not for this person', () => [automation({ mayStart: false })], /may not start/],
+    ['not even to be listed', () => problem(403, 'common.forbidden'), /may not start/],
+  ])('SYN-U-339 an automation that is %s cannot be started, and the card says why', async (_, list, why) => {
+    const { app, press } = await openAutomation({ 'GET /api/v1/automations': list });
+    const card = await press();
+    expect(await card.findByText(why)).toBeDefined();
+    expect(card.queryByRole('button', { name: 'Start' })).toBeNull();
+    app.unmount();
+  });
+
+  it('SYN-U-341 an automation that needs a proof starts only with a fresh one, and not when that is cancelled', async () => {
+    const bodies: unknown[] = [];
+    const { app, press } = await openAutomation({
+      'GET /api/v1/automations': () => [automation({ needsStepUp: true })],
+      'POST /api/v1/auth/step-up': () => ({ stepUpToken: 'proof', expiresAt: '2026-12-09T10:00:00Z' }),
+      'POST /api/v1/automations/{id}/start': async ({ request }) => {
+        bodies.push(await request.json());
+        return { run: 'run-1' };
+      },
+      'GET /api/v1/automation-runs/{id}': () => ({ run: { status: 'running', error: null } }),
+    });
+    const card = await press();
+    fireEvent.click(await card.findByRole('button', { name: 'Start' }));
+    await screen.findByTestId('step-up-secret');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('step-up-secret')).toBeNull());
+    expect(bodies).toEqual([]);
+    fireEvent.click(await card.findByRole('button', { name: 'Start' }));
+    fireEvent.change(await screen.findByTestId('step-up-secret'), { target: { value: 'secret' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    expect(await card.findByText('Started.')).toBeDefined();
+    expect(bodies).toEqual([expect.objectContaining({ stepUpToken: 'proof' })]);
     app.unmount();
   });
 });
@@ -557,6 +725,91 @@ describe('following new critical alarms', () => {
 });
 
 describe('widgets on a plan', () => {
+  it('SYN-U-278 gives no way to what is hidden: not in the list, the search, as a widget or by a link', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const visibleWhen = { state: ['alarm'] };
+    const clock = (id: string, more: object = {}) => ({ id, layer: 'l', type: 'widget', widget: 'clock', ...more });
+    const app = await open('/synoptics/p1?focus=d1', {
+      'GET /api/v1/site': () => ({ id: 's', name: { default: 'Main' }, defaultTimezone: 'UTC', version: 1 }),
+      'GET /api/v1/synoptics/{id}': () => ({
+        version: 1,
+        document: {
+          ...document('Hidden'),
+          elements: [
+            { id: 'e', type: 'device', layer: 'l', device: 'd1', label: { en: 'Front door' } },
+            { id: 'g', type: 'group', layer: 'l', children: ['e', 'c1'], visibleWhen },
+            { id: 'open', type: 'text', layer: 'l', text: { en: 'Always here' } },
+            clock('c1'),
+            clock('c2', { visibleWhen }),
+            clock('c3'),
+          ],
+        },
+      }),
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    const list = await screen.findByRole('navigation', { name: 'On this plan' });
+    expect(await within(list).findByText('Always here')).toBeDefined();
+    expect(within(list).queryByText('Front door')).toBeNull();
+    // One of the three clocks: neither the one in the group nor the one its own rule hides.
+    expect(await screen.findAllByRole('region', { name: 'Clock' })).toHaveLength(1);
+    expect(await screen.findByText('The device is not on this plan.')).toBeDefined();
+    fireEvent.keyDown(list, { key: 'f', ctrlKey: true });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search this plan' }), { target: { value: 'front' } });
+    expect(screen.getByText('Nothing found')).toBeDefined();
+    width.mockRestore();
+    height.mockRestore();
+    app.unmount();
+  });
+
+  it('SYN-U-287 shows a widget only in the zoom range of its layer, of itself and of the group around it', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const clock = (name: string, more: object = {}) => ({
+      id: name,
+      layer: 'l',
+      type: 'widget',
+      widget: 'clock',
+      label: { en: name },
+      ...more,
+    });
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/site': () => ({ id: 's', name: { default: 'Main' }, defaultTimezone: 'UTC', version: 1 }),
+      'GET /api/v1/synoptics/{id}': () => ({
+        version: 1,
+        document: {
+          ...document('Ranges'),
+          layers: [
+            { id: 'l', name: {} },
+            { id: 'far', name: {}, maxZoom: 7 },
+          ],
+          elements: [
+            clock('Always'),
+            clock('Own', { maxZoom: 7 }),
+            clock('Near', { minZoom: 7 }),
+            clock('Layer', { layer: 'far' }),
+            clock('Grouped'),
+            { id: 'g', type: 'group', layer: 'l', children: ['Grouped'], maxZoom: 7 },
+          ],
+        },
+      }),
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    const names = ['Always', 'Own', 'Near', 'Layer', 'Grouped'];
+    const shown = () => names.filter((name) => screen.queryByRole('region', { name }) !== null);
+    // The plan of 100 by 100 fills 600 pixels: six times.
+    await waitFor(() => expect(shown()).toEqual(['Always', 'Own', 'Layer', 'Grouped']));
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(shown()).toEqual(['Always', 'Near']);
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
+    expect(shown()).toEqual(['Always', 'Own', 'Layer', 'Grouped']);
+    width.mockRestore();
+    height.mockRestore();
+    app.unmount();
+  });
+
   it('SYN-U-049 draws clock, counters and a video tile as text over the plan', async () => {
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
     const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
