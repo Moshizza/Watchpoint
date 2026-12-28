@@ -242,7 +242,7 @@ internal sealed class DocumentValidator(
                     BindingKind.Device => Known(DeviceId.From(binding.Id), context),
                     BindingKind.Location => registry.GetLocation(LocationId.From(binding.Id)).IsSuccess && context.Anyone(s => s.KnowsLocationAsEditor(LocationId.From(binding.Id))),
                     BindingKind.File => await UsableAsync(
-                        binding.Id, binding.Path.StartsWith("/canvas/", StringComparison.Ordinal) && background is { } b ? SynopticTypes.BackgroundCategory(Bindings.Text(b, "kind")) : SynopticTypes.PlanCategory,
+                        binding.Id, binding.Path.StartsWith("/canvas/", StringComparison.Ordinal) && background is { } b ? [SynopticTypes.BackgroundCategory(Bindings.Text(b, "kind"))] : SynopticTypes.ImageCategories,
                         context, ct).ConfigureAwait(false),
                     BindingKind.Synoptic => await ExistsAsync(SynopticTypes.Document, binding.Id, context, ct).ConfigureAwait(false),
                     BindingKind.SmartSymbol => await ExistsAsync(SynopticTypes.SmartSymbol, binding.Id, context, ct).ConfigureAwait(false),
@@ -268,7 +268,7 @@ internal sealed class DocumentValidator(
 
         // The background must fit what the document says it is.
         if (background is { } plan && Guid.TryParse(Bindings.Text(plan, "file"), out var file)
-            && await FileAsync(file, SynopticTypes.BackgroundCategory(Bindings.Text(plan, "kind")), ct).ConfigureAwait(false) is { } info)
+            && await FileAsync(file, [SynopticTypes.BackgroundCategory(Bindings.Text(plan, "kind"))], ct).ConfigureAwait(false) is { } info)
         {
             await BackgroundAsync(Bindings.Text(plan, "kind"), info, context, ct).ConfigureAwait(false);
         }
@@ -299,9 +299,9 @@ internal sealed class DocumentValidator(
         }
     }
 
-    private async ValueTask<Watchpoint.Files.Contracts.FileInfo?> FileAsync(Guid id, string category, CancellationToken ct) =>
+    private async ValueTask<Watchpoint.Files.Contracts.FileInfo?> FileAsync(Guid id, IReadOnlyList<string> categories, CancellationToken ct) =>
         (await files.GetInfoAsync(FileId.From(id), ct).ConfigureAwait(false)).TryGetValue(out var info, out _)
-        && info.State == FileState.Available && info.Category.Code == category ? info : null;
+        && info.State == FileState.Available && categories.Contains(info.Category.Code) ? info : null;
 
     /// <summary>
     /// A device that is there and that an editor of the draft knows of: the same answer for "not there" and "not yours", so that
@@ -310,9 +310,9 @@ internal sealed class DocumentValidator(
     private bool Known(DeviceId id, Context context) => registry.GetDevice(id).IsSuccess && context.Anyone(s => s.KnowsAsEditor(id));
 
     /// <summary>A plan file that is there and, when the published plan does not use it already, that an editor may read.</summary>
-    private async ValueTask<bool> UsableAsync(Guid id, string category, Context context, CancellationToken ct)
+    private async ValueTask<bool> UsableAsync(Guid id, IReadOnlyList<string> categories, Context context, CancellationToken ct)
     {
-        if (await FileAsync(id, category, ct).ConfigureAwait(false) is not { } info)
+        if (await FileAsync(id, categories, ct).ConfigureAwait(false) is not { } info)
         {
             return false;
         }

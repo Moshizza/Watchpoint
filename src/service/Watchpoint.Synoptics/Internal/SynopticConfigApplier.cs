@@ -64,7 +64,7 @@ internal sealed class SynopticConfigApplier(ISynopticStore store, DocumentMigrat
                 foreach (var use in SynopticObjectType.FilesOf(content))
                 {
                     // A missing file was accepted as a warning: there is nothing to keep.
-                    if ((await files.GetInfoAsync(FileId.From(use.File), ct).ConfigureAwait(false)).TryGetValue(out var info, out _) && info.Category.Code == use.Category)
+                    if ((await files.GetInfoAsync(FileId.From(use.File), ct).ConfigureAwait(false)).TryGetValue(out var info, out _) && use.Takes(info.Category.Code))
                     {
                         uses.Add(new FileRef(info.Id, OwnerModule, DocumentEntity, entry.Ref.Id, use.Role));
                     }

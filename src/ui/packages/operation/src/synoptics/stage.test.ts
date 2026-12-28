@@ -333,7 +333,7 @@ describe('plan stage', () => {
     asked.length = 0;
     stage.apply(new Map([['e2', { ...look, icon: 'door-open' }]]));
     // In the colour of the state, which its ring has too.
-    const sign = 'icon:circle-alert/#000000|#000000';
+    const sign = 'icon:circle-alert/#000000|#000000|full';
     expect(asked).toEqual(['icon:door-open/#000000', sign]);
     await Promise.resolve();
     // Of the symbol nothing is left under it: the icon and the sign of the state.

@@ -53,6 +53,9 @@ public sealed class DocumentSeamTests
         var set = (await drafts.SetEntryAsync(draft.Id, ConfigHarness.Alice, draft.Version, Entry(1, file, sensitive, Guid.NewGuid()), Ct)).ShouldBeSuccess();
 
         Assert.Equal([new FileRef(FileId.From(file), "configuration", "draft", draft.Id.Value, "background")], files.Of(draft.Id.Value));
+        plans.Categories = ["synoptic.symbol", "synoptic.plan"];
+        set = (await drafts.SetEntryAsync(draft.Id, ConfigHarness.Alice, set.Draft.Version, Entry(1, file, sensitive), Ct)).ShouldBeSuccess();
+        Assert.Equal([FileId.From(file)], files.Of(draft.Id.Value).Select(f => f.File));
         var removed = (await drafts.RemoveEntryAsync(draft.Id, ConfigHarness.Alice, set.Draft.Version, set.Entry!.EntryId, Ct)).ShouldBeSuccess();
         Assert.Empty(files.Of(draft.Id.Value));
         (await drafts.SetEntryAsync(draft.Id, ConfigHarness.Alice, removed.Version, Entry(1, file), Ct)).ShouldBeSuccess();
@@ -85,6 +88,8 @@ public sealed class DocumentSeamTests
     private sealed class PlanType : IConfigurableObjectType
     {
         public Dictionary<Guid, ConfigDocument> Live { get; } = [];
+
+        public IReadOnlyList<string> Categories { get; set; } = ["synoptic.plan"];
 
         public bool SawRollback { get; private set; }
 
@@ -126,7 +131,7 @@ public sealed class DocumentSeamTests
             content.TryGetProperty("points", out var points) ? [new ConfigObjectRef("registry.location", points.GetGuid())] : [];
 
         public IReadOnlyList<ConfigFileUse> GetFiles(JsonElement content) =>
-            content.TryGetProperty("files", out var files) ? [.. files.EnumerateArray().Select(f => new ConfigFileUse(f.GetGuid(), "synoptic.plan", "background"))] : [];
+            content.TryGetProperty("files", out var files) ? [.. files.EnumerateArray().Select(f => new ConfigFileUse(f.GetGuid(), Categories, "background"))] : [];
     }
 
     private sealed class FakeFiles : IFileStore, IFileReferences
