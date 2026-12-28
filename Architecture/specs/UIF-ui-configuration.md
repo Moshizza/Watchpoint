@@ -48,6 +48,7 @@ packages/configuration/src/
 ├── notifications/ (T5.05b)           NotificationsPage, ChannelEditor, ChannelForms (one form per kind), channelFields, channels.ts (API, usual limits)
 ├── users/         (T3.14)            UsersGrid, UserEditor, GroupsEditor, RightsEditor, GrantDialog, EffectiveRightsInspector, RightsCopyWizard, CompareUsers, DriftBadge, BeyondGiver
 ├── system/        (T3.14)            SessionsGrid, MaintenanceDialog, MaintenanceBanner, AuditViewer, WorkstationsPage
+├── synoptics/     (T6.03)            the editor of plans (SYN §9)
 └── shared/                           ConfigPage, Dialog, usePermission, routes.ts, configApi.ts (REST calls, DTOs), objectTypes.ts (ConfigObjectType), problems.ts (pointers, JSON Patch)
 ```
 
@@ -66,6 +67,7 @@ packages/configuration/src/
 | Locations and tags | `/config/locations`, `/config/tags` | `config.registry.view` |
 | Alarms | `/config/alarm-rules`, `/config/procedures` | `config.alarms.view` |
 | Notifications (T5.05b) | `/config/notifications` | `config.notifications.view` |
+| Plans (T6.03) | `/config/synoptics` | `config.synoptics.view` |
 | Calendars | `/config/calendars` | `config.calendars.edit` |
 | Users and rights | `/config/users`, `/config/groups`, `/config/directories`, `/config/rights-copy` | `config.users.view` / `config.rights.view` |
 | Sessions | `/config/sessions` | `admin.sessions.view` |
@@ -104,7 +106,8 @@ packages/configuration/src/
 Bottom bar while a draft is active: name, entry count, problem counts (errors/warnings), buttons
 **Diff**, **Validate**, **Publish…**, **Discard**. Live updates through topic `drafts` (CFG §6.1)
 (changes by collaborators, validation finished, publish result); a draft published or discarded elsewhere leaves
-quick-edit mode. The bar is the configuration side's `footer` (a slot of `ShellSideExtension`), under the tab content,
+quick-edit mode. An editor that saves by itself (SYN §9.1) registers how (`savesBy`): Publish, Validate, Discard and another draft wait for
+it (`settle`); all but Discard do not begin when it fails. The bar is the configuration side's `footer` (a slot of `ShellSideExtension`), under the tab content,
 with the notices and the Problems panel above it.
 
 ### 5.3 Diff view
@@ -159,8 +162,10 @@ editor whose lock is gone at a renewal (expired, taken over) asks for a new one 
   why and asks again after 5 s (60 s without the right). A renewal without an answer is made again after 5 s.
 - **Released on close.** A release that fails is tried again for about two minutes, and once more when the window is closed. Closing the
   window releases with a request that outlives the page (`keepalive`), as far as the system lets it out; else the lock expires (CFG §9).
-- **One order.** Taking, renewing and releasing the lock of an object go one after the other in a window: the holder who takes a lock
-  again gets the same id, and a release arriving later would free it.
+- **One order.** Taking, renewing and releasing the lock of an object go one after the other in a window.
+- **Two windows of one person** (CFG §9). The window that took the lock last has it. The other one finds out at its next renewal: it is
+  read-only with "open in another window of yours" and *Go on here*, which takes the lock and reads the object again. It never takes it
+  back by itself.
 Unsaved text stays in the form. When the object read again is another than the one the form started from, the editor says what
 changed and asks (*Reload and keep my changes*, *Reload*); until then nothing can be saved, because it would undo the other change.
 

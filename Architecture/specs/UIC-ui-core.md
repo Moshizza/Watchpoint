@@ -124,6 +124,7 @@ Behaviour:
 - `createSessionLive` runs the live client for an app: started with the session, stopped with it, and a first connection that
   failed is tried again every 5 s; until then the status is `disconnected`. `onTooMany` says that the session has the most live
   connections it may have (409, API §8.7).
+- `onSlow` says that the node dropped updates of a topic because the connection is too slow (`Resync` with `overflow`).
 - `pause(topics)` ends the subscriptions of these topics on the server until `resume()`, also those opened in the meantime:
   `onResync('paused')`, then a fresh snapshot afterwards (WEB §6: a hidden tab).
 - On reconnect, re-subscribes every active subscription with `ResumeFrom = lastSequence`.

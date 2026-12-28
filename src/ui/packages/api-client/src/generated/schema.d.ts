@@ -2713,7 +2713,7 @@ export interface paths {
         /** The soft lock of an object (204 when none) */
         get: operations["Locks_Get"];
         put?: never;
-        /** Acquire (or renew, for the holder) the soft lock of an object */
+        /** Acquire the soft lock of an object; the holder gets it again under a new id */
         post: operations["Locks_Acquire"];
         delete?: never;
         options?: never;
@@ -2748,7 +2748,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Release a soft lock (holder; nothing when gone) */
+        /** Release a soft lock (holder; config.lock.not_found when it is gone or was taken again) */
         delete: operations["Locks_Release"];
         options?: never;
         head?: never;

@@ -37,6 +37,9 @@ import { SideSwitch, configurationSide } from '../shell/SideSwitch.tsx';
 import { templateObjectType } from '../reports/reportTypes.ts';
 import { TemplateEditor } from '../reports/TemplateEditor.tsx';
 import { TemplatesPage } from '../reports/TemplatesPage.tsx';
+import { PlanEditorPage } from '../synoptics/PlanEditorPage.tsx';
+import { planObjectType } from '../synoptics/planApi.ts';
+import { PlansConfigPage } from '../synoptics/PlansConfigPage.tsx';
 import { AuditViewer } from '../system/AuditViewer.tsx';
 import { SessionsPage } from '../system/SessionsGrid.tsx';
 import { MaintenanceBanner, MaintenanceButton } from '../system/MaintenanceDialog.tsx';
@@ -98,6 +101,8 @@ const builtSections: RouteObject[] = [
   { path: 'config/notifications/rosters/:id/plan', element: <RosterPlanPage /> },
   { path: 'config/report-templates', element: <TemplatesPage /> },
   { path: 'config/report-templates/:id', element: <TemplateEditor /> },
+  { path: 'config/synoptics', element: <PlansConfigPage /> },
+  { path: 'config/synoptics/:id', element: <PlanEditorPage /> },
   { path: 'config/workstations', element: <WorkstationsPage /> },
   { path: 'config/audit', element: <AuditViewer /> },
   { path: 'config/users', element: <UsersPage /> },
@@ -123,6 +128,7 @@ const built = new Set([
   'procedures',
   'notifications',
   'reportTemplates',
+  'synoptics',
   'workstations',
   'audit',
   'groups',
@@ -176,6 +182,7 @@ export function createConfigurationExtension(options: ConfigurationOptions = {})
     rosterObjectType,
     contactObjectType,
     templateObjectType,
+    planObjectType,
     grantsObjectType,
   ];
   const objectTypes = [...builtIn.filter((own) => !extra.some((other) => other.type === own.type)), ...extra];

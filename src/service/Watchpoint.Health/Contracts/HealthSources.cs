@@ -320,7 +320,7 @@ public sealed record FilesSample(IReadOnlyList<FileCategorySample> Categories, i
     /// <summary>Gets the files that at most one node of the cluster has, though every node is to have them; null on a single node.</summary>
     public long? CopiesAlone { get; init; }
 
-    /// <summary>Gets the files that stay on one node because of their size.</summary>
+    /// <summary>Gets the files that are on one node only because of their size.</summary>
     public long CopiesLeftOut { get; init; }
 
     /// <summary>Gets the contents on the disks that belong to no file.</summary>
@@ -342,8 +342,7 @@ public sealed record OpenPurgesSample(Guid Id, string Node, long Files, bool Rem
 
 /// <summary>The copies this node keeps of the site's files.</summary>
 /// <param name="Problem">A health message key when it takes none now, else null.</param>
-/// <param name="TooLarge">The files it lacks because they are too large to be sent.</param>
-public sealed record FileCopiesSample(string? Problem, long TooLarge = 0);
+public sealed record FileCopiesSample(string? Problem);
 
 /// <summary>Measures the file storage.</summary>
 public interface IFilesHealthSource

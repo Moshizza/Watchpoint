@@ -1,0 +1,185 @@
+import { useQuery } from '@tanstack/react-query';
+import { useCulture, useT } from '@watchpoint/i18n';
+import { useAggregates, useDeviceStates } from '@watchpoint/live';
+import { useOperation } from '@watchpoint/operation';
+import {
+  createPictures,
+  drawList,
+  looksOf,
+  maxDevices,
+  readPlan,
+  stateColour,
+  themeColour,
+  useLiveStale,
+  type Background,
+  type Pyramid,
+} from '@watchpoint/operation/synoptics';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { PlanDocument } from './document.ts';
+import { createEditorStage, type EditorStage, type EditorStageOptions } from './editorStage.ts';
+
+/** The background of the document, once its tiles are known. */
+function useBackground(document: PlanDocument): Background | undefined {
+  const { api } = useOperation();
+  const from = useMemo(() => readPlan(document)?.background, [document]);
+  const [file, kind, opacity] = [from?.file, from?.kind, from?.opacity ?? 1];
+  const pyramid = useQuery({
+    queryKey: ['synoptic-tiles', file],
+    enabled: kind === 'tiles' && file !== undefined,
+    gcTime: 0,
+    staleTime: Infinity,
+    queryFn: async () => (await api.send<Pyramid>('GET', `/api/v1/synoptics/tiles/${file ?? ''}`)).body,
+  }).data;
+  return useMemo(() => {
+    if (file === undefined) {
+      return undefined;
+    }
+    if (kind === 'tiles') {
+      return pyramid === undefined ? undefined : { kind, file, pyramid, opacity };
+    }
+    return { kind: 'picture', file, vector: kind === 'svg', opacity };
+  }, [file, kind, opacity, pyramid]);
+}
+
+const none: readonly string[] = [];
+
+/** The states of what is on the plan, as an operator sees them, but nothing hidden and nothing blinking. */
+function useLooks(document: PlanDocument, words: EditorStageOptions['words']) {
+  const t = useT('app');
+  const { culture } = useCulture();
+  const stale = useLiveStale();
+  const items = useMemo(() => {
+    const plan = readPlan(document);
+    return plan === undefined ? [] : drawList(plan, words);
+  }, [document, words]);
+  const key = [...new Set(items.flatMap((i) => [...(i.device === undefined ? [] : [i.device]), ...i.members]))].join();
+  const zones = [...new Set(items.flatMap((i) => i.location ?? []))].join();
+  // The same list for the same devices: moving an element asks for nothing.
+  const devices = useMemo(() => {
+    const ids = key === '' ? none : key.split(',');
+    return ids.length > maxDevices ? none : ids;
+  }, [key]);
+  const scopes = useMemo(() => (zones === '' ? [] : zones.split(',').map((id) => ({ kind: 'location', id }))), [zones]);
+  const states = useDeviceStates(devices);
+  const counts = useAggregates(scopes);
+  return useMemo(() => {
+    const looks = looksOf(items, {
+      devices: states,
+      counts: new Map([...counts.values()].map((c) => [c.scopeId, c])),
+      connected: !stale,
+      culture,
+      counted: (state, count) => t(state === 'alarm' ? 'synoptics.alarms' : 'synoptics.faults', { count }),
+    });
+    return new Map([...looks].map(([id, look]) => [id, { ...look, visible: true, blink: false }]));
+  }, [items, states, counts, stale, culture, t]);
+}
+
+/** The drawing of the plan in the editor. What it says about the selection and changes goes to the page. */
+export function EditorCanvas(props: {
+  document: PlanDocument;
+  selection: readonly string[];
+  readOnly: boolean;
+  label: string;
+  onSelect: EditorStageOptions['onSelect'];
+  onChange: EditorStageOptions['onChange'];
+  onStage(stage: EditorStage | undefined): void;
+  /** The keys while the drawing has the focus. */
+  onKey(event: KeyboardEvent): void;
+}) {
+  const t = useT('app');
+  const { api } = useOperation();
+  const { culture } = useCulture();
+  const host = useRef<HTMLDivElement>(null);
+  const [stage, setStage] = useState<EditorStage>();
+  const { document, selection, readOnly, onStage } = props;
+  const told = useRef(props);
+  useEffect(() => {
+    told.current = props;
+  });
+  const words = useMemo(
+    () => ({
+      culture,
+      words: {
+        deleted: t('synoptics.deleted'),
+        unavailable: t('synoptics.unavailable'),
+        broken: t('synoptics.broken'),
+      },
+    }),
+    [culture, t],
+  );
+  const background = useBackground(document);
+  const looks = useLooks(document, words);
+
+  useEffect(() => {
+    const element = host.current;
+    if (element === null) {
+      return undefined;
+    }
+    const pictures = createPictures(api, undefined, (name) => getComputedStyle(element).getPropertyValue(name).trim());
+    const created = createEditorStage(element, {
+      pictures,
+      words,
+      rtl: getComputedStyle(element).direction === 'rtl',
+      colour: themeColour(element),
+      stateColour: stateColour(element),
+      onBroken: (id, cause) => {
+        console.warn(`synoptics: element ${id} cannot be drawn`, cause);
+      },
+      onSelect: (ids) => {
+        told.current.onSelect(ids);
+      },
+      onChange: (label, command) => {
+        told.current.onChange(label, command);
+      },
+    });
+    const sized = new ResizeObserver(() => {
+      created.resize(element.clientWidth, element.clientHeight);
+    });
+    sized.observe(element);
+    // The canvas has its own colours: drawn again when the theme changes.
+    const themed = new MutationObserver(() => {
+      created.redraw();
+    });
+    themed.observe(element.ownerDocument.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme', 'style', 'class'],
+    });
+    setStage(created);
+    // The page handles the keys; what is on the plan is in the list beside it.
+    element.tabIndex = 0;
+    const key = (event: KeyboardEvent) => {
+      told.current.onKey(event);
+    };
+    element.addEventListener('keydown', key);
+    return () => {
+      element.removeEventListener('keydown', key);
+      sized.disconnect();
+      themed.disconnect();
+      created.destroy();
+      pictures.close();
+      setStage(undefined);
+    };
+  }, [api, words]);
+
+  useEffect(() => {
+    onStage(stage);
+  }, [stage, onStage]);
+  useEffect(() => {
+    stage?.show({ document, background, selection, readOnly });
+  }, [stage, document, background, selection, readOnly]);
+  useEffect(() => {
+    stage?.apply(looks);
+  }, [stage, looks]);
+
+  return (
+    <div
+      ref={host}
+      // The plan is the same in every language: it is not mirrored.
+      dir="ltr"
+      role="application"
+      aria-label={props.label}
+      data-testid="editor-canvas"
+      className="min-h-0 min-w-0 flex-1 touch-none overflow-hidden rounded border border-wp-border"
+    />
+  );
+}

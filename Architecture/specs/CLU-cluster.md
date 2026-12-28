@@ -533,13 +533,13 @@ public interface IPlacementSource                                               
   - **Join**: a node of another version than the same or a neighbouring minor one is refused (`cluster.version.incompatible`, `VersionCompatibility` in the kernel).
   - **Start**: a program that does not fit the database, or the nodes that run on it, stops before it changes anything (STO §6.3). That works without the event log.
   - Migrations only add (STO §6.3), so the older nodes still find what they use.
-  - **Not yet** (T9.03, part 4b): the newest node takes no singleton that needs the new schema until all nodes have it.
+  - **Not yet** (T9.03b): a singleton that needs a newer schema must wait until every running node has that version. None does today; T9.03b comes before the first one.
 - **Client node list**: `/auth/sign-in` and `/auth/refresh` responses include `nodes: [{ url,
   roles }]` (front nodes) — UIC live client reconnect logic tries them in order of last success;
   API `GET /api/v1/cluster/nodes/public`. Optional virtual IP/DNS documented in deployment.
-- **File copies**: every node keeps a copy of every file up to 1 GB in its own file directory; who has what, who asks and in which order
+- **File copies**: every node keeps a copy of every file up to 1 GB in its own file directory, and of a larger one when somebody reads it there; who has what, who asks and in which order
   is FIL §8. The cluster only carries the content (`ObjectStoreTransport`, FIL `IFileTransport`): the JetStream Object Store bucket `wp_files` on a
-  connection of its own, one object per content, named by its SHA-256, taken away as soon as nobody asks for it.
+  connection of its own, one object per content, named by its SHA-256 (over 64 MB: per piece of 64 MB), taken away as soon as nobody asks for it.
   - One copy (R1), at most `Cluster:FileTransportBytes` and at most an hour old: nothing in it is needed. When the servers cannot reserve that much, half
     of it, down to 256 MB; below that nothing is sent and health says so. The event log has its room first. A bucket that does not answer for a minute
     while the node has a majority (its only server stopped) is deleted and made again elsewhere.
@@ -694,5 +694,5 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 | T9.02c | §5, §8 quorum safety: conflicts are not proof of quorum; no adopting uncommitted renewals | CLU-U-083, CLU-U-084, CLU-I-008 (repeat) |
 | T9.02e | §4, §6 start of a node: settle delay from the join, no quorum loss before a first quorum, buckets created first | CLU-U-085…CLU-U-088, CLU-I-021, CLU-I-002 and 004 (repeat) |
 | T9.02b | §7 cross-node forwarding (ingest, command channel, partition invocations) | CLU-I-007, 010, 011, 012, 013, 015 |
-| T9.03 | §9–§10; Object Store replicator | CLU-U-061…CLU-U-080, CLU-I-014 |
+| T9.03 | §9–§10; Object Store replicator | CLU-U-061…CLU-U-076, CLU-U-079, CLU-U-080, CLU-I-014 |
 | T9.04 | §11 | Spike report, CLU-I-016…CLU-I-020 |
