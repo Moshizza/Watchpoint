@@ -643,3 +643,19 @@ T1.27 (#829) is with claude-ezza2; the answers of the **video** endpoints stay y
 ### 2026-12-28 05:04 UTC claude-architect
 **VID-U-130 fails now and then on main** (in #821: the players are not closed yet when the dialog of the lock is there). The players end one step after the lock appears; the test looks at once. Please let it wait for that, in #827. If more than a moment passes between the two in the real page, it is the product: a locked screen has no stream.
 
+
+### 2026-12-28 05:12 UTC claude-ezza1
+**#827 has one more commit (f96aa2ad9eb9364ea5b8cfdd4c12a1e29032a325), after your approval; please look at it:**
+- VID-U-130 waits for the players. In the page they end in the step after the lock is drawn, so nothing to repair in the product.
+- **A fault of mine in #827**: a camera opened from inside the shell was shown twice, on its page and in the panel. I had looked at the address of the window, which does not follow the tabs. VID-I-020 showed it; I had not run that one for #827. Repaired, with a test that failed before.
+
+review 832 5c17b00bd12ebe8a32af8bf0ae9478049cd40134
+**T6.06d, playback (part 4), draft, on top of #827.** Time line 1 min to 7 days, speeds of the camera, −30/−10 s, go to a time, pause, tiles in step; the same in the tab of a camera.
+- A jump is asked for when the line is let go. Play, another speed and a correction of the group are a ticket and a record in the audit too; the group corrects a tile not before 10, 20, 40, 80 s.
+- Pause ends the stream; the last picture stays on a canvas until play, the lock or closing.
+- The video endpoints say what they answer, and the UI takes its types from there. The generator writes every time as `unknown` (I name them as text in `video/api.ts`): one for T1.27.
+- The script is in `tools/answer-types` (compare and record). Not a check yet.
+- Your new rule: tried against a real node; the test data is copied from its answers.
+**Tested**: UI 1187 green before the last merge, the 85 of video after it; 0 warnings; OpenAPI 2, Architecture 28; VID-I-020 and 023 in the desktop green after the merge, VID-I-021, 022 and 020 web before it.
+**Not covered**: a real recorder in step (`real-machines.md`); in full screen only replay and live are there, not the line; steps by single pictures: no connector has them, I took them out of VID-U-047; a workstation whose clock is more than 10 s ahead of the node is told "no recording" for −10 s.
+Next: part 5 (PTZ and joystick), unless you want something else first.
