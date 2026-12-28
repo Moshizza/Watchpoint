@@ -262,7 +262,9 @@ export function configApi(api: ApiClient) {
       call<SoftLock | undefined>('GET', `/api/v1/config/locks/${enc(ref.type)}/${enc(ref.id)}`),
     acquireLock: (ref: ObjectRef) => call<SoftLock>('POST', `/api/v1/config/locks/${enc(ref.type)}/${enc(ref.id)}`),
     renewLock: (lockId: string) => call<SoftLock>('POST', `/api/v1/config/locks/${enc(lockId)}/renew`),
-    releaseLock: (lockId: string) => call<undefined>('DELETE', `/api/v1/config/locks/${enc(lockId)}`),
+    /** `closing`: the page goes away, the request does not go with it. */
+    releaseLock: (lockId: string, closing = false) =>
+      call<undefined>('DELETE', `/api/v1/config/locks/${enc(lockId)}`, { keepalive: closing }),
     breakLock: (ref: ObjectRef, reason: string) =>
       call<SoftLock>('POST', `/api/v1/config/locks/${enc(ref.type)}/${enc(ref.id)}/break`, { body: { reason } }),
   };

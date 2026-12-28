@@ -1584,6 +1584,7 @@
     },
     "locks": {
       "heldBy": "Being edited by {user} since {since}: read only.",
+      "missing": "Read only: this object could not be reserved for you. It is tried again.",
       "takeOver": "Take over",
       "takeOverTitle": "Take over the lock?",
       "takeOverText": "The other user’s lock is broken; they are told why.",
