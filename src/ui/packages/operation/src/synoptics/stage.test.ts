@@ -251,6 +251,203 @@ describe('plan stage', () => {
     stage.destroy();
   });
 
+  it('SYN-U-343 fills a bar and a gauge as far as the reading goes, and leaves them empty without one', () => {
+    const { stage } = setup();
+    const of = { device: 'd', property: 'a.b', w: 108, h: 60 };
+    stage.show(
+      scene(
+        items([
+          { type: 'bar', ...of },
+          { type: 'gauge', ...of },
+        ]),
+      ),
+    );
+    const look: LiveLook = {
+      state: 'normal',
+      fill: undefined,
+      stroke: undefined,
+      badge: undefined,
+      blink: false,
+      visible: true,
+      symbol: undefined,
+      text: '25',
+      noReading: false,
+      level: { part: 0.25, colour: '#ff0000' },
+    };
+    const parts = (id: string, shape: string) => stage.konva.findOne<Konva.Group>(id)?.find<Konva.Shape>(shape) ?? [];
+    const show = (now: LiveLook) =>
+      stage.apply(
+        new Map([
+          ['e0', now],
+          ['e1', now],
+        ]),
+      );
+    show(look);
+    // Its box, the whole way and what of it is reached.
+    expect(parts('#e0', 'Rect').map((r) => r.width())).toEqual([108, 100, 25]);
+    expect(parts('#e0', 'Rect')[2]?.fill()).toBe('#ff0000');
+    expect(parts('#e1', 'Arc').map((a) => (a as Konva.Arc).angle())).toEqual([180, 45]);
+    // From the left over the top.
+    expect(parts('#e1', 'Arc').map((a) => a.rotation())).toEqual([180, 180]);
+
+    show({ ...look, text: '—', noReading: true, level: undefined });
+    expect(parts('#e0', 'Rect').map((r) => r.width())).toEqual([108, 100]);
+    expect(parts('#e1', 'Arc').map((a) => (a as Konva.Arc).angle())).toEqual([180]);
+    stage.destroy();
+  });
+
+  it('SYN-U-361 draws an icon as a picture, one it does not know as a mark, and the icon of a rule in place of the symbol', async () => {
+    const asked: string[] = [];
+    const picture = document.createElement('canvas');
+    const pictures: Pictures = {
+      hold: (path) => {
+        asked.push(path);
+        return { image: Promise.resolve(picture), release: () => undefined };
+      },
+      close: () => undefined,
+    };
+    const { stage } = setup(undefined, undefined, false, pictures);
+    stage.show(
+      scene(
+        items([
+          { type: 'icon', icon: 'flame', colour: '#ff0000', w: 40, h: 30 },
+          { type: 'icon', icon: 'no-such-icon' },
+          { type: 'device', device: 'd', symbol: 'ac.door', size: 40 },
+        ]),
+      ),
+    );
+    expect(asked[0]).toBe('icon:flame/#ff0000');
+    expect(stage.konva.findOne<Konva.Group>('#e0')?.findOne('Image')?.size()).toEqual({ width: 40, height: 30 });
+    expect(stage.konva.findOne<Konva.Group>('#e1')?.findOne('Ellipse')).toBeDefined();
+    const look: LiveLook = {
+      state: 'alarm',
+      fill: undefined,
+      stroke: undefined,
+      badge: undefined,
+      blink: false,
+      visible: true,
+      symbol: 'ac.door',
+      text: undefined,
+      noReading: false,
+    };
+    asked.length = 0;
+    stage.apply(new Map([['e2', { ...look, icon: 'door-open' }]]));
+    // In the colour of the state, which its ring has too.
+    const sign = 'icon:circle-alert/#000000|#000000';
+    expect(asked).toEqual(['icon:door-open/#000000', sign]);
+    await Promise.resolve();
+    // Of the symbol nothing is left under it: the icon and the sign of the state.
+    const seen = () => {
+      const images = stage.konva.findOne<Konva.Group>('#e2')?.find<Konva.Image>('Image') ?? [];
+      return images.filter((image) => image.visible()).length;
+    };
+    expect(seen()).toBe(2);
+    stage.apply(new Map());
+    expect(seen()).toBe(1);
+    asked.length = 0;
+    stage.apply(new Map([['e2', { ...look, icon: 'no-such-icon' }]]));
+    expect(asked).toEqual(['/api/v1/symbols/ac.door/alarm.svg', sign]);
+    await Promise.resolve();
+    stage.destroy();
+  });
+
+  it('SYN-U-366 marks what is not in order by a sign, not by its colour alone, for a symbol and for the icon of a rule', () => {
+    const asked: string[] = [];
+    const pictures: Pictures = {
+      hold: (path) => {
+        asked.push(path);
+        return { image: Promise.resolve(undefined), release: () => undefined };
+      },
+      close: () => undefined,
+    };
+    const { stage } = setup(undefined, undefined, false, pictures);
+    stage.show(scene(items([{ type: 'device', device: 'd', symbol: 'ac.door', size: 40 }])));
+    const signs = (state: LiveLook['state'], icon?: string) => {
+      stage.apply(new Map());
+      asked.length = 0;
+      const look: LiveLook = {
+        state,
+        icon,
+        fill: undefined,
+        stroke: undefined,
+        badge: undefined,
+        blink: false,
+        visible: true,
+        symbol: 'ac.door',
+        text: undefined,
+        noReading: false,
+      };
+      stage.apply(new Map([['e0', look]]));
+      return asked.slice(1).map((path) => path.split('/')[0]);
+    };
+    const dashed = () => stage.konva.findOne<Konva.Group>('#e0')?.find<Konva.Circle>('Circle').at(-1)?.dash();
+    const troubled = ['alarm', 'fault', 'warning', 'maintenance', 'disabled', 'offline'] as const;
+    for (const icon of [undefined, 'door-open']) {
+      // Each one its own.
+      expect(troubled.map((state) => signs(state, icon))).toEqual(
+        ['circle-alert', 'triangle-alert', 'info', 'wrench', 'ban', 'power-off'].map((name) => [`icon:${name}`]),
+      );
+      expect(dashed()).toBeUndefined();
+      expect([...signs('normal', icon), ...signs('normalActive', icon)]).toEqual([]);
+      expect(signs('unknown', icon)).toEqual([]);
+      expect(dashed()).toEqual([4, 3]);
+    }
+    stage.destroy();
+  });
+
+  it('SYN-U-368 keeps the sign of a state as large on the screen when the plan is seen from afar, up to its symbol', () => {
+    const { stage } = setup();
+    stage.show(scene(items([{ type: 'device', device: 'd', size: 40 }])));
+    const look: LiveLook = {
+      state: 'fault',
+      fill: undefined,
+      stroke: undefined,
+      badge: undefined,
+      blink: false,
+      visible: true,
+      symbol: 'ac.door',
+      text: undefined,
+      noReading: false,
+    };
+    const side = () => {
+      const sign = stage.konva.findOne<Konva.Group>('#e0')?.findOne<Konva.Image>('.sign');
+      return Math.round((sign?.width() ?? 0) * (sign?.scaleX() ?? 0) * stage.konva.scaleX());
+    };
+    // The whole plan is seen at half its size.
+    expect(stage.konva.scaleX()).toBe(0.5);
+    stage.apply(new Map([['e0', look]]));
+    expect(side()).toBe(16);
+    stage.zoomBy(2);
+    expect(side()).toBe(18);
+    // It grows about its middle, which is on the ring (23 from the middle of the symbol).
+    const sign = stage.konva.findOne<Konva.Image>('.sign');
+    expect(Math.round(Math.hypot(sign?.x() ?? 0, sign?.y() ?? 0))).toBe(23);
+    expect(sign?.offset()).toEqual({ x: 9, y: 9 });
+    stage.zoomBy(0.25);
+    expect(side()).toBe(10);
+    stage.destroy();
+  });
+
+  it('SYN-U-344 turns the view of a camera to its azimuth: 0 is up, and it goes clockwise', () => {
+    const { stage } = setup();
+    stage.show(
+      scene(
+        items([
+          { type: 'cameraCone', device: 'd', azimuth: 0, fov: 60 },
+          { type: 'cameraCone', device: 'd', azimuth: 90, fov: 60 },
+          { type: 'cameraCone', device: 'd', fov: 60 },
+        ]),
+      ),
+    );
+    const middle = (id: string) => {
+      const wedge = stage.konva.findOne<Konva.Group>(id)?.findOne<Konva.Wedge>('Wedge');
+      return (wedge?.rotation() ?? NaN) + (wedge?.angle() ?? NaN) / 2;
+    };
+    // An angle of the drawing is measured from the right.
+    expect(['#e0', '#e1', '#e2'].map(middle)).toEqual([-90, 0, 0]);
+    stage.destroy();
+  });
+
   it('SYN-U-040 takes a click, a double click and no right click on an element that does something only', () => {
     const activated = vi.fn();
     const { stage } = setup(undefined, undefined, false, undefined, activated);

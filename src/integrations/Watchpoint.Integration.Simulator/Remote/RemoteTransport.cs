@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Integration.Sdk.Resilience;
 using Watchpoint.Integration.Simulator.Engine;
 using Watchpoint.Integration.Simulator.Mapping;
 using Watchpoint.Kernel.Values;
@@ -46,9 +47,6 @@ public sealed class RemoteTransport : IAsyncDisposable
 
     /// <summary>How long the server has to answer <c>catchUp</c> up to its <c>catchUpDone</c> (C-SIM §7).</summary>
     internal static TimeSpan CatchUpTimeout { get; set; } = TimeSpan.FromSeconds(60);
-
-    /// <summary>How long a stop waits for the cursor of the events already reported (C-SIM §7).</summary>
-    private static readonly TimeSpan StoreTimeout = TimeSpan.FromSeconds(5);
 
     internal RemoteTransport(IConnectorContext context, SimulatorSettings settings, EventCursor cursor, SimTrace trace)
     {
@@ -163,8 +161,7 @@ public sealed class RemoteTransport : IAsyncDisposable
         using var session = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
 
         // What was reported is stored although the connection stops: else the next instance reports it again.
-        using var storing = new CancellationTokenSource();
-        await using var stopped = ct.Register(() => storing.CancelAfter(StoreTimeout));
+        using var storing = new StopGrace(ct);
         var messages = Channel.CreateBounded<string>(new BoundedChannelOptions(MaxReported) { SingleReader = true, SingleWriter = true });
         var receiving = ReceiveAllAsync(messages.Writer, session.Token);
         try

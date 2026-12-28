@@ -356,6 +356,8 @@ public interface IHostRegistry           // Watchpoint.Integrations.Contracts
   queue: observers must not block). The registry stores a host the first time it reports; its timeline events are
   appended to `host_events` as they come and kept 30 days (purged daily). The registry is loaded by a startup task
   (`IHostRegistryStartup`, phase Catalogue) before connections start.
+  A report is stored in one go with respect to changes and deletions of hosts on this node: one that comes late does not bring a
+  deleted host back and does not undo a change. A deletion on another node is taken over within 2 s (§9).
 - **Ids**: an isolated host's id is stable: UUIDv5 of the machine name and the group key (§6.1), so its name, enabled
   flag and timeline survive node restarts. Isolated hosts of other machines (other cluster nodes) are not listed.
 - **Disable**: a disabled isolated host is stopped and is not started again; its connections are `Faulted` with
@@ -550,6 +552,8 @@ their devices. Isolated hosts belong to one machine and are not followed.
     connection ran elsewhere meanwhile and that value counts. A node too old for the request (`iho.context.unknown`) does not get it.
   - The next instance on this host reads the last kept value as long as that comparison holds. From then on the instance before it writes nothing
     any more, and the writes of a connection go one at a time.
+  - A host that gets a new session stops all its instances. Until each has stopped, what it reports is kept, and so is the cursor of what it
+    reported: also of one that still waits while another one stops.
   - Writes for which nobody comes (the connection was deleted or runs elsewhere) go with `BufferMaxAge`.
   - When the limits above drop **events** of a connection, its kept writes go too, and none is kept until there is a node again: a cursor
     behind them reads them from the source.

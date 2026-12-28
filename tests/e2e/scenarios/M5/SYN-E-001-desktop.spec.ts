@@ -60,6 +60,32 @@ test('SYN-E-001 a plan on a real node', async () => {
   const analog = await admin.device('ana-0001');
   const layer = crypto.randomUUID();
   const id = crypto.randomUUID();
+  const [without, withPlan] = [await admin.locationNamed('Building A'), await admin.locationNamed('Floor 0')];
+  const zone = (name: string, location: string, x: number) => ({
+    id: crypto.randomUUID(),
+    type: 'zone',
+    layer,
+    location,
+    label: { en: name },
+    x,
+    y: 350,
+    points: [
+      [0, 0],
+      [100, 0],
+      [100, 80],
+    ],
+  });
+  const other = crypto.randomUUID();
+  await publishPlan(admin, other, {
+    schemaVersion: 1,
+    id: other,
+    kind: 'plan',
+    name: { en: 'Plan of floor 0' },
+    location: withPlan.id,
+    canvas: { width: 800, height: 500 },
+    layers: [{ id: layer, name: { en: 'Devices' } }],
+    elements: [],
+  });
   await publishPlan(admin, id, {
     schemaVersion: 1,
     id,
@@ -81,6 +107,8 @@ test('SYN-E-001 a plan on a real node', async () => {
         w: 240,
         h: 80,
       },
+      zone('To building A', without.id, 50),
+      zone('To floor 0', withPlan.id, 300),
     ],
   });
 
@@ -165,4 +193,10 @@ test('SYN-E-001 a plan on a real node', async () => {
   // Nothing is shown as normal once the system it comes from is stopped.
   await admin.connectionAction((await admin.connection('Simulator')).id, 'stop');
   await expect(state).not.toHaveAttribute('data-state', 'normal', { timeout: 30_000 });
+
+  // The zone of a place leads to the plan of that place, and one without a plan says so.
+  await list.getByRole('button', { name: 'To building A' }).click();
+  await expect(page.getByText('There is no plan for this place.')).toBeVisible();
+  await list.getByRole('button', { name: 'To floor 0' }).click();
+  await expect(page.getByRole('heading', { name: 'Plan of floor 0' })).toBeVisible();
 });

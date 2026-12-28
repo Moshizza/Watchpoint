@@ -328,26 +328,44 @@ describe('clicks on a plan', () => {
   };
 
   it('SYN-U-042 goes from a zone to the plan of its place, and says when there is none', async () => {
-    let plans = [{ id: 'p2' }];
+    // One plan, or 404: the server looks at the places above as well.
+    const there: { id?: string } = {};
     const read: string[] = [];
     const app = await open('/synoptics/p1', {
       'GET /api/v1/synoptics/{id}': ({ request }) => {
         read.push(new URL(request.url).pathname);
         return { version: 1, document: plan };
       },
-      'GET /api/v1/synoptics/for-location/{id}': () => ({ items: plans }),
+      'GET /api/v1/synoptics/for-location/{id}': () =>
+        there.id === undefined ? problem(404, 'synoptics.document.not_found') : { ...there, kind: 'plan', name: {} },
     });
     await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
     act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
-    plans = [];
     fireEvent.click(await screen.findByRole('button', { name: 'Lobby' }));
     expect(await screen.findByText('There is no plan for this place.')).toBeDefined();
-    plans = [{ id: 'p2' }];
+    there.id = 'p2';
     fireEvent.click(screen.getByRole('button', { name: 'Lobby' }));
     // The other plan is asked about on the topic, and read once announced.
     await waitFor(() => expect(app.live.subscriptions.get('synoptics')?.filter).toEqual({ ids: ['p2'] }));
     act(() => app.live.emitSnapshot('synoptics', [{ id: 'p2', version: 1, view: 'a', removed: false }], 1));
     await waitFor(() => expect(read.at(-1)).toBe('/api/v1/synoptics/p2'));
+    app.unmount();
+  });
+
+  it('SYN-U-355 says that a place has no plan when the nearest one above is the plan that is open', async () => {
+    let asked = 0;
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/synoptics/{id}': () => ({ version: 1, document: plan }),
+      'GET /api/v1/synoptics/for-location/{id}': () => {
+        asked += 1;
+        return { id: 'p1', kind: 'plan', name: {} };
+      },
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Lobby' }));
+    expect(await screen.findByText('There is no plan for this place.')).toBeDefined();
+    expect(asked).toBe(1);
     app.unmount();
   });
 
@@ -362,7 +380,7 @@ describe('clicks on a plan', () => {
           await new Promise<void>((resolve) => {
             answer = resolve;
           });
-          return { items: [{ id: 'p2' }] };
+          return { id: 'p2' };
         }
         return problem(500, 'internal.error');
       },
@@ -381,6 +399,129 @@ describe('clicks on a plan', () => {
     app.unmount();
   });
 
+  it('SYN-U-358 asks the question of a command button also before a command that is sent without one elsewhere', async () => {
+    const sent: unknown[] = [];
+    const button = plan.elements.find((e) => (e as { type: string }).type === 'commandButton');
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/synoptics/{id}': () => ({
+        version: 1,
+        document: { ...plan, elements: [{ ...button, confirm: { en: 'Is the hall empty?' } }] },
+      }),
+      'GET /api/v1/devices/{id}/commands': () => [
+        {
+          command: 'lockable.unlock',
+          parameters: { type: 'object', properties: {} },
+          effectiveRisk: 'normal',
+          requiresReason: false,
+          requiresStepUp: false,
+          requiresApproval: false,
+          batchable: true,
+        },
+      ],
+      'POST /api/v1/commands': async ({ request }) => {
+        sent.push(await request.json());
+        return { id: 'c1', isGroup: false, state: 'requested', targetCount: 1 };
+      },
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Unlock' }));
+    const card = await screen.findByRole('dialog', { name: 'Element details' });
+    fireEvent.click(await within(card).findByTestId('command-button'));
+    expect((await screen.findByTestId('confirm-dialog')).textContent).toContain('Is the hall empty?');
+    expect(sent).toEqual([]);
+    fireEvent.click(screen.getByTestId('dialog-confirm'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    app.unmount();
+  });
+
+  it('SYN-U-365 closes the card with Escape after a command that was asked about', async () => {
+    const sent: { arguments: unknown }[] = [];
+    const button = plan.elements.find((e) => (e as { type: string }).type === 'commandButton');
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/synoptics/{id}': () => ({
+        version: 1,
+        document: { ...plan, elements: [{ ...button, command: 'doorMode.setMode', arguments: { mode: 'unlocked' } }] },
+      }),
+      'GET /api/v1/devices/{id}/commands': () => [
+        {
+          command: 'doorMode.setMode',
+          parameters: {
+            type: 'object',
+            properties: { mode: { type: 'string', enum: ['unlocked', 'lockedDown'] }, until: { type: 'timestamp' } },
+            required: ['mode'],
+          },
+          effectiveRisk: 'sensitive',
+          requiresReason: false,
+          requiresStepUp: false,
+          requiresApproval: false,
+          batchable: true,
+        },
+      ],
+      'POST /api/v1/commands': async ({ request }) => {
+        sent.push((await request.json()) as (typeof sent)[number]);
+        return { id: 'c1', isGroup: false, state: 'requested', targetCount: 1 };
+      },
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Unlock' }));
+    const card = await screen.findByRole('dialog', { name: 'Element details' });
+    const trigger = await within(card).findByTestId('command-button');
+    trigger.focus();
+    fireEvent.click(trigger);
+    fireEvent.click(await within(card).findByTestId('command-parameters-send'));
+    fireEvent.click(await screen.findByTestId('dialog-confirm'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    // The focus is in the card again, not lost with the form that was there.
+    await waitFor(() => expect(card.contains(globalThis.document.activeElement)).toBe(true));
+    fireEvent.keyDown(globalThis.document.activeElement ?? globalThis.document.body, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Element details' })).toBeNull());
+    app.unmount();
+  });
+
+  it('SYN-U-359 shows what a command button fixes without a field: it is sent whatever would be chosen there', async () => {
+    const sent: { arguments: unknown }[] = [];
+    const button = plan.elements.find((e) => (e as { type: string }).type === 'commandButton');
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/synoptics/{id}': () => ({
+        version: 1,
+        document: { ...plan, elements: [{ ...button, command: 'doorMode.setMode', arguments: { mode: 'unlocked' } }] },
+      }),
+      'GET /api/v1/devices/{id}/commands': () => [
+        {
+          command: 'doorMode.setMode',
+          parameters: {
+            type: 'object',
+            properties: { mode: { type: 'string', enum: ['unlocked', 'lockedDown'] }, until: { type: 'timestamp' } },
+            required: ['mode'],
+          },
+          effectiveRisk: 'normal',
+          requiresReason: false,
+          requiresStepUp: false,
+          requiresApproval: false,
+          batchable: true,
+        },
+      ],
+      'POST /api/v1/commands': async ({ request }) => {
+        sent.push((await request.json()) as (typeof sent)[number]);
+        return { id: 'c1', isGroup: false, state: 'requested', targetCount: 1 };
+      },
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Unlock' }));
+    const card = await screen.findByRole('dialog', { name: 'Element details' });
+    fireEvent.click(await within(card).findByTestId('command-button'));
+    const form = within(await within(card).findByTestId('command-parameters'));
+    expect(form.queryByRole('combobox')).toBeNull();
+    expect(form.getByText('mode: unlocked')).toBeDefined();
+    expect(form.getByRole('textbox')).toBeDefined();
+    fireEvent.click(form.getByTestId('command-parameters-send'));
+    await waitFor(() => expect(sent.map((s) => s.arguments)).toEqual([{ mode: 'unlocked' }]));
+    app.unmount();
+  });
+
   it('SYN-U-041 runs a command button through the card, and offers none the caller may not run', async () => {
     const app = await open('/synoptics/p1', {
       'GET /api/v1/synoptics/{id}': () => ({ version: 1, document: plan }),
@@ -394,6 +535,150 @@ describe('clicks on a plan', () => {
     expect(within(card).queryByTestId('command-button')).toBeNull();
     fireEvent.keyDown(card, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: 'Element details' })).toBeNull();
+    app.unmount();
+  });
+
+  const automation = (more: object = {}) => ({
+    id: 'a1',
+    name: { default: 'Night mode', translations: {} },
+    enabled: true,
+    canRun: true,
+    trigger: 'manual',
+    mayStart: true,
+    needsStepUp: false,
+    ...more,
+  });
+  const openAutomation = async (routes: Record<string, Handler>) => {
+    const button = {
+      id: 'n',
+      type: 'automationButton',
+      layer: 'l',
+      automation: 'a1',
+      text: { en: 'Night' },
+      parameters: { level: 2 },
+    };
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/synoptics/{id}': () => ({ version: 1, document: { ...document('Desk'), elements: [button] } }),
+      ...routes,
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    const press = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Night' }));
+      return within(await screen.findByRole('dialog', { name: 'Element details' }));
+    };
+    return { app, press };
+  };
+
+  it('SYN-U-338 an automation button asks first, and presses that follow each other start one run', async () => {
+    const bodies: { parameters: unknown; clientKey: string }[] = [];
+    let answer: () => unknown = () => problem(503, 'common.unavailable');
+    const { app, press } = await openAutomation({
+      'GET /api/v1/automations': () => [automation()],
+      'POST /api/v1/automations/{id}/start': async ({ request }) => {
+        bodies.push((await request.json()) as (typeof bodies)[number]);
+        return answer() as object;
+      },
+      'GET /api/v1/automation-runs/{id}': () => ({ run: { status: 'running', error: null } }),
+    });
+    let card = await press();
+    expect((await card.findByRole('heading')).textContent?.replaceAll(/[\u2068\u2069]/g, '')).toBe('Start Night mode?');
+    expect(bodies).toEqual([]);
+    // No answer: asked again it is the same start.
+    const start = () => card.getByRole('button', { name: 'Start' });
+    fireEvent.click(start());
+    fireEvent.click(start());
+    expect(await card.findByRole('alert')).toBeDefined();
+    answer = () => ({ run: 'run-1' });
+    fireEvent.click(start());
+    expect(await card.findByText('Started.')).toBeDefined();
+    expect(card.queryByRole('button', { name: 'Start' })).toBeNull();
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]?.parameters).toEqual({ level: 2 });
+    expect(bodies[1]?.clientKey).toBe(bodies[0]?.clientKey);
+    // Pressed on the plan once more it is another one, and is asked about again.
+    card = await press();
+    fireEvent.click(await card.findByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(bodies).toHaveLength(3));
+    expect(bodies[2]?.clientKey).not.toBe(bodies[0]?.clientKey);
+    app.unmount();
+  });
+
+  it.each([
+    ['skipped', 'aut.start.running', /was running already/],
+    ['skipped', 'aut.identity.missing_rights', /may not do this/],
+    ['queued', null, /waits for its turn/],
+    ['failed', 'aut.step.command_failed', /did not finish/],
+    ['succeeded', null, /^Started\.$/],
+  ])('SYN-U-340 what became of the start is said: %s, %s', async (status, error, words) => {
+    // Its log is written a moment after the answer.
+    let reads = 0;
+    const { app, press } = await openAutomation({
+      'GET /api/v1/automations': () => [automation()],
+      'POST /api/v1/automations/{id}/start': () => ({ run: 'run-1' }),
+      'GET /api/v1/automation-runs/{id}': () => {
+        reads += 1;
+        return reads === 1 ? problem(404, 'aut.run.not_found') : { run: { status, error } };
+      },
+    });
+    const card = await press();
+    const start = await card.findByRole('button', { name: 'Start' });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fireEvent.click(start);
+      expect(await card.findByText(/Waiting for the answer/)).toBeDefined();
+      expect(card.queryByText(/Started/)).toBeNull();
+      await waitFor(() => expect(reads).toBe(1));
+      await act(() => vi.advanceTimersByTimeAsync(1500));
+      expect(await card.findByText(words)).toBeDefined();
+      expect(card.queryByText(/[{}]/)).toBeNull();
+      const before = reads;
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      // What waits is looked at again; the rest is known.
+      expect(reads > before).toBe(status === 'queued');
+    } finally {
+      vi.useRealTimers();
+    }
+    app.unmount();
+  });
+
+  it.each([
+    ['switched off', () => [automation({ enabled: false, mayStart: false })], /switched off/],
+    ['gone, or not seen', () => [], /not there/],
+    ['started by something else only', () => [automation({ trigger: 'schedule', mayStart: false })], /by hand/],
+    ['not fit to run', () => [automation({ canRun: false, mayStart: false })], /cannot run/],
+    ['not for this person', () => [automation({ mayStart: false })], /may not start/],
+    ['not even to be listed', () => problem(403, 'common.forbidden'), /may not start/],
+  ])('SYN-U-339 an automation that is %s cannot be started, and the card says why', async (_, list, why) => {
+    const { app, press } = await openAutomation({ 'GET /api/v1/automations': list });
+    const card = await press();
+    expect(await card.findByText(why)).toBeDefined();
+    expect(card.queryByRole('button', { name: 'Start' })).toBeNull();
+    app.unmount();
+  });
+
+  it('SYN-U-341 an automation that needs a proof starts only with a fresh one, and not when that is cancelled', async () => {
+    const bodies: unknown[] = [];
+    const { app, press } = await openAutomation({
+      'GET /api/v1/automations': () => [automation({ needsStepUp: true })],
+      'POST /api/v1/auth/step-up': () => ({ stepUpToken: 'proof', expiresAt: '2026-12-09T10:00:00Z' }),
+      'POST /api/v1/automations/{id}/start': async ({ request }) => {
+        bodies.push(await request.json());
+        return { run: 'run-1' };
+      },
+      'GET /api/v1/automation-runs/{id}': () => ({ run: { status: 'running', error: null } }),
+    });
+    const card = await press();
+    fireEvent.click(await card.findByRole('button', { name: 'Start' }));
+    await screen.findByTestId('step-up-secret');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('step-up-secret')).toBeNull());
+    expect(bodies).toEqual([]);
+    fireEvent.click(await card.findByRole('button', { name: 'Start' }));
+    fireEvent.change(await screen.findByTestId('step-up-secret'), { target: { value: 'secret' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    expect(await card.findByText('Started.')).toBeDefined();
+    expect(bodies).toEqual([expect.objectContaining({ stepUpToken: 'proof' })]);
     app.unmount();
   });
 });
@@ -499,7 +784,7 @@ describe('show on plan', () => {
       'GET /api/v1/synoptics/{id}': () => ({ version: 1, document: { ...document('Plan'), location: 'floor' } }),
       'GET /api/v1/synoptics/for-location/{id}': ({ request }) => {
         asked.push(new URL(request.url).pathname);
-        return { items: [] };
+        return problem(404, 'synoptics.document.not_found');
       },
     });
     await announce(app, 'p1');

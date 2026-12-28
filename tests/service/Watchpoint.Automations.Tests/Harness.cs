@@ -393,7 +393,7 @@ internal sealed class FakeUsers : IUserDirectory
 
     public Result<User> FindByLogin(string login) => throw new NotSupportedException();
 
-    public Page<User> Query(UserQuery query, PageRequest page) => throw new NotSupportedException();
+    public Page<User> Query(UserQuery query, PageRequest page) => new([.. _users.Values.Where(u => query.Kind is null || u.Kind == query.Kind)], null);
 
     public Task<Result<UserId>> CreateAsync(NewUser user, string? initialPassword, IdentityChangeContext ctx, CancellationToken ct) => throw new NotSupportedException();
 

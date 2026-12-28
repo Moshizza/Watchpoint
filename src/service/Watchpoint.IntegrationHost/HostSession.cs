@@ -43,6 +43,7 @@ internal sealed partial class HostSession : IAsyncDisposable
     // Cancelled while there is no link to a node.
     private volatile CancellationTokenSource _linkUp = NoLink();
     private string? _resumeToken;
+    private string? _refusedInstance;
     private ulong _lastNodeSeq;
     private UdpDispatcher? _udp;
     private TaskCompletionSource<CertificateIssued>? _renewal;
@@ -63,7 +64,8 @@ internal sealed partial class HostSession : IAsyncDisposable
             buffer,
             ConnectionOf,
             connection => _instances.Values.FirstOrDefault(i => string.Equals(i.ConnectionId, connection, StringComparison.Ordinal))?.Id,
-            () => [.. _instances.Values.Select(i => i.ConnectionId).OfType<string>()]), time, serves: _instances.ContainsKey);
+            () => [.. _instances.Values.Select(i => i.ConnectionId).OfType<string>()],
+            instance => RefusedAsOver(instance, "a report")), time, serves: _instances.ContainsKey);
         Logs = new LogShipper(Send, options.LogEventsPerSecond, time);
     }
 
@@ -397,6 +399,22 @@ internal sealed partial class HostSession : IAsyncDisposable
     /// <summary>A store write kept while there was no node was not taken by the next one.</summary>
     internal void StoreWriteDropped(string connection, string key, string code) => LogStoreWriteDropped(_logger, connection, key, code);
 
+    /// <summary>
+    /// Something of an instance that is over is not taken. That is meant for one the node has given up; of any other it means an event that
+    /// is lost, or that the next instance reads again. Said once for each instance: one that was given up may go on for long.
+    /// </summary>
+    internal void RefusedAsOver(string instance, string what)
+    {
+        if (string.Equals(Interlocked.Exchange(ref _refusedInstance, instance), instance, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var ending = _ending.Keys.FirstOrDefault(i => string.Equals(i.Id, instance, StringComparison.Ordinal));
+        var state = _instances.ContainsKey(instance) ? "replaced" : ending is null ? "ended" : ending.Stuck ? "stuck" : ending.Leaving ? "leaving" : "given up";
+        LogRefusedAsOver(_logger, what, instance, ending?.ConnectionId, state);
+    }
+
     /// <summary>Asks the node for a renewed certificate (remote hosts, IHO §8 step 5); one request at a time.</summary>
     /// <param name="csrPem">The request for the new key.</param>
     /// <param name="ct">Cancellation.</param>
@@ -628,6 +646,7 @@ internal sealed partial class HostSession : IAsyncDisposable
         var instances = _ending.Keys.Where(i => string.Equals(i.Id, instanceId, StringComparison.Ordinal)).ToList();
         if (_instances.TryRemove(instanceId, out var current))
         {
+            // Not as leaving: the node has given it up, and what it reports from now on is not wanted.
             Observations.Forget(instanceId);
             Retire(current);
             instances.Add(current);
@@ -777,6 +796,7 @@ internal sealed partial class HostSession : IAsyncDisposable
 
         if (request.KindCase == Request.KindOneofCase.Dispose)
         {
+            // Not as leaving: the node asked for the stop before, and after it a connector reports nothing (INT L6).
             _instances.TryRemove(request.InstanceId, out _);
             Observations.Forget(request.InstanceId);
             Retire(instance);
@@ -789,17 +809,20 @@ internal sealed partial class HostSession : IAsyncDisposable
 
     private async Task StopAllAsync(TimeSpan grace)
     {
+        // All of them are known as leaving before one is taken out: what they report until they have stopped is kept, and so is the cursor
+        // of what they reported (ConnectionOf). Else an event is lost, or the next instance reads it again and it gets a second id.
         var instances = _instances.Values.ToList();
+        foreach (var instance in instances)
+        {
+            instance.Leaving = true;
+            Retire(instance);
+        }
+
         _instances.Clear();
         using var timeout = new CancellationTokenSource(grace);
 
         // Bounded: a connector that ignores the token is left behind (and remembered), the others and the session go on.
-        await Task.WhenAll(instances.Select(i =>
-        {
-            i.Leaving = true;
-            Retire(i);
-            return LeaveAsync(i, i.StopAndDisposeAsync(timeout.Token), grace + _stopMargin);
-        })).ConfigureAwait(false);
+        await Task.WhenAll(instances.Select(i => LeaveAsync(i, i.StopAndDisposeAsync(timeout.Token), grace + _stopMargin))).ConfigureAwait(false);
     }
 
     [LoggerMessage(1, LogLevel.Error, "The node refused the session: {Reason}")]
@@ -822,6 +845,9 @@ internal sealed partial class HostSession : IAsyncDisposable
 
     [LoggerMessage(9, LogLevel.Information, "Connection {ConnectionId}: the store write of {Key} made while there was no node is not used ({Reason})")]
     private static partial void LogStoreWriteDropped(ILogger logger, string connectionId, string key, string reason);
+
+    [LoggerMessage(10, LogLevel.Information, "Not taken, {What}: instance {InstanceId} of connection {ConnectionId} is over ({State})")]
+    private static partial void LogRefusedAsOver(ILogger logger, string what, string instanceId, string? connectionId, string state);
 
     [LoggerMessage(4, LogLevel.Information, "Shutdown requested: {Reason}")]
     private static partial void LogShutdown(ILogger logger, string reason);

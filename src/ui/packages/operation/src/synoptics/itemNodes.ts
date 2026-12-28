@@ -1,5 +1,6 @@
 import Konva from 'konva';
 import type { DrawItem, Paint, Shape } from './drawList.ts';
+import { iconPath } from './icons.ts';
 import { lighten, set } from './konvaKit.ts';
 import type { PictureNodes } from './pictureNodes.ts';
 import { filePath, symbolPath } from './pictures.ts';
@@ -75,7 +76,7 @@ export function createItemNodes(options: StageOptions, pictures: PictureNodes) {
               y: 0,
               radius: shape.radius,
               angle: shape.angle,
-              rotation: -shape.angle / 2,
+              rotation: shape.turn - shape.angle / 2,
               fill: paint(shape.fill),
               opacity: shape.opacity,
             }),
@@ -130,17 +131,23 @@ export function createItemNodes(options: StageOptions, pictures: PictureNodes) {
         unknown.forEach((part: Konva.Shape) => {
           part.setAttr('placeholder', true);
         });
-        return shape.symbol === undefined
-          ? unknown
-          : [
-              ...unknown,
-              pictures.node(
-                symbolPath(shape.symbol, 'unknown'),
-                { x: -half, y: -half, width: shape.size, height: shape.size },
-                true,
-              ),
-            ];
+        if (shape.symbol === undefined) {
+          return unknown;
+        }
+        const at = { x: -half, y: -half, width: shape.size, height: shape.size };
+        const picture = pictures.node(symbolPath(shape.symbol, 'unknown'), at, true);
+        // It goes too once the live data has its own: the icon of a rule does not cover it.
+        picture.setAttr('placeholder', true);
+        return [...unknown, picture];
       }
+      case 'icon':
+        return [
+          pictures.node(
+            iconPath(shape.icon, paint(shape.fill) ?? ''),
+            { x: 0, y: 0, width: shape.w, height: shape.h },
+            true,
+          ),
+        ];
       case 'picture':
         return [pictures.node(filePath(shape.file), { x: 0, y: 0, width: shape.w, height: shape.h })];
     }

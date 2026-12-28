@@ -2,7 +2,7 @@ import userEvent from '@testing-library/user-event';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { initI18n } from '@watchpoint/i18n';
 import axe from 'axe-core';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   AppShell,
   ConnectionBanner,
@@ -348,6 +348,28 @@ describe('UI M1 components unit tests', () => {
     expect(screen.getByTestId('schema-field-host')).toBeDefined();
     expect(screen.getByTestId('schema-field-port')).toBeDefined();
     expect(screen.getByTestId('schema-field-enabled')).toBeDefined();
+  });
+
+  it('UIC-U-085 SchemaForm shows a choice that was not made as not made, and gives the value of the schema', () => {
+    const onChange = vi.fn();
+    const schema = {
+      type: 'object' as const,
+      properties: {
+        mode: { type: 'string' as const, enum: ['locked', 'unlocked'] },
+        level: { type: 'integer' as const, enum: [1, 2] },
+      },
+      required: ['mode'],
+    };
+    const { rerender } = render(<SchemaForm schema={schema} values={{}} onChange={onChange} />);
+    const mode = screen.getByLabelText<HTMLSelectElement>(/mode/);
+    expect(mode.selectedOptions[0]?.value).toBe('');
+    fireEvent.change(mode, { target: { value: 'locked' } });
+    expect(onChange).toHaveBeenLastCalledWith({ mode: 'locked' });
+    fireEvent.change(screen.getByLabelText(/level/), { target: { value: '2' } });
+    expect(onChange).toHaveBeenLastCalledWith({ level: 2 });
+    rerender(<SchemaForm schema={schema} values={{ mode: 'locked' }} onChange={onChange} />);
+    // Once it is made there is no way back to none: it would be sent as an empty text.
+    expect([...mode.options].map((o) => o.value)).toEqual(['locked', 'unlocked']);
   });
 
   it('UIC-U-052 SchemaForm visibleWhen, groups, advanced section', () => {

@@ -80,17 +80,17 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
 |---|---|
 | `device` | `device` (DeviceId), `symbol` (symbol id or null = type default), `size`, `showLabel`, `badges` (`alarms`, `maintenance`, `quality`), `appearance` overrides, `onClick` (`panel` default / `page` / `video`) |
 | `zone` | `points` (polygon), `location` (LocationId) or `devices` (list) for the aggregated state; fill opacity; `onClick` (`navigate` to the location's synoptic, `panel`) |
-| `cameraCone` | `device` (camera); geometry from REG (azimuth, fov, range) unless overridden; click → live video |
+| `cameraCone` | `device` (camera), `azimuth` (degrees, 0 is up on the plan, clockwise; without one it points to the right), `fov` (90), `range` (100, in units of the plan), turned with the element. The viewer draws what is written: the geometry of the registry is put in by the editor (T6.03d3). A click for live video comes with the video tiles |
 | `link` | `target`: `{ synoptic }`, `{ location }`, `{ workspace }`, `{ url }` (allow-listed); shape/icon/text |
 | `commandButton` | `device` or `group` (device selector), `command`, `arguments` (fixed), `confirm` text override; rights and confirmations follow CMD |
 | `automationButton` | `automation` (M8), `parameters` |
 | `value` | `device`, `property`, `format` (decimals, unit display), `prefix/suffix` |
-| `gauge` / `bar` / `sparkline` | `device`, `property`, `min`, `max`, thresholds; sparkline window (≤ 24 h, HIS series) |
+| `gauge` / `bar` / `sparkline` | `device`, `property`, `min` (0), `max` (100), `thresholds` (`value`, `colour`); sparkline window (≤ 24 h, HIS series). A gauge and a bar are filled as far as the reading is between the two, in the colour of the highest limit it has reached; beyond them full or empty, with the true number. Without a current reading, or for one that is no number, nothing is filled |
 | `widget` | `widget`: `alarmList` (filter), `eventList` (filter), `videoTile` (camera), `stateCounters` (scope), `chart` (series), `clock`, `text` (Markdown), `image`, `webPage` (allow-listed URL, sandboxed iframe) |
 | `shape` | `shape`: `line`, `polyline`, `rect`, `ellipse`, `polygon`, `arrow`; stroke, fill |
 | `text` | localized text, font size, weight, alignment (logical start/end) |
 | `image` | `file`, fit |
-| `icon` | Lucide icon name, colour |
+| `icon` | Lucide icon name, colour. The viewer has those of `icons.ts`, about sixty a site needs; another one is drawn as a mark |
 | `group` | `children` (element ids) — transforms apply to children |
 | `smartSymbolInstance` | `definition` (id), `parameters` (values: devices, texts) |
 
@@ -244,6 +244,10 @@ the sender or an editor of the whole site.
   milliseconds.
 - Blink via a single shared animation (opacity 1 ↔ 0.3 at 1 Hz, disabled with
   `prefers-reduced-motion`: replaced by a thick outline).
+- **State without colour**: the symbol of a device, and the icon a rule puts in its place, has a sign on its ring: alarm
+  (exclamation in a circle), fault (in a triangle), warning (i), maintenance (wrench), disabled (barred), offline (power
+  off); nothing when it is normal, a dashed ring when it is not known. Seen from afar a sign stays 16 pixels large on the
+  screen, but never larger than its symbol. The list beside the plan says the state in words.
 - Unavailable devices (deleted, out of scope): out of scope → hidden; deleted → grey dashed
   symbol + tooltip "Device no longer exists".
 
@@ -272,8 +276,9 @@ the sender or an editor of the whole site.
 | Click device | Device popover (UIO `DeviceSummaryCard` with commands); `onClick=page` opens device tab; `video` opens VID tile |
 | Double-click device | Device page |
 | Right-click / long-press / menu key | Context menu of a device, kept inside the drawing: acknowledge those of its alarms the caller may (else disabled with the reason), open in a new window (desktop), copy the link (§8); show video comes with the video pages |
-| Click zone / link | Navigate (push history). A zone or link of a location opens its first plan, else says there is none. A link to a web address opens outside (new window, no way back), only if listed |
-| Command button | A click opens a card with the same button as elsewhere (CMD confirmations, reason, four-eyes), only when the caller may run the command; `arguments` are not asked for, `confirm` is added to the confirmation, which still names the command and device. A `group` button lists its devices (types, place and below, one tag; at most 200) and commands the devices this person sees, and sends through the same panel as a selection, whose number is that number; several tags are refused until they have one meaning |
+| Click zone / link | Navigate (push history). A zone or link of a location opens its plan, else that of the nearest place above (`for-location`); it says that there is none when no place has one or the plan found is the one that is open. A link to a web address opens outside (new window, no way back), only if listed |
+| Command button | A click opens a card with the same button as elsewhere (CMD confirmations, reason, four-eyes), only when the caller may run the command; `arguments` are said in the words of the form and not asked for, a parameter without one is asked for; `confirm` is added to the confirmation, which still names the command and device, and is then asked before a command of normal risk too. A `group` button lists its devices (types, place and below, one tag; at most 200) and commands the devices this person sees, and sends through the same panel as a selection, whose number is that number; several tags are refused until they have one meaning |
+| Automation button | A click opens a card that asks "Start <name>?"; `parameters` are not asked for. The node decides by the rights of who presses it, with a fresh proof where the automation needs one (AUT §6). One that is off, gone, not started by hand, not fit to run or not for this person cannot be started, and the card says which. One card is one start (one `clientKey`), however often it is pressed. The card then reads the run until it is decided, and says that it runs, waits, or was not started and why (AUT §7.2) |
 | Wheel / pinch | Zoom around pointer; keyboard `+`/`-`/`0` (fit), arrows pan |
 | Tab | The drawing takes the keys that zoom and move it; the list beside it holds one control per interactive element, row by row from the side the language starts at; Enter does what a click does |
 | Search (Ctrl+F while the plan has the focus, or its button) | Device/label search within the document → centre and pulse for 5 s (a still ring with reduced motion) |
@@ -319,8 +324,8 @@ are workspaces. Until then a tile says that video is not available and such a li
   editor `/config/synoptics/{id}`; edits go to the active CFG draft (soft lock while open, UIF §5.8). Without an active draft the plan is
   shown as the caller may see it and cannot be changed: the whole document is given only through a draft, and there is no quick edit.
 - Tools: select (marquee, shift-add), pan, rectangle/ellipse/polygon/polyline/line/arrow, zone
-  polygon (snap to background lines optional), text, image, link, widget placement.
-- Rulers, grid (size per document), snapping to grid and to other elements' edges/centres with
+  polygon, text, image, link, widget placement.
+- Rulers, grid, snapping to grid and to other elements' edges/centres with
   alignment guides; align/distribute commands; z-order; group/ungroup; lock; copy/paste across
   documents (bindings kept), duplicate with offset.
 - The document in the editor is the JSON as read (migrated), never changed in place: a command is a function from one document to the
@@ -333,20 +338,66 @@ are workspaces. Until then a tile says that video is not available and such a li
   editor the write is repeated on the new version, with any other nothing is written and the person chooses between the other version and
   keeping their own as a copy. Without a confirmed lock, or without a draft, nothing is changed or
   written, and unsaved work stays in the editor.
+- **Drawing** (`drawing.ts`). Rectangle, ellipse and text from corner to corner, line and arrow from end to end; polyline, polygon and zone corner by corner,
+  ended by the last corner again (the same press, wherever that corner was led to), the first one of an area, or Enter. Until then undo takes the last corner
+  back, and nothing is done again. A click, or Enter with nothing begun, puts one of the usual size there or into the
+  middle of what is seen: so every tool works by key. Lines and letters are as thick and large as they are seen at that zoom. Points go to the grid and the
+  other elements as below; Shift makes sides equal or steps of 45 degrees. A new element is on the uppermost free layer and is selected; the tool is used once.
+  **Device data** (T6.03d3, `DataDialog.tsx`): one tool for a device and one of its properties, shown as value, gauge, bar or trend. A gauge, a bar and a trend take numbers only, a trend
+  only one that is recorded; a new value gets the unit of its property as the text after it. Changed into another form, an element loses what the new one has not. The panel holds the ends
+  (the lower one below the upper one), up to 10 limits with their colours, decimals and the text around a value.
+  **Camera view** (`DeviceDialog.tsx`): drawn from the camera to where it looks. The angle of view the registry has goes into the plan by itself, its direction and range only when that is asked for:
+  up on a plan need not be north, and the range, in metres, needs a plan with a scale. What the registry has later does not reach the plan.
+  **Buttons** (T6.03d5, `CommandDialog.tsx`, `AutomationDialog.tsx`). A command button offers the commands the type of its device has, with their parameters, its text and the question before it; an
+  automation button those that are started by hand, with theirs. Both say that what the button may do is decided when it is pressed, by the rights of whoever presses it. A button for a group keeps its
+  group until a device is chosen, one for an automation that is not offered keeps that.
+  **Chart and video tile** are kinds of the widget: a chart has up to 20 recorded numbers, each with a name, at first that of its device. A video tile and a camera view offer cameras only
+  (devices whose type has `video`); a device that is written there stays.
+  A text asks for its words first, a link for its plan, location or address, a widget for its kind and what that one cannot be without, an image for its
+  picture (sent as `synoptic.plan`, put into the drawn box with its own proportions). While the plan cannot be changed the dialog keeps what was entered or sent. Addresses are checked against the list of the server before the draft is;
+  when the list cannot be read only their form is. Links to a workspace come with the workspaces. Zones do not snap to lines of the background.
+- **Corners** (`corners.ts`). Each corner of a line, polygon or zone has a handle, up to 60 of them; pulled, it goes to the grid and the other elements. By number
+  every corner can be moved, one added in the middle of what follows, and one removed as long as enough are left (three of an area, two of a line).
+- **Placing.** What is moved goes to the sides and middles of the elements that stay, within 6 pixels of the screen, with a guide that joins the
+  two; else its upper left corner goes to the grid, when it is on. A side that is pulled does the same. Ctrl held during the movement places freely.
+  Grid, its size (1 or more) and snapping belong to the person and are kept on the workstation
+  (`config.synoptics.aids.<userId>`): the format has no place for them in a plan. The arrow keys do not follow the grid, and
+  nothing snaps when a turned element, one that grows as a whole, or several are resized.
+- **Arranging.** Aligning and distributing go by what is seen (turned elements by the box around them); what is locked counts for the line and
+  stays. The order changes within a layer. A group looks as its elements did, lies where the uppermost was and has all of them on its
+  layer; taken apart they keep place, turn and size. A name or `visibleWhen` of the group itself
+  goes with it, which the editor says until the next change. What is locked, or on a locked layer, does not react on the drawing: it is selected in the
+  list, where it can be unlocked.
+- **Keys** (`keys.ts`, one place for all with Ctrl): a Latin letter as typed; on a layout of another script the letter at the place of the key.
+  The order goes by Ctrl+↑/↓, with Shift to the front or back: brackets need AltGr on many keyboards. Cutting takes and copies what is free.
+- **Copying** stays in the window: from one plan to another with new ids and all bindings, an element on its layer where the plan has it, else on
+  the uppermost free one, a smart symbol with its definition. It does not go through the clipboard of the system, whose content could be
+  anything, and is not given to another person who signs in.
 - A problem of the draft (`/elements/{n}/…`) selects its element, by the document as it was last saved.
 
 ### 9.2 Panels
 
-- **Layers**: add, rename, reorder, visibility, lock, LOD range.
-- **Devices**: location tree and server tree (UIO components) with "placed" ticks; filter
-  "unplaced devices of this location"; drag onto canvas → `device` element with the type's
-  default symbol already bound; multi-drag places in a row; "auto-place" row/grid; CSV import
-  of positions (`nativeId|deviceId,x,y`); for maps, "place from geo-coordinates".
-- **Properties**: forms for the selection (multi-selection edits common fields); appearance
-  rules editor with condition builder (state list, property picker, operators) and optional CEL
-  editor (UIF CEL editor) with live result for the bound device.
-- **Symbols**: standard library (per type and state), package symbols, site symbols (upload
-  SVG → FIL `synoptic.symbol`, sanitised).
+- **Layers**: add, rename, reorder, visibility, lock, LOD range (said in per cent); the uppermost first. A layer is removed only when it is empty. What is
+  selected is put on another layer by a choice beside it, a group with what is in it. A layer that is hidden is hidden in the editor too.
+- **Form**: one part at a time beside the drawing (elements with what is selected, devices, layers), the last one kept for the person on the workstation
+  (`config.synoptics.side.<userId>`). What is selected and the problems are said above and below them, whichever part is open.
+- **Devices**: a list with name, location (with what is below it) and server as filters, at most 1,000 at a time (of those not on the plan, 1,000 that are not); a device that is on the plan is ticked and leads
+  to its symbol, "only those not on the plan" shows the others. No trees: several devices are chosen at once, which the tree of the explorer cannot. Dragged onto
+  the plan, or put into the middle by a button, a device becomes a `device` element with the symbol of its type, as large as the last symbol on the plan; several
+  stand in a row or a grid. Positions from a CSV file (`deviceId` or `nativeId`, x, y; a first line of names may be there; with a semicolon in its first line the file is parted by
+  semicolons alone and decimals may have a comma): every line that cannot be used is named,
+  a native id that several devices have is not guessed, a device that is on the plan is moved, one that is locked or in a group stays. A file of more than 20,000 lines, or one for more
+  than 20,000 devices, is not read in part.
+  For maps, "place from geo-coordinates" (T6.04).
+- **Properties** (`properties.ts`): what the selected elements have in common, one value set for all of them as one step; a value that differs is said and stays until
+  another is given. What is refused stays in its field with the reason, and the plan as it was. What is usual is not written. Text, target, picture and kind of widget are changed in the dialog that made the element. The list of elements
+  names each by what is written on it, else by its device or the kind of widget.
+- **Rules** (`rules.ts`), of one element: the rules in their order, the first one that holds first, and when the element is shown at all. A condition asks the state, a
+  property the type of the device has (compared as its values allow), or an expression in the CEL editor, checked for what a plan does not know (EXP §4.5). Beside
+  it stands whether it holds for the device now, by the judgement of the viewer (`holds`): "cannot be said" is not "no". A zone has a state only; an element
+  with neither device nor state is offered no condition, for its answer would never change. The icon of a rule stands in place of the symbol of a device, in the colour of its state, and is offered for devices only; one that is written elsewhere, or that the viewer does not have, stays and is not drawn.
+- **Symbols**: a device has the symbol of its type or another one of the library (types and packages), chosen in its dialog. Symbols of the
+  site are not offered yet: a plan takes files of `synoptic.plan` only, in drafts, export and import. **Icons** (`IconField.tsx`): one tool, and the icon of a rule, offer those the viewer has.
 - **Validation**: problems from the draft (server) and immediate client checks, click to select
   element.
 

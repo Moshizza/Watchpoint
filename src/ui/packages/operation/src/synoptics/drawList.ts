@@ -1,5 +1,7 @@
 import { actionOf, type Action } from './actions.ts';
 import { lookOf } from './appearance.ts';
+import { isIcon } from './icons.ts';
+import { rangeOf, type Range } from './levels.ts';
 import { widgetOf, type Widget } from './widgets.ts';
 import { isRecord, num, pick, points, str, textOf, type Fields, type Plan, type Point } from './document.ts';
 
@@ -45,10 +47,13 @@ export type Shape =
       readonly strokeWidth?: number;
       readonly opacity?: number;
     }
+  | { readonly draw: 'icon'; readonly icon: string; readonly w: number; readonly h: number; readonly fill: Paint }
   | {
       readonly draw: 'sector';
       readonly radius: number;
       readonly angle: number;
+      /** Where its middle points to, clockwise from the right. */
+      readonly turn: number;
       readonly fill: Paint;
       readonly opacity: number;
     }
@@ -98,6 +103,8 @@ export interface DrawItem {
   /** Of a sparkline: the window of its line, in minutes, and its limits. */
   readonly trend:
     { readonly minutes: number; readonly min: number | undefined; readonly max: number | undefined } | undefined;
+  /** Of a gauge and a bar: its ends and limits. */
+  readonly range: Range | undefined;
   /** The element's appearance rules (§4.2), as written. */
   readonly appearance: unknown;
   readonly visibleWhen: unknown;
@@ -164,7 +171,16 @@ function shapesOf(e: Fields, options: DrawOptions): Shape[] {
       ];
     }
     case 'cameraCone':
-      return [{ draw: 'sector', radius: num(e.range, 100), angle: num(e.fov, 90), fill: role('accent'), opacity: 0.2 }];
+      return [
+        {
+          draw: 'sector',
+          radius: num(e.range, 100),
+          angle: num(e.fov, 90),
+          turn: typeof e.azimuth === 'number' ? e.azimuth - 90 : 0,
+          fill: role('accent'),
+          opacity: 0.2,
+        },
+      ];
     case 'shape': {
       const stroke = paint(e.stroke, role('text'));
       const fill = str(e.fill);
@@ -222,7 +238,8 @@ function shapesOf(e: Fields, options: DrawOptions): Shape[] {
     }
     case 'icon': {
       const { w, h } = size(e, 24, 24);
-      return [{ draw: 'ellipse', w, h, fill: paint(e.colour, role('muted')) }];
+      const [icon, fill] = [str(e.icon), paint(e.colour, role('muted'))];
+      return [isIcon(icon) ? { draw: 'icon', icon, w, h, fill } : { draw: 'ellipse', w, h, fill }];
     }
     case 'link':
     case 'commandButton':
@@ -232,14 +249,18 @@ function shapesOf(e: Fields, options: DrawOptions): Shape[] {
         pick(textOf(e.text), options.culture) || pick(textOf(e.label), options.culture) || (str(e.command) ?? '');
       return box(w, h, text);
     }
+    case 'bar':
     case 'sparkline': {
-      // The reading above, the line below it.
+      // The reading above, the bar or the line below it.
       const { w, h } = size(e, 120, 40);
       return box(w, h, '—').map((shape) => (shape.draw === 'text' ? { ...shape, y: 3 } : shape));
     }
-    case 'value':
-    case 'gauge':
-    case 'bar': {
+    case 'gauge': {
+      // The reading inside the arc.
+      const { w, h } = size(e, 120, 40);
+      return box(w, h, '—').map((shape) => (shape.draw === 'text' ? { ...shape, y: h - 17 } : shape));
+    }
+    case 'value': {
       // Without a reading there is no number to show: a dash, never a zero.
       const { w, h } = size(e, 120, 40);
       return box(w, h, '—');
@@ -334,6 +355,7 @@ const plain = {
   symbol: undefined,
   value: undefined,
   trend: undefined,
+  range: undefined,
   appearance: undefined,
   visibleWhen: undefined,
   action: undefined,
@@ -455,7 +477,8 @@ export function drawList(
             ? e.devices.filter((d): d is string => typeof d === 'string')
             : [],
         symbol: type === 'device' ? str(e.symbol) : undefined,
-        value: type === 'value' || type === 'sparkline' ? valueOf(e) : undefined,
+        value: ['value', 'sparkline', 'gauge', 'bar'].includes(type) ? valueOf(e) : undefined,
+        range: type === 'gauge' || type === 'bar' ? rangeOf(e) : undefined,
         trend: type === 'sparkline' ? trendBinding(e) : undefined,
         appearance: e.appearance,
         visibleWhen: e.visibleWhen,

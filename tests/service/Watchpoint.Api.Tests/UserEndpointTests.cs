@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Tests.Support;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -106,7 +107,7 @@ public sealed class UserEndpointTests
         patched.Headers.ETag!.Tag.ShouldBe("\"8\"");
 
         var badPatch = await ProblemTests.ProblemOf(await admin.SendAsync(Patch(Fakes.Alice.Value,
-            """{"login":"renamed","displayName":"","timeZone":"Mars/Olympus","validFrom":"2027-01-02T00:00:00Z","validUntil":"2027-01-01T00:00:00Z","sessionPolicy":{"maxConcurrentSessions":-1,"idleLockMinutes":0,"maxSessionLengthMinutes":5},"enabled":"yes"}""",
+            """{"login":"renamed","displayName":"","timeZone":"Mars/Olympus","validFrom":"2027-01-02T00:00:00Z","validUntil":"2027-01-01T00:00:00Z","sessionPolicy":{"maxConcurrentSessions":-1,"idleLockMinutes":-1,"maxSessionLengthMinutes":5},"enabled":"yes"}""",
             7), Ct), HttpStatusCode.BadRequest, "common.validation.failed");
         Paths(badPatch).ShouldBe(
             ["/displayName", "/enabled", "/login", "/sessionPolicy/idleLockMinutes", "/sessionPolicy/maxConcurrentSessions", "/timeZone", "/validUntil"], ignoreOrder: true);
@@ -233,13 +234,49 @@ public sealed class UserEndpointTests
         fake.Revoked.Count.ShouldBe(2);
     }
 
-    private static Task<ApiHost> StartAsync(Fakes fake) =>
+    [Fact]
+    public async Task API_U_109_A_script_user_is_made_by_who_may_change_users_and_their_rights_and_has_nothing_to_sign_in_with()
+    {
+        var fake = new Fakes();
+        HashSet<string> held = ["config.users.edit"];
+        await using var host = await StartAsync(fake, new HeldPermissions(held));
+        using var client = host.ClientFor(admin: false);
+
+        var refused = await ProblemTests.ProblemOf(await client.PostAsJsonAsync("/api/v1/users", new { login = "night-robot", displayName = "Night robot", kind = "script" }, Ct),
+            HttpStatusCode.Forbidden, "common.forbidden");
+        refused.GetProperty("args").GetProperty("permission").GetString().ShouldBe("config.rights.edit");
+        (await client.PostAsJsonAsync("/api/v1/users", new { login = "a.template", displayName = "A template", kind = "template", authSource = "none" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.Created);
+
+        held.Add("config.rights.edit");
+        Paths(await ProblemTests.ProblemOf(await client.PostAsJsonAsync("/api/v1/users",
+            new { login = "night-robot", displayName = "Night robot", kind = "script", authSource = "local", password = "Initial-Password-1" }, Ct), HttpStatusCode.BadRequest, "common.validation.failed"))
+            .ShouldBe(["/password", "/authSource"], ignoreOrder: true);
+        fake.Created.Count.ShouldBe(1);
+        (await client.PostAsJsonAsync("/api/v1/users", new { login = "night-robot", displayName = "Night robot", kind = "script" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.Created);
+        (fake.Created[^1].User.Kind, fake.Created[^1].Password).ShouldBe((UserKind.Script, null));
+
+        // Nobody becomes one afterwards.
+        Paths(await ProblemTests.ProblemOf(await client.SendAsync(Patch(Fakes.Alice.Value, """{"kind":"script"}""", 7), Ct), HttpStatusCode.BadRequest, "common.validation.failed")).ShouldBe(["/kind"]);
+    }
+
+    private sealed class HeldPermissions(HashSet<string> held) : IPermissionEvaluator
+    {
+        public ValueTask<bool> HasPermissionAsync(ICurrentUser user, PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(held.Contains(permission.Value));
+
+        public ValueTask<IVisibleScope> GetVisibleScopeAsync(ICurrentUser user, PermissionCode permission, CancellationToken ct) => ValueTask.FromResult<IVisibleScope>(EverythingScope.Instance);
+    }
+
+    private static Task<ApiHost> StartAsync(Fakes fake, IPermissionEvaluator? permissions = null) =>
         ApiHost.StartAsync(_ => { }, services: s =>
         {
             s.AddSingleton(Implement<IUserDirectory>(fake.Directory));
             s.AddSingleton(Implement<IMfaService>(fake.Mfa));
             s.AddSingleton(Implement<ILockoutManager>(fake.Lockouts));
             s.AddSingleton(Implement<ISessionManagement>(fake.Sessions));
+            if (permissions is not null)
+            {
+                s.AddSingleton(permissions);
+            }
         });
 
     private static HttpRequestMessage Patch(Guid id, string json, long version)

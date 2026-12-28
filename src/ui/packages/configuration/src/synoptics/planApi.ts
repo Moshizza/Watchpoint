@@ -6,6 +6,16 @@ import { useDrafts } from '../drafts/DraftProvider.tsx';
 import type { ConfigObjectType, LiveDocument } from '../shared/objectTypes.ts';
 import { planType, readPlanIn, type PlanRead } from './planStore.ts';
 
+/** The symbols of the library (spec SYN §6): those of the types and packages, by name. */
+export function useSymbols() {
+  const { api } = useOperation();
+  return useQuery({
+    queryKey: ['config', 'synoptics', 'symbols'],
+    retry: false,
+    queryFn: async () => (await api.send<{ types: readonly string[] }>('GET', '/api/v1/synoptics/symbols')).body,
+  });
+}
+
 /** A published plan in the list (spec SYN §5.2). */
 export interface PlanSummary {
   readonly id: string;

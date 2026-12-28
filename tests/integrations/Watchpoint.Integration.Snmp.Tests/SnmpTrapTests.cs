@@ -459,6 +459,26 @@ public sealed class SnmpTrapTests
         Acknowledged(replies).ShouldBe([70]);
     }
 
+    [Fact]
+    public async Task SNMP_U_029_An_inform_whose_event_is_reported_is_acknowledged_though_the_connection_stops()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var agent = new TestAgent();
+        await using var h = await SwitchAsync(agent);
+        var replies = new Replies();
+        h.Context.Sink.FlushDelay = TimeSpan.FromMilliseconds(200);
+        using var stop = new CancellationTokenSource();
+        var handling = Inbound(h).DeliverUdpAsync(V2Inform(LinkDown, 77, (IfIndex + ".1", new Integer32(1))), _agent, replies.Into(h.Context.Sink), stop.Token).AsTask();
+        await UntilAsync(() => h.Context.Sink.Events.Count == 1, ct);
+        replies.Sent.ShouldBeEmpty("the event is not durable yet");
+
+        await stop.CancelAsync();
+
+        await handling;
+        await UntilAsync(() => replies.Sent.Count > 0, ct);
+        Acknowledged(replies).ShouldBe([77], "else the agent sends it to the next instance, which reports it again");
+    }
+
     private static int[] Acknowledged(Replies replies) =>
         [.. replies.Sent.Select(r => MessageFactory.ParseMessages(r, new UserRegistry())[0].RequestId())];
 

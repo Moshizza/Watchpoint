@@ -184,6 +184,11 @@ interface WatchpointDesktopBridge {
   notify(title: string, body: string, route?: string): Promise<void>;
   sound: { requestLeadership(): Promise<boolean>; onLeadershipChanged(cb: (leader: boolean) => void): () => void };
   monitors(): Promise<Array<{ id: number; bounds: Rect; primary: boolean }>>;
+  idle?: {                                                 // the idle lock of all windows (§9.1, UIO §4.2.1); absent in older shells
+    load(userKey: string): Promise<IdleState | undefined>; // { last: epoch ms, locked }
+    input(userKey: string, at: number): Promise<void>; lock(userKey: string, last: number): Promise<IdleState>; open(userKey: string, at: number): Promise<void>;
+    onChange(cb: (userKey: string, state: IdleState) => void): () => void; onPower(cb: (awake: boolean) => void): () => void;
+  };
   // part 3:
   workstation: {
     status(): Promise<WorkstationStatus>;
@@ -249,6 +254,11 @@ interface WatchpointDesktopBridge {
   `wp:notify(title ≤ 200, body ≤ 1000, route?)`, `wp:sound.leader()`; events main → page `wp:event.soundLeader
   (boolean)` and `wp:event.navigate(route)`, exposed by the preload as `sound.onLeaderChange` / `onNavigate` with the
   value checked (the page never sees the IPC event).
+- **Idle lock** (T1.23b, UIO §4.2.1). `IdleKeeper` has `{ last, locked }` per profile and user, in memory and in `userData/idle.json` (an input at most every
+  10 s, a lock at once), so it outlives a window, a failover to a node with another address and a restart. It is not secret. `wp:idle.load`,
+  `wp:idle.input`, `wp:idle.lock`, `wp:idle.open`; every change goes to all windows (`wp:event.idle`). A lock names the last input it is based on and does nothing
+  when another window had a later one; an input while locked does nothing. `powerMonitor` *suspend* and *resume* go to all windows as `wp:event.power`. Removing a
+  profile forgets its entries.
 - **Lifecycle.** Secondary windows exist only while the main window shows a node UI; when it leaves that node
   (failover, another profile, a local page) they close. A new window opens 1200 × 800 centred on the requested
   monitor (index in `screen.getAllDisplays()`), else on the main window's monitor.

@@ -66,6 +66,7 @@ packages/configuration/src/
 | Custom fields (T3.12d) | `/config/custom-fields` | `config.registry.view` |
 | Locations and tags | `/config/locations`, `/config/tags` | `config.registry.view` |
 | Alarms | `/config/alarm-rules`, `/config/procedures` | `config.alarms.view` |
+| Automations (T8.02) | `/config/automations` (AUT §9) | `config.automations.view` |
 | Notifications (T5.05b) | `/config/notifications` | `config.notifications.view` |
 | Plans (T6.03) | `/config/synoptics` | `config.synoptics.view` |
 | Calendars | `/config/calendars` | `config.calendars.edit` |
@@ -363,7 +364,9 @@ server's problems on the fields, even when there are errors) or as quick edits.
     variables from the scope's types (`device.*`, functions from EXP catalogue), live type-check
     with the TS implementation (markers and a translated list under the editor), "test against
     device" panel evaluating with current values (`POST /alarm-rules/test-condition`, ALM API)
-    on a device of the scope sample. Code stays left-to-right in RTL locales.
+    on a device of the scope sample. Code stays left-to-right in RTL locales. The core of Monaco shows no suggestions and
+    no hovers: their parts are loaded with it. What is typed faster than the form is drawn stays; only a value from outside
+    replaces the text.
   - Lifecycle: start/end delays (≤ 24 h), maximum shelve time (optional), auto-close,
     acknowledgement and report required, close while active, repeat policy (counter / new alarm).
   - Escalation steps (ordered list, delays must increase: out-of-order steps flagged with a
@@ -419,6 +422,8 @@ zone, the channels to use and notes. A contact that a roster names is not delete
   (RGT §10.1): user (link to their rights), right, giver, time and reason. "The giver no longer exists" and "given by the
   service" are lists of their own, each with its number. The texts never call such a right wrong, and
   `rights_edit_required` says "at this moment": a calendar can be the cause. It only reads.
+- **New script user** (with `config.users.edit` and `config.rights.edit`): a name and a login, then the page of the new user with its rights. What automations act as
+  (AUT §5): it has no password, no security tab and no sessions.
 - **UserEditor** tabs: Identity (name, login, e-mail, language, validity, enabled, directory
   source read-only), Security (password reset, MFA status/reset, client access kinds,
   workstation restrictions, session policy), Groups, **Rights**, Sessions (that user's), Audit

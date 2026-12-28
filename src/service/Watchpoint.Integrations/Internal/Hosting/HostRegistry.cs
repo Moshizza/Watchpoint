@@ -613,34 +613,34 @@ internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository reposi
         }
     }
 
+    /// <summary>
+    /// Stores what a host reported. All of it holds the lock of the writes: a host deleted or changed meanwhile would otherwise be put back as it was read before.
+    /// </summary>
     private async Task RecordAsync(Guid id, HostTimelineEvent timelineEvent, CancellationToken ct)
     {
         await _writes.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (await EnsureRowAsync(id, ct).ConfigureAwait(false) is null)
+            if (await EnsureRowAsync(id, ct).ConfigureAwait(false) is not { } row)
             {
                 // A remote host deleted meanwhile, or one never paired: nothing to record it on.
                 return;
+            }
+
+            await repository.AppendEventsAsync([new HostEventRow(id, timelineEvent.At, timelineEvent.Kind,
+                HostEventDetails.Serialize(new HostEventDetails(timelineEvent.Detail, timelineEvent.ExitCode, timelineEvent.StderrTail.Count == 0 ? null : timelineEvent.StderrTail)))], ct)
+                .ConfigureAwait(false);
+            if (timelineEvent.Kind is "ready" or "resumed"
+                && (directory?.Find(id) is { } snapshot ? (snapshot.Version, snapshot.Os, snapshot.Arch) : remote?.Find(id) is { } remoteSnapshot ? (remoteSnapshot.Version, remoteSnapshot.Os, remoteSnapshot.Arch) : default)
+                    is { Version: not null } software)
+            {
+                await repository.ReportAsync(id, software.Version, software.Os, software.Arch, timelineEvent.At, ct).ConfigureAwait(false);
+                _rows[id] = row with { Version = software.Version ?? row.Version, Os = software.Os ?? row.Os, Arch = software.Arch ?? row.Arch, LastSeen = timelineEvent.At };
             }
         }
         finally
         {
             _writes.Release();
-        }
-
-        await repository.AppendEventsAsync([new HostEventRow(id, timelineEvent.At, timelineEvent.Kind,
-            HostEventDetails.Serialize(new HostEventDetails(timelineEvent.Detail, timelineEvent.ExitCode, timelineEvent.StderrTail.Count == 0 ? null : timelineEvent.StderrTail)))], ct)
-            .ConfigureAwait(false);
-        if (timelineEvent.Kind is "ready" or "resumed"
-            && (directory?.Find(id) is { } snapshot ? (snapshot.Version, snapshot.Os, snapshot.Arch) : remote?.Find(id) is { } remoteSnapshot ? (remoteSnapshot.Version, remoteSnapshot.Os, remoteSnapshot.Arch) : default)
-                is { Version: not null } software)
-        {
-            await repository.ReportAsync(id, software.Version, software.Os, software.Arch, timelineEvent.At, ct).ConfigureAwait(false);
-            if (_rows.TryGetValue(id, out var row))
-            {
-                _rows[id] = row with { Version = software.Version ?? row.Version, Os = software.Os ?? row.Os, Arch = software.Arch ?? row.Arch, LastSeen = timelineEvent.At };
-            }
         }
 
         var now = time.GetUtcNow();

@@ -1,4 +1,5 @@
 using MQTTnet.Client;
+using Watchpoint.Integration.Sdk.Resilience;
 
 namespace Watchpoint.Integration.Mqtt;
 
@@ -17,6 +18,7 @@ internal sealed class HeldAcknowledgements
 
     private readonly Lock _lock = new();
     private readonly List<Message> _messages = [];
+    private readonly UnfinishedReports _unfinished = new();
 
     /// <summary>Gets the messages waiting on the current link.</summary>
     public int Waiting
@@ -59,7 +61,7 @@ internal sealed class HeldAcknowledgements
             _messages.Add(waiting);
         }
 
-        _ = AcknowledgeAsync(waiting, settled);
+        _unfinished.Add(AcknowledgeAsync(waiting, settled));
         return true;
     }
 
@@ -95,6 +97,9 @@ internal sealed class HeldAcknowledgements
         await message.AcknowledgeAsync(CancellationToken.None).ConfigureAwait(false);
         return true;
     }
+
+    /// <summary>The connector stops: what the sink settles in a moment is acknowledged before the link closes, or the broker sends it again.</summary>
+    public Task FinishAsync() => _unfinished.FinishAsync();
 
     /// <summary>A new link is about to open: acknowledgements of the old one are void. What an earlier link left is forgotten.</summary>
     public void OnConnecting()

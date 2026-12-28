@@ -6,6 +6,7 @@ using Shouldly;
 using Watchpoint.IntegrationTests.Api;
 using Watchpoint.IntegrationTests.Reports;
 using Watchpoint.Storage.Contracts;
+using Watchpoint.Testing.Async;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.History;
@@ -94,15 +95,21 @@ public sealed class HistorySeriesHttpTests(ApiNodeFixture node) : IClassFixture<
         await using (var connection = new NpgsqlConnection(node.ConnectionString))
         {
             await connection.OpenAsync(Ct);
+
+            // The node says "nothing is known from before I began" with the first change it records, which may come after it is ready.
+            await using var known = new NpgsqlCommand(
+                "UPDATE wp_history.value_gaps SET ended = @from - interval '1 day' WHERE entity_id = @everything AND started < @from - interval '1 day'", connection);
+            known.Parameters.AddWithValue("from", from);
+            known.Parameters.AddWithValue("everything", HistoryGaps.Everything);
+            await Eventually.UntilAsync(async () => await known.ExecuteNonQueryAsync(Ct) == 1, because: "the node begins the gaps", ct: Ct);
+
             await using var seed = new NpgsqlCommand("""
-                UPDATE wp_history.value_gaps SET ended = @from - interval '1 day' WHERE entity_id = @everything AND started < @from - interval '1 day';
                 INSERT INTO wp_history.property_changes (time, device_id, path, v_num, quality, record_id)
                 SELECT @from + v.minutes * interval '1 minute', d.id, 'measurement.value', v.value, 0, gen_random_uuid()
                 FROM (VALUES (-1000, 10), (70, 20)) v(minutes, value), (VALUES (@seen), (@hidden)) d(id);
                 INSERT INTO wp_history.value_gaps VALUES (@server, '', @from + interval '150 minutes', @from + interval '270 minutes');
                 """, connection);
             seed.Parameters.AddWithValue("from", from);
-            seed.Parameters.AddWithValue("everything", HistoryGaps.Everything);
             seed.Parameters.AddWithValue("seen", seen);
             seed.Parameters.AddWithValue("hidden", hidden);
             seed.Parameters.AddWithValue("server", server);

@@ -2,6 +2,7 @@ import { useCulture, useT } from '@watchpoint/i18n';
 import { useDeviceState } from '@watchpoint/live';
 import { StateBadge } from '@watchpoint/ui';
 import { DeviceActions } from '../app/DeviceActions.tsx';
+import { DeviceContext } from '../app/DeviceContext.tsx';
 import { deviceTitle, useTypeName } from '../shared/names.ts';
 import { useDevice } from '../shared/queries.ts';
 import { StaleNote } from '../shared/StaleNote.tsx';
@@ -26,6 +27,7 @@ export function DeviceSummaryCard(props: { id: string }) {
       {liveStale || device.outdated ? <StaleNote /> : null}
       <StateBadge state={toBadgeState(state?.overall)} />
       <p className="text-wp-text-muted">{typeName(device.data.type.id)}</p>
+      <DeviceContext deviceId={props.id} />
       <TabLink to={`/devices/${props.id}`} className="text-wp-accent hover:underline">
         {t('device.open')}
       </TabLink>

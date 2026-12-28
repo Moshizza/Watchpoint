@@ -1,4 +1,5 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
+import { ApiError } from '@watchpoint/api-client';
 import { useApiClient, useApiQuery } from '@watchpoint/api-client/react';
 import { isRtl, useCulture, useT } from '@watchpoint/i18n';
 import {
@@ -232,7 +233,11 @@ function PlanView({ plan }: { plan: Plan }) {
   );
   const onView = useRef<() => void>(() => undefined);
   const activate = useRef<(item: DrawItem, double: boolean) => void>(() => undefined);
-  const [shownCard, setShownCard] = useState<Extract<Action, { kind: 'device' | 'command' | 'group' }>>();
+  const [shownCard, setShownCard] = useState<{
+    readonly action: Extract<Action, { kind: 'device' | 'command' | 'group' | 'automation' }>;
+    /** Every press opens a card of its own. */
+    readonly press: number;
+  }>();
   const [placeAnswer, setPlaceAnswer] = useState<
     'synoptics.noPlanThere' | 'synoptics.placeNotRead' | 'synoptics.webNotAllowed'
   >();
@@ -305,29 +310,25 @@ function PlanView({ plan }: { plan: Plan }) {
       clicks.current += 1;
       const click = clicks.current;
       setPlaceAnswer(undefined);
-      void (
-        api.request('GET', `/api/v1/synoptics/for-location/${location}`) as Promise<{
-          items: readonly { id: string }[];
-        }>
-      )
-        .then(({ items: plans }) => {
-          const [first] = plans;
-          if (click !== clicks.current) {
-            return;
-          }
-          if (first === undefined) {
-            setPlaceAnswer('synoptics.noPlanThere');
-          } else {
-            navigate(`/synoptics/${first.id}`);
+      const say = (answer: 'synoptics.noPlanThere' | 'synoptics.placeNotRead') => {
+        if (click === clicks.current) {
+          setPlaceAnswer(answer);
+        }
+      };
+      void (api.request('GET', `/api/v1/synoptics/for-location/${location}`) as Promise<{ id: string }>)
+        .then((found) => {
+          // The nearest plan above may be the one that is open: going there would look as if nothing happened.
+          if (found.id === plan.id) {
+            say('synoptics.noPlanThere');
+          } else if (click === clicks.current) {
+            navigate(`/synoptics/${found.id}`);
           }
         })
-        .catch(() => {
-          if (click === clicks.current) {
-            setPlaceAnswer('synoptics.placeNotRead');
-          }
+        .catch((error: unknown) => {
+          say(error instanceof ApiError && error.status === 404 ? 'synoptics.noPlanThere' : 'synoptics.placeNotRead');
         });
     },
-    [api, navigate],
+    [api, navigate, plan.id],
   );
   /** A click on an element of the drawing, or its button in the list (spec SYN §7.3). */
   const act = useCallback(
@@ -347,8 +348,13 @@ function PlanView({ plan }: { plan: Plan }) {
         } else {
           setPlaceAnswer('synoptics.webNotAllowed');
         }
-      } else if (action.kind === 'device' || action.kind === 'command' || action.kind === 'group') {
-        setShownCard(action);
+      } else if (
+        action.kind === 'device' ||
+        action.kind === 'command' ||
+        action.kind === 'group' ||
+        action.kind === 'automation'
+      ) {
+        setShownCard({ action, press: clicks.current });
       } else if (action.kind === 'plan') {
         navigate(`/synoptics/${action.plan}`);
       } else {
@@ -579,7 +585,8 @@ function PlanView({ plan }: { plan: Plan }) {
         )}
         {shownCard === undefined ? null : (
           <PlanPopover
-            action={shownCard}
+            key={shownCard.press}
+            action={shownCard.action}
             onClose={() => {
               setShownCard(undefined);
             }}

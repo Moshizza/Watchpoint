@@ -1,4 +1,12 @@
-import { boundsOf, ownBoundsOf, type Box, type DrawItem, type Point } from '@watchpoint/operation/synoptics';
+import {
+  boundsOf,
+  drawList,
+  ownBoundsOf,
+  readPlan,
+  type Box,
+  type DrawItem,
+  type Point,
+} from '@watchpoint/operation/synoptics';
 import type { Handle } from './commands.ts';
 import { childrenOf, type PlanDocument } from './document.ts';
 
@@ -40,6 +48,18 @@ export function drawnOf(document: PlanDocument, items: readonly DrawItem[]): Dra
     const id = elementIdOf(item);
     return { item, root: roots.get(id) ?? id, box: boundsOf(item) };
   });
+}
+
+/** The box of each element that is drawn, of a group around everything in it, by the id it is selected with. */
+export function boxesOf(document: PlanDocument): ReadonlyMap<string, Box> {
+  const plan = readPlan(document);
+  const words = { culture: 'en', words: { deleted: '', unavailable: '', broken: '' } };
+  const boxes = new Map<string, Box>();
+  for (const { root, box } of plan === undefined ? [] : drawnOf(document, drawList(plan, words))) {
+    const before = boxes.get(root);
+    boxes.set(root, before === undefined ? box : (unionOf([before, box]) ?? box));
+  }
+  return boxes;
 }
 
 export function unionOf(boxes: Iterable<Box>): Box | undefined {

@@ -75,6 +75,7 @@ const auth: AuthProvider = {
   beginMfaEnrolment: () => Promise.reject(new Error('not used')),
   completeMfaEnrolment: () => Promise.reject(new Error('not used')),
   changePassword: () => Promise.reject(new Error('not used')),
+  unlock: () => Promise.reject(new Error('not used')),
   exchangeExternal: () => Promise.reject(new Error('not used')),
   signOut: () => Promise.resolve(),
   session: undefined,
@@ -84,6 +85,10 @@ const auth: AuthProvider = {
 /** Device type texts of the tests (`types` namespace, spec SCM §3.2). */
 export const typesBundle = {
   capabilities: {
+    doorMode: {
+      properties: { mode: { name: 'Mode', values: { unlocked: 'Unlocked', lockedDown: 'Locked down' } } },
+      commands: { setMode: { name: 'Set mode', parameters: { mode: { name: 'Mode' }, silent: { name: 'Silent' } } } },
+    },
     openable: {
       commands: {
         open: { name: 'Open', confirm: 'Open this door?' },
