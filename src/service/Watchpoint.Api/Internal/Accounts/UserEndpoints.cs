@@ -476,7 +476,7 @@ internal static class UserEndpoints
                 return number;
             }
 
-            return new SessionPolicy(Number("maxConcurrentSessions", 0), TimeSpan.FromMinutes(Number("idleLockMinutes", 1)),
+            return new SessionPolicy(Number("maxConcurrentSessions", 0), TimeSpan.FromMinutes(Number("idleLockMinutes", 0)),
                 TimeSpan.FromMinutes(Number("maxSessionLengthMinutes", 1)));
         }
     }

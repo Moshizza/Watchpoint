@@ -913,7 +913,9 @@
   "lock": {
     "title": "Session verrouillée",
     "body": "Saisissez le mot de passe de {login} pour continuer.",
-    "unlock": "Déverrouiller"
+    "unlock": "Déverrouiller",
+    "wrong": "Le mot de passe n’a pas été accepté.",
+    "noPassword": "{login} se connecte par un autre fournisseur : déconnectez-vous, puis reconnectez-vous pour continuer."
   },
   "language": {
     "en": "English",
@@ -2640,6 +2642,8 @@
         "maxSessions": "Sessions simultanées",
         "maxSessionsHint": "0 signifie sans limite.",
         "idleLock": "Verrouillage après inactivité (minutes)",
+        "idleLockNever": "Ne jamais verrouiller l’écran",
+        "idleLockNeverHint": "Pour les écrans que personne ne touche : toute personne qui se trouve devant peut s’en servir. Ne donnez à un tel compte que ce dont l’écran a besoin.",
         "maxLength": "Durée maximale de session (minutes)",
         "passwordAdminOnly": "Seul un administrateur définit le mot de passe d'un autre utilisateur."
       },

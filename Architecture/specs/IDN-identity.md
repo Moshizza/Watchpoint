@@ -82,7 +82,7 @@ public sealed record User(UserId Id, string Login, string DisplayName, string? E
     SessionPolicy SessionPolicy, MfaPolicy Mfa, DateTimeOffset? PasswordChangedAt, bool MustChangePassword,
     DateTimeOffset? LastSignInAt, string? Notes, long Version);
 
-public sealed record SessionPolicy(int MaxConcurrentSessions /* 0 = unlimited */, TimeSpan IdleLock /* client-side lock */,
+public sealed record SessionPolicy(int MaxConcurrentSessions /* 0 = unlimited */, TimeSpan IdleLock /* client-side lock; zero = never */,
     TimeSpan MaxSessionLength);
 public enum MfaPolicy { Inherit, Required, NotRequired }
 ```
@@ -216,6 +216,7 @@ public interface IAuthenticationService
     Task<Result<StepUpProof>> StepUpAsync(SessionId session, StepUpRequest request, CancellationToken ct);
     Task<Result<WebAuthnCeremony>> BeginStepUpWebAuthnAsync(SessionId session, CancellationToken ct);
     Result ValidateStepUp(string stepUpToken, SessionId session);
+    Task<Result<UnlockOutcome>> UnlockAsync(SessionId session, UnlockRequest request /* Password, Totp? */, CancellationToken ct); // Unlocked | SecondFactorRequired
     // part 2 (T3.07): SignInDirectoryAsync (through SignInLocalAsync when user AuthSource=Directory), OIDC
 }
 public sealed record MfaVerification(string MfaToken, MfaMethod Method /* Totp | WebAuthn | Recovery */, ClientContext Client, string? Code = null, string? Assertion = null);
@@ -357,6 +358,8 @@ Sign-in algorithm (a web client the node does not let in, WEB §7, is refused af
   given; audit `identity.refreshRepeated` (Normal). Everything else is a reuse, also the successor that ended when it is
   presented later. The state is in the database (a token and its successor are read in one
   statement), so every node answers the same.
+- Every answer with tokens has `idleLock { seconds, password }`: when the client locks its screen (`SessionPolicy.IdleLock`; `seconds: null` = never), and whether the person has a password
+  at this site (local or directory account). The node does not enforce the lock; an open client goes on refreshing while nobody is there (UIO §4.2.1).
 - A refresh token never expires after the end of its session.
 - **Order of a refresh**: (1) the token is validated and claimed (reuse, expiry, session, binding);
   (2) the user and admission checks run; (3) the token is rotated only if they pass. A user who
@@ -509,7 +512,7 @@ the creation fails (e.g. the password of the variable does not meet the policy) 
 | `POST /api/v1/auth/refresh` | refresh token (body; web: cookie, §6.3) | Body also takes `side?` (re-declared each refresh, same rules) → new pair, with `user` like every answer that gives tokens |
 | `POST /api/v1/auth/sign-out` | access token | Revokes the current session |
 | `POST /api/v1/auth/change-password` | access token or `changeToken` | `{ current?, new }` |
-| `GET /api/v1/auth/me` | access token | Current user, session, effective permissions summary (RGT, M3) |
+| `GET /api/v1/auth/me` | access token | Current user, session, `idleLock`, effective permissions summary (RGT, M3) |
 | `GET /api/v1/users`, `GET /api/v1/users/{id}` | `config.users.view` (M1: administrator) | User JSON (below); the detail adds `mfaEnrolled` and an `ETag` (T3.14) |
 | `POST /api/v1/users`, `PATCH /api/v1/users/{id}`, `DELETE /api/v1/users/{id}` | `config.users.edit` (M1: administrator) | Create: user JSON fields plus `login` and `displayName` (required), `password?`, `mustChangePassword?`; `kind` `person` (default), `template` or `script`; a script user also needs `config.rights.edit` and takes no `password` and no `authSource` but `none` → `201` with `Location` and `ETag`. PATCH (If-Match): a field left out keeps its value, `null` clears `email`, `phone`, `timeZone`, `validFrom`, `validUntil` (`UserClearFields`); `login` and unknown fields → field error `/<name>`; `timeZone` must be a known zone; `validUntil` after `validFrom`; `sessionPolicy` minimums 0 / 1 / 1 (T3.14). PATCH and DELETE of an administrator or break-glass account, and a PATCH of another user's `authSource`, `externalId` or `externalProvider`, need an administrator (U8, U9: `403 identity.user.admin_required`) |
 | `POST /api/v1/users/{id}/password` | `config.users.edit`, and an administrator for another user (U9) | Admin reset `{ password, mustChange }` (`mustChange` defaults to `true`; empty password → field `/password`) → `204`; a non-administrator → `403 identity.user.admin_required` |
@@ -521,6 +524,7 @@ the creation fails (e.g. the password of the variable does not meet the policy) 
 | `POST /api/v1/auth/mfa/enrol/totp`, `…/enrol/totp/confirm` | `enrolmentToken` | Enrolment when `next = "mfaEnrolment"` (§10); confirm → tokens + recovery codes |
 | `POST /api/v1/auth/mfa/totp/enroll`, `…/totp/confirm`, `…/recovery-codes`, `…/webauthn/register`, `…/webauthn/register/complete`, `DELETE …/webauthn/{id}` | access token | Self-service MFA (`IMfaService`) |
 | `POST /api/v1/users/{id}/mfa/reset` | `config.users.edit` (M1: administrator) | Administrator reset (audited) → `204`; unknown user `404` |
+| `POST /api/v1/auth/unlock` | access token | Body `{ password, totp? }`: the person of the session is at its locked screen (§10) → `{ unlocked, next: null \| "totp" }`; `identity.stepup.invalid`, `identity.signin.locked` |
 | `POST /api/v1/auth/step-up`, `…/step-up/webauthn/options` | access token | Step-up proof for critical commands (§10) |
 | `GET /api/v1/users/{id}/lockout` | `config.users.view` | Lockout state (`ILockoutManager`): `{ lockedUntil, recentFailures, lockCount24h }`, zeros and `null` when never failed |
 | `GET /api/v1/auth/oidc/providers` | anonymous | Enabled OIDC providers `[{ id, name }]` (sign-in buttons) |
@@ -531,7 +535,7 @@ the creation fails (e.g. the password of the variable does not meet the policy) 
 | `POST /api/v1/identity-providers`, `PUT …/{id}` (If-Match), `DELETE …/{id}` | `config.users.edit` and administrator | Body `{ name, kind, enabled, order, provisioning, mappings, ldap \| oidc, secret? }`; on PUT `secret` omitted keeps it (for the same target, §8.1), `""` removes it; delete also removes the account links |
 | `POST /api/v1/identity-providers/test` | `config.users.edit` and administrator | Body `{ id?, provider, login? }` with `provider` as above → `{ passed, servers: [{ address, steps: [{ step, outcome, reason? }] }], person? }` (§8.1); 10 a minute for each user, else `common.rate_limited` |
 
-User JSON (T3.14): `{ id, login, displayName, email, phone, language, timeZone, kind (person | template), enabled, administrator, authSource (local | directory | oidc | none), externalProvider, validFrom, validUntil, allowedClients (sorted), allowedWorkstations, sessionPolicy { maxConcurrentSessions, idleLockMinutes, maxSessionLengthMinutes }, mfa (inherit | required | notRequired), mfaEnrolled (detail only, else null), mustChangePassword, passwordChangedAt, lastSignInAt, notes, version }`. The sign-in and `me` answers keep their shorter user object. User JSON never contains password hashes, TOTP secrets or recovery codes.
+User JSON (T3.14): `{ id, login, displayName, email, phone, language, timeZone, kind (person | template), enabled, administrator, authSource (local | directory | oidc | none), externalProvider, validFrom, validUntil, allowedClients (sorted), allowedWorkstations, sessionPolicy { maxConcurrentSessions, idleLockMinutes (0 = never, else 1 or more), maxSessionLengthMinutes }, mfa (inherit | required | notRequired), mfaEnrolled (detail only, else null), mustChangePassword, passwordChangedAt, lastSignInAt, notes, version }`. The sign-in and `me` answers keep their shorter user object. User JSON never contains password hashes, TOTP secrets or recovery codes.
 
 ### 7.3 Data (`wp_identity` schema)
 
@@ -701,7 +705,12 @@ Keycloak) — no SAML code in Watchpoint.
   bound to the session; `ValidateStepUp(token, session)` is passed with the command and fails
   (`identity.stepup.required`) for another session, after 5 min or once the session is revoked. A
   wrong password or factor is `identity.stepup.invalid` and counts for the lockout (a stolen session
-  gives no free guesses). Audited `identity.stepUp`.
+  gives no free guesses). Audited `identity.stepUp`. The password of a directory account is asked of its directory (§8); a directory that does not
+  answer is `identity.directory.unavailable` and no wrong password.
+- **Unlock of a locked screen** (UIO §4.2.1): `UnlockAsync(session, { password, totp? })`. The password as above, then the second factor when the person
+  needs one (§10): without `totp` the answer is `SecondFactorRequired`, only after the right password. It gives **no** token and no proof: it opens the
+  screen and nothing else, and adds no session. Wrong answers count as at the sign-in: the same lockout, the same rate per login. Audited
+  `identity.unlock` (success and failure).
 - **Reset**: `ResetAsync(user, ctx)` by an enabled administrator removes the TOTP secret (vault), the
   recovery codes and the WebAuthn credentials (audited `identity.mfaReset`, Sensitive; log 2741;
   notification to the user by e-mail when NOT exists). A non-administrator is refused
@@ -904,7 +913,7 @@ the vault; JWT algorithm pinned; LDAP filter escaping (RFC 4515) and DN escaping
 
 Audit records (`IIdentityAuditSink`): `identity.signedIn`, `signInFailed` (known users only),
 `accountLocked`, `accountUnlocked`, `mfaEnrolled`, `mfaVerifyFailed`, `mfaReset`,
-`recoveryCodesRegenerated`, `stepUp`, `sessionRevoked`, `refreshRepeated`, `breakGlassUsed`, `breakGlassAccountChanged`,
+`recoveryCodesRegenerated`, `stepUp`, `unlock`, `sessionRevoked`, `refreshRepeated`, `breakGlassUsed`, `breakGlassAccountChanged`,
 `providerChanged` (Sensitive; `action` created / updated / deleted), `providerTested` (Sensitive; the servers, never the login). Sign-ins record `method` (e.g. `directory`,
 `oidc`, `mfa:totp`).
 System events (`ISystemEventSink`): `identity.accountLocked`, `identity.breakGlassUsed`.

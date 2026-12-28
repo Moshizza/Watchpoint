@@ -60,6 +60,42 @@ function fakeBridge() {
 }
 
 describe('desktop platform adapter', () => {
+  it('DSK-U-042 the idle lock is the one of the shell, for this user; an older shell has none', async () => {
+    const { bridge } = fakeBridge();
+    const make = (b: WatchpointDesktopBridge) =>
+      createDesktopPlatform({
+        bridge: b,
+        origin: 'https://wp1',
+        storage: { getItem: () => null, setItem: () => undefined },
+      });
+    expect(make(bridge).idle).toBeUndefined();
+
+    const told: ((userKey: string, state: { last: number; locked: boolean }) => void)[] = [];
+    const input = vi.fn(() => Promise.reject(new Error('gone')));
+    const { idle } = make({
+      ...bridge,
+      idle: {
+        load: (user) => Promise.resolve({ last: user.length, locked: true }),
+        input,
+        lock: (_user, last) => Promise.resolve({ last, locked: true }),
+        open: () => Promise.resolve(),
+        onChange: (listener) => {
+          told.push(listener);
+          return () => undefined;
+        },
+        onPower: () => () => undefined,
+      },
+    });
+    expect(await idle?.load('abc')).toEqual({ last: 3, locked: true });
+    idle?.input('abc', 5);
+    expect(input).toHaveBeenCalledWith('abc', 5);
+    const heard = vi.fn();
+    idle?.subscribe('abc', heard);
+    told[0]?.('other', { last: 1, locked: true });
+    told[0]?.('abc', { last: 2, locked: true });
+    expect(heard.mock.calls).toEqual([[{ last: 2, locked: true }]]);
+  });
+
   it('DSK-U-013 refresh tokens go through the shell vault, never page storage', async () => {
     const { bridge, saved } = fakeBridge();
     const storage = new Map<string, string>();

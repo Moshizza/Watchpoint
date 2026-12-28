@@ -913,7 +913,9 @@
   "lock": {
     "title": "Session locked",
     "body": "Enter the password of {login} to continue.",
-    "unlock": "Unlock"
+    "unlock": "Unlock",
+    "wrong": "The password was not accepted.",
+    "noPassword": "{login} signs in through another provider: sign out, and sign in again to continue."
   },
   "language": {
     "en": "English",
@@ -2640,6 +2642,8 @@
         "maxSessions": "Concurrent sessions",
         "maxSessionsHint": "0 means no limit.",
         "idleLock": "Idle lock (minutes)",
+        "idleLockNever": "Never lock the screen",
+        "idleLockNeverHint": "For displays nobody touches: whoever stands in front of one can use it. Give such an account only what the display needs.",
         "maxLength": "Longest session (minutes)",
         "passwordAdminOnly": "Only an administrator sets another user's password."
       },

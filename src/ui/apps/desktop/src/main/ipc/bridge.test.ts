@@ -53,6 +53,12 @@ function setup() {
       },
       isSoundLeader: (sender) => sender === 1,
     },
+    idle: {
+      load: (id, user) => ({ last: 1, locked: `${id}/${user}` === `${profileId}/u1` }),
+      input: (id, user, at) => calls.push(`idle input ${id} ${user} ${String(at)}`),
+      lock: (_id, _user, last) => ({ last, locked: true }),
+      open: (id, user, at) => calls.push(`idle open ${id} ${user} ${String(at)}`),
+    },
     local: {
       profiles: () => [],
       probe: () => Promise.resolve({}),
@@ -136,6 +142,18 @@ describe('IPC bridge', () => {
     // The shell's pages cannot read tokens either, nor can an unknown window.
     await expect(invoke(channels.tokensLoad, 2, 'app://local/profiles.html', 'session')).rejects.toThrow('forbidden');
     await expect(invoke(channels.tokensLoad, 99, `${site}/app/desktop/`, 'session')).rejects.toThrow('forbidden');
+  });
+
+  it('DSK-U-039 the idle lock is of the profile of the window, and a wrong time is refused', async () => {
+    const { invoke, calls } = setup();
+    const page = `${site}/app/desktop/`;
+    expect(await invoke(channels.idleLoad, 1, page, 'u1')).toEqual({ last: 1, locked: true });
+    expect(await invoke(channels.idleLock, 1, page, 'u1', 5)).toEqual({ last: 5, locked: true });
+    await invoke(channels.idleInput, 1, page, 'u1', 6);
+    await invoke(channels.idleOpen, 1, page, 'u1', 7);
+    expect(calls).toEqual([`idle input ${profileId} u1 6`, `idle open ${profileId} u1 7`]);
+    await expect(invoke(channels.idleOpen, 1, page, 'u1', 'now')).rejects.toThrow();
+    await expect(invoke(channels.idleOpen, 2, 'app://local/profiles.html', 'u1', 7)).rejects.toThrow('forbidden');
   });
 
   it('DSK-U-011 shell page channels answer app://local only; the node UI cannot accept a certificate', async () => {

@@ -18,7 +18,11 @@ async function first(options: Parameters<typeof renderOperation>[0] = {}) {
   const h = await renderOperation({
     signedIn: true,
     routes: {
-      'POST /api/v1/auth/sign-in': () => json(node.person === 1 ? tokens() : second()),
+      'POST /api/v1/auth/sign-in': () =>
+        json({
+          ...(node.person === 1 ? tokens() : second()),
+          idleLock: { seconds: (options.idleLockMs ?? 900_000) / 1_000, password: true },
+        }),
       'GET /api/v1/locations': () => (node.person === 1 ? page([location]) : nobody),
     },
     ...options,
