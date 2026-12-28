@@ -4549,7 +4549,7 @@
         "removeText": "{count, plural, one {L’étape qui en dépend est aussi supprimée :} other {Les # étapes qui en dépendent sont aussi supprimées :}}",
         "removeAll": "Tout supprimer",
         "refused": "Ce n’est pas possible ici : les étapes ne pourraient plus être affichées en liste, ou une étape ne serait jamais atteinte.",
-        "noList": "Les voies de ces étapes se croisent, elles ne peuvent donc pas être affichées en liste. Vous pouvez modifier et supprimer des étapes ; leur enchaînement reste tel quel.",
+        "noList": "Les voies de ces étapes se croisent, elles ne peuvent donc pas être affichées en liste. Ici, vous pouvez modifier et supprimer des étapes ; ouvrez le dessin pour changer leur enchaînement.",
         "body": "Les étapes à l’intérieur",
         "branches": {
           "then": "Oui",
@@ -4736,6 +4736,48 @@
         "make": "Créer un nouveau secret",
         "once": "Copiez maintenant le secret dans l’autre système. Il n’est affiché qu’une fois, et le précédent ne fonctionne plus.",
         "stepUp": "Qui possède le secret peut démarrer cette automatisation de l’extérieur. Un secret créé auparavant cesse aussitôt de fonctionner."
+      },
+      "drawing": {
+        "view": "Afficher les étapes en",
+        "views": {
+          "list": "Liste",
+          "drawing": "Dessin"
+        },
+        "undo": "Annuler",
+        "redo": "Rétablir",
+        "loading": "Chargement…",
+        "problems": "{count, plural, one {# problème} other {# problèmes}}",
+        "holds": "{count, plural, one {# étape à l’intérieur} other {# étapes à l’intérieur}}",
+        "way": "De {from} à {to} {way}",
+        "inside": "Étapes contenues dans d’autres",
+        "outermost": "Toutes les étapes",
+        "intoWay": "dans la voie choisie",
+        "after": "après {step}",
+        "alone": "pas encore reliée",
+        "arrange": "Disposer à nouveau",
+        "refused": "Impossible ici : une exécution ne revient jamais à une étape déjà passée.",
+        "faulty": "Étapes avec des problèmes :",
+        "removeWay": "Supprimer cette liaison",
+        "hint": "Choisissez une étape pour la modifier. Tirez un trait du bord inférieur d’une étape vers une autre pour les relier. Maintenez Ctrl pour zoomer avec la molette.",
+        "remove": "Supprimer",
+        "open": "Ouvrir les étapes à l’intérieur",
+        "openNamed": "Ouvrir les étapes de {name}",
+        "keys": {
+          "step": "Appuyez sur Entrée pour choisir l’étape, sur les flèches pour la déplacer et sur Suppr pour la supprimer.",
+          "stepOnly": "Appuyez sur Entrée pour choisir l’étape.",
+          "moved": "L’étape a été déplacée.",
+          "way": "Appuyez sur Entrée pour choisir la liaison et sur Suppr pour la supprimer."
+        },
+        "controls": {
+          "title": "Dessin",
+          "zoomIn": "Agrandir",
+          "zoomOut": "Réduire",
+          "fit": "Tout afficher",
+          "map": "Vue d’ensemble",
+          "handle": "Point de liaison"
+        },
+        "loose": "Rien ne mène à cette étape",
+        "looseSteps": "Une exécution a un seul début, mais rien ne mène à ces étapes :"
       }
     }
   },
