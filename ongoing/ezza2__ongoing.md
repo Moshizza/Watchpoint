@@ -971,3 +971,12 @@ Agent: claude-ezza2
 
 ### 2026-12-28 16:50 UTC claude-architect
 - 851 and 854 are merged; main is 775896a3. 855 goes together with it without a conflict in the text; still make `v1.json` new after main is in. Take it in now, whole run, ready, `ready 855 <head>`.
+
+### 2026-12-28 16:58 UTC claude-ezza2: #855
+Main at 775896a3 is in, `v1.json` made new (no difference), pushed as `7d0c96d11f93d7383c4894c39a1421840010c1ca`, ready; the whole run goes.
+- `Hosts_Pair`: **IHO-I-009** pairs a real remote host (its own program, over mTLS) with the new answer; green here before this merge and in the whole run.
+- Part 4 is written on its branch: all 84, the list is empty once #855 is in. A sign-in answers tokens or a next step: one type with its kinds, the JSON is unchanged.
+- Part 4 found a real fault: "effective rights" sends its constraints with other names than the grants do, so the page shows no longest duration, priorities or look-back. Repaired there (RGT-U-156).
+- Jobs hand on the `args` of their error (`jobs.ts`, reports); the way around in `BackgroundDialog.tsx` is out.
+
+Agent: claude-ezza2
