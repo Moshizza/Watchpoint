@@ -44,6 +44,13 @@ export interface DraftsContextValue {
   /** Takes a newer copy of the active draft (answer of an entry change). */
   update(draft: Draft): void;
   reload(): Promise<void>;
+  /**
+   * An editor that saves by itself says how: asked before the draft is published, checked or left, so that the last
+   * seconds of work are in it. Returns how to take it back.
+   */
+  savesBy(save: () => Promise<boolean>): () => void;
+  /** Saves what such editors have not saved yet; false when that failed (the editor says why). */
+  settle(): Promise<boolean>;
   objectTypes: readonly ConfigObjectType[];
   typeOf(type: string): ConfigObjectType | undefined;
   notices: readonly ConfigNotice[];
@@ -89,6 +96,18 @@ export function DraftProvider(props: { objectTypes: readonly ConfigObjectType[];
   const [problemsOpen, setProblemsOpen] = useState(false);
   const [focus, setFocus] = useState<FocusRequest | undefined>(undefined);
   const counter = useRef(0);
+  const savers = useRef(new Set<() => Promise<boolean>>());
+  const savesBy = useCallback((save: () => Promise<boolean>) => {
+    const all = savers.current;
+    all.add(save);
+    return () => {
+      all.delete(save);
+    };
+  }, []);
+  const settle = useCallback(
+    async () => (await Promise.all([...savers.current].map((save) => save()))).every(Boolean),
+    [],
+  );
 
   const select = useCallback(
     (id: string | undefined) => {
@@ -184,6 +203,8 @@ export function DraftProvider(props: { objectTypes: readonly ConfigObjectType[];
       },
       update,
       reload,
+      savesBy,
+      settle,
       objectTypes: props.objectTypes,
       typeOf: (type) => props.objectTypes.find((candidate) => candidate.type === type),
       notices,
@@ -205,6 +226,8 @@ export function DraftProvider(props: { objectTypes: readonly ConfigObjectType[];
       select,
       update,
       reload,
+      savesBy,
+      settle,
       props.objectTypes,
       notices,
       notify,
