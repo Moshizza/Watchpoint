@@ -1,6 +1,6 @@
 /**
  * E-055 — Web client operation only (Architecture/tests/e2e-scenarios.md §7): the finished bundle as the node serves it, in
- * Chromium. Steps 1 (also one window with panels), 2, 4 and 5; video (3) comes with T6.06.
+ * Chromium, and every night in Firefox and WebKit. Steps 1 (also one window with panels), 2, 4 and 5; video (3) comes with T6.06.
  */
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import {
@@ -8,7 +8,7 @@ import {
   adminPassword,
   ApiDriver,
   grantOperator,
-  launchChromium,
+  launchWebBrowser,
   operatorLogin,
   operatorPassword,
   signInOnWeb,
@@ -23,7 +23,7 @@ let problems: string[];
 
 test.beforeEach(async () => {
   node = await startNode({ seed: 'm2-site.json' });
-  browser = await launchChromium();
+  browser = await launchWebBrowser();
   context = await browser.newContext({ locale: 'en-US' });
   problems = [];
   // What the page's policy (CSP) refuses is an error on the console, and nothing else says it.
