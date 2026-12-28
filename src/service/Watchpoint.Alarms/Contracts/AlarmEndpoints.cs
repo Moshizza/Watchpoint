@@ -232,10 +232,10 @@ public static class AlarmEndpoints
 
     /// <summary>A timeline entry of the history, with the names of the actor and of the session's workstation as they are now, or what the client called
     /// its workstation then, not verified.</summary>
-    internal sealed record TimelineDto(DateTimeOffset Time, Guid RecordId, string Kind, Guid? ActorUser, string? ActorUserName, Guid? ActorSession, short? ClientKind,
+    internal sealed record AlarmTimelineDto(DateTimeOffset Time, Guid RecordId, string Kind, Guid? ActorUser, string? ActorUserName, Guid? ActorSession, short? ClientKind,
         string? ActorWorkstationName, bool ActorWorkstationVerified, JsonElement Body)
     {
-        public static TimelineDto Of(AlarmTimelineEntry e, IUserNames names, IReadOnlyDictionary<Guid, string> workstations) =>
+        public static AlarmTimelineDto Of(AlarmTimelineEntry e, IUserNames names, IReadOnlyDictionary<Guid, string> workstations) =>
             new(e.Time, e.RecordId, e.Kind, e.ActorUser, names.NameOf(e.ActorUser is { } user ? UserId.From(user) : null), e.ActorSession, e.ClientKind,
                 WorkstationOf(e) is { } workstation ? workstations.GetValueOrDefault(workstation) : Text(e, "workstationName"), WorkstationOf(e) is not null, e.Body);
 
@@ -246,7 +246,7 @@ public static class AlarmEndpoints
             e.Body.ValueKind is JsonValueKind.Object && e.Body.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.String ? value.GetString() : null;
     }
 
-    internal sealed record DetailDto(AlarmDto Alarm, AlarmRights Rights, IReadOnlyList<TimelineDto> Timeline, Internal.Procedures.ProcedureDto? Procedure = null,
+    internal sealed record DetailDto(AlarmDto Alarm, AlarmRights Rights, IReadOnlyList<AlarmTimelineDto> Timeline, Internal.Procedures.ProcedureDto? Procedure = null,
         IReadOnlyDictionary<string, ProcedureAnswer>? ProcedureAnswers = null);
 
     private static IReadOnlyList<AlarmTemplateDto> Templates(IEnumerable<IAlarmRuleTemplateSource> sources, AlarmRuleService rules, IReadOnlyDictionary<string, TemplateState> states)
@@ -327,10 +327,10 @@ public static class AlarmEndpoints
 
         var timeline = await history.GetAlarmTimelineAsync(alarm.Id, http.RequestAborted).ConfigureAwait(false);
         var entries = timeline.TryGetValue(out var read, out _) ? read : [];
-        var stations = await workstations.NamesAsync([.. entries.Select(TimelineDto.WorkstationOf).OfType<Guid>().Distinct()], http.RequestAborted).ConfigureAwait(false);
+        var stations = await workstations.NamesAsync([.. entries.Select(AlarmTimelineDto.WorkstationOf).OfType<Guid>().Distinct()], http.RequestAborted).ConfigureAwait(false);
         var procedure = alarm.Procedure is { } pid ? (alarm.ProcedureVersion is { } v ? procedures.Version(pid, v) : null) ?? procedures.Current(pid) : null;
         return Results.Json(
-            new DetailDto(dto.Dto(alarm, user), rights.Of(Actor(user), alarm), [.. entries.Select(e => TimelineDto.Of(e, names, stations))],
+            new DetailDto(dto.Dto(alarm, user), rights.Of(Actor(user), alarm), [.. entries.Select(e => AlarmTimelineDto.Of(e, names, stations))],
                 procedure is null ? null : Internal.Procedures.ProcedureDto.For(procedure, alarm, contacts), procedure is null ? null : alarm.ProcedureAnswers),
             ApiJson.Options);
     }

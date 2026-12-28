@@ -5478,6 +5478,23 @@ export interface components {
             changed: boolean;
             dismissed: boolean;
         };
+        AlarmTimelineDto: {
+            /** Format: date-time */
+            time: string;
+            /** Format: uuid */
+            recordId: string;
+            kind: string;
+            /** Format: uuid */
+            actorUser: null | string;
+            actorUserName: null | string;
+            /** Format: uuid */
+            actorSession: null | string;
+            /** Format: int16 */
+            clientKind: null | number;
+            actorWorkstationName: null | string;
+            actorWorkstationVerified: boolean;
+            body: components["schemas"]["JsonElement"];
+        };
         AnswerBody: {
             value: null | string;
             falseAlarm: null | boolean;
@@ -5591,6 +5608,8 @@ export interface components {
             /** Format: int32 */
             priority: number;
         };
+        /** @enum {unknown} */
+        CameraExportState: "waiting" | "starting" | "running" | "ready" | "failed" | "cancelled" | "awaitingApproval";
         CapabilityDefinition: {
             id: components["schemas"]["CapabilityId"];
             version: components["schemas"]["SemVersion"];
@@ -5920,7 +5939,7 @@ export interface components {
         DetailDto: {
             alarm: components["schemas"]["AlarmDto"];
             rights: components["schemas"]["AlarmRights"];
-            timeline: components["schemas"]["TimelineDto"][];
+            timeline: components["schemas"]["AlarmTimelineDto"][];
             procedure?: null | components["schemas"]["ProcedureDto"];
             procedureAnswers?: null | {
                 [key: string]: components["schemas"]["ProcedureAnswer"];
@@ -6266,9 +6285,48 @@ export interface components {
             /** Format: duration */
             within?: null | string;
         };
+        ExportApprovalListDto: {
+            items: components["schemas"]["ExportDto"][];
+        };
         ExportBody: {
             query: null | components["schemas"]["ExportQueryBody"];
             format: null | string;
+        };
+        ExportDto: {
+            /** Format: uuid */
+            id: string;
+            cameras: string[];
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            format: string;
+            hasPassword: boolean;
+            reason: null | string;
+            state: components["schemas"]["CameraExportState"];
+            /** Format: int32 */
+            progress: number;
+            /** Format: date-time */
+            requestedAt: string;
+            /** Format: date-time */
+            finishedAt: null | string;
+            /** Format: uuid */
+            fileId: null | string;
+            fileName: null | string;
+            /** Format: int64 */
+            size: null | number;
+            sha256: null | string;
+            error: null | string;
+            requestedBy: components["schemas"]["ExportPerson"];
+            decidedBy: null | components["schemas"]["ExportPerson"];
+            decisionReason: null | string;
+            /** Format: date-time */
+            approvalExpiresAt: null | string;
+        };
+        ExportPerson: {
+            /** Format: uuid */
+            id: string;
+            name: null | string;
         };
         ExportQueryBody: {
             /** Format: date-time */
@@ -6341,6 +6399,23 @@ export interface components {
         FormatListDto: {
             items: components["schemas"]["FormatDto"][];
         };
+        GatewayListDto: {
+            items: components["schemas"]["GatewayStatus"][];
+        };
+        GatewayStatus: {
+            node: string;
+            up: boolean;
+            starting: boolean;
+            version: null | string;
+            /** Format: int32 */
+            streams: number;
+            /** Format: int32 */
+            viewers: number;
+            /** Format: int32 */
+            failuresLastHour: number;
+            /** Format: int32 */
+            forcedRestarts: number;
+        };
         GeoPoint: {
             /** Format: double */
             latitude?: number;
@@ -6406,7 +6481,7 @@ export interface components {
         };
         HistoryAlarmDetailDto: {
             alarm: components["schemas"]["HistoryAlarmDto"];
-            timeline: components["schemas"]["TimelineDto"][];
+            timeline: components["schemas"]["AlarmTimelineDto"][];
         };
         HistoryAlarmDto: {
             /** Format: uuid */
@@ -6999,6 +7074,13 @@ export interface components {
             nextCursor: null | string;
         };
         /** @description A page of items (README §6.1). */
+        PageDtoOfExportDto: {
+            /** @description The items. */
+            items: components["schemas"]["ExportDto"][];
+            /** @description The cursor of the next page, `null` on the last page. */
+            nextCursor: null | string;
+        };
+        /** @description A page of items (README §6.1). */
         PageDtoOfHistoryAlarmDto: {
             /** @description The items. */
             items: components["schemas"]["HistoryAlarmDto"][];
@@ -7066,11 +7148,27 @@ export interface components {
         };
         /** @enum {unknown} */
         PeriodEdge: "start" | "end";
+        PictureDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            contentType: string;
+            /** Format: int64 */
+            size: number;
+            sha256: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: null | string;
+        };
         PlaybackRequest: {
             /** Format: date-time */
             start: string;
             /** Format: double */
             speed: null | number;
+        };
+        PresetListDto: {
+            items: components["schemas"]["PtzPreset"][];
         };
         PreviewBody: {
             template: null | components["schemas"]["TemplateDocument"];
@@ -7186,6 +7284,11 @@ export interface components {
         ProvisioningMode: "jit" | "existingOnly" | null;
         /** @enum {unknown} */
         PtzAction: "move" | "stop" | "preset" | "home" | "centre" | "area" | "focus" | "iris" | "release";
+        PtzFeatures: string;
+        PtzPreset: {
+            id: string;
+            name: string;
+        };
         PtzRequest: {
             action: components["schemas"]["PtzAction"];
             /** Format: double */
@@ -7207,6 +7310,12 @@ export interface components {
             factor?: null | number;
             /** Format: double */
             speed?: null | number;
+        };
+        PtzTicketDto: {
+            ticket: string;
+            /** Format: date-time */
+            expiresAt: string;
+            wsUrl: string;
         };
         PublishBody: {
             comment: null | string;
@@ -7738,7 +7847,16 @@ export interface components {
             assertion: null | string;
         };
         /** @enum {unknown} */
-        StreamProfile: "main" | "sub" | "auto" | null;
+        StreamProfile: "main" | "sub" | "auto";
+        StreamTicketDto: {
+            ticket: string;
+            /** Format: date-time */
+            expiresAt: string;
+            wsUrl: string;
+            profile: components["schemas"]["StreamProfile"];
+            codec: null | string;
+            audio: boolean;
+        };
         SubjectBody: {
             personRef: null | string;
         };
@@ -7879,21 +7997,9 @@ export interface components {
             rules: null | components["schemas"]["ThresholdDto"][];
         };
         TimelineDto: {
-            /** Format: date-time */
-            time: string;
-            /** Format: uuid */
-            recordId: string;
-            kind: string;
-            /** Format: uuid */
-            actorUser: null | string;
-            actorUserName: null | string;
-            /** Format: uuid */
-            actorSession: null | string;
-            /** Format: int16 */
-            clientKind: null | number;
-            actorWorkstationName: null | string;
-            actorWorkstationVerified: boolean;
-            body: components["schemas"]["JsonElement"];
+            recordings: components["schemas"]["VideoRange"][];
+            motion: components["schemas"]["VideoRange"][];
+            bookmarks: components["schemas"]["VideoBookmark"][];
         };
         TitleDto: {
             key: string;
@@ -8055,6 +8161,31 @@ export interface components {
             issues: components["schemas"]["VerificationIssue"][];
             /** Format: date-time */
             at: string;
+        };
+        VideoBookmark: {
+            /** Format: date-time */
+            at: string;
+            /** Format: duration */
+            duration: null | string;
+            text: string;
+        };
+        VideoCapabilitiesDto: {
+            live: boolean;
+            subStream: boolean;
+            playback: boolean;
+            playbackSpeeds: number[];
+            ptz: components["schemas"]["PtzFeatures"][];
+            exportFormats: string[];
+            exportPassword: boolean;
+            bookmarks: boolean;
+            audio: boolean;
+            snapshot: boolean;
+        };
+        VideoRange: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
         };
         WebAddressesDto: {
             items: string[];
@@ -21854,7 +21985,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["VideoCapabilitiesDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -21923,7 +22056,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["StreamTicketDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -21988,7 +22123,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PictureDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -22057,7 +22194,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["StreamTicketDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -22126,7 +22265,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PictureDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -22190,8 +22331,8 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -22263,7 +22404,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["TimelineDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -22328,7 +22471,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PresetListDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -22392,8 +22537,8 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -22462,7 +22607,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PtzTicketDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -22525,7 +22672,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PageDtoOfExportDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -22587,12 +22736,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ExportDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -22657,7 +22808,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ExportDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -22717,8 +22870,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -22785,7 +22938,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ExportApprovalListDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -22845,8 +23000,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -22914,8 +23069,8 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -22982,7 +23137,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["GatewayListDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {

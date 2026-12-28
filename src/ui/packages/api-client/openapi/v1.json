@@ -12644,7 +12644,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoCapabilitiesDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -12710,7 +12717,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamTicketDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -12766,7 +12780,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PictureDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -12832,7 +12853,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamTicketDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -12898,7 +12926,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PictureDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -12963,8 +12998,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -13038,7 +13073,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelineDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -13094,7 +13136,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetListDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -13159,8 +13208,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -13216,7 +13265,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PtzTicketDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -13270,8 +13326,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -13314,7 +13377,14 @@
         "operationId": "Video_ListExports",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDtoOfExportDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -13370,7 +13440,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -13423,8 +13500,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -13469,7 +13546,14 @@
         "operationId": "Video_ListExportApprovals",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportApprovalListDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -13524,8 +13608,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -13590,8 +13674,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -13636,7 +13720,14 @@
         "operationId": "Video_ListGateways",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayListDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -22467,6 +22558,73 @@
           }
         }
       },
+      "AlarmTimelineDto": {
+        "required": [
+          "time",
+          "recordId",
+          "kind",
+          "actorUser",
+          "actorUserName",
+          "actorSession",
+          "clientKind",
+          "actorWorkstationName",
+          "actorWorkstationVerified",
+          "body"
+        ],
+        "type": "object",
+        "properties": {
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recordId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "actorUser": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "actorUserName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "actorSession": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "clientKind": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int16"
+          },
+          "actorWorkstationName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "actorWorkstationVerified": {
+            "type": "boolean"
+          },
+          "body": {
+            "$ref": "#/components/schemas/JsonElement"
+          }
+        }
+      },
       "AnswerBody": {
         "required": [
           "value",
@@ -22891,6 +23049,17 @@
             "format": "int32"
           }
         }
+      },
+      "CameraExportState": {
+        "enum": [
+          "waiting",
+          "starting",
+          "running",
+          "ready",
+          "failed",
+          "cancelled",
+          "awaitingApproval"
+        ]
       },
       "CapabilityDefinition": {
         "required": [
@@ -24246,7 +24415,7 @@
           "timeline": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/TimelineDto"
+              "$ref": "#/components/schemas/AlarmTimelineDto"
             }
           },
           "procedure": {
@@ -25620,6 +25789,20 @@
           }
         }
       },
+      "ExportApprovalListDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportDto"
+            }
+          }
+        }
+      },
       "ExportBody": {
         "required": [
           "query",
@@ -25638,6 +25821,159 @@
             ]
           },
           "format": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ExportDto": {
+        "required": [
+          "id",
+          "cameras",
+          "from",
+          "to",
+          "format",
+          "hasPassword",
+          "reason",
+          "state",
+          "progress",
+          "requestedAt",
+          "finishedAt",
+          "fileId",
+          "fileName",
+          "size",
+          "sha256",
+          "error",
+          "requestedBy",
+          "decidedBy",
+          "decisionReason",
+          "approvalExpiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "cameras": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "format": {
+            "type": "string"
+          },
+          "hasPassword": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/CameraExportState"
+          },
+          "progress": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "fileId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "fileName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "size": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "sha256": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "requestedBy": {
+            "$ref": "#/components/schemas/ExportPerson"
+          },
+          "decidedBy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ExportPerson"
+              }
+            ]
+          },
+          "decisionReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approvalExpiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "ExportPerson": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
             "type": [
               "null",
               "string"
@@ -25919,6 +26255,66 @@
             "items": {
               "$ref": "#/components/schemas/FormatDto"
             }
+          }
+        }
+      },
+      "GatewayListDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GatewayStatus"
+            }
+          }
+        }
+      },
+      "GatewayStatus": {
+        "required": [
+          "node",
+          "up",
+          "starting",
+          "version",
+          "streams",
+          "viewers",
+          "failuresLastHour",
+          "forcedRestarts"
+        ],
+        "type": "object",
+        "properties": {
+          "node": {
+            "type": "string"
+          },
+          "up": {
+            "type": "boolean"
+          },
+          "starting": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "streams": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "viewers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "failuresLastHour": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "forcedRestarts": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -26209,7 +26605,7 @@
           "timeline": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/TimelineDto"
+              "$ref": "#/components/schemas/AlarmTimelineDto"
             }
           }
         }
@@ -28270,6 +28666,30 @@
         },
         "description": "A page of items (README §6.1)."
       },
+      "PageDtoOfExportDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportDto"
+            },
+            "description": "The items."
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The cursor of the next page, `null` on the last page."
+          }
+        },
+        "description": "A page of items (README §6.1)."
+      },
       "PageDtoOfHistoryAlarmDto": {
         "required": [
           "items",
@@ -28505,6 +28925,48 @@
           "end"
         ]
       },
+      "PictureDto": {
+        "required": [
+          "id",
+          "name",
+          "contentType",
+          "size",
+          "sha256",
+          "createdAt",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
       "PlaybackRequest": {
         "required": [
           "start",
@@ -28522,6 +28984,20 @@
               "number"
             ],
             "format": "double"
+          }
+        }
+      },
+      "PresetListDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PtzPreset"
+            }
           }
         }
       },
@@ -29078,6 +29554,24 @@
           "release"
         ]
       },
+      "PtzFeatures": {
+        "type": "string"
+      },
+      "PtzPreset": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "PtzRequest": {
         "required": [
           "action"
@@ -29155,6 +29649,26 @@
               "number"
             ],
             "format": "double"
+          }
+        }
+      },
+      "PtzTicketDto": {
+        "required": [
+          "ticket",
+          "expiresAt",
+          "wsUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "ticket": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "wsUrl": {
+            "type": "string"
           }
         }
       },
@@ -31375,9 +31889,43 @@
         "enum": [
           "main",
           "sub",
-          "auto",
-          null
+          "auto"
         ]
+      },
+      "StreamTicketDto": {
+        "required": [
+          "ticket",
+          "expiresAt",
+          "wsUrl",
+          "profile",
+          "codec",
+          "audio"
+        ],
+        "type": "object",
+        "properties": {
+          "ticket": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "wsUrl": {
+            "type": "string"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/StreamProfile"
+          },
+          "codec": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "audio": {
+            "type": "boolean"
+          }
+        }
       },
       "SubjectBody": {
         "required": [
@@ -31992,68 +32540,29 @@
       },
       "TimelineDto": {
         "required": [
-          "time",
-          "recordId",
-          "kind",
-          "actorUser",
-          "actorUserName",
-          "actorSession",
-          "clientKind",
-          "actorWorkstationName",
-          "actorWorkstationVerified",
-          "body"
+          "recordings",
+          "motion",
+          "bookmarks"
         ],
         "type": "object",
         "properties": {
-          "time": {
-            "type": "string",
-            "format": "date-time"
+          "recordings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VideoRange"
+            }
           },
-          "recordId": {
-            "type": "string",
-            "format": "uuid"
+          "motion": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VideoRange"
+            }
           },
-          "kind": {
-            "type": "string"
-          },
-          "actorUser": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
-          "actorUserName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "actorSession": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
-          "clientKind": {
-            "type": [
-              "null",
-              "integer"
-            ],
-            "format": "int16"
-          },
-          "actorWorkstationName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "actorWorkstationVerified": {
-            "type": "boolean"
-          },
-          "body": {
-            "$ref": "#/components/schemas/JsonElement"
+          "bookmarks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VideoBookmark"
+            }
           }
         }
       },
@@ -32607,6 +33116,104 @@
             }
           },
           "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "VideoBookmark": {
+        "required": [
+          "at",
+          "duration",
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "duration": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "duration"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "VideoCapabilitiesDto": {
+        "required": [
+          "live",
+          "subStream",
+          "playback",
+          "playbackSpeeds",
+          "ptz",
+          "exportFormats",
+          "exportPassword",
+          "bookmarks",
+          "audio",
+          "snapshot"
+        ],
+        "type": "object",
+        "properties": {
+          "live": {
+            "type": "boolean"
+          },
+          "subStream": {
+            "type": "boolean"
+          },
+          "playback": {
+            "type": "boolean"
+          },
+          "playbackSpeeds": {
+            "type": "array",
+            "items": {
+              "type": "number",
+              "format": "double"
+            }
+          },
+          "ptz": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PtzFeatures"
+            }
+          },
+          "exportFormats": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "exportPassword": {
+            "type": "boolean"
+          },
+          "bookmarks": {
+            "type": "boolean"
+          },
+          "audio": {
+            "type": "boolean"
+          },
+          "snapshot": {
+            "type": "boolean"
+          }
+        }
+      },
+      "VideoRange": {
+        "required": [
+          "from",
+          "to"
+        ],
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
             "type": "string",
             "format": "date-time"
           }
