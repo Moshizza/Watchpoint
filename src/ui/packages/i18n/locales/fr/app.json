@@ -1689,7 +1689,8 @@
         "group": "Grouper",
         "ungroup": "Dissocier le groupe",
         "lock": "Verrouiller",
-        "unlock": "Déverrouiller"
+        "unlock": "Déverrouiller",
+        "lost": "Le groupe avait un nom ou une condition à lui. « Annuler » les rétablit."
       },
       "aids": {
         "title": "Placement",

@@ -1,6 +1,17 @@
 import { useOperation } from '@watchpoint/operation';
 import { useMemo, useState } from 'react';
-import { align, distribute, group, partsOf, reorder, setLocked, ungroup, type Order, type Side } from './arrange.ts';
+import {
+  align,
+  distribute,
+  group,
+  lostWith,
+  partsOf,
+  reorder,
+  setLocked,
+  ungroup,
+  type Order,
+  type Side,
+} from './arrange.ts';
 import { clipboardOf, copyOf, freeLayer, pasteOf, type Copied } from './clipboard.ts';
 import { remove } from './commands.ts';
 import { changeable, type PlanDocument } from './document.ts';
@@ -17,6 +28,8 @@ export interface Arrange {
   /** Whether the action does something with what is selected now. */
   can(action: ArrangeAction): boolean;
   run(action: ArrangeAction): void;
+  /** The last change took a group apart that had something of its own, which is gone. */
+  readonly lost: boolean;
 }
 
 /** What is done with the selected elements as a whole (spec SYN §9.1): one place for the buttons and the keys. */
@@ -30,6 +43,7 @@ export function useArrange(
   const user = auth.session?.user?.id ?? 'anonymous';
   // What is copied is no part of the plan: the buttons are drawn again for it.
   const [, setCopies] = useState(0);
+  const [lossy, setLossy] = useState<PlanDocument>();
   return useMemo(() => {
     const clipboard = clipboardOf(api, user);
     const free = changeable(document, selection);
@@ -39,9 +53,9 @@ export function useArrange(
       const { command, ids } = pasteOf(copied, document, { newId: () => crypto.randomUUID(), beside });
       session.act(label, command, { select: ids });
     };
-    const copied = () => copyOf(document, selection, boxesOf(document));
-    const put = () => {
-      clipboard.put(copied());
+    const copied = (ids: Iterable<string> = selection) => copyOf(document, [...ids], boxesOf(document));
+    const put = (what: Copied) => {
+      clipboard.put(what);
       setCopies((count) => count + 1);
     };
 
@@ -85,10 +99,11 @@ export function useArrange(
       }
       switch (action) {
         case 'copy':
-          put();
+          put(copied());
           break;
         case 'cut':
-          put();
+          // Only what is taken out: what is locked stays, and is not doubled by pasting.
+          put(copied(free));
           session.act('cut', remove(selection));
           break;
         case 'paste': {
@@ -108,6 +123,7 @@ export function useArrange(
         }
         case 'ungroup':
           session.act('ungroup', ungroup(selection), { select: partsOf(document, selection) });
+          setLossy(lostWith(document, selection) ? session.state().model?.document : undefined);
           break;
         case 'lock':
         case 'unlock':
@@ -127,14 +143,6 @@ export function useArrange(
           session.act('align', align(selection, action, boxesOf(document)));
       }
     };
-    return { can, run };
-  }, [api, user, session, document, selection, readOnly]);
-}
-
-/** The key of an action with Ctrl (or Cmd): letters as typed, whatever the language of the page. */
-export function arrangeKey(key: string, shift: boolean): ArrangeAction | undefined {
-  const keys: Readonly<Record<string, ArrangeAction>> = shift
-    ? { g: 'ungroup', l: 'unlock', ']': 'front', '}': 'front', '[': 'back', '{': 'back' }
-    : { g: 'group', l: 'lock', d: 'duplicate', c: 'copy', x: 'cut', v: 'paste', ']': 'forward', '[': 'backward' };
-  return keys[key];
+    return { can, run, lost: lossy === document };
+  }, [api, user, session, document, selection, readOnly, lossy]);
 }

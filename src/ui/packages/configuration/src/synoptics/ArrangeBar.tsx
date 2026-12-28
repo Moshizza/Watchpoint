@@ -45,10 +45,10 @@ const groups: readonly (readonly (readonly [action: ArrangeAction, icon: LucideI
     ['down', AlignVerticalSpaceBetween],
   ],
   [
-    ['front', ArrowUpToLine, 'Ctrl+Shift+]'],
-    ['forward', ArrowUp, 'Ctrl+]'],
-    ['backward', ArrowDown, 'Ctrl+['],
-    ['back', ArrowDownToLine, 'Ctrl+Shift+['],
+    ['front', ArrowUpToLine, 'Ctrl+Shift+ArrowUp'],
+    ['forward', ArrowUp, 'Ctrl+ArrowUp'],
+    ['backward', ArrowDown, 'Ctrl+ArrowDown'],
+    ['back', ArrowDownToLine, 'Ctrl+Shift+ArrowDown'],
   ],
   [
     ['group', Group, 'Ctrl+G'],
@@ -79,7 +79,9 @@ export function ArrangeBar({ arrange }: { arrange: Arrange }) {
                 type="button"
                 className={`${buttonClass} px-2`}
                 aria-label={label}
-                title={key === undefined ? label : `${label} (${key})`}
+                title={
+                  key === undefined ? label : `${label} (${key.replace('ArrowUp', '↑').replace('ArrowDown', '↓')})`
+                }
                 {...(key === undefined ? {} : { 'aria-keyshortcuts': key.replace('Ctrl', 'Control') })}
                 disabled={!arrange.can(action)}
                 onClick={() => {

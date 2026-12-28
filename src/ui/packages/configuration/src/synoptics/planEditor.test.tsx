@@ -274,6 +274,49 @@ describe('the editor of a plan', () => {
     again.unmount();
   });
 
+  it('SYN-U-275 cuts what is free and leaves what is locked, on the plan and out of what is pasted', async () => {
+    const server = planServer({
+      p1: planContent('p1', [text(10), text(200, { text: { en: 'Stairs' }, locked: true })]),
+    });
+    const app = await renderPlans(server, '/config/synoptics/p1');
+    await editable();
+    const listed = async () => [...(await elements()).options].map((o) => o.textContent);
+    await choose('e0', 'e1');
+    // As an Arabic keyboard sends Ctrl+X and Ctrl+V.
+    fireEvent.keyDown(drawing(), { key: 'ء', code: 'KeyX', ctrlKey: true });
+    expect(await listed()).toEqual(['Text · Stairs']);
+    fireEvent.keyDown(drawing(), { key: 'ر', code: 'KeyV', ctrlKey: true });
+    expect(await listed()).toEqual(['Text · Stairs', 'Text · Hall']);
+    app.unmount();
+  });
+
+  it('SYN-U-276 says what goes when a group with a name or a condition is taken apart, until the next change', async () => {
+    const server = planServer({
+      p1: planContent('p1', [
+        text(10),
+        { type: 'group', x: 0, y: 0, children: ['e0'], label: { en: 'Pumps' } },
+        text(50),
+        { type: 'group', x: 0, y: 0, children: ['e2'] },
+      ]),
+    });
+    const app = await renderPlans(server, '/config/synoptics/p1');
+    await editable();
+    const said = () => screen.queryByText(/Undo brings (it|them) back/);
+    const apart = () => fireEvent.click(screen.getByRole('button', { name: /^Take the group apart/ }));
+    await choose('e3');
+    apart();
+    expect(said()).toBeNull();
+    await choose('e1');
+    apart();
+    expect(said()?.closest('[role=status]')).not.toBeNull();
+    await choose('e0');
+    expect(said()).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(said()).toBeNull();
+    expect([...(await elements()).options].map((o) => o.textContent)).toContain('Group · Pumps');
+    app.unmount();
+  });
+
   it('SYN-U-263 what is copied in one plan is pasted into another one, with what it is bound to', async () => {
     const server = planServer({
       p1: planContent('p1', [{ type: 'device', device: 'd1', x: 5, y: 5 }]),

@@ -8,7 +8,7 @@ const tidy = (value: number) => Math.round(value * 100) / 100;
 
 /** The limits of the plan format (`schemas/synoptic.schema.json`). */
 const furthest = 1_000_000;
-const largest = 100_000;
+export const largest = 100_000;
 export const place = (value: number) => tidy(Math.min(furthest, Math.max(-furthest, value)));
 const length = (value: number) => tidy(Math.min(largest, Math.max(0.01, value)));
 
