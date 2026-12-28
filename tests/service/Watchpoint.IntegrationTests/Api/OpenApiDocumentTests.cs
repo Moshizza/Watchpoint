@@ -64,7 +64,7 @@ public sealed class OpenApiDocumentTests
     [Fact]
     public async Task API_I_031_Two_types_with_one_name_in_the_document_look_the_same()
     {
-        await using var app = Program.ComposeForInspection();
+        await using var app = Watchpoint.Host.Program.ComposeForInspection();
         var named = new Dictionary<string, (Type Type, string Fields)>(StringComparer.Ordinal);
         var different = new SortedSet<string>(StringComparer.Ordinal);
         var seen = new HashSet<Type>();

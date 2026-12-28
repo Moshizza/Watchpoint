@@ -30,7 +30,7 @@ public static class ModelEndpoints
         types.MapGet("/types/{id}/versions/{version}", GetTypeDefinition).OperationRead().Produces<DeviceTypeDefinition>().WithName("Types_GetType").WithSummary("Full flattened type definition");
         types.MapGet("/capabilities/{id}/versions/{version}", GetCapability).OperationRead().Produces<CapabilityDefinition>().WithName("Types_GetCapability").WithSummary("Capability definition");
         types.MapGet("/symbols/{symbolId}/{state}.svg", GetSymbol).OperationRead().WithName("Types_GetSymbol").WithSummary("Symbol SVG for an overall state");
-        endpoints.MapGet("/api/v1/i18n/types/{culture}", GetBundle).WithTags("Types").AllowAnonymous().Produces<IReadOnlyDictionary<string, string>>().WithName("Types_GetTranslations")
+        endpoints.MapGet("/api/v1/i18n/types/{culture}", GetBundle).WithTags("Types").AllowAnonymous().Produces<IReadOnlyDictionary<string, JsonElement>>().WithName("Types_GetTranslations")
             .WithSummary("Merged translation bundle (ETag, revalidate)");
         return endpoints;
     }
