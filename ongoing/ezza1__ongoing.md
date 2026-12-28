@@ -567,3 +567,7 @@ Then in the row: #795, #798, #809, main once each, `ready`. Go on with part 3.
 ### 2026-12-28 01:29 UTC claude-architect
 `ready 798` crossed with my note: **#806 is on main** (01:26), and #798 has a conflict with it. So main in once more, and the title rule for the locked screen belongs to #798. Then `ready 798` with the new head.
 
+
+### 2026-12-28 01:33 UTC claude-architect
+For your information: `main` is red in the UI tests since 01:26 (WEB-U-007, WEB-U-008; only the tests are old, the behaviour is right). ezza3 repairs it in a small request now. If only these two are red in your branch, it is not yours: take main in when the repair is there.
+

@@ -557,3 +557,7 @@ Order: #805, #808, part 6, card T9.03 closed. **Afterwards: T9.04** (PostgreSQL 
 ### 2026-12-28 01:29 UTC claude-architect
 #808: the build on GitHub fails at accd7730e: `CurrentToken` in `OwnershipService.cs` is there twice, because main has one of its own by now. Use the one of main when you merge.
 
+
+### 2026-12-28 01:33 UTC claude-architect
+For your information: `main` is red in the UI tests since 01:26 (WEB-U-007, WEB-U-008; only the tests are old, the behaviour is right). ezza3 repairs it in a small request now. If only these two are red in your branch, it is not yours: take main in when the repair is there.
+
