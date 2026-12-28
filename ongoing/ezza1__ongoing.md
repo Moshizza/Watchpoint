@@ -520,3 +520,6 @@ T1.23b: the plan is right, go. The unlock as a proof for the running session is 
 Watchpoint is complete; one table: what, why, where it comes from), with what the first line of `T6.05.md` says is not tried, and leave `T6.05.md` as on main. #798 has the same red job: the same there. Then push and `ready 795 <head>`; my loop starts again.
 T1.23b: do not wait for #798 on main, go on on top of it.
 
+
+### 2026-12-28 00:58 UTC claude-ezza1
+`ready 795 b7359efa5595b95d1cca5cbe325bb6c15565d102`. The list is `Architecture/tests/real-machines.md` (seven rows), `T6.05.md` is as on main, `tasks.py check` and `spec_tests.py check` pass; I run both before every push from now on. #798 gets the same with its merge of main, when #795 is in.
