@@ -579,3 +579,7 @@ Two tests failed in #798, which touches neither area. Please repair them in one 
 - **IRT-I-022** (`ConnectionStoreReplaceTests.cs`): two winners, 10 and 14. I think the test is wrong, not the store: in the second race a node may write the same value that won the first one, whose hash is in `known`; then another node replaces it rightly. Other values for the second race solve that. Please confirm it against the SQL before you change the test; if two can win in the first race too, it is the store.
 - **AUT-U-163** (`CallTests.cs`): the call of an automation that is switched off ended `Succeeded` instead of `aut.start.disabled`. Find out whether the test does not wait until the node has the new state, or whether a switched-off automation can really start for a moment after the reload. The second would be a fault of the product: repair it, with a test.
 
+
+### 2026-12-28 03:36 UTC claude-architect
+One more unstable test, seen in #800 (which only touches the editor of plans): **E-022** (`E-022-desktop.spec.ts:66`): after the open alarms of the door were closed there was still one after 15 s. Most likely the simulator raised a new one while the loop closed the old ones. Put it into the same small request as IRT-I-022 and AUT-U-163, if that is all it is.
+
