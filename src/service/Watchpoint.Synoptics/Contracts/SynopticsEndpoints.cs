@@ -38,7 +38,7 @@ public static class SynopticsEndpoints
         shared.MapGet("/tiles/{fileId:guid}", PyramidAsync).OperationRead().Produces<PyramidDto>().WithName("Synoptics_Tiles").WithSummary("The size and levels of a tiled background");
         shared.MapGet("/tiles/{fileId:guid}/{z:int}/{x:int}/{y:int}.png", TileAsync).OperationRead().Produces(StatusCodes.Status200OK, contentType: "image/png").WithName("Synoptics_Tile").WithSummary("One tile");
         shared.MapGet("/symbols", SymbolsAsync).OperationRead().Produces<SymbolsDto>().WithName("Synoptics_Symbols").WithSummary("The symbols to choose from");
-        shared.MapGet("/symbols/{id:guid}", SymbolAsync).OperationRead().Produces<PlanDocumentDto>().WithName("Synoptics_Symbol").WithSummary("A smart symbol of the site");
+        shared.MapGet("/symbols/{id:guid}", SymbolAsync).Produces<PlanDocumentDto>().WithName("Synoptics_Symbol").WithSummary("A smart symbol of the site");
 
         var editing = endpoints.MapGroup("/api/v1/synoptics").WithTags("Synoptics").RequirePermission("config.synoptics.edit");
         editing.MapPost("/backgrounds", BackgroundAsync).ConfigurationEndpoint().AnswersJob().WithName("Synoptics_ProcessBackground")

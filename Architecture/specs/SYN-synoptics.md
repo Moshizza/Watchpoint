@@ -449,7 +449,7 @@ metres. Both points can be written, so it works by key, and so can the metres of
 - **Read**: the answer for a reader has the published definitions of the site that what they see of the plan uses, as `librarySymbols`, which no
   document may have; those of the plan go before them. A definition that changes is part of what is read, so an open plan is
   told of it (§7.4). A part whose slot is empty is not drawn; an instance without a definition says that it cannot be shown. The editor draws the
-  definition of the draft when there is one. `GET /api/v1/synoptics/symbols/{id}` → `{ version, document }`, for whoever looks at plans.
+  definition of the draft when there is one. `GET /api/v1/synoptics/symbols/{id}` → `{ version, document }`, for the editor: signed in and able to open some plan; no operation read (IDN §6.2).
 - **Said by the validation**, as warnings: a slot that an instance does not fill, on the plan (`slot_empty`) and with the number of plans on the symbol
   (`slot_empty_in_plans`), and deleting one that plans use (`symbol_in_use`). The list of symbols has the number of published plans
   that use each (`plans`): all of them for who has the right over the plans of the site, else those they may open.

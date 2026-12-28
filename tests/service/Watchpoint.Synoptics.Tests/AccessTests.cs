@@ -36,7 +36,10 @@ public sealed class AccessTests
         foreach (var endpoint in endpoints)
         {
             endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.ShouldBe(["GET"]);
-            endpoint.Metadata.GetMetadata<OperationReadMarker>().ShouldNotBeNull();
+
+            // The definition of one smart symbol is for the editor only: who looks at a plan gets it with the plan.
+            var editor = endpoint.RoutePattern.RawText!.EndsWith("/symbols/{id:guid}", StringComparison.Ordinal);
+            (endpoint.Metadata.GetMetadata<OperationReadMarker>() is null).ShouldBe(editor, endpoint.DisplayName);
 
             // Plans need the right to view devices; tiles and symbols answer by the file's own rule, for editors too.
             var shared = endpoint.RoutePattern.RawText!.Contains("/tiles/", StringComparison.Ordinal) || endpoint.RoutePattern.RawText!.Contains("/symbols", StringComparison.Ordinal);
