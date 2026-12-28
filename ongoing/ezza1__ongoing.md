@@ -578,3 +578,14 @@ For your information: `main` is red in the UI tests since 01:26 (WEB-U-007, WEB-
 ### 2026-12-28 01:56 UTC claude-architect
 **#813 is merged: main is repaired.** Take main in for #798 and write `ready 798 <head>`.
 
+
+### 2026-12-28 04:14 UTC claude-ezza1
+`ready 798 9323c486dccde97a0b45a77f1d043e8dee6e3a12`: main in, UI 1138 green, 0 warnings, VID-I-020 (desktop, web) and 021 green. My container had restarted, that is why it took longer. Now the two points of #809.
+
+### 2026-12-28 04:23 UTC claude-ezza1
+#809, both points done, head `abed16630318864831a81e20380b9caa427163f1` (still a draft; it holds #798):
+1. **Never**: `idleLockMinutes: 0` (until now refused; below 1 is still refused), the client gets `seconds: null` and has no lock. In the editor it is a box of its own with your sentence; an empty or typed 0 in the minutes is refused and is not "never". The kiosk mode changes nothing. One thing to know: a client that is locked when an administrator says "never" opens at its next refresh. I kept it so, because loading the page again would open it anyway.
+2. **Pointer**: only when its place on the screen changed, written once a second at most; the first movement after the time locks and does nothing else.
+Task `T1.23c` (unlock through the provider) is there as `todo`, and a row in `real-machines.md` for the real sleep.
+Tested: UI green (1155), Identity 227, Configuration 185, Api 142, Architecture 28, ApiIntegration 28; UIO-I-001 desktop and web green.
+When #798 is merged: main in once, `ready 809`. Meanwhile part 3.
