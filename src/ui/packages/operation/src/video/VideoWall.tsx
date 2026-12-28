@@ -1,14 +1,20 @@
-import { useT } from '@watchpoint/i18n';
+import { useCulture, useT } from '@watchpoint/i18n';
 import { ConfirmDialog } from '@watchpoint/ui';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { useOperation } from '../app/context.tsx';
 import { inputClass, secondaryButtonClass } from '../auth/styles.ts';
 import { useErrorText } from '../shared/errors.ts';
+import { deviceTitle } from '../shared/names.ts';
 import { NotFoundPage } from '../shared/NotFoundPage.tsx';
 import { usePreferences } from '../shared/preferences.ts';
+import { useDeviceReads } from '../shared/queries.ts';
 import { useTabs } from '../shell/tabs.tsx';
 import { useCamerasOf } from './cameras.ts';
+import { PlaybackBar } from './PlaybackBar.tsx';
+import { createHead, replay, type Take } from './recording.ts';
+import { createGroup } from './step.ts';
+import { useSpeeds } from './useCameraStream.ts';
 import { VideoTile } from './VideoTile.tsx';
 import {
   gridOf,
@@ -60,6 +66,95 @@ function useWall(id: string | undefined) {
   return { saved, wall: id === undefined ? own : layout, change, changeSaved };
 }
 
+/** The tiles that play a recording, by their number. Nothing of it is kept: a wall that is opened again is live. */
+function useTakes(wall: Wall | undefined) {
+  const [takes, setTakes] = useState<ReadonlyMap<number, Take>>(new Map());
+  const [inStep, setInStep] = useState(false);
+  const [active, setActive] = useState(0);
+  const count = wall === undefined ? 0 : gridOf(wall).count;
+  const seen = useMemo(
+    () => new Map([...takes].filter(([index]) => index < count).sort(([a], [b]) => a - b)),
+    [takes, count],
+  );
+  const together = inStep && seen.size > 1;
+
+  // What the clock and its rests know lives until somebody asks for another moment, not until the next correction.
+  const [asked, setAsked] = useState(0);
+  const current = useRef(seen);
+  useEffect(() => {
+    current.current = seen;
+  }, [seen]);
+  useEffect(() => {
+    if (!together) {
+      return undefined;
+    }
+    const group = createGroup();
+    const timer = setInterval(() => {
+      const corrections = group.look(new Map([...current.current].map(([index, take]) => [index, take.head])));
+      if (corrections.size > 0) {
+        setTakes(
+          (all) =>
+            new Map(
+              [...all].map(([index, take]) => {
+                const head = corrections.get(index);
+                return [index, head === undefined ? take : { ...take, head }];
+              }),
+            ),
+        );
+      }
+    }, 1_000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [together, asked]);
+
+  const leader = seen.has(active) ? active : ([...seen.keys()][0] ?? 0);
+  return {
+    takes: seen,
+    /** The tile the bar is for. */
+    leader,
+    inStep,
+    setActive,
+    /** What one does, all do that are in step: each gets a request of its own for the same moment. */
+    set(index: number, next: Take) {
+      setAsked((n) => n + 1);
+      const others = inStep ? [...seen.keys()].filter((other) => other !== index) : [];
+      setTakes(
+        (all) =>
+          new Map([
+            ...all,
+            ...others.map(
+              (other) => [other, { head: createHead(next.head.at(), next.head.speed), paused: next.paused }] as const,
+            ),
+            [index, next],
+          ]),
+      );
+    },
+    remove(...indexes: number[]) {
+      setTakes((all) => new Map([...all].filter(([index]) => !indexes.includes(index))));
+    },
+    swap(from: number, to: number) {
+      setTakes((all) => new Map([...all].map(([i, take]) => [i === from ? to : i === to ? from : i, take])));
+    },
+    step(on: boolean) {
+      setInStep(on);
+      const take = seen.get(leader);
+      if (on && take !== undefined) {
+        const at = take.head.at();
+        setTakes(
+          (all) =>
+            new Map(
+              [...all].map(([index, other]) => [
+                index,
+                index === leader ? other : { head: createHead(at, take.head.speed), paused: take.paused },
+              ]),
+            ),
+        );
+      }
+    },
+  };
+}
+
 function Size(props: { label: string; value: number; max: number; onChange(value: number): void }) {
   return (
     <label className="flex items-center gap-1">
@@ -85,12 +180,60 @@ function Size(props: { label: string; value: number; max: number; onChange(value
 /** `/video` and `/video/:id`: cameras in tiles (spec VID §8). */
 export function VideoWall() {
   const { id } = useParams();
+  return <OneWall key={id ?? ''} id={id} />;
+}
+
+/** The bar for the tile that was used last, among those that play a recording. */
+function WallPlayback({ wall, state }: { wall: Wall; state: ReturnType<typeof useTakes> }) {
+  const t = useT('app');
+  const { culture } = useCulture();
+  const { takes, leader, inStep } = state;
+  const take = takes.get(leader);
+  const camera = wall.tiles[leader]?.camera;
+  const cameras = inStep ? [...takes.keys()].flatMap((index) => wall.tiles[index]?.camera ?? []) : [camera ?? ''];
+  const speeds = useSpeeds(camera === undefined ? [] : cameras);
+  const read = useDeviceReads(camera === undefined ? [] : [camera]).get(camera ?? '');
+  if (take === undefined || camera === undefined) {
+    return null;
+  }
+  return (
+    <PlaybackBar
+      key={`${leader} ${camera}`}
+      camera={camera}
+      cameraName={read?.data ? deviceTitle(read.data, culture) : t('video.wall.unknown')}
+      take={take}
+      speeds={speeds}
+      onTake={(next) => {
+        state.set(leader, next);
+      }}
+      onLive={() => {
+        state.remove(...(inStep ? takes.keys() : [leader]));
+      }}
+    >
+      {takes.size > 1 && (
+        <label className="flex items-center gap-1">
+          <input
+            type="checkbox"
+            checked={inStep}
+            onChange={(event) => {
+              state.step(event.target.checked);
+            }}
+          />
+          {t('video.playback.inStep', { count: takes.size })}
+        </label>
+      )}
+    </PlaybackBar>
+  );
+}
+
+function OneWall({ id }: { id: string | undefined }) {
   const t = useT('app');
   const errorText = useErrorText();
   const { platform } = useOperation();
   const { navigate } = useTabs();
   const camerasOf = useCamerasOf();
   const { saved, wall, change, changeSaved } = useWall(id);
+  const state = useTakes(wall);
   const [naming, setNaming] = useState<string>();
   const [removing, setRemoving] = useState(false);
   const [note, setNote] = useState('');
@@ -107,6 +250,7 @@ export function VideoWall() {
         setNote(t('video.wall.noCamera'));
       } else {
         change((current) => placeCameras(current, index, cameras));
+        state.remove(index);
       }
     } catch (error) {
       setNote(errorText(error).title);
@@ -268,22 +412,36 @@ export function VideoWall() {
             <VideoTile
               index={index}
               tile={tile}
+              take={tile === null ? undefined : state.takes.get(index)}
               onDevice={(device) => {
                 void drop(index, device);
               }}
               onMove={(from) => {
                 change((current) => swapTiles(current, from, index));
+                state.swap(from, index);
               }}
               onStream={(stream) => {
                 change((current) => setTile(current, index, tile === null ? null : { ...tile, stream }));
               }}
+              onReplay={(ms) => {
+                state.setActive(index);
+                state.set(index, replay(state.takes.get(index), ms));
+              }}
+              onLive={() => {
+                state.remove(...(state.inStep && state.takes.has(index) ? state.takes.keys() : [index]));
+              }}
+              onFocus={() => {
+                state.setActive(index);
+              }}
               onClear={() => {
+                state.remove(index);
                 change((current) => setTile(current, index, null));
               }}
             />
           </div>
         ))}
       </div>
+      <WallPlayback wall={wall} state={state} />
       <ConfirmDialog
         open={removing}
         onOpenChange={setRemoving}

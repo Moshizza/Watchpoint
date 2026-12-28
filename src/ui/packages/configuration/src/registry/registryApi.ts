@@ -134,6 +134,8 @@ export interface DeviceFilters {
   server?: string;
   type?: string;
   category?: string;
+  /** Of devices whose type has it, e.g. `video`. */
+  capability?: string;
   tag?: string;
   enabled?: boolean;
   maintenance?: boolean;

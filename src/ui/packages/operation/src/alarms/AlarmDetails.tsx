@@ -6,6 +6,7 @@ import { StaleNote } from '../shared/StaleNote.tsx';
 import { toBadgeState } from '../shared/states.ts';
 import { useLiveStale } from '../shell/useLiveStatus.ts';
 import { DeviceActions } from '../app/DeviceActions.tsx';
+import { DeviceContext } from '../app/DeviceContext.tsx';
 import { useAcknowledge } from './actions.ts';
 import { bandColours } from './AlarmRow.tsx';
 import { useAlarms, useAlarmSource } from './AlarmsContext.tsx';
@@ -317,6 +318,8 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
           {t('alarms.refused.actions', { actions: new Intl.ListFormat(culture).format(refused) })}
         </p>
       ) : null}
+      {/* Under the actions: pictures must not push them away. */}
+      {alarm.device === null ? null : <DeviceContext deviceId={alarm.device} moment={{ at: alarm.raisedAt }} />}
       {procedure === null ? null : (
         <>
           {open && may?.acknowledge === false ? (

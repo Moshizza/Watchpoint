@@ -32,7 +32,7 @@ const colours: Partial<Record<RunStatus, string>> = {
 export function RunStatusBadge({ status }: { status: RunStatus }) {
   const t = useT('app');
   return (
-    <span className={`rounded px-2 py-0.5 text-xs ${colours[status] ?? 'bg-wp-surface-raised'}`}>
+    <span className={`whitespace-nowrap rounded px-2 py-0.5 text-xs ${colours[status] ?? 'bg-wp-surface-raised'}`}>
       {t(`automations.status.${status}`)}
     </span>
   );
@@ -361,7 +361,7 @@ export function AutomationsPage() {
   const views = permissions.has(operationPermissions.automationsView);
   const answers = permissions.has(operationPermissions.automationsAnswer);
   return (
-    <div className="flex h-full flex-col gap-6 overflow-auto p-4" data-testid="automations-page">
+    <div className="flex flex-col gap-6 p-4" data-testid="automations-page">
       <h1 className="text-lg font-semibold">{t('navigator.automations')}</h1>
       {views ? <Shown answers={answers} /> : answers ? <TasksInbox /> : null}
       {permissions.ready && !views && !answers ? <p role="status">{t('automations.notAllowed')}</p> : null}

@@ -154,8 +154,17 @@ function StepLine({ step, over }: { step: RunStep; over: boolean }) {
   const { culture } = useCulture();
   const time = useSiteTime();
   const reason = useReason();
-  const outcome =
-    step.error !== null ? 'failed' : step.completedAt !== null ? 'done' : over ? 'unfinished' : 'underWay';
+  // A run that somebody ended leaves that code on the step where it was; the step itself did nothing wrong.
+  const stopped = step.error === 'aut.run.cancelled';
+  const outcome = stopped
+    ? 'unfinished'
+    : step.error !== null
+      ? 'failed'
+      : step.completedAt !== null
+        ? 'done'
+        : over
+          ? 'unfinished'
+          : 'underWay';
   const counts = (step.succeeded ?? 0) + (step.failed ?? 0);
   return (
     <li data-testid="run-step" className="flex flex-col gap-0.5 border-s-2 border-wp-border ps-3">
@@ -179,7 +188,7 @@ function StepLine({ step, over }: { step: RunStep; over: boolean }) {
       {counts === 0 ? null : (
         <span>{t('automations.run.devices', { succeeded: step.succeeded ?? 0, failed: step.failed ?? 0 })}</span>
       )}
-      {step.error === null ? null : <span>{reason(step.error)}</span>}
+      {step.error === null || stopped ? null : <span>{reason(step.error)}</span>}
     </li>
   );
 }
@@ -232,7 +241,7 @@ export function RunPage() {
   const known = useRun(id, live);
   const automations = useAutomations();
   return (
-    <div className="flex h-full flex-col gap-4 overflow-auto p-4" data-testid="automation-run-page">
+    <div className="flex flex-col gap-4 p-4" data-testid="automation-run-page">
       <TabLink to="/automations" className="self-start text-sm underline">
         {t('automations.run.back')}
       </TabLink>

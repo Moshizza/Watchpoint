@@ -4,7 +4,7 @@ import { displayName, type LocalizedName } from '@watchpoint/model';
 /** The device fields the operation UI reads from the REST list and detail responses. */
 export interface DeviceRow {
   id: string;
-  type: { id: string; version: number };
+  type: { id: string; version: string };
   serverId: string;
   parentId: string | null;
   nativeId: string;

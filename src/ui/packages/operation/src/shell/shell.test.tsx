@@ -116,7 +116,7 @@ describe('shell', () => {
           items: [
             {
               id: 'dev-1',
-              type: { id: 'sensor', version: 1 },
+              type: { id: 'sensor', version: '1.0.0' },
               serverId: 's',
               parentId: null,
               nativeId: 'n1',

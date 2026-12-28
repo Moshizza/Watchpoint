@@ -9,6 +9,7 @@ export const operationPermissions = {
   notesCreate: 'operate.notes.create',
   personalDataView: 'operate.personalData.view',
   videoLive: 'video.live',
+  videoPlayback: 'video.playback',
   automationsView: 'automations.view',
   automationsAnswer: 'automations.answer',
 } as const;

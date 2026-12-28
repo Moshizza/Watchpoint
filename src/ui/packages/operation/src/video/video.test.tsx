@@ -8,7 +8,7 @@ import { videoExtension } from './extension.tsx';
 import { FakePeer, FakeSocket, installFakes, screenOf } from './fakes.ts';
 
 const camera = {
-  ...device('c1', 'Quay', { type: { id: 'acme.dome', version: 2 } }),
+  ...device('c1', 'Quay', { type: { id: 'acme.dome', version: '2.0.0' } }),
   tags: [],
   attributes: {},
   customFields: {},

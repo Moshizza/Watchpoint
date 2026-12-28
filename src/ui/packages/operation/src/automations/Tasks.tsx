@@ -1,7 +1,7 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { localize } from '@watchpoint/model';
 import { MessageCircleQuestion } from 'lucide-react';
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { operationPermissions, usePermissions } from '../permissions/permissions.ts';
 import { useErrorText } from '../shared/errors.ts';
 import { useDeviceNames } from '../shared/queries.ts';
@@ -47,8 +47,21 @@ function Task({ task, deviceName }: { task: AutomationTask; deviceName: string |
   const answer = useAnswer();
   const inputId = useId();
   const [text, setText] = useState('');
+  // Two clicks can come before the buttons are drawn as disabled.
+  const sending = useRef(false);
   const send = (value: string) => {
-    answer.mutate({ params: { path: { run: task.run, number: task.number } }, body: { answer: value } });
+    if (sending.current) {
+      return;
+    }
+    sending.current = true;
+    answer.mutate(
+      { params: { path: { run: task.run, number: task.number } }, body: { answer: value } },
+      {
+        onError: () => {
+          sending.current = false;
+        },
+      },
+    );
   };
   // Until the list is read again the answer stands; a second press would only be refused.
   const done = answer.isPending || answer.isSuccess;

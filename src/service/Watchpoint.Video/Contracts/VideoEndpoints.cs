@@ -26,36 +26,36 @@ public static class VideoEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var cameras = endpoints.MapGroup("/api/v1/video/cameras/{id:guid}").WithTags("Video").RequirePermission("video.live");
-        cameras.MapGet("/capabilities", CapabilitiesAsync).OperationRead().WithName("Video_GetCapabilities").WithSummary("What a camera can do");
-        cameras.MapPost("/live", LiveAsync).OperationRead().WithName("Video_RequestLive").WithSummary("A ticket for the live video of a camera: good once, for 30 s, on this node");
+        cameras.MapGet("/capabilities", CapabilitiesAsync).OperationRead().Produces<VideoCapabilitiesDto>().WithName("Video_GetCapabilities").WithSummary("What a camera can do");
+        cameras.MapPost("/live", LiveAsync).OperationRead().Produces<StreamTicketDto>().WithName("Video_RequestLive").WithSummary("A ticket for the live video of a camera: good once, for 30 s, on this node");
 
         // Not among the operation reads: it writes.
         endpoints.MapGroup("/api/v1/video/cameras/{id:guid}").WithTags("Video").RequirePermission("video.live")
-            .MapPost("/snapshot", PictureAsync).WithName("Video_TakeSnapshot").WithSummary("Stores a picture of a camera as it is now");
+            .MapPost("/snapshot", PictureAsync).Produces<PictureDto>().WithName("Video_TakeSnapshot").WithSummary("Stores a picture of a camera as it is now");
 
         var recordings = endpoints.MapGroup("/api/v1/video/cameras/{id:guid}").WithTags("Video").RequirePermission("video.playback");
-        recordings.MapPost("/playback", PlaybackAsync).WithName("Video_RequestPlayback").WithSummary("A ticket for a recording of a camera: good once, for 30 s, on this node");
-        recordings.MapPost("/playback/snapshot", RecordedPictureAsync).WithName("Video_TakeRecordedSnapshot").WithSummary("Stores a picture of the recording of a camera");
-        recordings.MapPost("/bookmarks", BookmarkAsync).WithName("Video_CreateBookmark").WithSummary("Sets a bookmark in the recording of a camera");
-        recordings.MapGet("/timeline", TimelineAsync).WithName("Video_GetTimeline").WithSummary("When a camera was recorded, 31 days at most");
+        recordings.MapPost("/playback", PlaybackAsync).Produces<StreamTicketDto>().WithName("Video_RequestPlayback").WithSummary("A ticket for a recording of a camera: good once, for 30 s, on this node");
+        recordings.MapPost("/playback/snapshot", RecordedPictureAsync).Produces<PictureDto>().WithName("Video_TakeRecordedSnapshot").WithSummary("Stores a picture of the recording of a camera");
+        recordings.MapPost("/bookmarks", BookmarkAsync).Produces(StatusCodes.Status204NoContent).WithName("Video_CreateBookmark").WithSummary("Sets a bookmark in the recording of a camera");
+        recordings.MapGet("/timeline", TimelineAsync).Produces<TimelineDto>().WithName("Video_GetTimeline").WithSummary("When a camera was recorded, 31 days at most");
 
         // Not among the operation reads: while nobody can say who was signed out, a camera is not moved (spec IDN §6.2).
         var moves = endpoints.MapGroup("/api/v1/video/cameras/{id:guid}").WithTags("Video").RequirePermission("video.ptz");
-        moves.MapGet("/presets", PresetsAsync).WithName("Video_ListPresets").WithSummary("The saved positions of a camera");
-        moves.MapPost("/ptz", MoveAsync).WithName("Video_MoveCamera").WithSummary("One operation on a camera; a move ends after 1 s");
-        moves.MapPost("/ptz/ticket", PtzTicketAsync).WithName("Video_RequestPtz").WithSummary("A ticket for a connection that moves a camera: good once, for 30 s, on this node");
+        moves.MapGet("/presets", PresetsAsync).Produces<PresetListDto>().WithName("Video_ListPresets").WithSummary("The saved positions of a camera");
+        moves.MapPost("/ptz", MoveAsync).Produces(StatusCodes.Status204NoContent).WithName("Video_MoveCamera").WithSummary("One operation on a camera; a move ends after 1 s");
+        moves.MapPost("/ptz/ticket", PtzTicketAsync).Produces<PtzTicketDto>().WithName("Video_RequestPtz").WithSummary("A ticket for a connection that moves a camera: good once, for 30 s, on this node");
 
         var exports = endpoints.MapGroup("/api/v1/video/exports").WithTags("Video").RequirePermission("video.export");
-        exports.MapPost("/", ExportAsync).WithName("Video_RequestExport").WithSummary("Exports recordings of cameras into a file, in the background");
-        exports.MapGet("/", ExportsAsync).WithPaging().WithName("Video_ListExports").WithSummary("The exports of the caller, newest first");
-        exports.MapGet("/{export:guid}", GetExportAsync).WithName("Video_GetExport").WithSummary("An export of the caller");
-        exports.MapGet("/approvals", ApprovalsAsync).WithName("Video_ListExportApprovals").WithSummary("The exports of others that wait for the caller");
-        exports.MapPost("/{export:guid}/approve", ApproveExportAsync).WithName("Video_ApproveExport").WithSummary("Approves the export of somebody else");
-        exports.MapPost("/{export:guid}/reject", RejectExportAsync).WithName("Video_RejectExport").WithSummary("Refuses the export of somebody else, with a reason");
-        exports.MapDelete("/{export:guid}", CancelExportAsync).WithName("Video_CancelExport").WithSummary("Ends an export that did not end yet");
+        exports.MapPost("/", ExportAsync).Produces<ExportDto>(StatusCodes.Status202Accepted).WithName("Video_RequestExport").WithSummary("Exports recordings of cameras into a file, in the background");
+        exports.MapGet("/", ExportsAsync).WithPaging().Produces<PageDto<ExportDto>>().WithName("Video_ListExports").WithSummary("The exports of the caller, newest first");
+        exports.MapGet("/{export:guid}", GetExportAsync).Produces<ExportDto>().WithName("Video_GetExport").WithSummary("An export of the caller");
+        exports.MapGet("/approvals", ApprovalsAsync).Produces<ExportApprovalListDto>().WithName("Video_ListExportApprovals").WithSummary("The exports of others that wait for the caller");
+        exports.MapPost("/{export:guid}/approve", ApproveExportAsync).Produces(StatusCodes.Status204NoContent).WithName("Video_ApproveExport").WithSummary("Approves the export of somebody else");
+        exports.MapPost("/{export:guid}/reject", RejectExportAsync).Produces(StatusCodes.Status204NoContent).WithName("Video_RejectExport").WithSummary("Refuses the export of somebody else, with a reason");
+        exports.MapDelete("/{export:guid}", CancelExportAsync).Produces(StatusCodes.Status204NoContent).WithName("Video_CancelExport").WithSummary("Ends an export that did not end yet");
 
         endpoints.MapGroup("/api/v1/video").WithTags("Video").RequirePermission("admin.health.view")
-            .MapGet("/gateways", Gateways).WithName("Video_ListGateways").WithSummary("The media gateways");
+            .MapGet("/gateways", Gateways).Produces<GatewayListDto>().WithName("Video_ListGateways").WithSummary("The media gateways");
 
         // The ticket is the right here: a browser cannot send a token with a WebSocket.
         MapSocket(endpoints, VideoService.SocketPath, SocketAsync, TimeSpan.FromSeconds(15));
