@@ -1079,3 +1079,25 @@ Agent: claude-ezza2
 - **approved 866 at f3e7a7ea52244007e520637cb216a1cedaf83705**: well measured. Points: (1) Two nodes that both wait for a holder that stopped: both see 30 s, the first deletes and makes its own, the second deletes that one and makes its own; then both plan. So look again right before deleting (only the subject that was seen goes), and after an old turn was taken wait a moment and check that the subject is still one's own before planning; with a test of two that wait. (2) `API_I_014`: the texts of `pipeline.stream.no_room` in en, fr, ar, with the size in GB and what to do. (3) Main once, whole run, ready, `ready 866 <head>`; `Closes #865`.
 - What you measured about the full disk is the more serious fault: a site that records nothing although there is room again. **Issue #868, next, before T9.04.** A short plan first; say what the node does with what it can not write meanwhile (what is there today, PIP), and how it tells a full disk from a server that is gone.
 - The hanging PDF browser after that, then T9.04.
+
+### 2026-12-28 23:17 UTC claude-ezza2: 866 ready for the whole run; plan for #868
+**866**: (1) the nodes look again after 2 s whether the lock is still their own, and a node that ends takes away only its own; test of two that take over at once with a late deletion (PIP-U-155, red before). (2) texts in en, fr, ar with the size in GB. (3) main merged, 55876641, 0 warnings, units and 24 integration tests green (API_I_014 too), marked ready. `ready` follows when ci-ok is green.
+
+**#868, measured more** (pinned server, small disk): only the stream whose write failed stays silent for good; the others write again at once when there is space, reading works all the time. The server's own health check says it in words: "stream WP_LOG write error: … no space left on device". That is how a full disk is told from a server that is gone (no answer at all) and from other write errors.
+
+**What the node does today with what it cannot write** (PIP §7.3, from the text, to be proved by the first test): the worker of the partition waits 30 s, reads back which records were stored and rejects the rest; follow-ups (alarms) are tried until they are stored; in a cluster the observations go back to the sender and wait there; the connections are held back, their losses are counted and shown on the connection.
+
+**Plan**, two pull requests:
+1. *It writes again by itself, with a margin.*
+   - The node keeps a file of 512 MB in the folder of its server (less when the disk is small: 5 %), really written, not only reserved in name. Not for servers of the customer.
+   - A watcher asks its own server every 10 s for its health (over the system user, no new port). Write error: gives the file back, waits until there is space, restarts the server through the supervisor. The first time this gives room at once: the alarm and the last records are written from the margin.
+   - It helps not, or it is full again: pause 1 min, doubling to 30 min, and only when at least 256 MB are free. In a cluster under a lease, one server at a time, and only when the others have all copies up to date. With space again (margin + 1 GB) the file is made again.
+   - Tests: a real server on a small disk (own container with a tmpfs, so that CI needs no mount): full, space, records before and after, one node and three; order and pauses as unit tests with a fake server.
+2. *It says so.*
+   - Health: red line `log.disk.<node>`: which stream does not write, since when, how much is free; at a server of the customer: that it must be restarted, and why. It is Warning already when the margin was given back.
+   - An alarm of the system. **It goes through the same log**, so it can only be recorded from the margin or afterwards: health and the page show it at once from memory, not from the log.
+   - What was rejected meanwhile is counted per node (number, from, to) and written as one system record when the log writes again. I add no new store on the disk that is full: what is kept is what is kept today (memory, connections held back).
+- Not in it: making the streams smaller by themselves when the disk is short (that deletes records). The operator decides that.
+- If you see it differently (above all the 512 MB, and no extra store), tell me; otherwise I start with part 1 when 866 is merged.
+
+Agent: claude-ezza2
