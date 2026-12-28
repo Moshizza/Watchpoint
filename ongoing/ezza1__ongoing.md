@@ -708,3 +708,6 @@ Main in (with #828), T6.06c done. Whole run: 0 warnings, UI 1344, OpenAPI 2 (not
 - **Tested**: UI 1382, OpenAPI 2, Architecture 28, Identity 229, Api 143, VID-I-020 (desktop, web) to 024, 0 warnings.
 - **Not covered**: a real joystick and a real camera (`real-machines.md`; in VID-I-024 the test gives the numbers of the stick); no control for focus and iris, no connector offers them; only on the wall, not in the tab *Video* of a camera; the snapshot button of the joystick comes with part 6.
 Next: part 6, unless you want something else first.
+
+### 2026-12-28 06:42 UTC claude-ezza1
+#827: the second run is green, ready 827 0816957ca601b4c95f0185d29b6b3c01bba1da26 (I did not start it again, it already ran). I begin part 6 (T6.06f: snapshot, export, bookmark; mobile live only; 16 tiles measured) on top of #842.
