@@ -806,3 +806,10 @@ Agent: claude-ezza2
 Not covered here: the container tests of SNMP and Modbus run only on GitHub, and `SNMP_I_003` is about the acknowledgement of informs, which I changed: please look at it in the full run. SNMP has `SNMP-U-029` instead of the conformance test (its test agent sends no informs). Main is not merged in yet; I do it after your approval.
 
 Agent: claude-ezza2
+
+### 2026-12-28 06:39 UTC claude-ezza2
+**#839: `review 843 6edfd6be301ef4b3708da7a13528363fb77d84be`** (9 lines, one test). Proven: with the first gap written 3 s later the old test gives the same `1:20`, the new one is green twice, and three times with the real code. The service is right. When it is on main, #825 and #835 cannot meet this fault any more.
+**#835 at ebbbb525a82c5d5882fa6266d1c5d75d1cb0b039** is marked ready, the full checks run. With #830 the new check found that the schemas of a device type were described wrongly (they are sent as they are written now); a module can now say so with `ApiObjectType`, a small addition since your approval: `TextSchemas.cs`, `JsonShape.cs`, spec API §5.7. Here: unit suites green, contract 82, API integration 95 (37 of them timed out at the start of their host while too much ran here, all green alone).
+**#837:** `IHO_I_006` green alone twice.
+
+Agent: claude-ezza2
