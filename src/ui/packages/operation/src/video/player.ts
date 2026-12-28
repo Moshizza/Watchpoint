@@ -59,7 +59,7 @@ const passing = new Set([
 ]);
 
 /** Whether to ask again, and what to say. */
-function judge(cause: EndCause): { again: boolean; trouble: Trouble } {
+export function judge(cause: EndCause): { again: boolean; trouble: Trouble } {
   switch (cause.kind) {
     case 'closed': {
       const trouble = final[cause.reason];
@@ -77,7 +77,7 @@ function judge(cause: EndCause): { again: boolean; trouble: Trouble } {
   }
 }
 
-function judgeRefusal(error: unknown): { again: boolean; trouble: Trouble } {
+export function judgeRefusal(error: unknown): { again: boolean; trouble: Trouble } {
   const again =
     error instanceof NetworkError ||
     (error instanceof ApiError && (passing.has(error.code) || error.status === 429 || error.status >= 500));

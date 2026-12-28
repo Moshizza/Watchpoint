@@ -5059,6 +5059,42 @@
       "bookmark": "Bookmark, {time}: {text}{others, plural, =0 {} one { and one more} other { and # more}}",
       "nothing": "Nothing was recorded in this time.",
       "notRead": "The recordings could not be read: {reason}"
+    },
+    "ptz": {
+      "move": "Move the camera",
+      "pad": "Direction of {camera}",
+      "up": "Up",
+      "down": "Down",
+      "left": "Left",
+      "right": "Right",
+      "zoom": "Zoom",
+      "home": "Home position",
+      "presets": "Positions",
+      "preset": "{number, number}. {name}",
+      "noPresets": "This camera has no saved positions.",
+      "presetsError": "The positions could not be read: {reason}",
+      "mine": "You control this camera",
+      "heldBy": "Controlled by {by}, {seconds, number} s",
+      "rightLost": "You may not move this camera any more.",
+      "lost": "The connection to the camera was interrupted."
+    },
+    "joystick": {
+      "title": "Joystick",
+      "help": "Move the stick to see which axis is which. Buttons 1 to {count, number} go to the saved positions.",
+      "pan": "Left and right",
+      "tilt": "Up and down",
+      "zoom": "Zoom",
+      "axis": "Axis",
+      "axisNumber": "Axis {number, number}",
+      "none": "None",
+      "inverted": "Reversed",
+      "now": "{what}, now",
+      "next": "Next camera: button {number, number}",
+      "noNext": "Next camera: no button",
+      "press": "Press a button to use it for the next camera",
+      "useForNext": "Use button {number, number} for the next camera",
+      "usual": "Usual settings",
+      "close": "Close"
     }
   }
 }

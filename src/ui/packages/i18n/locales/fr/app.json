@@ -5059,6 +5059,42 @@
       "bookmark": "Signet, {time} : {text}{others, plural, =0 {} one { et un autre} other { et # autres}}",
       "nothing": "Rien n’a été enregistré pendant cette période.",
       "notRead": "Les enregistrements n’ont pas pu être lus : {reason}"
+    },
+    "ptz": {
+      "move": "Déplacer la caméra",
+      "pad": "Direction de {camera}",
+      "up": "Haut",
+      "down": "Bas",
+      "left": "Gauche",
+      "right": "Droite",
+      "zoom": "Zoom",
+      "home": "Position de départ",
+      "presets": "Positions",
+      "preset": "{number, number}. {name}",
+      "noPresets": "Cette caméra n’a pas de position enregistrée.",
+      "presetsError": "Les positions n’ont pas pu être lues : {reason}",
+      "mine": "Vous contrôlez cette caméra",
+      "heldBy": "Contrôlée par {by}, {seconds, number} s",
+      "rightLost": "Vous ne pouvez plus déplacer cette caméra.",
+      "lost": "La connexion à la caméra a été interrompue."
+    },
+    "joystick": {
+      "title": "Joystick",
+      "help": "Bougez le manche pour voir quel axe est lequel. Les boutons 1 à {count, number} vont aux positions enregistrées.",
+      "pan": "Gauche et droite",
+      "tilt": "Haut et bas",
+      "zoom": "Zoom",
+      "axis": "Axe",
+      "axisNumber": "Axe {number, number}",
+      "none": "Aucun",
+      "inverted": "Inversé",
+      "now": "{what}, maintenant",
+      "next": "Caméra suivante : bouton {number, number}",
+      "noNext": "Caméra suivante : aucun bouton",
+      "press": "Appuyez sur un bouton pour l’utiliser pour la caméra suivante",
+      "useForNext": "Utiliser le bouton {number, number} pour la caméra suivante",
+      "usual": "Réglages habituels",
+      "close": "Fermer"
     }
   }
 }
