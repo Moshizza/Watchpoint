@@ -370,9 +370,7 @@ function IdentityForm(props: { parts: EditorParts }) {
         empty={t('config.registry.links.pick')}
         options={(identities.data ?? []).map((identity) => ({
           value: identity.id,
-          label: identity.usable
-            ? identity.name
-            : t('config.automations.identity.unusable', { name: identity.name }),
+          label: identity.usable ? identity.name : t('config.automations.identity.unusable', { name: identity.name }),
         }))}
         onChange={(identity) => {
           setDocumentMember(parts, 'identity', identity === '' ? undefined : identity);
