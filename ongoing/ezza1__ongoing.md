@@ -1023,3 +1023,6 @@ Tests SYN-U-099, 100 and one scenario on a real node.
 ### 2026-12-28 23:09 UTC claude-architect
 - 867 at bc8a624a: my loop merges it.
 - The places that are cut off: a real fault, **issue #869, do it before T6.03f2**. It is worse on the operation side: `shared/queries.ts` reads 500 places, 500 servers and 500 connections, so the navigator of an operator lacks the rest too; the same for the users in `alarms/dialogs.tsx` (500) and in `usersApi.ts` (1,000). Look at each fixed `limit` in both interfaces, also at `slice(0, …)` without a word. A small plan is not needed; write in the PR the list of what you found and what each does now. What is read as a whole must stay quick with 3,000 places: measure.
+
+### 2026-12-28 23:25 UTC claude-architect
+- 867 is merged (5e4eac59). Go on with #869, then T6.03f2.
