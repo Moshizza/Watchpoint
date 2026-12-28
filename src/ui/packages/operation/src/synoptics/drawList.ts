@@ -1,5 +1,6 @@
 import { actionOf, type Action } from './actions.ts';
 import { lookOf } from './appearance.ts';
+import { isIcon } from './icons.ts';
 import { rangeOf, type Range } from './levels.ts';
 import { widgetOf, type Widget } from './widgets.ts';
 import { isRecord, num, pick, points, str, textOf, type Fields, type Plan, type Point } from './document.ts';
@@ -46,6 +47,7 @@ export type Shape =
       readonly strokeWidth?: number;
       readonly opacity?: number;
     }
+  | { readonly draw: 'icon'; readonly icon: string; readonly w: number; readonly h: number; readonly fill: Paint }
   | {
       readonly draw: 'sector';
       readonly radius: number;
@@ -236,7 +238,8 @@ function shapesOf(e: Fields, options: DrawOptions): Shape[] {
     }
     case 'icon': {
       const { w, h } = size(e, 24, 24);
-      return [{ draw: 'ellipse', w, h, fill: paint(e.colour, role('muted')) }];
+      const [icon, fill] = [str(e.icon), paint(e.colour, role('muted'))];
+      return [isIcon(icon) ? { draw: 'icon', icon, w, h, fill } : { draw: 'ellipse', w, h, fill }];
     }
     case 'link':
     case 'commandButton':

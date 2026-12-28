@@ -1,0 +1,156 @@
+import {
+  Accessibility,
+  ArrowUpDown,
+  Ban,
+  BatteryWarning,
+  Bell,
+  BellOff,
+  BellRing,
+  Building,
+  Car,
+  Cctv,
+  CircleCheck,
+  CircleX,
+  DoorClosed,
+  DoorClosedLocked,
+  DoorOpen,
+  Droplets,
+  Eye,
+  EyeOff,
+  Fan,
+  FireExtinguisher,
+  Flame,
+  Footprints,
+  HeartPulse,
+  Info,
+  KeyRound,
+  Lightbulb,
+  LightbulbOff,
+  Lock,
+  LockOpen,
+  LogIn,
+  LogOut,
+  MapPin,
+  Mic,
+  Monitor,
+  OctagonAlert,
+  Package,
+  Phone,
+  Plug,
+  Power,
+  Server,
+  Shield,
+  ShieldAlert,
+  Siren,
+  SquareParking,
+  Thermometer,
+  TriangleAlert,
+  Truck,
+  User,
+  Users,
+  Video,
+  VideoOff,
+  Volume2,
+  Wifi,
+  WifiOff,
+  Wind,
+  Wrench,
+  Zap,
+  ZapOff,
+  type LucideIcon,
+} from 'lucide-react';
+import { createElement } from 'react';
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
+
+/**
+ * The icons a plan can show, by their Lucide name (spec SYN §4.1): of all that Lucide has those a site needs, so that the
+ * viewer does not bring thousands. What is not here is drawn as a mark.
+ */
+export const icons: ReadonlyMap<string, LucideIcon> = new Map([
+  ['door-open', DoorOpen],
+  ['door-closed', DoorClosed],
+  ['door-closed-locked', DoorClosedLocked],
+  ['lock', Lock],
+  ['lock-open', LockOpen],
+  ['key-round', KeyRound],
+  ['cctv', Cctv],
+  ['video', Video],
+  ['video-off', VideoOff],
+  ['bell', Bell],
+  ['bell-ring', BellRing],
+  ['bell-off', BellOff],
+  ['siren', Siren],
+  ['flame', Flame],
+  ['fire-extinguisher', FireExtinguisher],
+  ['thermometer', Thermometer],
+  ['droplets', Droplets],
+  ['wind', Wind],
+  ['fan', Fan],
+  ['zap', Zap],
+  ['zap-off', ZapOff],
+  ['plug', Plug],
+  ['battery-warning', BatteryWarning],
+  ['lightbulb', Lightbulb],
+  ['lightbulb-off', LightbulbOff],
+  ['wifi', Wifi],
+  ['wifi-off', WifiOff],
+  ['server', Server],
+  ['monitor', Monitor],
+  ['phone', Phone],
+  ['mic', Mic],
+  ['volume-2', Volume2],
+  ['user', User],
+  ['users', Users],
+  ['accessibility', Accessibility],
+  ['car', Car],
+  ['truck', Truck],
+  ['square-parking', SquareParking],
+  ['building', Building],
+  ['arrow-up-down', ArrowUpDown],
+  ['log-in', LogIn],
+  ['log-out', LogOut],
+  ['map-pin', MapPin],
+  ['info', Info],
+  ['triangle-alert', TriangleAlert],
+  ['octagon-alert', OctagonAlert],
+  ['circle-check', CircleCheck],
+  ['circle-x', CircleX],
+  ['ban', Ban],
+  ['shield', Shield],
+  ['shield-alert', ShieldAlert],
+  ['eye', Eye],
+  ['eye-off', EyeOff],
+  ['wrench', Wrench],
+  ['power', Power],
+  ['heart-pulse', HeartPulse],
+  ['package', Package],
+  ['footprints', Footprints],
+]);
+export const iconNames = [...icons.keys()];
+export const isIcon = (name: string | undefined): name is string => name !== undefined && icons.has(name);
+
+const scheme = 'icon:';
+/** Names an icon in a colour as `createPictures` takes it. */
+export const iconPath = (name: string, colour: string) => `${scheme}${name}/${colour}`;
+
+/** The SVG of an icon named by `iconPath`; `undefined` for any other path and for an icon that is not known. */
+export function iconSource(path: string): string | undefined {
+  const end = path.indexOf('/');
+  const icon = path.startsWith(scheme) ? icons.get(path.slice(scheme.length, end)) : undefined;
+  if (icon === undefined) {
+    return undefined;
+  }
+  // What a plan has as a colour may be anything.
+  const colour = path.slice(end + 1);
+  const color = /^[#\w\s(),.%/-]+$/.test(colour) ? colour : '#888888';
+  // Larger than on the plan, so that it stays sharp when that is enlarged.
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  flushSync(() => {
+    root.render(createElement(icon, { size: 192, color }));
+  });
+  const source = host.innerHTML;
+  root.unmount();
+  return source;
+}

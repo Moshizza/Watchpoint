@@ -1,4 +1,5 @@
 import type { ApiClient } from '@watchpoint/api-client';
+import { iconSource } from './icons.ts';
 
 /** Pictures nobody draws are kept up to this many, the last used first. */
 export const idleLimit = 200;
@@ -59,6 +60,10 @@ export function createPictures(
 
   const load = async (path: string, vector: boolean): Promise<CanvasImageSource | undefined> => {
     try {
+      const icon = iconSource(path);
+      if (icon !== undefined) {
+        return await drawing(icon);
+      }
       const { blob } = await api.download('GET', path);
       return vector || blob.type === 'image/svg+xml' ? await svg(blob) : await createImageBitmap(blob);
     } catch {

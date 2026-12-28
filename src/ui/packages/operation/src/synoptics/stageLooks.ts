@@ -1,3 +1,4 @@
+import { iconPath, isIcon } from './icons.ts';
 import Konva from 'konva';
 import type { DrawItem } from './drawList.ts';
 import { lighten, set } from './konvaKit.ts';
@@ -69,8 +70,14 @@ export function createStageLooks({ options, pictures, elements, drawn, isShown }
           ...(look.state === 'unknown' ? { dash: [4, 3] } : {}),
         }),
       );
-      if (look.symbol !== undefined) {
-        const picture = pictures.hold(symbolPath(look.symbol, look.state), true);
+      // The icon of a rule goes before the symbol; one that is not known does not take it away.
+      const path = isIcon(look.icon)
+        ? iconPath(look.icon, colour)
+        : look.symbol === undefined
+          ? undefined
+          : symbolPath(look.symbol, look.state);
+      if (path !== undefined) {
+        const picture = pictures.hold(path, true);
         release = picture.release;
         const image = new Konva.Image({
           x: -half,

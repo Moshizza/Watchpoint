@@ -127,6 +127,7 @@ export function RulesPanel(props: {
         <RuleDialog
           title={t(`config.synoptics.rules.${open.kind === 'visible' ? 'visible' : 'one'}`)}
           kinds={kinds}
+          withIcon={props.element.type === 'device'}
           bound={bound}
           rule={open.kind === 'visible' ? { when: shown } : open.index === undefined ? undefined : rules[open.index]}
           conditionOnly={open.kind === 'visible'}

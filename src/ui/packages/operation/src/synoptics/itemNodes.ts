@@ -1,5 +1,6 @@
 import Konva from 'konva';
 import type { DrawItem, Paint, Shape } from './drawList.ts';
+import { iconPath } from './icons.ts';
 import { lighten, set } from './konvaKit.ts';
 import type { PictureNodes } from './pictureNodes.ts';
 import { filePath, symbolPath } from './pictures.ts';
@@ -141,6 +142,14 @@ export function createItemNodes(options: StageOptions, pictures: PictureNodes) {
               ),
             ];
       }
+      case 'icon':
+        return [
+          pictures.node(
+            iconPath(shape.icon, paint(shape.fill) ?? ''),
+            { x: 0, y: 0, width: shape.w, height: shape.h },
+            true,
+          ),
+        ];
       case 'picture':
         return [pictures.node(filePath(shape.file), { x: 0, y: 0, width: shape.w, height: shape.h })];
     }

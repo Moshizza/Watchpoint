@@ -1709,7 +1709,8 @@
           "data": "بيانات جهاز",
           "camera": "مجال رؤية الكاميرا",
           "command": "زر أمر",
-          "automation": "زر أتمتة"
+          "automation": "زر أتمتة",
+          "icon": "أيقونة"
         },
         "how": {
           "box": "اسحب من زاوية إلى أخرى، أو اضغط Enter للوضع في الوسط. ‏Shift: أضلاع متساوية. ‏Escape: إيقاف.",
@@ -1785,7 +1786,8 @@
           "title": "الخطوط"
         },
         "camera": "الكاميرا",
-        "emptyAsked": "ما يُترك فارغًا يُطلب عند الضغط على الزر."
+        "emptyAsked": "ما يُترك فارغًا يُطلب عند الضغط على الزر.",
+        "newIcon": "أيقونة جديدة"
       },
       "arrange": {
         "title": "الترتيب",
@@ -1987,7 +1989,8 @@
           "stroke": "الخط",
           "blink": "يومض",
           "badge": "شارة",
-          "visibility": "مخفي أو ظاهر"
+          "visibility": "مخفي أو ظاهر",
+          "icon": "الأيقونة"
         },
         "noNumber": "اكتب رقمًا.",
         "needsEffect": "اختر ما يتغير عندما يتحقق الشرط."
@@ -1998,6 +2001,78 @@
         "from": "الحد {number, number} ابتداءً من",
         "colour": "لون الحد {number, number}",
         "remove": "إزالة الحد {number, number}"
+      },
+      "icons": {
+        "title": "الأيقونة",
+        "none": "كالمعتاد",
+        "other": "الأيقونة {name} ليست من بين هذه. تبقى إلى أن تختار غيرها.",
+        "door-open": "باب مفتوح",
+        "door-closed": "باب مغلق",
+        "door-closed-locked": "باب مقفل",
+        "lock": "قفل",
+        "lock-open": "قفل مفتوح",
+        "key-round": "مفتاح",
+        "cctv": "كاميرا مراقبة",
+        "video": "فيديو",
+        "video-off": "لا فيديو",
+        "bell": "جرس",
+        "bell-ring": "جرس يرن",
+        "bell-off": "جرس صامت",
+        "siren": "صفارة إنذار",
+        "flame": "حريق",
+        "fire-extinguisher": "طفاية حريق",
+        "thermometer": "درجة الحرارة",
+        "droplets": "ماء",
+        "wind": "هواء",
+        "fan": "مروحة",
+        "zap": "كهرباء",
+        "zap-off": "انقطاع الكهرباء",
+        "plug": "قابس",
+        "battery-warning": "بطارية ضعيفة",
+        "lightbulb": "ضوء",
+        "lightbulb-off": "ضوء مطفأ",
+        "wifi": "لاسلكي",
+        "wifi-off": "لا اتصال لاسلكي",
+        "server": "خادم",
+        "monitor": "شاشة",
+        "phone": "هاتف",
+        "mic": "ميكروفون",
+        "volume-2": "مكبر صوت",
+        "user": "شخص",
+        "users": "أشخاص",
+        "accessibility": "مهيأ لذوي الإعاقة",
+        "car": "سيارة",
+        "truck": "شاحنة",
+        "square-parking": "موقف سيارات",
+        "building": "مبنى",
+        "arrow-up-down": "مصعد",
+        "log-in": "مدخل",
+        "log-out": "مخرج",
+        "map-pin": "مكان",
+        "info": "معلومات",
+        "triangle-alert": "تحذير",
+        "octagon-alert": "خطر",
+        "circle-check": "سليم",
+        "circle-x": "غير سليم",
+        "ban": "ممنوع",
+        "shield": "محمي",
+        "shield-alert": "حماية مخترقة",
+        "eye": "مرئي",
+        "eye-off": "غير مرئي",
+        "wrench": "صيانة",
+        "power": "مفتاح تشغيل",
+        "heart-pulse": "إسعافات أولية",
+        "package": "طرد",
+        "footprints": "حركة"
+      },
+      "symbols": {
+        "symbol": "الرمز",
+        "ofType": "رمز نوعه",
+        "ofSite": "رمز من رموز الموقع",
+        "none": "لا شيء",
+        "keep": "الاحتفاظ بها رمزًا للموقع، لكل المخططات",
+        "notRead": "تعذرت قراءة الرموز.",
+        "noSymbol": "الرمز صورة PNG أو SVG لا تتجاوز 1 ميغابايت."
       }
     },
     "locks": {

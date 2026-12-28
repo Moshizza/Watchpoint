@@ -296,6 +296,50 @@ describe('plan stage', () => {
     stage.destroy();
   });
 
+  it('SYN-U-361 draws an icon as a picture, one it does not know as a mark, and the icon of a rule in place of the symbol', async () => {
+    const asked: string[] = [];
+    const picture = document.createElement('canvas');
+    const pictures: Pictures = {
+      hold: (path) => {
+        asked.push(path);
+        return { image: Promise.resolve(picture), release: () => undefined };
+      },
+      close: () => undefined,
+    };
+    const { stage } = setup(undefined, undefined, false, pictures);
+    stage.show(
+      scene(
+        items([
+          { type: 'icon', icon: 'flame', colour: '#ff0000', w: 40, h: 30 },
+          { type: 'icon', icon: 'no-such-icon' },
+          { type: 'device', device: 'd', symbol: 'ac.door', size: 40 },
+        ]),
+      ),
+    );
+    expect(asked[0]).toBe('icon:flame/#ff0000');
+    expect(stage.konva.findOne<Konva.Group>('#e0')?.findOne('Image')?.size()).toEqual({ width: 40, height: 30 });
+    expect(stage.konva.findOne<Konva.Group>('#e1')?.findOne('Ellipse')).toBeDefined();
+    const look: LiveLook = {
+      state: 'alarm',
+      fill: undefined,
+      stroke: undefined,
+      badge: undefined,
+      blink: false,
+      visible: true,
+      symbol: 'ac.door',
+      text: undefined,
+      noReading: false,
+    };
+    asked.length = 0;
+    stage.apply(new Map([['e2', { ...look, icon: 'door-open' }]]));
+    // In the colour of the state, which its ring has too.
+    expect(asked).toEqual(['icon:door-open/#000000']);
+    stage.apply(new Map([['e2', { ...look, icon: 'no-such-icon' }]]));
+    expect(asked.at(-1)).toBe('/api/v1/symbols/ac.door/alarm.svg');
+    await Promise.resolve();
+    stage.destroy();
+  });
+
   it('SYN-U-344 turns the view of a camera to its azimuth: 0 is up, and it goes clockwise', () => {
     const { stage } = setup();
     stage.show(

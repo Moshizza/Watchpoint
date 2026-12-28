@@ -60,6 +60,8 @@ export function useCommandPrompt(
   const [reason, setReason] = useState('');
   // ConfirmDialog closes itself after onConfirm: that close must not count as a cancel.
   const confirmed = useRef(false);
+  /** What started it: the form in between is gone when the confirmation closes. */
+  const origin = useRef<HTMLElement>(null);
 
   const reset = () => {
     setPhase('idle');
@@ -98,6 +100,7 @@ export function useCommandPrompt(
   };
 
   const start = () => {
+    origin.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const defaults = { ...parameterDefaults(available), ...fixed.preset };
     setValues(defaults);
     // Nothing is asked for when the button fixes every argument.
@@ -164,6 +167,7 @@ export function useCommandPrompt(
 
       <ConfirmDialog
         open={phase === 'confirm'}
+        returnFocusTo={() => origin.current}
         onOpenChange={(open) => {
           if (!open && !confirmed.current) {
             reset();

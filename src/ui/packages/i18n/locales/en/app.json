@@ -1709,7 +1709,8 @@
           "data": "Device data",
           "camera": "Camera view",
           "command": "Command button",
-          "automation": "Automation button"
+          "automation": "Automation button",
+          "icon": "Icon"
         },
         "how": {
           "box": "Drag from corner to corner, or press Enter to put one into the middle. Shift: equal sides. Escape: stop.",
@@ -1785,7 +1786,8 @@
           "title": "Lines"
         },
         "camera": "Camera",
-        "emptyAsked": "What is left empty is asked for when the button is pressed."
+        "emptyAsked": "What is left empty is asked for when the button is pressed.",
+        "newIcon": "New icon"
       },
       "arrange": {
         "title": "Arrange",
@@ -1987,7 +1989,8 @@
           "stroke": "line",
           "blink": "blinks",
           "badge": "badge",
-          "visibility": "hidden or shown"
+          "visibility": "hidden or shown",
+          "icon": "icon"
         },
         "noNumber": "Write a number.",
         "needsEffect": "Choose what changes when the condition holds."
@@ -1998,6 +2001,78 @@
         "from": "Limit {number, number} from",
         "colour": "Colour of limit {number, number}",
         "remove": "Remove limit {number, number}"
+      },
+      "icons": {
+        "title": "Icon",
+        "none": "As ever",
+        "other": "The icon {name} is not among these. It stays until you choose another one.",
+        "door-open": "Open door",
+        "door-closed": "Closed door",
+        "door-closed-locked": "Locked door",
+        "lock": "Lock",
+        "lock-open": "Open lock",
+        "key-round": "Key",
+        "cctv": "Surveillance camera",
+        "video": "Video",
+        "video-off": "No video",
+        "bell": "Bell",
+        "bell-ring": "Ringing bell",
+        "bell-off": "Silent bell",
+        "siren": "Siren",
+        "flame": "Fire",
+        "fire-extinguisher": "Fire extinguisher",
+        "thermometer": "Temperature",
+        "droplets": "Water",
+        "wind": "Air",
+        "fan": "Fan",
+        "zap": "Electricity",
+        "zap-off": "No electricity",
+        "plug": "Plug",
+        "battery-warning": "Battery low",
+        "lightbulb": "Light",
+        "lightbulb-off": "Light off",
+        "wifi": "Wireless",
+        "wifi-off": "No wireless",
+        "server": "Server",
+        "monitor": "Screen",
+        "phone": "Telephone",
+        "mic": "Microphone",
+        "volume-2": "Loudspeaker",
+        "user": "Person",
+        "users": "People",
+        "accessibility": "Accessible",
+        "car": "Car",
+        "truck": "Lorry",
+        "square-parking": "Parking",
+        "building": "Building",
+        "arrow-up-down": "Lift",
+        "log-in": "Entrance",
+        "log-out": "Exit",
+        "map-pin": "Place",
+        "info": "Information",
+        "triangle-alert": "Warning",
+        "octagon-alert": "Danger",
+        "circle-check": "In order",
+        "circle-x": "Not in order",
+        "ban": "Forbidden",
+        "shield": "Protected",
+        "shield-alert": "Protection broken",
+        "eye": "Seen",
+        "eye-off": "Not seen",
+        "wrench": "Maintenance",
+        "power": "Switch",
+        "heart-pulse": "First aid",
+        "package": "Parcel",
+        "footprints": "Motion"
+      },
+      "symbols": {
+        "symbol": "Symbol",
+        "ofType": "That of its type",
+        "ofSite": "Symbol of the site",
+        "none": "None",
+        "keep": "Keep it as a symbol of the site, for every plan",
+        "notRead": "The symbols could not be read.",
+        "noSymbol": "A symbol is a PNG or SVG picture of at most 1 MB."
       }
     },
     "locks": {
