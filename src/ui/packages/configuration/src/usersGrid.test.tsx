@@ -215,6 +215,44 @@ describe('users grid', () => {
   });
 });
 
+describe('script users', () => {
+  it('UIF-U-216 a script user is made with a name and a login, and gets its rights next', async () => {
+    const h = await renderUsers({ initialEntries: ['/config/users'] });
+    const typing = userEvent.setup();
+    await typing.click(await screen.findByRole('button', { name: 'New script user…' }));
+    const dialog = within(await screen.findByTestId('new-script-user'));
+    const create = dialog.getByRole('button', { name: 'Create' });
+    expect(create.hasAttribute('disabled')).toBe(true);
+    await typing.type(dialog.getByLabelText('Name'), 'Night robot');
+    await typing.type(dialog.getByLabelText('Login'), usersData[0]?.login ?? '');
+    await typing.click(create);
+    // The service says what is wrong, and what was typed stays.
+    expect(plain((await dialog.findByRole('alert')).textContent)).toContain('is already used');
+    await typing.clear(dialog.getByLabelText('Login'));
+    await typing.type(dialog.getByLabelText('Login'), 'night-robot');
+    await typing.click(create);
+    expect((await screen.findByTestId('script-chip')).textContent).toBe('Script user');
+    expect(h.server.requests.findLast((r) => r.method === 'POST')?.body).toEqual({
+      login: 'night-robot',
+      displayName: 'Night robot',
+      kind: 'script',
+      authSource: 'none',
+    });
+    const tabs = within(screen.getByRole('tablist', { name: 'User sections' })).getAllByRole('tab');
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Identity', 'Groups', 'Rights', 'Audit']);
+    expect(tabs[2]?.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('UIF-U-216 the button is only for who may change users and their rights', async () => {
+    await renderUsers({
+      initialEntries: ['/config/users'],
+      permissions: ['config.users.view', 'config.users.edit', 'config.rights.view'],
+    });
+    await screen.findByRole('button', { name: 'Action on a group…' });
+    expect(screen.queryByRole('button', { name: 'New script user…' })).toBeNull();
+  });
+});
+
 describe('user editor', () => {
   it('UIF-U-093 user editor identity tab; directory users read-only fields', async () => {
     const h = await renderUsers({ initialEntries: ['/config/users/u2'] });

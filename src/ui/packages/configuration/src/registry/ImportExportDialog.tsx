@@ -38,8 +38,27 @@ export function saveFile(blob: Blob, fileName: string): void {
   URL.revokeObjectURL(url);
 }
 
+/** How often the first line has a sign outside quotes. */
+function inFirstLine(text: string, sign: string): number {
+  let [count, quoted] = [0, false];
+  for (const c of text) {
+    if (c === '"') {
+      quoted = !quoted;
+    } else if (!quoted && (c === '\n' || c === '\r')) {
+      break;
+    } else if (!quoted && c === sign) {
+      count += 1;
+    }
+  }
+  return count;
+}
+export const hasSemicolons = (text: string) => inFirstLine(text, ';') > 0;
+
+/** What parts the cells of a file, one sign for all of it: as the server finds it (CFG `TableFiles`). */
+const separatorOf = (text: string) => (inFirstLine(text, ';') > inFirstLine(text, ',') ? ';' : ',');
+
 /** RFC 4180 CSV (quoted fields, doubled quotes, CRLF or LF) for the import preview. */
-export function parseCsv(text: string): string[][] {
+export function parseCsv(text: string, separator: ',' | ';' = separatorOf(text)): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
   let field = '';
@@ -58,7 +77,7 @@ export function parseCsv(text: string): string[][] {
       }
     } else if (c === '"') {
       quoted = true;
-    } else if (c === ',' || c === ';') {
+    } else if (c === separator) {
       row.push(field);
       field = '';
     } else if (c === '\n' || c === '\r') {

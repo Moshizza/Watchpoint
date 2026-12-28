@@ -229,6 +229,23 @@ export function registryApi(api: ApiClient) {
       } while (cursor !== null && found.length < limit);
       return found.slice(0, limit);
     },
+    /** The first devices that `wanted` keeps, at most `limit`; `more` when there may be others after them. */
+    firstDevices: async (
+      filters: DeviceFilters,
+      limit: number,
+      wanted: (device: DeviceRecord) => boolean,
+    ): Promise<{ devices: DeviceRecord[]; more: boolean }> => {
+      const found: DeviceRecord[] = [];
+      let cursor: string | null = null;
+      do {
+        const answer: RegistryPage<DeviceRecord> = await get<RegistryPage<DeviceRecord>>(
+          `/api/v1/devices?${deviceSearch(filters, { limit: maxPageSize, ...(cursor === null ? {} : { cursor }) })}`,
+        );
+        found.push(...answer.items.filter(wanted));
+        cursor = answer.nextCursor;
+      } while (cursor !== null && found.length < limit);
+      return { devices: found.slice(0, limit), more: cursor !== null || found.length > limit };
+    },
     device: (id: string) => get<DeviceRecord>(`/api/v1/devices/${enc(id)}`),
     /** Quick edit (JSON merge patch, REG §11): `200`, or `202 { draftId }` when approval is required. */
     /** The device type's definition (MDL `GET /types/{id}/versions/{version}`): its attribute schema. */

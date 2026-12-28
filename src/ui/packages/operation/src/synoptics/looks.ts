@@ -2,6 +2,7 @@ import type { AggregateCounts, DeviceStateView } from '@watchpoint/live';
 import { formatWpValue, worstState, type OverallState, type WpValue } from '@watchpoint/model';
 import { lookOf, type Evaluate, type Known, type Scalar } from './appearance.ts';
 import type { DrawItem } from './drawList.ts';
+import { levelOf, type Level } from './levels.ts';
 import type { Trend } from './series.ts';
 
 /** How one item is drawn now. */
@@ -21,6 +22,8 @@ export interface LiveLook {
   readonly noReading: boolean;
   /** Of a sparkline: its line, when the server gives its history. */
   readonly trend?: Trend | undefined;
+  /** Of a gauge and a bar: how far it is filled; nothing without a reading that is a number. */
+  readonly level?: Level | undefined;
 }
 
 export interface LiveData {
@@ -58,6 +61,18 @@ function current(device: DeviceStateView, path: string): WpValue | undefined {
 
 const calm: ReadonlySet<OverallState> = new Set(['normal', 'normalActive']);
 
+/** The state a device is shown in. One that cannot be reached is not calm, whatever it last said. */
+function stateOf(own: DeviceStateView | undefined): OverallState {
+  const state = own?.overall ?? 'unknown';
+  return own?.isStale === true && calm.has(state) ? 'unknown' : state;
+}
+
+/** What rules may ask of a device. */
+export const knownOf = (own: DeviceStateView | undefined, state = stateOf(own)): Known | undefined =>
+  own === undefined && state === 'unknown'
+    ? undefined
+    : { state, property: (path) => (own === undefined ? undefined : scalar(current(own, path))) };
+
 /** The looks of the items that live data drives, by item id. */
 export function looksOf(
   items: readonly DrawItem[],
@@ -77,13 +92,10 @@ export function looksOf(
       continue;
     }
     const own = device(item.device);
-    // A device that cannot be reached is not calm, whatever it last said.
-    let state: OverallState = own?.overall ?? 'unknown';
-    if (own?.isStale === true && calm.has(state)) {
-      state = 'unknown';
-    }
+    let state = stateOf(own);
     let text: string | undefined;
     let noReading = false;
+    let level: Level | undefined;
     if (item.members.length > 0) {
       state = worstState(item.members.map((m) => device(m)?.overall ?? 'unknown'));
     } else if (item.location !== undefined) {
@@ -102,16 +114,13 @@ export function looksOf(
       const value = own === undefined ? undefined : current(own, property);
       // No current reading is a dash, never a zero or the last number.
       noReading = value === undefined;
+      level = item.range === undefined ? undefined : levelOf(item.range, scalar(value));
       text =
         value === undefined
           ? '—'
           : `${prefix}${formatWpValue(value, decimals === undefined ? undefined : { decimals }, data.culture)}${suffix}`;
     }
-    const known: Known | undefined =
-      own === undefined && state === 'unknown'
-        ? undefined
-        : { state, property: (path) => (own === undefined ? undefined : scalar(current(own, path))) };
-    const look = lookOf(item, known, evaluate(item));
+    const look = lookOf(item, knownOf(own, state), evaluate(item));
     looks.set(item.id, {
       state,
       fill: look.fill,
@@ -122,6 +131,7 @@ export function looksOf(
       symbol: item.symbol ?? own?.typeId,
       text,
       noReading,
+      level,
       trend: data.connected ? data.trends?.get(item.id) : undefined,
     });
   }

@@ -17,7 +17,7 @@ public static class ModelEndpoints
     /// <summary>Headers of a symbol (MOD §7): a symbol is untrusted package content.</summary>
     public const string SymbolContentSecurityPolicy = "default-src 'none'; style-src 'unsafe-inline'";
 
-    private static readonly JsonSerializerOptions _json = CreateJson();
+    internal static readonly JsonSerializerOptions Json = CreateJson();
 
     /// <summary>Maps the model endpoints.</summary>
     /// <param name="endpoints">The route builder.</param>
@@ -50,7 +50,7 @@ public static class ModelEndpoints
 
         var items = catalog.List(query).Select(t => new TypeSummaryDto(new TypeRefDto(t.Ref.Id.Value, t.Ref.Version.ToString()), Camel(t.Role), Camel(t.Category),
             t.Source, t.Display.Icon, [.. t.Capabilities.Keys.Select(k => k.Value)])).ToList();
-        return Results.Json(new PageDto<TypeSummaryDto>(items, null), _json);
+        return Results.Json(new PageDto<TypeSummaryDto>(items, null), Json);
     }
 
     private static IResult GetTypeDefinition(string id, string version, [FromServices] ITypeCatalog catalog)
@@ -60,7 +60,7 @@ public static class ModelEndpoints
             return HttpResults.Problem(CommonErrors.ValidationFailed([FieldError.Create("/path", error.Code)]));
         }
 
-        return HttpResults.From(catalog.Get(new TypeRef(typeId, semVersion)), t => Results.Json(t, _json));
+        return HttpResults.From(catalog.Get(new TypeRef(typeId, semVersion)), t => Results.Json(t, Json));
     }
 
     private static IResult GetCapability(string id, string version, [FromServices] ITypeCatalog catalog)
@@ -70,7 +70,7 @@ public static class ModelEndpoints
             return HttpResults.Problem(CommonErrors.ValidationFailed([FieldError.Create("/path", error.Code)]));
         }
 
-        return HttpResults.From(catalog.GetCapability(capabilityId, semVersion), c => Results.Json(c, _json));
+        return HttpResults.From(catalog.GetCapability(capabilityId, semVersion), c => Results.Json(c, Json));
     }
 
     private static IResult GetSymbol(string symbolId, string state, HttpContext http, [FromServices] ITypeResources resources)
@@ -138,6 +138,7 @@ public static class ModelEndpoints
     {
         var options = new JsonSerializerOptions(ApiJson.Options);
         options.Converters.Add(new SemVersionConverter());
+        options.Converters.Add(new ParameterSchemaConverter());
         options.MakeReadOnly();
         return options;
     }
@@ -148,6 +149,15 @@ public static class ModelEndpoints
             SemVersion.TryParse(reader.GetString(), out var v) ? v : throw new JsonException("Invalid semantic version.");
 
         public override void Write(Utf8JsonWriter writer, SemVersion value, JsonSerializerOptions options) => writer.WriteStringValue(value.ToString());
+    }
+
+    /// <summary>A schema as it is written in the type, which is how clients read it, and not the two forms this class holds it in.</summary>
+    private sealed class ParameterSchemaConverter : System.Text.Json.Serialization.JsonConverter<ParameterSchema>
+    {
+        public override ParameterSchema Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            new(JsonElement.ParseValue(ref reader));
+
+        public override void Write(Utf8JsonWriter writer, ParameterSchema value, JsonSerializerOptions options) => value.RawElement.WriteTo(writer);
     }
 
     internal sealed record TypeRefDto(string Id, string Version);

@@ -251,6 +251,71 @@ describe('plan stage', () => {
     stage.destroy();
   });
 
+  it('SYN-U-343 fills a bar and a gauge as far as the reading goes, and leaves them empty without one', () => {
+    const { stage } = setup();
+    const of = { device: 'd', property: 'a.b', w: 108, h: 60 };
+    stage.show(
+      scene(
+        items([
+          { type: 'bar', ...of },
+          { type: 'gauge', ...of },
+        ]),
+      ),
+    );
+    const look: LiveLook = {
+      state: 'normal',
+      fill: undefined,
+      stroke: undefined,
+      badge: undefined,
+      blink: false,
+      visible: true,
+      symbol: undefined,
+      text: '25',
+      noReading: false,
+      level: { part: 0.25, colour: '#ff0000' },
+    };
+    const parts = (id: string, shape: string) => stage.konva.findOne<Konva.Group>(id)?.find<Konva.Shape>(shape) ?? [];
+    const show = (now: LiveLook) =>
+      stage.apply(
+        new Map([
+          ['e0', now],
+          ['e1', now],
+        ]),
+      );
+    show(look);
+    // Its box, the whole way and what of it is reached.
+    expect(parts('#e0', 'Rect').map((r) => r.width())).toEqual([108, 100, 25]);
+    expect(parts('#e0', 'Rect')[2]?.fill()).toBe('#ff0000');
+    expect(parts('#e1', 'Arc').map((a) => (a as Konva.Arc).angle())).toEqual([180, 45]);
+    // From the left over the top.
+    expect(parts('#e1', 'Arc').map((a) => a.rotation())).toEqual([180, 180]);
+
+    show({ ...look, text: '—', noReading: true, level: undefined });
+    expect(parts('#e0', 'Rect').map((r) => r.width())).toEqual([108, 100]);
+    expect(parts('#e1', 'Arc').map((a) => (a as Konva.Arc).angle())).toEqual([180]);
+    stage.destroy();
+  });
+
+  it('SYN-U-344 turns the view of a camera to its azimuth: 0 is up, and it goes clockwise', () => {
+    const { stage } = setup();
+    stage.show(
+      scene(
+        items([
+          { type: 'cameraCone', device: 'd', azimuth: 0, fov: 60 },
+          { type: 'cameraCone', device: 'd', azimuth: 90, fov: 60 },
+          { type: 'cameraCone', device: 'd', fov: 60 },
+        ]),
+      ),
+    );
+    const middle = (id: string) => {
+      const wedge = stage.konva.findOne<Konva.Group>(id)?.findOne<Konva.Wedge>('Wedge');
+      return (wedge?.rotation() ?? NaN) + (wedge?.angle() ?? NaN) / 2;
+    };
+    // An angle of the drawing is measured from the right.
+    expect(['#e0', '#e1', '#e2'].map(middle)).toEqual([-90, 0, 0]);
+    stage.destroy();
+  });
+
   it('SYN-U-040 takes a click, a double click and no right click on an element that does something only', () => {
     const activated = vi.fn();
     const { stage } = setup(undefined, undefined, false, undefined, activated);
