@@ -4946,7 +4946,22 @@
     "noReading": "no current value",
     "notInView": "not in view",
     "alarms": "{count, plural, one {# alarm} other {# alarms}}",
-    "faults": "{count, plural, one {# fault} other {# faults}}"
+    "faults": "{count, plural, one {# fault} other {# faults}}",
+    "automation": {
+      "ask": "Start {name}?",
+      "start": "Start",
+      "started": "Started.",
+      "gone": "This automation is not there any more, or you may not see it.",
+      "off": "This automation is switched off.",
+      "notByHand": "This automation is not one that is started by hand.",
+      "broken": "This automation cannot run as it is configured now.",
+      "notAllowed": "You may not start this automation.",
+      "asked": "Asked to start. Waiting for the answer…",
+      "queued": "It waits for its turn: another run is not finished yet.",
+      "skipped": "It was not started.",
+      "unfinished": "It started, but did not finish.",
+      "identity": "The user the automation acts as cannot be used, or may not do this."
+    }
   },
   "video": {
     "title": "Video",

@@ -4946,7 +4946,22 @@
     "noReading": "pas de valeur actuelle",
     "notInView": "hors de la vue",
     "alarms": "{count, plural, one {# alarme} other {# alarmes}}",
-    "faults": "{count, plural, one {# défaut} other {# défauts}}"
+    "faults": "{count, plural, one {# défaut} other {# défauts}}",
+    "automation": {
+      "ask": "Démarrer {name} ?",
+      "start": "Démarrer",
+      "started": "Démarrée.",
+      "gone": "Cette automatisation n’existe plus, ou vous ne pouvez pas la voir.",
+      "off": "Cette automatisation est désactivée.",
+      "notByHand": "Cette automatisation ne se démarre pas à la main.",
+      "broken": "Cette automatisation ne peut pas s’exécuter telle qu’elle est configurée.",
+      "notAllowed": "Vous ne pouvez pas démarrer cette automatisation.",
+      "asked": "Démarrage demandé. En attente de la réponse…",
+      "queued": "Elle attend son tour : une autre exécution n’est pas terminée.",
+      "skipped": "Elle n’a pas été démarrée.",
+      "unfinished": "Elle a démarré, mais ne s’est pas terminée.",
+      "identity": "L’utilisateur au nom duquel l’automatisation agit ne peut pas être utilisé ou n’a pas ce droit."
+    }
   },
   "video": {
     "title": "Vidéo",
