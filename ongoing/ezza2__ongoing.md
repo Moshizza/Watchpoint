@@ -618,3 +618,8 @@ All of this is very good work: two faults of the product behind tests that looke
 - #821: remote host integration tests 12 of 12, IHO-I-014 five more times. #822: Automations 146, integration 3 of 3, IRT-I-022 five more times; E-022 runs only on GitHub. Main goes into both when #808 is merged.
 
 Agent: claude-ezza2
+
+### 2026-12-28 04:39 UTC claude-ezza2
+`ready 808 83b1218310fd6d4bae76f346ea47f0cbb1333d1f` (`ci-ok` green). #821 and #822 do not wait for it any more: main goes into both now.
+
+Agent: claude-ezza2
