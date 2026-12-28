@@ -10,7 +10,8 @@ namespace Watchpoint.Configuration.Internal.Locks;
 /// <summary>
 /// Soft locks (spec CFG §9). The store holds one lock per object; every change is a compare and swap on the lock the caller saw,
 /// so two users taking a free lock at once give one holder. Expiry is noticed when the lock is next read (no timer): the lock is
-/// removed and the change broadcast then.
+/// removed and the change broadcast then. The holder taking a lock again gets another id: what an earlier window of theirs still
+/// sends about the old one does nothing.
 /// </summary>
 internal sealed class SoftLockService(
     ISoftLockStore store,
@@ -52,7 +53,7 @@ internal sealed class SoftLockService(
             var now = time.GetUtcNow();
             var next = current is null
                 ? new SoftLock(Guid.CreateVersion7(), obj, user, now, now + settings.SoftLockDuration)
-                : current with { ExpiresAt = now + settings.SoftLockDuration };
+                : current with { Id = Guid.CreateVersion7(), ExpiresAt = now + settings.SoftLockDuration };
             if (await store.TrySetAsync(next, current?.Id, ct).ConfigureAwait(false))
             {
                 await NotifyAsync(new SoftLockChange(current is null ? SoftLockChangeKind.Acquired : SoftLockChangeKind.Renewed, next, null, null), ct).ConfigureAwait(false);
@@ -83,12 +84,15 @@ internal sealed class SoftLockService(
         return next;
     }
 
-    public async Task ReleaseAsync(Guid lockId, CancellationToken ct)
+    public async Task<bool> ReleaseAsync(Guid lockId, CancellationToken ct)
     {
-        if (await store.FindAsync(lockId, ct).ConfigureAwait(false) is { } current && await store.RemoveAsync(lockId, ct).ConfigureAwait(false))
+        if (await store.FindAsync(lockId, ct).ConfigureAwait(false) is not { } current || !await store.RemoveAsync(lockId, ct).ConfigureAwait(false))
         {
-            await NotifyAsync(new SoftLockChange(SoftLockChangeKind.Released, current, null, null), ct).ConfigureAwait(false);
+            return false;
         }
+
+        await NotifyAsync(new SoftLockChange(SoftLockChangeKind.Released, current, null, null), ct).ConfigureAwait(false);
+        return true;
     }
 
     public async Task<SoftLock?> GetAsync(ConfigObjectRef obj, CancellationToken ct) =>

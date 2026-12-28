@@ -66,7 +66,7 @@ public sealed class LockTests
         taken.ExpiresAt.ShouldBe(start.AddMinutes(30));
         (await h.Locks.GetAsync(obj, _ct)).ShouldBe(taken);
 
-        // The holder renews it (by id, or by taking it again); the lock keeps its id and start.
+        // The holder renews it: the lock keeps its id and start. Taken again it keeps its start (CFG-U-156).
         h.Time.Advance(TimeSpan.FromMinutes(20));
         var renewed = (await h.Locks.RenewAsync(taken.Id, _ct)).Value;
         renewed.Id.ShouldBe(taken.Id);
@@ -74,7 +74,7 @@ public sealed class LockTests
         renewed.ExpiresAt.ShouldBe(start.AddMinutes(50));
         h.Time.Advance(TimeSpan.FromMinutes(10));
         var again = (await h.Locks.AcquireAsync(obj, Alice, _ct)).Value;
-        again.Id.ShouldBe(taken.Id);
+        again.AcquiredAt.ShouldBe(start);
         again.ExpiresAt.ShouldBe(start.AddMinutes(60));
 
         // Someone else cannot take it while it lasts.
@@ -83,7 +83,7 @@ public sealed class LockTests
         // Not renewed for 30 minutes: it expires, cannot be renewed any more, and someone else can take it.
         h.Time.Advance(TimeSpan.FromMinutes(31));
         (await h.Locks.GetAsync(obj, _ct)).ShouldBeNull();
-        (await h.Locks.RenewAsync(taken.Id, _ct)).ShouldFailWith("config.lock.not_found");
+        (await h.Locks.RenewAsync(again.Id, _ct)).ShouldFailWith("config.lock.not_found");
         var bobs = (await h.Locks.AcquireAsync(obj, Bob, _ct)).Value;
         bobs.Id.ShouldNotBe(taken.Id);
 
@@ -97,6 +97,27 @@ public sealed class LockTests
         (await h.Locks.AcquireAsync(Ref("registry.tag", 2), Alice, _ct)).ShouldFailWith("config.lock.not_supported");
         h.Authorizer.Denied.Add((Bob, "config.synoptics.edit"));
         (await h.Locks.AcquireAsync(obj, Bob, _ct)).ShouldFailWith("common.forbidden");
+    }
+
+    [Fact]
+    public async Task CFG_U_156_The_holder_taking_a_lock_again_gets_a_new_id_and_the_old_one_does_nothing_and_says_so()
+    {
+        var h = NewHarness();
+        var obj = Ref(Synoptic, 1);
+        var first = (await h.Locks.AcquireAsync(obj, Alice, _ct)).Value;
+
+        var second = (await h.Locks.AcquireAsync(obj, Alice, _ct)).Value;
+
+        second.Id.ShouldNotBe(first.Id);
+        second.AcquiredAt.ShouldBe(first.AcquiredAt);
+
+        // A release or renewal of the first window arrives late: the lock of the second one stays as it is.
+        (await h.Locks.ReleaseAsync(first.Id, _ct)).ShouldBeFalse();
+        (await h.Locks.RenewAsync(first.Id, _ct)).ShouldFailWith("config.lock.not_found");
+        (await h.Locks.GetAsync(obj, _ct)).ShouldBe(second);
+        (await h.Locks.RenewAsync(second.Id, _ct)).Value.Id.ShouldBe(second.Id);
+        (await h.Locks.ReleaseAsync(second.Id, _ct)).ShouldBeTrue();
+        (await h.Locks.GetAsync(obj, _ct)).ShouldBeNull();
     }
 
     [Fact]

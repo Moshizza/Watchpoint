@@ -5,6 +5,7 @@ import { DataGrid, ErrorView, PropertyValue, StateBadge, type DataGridColumn, ty
 import { Star } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { inputClass } from '../auth/styles.ts';
+import { dragsDevice } from '../shared/dragDevice.ts';
 import { useErrorText } from '../shared/errors.ts';
 import { deviceTitle, useTypeName, type DeviceRow } from '../shared/names.ts';
 import { useDeviceList, useLocations, useServers, type DeviceListQuery } from '../shared/queries.ts';
@@ -174,7 +175,7 @@ export function DeviceList(props: { scope: Pick<DeviceListQuery, 'location' | 's
         header: t('deviceList.name'),
         accessorFn: (device) => deviceTitle(device, culture),
         cell: ({ row }) => (
-          <span data-device-id={row.original.id}>
+          <span data-device-id={row.original.id} {...dragsDevice(row.original.id)}>
             <TabLink to={`/devices/${row.original.id}`} className="hover:underline">
               {deviceTitle(row.original, culture)}
             </TabLink>

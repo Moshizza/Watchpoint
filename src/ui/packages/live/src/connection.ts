@@ -26,6 +26,12 @@ export function reconnectDelay(attempt: number): number {
   return reconnectDelaysMs[Math.min(attempt, reconnectDelaysMs.length - 1)] ?? 30_000;
 }
 
+/** The node refused a connection because the session has the most it may have (409 `api.live.too_many_connections`, API §8.7). */
+export function isTooMany(error: unknown): boolean {
+  // The SignalR client puts the status of a refused negotiation only into its message.
+  return error instanceof Error && error.message.includes("Status code '409'");
+}
+
 /** Builds the real connection: MessagePack protocol, automatic reconnect, token from the auth provider. */
 export function createHubConnection(request: ConnectionRequest): HubConnectionLike {
   const hub = new HubConnectionBuilder()

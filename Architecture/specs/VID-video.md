@@ -228,17 +228,33 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
 
 ## 8. Video UI (T6.06)
 
-- **VideoPlayer**: requests a ticket, opens WebRTC (go2rtc `webrtc` over WS signalling); fallback
-  to MSE over the same WS when WebRTC fails within 5 s (codec unsupported, UDP blocked); shows
-  status overlays (connecting, reconnecting, no rights, camera offline, source error with plain
-  message); auto-reconnect with backoff; stops when hidden (IntersectionObserver / tab hidden).
-- Stream selection: tile area < 640×360 → Sub, else Main (hysteresis), manual override menu.
-- **Tiles and layouts**: `TileGrid` with layouts 1, 2×2, 3×3, 4×4, 1+5, 1+7, custom (saved in the
-  workspace); drag cameras from trees/search/alarms into tiles; full screen; digital zoom (wheel,
-  pinch) with mini-map; per-tile toolbar (snapshot, replay, playback, PTZ, export, bookmark,
-  audio toggle where allowed).
+- **VideoPlayer** (T6.06a, `operation/src/video`): one camera on one `<video>`. For now in the tab *Video* of a device whose type has the capability `video`, for a
+  person with `video.live`. A tab that is open stays when the right goes and says so.
+  - **Connection**: WebRTC (`recvonly`) over the signalling of §4. When it shows no picture within 5 s, is refused or loses its way, MSE over the same connection, with the codecs the
+    browser says it plays. Nothing playable is `video.codec.unsupported`. Every new try needs a new ticket. No sound is asked for yet.
+  - **States**: `idle` (nobody sees it), `connecting`, `playing`, `waiting` (it asks again by itself), `ended` (only a person begins again, with a button). Each says why in plain words.
+  - **Again by itself**, after 1, 2, 4 … 30 s (± 20 %; from 1 s again after 10 s of pictures): `sessionEnded`, `gatewayLost`, `shutdown`, `unconfirmed`, a connection that was cut, a
+    node that does not answer, `video.camera.offline`, `video.source.failed`, `video.gateway.unavailable`, `video.limit.reached`. **Not by itself**: `rightLost`, `sessionRevoked`,
+    `cameraGone`, `protocol`, a refusal of the ticket, no codec.
+  - **What is shown is live or not there**: the pictures are counted, "connected" says nothing. A picture that stands still for 5 s goes away and the player asks again.
+  - It lets go of the stream as soon as nobody sees it (out of view, page hidden, tab closed, signed out) and empties the element: no picture stays. The ticket and its address are
+    used once and are in no state, cache or log.
+- **Video wall** (T6.06b): `/video` in the navigator for `video.live`, and `/video/{id}` for a layout of the person.
+  - **Shapes** (`wall.ts`): 1, 2×2, 3×3, 4×4, 1+5, 1+7, or own columns and rows up to 6×5 = 30 tiles (`MaxStreamsPerUser` is 32). A camera behind the last tile of a smaller shape comes back
+    with a larger one.
+  - **Kept** in the preferences of the person at this workstation (`video.wall`, `video.layouts`: UIO §5), every change at once: there is no workspace on the server. Only ids of cameras and the
+    names of the layouts. Each window can show another layout. When two windows change the same one, the last change stays.
+  - **Cameras** are dragged from the navigator, the device list, the favourites, the global search and the alarms, and between tiles (they change places), or chosen from a list in the empty tile. A
+    device without video brings the cameras linked to it (REG link `cameraViews`): the first into the tile, the others into the next free ones. Without one the wall says so.
+  - **Stream**: tile area × zoom² < 640×360 → Sub, else Main; back to Sub only below 80 % of that, and a new size counts when it has stayed 0.5 s. The menu *Stream* of the tile overrules it. A
+    camera without a sub stream (`capabilities.subStream`) has Main and no menu. A change is a new ticket: the picture is away for a moment.
+  - **Full screen** of one tile (button, `f`). **Digital zoom** 1–8×: wheel, pinch, drag, `+` `-` `0` and arrows; the mini-map shows which part is seen.
+  - **Toolbar** of the tile: stream, whole picture, full screen, remove. Snapshot, replay, playback, PTZ, export, bookmark and audio come with their parts of T6.06; each only when camera and rights
+    allow it.
+  - Right to left the tiles begin at the right; the picture, the zoom and the mini-map are never mirrored.
+- **Locked screen** (UIO §4.2): every player ends when the screen locks and asks for a new ticket after it.
 - **Linked video**: alarm details and device panels show the device's linked cameras (REG links
-  `camera-for`) automatically, live by default and "play from alarm time − 10 s" button.
+  `cameraViews`) automatically, live by default and "play from alarm time − 10 s" button.
 - **Playback**: timeline (zoomable from 1 min to 7 days) with recordings, motion and bookmarks
   (timeline service, cached per range), play/pause/speed (¼×–16×)/step (when provider supports)/
   go to time; **sync group**: tiles in playback mode can be synchronised (one master clock; other
@@ -405,7 +421,7 @@ Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.vie
 | VID-U-037 | Fallback to MSE after 5 s failure |
 | VID-U-038 | Auto-reconnect with backoff; stop when hidden |
 | VID-U-039 | Stream profile selection with hysteresis; manual override |
-| VID-U-040 | Layouts and custom layout saved in workspace |
+| VID-U-040 | Layouts and custom layout saved in the preferences of the person |
 | VID-U-041 | Drag cameras into tiles from tree/search/alarms |
 | VID-U-042 | Full screen and digital zoom with mini-map |
 | VID-U-043 | Tile toolbar actions gated by capabilities and rights |
@@ -427,7 +443,7 @@ Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.vie
 | VID-U-059 | Mobile client kind: live only |
 | VID-U-060 | Performance: 16 tiles live in desktop (Electron) with sub-streams — CPU budget (benchmark) |
 | VID-I-001 | go2rtc real binary + RTSP test server (`mediamtx` container, MIT) → WebRTC in headless Chromium (Playwright) shows frames |
-| VID-I-002 | H.265 source: WebRTC or MSE fallback per platform matrix (CI Linux; Windows runner): with the player (T6.06) and the trial on real machines |
+| VID-I-002 | H.265 source: WebRTC or MSE fallback per platform matrix: with the [trial on real machines](../tests/real-machines.md); what the player does without a codec is VID-U-037 |
 | VID-I-003 | Ticket replay and expiry through real proxy |
 | VID-I-004 | Gateway crash: streams re-registered, players reconnect |
 | VID-I-005 | PTZ against an ONVIF PTZ simulator (C-RTSP test fixtures): with that connector (T6.07) |

@@ -232,6 +232,8 @@ describe('elements that need more than a place', () => {
               : params['objectId'] === 'renew'
                 ? problem(404, 'config.lock.not_found')
                 : problem(503, 'common.unavailable'),
+          // A lock that is lost is looked up before it is asked for again.
+          'GET /api/v1/config/locks/{type}/{objectId}': () => (held ? lock : new Response(null, { status: 204 })),
         }),
       );
       const dialog = put('Image');

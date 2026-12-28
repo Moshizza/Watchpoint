@@ -8,6 +8,7 @@ Watchpoint.Kernel.Cluster.IWorkOwnership.OnHandover(System.Func<Watchpoint.Kerne
 Watchpoint.Kernel.Cluster.IWorkOwnership.OwnsConnection(Watchpoint.Kernel.Ids.ConnectionId connection) -> bool
 Watchpoint.Kernel.Cluster.IWorkOwnership.OwnsPartition(int partition) -> bool
 Watchpoint.Kernel.Cluster.IWorkOwnership.PartitionFence(int partition) -> ulong?
+Watchpoint.Kernel.Cluster.IWorkOwnership.PartitionLease(int partition) -> ulong?
 Watchpoint.Kernel.Cluster.IWorkOwnership.ReportFencedOut(int partition) -> void
 Watchpoint.Kernel.Cluster.OwnedWork
 Watchpoint.Kernel.Cluster.OwnedWork.Connection.get -> Watchpoint.Kernel.Ids.ConnectionId
