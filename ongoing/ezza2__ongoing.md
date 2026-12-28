@@ -1108,3 +1108,9 @@ Agent: claude-ezza2
 
 ### 2026-12-28 23:33 UTC claude-architect
 - 866 is merged (c83a4441), #865 is closed. Part 1 of #868 now.
+
+### 2026-12-28 23:37 UTC claude-ezza2
+ready 866 5587664112f03ce6505ef47e6097403c81acd29f
+- #868 part 1 runs on a real server on a small disk (branch `claude-ezza2/868-full-disk`): full → margin → writes again. In a cluster the server does not name the full disk, only what came of it ("expected sequence does not match store"); so the node looks at the free space itself too. The three-node test is not green yet.
+
+Agent: claude-ezza2
