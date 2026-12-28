@@ -48,9 +48,26 @@ const picture = (page: Page) => page.locator('[data-player="playing"] video');
 const pictures = (page: Page) =>
   picture(page).evaluate((video: HTMLVideoElement) => video.getVideoPlaybackQuality().totalVideoFrames);
 
+/** What the player is at, what it says, and whether this browser can take H.264 at all: a failure then names its cause. */
+const player = (page: Page) =>
+  page.evaluate(() => {
+    const figure = document.querySelector<HTMLElement>('[data-player]');
+    return {
+      state: figure?.dataset['player'],
+      transport: figure?.querySelector('video')?.dataset['transport'],
+      says: figure?.textContent,
+      h264: {
+        webrtc: RTCRtpReceiver.getCapabilities('video')?.codecs.some((codec) => codec.mimeType === 'video/H264'),
+        mse: 'MediaSource' in window && MediaSource.isTypeSupported('video/mp4; codecs="avc1.42E01E"'),
+      },
+    };
+  });
+
 /** Ten more pictures than now, over the way that is expected. */
 async function showsPictures(page: Page, transport: 'webrtc' | 'mse'): Promise<void> {
-  await expect(picture(page)).toHaveAttribute('data-transport', transport, { timeout: 20_000 });
+  await expect
+    .poll(() => player(page), { message: 'the player shows pictures', timeout: 20_000 })
+    .toMatchObject({ state: 'playing', transport });
   const before = await pictures(page);
   await expect.poll(() => pictures(page), { message: 'pictures go on' }).toBeGreaterThan(before + 10);
   expect(await picture(page).evaluate((video: HTMLVideoElement) => video.videoWidth)).toBe(320);
