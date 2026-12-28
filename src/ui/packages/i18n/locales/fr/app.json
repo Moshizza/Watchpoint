@@ -1584,6 +1584,7 @@
     },
     "locks": {
       "heldBy": "En cours de modification par {user} depuis {since} : lecture seule.",
+      "missing": "Lecture seule : cet objet n’a pas pu être réservé pour vous. Un nouvel essai suit.",
       "takeOver": "Prendre la main",
       "takeOverTitle": "Prendre la main ?",
       "takeOverText": "Le verrou de l’autre utilisateur est levé ; il en est informé avec le motif.",
@@ -4609,5 +4610,24 @@
     "notInView": "hors de la vue",
     "alarms": "{count, plural, one {# alarme} other {# alarmes}}",
     "faults": "{count, plural, one {# défaut} other {# défauts}}"
+  },
+  "video": {
+    "title": "Vidéo",
+    "live": "Vidéo en direct de {camera}",
+    "connecting": "Connexion…",
+    "waiting": "Nouvelle tentative…",
+    "retry": "Réessayer",
+    "transport": {
+      "webrtc": "Direct",
+      "mse": "Direct, avec un léger retard"
+    },
+    "causes": {
+      "interrupted": "La vidéo a été interrompue.",
+      "still": "L’image s’est figée.",
+      "rightLost": "Vous n’avez plus le droit de regarder cette caméra.",
+      "signedOut": "Vous avez été déconnecté.",
+      "cameraGone": "Cette caméra a été supprimée ou est désactivée dans Watchpoint.",
+      "failed": "La vidéo ne peut pas être affichée."
+    }
   }
 }
