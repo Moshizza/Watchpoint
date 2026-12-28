@@ -28,7 +28,6 @@ export type SoftLockState =
  */
 export function useSoftLock(ref: ObjectRef, enabled: boolean, onFree: () => Promise<void>) {
   const { api } = useDrafts();
-  const [state, setState] = useState<SoftLockState>({ kind: 'pending' });
   const [attempt, setAttempt] = useState(0);
   const waited = useRef(false);
   const readAgain = useRef(onFree);
@@ -36,6 +35,16 @@ export function useSoftLock(ref: ObjectRef, enabled: boolean, onFree: () => Prom
     readAgain.current = onFree;
   });
   const { type, id } = ref;
+  // An editor may stay when its address changes to another object: what is known of one lock says nothing about the next.
+  const object = `${type}/${id}`;
+  const [known, setKnown] = useState<{ object: string; state: SoftLockState }>({ object, state: { kind: 'pending' } });
+  const state: SoftLockState = known.object === object ? known.state : { kind: 'pending' };
+  const setState = useCallback(
+    (next: SoftLockState) => {
+      setKnown({ object, state: next });
+    },
+    [object],
+  );
 
   useEffect(() => {
     if (!enabled) {
@@ -148,7 +157,7 @@ export function useSoftLock(ref: ObjectRef, enabled: boolean, onFree: () => Prom
         order.release(lockId);
       }
     };
-  }, [api, type, id, enabled, attempt]);
+  }, [api, type, id, enabled, attempt, setState]);
 
   const takeOver = useCallback(
     async (reason: string) => {
@@ -156,7 +165,7 @@ export function useSoftLock(ref: ObjectRef, enabled: boolean, onFree: () => Prom
       setState({ kind: 'pending' });
       setAttempt((previous) => previous + 1);
     },
-    [api, type, id],
+    [api, type, id, setState],
   );
   return { state: enabled ? state : ({ kind: 'none' } as SoftLockState), takeOver };
 }

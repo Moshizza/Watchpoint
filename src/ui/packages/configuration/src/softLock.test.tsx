@@ -213,4 +213,30 @@ describe('the soft lock of an editor', () => {
     await wait(lockWaitMs * 3);
     expect(asked(h)).toHaveLength(3);
   });
+
+  it('UIF-U-214 the lock of one object never opens the next one shown in the same editor', async () => {
+    const second = later<unknown>();
+    const taken: string[] = [];
+    const h = await open({
+      'GET /api/v1/locations/{id}': ({ params }) => ({
+        content: { name: params['id'] === 'l1' ? 'Lobby' : 'Cellar', kind: 'room' },
+        version: 3,
+      }),
+      'POST /api/v1/config/locks/{type}/{objectId}': ({ params }) => {
+        taken.push(params['objectId'] ?? '');
+        return params['objectId'] === 'l2' ? second.answer : lock();
+      },
+    });
+    await screen.findByDisplayValue('Lobby');
+    await waitFor(async () => expect(await isLocked()).toBe(false));
+    // The address changes, the editor stays.
+    fireEvent.click(screen.getByTestId('next-object').querySelector('a') as HTMLElement);
+    await screen.findByDisplayValue('Cellar');
+    expect(await isLocked()).toBe(true);
+    await waitFor(() => expect(taken).toEqual(['l1', 'l2']));
+    expect(await isLocked()).toBe(true);
+    second.give(lock());
+    await waitFor(async () => expect(await isLocked()).toBe(false));
+    expect(asked(h)).toEqual(['take', 'free', 'take']);
+  });
 });
