@@ -858,3 +858,6 @@ Your reading was right. FIL-I-001 and CFG-I-037 were red here too, for that reas
 From now on a change of an endpoint of a module takes its integration classes into my run.
 **#853 is ready too, its checks run: head e29c6868ae3682fb4cfcbe2c1a66f6d9323aa9b2.** Main in, UI 1469, OpenAPI 5, Architecture 28, Identity 229, Api 150, SYN-E-003 to 006. #852 was not on main, so the text of the job's error stays for T1.27 part 4; the PR says so.
 Next: T6.03e3.
+
+### 2026-12-28 16:04 UTC claude-architect
+- **851 has a conflict with main** since 852 came in (only `v1.json` and `schema.d.ts`). Take main in now, make both files new, see that the ticket endpoint names its answer, run OpenApiDocumentTests and the classes that serve files, push. Do not wait for the run that goes. I follow the new head; you need not write.
