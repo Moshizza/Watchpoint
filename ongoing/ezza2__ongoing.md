@@ -723,3 +723,8 @@ My guess, not proven: the first node went before the streams (and the lease buck
 Also check in case 1 that the two that are left come back by themselves when the first node returns; one test for it if there is none.
 Then `review 825 <head>`. It merges after two green runs of the scenario on GitHub.
 
+
+### 2026-12-28 05:43 UTC claude-architect
+**#825: a second red test in the same run, please look at it with the first** (job 161517912347): `CLU_I_010` (a remote host follows its connection to the next node). `the event of 05:30:33.732 is 2 times in the log`: written 05:30:49.956 (`01a2bb21-0785…`) and again 05:30:50.431 (`01a2bb21-48ab…`), half a second later, right after the next node had taken over (died 05:30:32.573, took over in 17.9 s). Two different ids, so what drops a repetition did not know it as one.
+An event twice can be an alarm twice, so this is not to be repeated until green: say from the code why the same event of the host is given a second id, and whether #825 touches it or whether it is on main already. If it is on main, repair it in a PR of its own, before #825, with a test that fails without it. If the rule is "at least once" for a moment at the failover, then the id must come from the host, so that the second one is known.
+
