@@ -34,6 +34,20 @@ export class FakeLiveHub {
   public serverTimeOffsetMs = 0;
   public status: 'connected' | 'connecting' | 'reconnecting' | 'disconnected' = 'connected';
 
+  private readonly rights = new Set<() => void>();
+
+  onRightsChanged(listener: () => void) {
+    this.rights.add(listener);
+    return () => void this.rights.delete(listener);
+  }
+
+  /** The rights of the person changed: what was read has to be read again. */
+  changeRights() {
+    for (const listener of [...this.rights]) {
+      listener();
+    }
+  }
+
   subscribe<TItem, TDelta>(
     topic: string,
     filter: unknown,
