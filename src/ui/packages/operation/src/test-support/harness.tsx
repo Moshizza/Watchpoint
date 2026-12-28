@@ -84,7 +84,7 @@ export function memoryStorage(initial: Record<string, string> = {}) {
 export interface HarnessOptions {
   routes?: Record<string, Handler>;
   culture?: 'en' | 'fr' | 'ar' | 'en-XA' | 'ar-XB';
-  initialEntries?: string[];
+  initialEntries?: OperationAppProps['initialEntries'];
   signedIn?: boolean;
   extensions?: OperationExtension[];
   idleLockMs?: number;

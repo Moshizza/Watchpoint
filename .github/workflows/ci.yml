@@ -482,7 +482,7 @@ jobs:
         run: dotnet test --project tests/service/Watchpoint.IntegrationTests --configuration Release -- --filter-class "*SupervisorIntegrationTests"
 
   # End-to-end scenarios (Architecture/tests/e2e-scenarios.md §1): compose stack, node of the job "build", desktop shell
-  # through Playwright for Electron on Xvfb (project desktop) and API-level scenarios (project api). Split by file with the
+  # through Playwright for Electron on Xvfb (project desktop), web client in Chrome (project web) and API-level scenarios (project api). Split by file with the
   # measured times in tools/ci/test-timings.json; the UI contract tests (integration matrix §2.12, X-DSK-API-C-002) are
   # one more part of that plan. Runs on pull requests touching the product or the harness, and on main.
   e2e:
@@ -527,9 +527,10 @@ jobs:
           path: ~/.cache/electron
           key: ${{ steps.electron.outputs.key }}
 
-      - name: Build desktop UI and shell
+      - name: Build desktop UI, shell and web client
         run: |
           pnpm --filter @watchpoint/desktop-ui run build
+          pnpm --filter @watchpoint/web run build
           pnpm --filter @watchpoint/desktop run build
 
       - name: Plan

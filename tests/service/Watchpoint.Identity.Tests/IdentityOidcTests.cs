@@ -290,7 +290,7 @@ public sealed class IdentityOidcTests : IDisposable
             "http://localhost:49152/callback", "http://[::1]:49152/callback", "https://127.0.0.1:49152/callback", "http://127.0.0.2:49152/callback",
             "http://127.0.0.1/callback", "http://127.0.0.1:0/callback", "http://127.0.0.1:65536/callback", "http://127.0.0.1:49152/callback/x",
             "http://127.0.0.1:49152/callback?x=1", "http://127.0.0.1:49152/callback#f", "http://127.0.0.1:80@evil.com/callback",
-            "http://127.0.0.1.evil.com:80/callback", "http://127.0.0.1:49152/Callback", "http://127.0.0.1:49152/callback\n", "watchpoint://auth/callback", "/auth/callback", "",
+            "http://127.0.0.1.evil.com:80/callback", "http://127.0.0.1:49152/Callback", "http://127.0.0.1:49152/callback\n", "watchpoint://auth/callback", "/app/web/auth/callback", "",
         })
         {
             OidcSignInService.IsAllowedRedirect(ClientKind.Desktop, bad).ShouldBeFalse(bad);
@@ -306,18 +306,18 @@ public sealed class IdentityOidcTests : IDisposable
             OidcSignInService.IsAllowedRedirect(ClientKind.Mobile, bad).ShouldBeFalse(bad);
         }
 
-        OidcSignInService.IsAllowedRedirect(ClientKind.Web, "/auth/callback").ShouldBeTrue();
-        foreach (var bad in new[] { "//evil.com/auth/callback", "https://evil.com/auth/callback", "/auth/callback/../x", "/auth/callback?x" })
+        OidcSignInService.IsAllowedRedirect(ClientKind.Web, "/app/web/auth/callback").ShouldBeTrue();
+        foreach (var bad in new[] { "/auth/callback", "//evil.com/app/web/auth/callback", "https://evil.com/auth/callback", "/app/web/auth/callback/../x", "/app/web/auth/callback?x" })
         {
             OidcSignInService.IsAllowedRedirect(ClientKind.Web, bad).ShouldBeFalse(bad);
         }
 
-        OidcSignInService.IsAllowedRedirect(ClientKind.Api, "/auth/callback").ShouldBeFalse();
+        OidcSignInService.IsAllowedRedirect(ClientKind.Api, "/app/web/auth/callback").ShouldBeFalse();
 
         var provider = await ProviderAsync();
         (await _oidc.StartAsync(new OidcStartRequest(provider.Id, new ClientContext(ClientKind.Mobile, "m-1"), "watchpoint://evil/callback", Callback), Ct))
             .Error.FieldErrors.ShouldHaveSingleItem().Path.ShouldBe("/redirect");
-        (await _oidc.StartAsync(new OidcStartRequest(provider.Id, new ClientContext(ClientKind.Api, "a-1"), "/auth/callback", Callback), Ct))
+        (await _oidc.StartAsync(new OidcStartRequest(provider.Id, new ClientContext(ClientKind.Api, "a-1"), "/app/web/auth/callback", Callback), Ct))
             .Error.Code.Value.ShouldBe("identity.signin.client_not_allowed");
 
         // The mobile and web flows end at their own redirect.
@@ -325,8 +325,8 @@ public sealed class IdentityOidcTests : IDisposable
         var url = (await _oidc.StartAsync(new OidcStartRequest(provider.Id, mobile, "watchpoint://auth/callback", Callback), Ct)).Value;
         (await _oidc.CallbackAsync(_idp.Authorize(url, Claims("jdoe")), FakeIdentityProvider.Query(url)["state"], null, Ct)).Value.ShouldStartWith("watchpoint://auth/callback?exchangeCode=");
         var web = new ClientContext(ClientKind.Web, "w-1");
-        var webUrl = (await _oidc.StartAsync(new OidcStartRequest(provider.Id, web, "/auth/callback", Callback), Ct)).Value;
-        (await _oidc.CallbackAsync(_idp.Authorize(webUrl, Claims("jdoe")), FakeIdentityProvider.Query(webUrl)["state"], null, Ct)).Value.ShouldStartWith("/auth/callback?exchangeCode=");
+        var webUrl = (await _oidc.StartAsync(new OidcStartRequest(provider.Id, web, "/app/web/auth/callback", Callback), Ct)).Value;
+        (await _oidc.CallbackAsync(_idp.Authorize(webUrl, Claims("jdoe")), FakeIdentityProvider.Query(webUrl)["state"], null, Ct)).Value.ShouldStartWith("/app/web/auth/callback?exchangeCode=");
     }
 
     [Fact]

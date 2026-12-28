@@ -362,6 +362,8 @@ Sign-in algorithm (a web client the node does not let in, WEB §7, is refused af
   refusal by an `ISessionAdmission` hook (maintenance, seats) is temporary: nothing is rotated or
   revoked and the same token works once the hook allows. Reuse is detected in step 1, before any
   hook is called.
+- **Clients**: only an answer that says no ends the session. Without an answer (also none within 30 s), or after 408, 429, 5xx or
+  `identity.refresh.superseded`, the client keeps the session and its stored token, and tries again (UIC §5, §6; T1.20f).
 - Binding: refresh requires the same `ClientInstanceId` and client kind as the session; a browser
   request (`BrowserOrigin`) can only refresh a Web session (`identity.refresh.invalid`, nothing
   rotated or revoked).
@@ -631,7 +633,7 @@ Flow (authorization code + PKCE S256, `state` and `nonce`; API §7.2):
    from the CSPRNG (32 bytes, base64url); the state (10 min, single use, kept hashed in node memory, at most 10 000
    pending) holds the verifier, nonce, client context and redirect → `302` to the authorization endpoint (its own query
    is kept). `redirect` must be exactly: desktop `http://127.0.0.1:<1–65535>/callback` (RFC 8252 loopback, Electron main
-   process; not `localhost`, not `[::1]`), web `/auth/callback` (same origin as the node), mobile
+   process; not `localhost`, not `[::1]`), web `/app/web/auth/callback` (same origin as the node; a page of the web client), mobile
    `watchpoint://auth/callback`; API clients cannot use OIDC.
 2. `GET /api/v1/auth/oidc/callback?code=&state=` → the state is taken (gone even on failure); IdP `error` →
    `identity.oidc.provider_error`; the code is redeemed at the token endpoint (verifier, redirect URI, client id; 10 s,
