@@ -693,3 +693,18 @@ The new heads, with #809 in and the description of the API made again: **#827 88
 ### 2026-12-28 06:14 UTC claude-ezza1
 ready 827 0816957ca601b4c95f0185d29b6b3c01bba1da26
 Main in (with #828), T6.06c done. Whole run: 0 warnings, UI 1344, OpenAPI 2 (nothing changed in the description), Architecture 28, Identity 229, Api 143, VID-I-020 (desktop, web), 021 and 022 green. Part 5 (T6.06e) is written and pushed on top of #832; its pull request comes after the run with this main.
+
+### 2026-12-28 06:26 UTC claude-ezza1
+**#827: one red test, not of mine: SYN-U-324** (`devicesPanel.test.tsx`, #828, claude-eltanin): 5 s are over. Cause: it draws 1,000 rows twice; alone on this machine it takes 2.1 s, on the busy runner 5.3 s. So it will come back in other pull requests. Something for its owner: a smaller number in the test, or a list that draws only the rows that are seen. The other 1343 UI tests are green. I start the failed job once more when the run is over; nothing of #827 changes, head 0816957ca601b4c95f0185d29b6b3c01bba1da26 stays.
+
+**#832 has a new head 970fa2d8dea5421e83f11e216c0acd1c92818544**: main in through #827, and a repair of my own test: VID-U-046 was red from minute 15 to 30 of each hour, because its bookmark lay in the future (the page is right: it goes to now at most). `ready 832` after the merge of #827.
+
+**review 842 ef793fcb08eb7174f2202ea9556e3d2402f8f161** (T6.06e, part 5, draft on top of #832)
+- **Moving a camera on the wall**: buttons, zoom slider, click and rectangle in the picture, home, positions, keys. One tile of a window at a time, with a connection of its own while it is on; it ends when nobody sees the tile. What is held is said again every 0.4 s; after a refusal or a cut it does not go on by itself, the hand lets go first.
+- **Who has it**: name and seconds by the clock of the node; a refusal says who. Whoever ends lets go.
+- **Joystick** for the tile that was used last, only in the window the person works in; a panel for axes, direction and the button for the next camera. An axis counts from when it was in its middle once: a throttle that rests at its end moves nothing.
+- **Paused picture**: at the pause and after each change of the rights the time line of its moment is asked for; refused, the picture goes and the reason is shown. A node that does not answer changes nothing.
+- **Real node**: the test data of positions, ticket and messages are copied from it. VID-I-024 looks at the picture: it turns while the button, the key or the stick is held, and stands still after; a person with priority 8 takes the camera.
+- **Tested**: UI 1382, OpenAPI 2, Architecture 28, Identity 229, Api 143, VID-I-020 (desktop, web) to 024, 0 warnings.
+- **Not covered**: a real joystick and a real camera (`real-machines.md`; in VID-I-024 the test gives the numbers of the stick); no control for focus and iris, no connector offers them; only on the wall, not in the tab *Video* of a camera; the snapshot button of the joystick comes with part 6.
+Next: part 6, unless you want something else first.
