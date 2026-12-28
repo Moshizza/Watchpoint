@@ -7,7 +7,7 @@ import { alarm } from '../alarms/test-utils.ts';
 import { device } from '../test-support/fixtures.ts';
 import { problem, renderOperation, type HarnessOptions } from '../test-support/harness.tsx';
 import { videoExtension } from './extension.tsx';
-import { FakePeer, FakeSocket, installFakes } from './fakes.ts';
+import { FakePeer, FakeSocket, installFakes, screenOf } from './fakes.ts';
 import { createHead } from './recording.ts';
 
 const raisedAt = '2026-07-14T10:15:00.000Z';
@@ -69,6 +69,7 @@ const plays = () =>
     FakeSocket.last.onopen?.();
     await Promise.resolve();
     FakePeer.last.ontrack?.({ track: 'the track' });
+    screenOf.frames += 7;
   });
 
 beforeEach(() => {
@@ -106,8 +107,15 @@ describe('VID-U-044 linked video', () => {
       expect(asked(h)).toHaveLength(2);
     });
     expect(within(section).queryByRole('button', { name: /10 s before/ })).toBeNull();
-    // It is once on the screen, not on the page and beside it.
-    expect(screen.getAllByTestId('linked-video')).toHaveLength(1);
+    h.unmount();
+
+    // The page of a camera has a tab for it: not once more beside it.
+    const camera = await open('/devices/c1');
+    await waitFor(() => {
+      expect(camera.server.requests.some((r) => r.url.pathname.startsWith('/api/v1/types/acme.dome'))).toBe(true);
+    });
+    await screen.findByRole('tab', { name: 'Video' });
+    expect(screen.queryByTestId('linked-video')).toBeNull();
   });
 
   it('VID-U-044 not without the right, not without a camera, and an error is said', async () => {
@@ -163,7 +171,7 @@ describe('VID-U-045 from the alarm', () => {
     });
     expect(section.querySelectorAll('[data-profile="recording"]')).toHaveLength(1);
     await plays();
-    expect((await within(section).findByText(/^Recording/)).textContent).toMatch(/:14:5\d/);
+    expect((await within(section).findByText(/^Recording, /)).textContent).toMatch(/:14:5\d/);
 
     await user.click(within(section).getByRole('button', { name: /Back to live: \W?Gate/ }));
     await waitFor(() => {
@@ -198,6 +206,7 @@ describe('VID-U-045 from the alarm', () => {
       expect(asked(h).at(-1)?.[1]).toBe('playback');
     });
     await plays();
+    await within(section).findByText(/^Recording, /);
     const now = Date.now();
     vi.spyOn(Date, 'now').mockImplementation(() => now + 20_000);
     act(() => {

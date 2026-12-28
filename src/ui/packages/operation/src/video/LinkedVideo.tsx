@@ -64,6 +64,7 @@ function Cameras({
   const { culture } = useCulture();
   const errorText = useErrorText();
   const camerasOf = useCamerasOf();
+  const { pathname } = useLocation();
   const [all, setAll] = useState(false);
   const { data: cameras = [], error } = useQuery({
     queryKey: ['video.cameras', deviceId],
@@ -74,7 +75,9 @@ function Cameras({
   if (error !== null) {
     return <p role="status">{t('video.linked.error', { reason: errorText(error).title })}</p>;
   }
-  if (cameras.length === 0) {
+  // The page of a camera has a tab for it: not twice beside each other.
+  const onItsPage = moment === undefined && cameras[0] === deviceId && pathname === `/devices/${deviceId}`;
+  if (cameras.length === 0 || onItsPage) {
     return null;
   }
   return (
@@ -111,11 +114,6 @@ function Cameras({
 /** The cameras of a device where it is looked at: itself, or those that view it (spec VID §8). */
 export function LinkedVideo(props: { deviceId: string; moment?: Moment | undefined }) {
   const { codes } = usePermissions();
-  const { pathname } = useLocation();
-  // The page of a camera has a tab for it: not twice beside each other.
-  if (props.moment === undefined && pathname === `/devices/${props.deviceId}`) {
-    return null;
-  }
   return codes.includes(operationPermissions.videoLive) ? (
     <Cameras
       key={`${props.deviceId} ${props.moment?.at ?? ''}`}
