@@ -1,5 +1,5 @@
 import type { ApiClient } from '@watchpoint/api-client';
-import { iconSource } from './icons.ts';
+import { iconSource, isIconPath } from './icons.ts';
 
 /** Pictures nobody draws are kept up to this many, the last used first. */
 export const idleLimit = 200;
@@ -60,9 +60,10 @@ export function createPictures(
 
   const load = async (path: string, vector: boolean): Promise<CanvasImageSource | undefined> => {
     try {
-      const icon = iconSource(path);
-      if (icon !== undefined) {
-        return await drawing(icon);
+      if (isIconPath(path)) {
+        // A plan asks while React draws the page, and React draws nothing else before it has done so.
+        await Promise.resolve();
+        return await drawing(iconSource(path) ?? '');
       }
       const { blob } = await api.download('GET', path);
       return vector || blob.type === 'image/svg+xml' ? await svg(blob) : await createImageBitmap(blob);

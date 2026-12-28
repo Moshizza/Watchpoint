@@ -134,10 +134,15 @@ const scheme = 'icon:';
 /** Names an icon in a colour as `createPictures` takes it. */
 export const iconPath = (name: string, colour: string) => `${scheme}${name}/${colour}`;
 
-/** The SVG of an icon named by `iconPath`; `undefined` for any other path and for an icon that is not known. */
+export const isIconPath = (path: string) => path.startsWith(scheme);
+
+/**
+ * The SVG of an icon named by `iconPath`; `undefined` for any other path and for an icon that is not known. Not to be called
+ * while React draws the page: it would come out empty.
+ */
 export function iconSource(path: string): string | undefined {
   const end = path.indexOf('/');
-  const icon = path.startsWith(scheme) ? icons.get(path.slice(scheme.length, end)) : undefined;
+  const icon = isIconPath(path) ? icons.get(path.slice(scheme.length, end)) : undefined;
   if (icon === undefined) {
     return undefined;
   }
