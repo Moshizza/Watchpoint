@@ -28,8 +28,8 @@ internal static class AlarmHistoryEndpoints
     public static void Map(IEndpointRouteBuilder endpoints)
     {
         var g = endpoints.MapGroup("/api/v1/history/alarms").WithTags("History");
-        g.MapGet("/", ListAsync).RequirePermission(AlarmPermissions.View).WithPaging().Heavy().WithName("History_Alarms").WithSummary("Alarms raised in a time range");
-        g.MapGet("/{id:guid}", GetAsync).RequirePermission(AlarmPermissions.View).Heavy().WithName("History_Alarm").WithSummary("An alarm of the history with its timeline");
+        g.MapGet("/", ListAsync).RequirePermission(AlarmPermissions.View).WithPaging().Heavy().Produces<PageDto<HistoryAlarmDto>>().WithName("History_Alarms").WithSummary("Alarms raised in a time range");
+        g.MapGet("/{id:guid}", GetAsync).RequirePermission(AlarmPermissions.View).Heavy().Produces<HistoryAlarmDetailDto>().WithName("History_Alarm").WithSummary("An alarm of the history with its timeline");
     }
 
     /// <summary>An alarm in history. <paramref name="RuleName"/> is the name of the rule today, <see langword="null"/> once it is deleted.</summary>

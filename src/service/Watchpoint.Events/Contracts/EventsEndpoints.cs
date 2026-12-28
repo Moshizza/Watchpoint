@@ -26,16 +26,19 @@ public static class EventsEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var g = endpoints.MapGroup("/api/v1/events").WithTags("Events");
-        g.MapGet("/", QueryAsync).RequirePermission(EventPermissions.View).WithPaging().Heavy().OperationRead().WithName("Events_Query").WithSummary("Query the event journal");
-        g.MapGet("/{id:guid}", GetAsync).RequirePermission(EventPermissions.View).OperationRead().WithName("Events_Get").WithSummary("One event");
-        g.MapPost("/notes", AddNoteAsync).RequirePermission(EventPermissions.CreateNotes).WithName("Events_AddNote").WithSummary("Add an operator note");
-        g.MapPost("/export", StartExportAsync).RequirePermission(EventPermissions.Export).Heavy().WithName("Events_Export").WithSummary("Export the journal (job)");
+        g.MapGet("/", QueryAsync).RequirePermission(EventPermissions.View).WithPaging().Heavy().OperationRead().Produces<PageDto<EventDto>>().WithName("Events_Query").WithSummary("Query the event journal");
+        g.MapGet("/{id:guid}", GetAsync).RequirePermission(EventPermissions.View).OperationRead().Produces<EventDto>().WithName("Events_Get").WithSummary("One event");
+        g.MapPost("/notes", AddNoteAsync).RequirePermission(EventPermissions.CreateNotes).Produces<NoteAddedDto>(StatusCodes.Status201Created).WithName("Events_AddNote").WithSummary("Add an operator note");
+        g.MapPost("/export", StartExportAsync).RequirePermission(EventPermissions.Export).Heavy().AnswersJob().WithName("Events_Export").WithSummary("Export the journal (job)");
         g.MapGet("/export/{jobId:guid}/file", DownloadAsync).RequirePermission(EventPermissions.Export).WithName("Events_ExportFile").WithSummary("Download an export file");
-        endpoints.MapGet("/api/v1/event-types", ListTypes).RequireAuthentication().WithTags("Events").OperationRead().WithName("Events_Types").WithSummary("Event definitions and system event catalogue");
+        endpoints.MapGet("/api/v1/event-types", ListTypes).RequireAuthentication().WithTags("Events").OperationRead().Produces<PageDto<EventTypeInfo>>().WithName("Events_Types").WithSummary("Event definitions and system event catalogue");
         return endpoints;
     }
 
     internal sealed record NoteBody(string? Text, Guid? Device, Guid? Location);
+
+    /// <summary>The id of the event of a note.</summary>
+    internal sealed record NoteAddedDto(Guid Id);
 
     internal sealed record ExportBody(ExportQueryBody? Query, string? Format);
 
@@ -186,7 +189,7 @@ public static class EventsEndpoints
         var user = http.CurrentUser();
         var request = new OperatorNoteRequest(user.UserId, body.Text, body.Device is { } d ? DeviceId.From(d) : null, body.Location is { } l ? LocationId.From(l) : null);
         var result = await journal.AddOperatorNoteAsync(request, http.RequestAborted).ConfigureAwait(false);
-        return HttpResults.From(result, id => Results.Json(new { id }, ApiJson.Options, statusCode: StatusCodes.Status201Created));
+        return HttpResults.From(result, id => Results.Json(new NoteAddedDto(id), ApiJson.Options, statusCode: StatusCodes.Status201Created));
     }
 
     private static async Task<IResult> StartExportAsync(ExportBody? body, HttpContext http, [FromServices] EventExportService exports,

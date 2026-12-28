@@ -6,6 +6,10 @@ internal static class AnswersToName
     /// <summary>Operations that stay without a type, each for its reason.</summary>
     public static readonly IReadOnlyDictionary<string, string> Never = new Dictionary<string, string>(StringComparer.Ordinal)
     {
+        ["Audit_Export"] = "a CSV file",
+        ["Events_ExportFile"] = "a file of the chosen format",
+        ["Files_Download"] = "the file itself",
+        ["Privacy_ExportFile"] = "a JSON file about one person",
         ["Types_GetSymbol"] = "an SVG image",
     };
 
@@ -14,19 +18,12 @@ internal static class AnswersToName
     /// does is taken out.
     /// </summary>
     public static IReadOnlySet<string> NotYet { get; } = Read("""
-        AlarmOverrides: Create Delete List Replace
-        AlarmRules: Create Delete Get List Problems Replace ScopePreview TestCondition Validate
-        AlarmSettings: Get Put
-        AlarmTemplates: List
-        Alarms: Acknowledge AcknowledgeMany AnswerStep Close Comment Counters Get List Shelve Take Transfer Unshelve
-        Audit: Export Get GetVerification Query StartVerification
         Auth: BeginStepUpWebAuthn BeginTotpEnrolment ChangePassword ConfirmTotpEnrolment DesktopSignIn ExchangeOidc GetMe ListOidcProviders
             OidcCallback RefreshTokens SignIn SignOut StartOidc StepUp VerifyMfa
         AutomationRuns: Cancel Get List Pause Resume
         AutomationTasks: Answer List
         Automations: Hook List MakeHookSecret Start Test
         Cluster: GetCluster ListLeases ListPublicNodes
-        Commands: Approve Available Cancel Get GetGroup List Reject Request RetryGroup
         Config: Export ExportTable Import ImportTable Settings
         Connections: ApproveUpgradeBatch CancelUpgrade CancelUpgradeBatch CheckUpgrade CreateConnection CreateUpgradeBatch DeleteConnection
             DiscoverConnection DownloadProtocolTrace GetConnection GetDiagnostics GetUpgrade GetUpgradeBatch ListConnectionEvents ListConnections
@@ -35,11 +32,8 @@ internal static class AnswersToName
         ContactVerification: Confirm Start
         Drafts: AddCollaborator AddDiscovered Approve Create Diff Discard Get GetEntry GetObject List Publish Rebase Reject RemoveEntry SetEntry
             Validate
-        Events: AddNote Export ExportFile Get Query Types
-        Files: Download
         Health: AcknowledgeLogReplacement BuildBundle DownloadBundle Get GetBundle GetThresholds ItemHistory PreviewBundle PutThresholds
             Recommendations
-        History: Alarm Alarms Commands
         Hosts: CreatePairingCode DeleteHost GetHost ListHostTimeline ListHosts Pair RestartHost UpdateHost
         IdentityProviders: Create Delete Get List Test Update
         Jobs: CancelJob GetJob
@@ -53,8 +47,6 @@ internal static class AnswersToName
         Notifications: Callback DiscardMessage ListMessages RetryMessage Test
         Packages: DisablePackageVersion EnablePackageVersion GetPackageDocument GetPackageVersion GetSettingsSchema InstallPackage ListPackages
             RemovePackageVersion
-        Privacy: Erase Export ExportFile PreviewPurge Search
-        Procedures: Create Delete Get List Replace
         ReportSchedules: Delete ListRecipients
         Reports: ListPeople ListPeopleGroups ListRuns Run
         Rights: BeyondGiver Drift Effective GetGrants ListPermissions MyPermissions PutGrants
