@@ -459,6 +459,13 @@ describe('the drawing in the editor', () => {
     expect(onScreen()).toBeCloseTo(before);
   });
 
+  it('SYN-U-372 the white sheet of a picture lies between the sheet of the plan and the picture', () => {
+    const { stage } = setup([], { background: { kind: 'picture', file: 'f', vector: true, opacity: 1, light: true } });
+    const nodes = (stage.konva.getLayers()[0] as Konva.Layer).getChildren();
+    expect(nodes.map((node) => node.name() || node.getClassName())).toEqual(['Rect', 'ground', 'Image']);
+    expect(nodes[1]?.attrs).toMatchObject({ fill: '#ffffff' });
+  });
+
   it('SYN-U-371 the whole picture of a tiled background lies on the sheet of the plan, under its finer tiles', () => {
     const pyramid = { width: 1600, height: 1200, tileSize: 512, levels: 3 };
     const { stage } = setup([], { background: { kind: 'tiles', file: 'f', pyramid, opacity: 1 } });

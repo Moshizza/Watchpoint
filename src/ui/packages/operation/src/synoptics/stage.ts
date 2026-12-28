@@ -1,6 +1,7 @@
 import Konva from 'konva';
 import type { DrawItem } from './drawList.ts';
 import { createGestures } from './gestures.ts';
+import { groundOf } from './ground.ts';
 import { createItemNodes } from './itemNodes.ts';
 import type { LiveLook } from './looks.ts';
 import { createPictureNodes } from './pictureNodes.ts';
@@ -9,9 +10,12 @@ import { createStageLooks } from './stageLooks.ts';
 import { createTileLayer } from './tileLayer.ts';
 import type { Pyramid } from './tiles.ts';
 
-export type Background =
-  | { readonly kind: 'tiles'; readonly file: string; readonly pyramid: Pyramid; readonly opacity: number }
-  | { readonly kind: 'picture'; readonly file: string; readonly vector: boolean; readonly opacity: number };
+export type Background = {
+  readonly file: string;
+  readonly opacity: number;
+  /** On a white sheet, in every theme. */
+  readonly light?: boolean;
+} & ({ readonly kind: 'tiles'; readonly pyramid: Pyramid } | { readonly kind: 'picture'; readonly vector: boolean });
 
 export interface Scene {
   readonly width: number;
@@ -220,6 +224,10 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     elements.add(...drawn.map((d) => d.node));
     hits.add(...drawn.flatMap((d) => (d.hit === undefined ? [] : [d.hit])));
     looks.again();
+    const ground = groundOf(scene.background, scene);
+    if (ground !== undefined) {
+      background.add(ground);
+    }
     if (scene.background?.kind === 'picture') {
       const { file, vector, opacity } = scene.background;
       const node = pictures.node(filePath(file), { x: 0, y: 0, width: scene.width, height: scene.height }, vector);

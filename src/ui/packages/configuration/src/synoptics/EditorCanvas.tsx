@@ -23,7 +23,7 @@ import { createEditorStage, type EditorStage, type EditorStageOptions } from './
 function useBackground(document: PlanDocument): Background | undefined {
   const { api } = useOperation();
   const from = useMemo(() => readPlan(document)?.background, [document]);
-  const [file, kind, opacity] = [from?.file, from?.kind, from?.opacity ?? 1];
+  const [file, kind, opacity, light] = [from?.file, from?.kind, from?.opacity ?? 1, from?.light === true];
   const pyramid = useQuery({
     queryKey: ['synoptic-tiles', file],
     enabled: kind === 'tiles' && file !== undefined,
@@ -36,10 +36,10 @@ function useBackground(document: PlanDocument): Background | undefined {
       return undefined;
     }
     if (kind === 'tiles') {
-      return pyramid === undefined ? undefined : { kind, file, pyramid, opacity };
+      return pyramid === undefined ? undefined : { kind, file, pyramid, opacity, light };
     }
-    return { kind: 'picture', file, vector: kind === 'svg', opacity };
-  }, [file, kind, opacity, pyramid]);
+    return { kind: 'picture', file, vector: kind === 'svg', opacity, light };
+  }, [file, kind, opacity, light, pyramid]);
 }
 
 const none: readonly string[] = [];

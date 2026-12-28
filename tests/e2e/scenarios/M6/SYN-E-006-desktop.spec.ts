@@ -167,11 +167,17 @@ test('SYN-E-006 a picture becomes the background of a plan, with its scale', asy
     ),
   });
   await expect(drawn.dialog.getByText(/^The scale of the plan is then/)).toContainText('0.1');
+  await expect(drawn.dialog.getByLabel('White ground under the picture')).toBeChecked();
   await drawn.apply();
   await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved', { timeout: 20_000 });
   await publishDraft(page, 'As a drawing');
   const vector = await published();
-  expect(vector).toMatchObject({ width: 800, height: 500, scaleMetersPerUnit: 0.1, background: { kind: 'svg' } });
+  expect(vector).toMatchObject({
+    width: 800,
+    height: 500,
+    scaleMetersPerUnit: 0.1,
+    background: { kind: 'svg', ground: 'light' },
+  });
 
   await page.getByTestId('side-switch').getByRole('radio', { name: 'Operation' }).click();
   await page.getByRole('button', { name: 'Synoptics' }).click();

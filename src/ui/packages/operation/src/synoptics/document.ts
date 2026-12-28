@@ -14,6 +14,7 @@ type Field =
   | 'align'
   | 'background'
   | 'backgroundMissing'
+  | 'ground'
   | 'canvas'
   | 'children'
   | 'colour'
@@ -107,7 +108,8 @@ export interface Plan {
   readonly location: string | undefined;
   readonly width: number;
   readonly height: number;
-  readonly background: { readonly file: string; readonly kind: string; readonly opacity: number } | undefined;
+  readonly background:
+    { readonly file: string; readonly kind: string; readonly opacity: number; readonly light: boolean } | undefined;
   readonly backgroundMissing: boolean;
   readonly layers: readonly Layer[];
   readonly elements: readonly RawElement[];
@@ -169,7 +171,12 @@ export function readPlan(value: unknown): Plan | undefined {
     background:
       background === undefined || file === undefined
         ? undefined
-        : { file, kind: str(background.kind) ?? 'image', opacity: num(background.opacity, 1) },
+        : {
+            file,
+            kind: str(background.kind) ?? 'image',
+            opacity: num(background.opacity, 1),
+            light: background.ground === 'light',
+          },
     backgroundMissing: canvas.backgroundMissing === true,
     layers: records(document.layers).map((l) => ({
       id: str(l.id) ?? '',

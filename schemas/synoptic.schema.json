@@ -72,6 +72,11 @@
          "type": "number",
          "minimum": 0,
          "maximum": 1
+        },
+        "ground": {
+         "enum": [
+          "light"
+         ]
         }
        },
        "additionalProperties": false,

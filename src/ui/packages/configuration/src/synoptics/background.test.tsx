@@ -172,6 +172,29 @@ describe('SYN-U-089 a picture under the plan', () => {
     app.unmount();
   });
 
+  it('SYN-U-373 a white ground is offered first for an SVG, not for a PNG, and is kept until it is taken away', async () => {
+    jobs = [{ status: 'succeeded', result: { file: 'f-svg', kind: 'svg', width: null, height: null } }];
+    const { app, saved } = await open(canvasOf());
+    const light = () => dialog().getByRole<HTMLInputElement>('checkbox', { name: 'White ground under the picture' });
+    background();
+    choose(picture());
+    expect(light().checked).toBe(false);
+    const drawing = picture('level1.svg', 'image/svg+xml');
+    choose(drawing);
+    expect(light().checked).toBe(true);
+    press('Send');
+    // Its size cannot be told here: the plan keeps its own.
+    await waitFor(() => expect(button('Apply').disabled).toBe(false), { timeout: 4_000 });
+    press('Apply');
+    expect((await saved()).canvas).toEqual(canvasOf({ background: { file: 'f-svg', kind: 'svg', ground: 'light' } }));
+    background();
+    expect(light().checked).toBe(true);
+    fireEvent.click(light());
+    press('Apply');
+    expect((await saved()).canvas).toEqual(canvasOf({ background: { file: 'f-svg', kind: 'svg' } }));
+    app.unmount();
+  });
+
   it('SYN-U-089 closing the dialog stops the job; what was made waits while the plan is locked', async () => {
     jobs = [{ status: 'running', progress: 10 }];
     const { app } = await open(canvasOf());

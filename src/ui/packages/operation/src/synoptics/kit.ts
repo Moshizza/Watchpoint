@@ -26,6 +26,7 @@ export { knownOf, looksOf, type LiveLook } from './looks.ts';
 export { migrate } from './migrations.ts';
 export { createPictureNodes } from './pictureNodes.ts';
 export { createPictures, filePath, pictureSize, type Pictures } from './pictures.ts';
+export { groundOf } from './ground.ts';
 export type { Background, StageOptions } from './stage.ts';
 export { createStageLooks } from './stageLooks.ts';
 export { stateColour, themeColour } from './theme.ts';

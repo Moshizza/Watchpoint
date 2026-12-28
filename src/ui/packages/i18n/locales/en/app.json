@@ -2099,7 +2099,8 @@
         "remove": "Take the background away",
         "outside": "{count, plural, =0 {All elements stay where they are and lie on the plan.} one {# element would not lie wholly on the plan. It stays where it is.} other {# elements would not lie wholly on the plan. They stay where they are.}}",
         "scaleStays": "The scale of the plan is then {scale} m for one unit. That is right when the new picture shows the same area; else set it again.",
-        "scaleGoes": "The picture has other proportions: the scale of the plan is taken away. Set it again afterwards."
+        "scaleGoes": "The picture has other proportions: the scale of the plan is taken away. Set it again afterwards.",
+        "light": "White ground under the picture"
       },
       "scale": {
         "title": "Scale of the plan",

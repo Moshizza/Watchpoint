@@ -5,6 +5,7 @@ import {
   createStageLooks,
   createTileLayer,
   drawList,
+  groundOf,
   filePath,
   ownBoundsOf,
   readPlan,
@@ -367,6 +368,10 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
     background.destroyChildren();
     sheet.setAttrs({ width, height, fill: options.colour('surface'), stroke: options.colour('muted') });
     background.add(sheet);
+    const ground = groundOf(of.background, of.document.canvas);
+    if (ground !== undefined) {
+      background.add(ground);
+    }
     if (of.background?.kind === 'picture') {
       const { file, vector, opacity } = of.background;
       const node = pictures.node(filePath(file), { x: 0, y: 0, width, height }, vector);

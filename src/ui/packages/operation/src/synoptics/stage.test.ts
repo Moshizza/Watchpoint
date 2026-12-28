@@ -159,6 +159,23 @@ describe('plan stage', () => {
     stage.destroy();
   });
 
+  it('SYN-U-372 puts a white sheet under a picture that asks for one, under its tiles too, as strong as the picture', () => {
+    const pyramid = { width: 4096, height: 2048, tileSize: 512, levels: 4 };
+    const { stage } = setup();
+    const layer = () => stage.konva.getLayers()[0]?.getChildren() ?? [];
+    for (const kind of [{ kind: 'picture', vector: true } as const, { kind: 'tiles', pyramid } as const]) {
+      const size = { width: 4096, height: 2048 };
+      stage.show(scene([], { ...size, background: { ...kind, file: 'f', opacity: 0.5, light: true } }));
+      const [ground, ...pictures] = layer();
+      expect(ground?.attrs).toMatchObject({ ...size, fill: '#ffffff', opacity: 0.5 });
+      expect(pictures.length).toBeGreaterThan(0);
+      expect(pictures.every((node) => node.getClassName() === 'Image')).toBe(true);
+      stage.show(scene([], { ...size, background: { ...kind, file: 'f', opacity: 0.5 } }));
+      expect(layer().every((node) => node.getClassName() === 'Image')).toBe(true);
+    }
+    stage.destroy();
+  });
+
   it('SYN-U-159 fits a plan whose place has no size at the first size it gets', () => {
     const { stage } = setup({ width: 0, height: 0 });
     stage.show(scene(items([{ type: 'shape', shape: 'rect' }])));

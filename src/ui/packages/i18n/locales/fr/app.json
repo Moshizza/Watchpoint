@@ -2099,7 +2099,8 @@
         "remove": "Retirer le fond",
         "outside": "{count, plural, =0 {Tous les éléments restent où ils sont et se trouvent sur le plan.} one {# élément ne serait pas entièrement sur le plan. Il reste où il est.} other {# éléments ne seraient pas entièrement sur le plan. Ils restent où ils sont.}}",
         "scaleStays": "L'échelle du plan est alors de {scale} m pour une unité. C'est juste si la nouvelle image montre la même zone ; sinon, définissez-la à nouveau.",
-        "scaleGoes": "L'image a d'autres proportions : l'échelle du plan est retirée. Définissez-la à nouveau ensuite."
+        "scaleGoes": "L'image a d'autres proportions : l'échelle du plan est retirée. Définissez-la à nouveau ensuite.",
+        "light": "Fond blanc sous l'image"
       },
       "scale": {
         "title": "Échelle du plan",

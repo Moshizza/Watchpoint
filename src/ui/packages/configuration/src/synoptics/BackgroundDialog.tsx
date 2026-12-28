@@ -58,6 +58,7 @@ export function BackgroundDialog(props: {
   const now = canvas['background'] as PlanBackground | null | undefined;
   const field = useId();
   const [opacity, setOpacity] = useState(() => Math.round(num(now?.opacity, 1) * 100));
+  const [light, setLight] = useState(now?.ground === 'light');
   const [file, setFile] = useState<File>();
   const [work, setWork] = useState<{ readonly what: 'sending' | 'preparing'; readonly part: number }>();
   const [error, setError] = useState<unknown>();
@@ -78,6 +79,8 @@ export function BackgroundDialog(props: {
 
   const choose = (picture: File | undefined) => {
     setFile(picture);
+    // Most drawings have black lines and no ground, which the dark theme would swallow.
+    setLight(picture === undefined ? now?.ground === 'light' : picture.type === 'image/svg+xml');
     setReady(undefined);
     setError(undefined);
   };
@@ -141,7 +144,10 @@ export function BackgroundDialog(props: {
     }
   };
 
-  const seen = opacity === 100 ? {} : { opacity: opacity / 100 };
+  const seen = {
+    ...(opacity === 100 ? {} : { opacity: opacity / 100 }),
+    ...(light ? { ground: 'light' as const } : {}),
+  };
   const size = ready?.size;
   const stretched = size !== undefined && !asPicture && !sameShape(size, canvas);
   /** The elements that would not lie wholly on a plan of the size of the picture. */
@@ -254,6 +260,16 @@ export function BackgroundDialog(props: {
             : t('config.synoptics.background.scaleStays', { scale: String(scale) })}
         </p>
       ) : null}
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          checked={light}
+          onChange={(event) => {
+            setLight(event.target.checked);
+          }}
+        />
+        {t('config.synoptics.background.light')}
+      </label>
       <label className="flex flex-col gap-1">
         {t('config.synoptics.background.opacity', { percent: opacity / 100 })}
         <input

@@ -220,9 +220,9 @@ function PlanView({ plan }: { plan: Plan }) {
     if (from.kind === 'tiles') {
       return pyramid.data === undefined
         ? undefined
-        : { kind: 'tiles', file: from.file, pyramid: pyramid.data, opacity: from.opacity };
+        : { kind: 'tiles', file: from.file, pyramid: pyramid.data, opacity: from.opacity, light: from.light };
     }
-    return { kind: 'picture', file: from.file, vector: from.kind === 'svg', opacity: from.opacity };
+    return { kind: 'picture', file: from.file, vector: from.kind === 'svg', opacity: from.opacity, light: from.light };
   }, [plan, pyramid.data]);
 
   // What is in view is what is followed.
