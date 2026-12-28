@@ -95,7 +95,7 @@ a documented reason), **may** (optional).
 ├── tests/
 │   ├── portal/                     tests of the licensing portal
 │   ├── service/                    Watchpoint.<Module>.Tests (unit), Watchpoint.IntegrationTests, Watchpoint.ArchitectureTests,
-│   │                               helpers Watchpoint.Testing, Watchpoint.Testing.Containers, Watchpoint.Integrations.Testing,
+│   │                               helpers Watchpoint.Testing, Watchpoint.Testing.Api, Watchpoint.Testing.Containers, Watchpoint.Integrations.Testing,
 │   │                               Watchpoint.Storage.Certification (provider certification suite)
 │   ├── integrations/               connector tests
 │   ├── tools/                      tests of tools/

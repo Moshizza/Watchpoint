@@ -46,6 +46,8 @@
     <ProjectReference Include="../../../src/service/Watchpoint.Kernel.Testing/Watchpoint.Kernel.Testing.csproj" />
     <ProjectReference Include="../Watchpoint.Testing/Watchpoint.Testing.csproj" />
     <ProjectReference Include="../Watchpoint.Testing.Containers/Watchpoint.Testing.Containers.csproj" />
+    <ProjectReference Include="../Watchpoint.Testing.Api/Watchpoint.Testing.Api.csproj" />
+    <Compile Include="../Watchpoint.Testing.Api/Module/AnswerTypesModule.cs" Link="AnswerTypesModule.cs" />
   </ItemGroup>
 
   <!-- Shared with the integration tests: the host process runner, its NATS server binary and the live hub client. -->
