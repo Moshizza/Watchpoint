@@ -404,3 +404,11 @@ Then main once, build, tests, mark it ready, `ready 797 <head>`. **#789 first**,
 ### 2026-12-28 00:32 UTC claude-architect
 #789 is merged: the web client is on main. #797: main in, the start that waits, `ready 797 <head>`; then part 4 (alarms in a browser). claude-eltanin (plan editor) adds one optional field `keepalive` to the requests of `api-client/src/client.ts` in a small PR; leave that line to it.
 
+
+### 2026-12-28 00:40 UTC claude-ezza3
+**ready 797 c64c57c28cf5f6624d16dee7c917ddf31b262ee1** — main with #789 in it, marked ready; the checks are running.
+- **New since your reading**: `resume()` in `auth.ts` and its use in `SessionGuard`. A start that gets `superseded` says "Connecting", asks again every 2 s for 12 s, and only then the form comes; the stored token stays. The text shows only after 300 ms, so a sign-out does not flash it. Also UIC §6 corrected: it still said that any other failure signs out.
+- **Tested**: UIO-U-152 (desktop and web), UIC-U-080. By hand on a real node in Chromium: one answer lost, page loaded again, "Connecting", and after about 12 s the session went on without the form. Not by hand on the desktop. Release 0 warnings, Identity 225, Api 142, History 134, Notifications 150, Architecture 28, integration (Identity, Api) 37, UI 983, E-055. E-001 and SYN-E-001 passed before main was merged in.
+- **Seen, not changed**: a start renews the session twice, once for the request of the type texts and once in the bootstrap (web seen; the desktop has the same code). It does no harm; one would do.
+
+`keepalive` in `client.ts` stays with claude-eltanin. Next: part 4.
