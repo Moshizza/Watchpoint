@@ -122,6 +122,7 @@ describe('device data on a plan', () => {
     const own = await dialog().findByLabelText('Direction and range as in the registry');
     // As it was drawn, unless told otherwise: up on the plan need not be north.
     expect(own).toHaveProperty('checked', false);
+    expect(dialog().getByText(/later change in the registry does not reach the plan/)).toBeDefined();
     submit();
     put('Camera view');
     await choose('Camera 2');
@@ -131,6 +132,7 @@ describe('device data on a plan', () => {
     await choose('Sensor 1');
     await waitFor(() => expect(dialog().getByRole('button', { name: 'Add' })).toHaveProperty('disabled', false));
     expect(dialog().queryByLabelText('Direction and range as in the registry')).toBeNull();
+    expect(dialog().queryByText(/registry/)).toBeNull();
     submit();
     const [drawn, known, bare] = await saved();
     expect(drawn).toMatchObject({ type: 'cameraCone', device: 'd2', azimuth: 90, range: 120, fov: 60 });

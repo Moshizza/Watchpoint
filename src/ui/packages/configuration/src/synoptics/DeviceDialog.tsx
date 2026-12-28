@@ -59,6 +59,7 @@ export function DeviceDialog(props: AddProps & { metersPerUnit: number | undefin
           {t('config.synoptics.draw.asInRegistry')}
         </label>
       ) : null}
+      {isKnown || typeof fieldOfView === 'number' ? <p>{t('config.synoptics.draw.copied')}</p> : null}
       {view && num(range, 0) > 0 && metersPerUnit === undefined ? <p>{t('config.synoptics.draw.noScale')}</p> : null}
     </AddDialog>
   );

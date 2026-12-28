@@ -1738,7 +1738,8 @@
           "trend": "This device has no number that is recorded."
         },
         "asInRegistry": "Direction and range as in the registry",
-        "noScale": "The range the registry has is in metres; this plan has no scale to draw it."
+        "noScale": "The range the registry has is in metres; this plan has no scale to draw it.",
+        "copied": "What the registry has is copied: a later change in the registry does not reach the plan."
       },
       "arrange": {
         "title": "Arrange",
