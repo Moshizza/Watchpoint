@@ -23,9 +23,9 @@ export function useReportText() {
   const name = useCallback((value: LocalizedName) => localize(value, culture), [culture]);
   /** Why a report made by a schedule, or in the background, is missing. */
   const problem = useCallback(
-    (code: string) => {
+    (code: string, args?: Record<string, unknown>) => {
       const key = ownTexts[code];
-      return key === undefined ? translateOr(t, `errors:${code}`, code, { reason: 'other' }) : t(key);
+      return key === undefined ? translateOr(t, `errors:${code}`, code, { reason: 'other', ...args }) : t(key);
     },
     [t],
   );

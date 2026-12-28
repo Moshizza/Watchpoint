@@ -2090,7 +2090,6 @@
         "file": "صورة (PNG أو JPEG أو SVG، بحد أقصى 50 ميغابايت): اخترها أو أفلتها هنا",
         "send": "إرسال",
         "preparing": "يجهّز الخادم الصورة",
-        "notMade": "تعذّر تجهيز الصورة. إنها تالفة أو كبيرة جدًا.",
         "size": "حجم المخطط",
         "asPicture": "بحجم الصورة: {width, number} × {height, number}",
         "asPlan": "كما هو: {width, number} × {height, number}",

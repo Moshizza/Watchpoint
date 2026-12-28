@@ -21,12 +21,12 @@ internal static class RightsCopyEndpoints
     {
         var copy = api.MapGroup("/rights-copy");
         copy.MapPost("/preview", async (CopyRequestBody body, HttpContext http, [FromServices] IRightsCopyService s) =>
-            HttpResults.From(await s.PreviewAsync(body.ToRequest(), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), p => ApiResults.Ok(PreviewDto.Of(p))))
-            .RequirePermission("config.rights.edit").ConfigurationEndpoint().WithName("RightsCopy_Preview").WithSummary("Preview a rights copy (valid 15 minutes)");
+            HttpResults.From(await s.PreviewAsync(body.ToRequest(), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), p => ApiResults.Ok(RightsCopyPreviewDto.Of(p))))
+            .RequirePermission("config.rights.edit").ConfigurationEndpoint().Produces<RightsCopyPreviewDto>().WithName("RightsCopy_Preview").WithSummary("Preview a rights copy (valid 15 minutes)");
 
         copy.MapPost("/apply", async (ApplyBody body, HttpContext http, [FromServices] IRightsCopyService s) =>
             HttpResults.From(await s.ApplyAsync(body.PreviewId, http.CurrentUser().UserId, body.Reason, http.RequestAborted).ConfigureAwait(false), Applied))
-            .RequirePermission("config.rights.edit").ConfigurationEndpoint().WithName("RightsCopy_Apply")
+            .RequirePermission("config.rights.edit").ConfigurationEndpoint().Produces<OperationDto>().Produces<OperationDto>(StatusCodes.Status202Accepted).WithName("RightsCopy_Apply")
             .WithSummary("Apply a preview as one configuration version (202 with the draft when approval is required)");
 
         copy.MapGet("/operations", async (int? limit, string? cursor, Guid? user, Guid? actor, [FromServices] IRightsCopyService s, HttpContext http) =>
@@ -39,19 +39,19 @@ internal static class RightsCopyEndpoints
             var result = await s.HistoryAsync(new CopyHistoryQuery(user is { } u ? UserId.From(u) : null, actor is { } a ? UserId.From(a) : null), page, http.RequestAborted)
                 .ConfigureAwait(false);
             return ApiResults.Page([.. result.Items.Select(OperationDto.Of)], result.NextCursor);
-        }).RequirePermission("config.rights.view").WithName("RightsCopy_History").WithSummary("Rights copy operations, newest first");
+        }).RequirePermission("config.rights.view").Produces<PageDto<OperationDto>>().WithName("RightsCopy_History").WithSummary("Rights copy operations, newest first");
 
         copy.MapPost("/operations/{id:guid}/undo", async (Guid id, HttpContext http, [FromServices] IRightsCopyService s) =>
             HttpResults.From(await s.UndoAsync(id, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), Applied))
-            .RequirePermission("config.rights.edit").ConfigurationEndpoint().WithName("RightsCopy_Undo").WithSummary("Undo a rights copy");
+            .RequirePermission("config.rights.edit").ConfigurationEndpoint().Produces<OperationDto>().Produces<OperationDto>(StatusCodes.Status202Accepted).WithName("RightsCopy_Undo").WithSummary("Undo a rights copy");
 
         copy.MapPost("/operations/{id:guid}/reapply-preview", async (Guid id, HttpContext http, [FromServices] IRightsCopyService s) =>
-            HttpResults.From(await s.PreviewReapplyAsync(id, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), p => ApiResults.Ok(PreviewDto.Of(p))))
-            .RequirePermission("config.rights.edit").ConfigurationEndpoint().WithName("RightsCopy_ReapplyPreview").WithSummary("Preview a copy again with the source's current rights");
+            HttpResults.From(await s.PreviewReapplyAsync(id, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), p => ApiResults.Ok(RightsCopyPreviewDto.Of(p))))
+            .RequirePermission("config.rights.edit").ConfigurationEndpoint().Produces<RightsCopyPreviewDto>().WithName("RightsCopy_ReapplyPreview").WithSummary("Preview a copy again with the source's current rights");
 
         copy.MapGet("/compare", async (Guid a, Guid b, HttpContext http, [FromServices] IRightsCopyService s) =>
             HttpResults.From(await s.CompareAsync(UserId.From(a), UserId.From(b), http.RequestAborted).ConfigureAwait(false), c => ApiResults.Ok(ComparisonDto.Of(c))))
-            .RequirePermission("config.rights.view").WithName("RightsCopy_Compare").WithSummary("Compare the rights of two users");
+            .RequirePermission("config.rights.view").Produces<ComparisonDto>().WithName("RightsCopy_Compare").WithSummary("Compare the rights of two users");
 
         api.MapGet("/users/drift", (string ids, [FromServices] IDriftService drift) =>
         {
@@ -66,8 +66,8 @@ internal static class RightsCopyEndpoints
                 users.Add(UserId.From(id));
             }
 
-            return ApiResults.Ok(new { items = drift.GetMany(users).Select(d => DriftDto.Of(d.Key, d.Value)).OrderBy(d => d.User) });
-        }).RequirePermission("config.rights.view").WithName("Rights_Drift").WithSummary("Drift of users copied from a template");
+            return ApiResults.Items(drift.GetMany(users).Select(d => DriftDto.Of(d.Key, d.Value)).OrderBy(d => d.User));
+        }).RequirePermission("config.rights.view").Produces<ItemsDto<DriftDto>>().WithName("Rights_Drift").WithSummary("Drift of users copied from a template");
 
         api.MapGet("/users/beyond-giver", (string? kind, Guid? user, int? limit, string? cursor, [FromServices] BeyondGiver list) =>
         {
@@ -79,7 +79,7 @@ internal static class RightsCopyEndpoints
             return PageRequest.Create(limit, cursor).TryGetValue(out var page, out var error)
                 ? HttpResults.From(list.List(wanted, user is { } u ? UserId.From(u) : null, page), r => ApiResults.Ok(BeyondGiverDto.Of(r)))
                 : HttpResults.Problem(error);
-        }).RequirePermission("config.rights.view").ConfigurationEndpoint().WithName("Rights_BeyondGiver")
+        }).RequirePermission("config.rights.view").ConfigurationEndpoint().Produces<BeyondGiverDto>().WithName("Rights_BeyondGiver")
             .WithSummary("Grants beyond what their giver has now: kind=beyondGiver (default), giverGone or service");
     }
 
@@ -116,9 +116,9 @@ internal static class RightsCopyEndpoints
 
     private sealed record WarningDto(string Code, IReadOnlyDictionary<string, object?> Args);
 
-    private sealed record PreviewDto(Guid PreviewId, IReadOnlyList<TargetDto> Targets, int TotalAdded, int TotalRemoved, int TotalChanged, IReadOnlyList<WarningDto> Warnings)
+    private sealed record RightsCopyPreviewDto(Guid PreviewId, IReadOnlyList<TargetDto> Targets, int TotalAdded, int TotalRemoved, int TotalChanged, IReadOnlyList<WarningDto> Warnings)
     {
-        public static PreviewDto Of(CopyPreview p) => new(p.PreviewId, [.. p.Targets.Select(TargetDto.Of)], p.TotalAdded, p.TotalRemoved, p.TotalChanged,
+        public static RightsCopyPreviewDto Of(CopyPreview p) => new(p.PreviewId, [.. p.Targets.Select(TargetDto.Of)], p.TotalAdded, p.TotalRemoved, p.TotalChanged,
             [.. p.Warnings.Select(w => new WarningDto(w.Code, w.Args))]);
     }
 

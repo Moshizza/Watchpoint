@@ -7,10 +7,14 @@ internal static class AnswersToName
     public static readonly IReadOnlyDictionary<string, string> Never = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["Audit_Export"] = "a CSV file",
+        ["Auth_OidcCallback"] = "a redirect to the client",
+        ["Auth_StartOidc"] = "a redirect to the provider",
         ["Config_Export"] = "a JSON file, or a ZIP when the documents use files",
         ["Config_ExportTable"] = "a CSV or XLSX file",
         ["Events_ExportFile"] = "a file of the chosen format",
         ["Files_Download"] = "the file itself",
+        ["Health_DownloadBundle"] = "a ZIP file",
+        ["Licensing_RequestFile"] = "a file to send to the portal",
         ["Privacy_ExportFile"] = "a JSON file about one person",
         ["Synoptics_Thumbnail"] = "a PNG image",
         ["Synoptics_Tile"] = "a PNG image",
@@ -22,28 +26,13 @@ internal static class AnswersToName
     /// does is taken out.
     /// </summary>
     public static IReadOnlySet<string> NotYet { get; } = Read("""
-        Auth: BeginStepUpWebAuthn BeginTotpEnrolment ChangePassword ConfirmTotpEnrolment DesktopSignIn ExchangeOidc GetMe ListOidcProviders
-            OidcCallback RefreshTokens SignIn SignOut StartOidc StepUp VerifyMfa
-        Cluster: GetCluster ListLeases ListPublicNodes
         Connections: ApproveUpgradeBatch CancelUpgrade CancelUpgradeBatch CheckUpgrade CreateConnection CreateUpgradeBatch DeleteConnection
             DiscoverConnection DownloadProtocolTrace GetConnection GetDiagnostics GetUpgrade GetUpgradeBatch ListConnectionEvents ListConnections
             ListUpgradeBatches RediscoverConnection RejectUpgradeBatch RestartConnection RunDiagnosticAction StartConnection StartProtocolTrace
             StartUpgrade StopConnection TestConnection UpdateConnection
-        Health: AcknowledgeLogReplacement BuildBundle DownloadBundle Get GetBundle GetThresholds ItemHistory PreviewBundle PutThresholds
-            Recommendations
         Hosts: CreatePairingCode DeleteHost GetHost ListHostTimeline ListHosts Pair RestartHost UpdateHost
-        IdentityProviders: Create Delete Get List Test Update
-        Licensing: CloseRequest Import Licences RequestFile SubmitRequest
-        Maintenance: End Extend History ListActive PreviewImpact Start Status
         Packages: DisablePackageVersion EnablePackageVersion GetPackageDocument GetPackageVersion GetSettingsSchema InstallPackage ListPackages
             RemovePackageVersion
-        Rights: BeyondGiver Drift Effective GetGrants ListPermissions MyPermissions PutGrants
-        RightsCopy: Apply Compare History Preview ReapplyPreview Undo
-        Sessions: ListSessions RevokeSession
-        System: GetCa GetInfo ListNodes
-        UserGroups: Bulk Create Delete Get List Patch
-        Users: CreateUser DeleteUser GetLockout GetUser ListUsers ResetMfa ResetPassword Unlock UpdateUser
-        Workstations: CreateEnrolmentCode Enroll KioskExitCheck ListWorkstations RevokeWorkstation
         """);
 
     private static HashSet<string> Read(string text)

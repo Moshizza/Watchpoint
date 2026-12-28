@@ -101,7 +101,7 @@ interface RunJob {
   status: 'running' | 'succeeded' | 'failed' | 'cancelled';
   progress: number;
   result?: { run: string } | null;
-  error?: { code: string } | null;
+  error?: { code: string; args?: Record<string, unknown> } | null;
 }
 
 /** Makes the files of a report: the job until it ends (API §5.6). */

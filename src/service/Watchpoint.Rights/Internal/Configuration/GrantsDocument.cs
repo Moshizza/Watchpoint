@@ -10,17 +10,17 @@ namespace Watchpoint.Rights.Internal.Configuration;
 internal sealed record GrantsDocument(List<GrantDto> Grants);
 
 /// <summary>One grant in JSON.</summary>
-internal sealed record GrantDto(Guid? Id, string Permission, ScopeDto Scope, string? Schedule, ConstraintsDto? Constraints, string? SourceJson, DateTimeOffset? CreatedAt, Guid? CreatedBy)
+internal sealed record GrantDto(Guid? Id, string Permission, GrantScopeDto Scope, string? Schedule, ConstraintsDto? Constraints, string? SourceJson, DateTimeOffset? CreatedAt, Guid? CreatedBy)
 {
     public static GrantDto Of(RightGrant g) => new(g.Id.Value, g.Permission.Value, JsonScope(g.Scope), g.ScheduleCalendar, JsonConstraints(g.Constraints),
         RightsJson.Source(g.Source), g.CreatedAt, g.CreatedBy.Value);
 
     public RightGrant ToGrant(UserId user) => new(Id is { } id ? RightGrantId.From(id) : RightGrantId.New(), user, PermissionCode.FromTrusted(Permission),
-        RightsJson.Scope(System.Text.Json.JsonSerializer.Serialize(Scope, RightsJsonContext.Default.ScopeDto)), Schedule,
+        RightsJson.Scope(System.Text.Json.JsonSerializer.Serialize(Scope, RightsJsonContext.Default.GrantScopeDto)), Schedule,
         RightsJson.Constraints(System.Text.Json.JsonSerializer.Serialize(Constraints ?? new ConstraintsDto(), RightsJsonContext.Default.ConstraintsDto)),
         SourceJson is null ? new GrantSource.Manual() : RightsJson.Source(SourceJson), CreatedAt ?? DateTimeOffset.UnixEpoch, CreatedBy is { } c ? UserId.From(c) : default);
 
-    private static ScopeDto JsonScope(GrantScope s) => System.Text.Json.JsonSerializer.Deserialize(RightsJson.Scope(s), RightsJsonContext.Default.ScopeDto)!;
+    private static GrantScopeDto JsonScope(GrantScope s) => System.Text.Json.JsonSerializer.Deserialize(RightsJson.Scope(s), RightsJsonContext.Default.GrantScopeDto)!;
 
     private static ConstraintsDto JsonConstraints(GrantConstraints c) => System.Text.Json.JsonSerializer.Deserialize(RightsJson.Constraints(c), RightsJsonContext.Default.ConstraintsDto)!;
 }

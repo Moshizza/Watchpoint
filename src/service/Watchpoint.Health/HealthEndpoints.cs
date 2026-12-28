@@ -31,22 +31,22 @@ public static class HealthEndpoints
         var api = endpoints.MapGroup("/api/v1/health").WithTags("Health");
 
         endpoints.MapGet("/api/v1/health", ([FromServices] HealthService service) => ApiResults.Ok(service.Snapshot()))
-            .WithTags("Health").RequirePermission(HealthPermissions.View).OperationRead().WithName("Health_Get").WithSummary("Current cluster snapshot");
+            .WithTags("Health").RequirePermission(HealthPermissions.View).OperationRead().Produces<HealthSnapshot>().WithName("Health_Get").WithSummary("Current cluster snapshot");
 
         // The item id is a query parameter: ids hold paths and names with "/", which a route segment cannot carry.
         api.MapGet("/history", async (string item, DateTimeOffset? from, DateTimeOffset? to, HttpContext http, [FromServices] HealthService service) =>
             HttpResults.From(await service.HistoryAsync(item, from, to, http.RequestAborted).ConfigureAwait(false),
-                rows => ApiResults.Ok(new { item, bucketMinutes = (int)HealthHistory.Bucket.TotalMinutes, points = rows.Select(HistoryPointDto.Of) })))
-            .RequirePermission(HealthPermissions.View).OperationRead().WithName("Health_ItemHistory").WithSummary("Five-minute series of an item");
+                rows => ApiResults.Ok(new ItemHistoryDto(item, (int)HealthHistory.Bucket.TotalMinutes, [.. rows.Select(HistoryPointDto.Of)]))))
+            .RequirePermission(HealthPermissions.View).OperationRead().Produces<ItemHistoryDto>().WithName("Health_ItemHistory").WithSummary("Five-minute series of an item");
 
-        api.MapGet("/recommendations", ([FromServices] HealthService service) => ApiResults.Ok(new { items = service.Recommendations }))
-            .RequirePermission(HealthPermissions.View).WithName("Health_Recommendations").WithSummary("Capacity advisor");
+        api.MapGet("/recommendations", ([FromServices] HealthService service) => ApiResults.Items(service.Recommendations))
+            .RequirePermission(HealthPermissions.View).Produces<ItemsDto<Recommendation>>().WithName("Health_Recommendations").WithSummary("Capacity advisor");
 
         api.MapGet("/thresholds", ([FromServices] HealthThresholdsStore store) =>
         {
             var latest = store.Latest;
             return HttpResults.Versioned(ThresholdsDto.Of(latest.Document), latest.Version);
-        }).RequirePermission(HealthPermissions.ConfigureThresholds).WithName("Health_GetThresholds").WithSummary("Thresholds document");
+        }).RequirePermission(HealthPermissions.ConfigureThresholds).Produces<ThresholdsDto>().WithName("Health_GetThresholds").WithSummary("Thresholds document");
 
         api.MapPut("/thresholds", async (ThresholdsBody body, HttpContext http, [FromServices] HealthThresholdsStore store, [FromServices] IUserDirectory users) =>
         {
@@ -58,7 +58,7 @@ public static class HealthEndpoints
             var user = http.CurrentUser().UserId;
             return HttpResults.From(await store.SaveAsync(document, http.ExpectedVersion(), user.Value, NameOf(users, user), http.RequestAborted).ConfigureAwait(false),
                 saved => HttpResults.Versioned(ThresholdsDto.Of(saved.Document), saved.Version));
-        }).RequirePermission(HealthPermissions.ConfigureThresholds).ConfigurationEndpoint().Versioned().WithName("Health_PutThresholds").WithSummary("Replaces the thresholds document");
+        }).RequirePermission(HealthPermissions.ConfigureThresholds).ConfigurationEndpoint().Versioned().Produces<ThresholdsDto>().WithName("Health_PutThresholds").WithSummary("Replaces the thresholds document");
 
         api.MapPost("/log-replacements/{stream}/acknowledge", async (string stream, AcknowledgeReplacementBody body, HttpContext http,
             [FromServices] IEnumerable<IEventLogHealthSource> sources, [FromServices] IAuditSink audit, [FromServices] IUserDirectory users) =>
@@ -77,12 +77,12 @@ public static class HealthEndpoints
             }
 
             return HttpResults.Problem(HealthErrors.LogReplacementNotFound(stream));
-        }).RequirePermission(HealthPermissions.ConfigureThresholds).ConfigurationEndpoint().WithName("Health_AcknowledgeLogReplacement")
+        }).RequirePermission(HealthPermissions.ConfigureThresholds).ConfigurationEndpoint().Produces(StatusCodes.Status204NoContent).WithName("Health_AcknowledgeLogReplacement")
             .WithSummary("Acknowledges that the event log was lost or restored");
 
         api.MapPost("/bundles", async (BundleBody body, HttpContext http, [FromServices] DiagnosticBundleBuilder bundles) =>
             HttpResults.From(await bundles.PreviewAsync(body.ToRequest(), http.CurrentUser().UserId.Value, http.RequestAborted).ConfigureAwait(false), ApiResults.Ok))
-            .RequirePermission(HealthPermissions.ExportDiagnostics).WithName("Health_PreviewBundle").WithSummary("Lists the contents of a diagnostic bundle (step 1)");
+            .RequirePermission(HealthPermissions.ExportDiagnostics).Produces<BundlePreview>().WithName("Health_PreviewBundle").WithSummary("Lists the contents of a diagnostic bundle (step 1)");
 
         api.MapPost("/bundles/{id:guid}/confirm", (Guid id, HttpContext http, [FromServices] DiagnosticBundleBuilder bundles, [FromServices] IJobRegistry jobs,
             [FromServices] IUserDirectory users) =>
@@ -96,13 +96,13 @@ public static class HealthEndpoints
                     ? Result.Success<JsonElement?>(JsonSerializer.SerializeToElement(info, ApiJson.Options))
                     : Result.Failure<JsonElement?>(error);
             }));
-        }).RequirePermission(HealthPermissions.ExportDiagnostics).WithName("Health_BuildBundle").WithSummary("Builds a previewed bundle (job)");
+        }).RequirePermission(HealthPermissions.ExportDiagnostics).AnswersJob().WithName("Health_BuildBundle").WithSummary("Builds a previewed bundle (job)");
 
         api.MapGet("/bundles/{id:guid}", async (Guid id, HttpContext http, [FromServices] DiagnosticBundleBuilder bundles) =>
             await bundles.FindAsync(id, http.RequestAborted).ConfigureAwait(false) is { } info
                 ? ApiResults.Ok(info)
                 : HttpResults.Problem(HealthErrors.BundleNotFound(id)))
-            .RequirePermission(HealthPermissions.ExportDiagnostics).WithName("Health_GetBundle").WithSummary("A built bundle");
+            .RequirePermission(HealthPermissions.ExportDiagnostics).Produces<BundleInfo>().WithName("Health_GetBundle").WithSummary("A built bundle");
 
         api.MapGet("/bundles/{id:guid}/download", (Guid id, [FromServices] DiagnosticBundleBuilder bundles) =>
             bundles.Open(id) is { } zip
@@ -119,6 +119,12 @@ public static class HealthEndpoints
     /// <summary>What the operator acknowledges.</summary>
     /// <param name="Generation">The generation shown by the health item.</param>
     internal sealed record AcknowledgeReplacementBody(int Generation);
+
+    /// <summary>The series of an item.</summary>
+    /// <param name="Item">The item.</param>
+    /// <param name="BucketMinutes">How far the points are apart.</param>
+    /// <param name="Points">The points.</param>
+    internal sealed record ItemHistoryDto(string Item, int BucketMinutes, IReadOnlyList<HistoryPointDto> Points);
 
     /// <summary>One five-minute point.</summary>
     /// <param name="Node">The node.</param>

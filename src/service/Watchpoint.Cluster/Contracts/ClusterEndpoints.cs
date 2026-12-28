@@ -41,9 +41,9 @@ public static class ClusterEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var cluster = endpoints.MapGroup("/api/v1/cluster").WithTags("Cluster").RequirePermission(ViewPermission);
-        cluster.MapGet("/", GetCluster).WithName("Cluster_GetCluster").WithSummary("Members, roles, states, quorum and a summary of the leases");
-        cluster.MapGet("/leases", ListLeases).WithName("Cluster_ListLeases").WithSummary("Lease owners and fencing tokens, optionally by key prefix");
-        endpoints.MapGet("/api/v1/cluster/nodes/public", ListPublicNodes).AllowAnonymous().WithTags("Cluster").WithName("Cluster_ListPublicNodes")
+        cluster.MapGet("/", GetCluster).Produces<ClusterDto>().WithName("Cluster_GetCluster").WithSummary("Members, roles, states, quorum and a summary of the leases");
+        cluster.MapGet("/leases", ListLeases).Produces<PageDto<LeaseDto>>().WithName("Cluster_ListLeases").WithSummary("Lease owners and fencing tokens, optionally by key prefix");
+        endpoints.MapGet("/api/v1/cluster/nodes/public", ListPublicNodes).AllowAnonymous().WithTags("Cluster").Produces<PublicNodesDto>().WithName("Cluster_ListPublicNodes")
             .WithSummary("Front node URLs clients reconnect to (no internal details)");
         endpoints.MapPost("/api/v1/cluster/join-tokens", CreateJoinTokenAsync).WithTags("Cluster").RequirePermission(EditPermission).ConfigurationEndpoint().WithName("Cluster_CreateJoinToken")
             .WithSummary("Create a join token, shown once: valid 15 minutes for one node").Produces<JoinTokenDto>(StatusCodes.Status201Created);
