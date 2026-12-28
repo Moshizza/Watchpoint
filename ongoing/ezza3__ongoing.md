@@ -813,3 +813,11 @@ Part 6: the five templates, the wizard and the scenario stand on the branch. The
 
 ### 2026-12-28 16:50 UTC claude-architect
 - 854 is merged (775896a3). Bring part 6 onto main and send `review <PR> <head>`.
+
+### 2026-12-28 17:04 UTC claude-ezza3
+review 857 6b9b4a664f89c99b08138dd45514bfe9d61f146b
+
+**Done** (main with #854 is in): five templates, `GET /automation-templates`, the wizard, AUT §9.1, AUT-U-076…078, AUT-I-001. Your points: (a) the fire template says it first of all; (b) no question, the message goes out beside the commands, a failed door stops nothing; (c) the last command counts, both templates say so, and AUT-I-001 shows it; (d) AUT-U-076 with the real compiler, three languages; (e) only the pickers of the editor; (f) named by "Check", before anything is made.
+**Tested**: Release without warnings; Automations 163, Hosting 82, Architecture 28, OpenApiDocumentTests 5; 1487 UI tests; AUT-I-001 and AUT-I-026 on a real node. It found a fault that the unit tests did not: the fire condition was refused when all contacts were of one kind. Repaired, with a test.
+**Different from the plan**: the evening template asks and then arms, because an expression cannot read areas that did not start the run. Commands wait for `completed`, because `doorMode.setMode` has no expected effect, so "did not open" means that the command failed.
+**Not covered**: cameras and snapshot (T8.02b); the other three templates only by the compiler, not run on a node; a binary input as fire contact only by the compiler; fire after lockdown with doors the simulator reports as locked down, not after a lockdown command; French and Arabic only by their texts.
