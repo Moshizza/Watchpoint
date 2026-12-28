@@ -1,5 +1,5 @@
 /**
- * VID-I-020 (spec VID §8, WEB §5) in the web client: the finished bundle as the node serves it, in Chromium, against the real go2rtc and
+ * VID-I-020 (spec VID §8, WEB §5) in the web client: the finished bundle as the node serves it, in the browser of the run, against the real go2rtc and
  * the simulator. The player shows pictures by WebRTC and by MSE under the page's policy, and the node has no viewer any more when the
  * tab of the browser is closed, the right is lost or the person signs out.
  */
@@ -8,7 +8,7 @@ import {
   adminLogin,
   adminPassword,
   ApiDriver,
-  launchChromium,
+  launchWebBrowser,
   signInOnWeb,
   startNode,
   videoSettings,
@@ -25,8 +25,8 @@ let problems: string[];
 
 test.beforeEach(async () => {
   node = await startNode({ seed: 'm6-video.json', settings: await videoSettings() });
-  browser = await launchChromium();
-  context = await browser.newContext({ locale: 'en-US' });
+  browser = await launchWebBrowser();
+  context = await browser.newContext({ locale: 'en-US', ignoreHTTPSErrors: true });
   problems = [];
   // What the page's policy (CSP) refuses is an error on the console, and nothing else says it.
   context.on('console', (message) => {
@@ -65,7 +65,7 @@ test('VID-I-020 the player in the web client: WebRTC, MSE, and its stream ends w
     (await admin.get<{ items: { viewers: number }[] }>('/api/v1/video/gateways')).items.map((g) => g.viewers);
   const open = async () => {
     const page = await context.newPage();
-    await page.goto(`${node.url}/app/web/devices/${camera.id}`);
+    await page.goto(`${node.webUrl}/app/web/devices/${camera.id}`);
     return page;
   };
   const openVideo = async (page: Page) => {
