@@ -167,7 +167,7 @@ describe('the properties beside the drawing', () => {
       { type: 'text', text: { en: 'Hall', ar: 'قاعة' } },
       { type: 'link', target: { url: 'https://maps.example/a' }, text: { en: 'Map' } },
       { type: 'widget', widget: 'text', text: { en: 'Note' } },
-      { type: 'widget', widget: 'chart', series: [{ device: 'd1', property: 'a.b' }] },
+      { type: 'widget', widget: 'image', file: 'f1' },
     ]);
     const change = (id: string) => {
       select(id);

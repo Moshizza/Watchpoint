@@ -1,4 +1,3 @@
-import { useApiQuery } from '@watchpoint/api-client/react';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { Maximize, Minimize, X, ZoomOut } from 'lucide-react';
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
@@ -6,15 +5,11 @@ import { deviceTitle } from '../shared/names.ts';
 import { droppedDevice, hasDevice } from '../shared/dragDevice.ts';
 import { useDeviceReads } from '../shared/queries.ts';
 import { CameraPicker } from './CameraPicker.tsx';
-import { useProfile, useZoom } from './usePicture.ts';
+import { useCameraStream } from './useCameraStream.ts';
+import { useZoom } from './usePicture.ts';
 import { VideoPlayer } from './VideoPlayer.tsx';
 import type { StreamChoice, WallTile } from './wall.ts';
 import type { View } from './zoom.ts';
-
-/** What a camera can do (`GET /video/cameras/{id}/capabilities`, VID §11), as far as a tile uses it. */
-interface CameraCapabilities {
-  subStream: boolean;
-}
 
 /** What a tile is called in a drag to another one. */
 const tileType = 'application/x-watchpoint-tile';
@@ -54,22 +49,10 @@ function CameraTile(props: { index: number; tile: WallTile; onStream(stream: Str
   const root = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLDivElement>(null);
   const { view, transform, onKey, reset } = useZoom(picture);
-  const bySize = useProfile(picture, view.scale);
   const [full, setFull] = useState(false);
   const read = useDeviceReads([tile.camera]).get(tile.camera);
-  const capabilities = useApiQuery<CameraCapabilities>(
-    '/api/v1/video/cameras/{id}/capabilities',
-    { path: { id: tile.camera } },
-    { retry: false, staleTime: 300_000 },
-  );
   const name = read?.data ? deviceTitle(read.data, culture) : t('video.wall.unknown');
-  const choosable = capabilities.data?.subStream === true;
-  // A camera that cannot be asked now says why in the player.
-  const profile = capabilities.isPending || bySize === undefined ? undefined : choosable ? tileProfile() : 'main';
-
-  function tileProfile() {
-    return tile.stream === 'auto' ? bySize : tile.stream;
-  }
+  const { choosable, profile } = useCameraStream(tile.camera, picture, view.scale, tile.stream);
 
   useEffect(() => {
     const changed = () => {

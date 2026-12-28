@@ -48,8 +48,8 @@ const put = (tool: string) => {
   fireEvent.keyDown(screen.getByTestId('editor-canvas'), { key: 'Enter' });
   return dialog();
 };
-const choose = async (name: string) => {
-  fireEvent.change(dialog().getByLabelText('Device'), { target: { value: name } });
+const choose = async (name: string, label = 'Device') => {
+  fireEvent.change(dialog().getByLabelText(label), { target: { value: name } });
   fireEvent.click(await dialog().findByRole('button', { name }));
 };
 const pick = (label: string, value: string) => fireEvent.change(dialog().getByLabelText(label), { target: { value } });
@@ -118,18 +118,18 @@ describe('device data on a plan', () => {
     const scaled = { canvas: { width: 1000, height: 800, scaleMetersPerUnit: 0.5 } };
     const { app, saved } = await open([], scaled);
     put('Camera view');
-    await choose('Camera 2');
+    await choose('Camera 2', 'Camera');
     const own = await dialog().findByLabelText('Direction and range as in the registry');
     // As it was drawn, unless told otherwise: up on the plan need not be north.
     expect(own).toHaveProperty('checked', false);
     expect(dialog().getByText(/later change in the registry does not reach the plan/)).toBeDefined();
     submit();
     put('Camera view');
-    await choose('Camera 2');
+    await choose('Camera 2', 'Camera');
     fireEvent.click(await dialog().findByLabelText('Direction and range as in the registry'));
     submit();
     put('Camera view');
-    await choose('Sensor 1');
+    await choose('Sensor 1', 'Camera');
     await waitFor(() => expect(dialog().getByRole('button', { name: 'Add' })).toHaveProperty('disabled', false));
     expect(dialog().queryByLabelText('Direction and range as in the registry')).toBeNull();
     expect(dialog().queryByText(/registry/)).toBeNull();

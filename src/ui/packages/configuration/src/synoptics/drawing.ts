@@ -18,6 +18,8 @@ export const tools = [
   'widget',
   'data',
   'camera',
+  'command',
+  'automation',
 ] as const;
 export type Tool = (typeof tools)[number];
 
@@ -31,6 +33,8 @@ const ways: Readonly<Record<Tool, Way>> = {
   image: 'box',
   widget: 'box',
   data: 'box',
+  command: 'box',
+  automation: 'box',
   line: 'line',
   arrow: 'line',
   // From the camera to where it looks.
@@ -111,6 +115,9 @@ export function elementOf(tool: Tool, points: readonly At[], unit: number): NewE
   }
   if (tool === 'data') {
     return { type: 'value', ...at, w: place(w), h: place(h) };
+  }
+  if (tool === 'command' || tool === 'automation') {
+    return { type: `${tool}Button`, ...at, w: place(w), h: place(h) };
   }
   const corners = distinct(points).map((p) => [place(p.x - x), place(p.y - y)]);
   return tool === 'zone'

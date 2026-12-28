@@ -61,6 +61,7 @@
     "save": "Save",
     "cancel": "Cancel",
     "required": "This field is required",
+    "choose": "Choose…",
     "secretSet": "•••• (set)",
     "secretReplace": "Replace secret",
     "secretKeep": "Keep existing secret",
@@ -669,7 +670,9 @@
         "reason": "Reason",
         "duration": "Duration"
       }
-    }
+    },
+    "yes": "Yes",
+    "no": "No"
   },
   "eventJournal": {
     "title": "Event journal",
@@ -1706,7 +1709,9 @@
           "image": "Image",
           "widget": "Widget",
           "data": "Device data",
-          "camera": "Camera view"
+          "camera": "Camera view",
+          "command": "Command button",
+          "automation": "Automation button"
         },
         "how": {
           "box": "Drag from corner to corner, or press Enter to put one into the middle. Shift: equal sides. Escape: stop.",
@@ -1761,7 +1766,28 @@
         },
         "asInRegistry": "Direction and range as in the registry",
         "noScale": "The range the registry has is in metres; this plan has no scale to draw it.",
-        "copied": "What the registry has is copied: a later change in the registry does not reach the plan."
+        "copied": "What the registry has is copied: a later change in the registry does not reach the plan.",
+        "newCommand": "New command button",
+        "newAutomation": "New automation button",
+        "command": "Command",
+        "automation": "Automation",
+        "confirmIn": {
+          "en": "Question before it, in English",
+          "fr": "Question before it, in French",
+          "ar": "Question before it, in Arabic"
+        },
+        "rights": "What it may do is decided when it is pressed, by the rights of whoever presses it.",
+        "noCommand": "This device has no commands.",
+        "keptGroup": "This button is for a group of devices, which cannot be chosen here. The group stays until you choose a device.",
+        "keptAutomation": "This button starts an automation that cannot be chosen here: it is gone, is not started by hand, or you may not see it. It stays until you choose another one.",
+        "line": {
+          "add": "Add this line",
+          "name": "Name of line {number, number}",
+          "remove": "Remove the line {name}",
+          "title": "Lines"
+        },
+        "camera": "Camera",
+        "emptyAsked": "What is left empty is asked for when the button is pressed."
       },
       "arrange": {
         "title": "Arrange",
@@ -5298,6 +5324,17 @@
       "full": "Full screen",
       "leaveFull": "Leave full screen",
       "clear": "Remove from the tile"
+    },
+    "recordingAt": "Recording, {time}",
+    "recorded": "Recording of {camera}",
+    "linked": {
+      "title": "Cameras",
+      "from": "From 10 s before the alarm",
+      "fromOf": "From 10 s before the alarm: {camera}",
+      "live": "Back to live",
+      "liveOf": "Back to live: {camera}",
+      "all": "Show all {count, number} cameras",
+      "error": "The linked cameras could not be read: {reason}"
     }
   }
 }

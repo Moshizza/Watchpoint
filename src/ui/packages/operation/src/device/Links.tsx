@@ -46,7 +46,7 @@ export function Links(props: { deviceId: string }) {
           <ul className="text-sm">
             {items.map((link) => (
               <li key={link.id}>
-                <Linked id={link.fromId === props.deviceId ? link.toId : link.fromId} />
+                <Linked id={link.from === props.deviceId ? link.to : link.from} />
               </li>
             ))}
           </ul>
