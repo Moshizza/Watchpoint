@@ -208,6 +208,9 @@ cancelled`, progress (0–100 + message key), result (JSON or file id), the erro
   there, so nobody writes them by hand (API-I-030, with the exceptions in `AnswersToName`: files, images and redirects). An answer of several kinds (a sign-in: the
   tokens, or the `next` step) is one type with its kinds (`JsonPolymorphic`), so the document lists them. What a converter writes as a text (ids, dates, durations, paths, versions: `ApiTextType`) is a string in the document; a `WpValue` is `{ k, v }`;
   a type that is written as another object (a JSON schema: `ApiObjectType`) is an object with any fields.
+- **What the interface writes by hand is true too**: `pnpm run typecheck` compares every answer type of the two UIs that is written by hand with the generated one
+  (`tools/answer-types/compare.mts`, API-U-112) and fails on a name that is not sent, another kind, or a null or a missing field that the type does not know. What
+  may differ is a list there, each with its reason, that only gets shorter. New code takes the generated types (`Schemas['…']` of `@watchpoint/api-client`).
 - **What is named is true**: every test host of the API compares each JSON answer with the named type (`Watchpoint.Testing.Api`): a field the type does not have, one that
   is missing, a null where the type says never, or another status. The answer becomes a 500 that says what differs, so the test that asked fails (API-U-110). A test
   project that hosts the API compiles `Module/AnswerTypesModule.cs`; nothing else switches it on.
