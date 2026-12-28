@@ -107,6 +107,24 @@ const refreshMarginMs = 60_000;
 /** Another tab renewed the shared cookie at the same moment: the new one is there after its answer. */
 const otherTabMs = 250;
 const superseded = 'identity.refresh.superseded';
+/** A refresh without an answer for this long is given up: every request with an old token waits for it. */
+export const refreshLimitMs = 30_000;
+
+/**
+ * Only an answer of the node that says no ends the session (spec IDN §6.3). A node that is away, starts, has a fault or is asked
+ * too often did not look at it, and neither did the one that found another tab of the browser first: the session goes on, and
+ * the refresh is tried again later.
+ */
+function endsSession(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    error.status !== 408 &&
+    error.status !== 429 &&
+    error.code !== superseded
+  );
+}
 
 /** Creates the authentication provider: tokens live in memory only; single-flight refresh (spec UIC §6). */
 export function createAuthProvider(
@@ -177,11 +195,12 @@ export function createAuthProvider(
     }
   };
 
-  const requestRefresh = async (): Promise<TokensBody> => {
+  const requestRefresh = async (signal: AbortSignal): Promise<TokensBody> => {
     if (persists) {
       return (await api.request('POST', '/api/v1/auth/refresh', {
         body: { refreshToken, ...identity() },
         anonymous: true,
+        signal,
       })) as TokensBody;
     }
     const send = async () =>
@@ -189,6 +208,7 @@ export function createAuthProvider(
         body: identity(),
         headers: { 'X-Watchpoint-Csrf': store.csrfToken?.() ?? '' },
         anonymous: true,
+        signal,
       })) as TokensBody;
     try {
       return await send();
@@ -211,19 +231,22 @@ export function createAuthProvider(
     if (persists ? refreshToken === undefined : store.csrfToken?.() === undefined) {
       return false;
     }
+    const limit = new AbortController();
+    const timer = setTimeout(() => {
+      limit.abort();
+    }, refreshLimitMs);
     try {
-      await accept(await requestRefresh());
+      await accept(await requestRefresh(limit.signal));
       return true;
     } catch (error) {
-      // 5xx: the node cannot check the session now (e.g. database down, spec IDN §6.2). The session is not over: the
-      // access token still opens the operation side until it ends, and the refresh token works again afterwards.
-      // The same when other tabs of the browser were first twice in a row: the session goes on with their cookie.
-      if (error instanceof ApiError && (error.status >= 500 || error.code === superseded)) {
+      if (!endsSession(error)) {
         return false;
       }
       await clear();
       options.onUnauthorized?.();
       return false;
+    } finally {
+      clearTimeout(timer);
     }
   };
 
