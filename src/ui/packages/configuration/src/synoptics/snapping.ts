@@ -6,8 +6,12 @@ export interface Aids {
   /** Elements go to the lines of the others. */
   readonly snap: boolean;
   /** The distance of the lines of the grid, in units of the plan; without one there is no grid. */
-  readonly grid?: number | undefined;
+  readonly grid?: Grid | undefined;
 }
+
+/** One distance, or that of the columns and of the rows (a dashboard). */
+export type Grid = number | { readonly x: number; readonly y: number };
+export const stepOf = (grid: Grid | undefined, axis: 'x' | 'y') => (typeof grid === 'object' ? grid[axis] : grid);
 
 /** A line that shows what an element was lined up with. */
 export interface Guide {
@@ -64,8 +68,10 @@ export function snapperOf(others: readonly Box[], aids: Aids) {
           .sort((a, b) => a.at - b.at)
       : [];
   const known = { x: lines('x'), y: lines('y') };
-  const toGrid = (at: number) =>
-    aids.grid === undefined || aids.grid <= 0 ? 0 : Math.round(at / aids.grid) * aids.grid - at;
+  const toGrid = (at: number, axis: Axis) => {
+    const step = stepOf(aids.grid, axis);
+    return step === undefined || step <= 0 ? 0 : Math.round(at / step) * step - at;
+  };
 
   /** How far to go along one axis, and the line that was found. The first of these places decides about the grid. */
   const along = (axis: Axis, places: readonly number[], reach: number) => {
@@ -77,7 +83,7 @@ export function snapperOf(others: readonly Box[], aids: Aids) {
         best = { by, line };
       }
     }
-    return best ?? { by: toGrid(places[0] ?? 0), line: undefined };
+    return best ?? { by: toGrid(places[0] ?? 0, axis), line: undefined };
   };
 
   return {

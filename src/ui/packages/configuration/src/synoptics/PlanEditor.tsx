@@ -131,7 +131,7 @@ export function PlanEditor(props: {
     }
   });
 
-  const { settings: aidSettings, aids, change: changeAids } = useAids();
+  const { settings: aidSettings, aids, change: changeAids, ofPlan } = useAids(document);
   const noTools = readOnly || freeLayer(document) === undefined;
   /** The scale needs no layer to draw on. */
   const usable = (of: Tool) => (of === 'scale' ? !readOnly : !noTools);
@@ -294,7 +294,7 @@ export function PlanEditor(props: {
       </div>
       <div className="flex flex-wrap items-end gap-3">
         <ArrangeBar arrange={arrange} />
-        <AidFields settings={aidSettings} onChange={changeAids} />
+        <AidFields settings={aidSettings} ofPlan={ofPlan} onChange={changeAids} />
       </div>
       <div className="flex min-h-0 flex-1 gap-3">
         <DrawBar tool={tool} usable={usable} onTool={chooseTool} />

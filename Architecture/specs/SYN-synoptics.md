@@ -453,8 +453,10 @@ metres. Both points can be written, so it works by key, and so can the metres of
 - **Said by the validation**, as warnings: a slot that an instance does not fill, on the plan (`slot_empty`) and with the number of plans on the symbol
   (`slot_empty_in_plans`), and deleting one that plans use (`symbol_in_use`). The list of symbols has the number of published plans
   that use each (`plans`): all of them for who has the right over the plans of the site, else those they may open.
-- Templates: new document from template (blank plan, dashboard 12-column, overview map, building
-  overview with zones per child location — generated from REG children).
+- **Templates** of a new plan, chosen when it is made: an **empty** one; a **dashboard** (`kind: dashboard`, 12 columns, rows of 80) with a clock,
+  alarms and events, and the counters of its location when it has one; an **overview of a building** with a zone and its name for each
+  place directly under the chosen location that the person may see, whose click opens the plan of that place. They are made once: a place that is added
+  later gets no zone by itself. The columns and rows of a dashboard are the grid of the editor (§9.1). The overview map comes with T6.04.
 
 ## 11. Simulation mode (T6.03)
 

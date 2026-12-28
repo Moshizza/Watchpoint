@@ -3,9 +3,14 @@ import { NumberField } from './GeometryFields.tsx';
 import type { AidSettings } from './useAids.ts';
 
 /** Grid and snapping, as the person at this workstation wants them. */
-export function AidFields(props: { settings: AidSettings; onChange(to: Partial<AidSettings>): void }) {
+export function AidFields(props: {
+  settings: AidSettings;
+  /** The plan has columns and rows of its own. */
+  ofPlan: boolean;
+  onChange(to: Partial<AidSettings>): void;
+}) {
   const t = useT('app');
-  const { settings, onChange } = props;
+  const { settings, ofPlan, onChange } = props;
   return (
     <div
       role="group"
@@ -13,11 +18,11 @@ export function AidFields(props: { settings: AidSettings; onChange(to: Partial<A
       title={t('config.synoptics.aids.help')}
       className="flex flex-wrap items-center gap-3 text-sm"
     >
-      {(['snap', 'grid'] as const).map((which) => (
+      {(['snap', ofPlan ? 'columns' : 'grid'] as const).map((which) => (
         <label key={which} className="flex items-center gap-1">
           <input
             type="checkbox"
-            checked={settings[which]}
+            checked={settings[which] ?? true}
             onChange={(event) => {
               onChange({ [which]: event.target.checked });
             }}
@@ -25,17 +30,19 @@ export function AidFields(props: { settings: AidSettings; onChange(to: Partial<A
           {t(`config.synoptics.aids.${which}`)}
         </label>
       ))}
-      <div className="w-40">
-        <NumberField
-          label={t('config.synoptics.aids.size')}
-          value={settings.size}
-          disabled={!settings.grid}
-          inline
-          onChange={(size) => {
-            onChange({ size });
-          }}
-        />
-      </div>
+      {ofPlan ? null : (
+        <div className="w-40">
+          <NumberField
+            label={t('config.synoptics.aids.size')}
+            value={settings.size}
+            disabled={!settings.grid}
+            inline
+            onChange={(size) => {
+              onChange({ size });
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }
