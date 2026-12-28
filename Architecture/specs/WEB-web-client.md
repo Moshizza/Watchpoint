@@ -28,13 +28,12 @@ src/ui/apps/web/
 ├── index.html, vite.config.ts (one chunk), operationOnly.ts (no config packages in the bundle), public/ (icon, manifest.webmanifest)
 └── src/
     ├── main.tsx, bootstrap.tsx  OperationApp with WebPlatform, browser history under /app/web
-    ├── extensions.ts            operation screens of this client (video joins with T6.06)
+    ├── extensions.ts            operation screens of this client
     ├── askWhileDown.ts          asks the node why the live stream is down
     ├── platform/WebPlatform.ts  OperationPlatform implementation (§4)
     ├── auth/CookieTokenStore.ts refresh via HttpOnly cookie, access token in memory
-    ├── notifications/BrowserNotifications.ts, SoundUnlock.ts
-    ├── layout/SingleWindowWorkspaces.tsx (tabs + split views; no multi-window)
-    └── routes.tsx               operation routes + reports viewer + synoptic viewer
+    ├── platform/notifications.ts the browser's notifications (§4)
+    └── pauseWhileHidden.ts      what a hidden tab does without (§6)
 ```
 
 ## 4. Platform adapter
@@ -45,8 +44,9 @@ src/ui/apps/web/
 | `tokenStore` | Access token in memory only; refresh token in an **HttpOnly, Secure, SameSite=Strict cookie** `__Host-wp_rt` set when `clientKind=web` (`refreshToken` is `null` in every answer for web); refresh by `POST /api/v1/auth/refresh` with the cookie + header `X-Watchpoint-Csrf`, whose value the page reads from the cookie `__Host-wp_csrf` (IDN §6.3) |
 | `serverProfile()` | Same origin (`location.origin`) |
 | `openInNewWindow` | Not provided → UI shows "open in new tab" (`window.open` with `noopener`) for routes |
-| `bringToFront` | Not provided; Critical alarm → browser notification + title flashing |
-| `showOsNotification` | Notifications API after explicit user opt-in (button in user menu; never prompted automatically); click focuses the tab and navigates to the route |
+| `bringToFront` | Not provided; an alarm that would pop up (UIO §9) → browser notification + title flashing while the tab is hidden |
+| `showOsNotification` | Notifications API after explicit user opt-in (button beside the alarm sound in the top bar, kept per person as `alarms.browserNotifications`; the browser never asks by itself, and one that blocks them is said); click focuses the tab and navigates to the route. One notification for an alarm; all are taken back at the end of the session and of the page |
+| `notifications` | The browser's permission and its question; absent on the desktop, which needs none |
 | `playSound` | Web Audio; sounds are **unlocked** by the first user gesture after sign-in (banner "Click to enable alarm sounds" until unlocked); visibility-hidden tabs keep playing |
 | `storage` | `localStorage` namespaced per user id (preferences only, never tokens) |
 
@@ -59,8 +59,8 @@ refreshes all the same and the node sorts it out (IDN §6.3). When another perso
 **When the node ends it**: `signedInElsewhere` → sign-in page with one sentence. `networkNotAllowed`, or the same code on any
 request → one sentence and *Try again*, which goes on with the session. It stays while the network is refused, and says so when the node
 does not answer; when there is no session any more, also after a reload, the sign-in form is there. A lost live stream does not say why, so the page asks
-the node every 10 s while it is down. A tab beyond the four live connections of a session (API §8.7) says that it has no
-connection and tries every 5 s.
+the node every 10 s while it is down. A tab beyond the four live connections of a session (API §8.7) says that
+another one must be closed first, and tries every 5 s.
 
 The service side of the session is IDN §6.3 (cookies, rotation, CSRF check, tabs, sign-out). The
 cookies need `https`; browsers make an exception for `localhost` (development).
@@ -72,11 +72,17 @@ cookies need `https`; browsers make an exception for `localhost` (development).
   (plans, maps, dashboards), video live/playback and on-screen PTZ (Gamepad joystick in Chromium
   browsers), reports run/view/download, automation manual start (M8).
 - Workspaces: single window — tabs and split views (2 or 4 panels); multi-monitor/undock/kiosk
-  are desktop-only (menu items absent).
+  are desktop-only (menu items absent). Each panel shows a tab and moves only that one; the panel used last is the active
+  tab. Another tab takes the place of the active panel; the place of a closed one goes to a tab that was not on screen, and
+  without one there are fewer panels. Only for `kind = web` (`shell/Panels.tsx` of the operation package).
+- Address: that of the active tab, so it can be copied, and the browser's back and forward move the tab. Tabs and panels
+  are kept beside the address in the browser's history: a reload has them again for the same person; the next one gets
+  neither them nor the page.
 - No configuration: no side switch; links to configuration pages are not rendered; any direct
   attempt returns 403 `api.client_kind.not_allowed` from the API.
-- Responsive layout ≥ 768 px wide (tablets); below, a notice suggests the mobile app (M10) but
-  the console remains usable.
+- Responsive layout ≥ 768 px wide (tablets): under 1024 px the navigator and the selection details lie over the content,
+  one at a time, and open with their buttons in the top bar (`AppShell`, also in a narrow desktop window). Under 768 px a
+  notice says that a larger screen shows more (it names the mobile app when there is one, M10); the console remains usable.
 - `manifest.webmanifest` for "install as app" (standalone display) without a service worker (no
   offline caching of an operational UI — avoids stale bundles after upgrades).
 
@@ -85,9 +91,10 @@ cookies need `https`; browsers make an exception for `localhost` (development).
 - Lists virtualised and server-paged (UIC `DataGrid`); live subscriptions only for visible rows
   and viewports (UIC/SYN rules).
 - When the tab is hidden for > 60 s: non-alarm subscriptions paused (devices, aggregates,
-  events) and resumed with resync on visibility; the alarm subscription stays active.
+  events) and resumed with resync on visibility; the alarm subscription stays active (`pause`/`resume`, UIC §5).
 - Live client's slow-consumer handling: the hub coalesces for slow connections (API §8); the
-  client shows "Connection is slow — some updates are grouped".
+  client shows "The connection is slow. Some updates are grouped." for a minute after the node dropped updates
+  (`Resync` with the reason `overflow`). Coalescing alone is not reported by the hub.
 - A history query of a web session has 15 s instead of 30 s (`History:WebQueryTimeout`, HIS §13). The
   kind is that of the session's token; nothing the request says about itself counts.
 

@@ -217,6 +217,15 @@ internal sealed class FileGarbageCollector(IDbContextFactory<FilesDbContext> fac
                 blobs.DeleteUpload(session);
             }
         }
+
+        // Pieces of content that this node does not ask for any more.
+        foreach (var sha256 in blobs.EnumeratePieces())
+        {
+            if (!await db.Blobs.AnyAsync(b => b.Node == node && b.Sha256 == sha256 && b.WantedAt != null, ct).ConfigureAwait(false))
+            {
+                blobs.DeletePieces(sha256);
+            }
+        }
     }
 
     // Content that no file knows, not even a deleted one: a crash left it between the rename and the row, or the database is older than the disk. Never

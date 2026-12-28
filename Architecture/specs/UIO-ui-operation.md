@@ -115,7 +115,7 @@ Layout per [desktop client §3.1](../../docs/clients/desktop-client.md#31-main-w
 | Global search (Ctrl+K) | Searches devices (REG text), locations; results grouped; Enter opens |
 | User menu | Language, theme (dark/light/high contrast), time display (user vs site time zone), about (versions), sign out |
 | Connection banner | From `LiveClient` status and REST failures: red banner "Connection to the server lost — reconnecting… Last update 10:41:05"; all live values show a stale marker while disconnected |
-| Session events | `Closing(sessionRevoked)`, `Closing(signedInElsewhere)` → sign-in page with message; `Closing(networkNotAllowed)` → WEB §4; idle lock (SessionPolicy.IdleLock) → lock overlay requiring password (re-sign-in reusing the session if still valid) |
+| Session events | `Closing(sessionRevoked)`, `Closing(signedInElsewhere)` → sign-in page with message; `Closing(networkNotAllowed)` → WEB §4; idle lock (SessionPolicy.IdleLock) → lock overlay requiring password (re-sign-in reusing the session if still valid). While it is locked **nothing of the page is on the screen**: everything else in the document is taken off it (also dialogs, menus and what is added meanwhile), full screen ends, video players end (VID §8), no key reaches the page, and an OS notification and the flashing title of a tab (§9) say that there is an alarm, not which |
 | Start | Goes on with the session of before, if there is one; the page says that it is connecting while the node is asked, up to 12 s when another request renewed the session a moment ago (IDN §6.3), and only then the sign-in form comes (T1.20g) |
 | Next person | When the session ends or its person changes, what was read is dropped: answers of the node, device states, lists; the page of the one before is not opened. The same person goes on with the page, and the idle unlock keeps everything (T6.08) |
 | Preferences | Panel sizes, last route, favourites stored through `platform.storage` per user id |
@@ -225,7 +225,7 @@ Opened in the context panel or as a dialog/window (pop-up rules §9).
 | Critical | Loops until every critical alarm visible to the user is acknowledged; the loop restarts if a new critical arrives |
 | Mute | "Mute 5 min" button for users with permission `alarms.mute`; always shows a muted indicator |
 | Pop-up | When a new alarm with priority band ≥ user setting (default High) arrives: desktop → `platform.bringToFront()` + details opened; background tab/web → OS/browser notification (`platform.showOsNotification`) |
-| Browser autoplay | Web: sounds enabled after the first user interaction; banner "Click to enable alarm sounds" until then |
+| Browser autoplay | Web: sounds enabled after the first user interaction; banner "Click to enable alarm sounds" until then. It goes away when the click is complete, not when the button goes down: the page moves up with it, and the click would miss its target |
 | Multiple windows | Only one window per client instance plays sounds (leader election through `BroadcastChannel` on web, IPC on desktop) |
 
 ### 9.1 As built (T2.14)
@@ -285,7 +285,9 @@ package): the hosting app adds it to `OperationApp`'s extensions.
   window shows the muted indicator, permission or not.
 - **Pop-ups.** Threshold = preference `alarms.popupBand` (default `high`); one pop-up per batch, for the most urgent
   new alarm. Desktop: `bringToFront()` + details opened. Web: a hidden tab gets `showOsNotification("{band} alarm:
-  {title}", state, "/alarms/{id}")`; a visible tab opens the details.
+  {title}", state, "/alarms/{id}")` when the person wants notifications (WEB §4), otherwise the details wait in the tab;
+  its title flashes with the same text until it is seen. A visible tab opens the details. Alarms are drawn at the latest
+  250 ms after they arrive: a hidden tab has no animation frames.
 - **Autoplay.** On web, nothing plays until the first `pointerdown`/`keydown`; the banner button also unlocks.
 - **Controls (T2.13b).** While the sounds play, "Mute 5 min" is in the top bar (icon only on a narrow window). While
   they are muted or blocked, a warning strip across the window, under the top bar, holds the state and its buttons: it
@@ -294,9 +296,11 @@ package): the hosting app adds it to `OperationApp`'s extensions.
   `OperationExtension.banner`.
 - **Sound leader.** When the platform provides `soundLeadership` (desktop: the shell's main process, most recently
   focused visible window, DSK §9.1), it decides. Otherwise windows elect over
-  `platform.windowChannel("watchpoint.alarm-sound")` (default `BroadcastChannel`): `hello`/`alive` messages carry the
-  window's start time, the oldest leads, heartbeats every 2 s, a window silent for 3 heartbeats is dropped, `bye` on
-  close. Only the leader plays sounds and pops up.
+  `platform.windowChannel("watchpoint.alarm-sound")` (default `BroadcastChannel`). The best rank leads, of those the
+  oldest window: first a window that gets the alarms (live and with a snapshot), then one that may play sounds, then one
+  that is visible. Each window sends `ping` every 2 s and the others answer `alive`; one that left three without an answer
+  is dropped. A browser slows down the timers of a hidden tab, not its answers, so a hidden tab is not lost. `bye` when the
+  page goes. Only the leader plays sounds and pops up. A mute counts in all windows at once.
 - **Tones.** `createWebAudioSounds()` (exported): synthesised square-wave patterns per band (critical two-tone loop,
   high three beeps, medium two, low one, info silent) until site sound files exist.
 - **Host hooks (T2.17).** `OperationApp` props `layout: 'panel'` (a secondary window: its route only, without top

@@ -229,6 +229,36 @@ describe('what is not current', () => {
     expect(stale.get('e1')).toMatchObject({ text: '—', noReading: true });
     expect(looks({ serverUnavailable: true, overall: 'alarm' }).get('e0')?.state).toBe('alarm');
   });
+
+  it.each(['gauge', 'bar'])('SYN-U-342 a %s says its reading and how far it is between its ends', (type) => {
+    const thresholds = [
+      { value: 8, colour: '#ff0000' },
+      { value: 4, colour: '#ffaa00' },
+    ];
+    const reading = (value: object, more: object = {}, over: object = {}) =>
+      looksOf(items([{ type, device: 'd', property: 'a.b', ...more }]), {
+        devices: new Map([['d', state({ properties: { 'a.b': { value, quality: 'good' } }, ...over })]]),
+        counts: new Map(),
+        connected: true,
+        culture: 'en',
+        counted: () => '',
+      }).get('e0');
+    const int = (v: number) => ({ k: 'int', v });
+    // Without ends it goes from 0 to 100.
+    expect(reading(int(5))).toMatchObject({ text: '5', noReading: false, level: { part: 0.05, colour: undefined } });
+    const range = { min: -10, max: 10, thresholds };
+    expect(reading({ k: 'dec', v: '2.5' }, range)?.level).toEqual({ part: 0.625, colour: undefined });
+    // The highest limit it has reached counts, in whatever order they are written.
+    expect(reading(int(4), range)?.level?.colour).toBe('#ffaa00');
+    expect(reading(int(9), range)?.level?.colour).toBe('#ff0000');
+    // Beyond its ends it is full or empty, and the number is the true one.
+    expect(reading(int(50), range)).toMatchObject({ text: '50', level: { part: 1 } });
+    expect(reading(int(-50), range)).toMatchObject({ text: '-50', level: { part: 0 } });
+    // No level is not a level of zero.
+    expect(reading(int(5), range, { serverUnavailable: true })).toMatchObject({ text: '—', level: undefined });
+    expect(reading({ k: 'str', v: 'open' }, range)).toMatchObject({ text: 'open', level: undefined });
+    expect(reading(int(5), { min: 10, max: 10 })).toMatchObject({ text: '5', level: undefined });
+  });
 });
 
 describe('counts of a zone', () => {

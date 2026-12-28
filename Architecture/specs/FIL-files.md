@@ -328,12 +328,15 @@ transport and copies nothing (`NoopReplicator`; a lost blob → `files.blob.miss
   files are looked at every 10 minutes, and when a node comes or goes: 2,000 files in one question, from the newest to the oldest, waiting while 200 contents are asked for (new
   files may add 200 more). So no question grows with the number of files. Measured with 500,000 files on 3 nodes (PostgreSQL 17 in a container): a look at news 8 to 10 ms,
   whether nothing, 1,000 or all files are missing; a look at all files 7 to 11 s in 251 steps, its slowest question 79 ms; the count for health 1.4 ms.
-- **What is copied**: available files up to 1 GB, not in a category with `Replicated: false`. Never content that is quarantined, failed its integrity check or
+- **What is copied**: available files up to 1 GB, and larger ones when somebody reads them (below), not in a category with `Replicated: false`. Never content that is quarantined, failed its integrity check or
   is deleted, not even when another file with the same content is good. An upload has no file before it was checked, so it is not copied either.
 - **Order**: what somebody wants to read now, then new files before old ones.
 - **Rate**: a node reads for copies at most `Files:CopyBytesPerSecond`, sending and receiving together, on a connection of its own.
-- **Too large for the way**: a file larger than what the bucket could be made for (CLU §10) is not asked for and holds up no other. Health counts these files
-  (`fileCopiesTooLarge`); with a larger bucket they are copied after the next look at all files.
+- **In pieces**: content over 64 MB comes in pieces of 64 MB, one after the other, each under the name `<sha256>.<number>`, so that even the smallest bucket (CLU §10)
+  carries any file and small files go in between. Who asks says which piece is next (`blobs.wanted_piece`) and writes it behind the ones before (`<Files>/pieces/<sha256>`): what came
+  survives a restart, and another node can send the rest. A piece of another length comes again. After the last one all of it is hashed; when that is wrong, it starts again and says so
+  (`blobs.came_wrong`), and every node reads all of its own content before it sends a piece of it (what was good counts for an hour), so that the damaged one is found. Pieces
+  that nobody asks for any more go with the next GC. While nodes of an earlier version run, content over 64 MB waits for the end of the update.
 - **Disk**: a node stops asking when a copy would touch the reserve (`Files:MinFreeBytes`) and says so in health (`fileCopiesDiskFull`); it goes on by itself when
   there is room.
 - **Reading** a file whose copy is not there yet asks for it first and waits up to 10 s, then `files.blob.elsewhere` (503, args `node`); it comes all the same, and
@@ -342,11 +345,12 @@ transport and copies nothing (`NoopReplicator`; a lost blob → `files.blob.miss
   another one (§7), its copies are looked at anew.
 - **Health** (HLT §5): the files that running nodes lack (`files.replicationBacklog`), as each node counted them at its last look at all files (`stores.copies_missing`, at
   most 10 minutes old, 1 minute while copies arrive), and per node `node.<id>.fileCopies`, a warning when it takes none: disk, or
-  the nodes could not reach each other for 5 minutes (`fileCopiesUnreachable`), or files are too large for the way. `files.alone`: a warning with the number of files
-  that at most one node of the cluster has, 10 minutes after they were stored; not for files that are not copied or too large for the way. Counted with the missing ones, 2,000 files
+  the nodes could not reach each other for 5 minutes (`fileCopiesUnreachable`). `files.alone`: a warning with the number of files
+  that at most one node of the cluster has, 10 minutes after they were stored; not for files that are not copied or over 1 GB. Counted with the missing ones, 2,000 files
   in a question (42 ms with the 500,000 files above).
-- **Files over 1 GB** stay on the node that stored them; health says how many there are, without a warning (`files.large`). That another node can read them comes
-  with T9.03, part 5b-2.
+- **Files over 1 GB** are copied only to a node on which somebody reads them. The first reader gets `files.blob.elsewhere` after 10 s, like for any file that is not there yet; the copy comes all
+  the same, waits when the node that has it goes away, and stays. A file for which the disk has no room is not asked for and stops no other copy. The node that stored such a file
+  asks for it by itself when it loses it. Health says how many are on one node only, without a warning (`files.large`).
 
 Upload sessions stay on the node that took them: another one answers `files.blob.elsewhere` for their chunks.
 
@@ -355,7 +359,7 @@ Upload sessions stay on the node that took them: another one answers `files.blob
 | Table | Columns |
 |---|---|
 | `files` | id, name, content_type, size, sha256 char(64), category, created_by, created_by_module, created_at, expires_at, metadata jsonb, state smallint, deleted_at, released_at, integrity_failed, node_id, revision (row lock) — index sha256, (category, created_at), expires_at |
-| `blobs` | node_id, sha256, revision, stored_at (the node has it, verified), wanted_at (it asks for it; the latest first), purge_at (the order to remove it, due from then on), unknown_since (found without a file) — PK (node_id, sha256); the lock of a blob; index wanted_at, purge_at, unknown_since, each where not null |
+| `blobs` | node_id, sha256, revision, stored_at (the node has it, verified), wanted_at (it asks for it; the latest first), wanted_piece and came_wrong (§8, in pieces), purge_at (the order to remove it, due from then on), unknown_since (found without a file) — PK (node_id, sha256); the lock of a blob; index wanted_at, purge_at, unknown_since, each where not null |
 | `stores` | node_id (PK), store_id |
 | `category_usage` | category (PK), revision; the lock under which a quota is checked |
 | `file_refs` | file_id, owner_module, entity_type, entity_id, role — PK (file_id, owner_module, entity_type, entity_id, role); index (owner_module, entity_type, entity_id) |

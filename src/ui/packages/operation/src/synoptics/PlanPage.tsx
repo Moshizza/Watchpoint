@@ -194,6 +194,7 @@ function PlanView({ plan }: { plan: Plan }) {
             unavailable: t('synoptics.unavailable'),
             broken: t('synoptics.broken'),
           },
+          leaveOutHidden: true,
         },
         (element, cause) => {
           console.warn(`synoptics: element ${element} of plan ${plan.id} cannot be drawn`, cause);
@@ -231,7 +232,11 @@ function PlanView({ plan }: { plan: Plan }) {
   );
   const onView = useRef<() => void>(() => undefined);
   const activate = useRef<(item: DrawItem, double: boolean) => void>(() => undefined);
-  const [shownCard, setShownCard] = useState<Extract<Action, { kind: 'device' | 'command' | 'group' }>>();
+  const [shownCard, setShownCard] = useState<{
+    readonly action: Extract<Action, { kind: 'device' | 'command' | 'group' | 'automation' }>;
+    /** Every press opens a card of its own. */
+    readonly press: number;
+  }>();
   const [placeAnswer, setPlaceAnswer] = useState<
     'synoptics.noPlanThere' | 'synoptics.placeNotRead' | 'synoptics.webNotAllowed'
   >();
@@ -346,8 +351,13 @@ function PlanView({ plan }: { plan: Plan }) {
         } else {
           setPlaceAnswer('synoptics.webNotAllowed');
         }
-      } else if (action.kind === 'device' || action.kind === 'command' || action.kind === 'group') {
-        setShownCard(action);
+      } else if (
+        action.kind === 'device' ||
+        action.kind === 'command' ||
+        action.kind === 'group' ||
+        action.kind === 'automation'
+      ) {
+        setShownCard({ action, press: clicks.current });
       } else if (action.kind === 'plan') {
         navigate(`/synoptics/${action.plan}`);
       } else {
@@ -578,7 +588,8 @@ function PlanView({ plan }: { plan: Plan }) {
         )}
         {shownCard === undefined ? null : (
           <PlanPopover
-            action={shownCard}
+            key={shownCard.press}
+            action={shownCard.action}
             onClose={() => {
               setShownCard(undefined);
             }}
@@ -595,6 +606,7 @@ function PlanView({ plan }: { plan: Plan }) {
           />
           <Widgets
             items={items}
+            looks={looks}
             trends={stale ? new Map() : trends}
             ranges={ranges}
             stage={stage}

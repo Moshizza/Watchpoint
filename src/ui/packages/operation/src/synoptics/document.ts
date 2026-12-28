@@ -9,6 +9,8 @@ export type Point = readonly [number, number];
 type Field =
   | 'appearance'
   | 'arguments'
+  | 'automation'
+  | 'azimuth'
   | 'align'
   | 'background'
   | 'backgroundMissing'
@@ -47,6 +49,7 @@ type Field =
   | 'onClick'
   | 'url'
   | 'target'
+  | 'thresholds'
   | 'confirm'
   | 'min'
   | 'window'

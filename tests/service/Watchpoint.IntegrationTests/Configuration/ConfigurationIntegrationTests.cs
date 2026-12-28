@@ -45,6 +45,55 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task CFG_I_036_A_lock_released_while_it_is_renewed_is_gone_and_a_release_of_an_older_id_removes_nothing()
+    {
+        await using var node = await StartAsync("i036");
+        var locks = node.Services.GetRequiredService<ISoftLockStore>();
+        var now = new DateTimeOffset(2026, 1, 5, 8, 30, 0, TimeSpan.Zero);
+        SoftLock New() => new(Guid.CreateVersion7(), new ConfigObjectRef("registry.device", Guid.CreateVersion7()), _alice, now, now.AddMinutes(30));
+
+        // The renewal comes first, the release while it is on its way.
+        var held = New();
+        (await locks.TrySetAsync(held, null, Ct)).ShouldBeTrue();
+        var renewed = await InTurnAsync(node, held, () => locks.TrySetAsync(held with { ExpiresAt = now.AddHours(1) }, held.Id, Ct), () => locks.RemoveAsync(held.Id, Ct));
+        renewed.ShouldBe((true, true));
+        (await locks.GetAsync(held.Ref, Ct)).ShouldBeNull();
+
+        // The same with the holder taking it again: that lock has another id and stays.
+        var first = New();
+        var second = first with { Id = Guid.CreateVersion7(), ExpiresAt = now.AddHours(1) };
+        (await locks.TrySetAsync(first, null, Ct)).ShouldBeTrue();
+        var taken = await InTurnAsync(node, first, () => locks.TrySetAsync(second, first.Id, Ct), () => locks.RemoveAsync(first.Id, Ct));
+        taken.ShouldBe((true, false));
+        (await locks.GetAsync(first.Ref, Ct)).ShouldBe(second);
+        (await locks.FindAsync(first.Id, Ct)).ShouldBeNull();
+    }
+
+    /// <summary>Runs two changes of a lock that both wait for its row, the first one first.</summary>
+    private static async Task<(bool First, bool Second)> InTurnAsync(ConnectionNode node, SoftLock held, Func<Task<bool>> first, Func<Task<bool>> second)
+    {
+        await using var gate = new NpgsqlConnection(node.Database.ConnectionString);
+        await gate.OpenAsync(Ct);
+        await using var transaction = await gate.BeginTransactionAsync(Ct);
+        await using (var hold = new NpgsqlCommand("SELECT id FROM wp_config.locks WHERE id = $1 FOR UPDATE", gate, transaction) { Parameters = { new() { Value = held.Id } } })
+        {
+            (await hold.ExecuteScalarAsync(Ct)).ShouldBe(held.Id);
+        }
+
+        async Task WaitForAsync(long waiting) =>
+            await Eventually.UntilAsync(
+                async () => await node.ScalarAsync<long>("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'", Ct) == waiting,
+                _wait, $"{waiting} changes wait for the row", ct: Ct);
+
+        var one = first();
+        await WaitForAsync(1);
+        var two = second();
+        await WaitForAsync(2);
+        await transaction.CommitAsync(Ct);
+        return (await one, await two);
+    }
+
+    [Fact]
     public async Task CFG_I_001_Publish_across_registry_types_in_one_transaction_with_real_PostgreSQL()
     {
         await using var node = await StartAsync("i001");

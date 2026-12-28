@@ -1,4 +1,6 @@
 import { actionOf, type Action } from './actions.ts';
+import { lookOf } from './appearance.ts';
+import { rangeOf, type Range } from './levels.ts';
 import { widgetOf, type Widget } from './widgets.ts';
 import { isRecord, num, pick, points, str, textOf, type Fields, type Plan, type Point } from './document.ts';
 
@@ -48,6 +50,8 @@ export type Shape =
       readonly draw: 'sector';
       readonly radius: number;
       readonly angle: number;
+      /** Where its middle points to, clockwise from the right. */
+      readonly turn: number;
       readonly fill: Paint;
       readonly opacity: number;
     }
@@ -97,6 +101,8 @@ export interface DrawItem {
   /** Of a sparkline: the window of its line, in minutes, and its limits. */
   readonly trend:
     { readonly minutes: number; readonly min: number | undefined; readonly max: number | undefined } | undefined;
+  /** Of a gauge and a bar: its ends and limits. */
+  readonly range: Range | undefined;
   /** The element's appearance rules (§4.2), as written. */
   readonly appearance: unknown;
   readonly visibleWhen: unknown;
@@ -110,6 +116,8 @@ export interface DrawOptions {
   readonly culture: string;
   /** Translates the words the drawing adds itself. */
   readonly words: { readonly deleted: string; readonly unavailable: string; readonly broken: string };
+  /** For who reads the plan: without what a group around it hides. The editor shows everything. */
+  readonly leaveOutHidden?: boolean;
 }
 
 const role = (r: 'text' | 'muted' | 'accent' | 'surface'): Paint => ({ role: r });
@@ -161,7 +169,16 @@ function shapesOf(e: Fields, options: DrawOptions): Shape[] {
       ];
     }
     case 'cameraCone':
-      return [{ draw: 'sector', radius: num(e.range, 100), angle: num(e.fov, 90), fill: role('accent'), opacity: 0.2 }];
+      return [
+        {
+          draw: 'sector',
+          radius: num(e.range, 100),
+          angle: num(e.fov, 90),
+          turn: typeof e.azimuth === 'number' ? e.azimuth - 90 : 0,
+          fill: role('accent'),
+          opacity: 0.2,
+        },
+      ];
     case 'shape': {
       const stroke = paint(e.stroke, role('text'));
       const fill = str(e.fill);
@@ -229,14 +246,18 @@ function shapesOf(e: Fields, options: DrawOptions): Shape[] {
         pick(textOf(e.text), options.culture) || pick(textOf(e.label), options.culture) || (str(e.command) ?? '');
       return box(w, h, text);
     }
+    case 'bar':
     case 'sparkline': {
-      // The reading above, the line below it.
+      // The reading above, the bar or the line below it.
       const { w, h } = size(e, 120, 40);
       return box(w, h, '—').map((shape) => (shape.draw === 'text' ? { ...shape, y: 3 } : shape));
     }
-    case 'value':
-    case 'gauge':
-    case 'bar': {
+    case 'gauge': {
+      // The reading inside the arc.
+      const { w, h } = size(e, 120, 40);
+      return box(w, h, '—').map((shape) => (shape.draw === 'text' ? { ...shape, y: h - 17 } : shape));
+    }
+    case 'value': {
       // Without a reading there is no number to show: a dash, never a zero.
       const { w, h } = size(e, 120, 40);
       return box(w, h, '—');
@@ -331,11 +352,20 @@ const plain = {
   symbol: undefined,
   value: undefined,
   trend: undefined,
+  range: undefined,
   appearance: undefined,
   visibleWhen: undefined,
   action: undefined,
   widget: undefined,
 } as const;
+
+/**
+ * Whether a group or smart symbol instance hides what is in it. It has no device, so its condition does not follow live
+ * data: it is said once, as for an element without a device. What cannot be said is shown.
+ */
+const hides = (e: Fields) =>
+  (e.type === 'group' || e.type === 'smartSymbolInstance') &&
+  !lookOf({ appearance: undefined, visibleWhen: e.visibleWhen }, undefined, () => undefined).visible;
 
 /** Puts the parameters of an instance where the definition names a slot (`$name`). */
 function filled(e: Fields, parameters: Readonly<Record<string, unknown>>): Fields {
@@ -374,6 +404,9 @@ export function drawList(
     outer: Placement | undefined,
     seen: ReadonlySet<string>,
   ) => {
+    if (options.leaveOutHidden === true && hides(e)) {
+      return;
+    }
     const own = placementOf(e);
     const placement = outer === undefined ? own : within(outer, own);
     const range = [Math.max(zoom[0], num(e.minZoom, 0)), Math.min(zoom[1], num(e.maxZoom, Infinity))] as const;
@@ -441,7 +474,8 @@ export function drawList(
             ? e.devices.filter((d): d is string => typeof d === 'string')
             : [],
         symbol: type === 'device' ? str(e.symbol) : undefined,
-        value: type === 'value' || type === 'sparkline' ? valueOf(e) : undefined,
+        value: ['value', 'sparkline', 'gauge', 'bar'].includes(type) ? valueOf(e) : undefined,
+        range: type === 'gauge' || type === 'bar' ? rangeOf(e) : undefined,
         trend: type === 'sparkline' ? trendBinding(e) : undefined,
         appearance: e.appearance,
         visibleWhen: e.visibleWhen,
