@@ -338,6 +338,37 @@ public sealed class ClusterFencingTests
         subscriber.Recovered.Count(r => r.Partition == q).ShouldBe(2);
     }
 
+    [Fact]
+    public async Task PIP_U_143_A_request_that_arrives_at_the_node_that_sent_it_counts_once()
+    {
+        var ownership = new TestWorkOwnership();
+        await using var harness = new IngestHarness(null, null, false, ownership, new RecordingSubscriber("sta", 100));
+        var q = Partitioning.Of(harness.Door);
+        await harness.StartAsync();
+
+        // Nobody listens when the request leaves: the node that was known to have the partition is gone.
+        ownership.HeldElsewhere(q, 11);
+        var way = new TaskCompletionSource();
+        harness.Transport.OnTheWay = way.Task;
+        var waiting = harness.IngestAsync(harness.PositionOf(harness.Door, "forced"));
+        await IngestHarness.UntilAsync(() => !harness.Transport.Requests.IsEmpty, "it was sent");
+
+        // The partition comes here, where its worker is busy at first; the request arrives here as well.
+        var busy = new TaskCompletionSource();
+        var work = harness.Router.Worker(q).InvokeAsync(async _ => { await busy.Task; return true; }, Ct).AsTask();
+        ownership.Gain(q, 12);
+        await harness.Router.OwnershipChangesApplied();
+        await IngestHarness.UntilAsync(() => harness.Transport.Listens(q), "this node listens");
+        way.SetResult();
+        await IngestHarness.UntilAsync(() => harness.Transport.Answer is not null, "the request is here");
+        busy.SetResult();
+        await work;
+
+        var result = await waiting.WaitAsync(TestTimeouts.Default, Ct);
+        (result.Accepted, result.Unchanged).ShouldBe((1, 0));
+        harness.Records().Count.ShouldBe(1);
+    }
+
     private static async Task AppendElsewhereAsync(IngestHarness harness, int partition, DeviceId device, int count)
     {
         var otherNode = new TestWorkOwnership();
