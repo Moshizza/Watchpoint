@@ -71,7 +71,9 @@ const lockType = {
 
 async function render(options: AlarmOptions & { automations?: AutomationRecord[] } = {}) {
   const records = options.automations ?? [night, daily];
-  const harness: Awaited<ReturnType<typeof renderAlarms>> = await renderAlarms({
+  // The page asks before the harness is there.
+  const shown: { harness?: Awaited<ReturnType<typeof renderAlarms>> } = {};
+  const harness = await renderAlarms({
     permissions: ['config.registry.view', 'config.automations.view', 'config.automations.edit', 'config.alarms.view'],
     draft: draftOf(),
     ...options,
@@ -85,7 +87,7 @@ async function render(options: AlarmOptions & { automations?: AutomationRecord[]
       'GET /api/v1/types/{id}/versions/{version}': () => lockType,
       'GET /api/v1/drafts/{id}/objects/{type}/{objectId}': ({ params }) => {
         // What was saved in the draft is what the editor reads again.
-        const stored = harness.stored.findLast((entry) => entry.ref.id === params['objectId']);
+        const stored = shown.harness?.stored.findLast((entry) => entry.ref.id === params['objectId']);
         if (stored !== undefined) {
           return {
             source: 'draft',
@@ -109,6 +111,7 @@ async function render(options: AlarmOptions & { automations?: AutomationRecord[]
       ...options.routes,
     },
   });
+  shown.harness = harness;
   return harness;
 }
 type Harness = Awaited<ReturnType<typeof render>>;

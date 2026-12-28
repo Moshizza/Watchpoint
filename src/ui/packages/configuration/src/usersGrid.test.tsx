@@ -1,5 +1,6 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { problem } from '@watchpoint/operation/testing';
 import { expectNoUntranslatedText } from '@watchpoint/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderUsers, user, usersData } from './test-support/users.tsx';
@@ -214,6 +215,44 @@ describe('users grid', () => {
   });
 });
 
+describe('script users', () => {
+  it('UIF-U-216 a script user is made with a name and a login, and gets its rights next', async () => {
+    const h = await renderUsers({ initialEntries: ['/config/users'] });
+    const typing = userEvent.setup();
+    await typing.click(await screen.findByRole('button', { name: 'New script user…' }));
+    const dialog = within(await screen.findByTestId('new-script-user'));
+    const create = dialog.getByRole('button', { name: 'Create' });
+    expect(create.hasAttribute('disabled')).toBe(true);
+    await typing.type(dialog.getByLabelText('Name'), 'Night robot');
+    await typing.type(dialog.getByLabelText('Login'), usersData[0]?.login ?? '');
+    await typing.click(create);
+    // The service says what is wrong, and what was typed stays.
+    expect(plain((await dialog.findByRole('alert')).textContent)).toContain('is already used');
+    await typing.clear(dialog.getByLabelText('Login'));
+    await typing.type(dialog.getByLabelText('Login'), 'night-robot');
+    await typing.click(create);
+    expect((await screen.findByTestId('script-chip')).textContent).toBe('Script user');
+    expect(h.server.requests.findLast((r) => r.method === 'POST')?.body).toEqual({
+      login: 'night-robot',
+      displayName: 'Night robot',
+      kind: 'script',
+      authSource: 'none',
+    });
+    const tabs = within(screen.getByRole('tablist', { name: 'User sections' })).getAllByRole('tab');
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Identity', 'Groups', 'Rights', 'Audit']);
+    expect(tabs[2]?.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('UIF-U-216 the button is only for who may change users and their rights', async () => {
+    await renderUsers({
+      initialEntries: ['/config/users'],
+      permissions: ['config.users.view', 'config.users.edit', 'config.rights.view'],
+    });
+    await screen.findByRole('button', { name: 'Action on a group…' });
+    expect(screen.queryByRole('button', { name: 'New script user…' })).toBeNull();
+  });
+});
+
 describe('user editor', () => {
   it('UIF-U-093 user editor identity tab; directory users read-only fields', async () => {
     const h = await renderUsers({ initialEntries: ['/config/users/u2'] });
@@ -346,6 +385,52 @@ describe('user editor', () => {
       allowedWorkstations: ['w1'],
       sessionPolicy: { maxConcurrentSessions: 2, idleLockMinutes: 15, maxSessionLengthMinutes: 480 },
       mfa: 'required',
+    });
+  });
+
+  it('UIF-U-215 "never lock the screen" is said on purpose, never by an empty field', async () => {
+    const sessionPolicy = { maxConcurrentSessions: 0, idleLockMinutes: 15, maxSessionLengthMinutes: 480 };
+    const h = await renderUsers({
+      users: [...usersData.filter((u) => u.id !== 'u2'), user('u2', 'Wall', { authSource: 'local', sessionPolicy })],
+      initialEntries: ['/config/users/u2?tab=security'],
+      routes: {
+        'GET /api/v1/users/{id}/lockout': () => ({ lockedUntil: null, recentFailures: 0, lockCount24h: 0 }),
+        'PATCH /api/v1/users/{id}': ({ body }) => {
+          const wanted = (body as { sessionPolicy: typeof sessionPolicy }).sessionPolicy;
+          return (wanted.idleLockMinutes as number | null) === null
+            ? problem(400, 'common.validation.failed')
+            : user('u2', 'Wall', { authSource: 'local', sessionPolicy: wanted });
+        },
+      },
+    });
+    const saved = () =>
+      h.server.requests
+        .filter((r) => r.method === 'PATCH')
+        .map((r) => (r.body as { sessionPolicy: { idleLockMinutes: unknown } }).sessionPolicy.idleLockMinutes);
+    const user1 = userEvent.setup();
+    await screen.findByTestId('security-tab');
+    // A save draws the tab again.
+    const minutes = () => screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Idle lock (minutes)' });
+    const never = () => screen.getByRole<HTMLInputElement>('checkbox', { name: 'Never lock the screen' });
+    await user1.clear(minutes());
+    await user1.type(minutes(), '0');
+    expect([minutes().value, never().checked]).toEqual(['', false]);
+    await user1.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(saved()).toEqual([null]);
+    });
+    // The node refuses it, and the person goes on where they were.
+    await screen.findByText('Some values are not valid.');
+
+    await user1.click(never());
+    await user1.click(never());
+    expect([minutes().value, minutes().disabled]).toEqual(['15', false]);
+    await user1.click(never());
+    expect([minutes().value, minutes().disabled]).toEqual(['', true]);
+    screen.getByText(/^For displays nobody touches/);
+    await user1.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(saved()).toEqual([null, 0]);
     });
   });
 

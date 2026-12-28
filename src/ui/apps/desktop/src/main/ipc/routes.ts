@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { channels, type DesktopInfo } from '../../shared/bridge.ts';
+import { channels, type DesktopInfo, type IdleState } from '../../shared/bridge.ts';
 import { signInBodySchema, type SignInBody } from '../workstation/DesktopSignIn.ts';
 import { route, schemas, type Route } from './Bridge.ts';
 
@@ -19,6 +19,13 @@ export interface BridgeServices {
     bringToFront(senderId: number): void;
     notify(title: string, body: string, route: string | undefined): void;
     isSoundLeader(senderId: number): boolean;
+  };
+  /** Spec DSK §9: one idle lock for the windows of a person. */
+  idle: {
+    load(profileId: string, userKey: string): IdleState | undefined;
+    input(profileId: string, userKey: string, at: number): void;
+    lock(profileId: string, userKey: string, last: number): IdleState;
+    open(profileId: string, userKey: string, at: number): void;
   };
   local: {
     profiles(): unknown;
@@ -94,6 +101,18 @@ export function createBridgeRoutes(
       },
     ),
     [channels.soundLeader]: route('remote', z.tuple([]), (context) => services.windows.isSoundLeader(context.senderId)),
+    [channels.idleLoad]: route('remote', z.tuple([schemas.userKey]), (context, userKey) =>
+      services.idle.load(context.profileId ?? '', userKey),
+    ),
+    [channels.idleInput]: route('remote', z.tuple([schemas.userKey, schemas.time]), (context, userKey, at) => {
+      services.idle.input(context.profileId ?? '', userKey, at);
+    }),
+    [channels.idleLock]: route('remote', z.tuple([schemas.userKey, schemas.time]), (context, userKey, last) =>
+      services.idle.lock(context.profileId ?? '', userKey, last),
+    ),
+    [channels.idleOpen]: route('remote', z.tuple([schemas.userKey, schemas.time]), (context, userKey, at) => {
+      services.idle.open(context.profileId ?? '', userKey, at);
+    }),
     [channels.workstationStatus]: route('remote', z.tuple([]), (context) =>
       services.workstation.status(context.profileId ?? ''),
     ),

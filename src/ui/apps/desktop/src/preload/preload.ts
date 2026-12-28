@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { channels, events, type WatchpointDesktopBridge } from '../shared/bridge.ts';
+import { channels, events, type IdleState, type WatchpointDesktopBridge } from '../shared/bridge.ts';
 import type { ShellPagesApi } from '../shared/shell.ts';
 
 /**
@@ -24,6 +24,10 @@ function listen<T>(channel: string, accept: (value: unknown) => value is T, list
 
 const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
 const isRoute = (value: unknown): value is string => typeof value === 'string' && value.startsWith('/');
+const isIdle = (value: unknown): value is IdleState & { userKey: string } => {
+  const state = value as Partial<IdleState & { userKey: string }> | null;
+  return typeof state?.userKey === 'string' && typeof state.last === 'number' && typeof state.locked === 'boolean';
+};
 const windowKind = (): 'main' | 'panel' | 'workspace' => {
   const kind = new URLSearchParams(window.location.search).get('window');
   return kind === 'panel' || kind === 'workspace' ? kind : 'main';
@@ -83,6 +87,21 @@ if (window.location.protocol === 'app:') {
     sound: {
       isLeader: () => invoke(channels.soundLeader),
       onLeaderChange: (listener) => listen(events.soundLeader, isBoolean, listener),
+    },
+    idle: {
+      load: (userKey) => invoke(channels.idleLoad, userKey),
+      input: async (userKey, at) => {
+        await invoke(channels.idleInput, userKey, at);
+      },
+      lock: (userKey, last) => invoke(channels.idleLock, userKey, last),
+      open: async (userKey, at) => {
+        await invoke(channels.idleOpen, userKey, at);
+      },
+      onChange: (listener) =>
+        listen(events.idle, isIdle, ({ userKey, last, locked }) => {
+          listener(userKey, { last, locked });
+        }),
+      onPower: (listener) => listen(events.power, isBoolean, listener),
     },
     onNavigate: (listener) => listen(events.navigate, isRoute, listener),
     workstation: {

@@ -472,6 +472,8 @@ it would do.
   document, for changing and removing only.
 - **A command never goes to every device because something was left out**: a new one goes to the device that started the automation, or to one device still to be chosen. A choice
   that names nothing is refused, here and by the service (`aut.target.unlimited`); who means the whole site chooses its top place.
+- **A script user of Watchpoint itself** ("Alarm actions", ALM §15) is not in the choice, and a document that names it newly is refused (`aut.identity.unusable`, reason
+  `reserved`), also when it is switched off: its rights were given for the alarm rules. An automation that is published with it goes on.
 - **Whose rights count** is said above the choice of the identity. What a step asks for and the identity may not do comes from the check of the draft (§5.1), so before the publish,
   at the step.
 
