@@ -3,7 +3,8 @@ import type { OperationExtension } from '../app/extensions.ts';
 import { operationPermissions } from '../permissions/permissions.ts';
 import { deviceTitle } from '../shared/names.ts';
 import { useDevice } from '../shared/queries.ts';
-import { VideoPlayer } from './VideoPlayer.tsx';
+import { LinkedVideo } from './LinkedVideo.tsx';
+import { CameraPlayback } from './CameraPlayback.tsx';
 import { VideoWall } from './VideoWall.tsx';
 
 /** The device page "Video" tab of a camera. */
@@ -12,9 +13,9 @@ function DeviceVideoTab(props: { deviceId: string }) {
   const device = useDevice(props.deviceId);
   return (
     <div className="max-w-5xl">
-      <VideoPlayer
+      <CameraPlayback
         key={props.deviceId}
-        cameraId={props.deviceId}
+        camera={props.deviceId}
         cameraName={device.data === undefined ? '' : deviceTitle(device.data, culture)}
       />
     </div>
@@ -37,6 +38,7 @@ export const videoExtension: OperationExtension = {
     },
   ],
   tabTitle: (path, t) => (path === '/video' || path.startsWith('/video/') ? t('video.title') : undefined),
+  deviceContext: (deviceId, moment) => <LinkedVideo deviceId={deviceId} moment={moment} />,
   deviceTabs: [
     {
       id: 'video',
