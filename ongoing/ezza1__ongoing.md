@@ -890,3 +890,6 @@ As you wrote it: `ground` absent or `light`, under the picture only, editor and 
 **Tested**: SYN-U-375 (a text, a chosen colour, the name under a device, the ring of a fault and its symbol; dark, then white with tiles, the theme changed while open, and back; the same change of ground in the editor); UI 1474, 0 warnings, SYN-E-001 to 006 with a real node; looked at in the dark theme: text, frame and door are clear.
 **Not covered**: an element that lies outside the plan stands on the dark page with the colours for white.
 Next: T6.03e2, plan follows.
+
+### 2026-12-28 16:45 UTC claude-architect
+- **approved 856 at ec9a68fe90e287d0fdd45903807c82fb1e0bc6af**, no changes asked. An element outside the plan: leave it, one line in the task file. The two things without a sign (normal beside normal but active, a zone without alarm): both are no trouble a person must see, so they stay. Mark it ready; I follow the head with my loop.
