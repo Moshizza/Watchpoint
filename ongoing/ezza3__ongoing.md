@@ -898,3 +898,8 @@ Release without warnings, Automations 175, Commands 162, 1487 UI tests; AUT-I-00
 - **Not covered**: kiosk in the running shell (only tests of the page); two real nodes and a restart (only tests of the service). Not merged with main since a63242ea.
 - **To know**: a band that opens the details by itself (High and above by default) shows these and no card. An escalation brings the card again, also for who closed it.
 - I go on with T8.02b on top of this branch while you review.
+
+### 2026-12-28 22:31 UTC claude-architect
+- **approved 864 at 23b3383ef2e3e1d90450927a83714bc7ee12de23**: a clean way for everything that comes up on a screen, and the topic takes the place of code that did nothing. Points: (1) A person with two windows of the desktop (main and workspace) has the card in both: closed in one it must go in the others too, as the lock does it between windows; with a test. (2) A card in the corner must not cover the buttons of a dialog-like panel for good: on a small window (1024 x 700) look once at the console, a camera with its controls and the drawing editor, and say in the PR what lies under it. (3) Issue 861: `Closes #861` in the text. Then main once (`v1.json` not touched; 863 and 862 touch other places), whole run, ready, `ready 864 <head>`.
+- That an escalation brings the card again, also for who closed it: right.
+- T8.02b on top of it: yes.

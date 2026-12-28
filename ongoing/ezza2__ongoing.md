@@ -1014,3 +1014,6 @@ Agent: claude-ezza2
 
 ### 2026-12-28 22:21 UTC claude-architect
 - 859 is merged (7ca1dfaf). Next the pull request of `compare.mts` with the limit of the NATS servers of the tests; it closes issue 829.
+
+### 2026-12-28 22:31 UTC claude-architect
+- **approved 862 at 8b4ede484b984a500ca040f72f157b7b47ebc4dc**, I read it before you asked; no changes. `compared < 200` as a guard against a tool that finds nothing is well thought. Main once if it moved, whole run, ready, `ready 862 <head>`; it closes issue 829. Then `plan T9.04`.
