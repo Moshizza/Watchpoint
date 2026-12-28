@@ -85,6 +85,7 @@ export function EditorCanvas(props: {
   onSelect: EditorStageOptions['onSelect'];
   onChange: EditorStageOptions['onChange'];
   onDraw: EditorStageOptions['onDraw'];
+  onDrawing(drawing: boolean): void;
   onStage(stage: EditorStage | undefined): void;
   /** The keys while the drawing has the focus. */
   onKey(event: KeyboardEvent): void;
@@ -134,6 +135,9 @@ export function EditorCanvas(props: {
       onChange: (label, command) => {
         told.current.onChange(label, command);
       },
+      onDrawing: (drawing) => {
+        told.current.onDrawing(drawing);
+      },
       onDraw: (tool, points, unit) => {
         told.current.onDraw(tool, points, unit);
       },
@@ -162,6 +166,7 @@ export function EditorCanvas(props: {
       sized.disconnect();
       themed.disconnect();
       created.destroy();
+      told.current.onDrawing(false);
       pictures.close();
       setStage(undefined);
     };

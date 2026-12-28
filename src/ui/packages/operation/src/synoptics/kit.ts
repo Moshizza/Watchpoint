@@ -28,4 +28,5 @@ export { createStageLooks } from './stageLooks.ts';
 export { stateColour, themeColour } from './theme.ts';
 export { createTileLayer } from './tileLayer.ts';
 export type { Pyramid } from './tiles.ts';
+export { mayOpen, mayShow } from './widgets.ts';
 export { boundsOf, maxDevices, ownBoundsOf, type Box } from './visible.ts';

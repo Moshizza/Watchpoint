@@ -1,7 +1,10 @@
 import { useT } from '@watchpoint/i18n';
 import {
   Circle,
+  Image,
   LandPlot,
+  LayoutDashboard,
+  Link,
   Minus,
   MousePointer2,
   MoveUpRight,
@@ -23,6 +26,9 @@ const icons: Readonly<Record<Tool, LucideIcon>> = {
   polygon: Pentagon,
   zone: LandPlot,
   text: Type,
+  link: Link,
+  image: Image,
+  widget: LayoutDashboard,
 };
 
 /** The tools that draw. */

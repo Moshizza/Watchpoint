@@ -18,9 +18,9 @@ import { GeometryFields } from './GeometryFields.tsx';
 import type { Command, PlanModel } from './history.ts';
 import { commandOf, keyOf } from './keys.ts';
 import { rootsOf } from './picking.ts';
+import { asksFor, NewDialog } from './NewDialog.tsx';
 import { PlanDialog } from './PlanDialog.tsx';
 import type { Session } from './session.ts';
-import { TextDialog } from './TextDialog.tsx';
 import { useAids } from './useAids.ts';
 import { useArrange } from './useArrange.ts';
 
@@ -59,8 +59,10 @@ export function PlanEditor(props: {
   const [panning, setPanning] = useState(false);
   const [settings, setSettings] = useState(false);
   const [chosenTool, setChosenTool] = useState<Tool>();
-  /** A text that was drawn and has no words yet. */
-  const [wordless, setWordless] = useState<NewElement>();
+  /** Something is drawn: undo is about it, and there is nothing to do again. */
+  const [drawing, setDrawing] = useState(false);
+  /** What was drawn and is not complete by its place alone. */
+  const [unfinished, setUnfinished] = useState<NewElement>();
   const name = pick(document.name, culture);
 
   const act = useCallback(
@@ -126,7 +128,7 @@ export function PlanEditor(props: {
     const element = elementOf(used, points, unit);
     setChosenTool(undefined);
     if (element !== undefined) {
-      (used === 'text' ? setWordless : putNew)(element);
+      (asksFor(element) ? setUnfinished : putNew)(element);
     }
   };
   const arrange = useArrange(session, document, selection, readOnly);
@@ -215,8 +217,8 @@ export function PlanEditor(props: {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2" data-testid="plan-editor" data-editable={!readOnly}>
       <div role="toolbar" aria-label={t('config.synoptics.tools')} className="flex flex-wrap items-center gap-1">
-        {control('undo', () => step('undo'), readOnly || model.past === undefined)}
-        {control('redo', () => step('redo'), readOnly || model.future === undefined)}
+        {control('undo', () => step('undo'), readOnly || (!drawing && model.past === undefined))}
+        {control('redo', () => step('redo'), readOnly || drawing || model.future === undefined)}
         {control('remove', removeSelected, locked)}
         {control(
           'moveView',
@@ -256,6 +258,7 @@ export function PlanEditor(props: {
             onSelect={session.select}
             onChange={act}
             onDraw={onDraw}
+            onDrawing={setDrawing}
             onStage={setStage}
             onKey={keys}
           />
@@ -322,15 +325,17 @@ export function PlanEditor(props: {
           )}
         </aside>
       </div>
-      {wordless === undefined ? null : (
-        <TextDialog
+      {unfinished === undefined ? null : (
+        <NewDialog
+          element={unfinished}
+          plan={document.id}
           disabled={noTools}
-          onConfirm={(words) => {
-            putNew({ ...wordless, text: words });
-            setWordless(undefined);
+          onAdd={(element) => {
+            putNew(element);
+            setUnfinished(undefined);
           }}
           onClose={() => {
-            setWordless(undefined);
+            setUnfinished(undefined);
           }}
         />
       )}

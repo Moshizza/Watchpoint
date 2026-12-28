@@ -5,14 +5,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { problem, type Handler } from '@watchpoint/operation/testing';
 import { planContent, planServer, renderPlans } from '../test-support/plans.tsx';
 
-const addresses = { items: ['https://maps.example/site'], links: ['https://maps.example/site', 'http://intranet.example'] };
-const routes: Record<string, Handler> = { 'GET /api/v1/synoptics/web-addresses': () => addresses };
+const addresses = {
+  items: ['https://maps.example/site'],
+  links: ['https://maps.example/site', 'http://intranet.example'],
+};
 
 const elements = () => screen.findByRole<HTMLSelectElement>('listbox', { name: /^Elements/ });
 const drawing = () => screen.getByTestId('editor-canvas');
-const open = async (more: Record<string, Handler> = {}) => {
+const open = async (more: Record<string, Handler> = {}, listed: object | Response = addresses) => {
   const server = planServer({ p1: planContent('p1', []), p2: planContent('p2', [], 'Roof') });
-  const app = await renderPlans(server, '/config/synoptics/p1', { routes: { ...routes, ...more } });
+  server.addresses = listed;
+  const app = await renderPlans(server, '/config/synoptics/p1', { routes: more });
   await elements();
   await waitFor(() => expect(screen.getByTestId('plan-editor').dataset['editable']).toBe('true'));
   return {
@@ -80,8 +83,27 @@ describe('elements that need more than a place', () => {
     app.unmount();
   });
 
+  it('SYN-U-297 when the list of addresses cannot be read, the form is checked here and the rest by the server', async () => {
+    const { app, saved } = await open({}, problem(503, 'common.unavailable'));
+    const dialog = put('Link');
+    type(dialog.getByLabelText('Leads to'), 'url');
+    const add = dialog.getByRole('button', { name: 'Add' });
+    type(dialog.getByLabelText('Address'), 'javascript:alert(1)');
+    await waitFor(() => expect(dialog.queryByText(/not on the list/)).not.toBeNull());
+    expect(add).toHaveProperty('disabled', true);
+    type(dialog.getByLabelText('Address'), 'https://maps.example/');
+    fireEvent.click(add);
+    expect(await saved()).toEqual([expect.objectContaining({ target: { url: 'https://maps.example/' } })]);
+    app.unmount();
+  });
+
   it('SYN-U-293 a widget asks for what it needs, and only a listed https page is shown', async () => {
-    const { app, saved } = await open();
+    const { app, saved } = await open({
+      'GET /api/v1/locations': () => ({
+        items: [{ id: 'loc-1', parentId: null, name: { default: 'Hall', translations: {} }, kind: 'room' }],
+        nextCursor: null,
+      }),
+    });
     let dialog = put('Widget');
     // A clock needs nothing.
     fireEvent.click(dialog.getByRole('button', { name: 'Add' }));
@@ -105,7 +127,11 @@ describe('elements that need more than a place', () => {
     await waitFor(() => expect(dialog.queryByText(/not on the list/)).not.toBeNull());
     type(dialog.getByLabelText('Address'), 'https://maps.example/site/a');
     fireEvent.click(dialog.getByRole('button', { name: 'Add' }));
-    const what = (await saved()).map(({ id: _, x: __, y: ___, w: ____, h: _____, layer: ______, ...rest }) => rest);
+    const what = (await saved()).map(({ type: kind, widget, location: at, filter, url }) =>
+      Object.fromEntries(
+        Object.entries({ type: kind, widget, location: at, filter, url }).filter(([, value]) => value !== undefined),
+      ),
+    );
     expect(what).toEqual([
       { type: 'widget', widget: 'clock' },
       { type: 'widget', widget: 'stateCounters', location },

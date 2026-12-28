@@ -1679,7 +1679,10 @@
           "polyline": "Line with corners",
           "polygon": "Polygon",
           "zone": "Zone",
-          "text": "Text"
+          "text": "Text",
+          "link": "Link",
+          "image": "Image",
+          "widget": "Widget"
         },
         "how": {
           "box": "Drag from corner to corner, or press Enter to put one into the middle. Shift: equal sides. Escape: stop.",
@@ -1687,8 +1690,37 @@
           "corners": "Click each corner; click the last one again or press Enter to end. Backspace: one corner back. Escape: stop."
         },
         "newText": "New text",
-        "textIn": { "en": "Text in English", "fr": "Text in French", "ar": "Text in Arabic" },
-        "add": "Add"
+        "textIn": {
+          "en": "Text in English",
+          "fr": "Text in French",
+          "ar": "Text in Arabic"
+        },
+        "add": "Add",
+        "newLink": "New link",
+        "newImage": "New image",
+        "newWidget": "New widget",
+        "leadsTo": "Leads to",
+        "target": {
+          "synoptic": "Plan",
+          "location": "Location",
+          "url": "Address"
+        },
+        "choose": "Choose…",
+        "everywhere": "Everywhere",
+        "address": "Address",
+        "notListed": "This address is not on the list of allowed addresses.",
+        "kind": "Kind",
+        "widget": {
+          "clock": "Clock",
+          "alarmList": "Alarm list",
+          "eventList": "Event list",
+          "stateCounters": "State counters",
+          "text": "Text",
+          "webPage": "Web page"
+        },
+        "picture": "Picture (PNG, JPEG or SVG, at most 50 MB)",
+        "noPicture": "This file is not a PNG, JPEG or SVG picture of at most 50 MB.",
+        "sending": "Sending the picture"
       },
       "arrange": {
         "title": "Arrange",

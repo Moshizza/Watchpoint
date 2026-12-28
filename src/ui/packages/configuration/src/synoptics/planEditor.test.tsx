@@ -40,6 +40,13 @@ const save = async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(status()).toBe('saved'));
 };
+/** A click on the drawing, where there is no element. */
+const click = (clientX: number, clientY: number) => {
+  drawing().setPointerCapture = () => undefined;
+  for (const type of ['pointerdown', 'pointerup']) {
+    fireEvent(drawing(), Object.assign(new MouseEvent(type, { clientX, clientY, bubbles: true }), { pointerId: 1 }));
+  }
+};
 const xOf = (content: unknown, i = 0) => (content as { elements: { x: number }[] }).elements[i]?.x;
 
 describe('the editor of a plan', () => {
@@ -358,15 +365,6 @@ describe('the editor of a plan', () => {
     // One step to do again, which would take the place of what is drawn.
     undo();
     expect(x()).toBe('10');
-    drawing().setPointerCapture = () => undefined;
-    const click = (clientX: number, clientY: number) => {
-      for (const type of ['pointerdown', 'pointerup']) {
-        fireEvent(
-          drawing(),
-          Object.assign(new MouseEvent(type, { clientX, clientY, bubbles: true }), { pointerId: 1 }),
-        );
-      }
-    };
     fireEvent.click(screen.getByRole('button', { name: 'Line with corners' }));
     click(100, 100);
     click(200, 100);
@@ -381,6 +379,34 @@ describe('the editor of a plan', () => {
     // With nothing begun it undoes as ever.
     undo();
     expect((await elements()).options).toHaveLength(2);
+    app.unmount();
+  });
+
+  it('SYN-U-298 the buttons for undo and redo do what the keys do while corners are given', async () => {
+    const app = await renderPlans(planServer(site()), '/config/synoptics/p1');
+    await editable();
+    const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+    const off = () => [button('Undo').disabled, button('Redo').disabled];
+    expect(off()).toEqual([true, true]);
+    fireEvent.click(button('Line with corners'));
+    expect(off()).toEqual([true, true]);
+    click(100, 100);
+    click(200, 100);
+    expect(off()).toEqual([false, true]);
+    fireEvent.click(button('Undo'));
+    expect(off()).toEqual([false, true]);
+    // The last corner is gone: nothing is drawn any more.
+    fireEvent.click(button('Undo'));
+    expect(off()).toEqual([true, true]);
+    // A step to do again is not offered while something is drawn, and is there afterwards.
+    await nudge();
+    fireEvent.click(button('Undo'));
+    expect(off()).toEqual([true, false]);
+    fireEvent.click(button('Line with corners'));
+    click(100, 100);
+    expect(off()).toEqual([false, true]);
+    fireEvent.keyDown(drawing(), { key: 'Escape' });
+    expect(off()).toEqual([true, false]);
     app.unmount();
   });
 

@@ -4,7 +4,19 @@ import type { PlanElement } from './document.ts';
 import type { Command } from './history.ts';
 import type { At } from './picking.ts';
 
-export const tools = ['rect', 'ellipse', 'line', 'arrow', 'polyline', 'polygon', 'zone', 'text'] as const;
+export const tools = [
+  'rect',
+  'ellipse',
+  'line',
+  'arrow',
+  'polyline',
+  'polygon',
+  'zone',
+  'text',
+  'link',
+  'image',
+  'widget',
+] as const;
 export type Tool = (typeof tools)[number];
 
 /** How a tool is used: a box or a line is dragged, corners are given one by one. */
@@ -13,6 +25,9 @@ const ways: Readonly<Record<Tool, Way>> = {
   rect: 'box',
   ellipse: 'box',
   text: 'box',
+  link: 'box',
+  image: 'box',
+  widget: 'box',
   line: 'line',
   arrow: 'line',
   polyline: 'corners',
@@ -72,6 +87,9 @@ export function elementOf(tool: Tool, points: readonly At[], unit: number): NewE
   }
   if (tool === 'rect' || tool === 'ellipse') {
     return { type: 'shape', shape: tool, ...at, w: place(w), h: place(h), strokeWidth };
+  }
+  if (tool === 'link' || tool === 'image' || tool === 'widget') {
+    return { type: tool, ...at, w: place(w), h: place(h) };
   }
   const corners = distinct(points).map((p) => [place(p.x - x), place(p.y - y)]);
   return tool === 'zone'

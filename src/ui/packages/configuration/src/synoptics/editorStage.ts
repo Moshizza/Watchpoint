@@ -45,6 +45,8 @@ export interface EditorStageOptions extends Pick<
   onChange(label: string, command: Command): void;
   /** A tool was used: the points it was given, and how much of the plan one pixel shows there. */
   onDraw(tool: Tool, points: readonly At[], unit: number): void;
+  /** Something is drawn that is not in the plan yet, or no longer. */
+  onDrawing?(drawing: boolean): void;
   /** Told after zooming and moving the view. */
   onView?(): void;
 }
@@ -536,6 +538,9 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
   };
 
   const end = () => {
+    if (gesture?.kind === 'draw') {
+      options.onDrawing?.(false);
+    }
     gesture = undefined;
     moved = false;
     snapping = undefined;
@@ -623,6 +628,7 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
         prepare([]);
         const { x, y } = pointOf(at, keysOf(event));
         gesture = { kind: 'draw', from: at, tool, points: [{ x, y }], pressed: at };
+        options.onDrawing?.(true);
         // Corners are shown at once: the pointer may be let go before it moves.
         moved = wayOf(tool) === 'corners';
       }
