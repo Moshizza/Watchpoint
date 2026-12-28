@@ -40,11 +40,19 @@ export const moveCorner = (id: string, index: number, dx: number, dy: number): C
       : corners.map(([px, py], i) => (i === index ? [place(px + x), place(py + y)] : [px, py]));
   });
 
+/** The corner after one: of an area the first one comes after the last. */
+const nextOf = (e: PlanElement, corners: readonly Point[], index: number) =>
+  corners[index + 1] ?? (isArea(e) ? corners[0] : undefined);
+export const canSplit = (e: PlanElement, index: number) => {
+  const corners = points(e.points);
+  return nextOf(e, corners, index) !== undefined && corners.length < mostCorners;
+};
+
 /** Adds a corner in the middle between one and the next. */
 export const splitCorner = (id: string, index: number): Command =>
   withPoints(id, (e, corners) => {
-    const [from, to] = [corners[index], corners[index + 1] ?? (isArea(e) ? corners[0] : undefined)];
-    return from === undefined || to === undefined || corners.length >= mostCorners
+    const [from, to] = [corners[index], nextOf(e, corners, index)];
+    return from === undefined || to === undefined || !canSplit(e, index)
       ? corners
       : corners.toSpliced(index + 1, 0, [place((from[0] + to[0]) / 2), place((from[1] + to[1]) / 2)]);
   });

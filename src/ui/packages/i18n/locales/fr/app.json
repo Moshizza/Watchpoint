@@ -1753,6 +1753,32 @@
         "grid": "Grille",
         "size": "Taille de la grille",
         "help": "Maintenez Ctrl en déplaçant pour placer librement."
+      },
+      "layers": {
+        "title": "Calques ({count})",
+        "unnamed": "Sans nom",
+        "show": "Afficher {name}",
+        "lock": "Verrouiller {name}",
+        "up": "Monter {name}",
+        "down": "Descendre {name}",
+        "change": "Modifier {name}…",
+        "remove": "Supprimer {name}",
+        "add": "Nouveau calque…",
+        "new": "Nouveau calque",
+        "settings": "Calque",
+        "min": "Affiché à partir du zoom (%)",
+        "max": "Affiché jusqu’au zoom (%)",
+        "zoomHelp": "Le calque est masqué à tout autre zoom. Vide : aucune limite.",
+        "of": "Sur le calque"
+      },
+      "corners": {
+        "title": "Sommets ({count})",
+        "corner": "Sommet",
+        "number": "{number}",
+        "x": "X du sommet",
+        "y": "Y du sommet",
+        "add": "Ajouter un sommet après",
+        "remove": "Supprimer le sommet"
       }
     },
     "locks": {

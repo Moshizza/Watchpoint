@@ -220,7 +220,8 @@ describe('the editor of a plan', () => {
     const app = await renderPlans(server, '/config/synoptics/p1');
     await editable();
     const listed = async () => [...(await elements()).options].map((o) => o.textContent);
-    const button = (name: RegExp) => screen.getByRole('button', { name });
+    const button = (name: RegExp) =>
+      within(screen.getByRole('toolbar', { name: 'Arrange' })).getByRole('button', { name });
     const press = (key: string, more: object = {}) => fireEvent.keyDown(drawing(), { key, ctrlKey: true, ...more });
     expect(button(/^Group/)).toHaveProperty('disabled', true);
     await choose('e0', 'e1');

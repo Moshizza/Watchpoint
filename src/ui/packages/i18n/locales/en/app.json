@@ -1753,6 +1753,32 @@
         "grid": "Grid",
         "size": "Grid size",
         "help": "Hold Ctrl while dragging to place freely."
+      },
+      "layers": {
+        "title": "Layers ({count})",
+        "unnamed": "Without a name",
+        "show": "Show {name}",
+        "lock": "Lock {name}",
+        "up": "Move {name} up",
+        "down": "Move {name} down",
+        "change": "Change {name}…",
+        "remove": "Remove {name}",
+        "add": "New layer…",
+        "new": "New layer",
+        "settings": "Layer",
+        "min": "Shown from zoom (%)",
+        "max": "Shown up to zoom (%)",
+        "zoomHelp": "The layer is hidden at any other zoom. Empty: no limit.",
+        "of": "On the layer"
+      },
+      "corners": {
+        "title": "Corners ({count})",
+        "corner": "Corner",
+        "number": "{number}",
+        "x": "Corner X",
+        "y": "Corner Y",
+        "add": "Add a corner after it",
+        "remove": "Remove the corner"
       }
     },
     "locks": {

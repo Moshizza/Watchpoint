@@ -17,6 +17,7 @@ import {
 } from '@watchpoint/operation/synoptics';
 import Konva from 'konva';
 import { centreOf, isUniform, moveBy, pull, rotateBy, scaleBy, type Handle } from './commands.ts';
+import { cornersOn, moveCorner } from './corners.ts';
 import { changeable, type PlanDocument } from './document.ts';
 import { elementOf, evenly, isClosed, isComplete, mostCorners, samePlace, usual, wayOf, type Tool } from './drawing.ts';
 import type { Command } from './history.ts';
@@ -79,6 +80,15 @@ type Gesture =
       readonly pressed: At | undefined;
     }
   | { readonly kind: 'move'; readonly from: At; readonly hit: string; readonly ids: readonly string[] }
+  | {
+      readonly kind: 'corner';
+      readonly from: At;
+      readonly index: number;
+      /** Where the corner is, before it is moved. */
+      readonly corner: At;
+      readonly single: DrawItem;
+      readonly ids: readonly string[];
+    }
   | { readonly kind: 'rotate'; readonly from: At; readonly centre: At; readonly ids: readonly string[] }
   | {
       readonly kind: 'pull';
@@ -104,6 +114,8 @@ const turnerAway = 26;
 const reachOfHandle = 9;
 const reachOfElement = 4;
 const snapWithin = 6;
+/** An element with more corners has no handles for them: they would hide it. */
+const cornersShown = 60;
 /** A press that moves less than this is a click. */
 const clickWithin = 3;
 /** With more elements only the box around all of them is drawn. */
@@ -184,6 +196,10 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
         marks.add(new Konva.Rect({ ...knob, ...at, width: side, height: side, offsetX: side / 2, offsetY: side / 2 }));
       }
       marks.add(new Konva.Circle({ ...knob, ...turner(frame.frame), radius: side / 2 }));
+      // Over the handles of the sides: at the end of a line it is the end that is taken.
+      for (const at of cornerHandles(frame.single)) {
+        marks.add(new Konva.Circle({ ...knob, ...at, fill: stroke, radius: side / 2 }));
+      }
     }
     overlay.batchDraw();
   };
@@ -191,6 +207,10 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
     const element =
       frame.single === undefined ? undefined : scene?.document.elements.find((e) => e.id === frame.single?.id);
     return handlesOf(element === undefined || isUniform(element));
+  };
+  const cornerHandles = (single: DrawItem | undefined) => {
+    const corners = cornersOn(scene?.document.elements.find((e) => e.id === single?.id));
+    return corners.length > cornersShown ? [] : corners;
   };
   const turner = (frame: Frame) => onFrame(frame, { x: 0, y: -1 }, reach(turnerAway));
 
@@ -379,6 +399,11 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
       );
       return { dx: dx + by.dx, dy: dy + by.dy, guides: by.guides };
     }
+    if (gesture.kind === 'corner') {
+      const { corner } = gesture;
+      const to = snapper.point({ x: corner.x + dx, y: corner.y + dy }, reach(snapWithin));
+      return { dx: to.x - corner.x, dy: to.y - corner.y, guides: to.guides };
+    }
     // The side that is pulled, where it is a line of the plan: not of what is turned, or grows as a whole.
     if (gesture.kind === 'pull' && gesture.single !== undefined && gesture.frame.rotation === 0 && !isWhole(gesture)) {
       const side = onFrame(gesture.frame, gesture.handle);
@@ -402,6 +427,8 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
     switch (gesture.kind) {
       case 'move':
         return { label: 'move', command: moveBy(gesture.ids, dx, dy) };
+      case 'corner':
+        return { label: 'corner', command: moveCorner(gesture.single.id, gesture.index, dx, dy) };
       case 'rotate':
         return { label: 'rotate', command: rotateBy(gesture.ids, angleOf(gesture, at, steps), gesture.centre) };
       case 'pull': {
@@ -484,16 +511,16 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
       overlay.batchDraw();
       return;
     }
-    if (gesture.kind === 'pull' && gesture.single !== undefined) {
+    if (gesture.kind === 'corner' || (gesture.kind === 'pull' && gesture.single !== undefined)) {
       // One element is drawn anew at its size, so that lines and texts are seen as they will be.
       const change = changeOf(at, keys);
-      const { single } = gesture;
+      const single = gesture.single as DrawItem;
       const own = scene.document.elements.filter((e) => e.id === single.id);
       const plan = change && readPlan(change.command({ ...scene.document, elements: own }));
       const [item] = plan === undefined ? [] : drawList(plan, options.words);
       if (item !== undefined) {
         const alone = frameOf([{ item, root: item.id, box: boundsOf(item) }], [item.id]);
-        if (own.every(isUniform)) {
+        if (gesture.kind === 'pull' && own.every(isUniform)) {
           // Larger as it is, with its state on it.
           const factor = sizeOf(ownBoundsOf(item)).width / sizeOf(ownBoundsOf(single)).width;
           const { x, y } = gesture.handle;
@@ -639,6 +666,12 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
     if (frame !== undefined && !scene.readOnly && ids.length > 0) {
       if (near(turner(frame.frame), at, reachOfHandle)) {
         gesture = { kind: 'rotate', from: at, centre: onFrame(frame.frame, { x: 0, y: 0 }), ids };
+        return;
+      }
+      const index = cornerHandles(frame.single).findIndex((corner) => near(corner, at, reachOfHandle));
+      const corner = cornerHandles(frame.single)[index];
+      if (corner !== undefined && frame.single !== undefined) {
+        gesture = { kind: 'corner', from: at, index, corner, single: frame.single, ids };
         return;
       }
       const handle = handles(frame).find((h) => near(onFrame(frame.frame, h), at, reachOfHandle));

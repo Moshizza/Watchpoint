@@ -392,6 +392,37 @@ describe('the drawing in the editor', () => {
     expect(s.drawings).toHaveLength(2);
   });
 
+  it('SYN-U-309 one corner is dragged by its own handle, led to other elements, and the others stay', () => {
+    const points = [
+      [0, 0],
+      [100, 0],
+      [100, 80],
+    ];
+    const zone = { type: 'zone', x: 200, y: 200, points };
+    const s = setup([zone, rect(400, 100)], { aids: { snap: true }, selection: ['e0'] });
+    s.pointer('pointerdown', 300, 280);
+    s.pointer('pointermove', 397, 300);
+    expect(s.carried()).toHaveLength(1);
+    s.pointer('pointerup', 397, 300);
+    expect(s.changes).toEqual(['corner']);
+    // To the left side of the other element, at 400.
+    expect(element(s)?.points).toEqual([
+      [0, 0],
+      [100, 0],
+      [200, 100],
+    ]);
+    // Escape puts it back.
+    s.pointer('pointerdown', 200, 200);
+    s.pointer('pointermove', 150, 150);
+    s.stage.cancel();
+    s.pointer('pointerup', 150, 150);
+    expect(s.changes).toEqual(['corner']);
+    // Not of what is locked, or on a plan that can only be looked at.
+    s.show({ readOnly: true });
+    s.drag([200, 200], [150, 150]);
+    expect(s.changes).toEqual(['corner']);
+  });
+
   it('SYN-U-261 what is locked does not react on the drawing: what lies under it does', () => {
     const s = setup([rect(100, 100), rect(90, 90, { w: 150, h: 150, locked: true })]);
     s.drag([110, 110], [110, 110]);

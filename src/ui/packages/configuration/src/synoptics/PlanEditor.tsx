@@ -10,6 +10,7 @@ import { ArrangeBar } from './ArrangeBar.tsx';
 import { freeLayer } from './clipboard.ts';
 import { moveBy, remove, setPlan } from './commands.ts';
 import { changeable, rootIds, type PlanDocument, type PlanElement } from './document.ts';
+import { CornerFields } from './CornerFields.tsx';
 import { DrawBar } from './DrawBar.tsx';
 import { add, elementOf, wayOf, type NewElement, type Tool } from './drawing.ts';
 import { EditorCanvas } from './EditorCanvas.tsx';
@@ -17,6 +18,8 @@ import type { EditorStage } from './editorStage.ts';
 import { GeometryFields } from './GeometryFields.tsx';
 import type { Command, PlanModel } from './history.ts';
 import { commandOf, keyOf } from './keys.ts';
+import { LayerSelect } from './LayerSelect.tsx';
+import { LayersPanel } from './LayersPanel.tsx';
 import { rootsOf } from './picking.ts';
 import { asksFor, NewDialog } from './NewDialog.tsx';
 import { PlanDialog } from './PlanDialog.tsx';
@@ -293,8 +296,15 @@ export function PlanEditor(props: {
           </p>
           <div role="status">{arrange.lost ? <p>{t('config.synoptics.arrange.lost')}</p> : null}</div>
           {single === undefined ? null : (
-            <GeometryFields key={single.id} element={single} item={item} readOnly={locked} onChange={act} />
+            <>
+              <GeometryFields key={single.id} element={single} item={item} readOnly={locked} onChange={act} />
+              <CornerFields key={`${single.id} corners`} element={single} readOnly={locked} onChange={act} />
+            </>
           )}
+          {selection.length === 0 ? null : (
+            <LayerSelect document={document} selection={selection} readOnly={locked} onChange={act} />
+          )}
+          <LayersPanel document={document} readOnly={readOnly} onChange={act} />
           {problems.length === 0 ? null : (
             <section aria-label={t('config.problems.title')} data-testid="plan-problems">
               <h2 className="font-medium">{t('config.problems.title')}</h2>

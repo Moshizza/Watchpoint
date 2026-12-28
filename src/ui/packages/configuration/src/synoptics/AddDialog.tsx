@@ -15,6 +15,8 @@ export interface AddProps {
 /** Asks for what a new element needs before it is on the plan. */
 export function AddDialog(props: {
   title: string;
+  /** What the button says that ends it; without one that something is added. */
+  confirm?: string;
   /** Everything it needs is there. */
   ready: boolean;
   /** The plan cannot be changed now. */
@@ -37,7 +39,7 @@ export function AddDialog(props: {
             {t('form.cancel')}
           </button>
           <button type="submit" form={form} className={primaryButtonClass} disabled={!ready}>
-            {t('config.synoptics.draw.add')}
+            {props.confirm ?? t('config.synoptics.draw.add')}
           </button>
         </>
       }
