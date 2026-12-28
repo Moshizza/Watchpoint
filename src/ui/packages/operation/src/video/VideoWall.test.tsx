@@ -314,7 +314,10 @@ describe('VID-U-130 the lock', () => {
       FakePeer.last.ontrack?.({ track: 'the track' });
     });
     await screen.findByRole('dialog', { name: 'Session locked' }, { timeout: 2_000 });
-    expect(FakeSocket.all.map((s) => s.closed)).toEqual([true, true]);
+    // They end one step after the screen is locked.
+    await waitFor(() => {
+      expect(FakeSocket.all.map((s) => s.closed)).toEqual([true, true]);
+    });
     expect([...h.container.querySelectorAll('video')].map((v) => v.srcObject ?? null)).toEqual([null, null]);
     act(() => {
       screenOf.inView(true);

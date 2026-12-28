@@ -26,10 +26,9 @@ const routes: NonNullable<HarnessOptions['routes']> = {
   'GET /api/v1/locations': () => ({ items: [], nextCursor: null }),
   'GET /api/v1/servers': () => ({ items: [], nextCursor: null }),
   'GET /api/v1/devices': ({ url }) => ({
-    items: url.searchParams
-      .getAll('id')
-      .flatMap((ids) => ids.split(','))
-      .map(row),
+    items: (url.searchParams.has('id') ? url.searchParams.getAll('id').flatMap((ids) => ids.split(',')) : ['c1']).map(
+      row,
+    ),
     nextCursor: null,
   }),
   'GET /api/v1/devices/{id}': ({ params }) => row(params['id'] ?? ''),
@@ -116,6 +115,21 @@ describe('VID-U-044 linked video', () => {
     });
     await screen.findByRole('tab', { name: 'Video' });
     expect(screen.queryByTestId('linked-video')).toBeNull();
+  });
+
+  it('VID-U-044 a camera that is opened from another page is not shown twice either', async () => {
+    const user = userEvent.setup();
+    const h = await open('/devices/d1');
+    await screen.findByTestId('linked-video');
+    await user.type(screen.getByRole('combobox', { name: 'Global search' }), 'Quay');
+    await user.click(await screen.findByRole('option', { name: /Quay/ }));
+    await user.click(await screen.findByRole('tab', { name: 'Video' }));
+    await waitFor(() => {
+      expect(asked(h).at(-1)?.slice(0, 2)).toEqual(['c1', 'live']);
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId('linked-video')).toBeNull();
+    });
   });
 
   it('VID-U-044 not without the right, not without a camera, and an error is said', async () => {
