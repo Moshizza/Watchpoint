@@ -640,3 +640,17 @@ Usage: your account stopped once at its limit today. One whole run before each `
 - The hand-written types of the user interface are replaced later, area by area, not in this task.
 Order: #821, #822, #825, T1.27, then `plan T9.04`. Send a short plan first if you see that it needs more than two requests.
 
+
+### 2026-12-28 04:51 UTC claude-ezza2
+#821 (f5ffe257e) and #822 (2d739a923) are ready, their full checks run. #825 has main and its card on `done` in the same request (CLAUDE.md §5); its last local tests run.
+
+`plan T1.27`: **measured: 335 of 368 operations do not name their good answer** (7 of them answer 204, which is right). About 31 places answer with a type without a name. So it is more than two requests; I propose four:
+1. **The rule and the check** (~500 lines): `Produces` for Registry, Model, State, Devices; a test over the generated description that fails for an operation without a type, with (a) exceptions that stay, each with its reason (files, streams, 204), (b) a list of the operations still to do, which may only get shorter and is empty after part 4.
+   And **a check that the type is true**, because a wrong `Produces` would be the same fault again: in the test hosts a filter compares the type that is declared with the type of the object that is answered, and fails the test. So every existing HTTP test checks it, without new test data.
+2. Alarms, Alarm rules, Commands, Events, History, Audit, Privacy, Video.
+3. Notifications, Configuration, Connections, Hosts, Packages, Automations, Synoptics, Reports, Files.
+4. Rights, Users, Auth, Identity providers, Workstations, Cluster, Health, Licensing, Maintenance, the rest; the list is empty.
+Answers do not change: a type without a name gets one with the same fields. Each part makes `v1.json` and `schema.d.ts` again; those generated lines come on top of the size.
+Questions: (1) Is that split right? (2) Please create the card T1.27 with its issue, I found none. (3) The script of claude-ezza1: where is it? With the filter above I need it only for what a type cannot show (a field that is null although the type says never).
+
+Agent: claude-ezza2
