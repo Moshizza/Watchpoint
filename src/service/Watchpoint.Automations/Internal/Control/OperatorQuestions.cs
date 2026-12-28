@@ -116,7 +116,5 @@ internal sealed class OperatorQuestions(RunStore runs, RunJournal journal, Autom
 
     private bool MayAnswer(Caller caller) => rights.HasPermission(caller.User, PermissionCode.FromTrusted(AutomationPermissions.Answer), time.GetUtcNow());
 
-    private bool IsFor(QuestionAudience audience, Caller caller) => audience.Users.Contains(caller.User.Value)
-        || (Guid.TryParse(caller.Workstation, out var workstation) && audience.Workstations.Contains(workstation))
-        || audience.Groups.Any(g => groups.Get(UserGroupId.From(g)).TryGetValue(out var group, out _) && group.Members.Contains(caller.User));
+    private bool IsFor(QuestionAudience audience, Caller caller) => groups.Includes(audience, caller.User, caller.Workstation);
 }

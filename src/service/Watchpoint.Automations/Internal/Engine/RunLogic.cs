@@ -77,6 +77,31 @@ internal abstract record EffectRequest
     /// <summary>Sends a message.</summary>
     /// <param name="Message">The message.</param>
     internal sealed record Send(MessageToSend Message) : EffectRequest;
+
+    /// <summary>Something to do with cameras; the engine finds them, and does nothing of it twice.</summary>
+    /// <param name="Cameras">The cameras named.</param>
+    /// <param name="LinkedTo">The device whose cameras are meant instead.</param>
+    internal abstract record OnCameras(IReadOnlyList<DeviceId> Cameras, DeviceId? LinkedTo) : EffectRequest;
+
+    /// <summary>Takes a picture of each.</summary>
+    /// <param name="Cameras">The cameras named.</param>
+    /// <param name="LinkedTo">The device whose cameras are meant instead.</param>
+    /// <param name="Alarm">The alarm they belong to.</param>
+    internal sealed record Photograph(IReadOnlyList<DeviceId> Cameras, DeviceId? LinkedTo, AlarmId? Alarm) : OnCameras(Cameras, LinkedTo);
+
+    /// <summary>Sets a bookmark in the recording of each.</summary>
+    /// <param name="Cameras">The cameras named.</param>
+    /// <param name="LinkedTo">The device whose cameras are meant instead.</param>
+    /// <param name="Text">What it says.</param>
+    internal sealed record Mark(IReadOnlyList<DeviceId> Cameras, DeviceId? LinkedTo, string Text) : OnCameras(Cameras, LinkedTo);
+
+    /// <summary>Shows them to people.</summary>
+    /// <param name="Cameras">The cameras named.</param>
+    /// <param name="LinkedTo">The device whose cameras are meant instead.</param>
+    /// <param name="Text">What stands with them; empty: nothing.</param>
+    /// <param name="To">Who sees them.</param>
+    /// <param name="Duration">For how long.</param>
+    internal sealed record Show(IReadOnlyList<DeviceId> Cameras, DeviceId? LinkedTo, string Text, QuestionAudience To, TimeSpan Duration) : OnCameras(Cameras, LinkedTo);
 }
 
 /// <summary>The result of a step with an effect outside of the run.</summary>
@@ -87,8 +112,8 @@ internal abstract record EffectRequest
 /// <param name="Run">The run it asked for.</param>
 internal sealed record StepResult(int Succeeded, int Failed, string? Error, AlarmId? Alarm = null, AutomationRunId? Run = null)
 {
-    /// <summary>Gets the answer to what it asked.</summary>
-    public IReadOnlyDictionary<string, WpValue>? Answer { get; init; }
+    /// <summary>Gets the other values it gives: the answer to what it asked, or what it did with cameras.</summary>
+    public IReadOnlyDictionary<string, WpValue>? Values { get; init; }
 }
 
 /// <summary>
@@ -239,7 +264,7 @@ internal static class RunLogic
     /// <summary>The values of an answer; without a name nobody gave it.</summary>
     private static StepResult Answered(string answer, string? by) => new(0, 0, null)
     {
-        Answer = new Dictionary<string, WpValue>(StringComparer.Ordinal)
+        Values = new Dictionary<string, WpValue>(StringComparer.Ordinal)
         {
             ["answer"] = WpValue.String(answer),
             ["answered"] = WpValue.Bool(by is not null),
@@ -297,6 +322,27 @@ internal static class RunLogic
                 var (subject, text) = (Text(s.Subject, 200), Text(s.Text, 4000));
                 return subject.Length == 0 || text.Length == 0 ? Cannot(AutomationErrors.StepTextEmpty)
                     : Does(new EffectRequest.Send(new MessageToSend(IdFrom(name), run.Id, identity, s.To, s.Channels, subject, text, s.Priority)));
+            case Step.OnCameras s:
+                var linked = s.Cameras is CameraChoice.LinkedTo { Device: var of } ? IdOf(of) : null;
+                if (s.Cameras is CameraChoice.LinkedTo && linked is null)
+                {
+                    return Cannot(AutomationErrors.StepTargetInvalid);
+                }
+
+                var (cameras, to) = ((s.Cameras as CameraChoice.Named)?.Ids ?? [], linked is { } from ? DeviceId.From(from) : (DeviceId?)null);
+                switch (s)
+                {
+                    case Step.Snapshot { Alarm: { } template } when IdOf(template) is null:
+                        return Cannot(AutomationErrors.StepTargetInvalid);
+                    case Step.Snapshot p:
+                        return Does(new EffectRequest.Photograph(cameras, to, p.Alarm is { } t && IdOf(t) is { } belongs ? AlarmId.From(belongs) : null));
+                    case Step.Bookmark b:
+                        return Text(b.Text, 500) is { Length: > 0 } mark ? Does(new EffectRequest.Mark(cameras, to, mark)) : Cannot(AutomationErrors.StepTextEmpty);
+                    case Step.ShowOnScreens w:
+                        return Does(new EffectRequest.Show(cameras, to, w.Text is { } shown ? Text(shown, 500) : string.Empty, w.To, w.Duration));
+                }
+
+                return Cannot(AutomationErrors.BlockNotAvailable);
             default:
                 return Cannot(AutomationErrors.BlockNotAvailable);
         }
@@ -341,7 +387,7 @@ internal static class RunLogic
             throw new ArgumentException($"{step.GetType().Name} has no result.", nameof(step));
         }
 
-        var counts = step is Step.AskOperator ? result.Answer ?? new Dictionary<string, WpValue>() : step is Step.Effect ? ValuesOf(result) : new Dictionary<string, WpValue>(StringComparer.Ordinal)
+        var counts = step is Step.AskOperator ? result.Values ?? new Dictionary<string, WpValue>() : step is Step.Effect ? ValuesOf(step, result) : new Dictionary<string, WpValue>(StringComparer.Ordinal)
         {
             ["succeeded"] = WpValue.Int(result.Succeeded),
             ["failed"] = WpValue.Int(result.Failed),
@@ -357,10 +403,27 @@ internal static class RunLogic
         return new RunEvent.StepCompleted(strand, NumberOf(run, strand), step.Id, NextOf(compiled, step.Id, null), null, result.Error) { Results = counts, Vars = vars };
     }
 
-    /// <summary>What the flow learns from a step that did something else than send a command.</summary>
-    private static Dictionary<string, WpValue> ValuesOf(StepResult result)
+    /// <summary>What a step with cameras counts.</summary>
+    /// <param name="step">The step.</param>
+    /// <returns>The names.</returns>
+    public static IReadOnlyList<string> CountsOf(Step step) => step switch
     {
-        Dictionary<string, WpValue> values = new(StringComparer.Ordinal);
+        Step.Snapshot => ["taken", "failed"],
+        Step.Bookmark => ["marked", "failed"],
+        Step.ShowOnScreens => ["reached"],
+        _ => [],
+    };
+
+    /// <summary>What the flow learns from a step that did something else than send a command.</summary>
+    private static Dictionary<string, WpValue> ValuesOf(Step step, StepResult result)
+    {
+        // The counts of a step with cameras are there however it went.
+        var values = CountsOf(step).ToDictionary(n => n, _ => WpValue.Int(0), StringComparer.Ordinal);
+        foreach (var (name, value) in result.Values ?? new Dictionary<string, WpValue>())
+        {
+            values[name] = value;
+        }
+
         if (result.Alarm is { } alarm)
         {
             values["alarm"] = WpValue.String(alarm.Value.ToString("D"));

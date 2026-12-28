@@ -66,6 +66,9 @@ public static class AutomationsModule
         services.AddSingleton<AutomationMetrics>();
         services.AddSingleton<IEngineSnapshotStore, EngineSnapshotStore>();
         services.AddSingleton<RunJournal>();
+        services.AddSingleton<CameraFinder>();
+        services.AddSingleton<CameraSteps>();
+        services.AddSingleton<ScreenPanels>();
         services.AddSingleton<AutomationEngine>();
         services.AddSingleton<IAutomationFaults, AutomationFaultFinder>();
         services.AddSingleton<IRunHistoryStore, RunHistoryStore>();
@@ -85,6 +88,7 @@ public static class AutomationsModule
         // What open screens follow (AUT §10), on every node.
         services.AddLiveTopic<RunsTopic>();
         services.AddLiveTopic<TasksTopic>();
+        services.AddLiveTopic<ScreensTopic>();
         return services;
     }
 

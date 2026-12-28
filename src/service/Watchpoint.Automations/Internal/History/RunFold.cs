@@ -124,7 +124,8 @@ internal sealed class RunFold(IEnumerable<RunRow> runs, IEnumerable<RunStepRow> 
 
                     if (counted is not null)
                     {
-                        (counted.Succeeded, counted.Failed) = (Count(body.Results, "succeeded"), Count(body.Results, "failed"));
+                        (counted.Succeeded, counted.Failed) = (Count(body.Results, "succeeded") ?? Count(body.Results, "taken") ?? Count(body.Results, "marked") ?? Count(body.Results, "reached"), Count(body.Results, "failed"));
+                        counted.Pictures = body.Results.TryGetValue(RunPictures.Key, out var pictures) ? pictures.AsString() : null;
                     }
                 }
 

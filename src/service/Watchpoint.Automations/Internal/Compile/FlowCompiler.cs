@@ -327,6 +327,36 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
             {
                 Problem(AutomationErrors.TargetNotPublished, step.Path + "/deviceId", ("id", device.Source));
             }
+
+            if (step is Step.OnCameras films)
+            {
+                CheckCameras(films);
+            }
+        }
+
+        private void CheckCameras(Step.OnCameras step)
+        {
+            if (step.Cameras is CameraChoice.LinkedTo { Device: { IsPlain: true } linked } && _owner._site.Find(DeviceId.From(Guid.Parse(linked.Source))) is null)
+            {
+                Problem(AutomationErrors.TargetNotPublished, step.Path + "/camerasOf", ("id", linked.Source));
+            }
+
+            var ids = (step.Cameras as CameraChoice.Named)?.Ids ?? [];
+            for (var i = 0; i < ids.Count; i++)
+            {
+                var camera = _owner._site.Find(ids[i]);
+                if (camera is null || _owner._site.Of(camera)?.Has(SiteTypes.VideoSource) != true)
+                {
+                    Problem(camera is null ? AutomationErrors.TargetNotPublished : AutomationErrors.TargetNotCamera, $"{step.Path}/cameras/{Index(i)}", ("id", ids[i].Value.ToString("D")));
+                }
+            }
+
+            // A picture is never put at an alarm that somebody names from outside: only at that of the trigger, or one a step before raised.
+            if (step is Step.Snapshot { Alarm: { } alarm } && !(alarm.Single is { } name
+                && ((name == "trigger.alarm" && _automation.Trigger is Trigger.Alarm) || _automation.Steps.OfType<Step.RaiseAlarm>().Any(s => name == $"steps.{s.Id}.alarm"))))
+            {
+                Problem(AutomationErrors.AlarmNotOfRun, step.Path + "/alarm");
+            }
         }
 
         /// <summary>Whether the values make sense by themselves; whether they fit the other automation is checked with its document (<see cref="AutomationCalls"/>).</summary>
@@ -525,6 +555,11 @@ internal sealed class FlowCompiler(IExpressionCompiler expressions, SiteTypes si
             foreach (var starts in before.OfType<Step.StartAutomation>())
             {
                 results[starts.Id] = _started;
+            }
+
+            foreach (var films in before.OfType<Step.OnCameras>())
+            {
+                results[films.Id] = ExprType.ObjectOf(Engine.RunLogic.CountsOf(films).ToDictionary(c => c, _ => ExprType.Int, StringComparer.Ordinal));
             }
 
             foreach (var asks in before.OfType<Step.AskOperator>())

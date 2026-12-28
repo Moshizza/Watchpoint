@@ -473,7 +473,12 @@ internal sealed class FakeRegistry(ITypeCatalog catalog) : IRegistryReader
 
     public IReadOnlyList<Device> GetChildren(DeviceId parent) => throw new NotSupportedException();
 
-    public IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both) => throw new NotSupportedException();
+    /// <summary>The cameras that view a device.</summary>
+    public Dictionary<DeviceId, List<DeviceId>> Cameras { get; } = [];
+
+    public IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both) => (kind, direction) == (LinkKind.CameraViews, LinkDirection.Incoming)
+        ? [.. (Cameras.GetValueOrDefault(device) ?? []).Select(c => new DeviceLink(LinkId.New(), LinkKind.CameraViews, c, device, 1))]
+        : throw new NotSupportedException();
 
     public Result<DeviceLink> GetLink(LinkId id) => throw new NotSupportedException();
 

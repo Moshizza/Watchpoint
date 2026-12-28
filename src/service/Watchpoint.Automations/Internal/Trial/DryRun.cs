@@ -71,6 +71,11 @@ internal abstract record TrialEffect
     /// <param name="Request">What it asks for.</param>
     internal sealed record Other(EffectRequest Request) : TrialEffect;
 
+    /// <summary>Something with cameras.</summary>
+    /// <param name="Request">What it asks for.</param>
+    /// <param name="Cameras">The cameras.</param>
+    internal sealed record Films(EffectRequest.OnCameras Request, FoundCameras Cameras) : TrialEffect;
+
     /// <summary>A question.</summary>
     /// <param name="Asked">The question.</param>
     internal sealed record Asks(Question Asked) : TrialEffect;
@@ -124,14 +129,16 @@ internal sealed record Trial(RunStatus Status, string? Error, string? Message, D
 /// <param name="calendars">The calendars.</param>
 /// <param name="rights">What the identity may.</param>
 /// <param name="expressions">Makes the conditions that the tester decides.</param>
+/// <param name="cameras">Finds the cameras of a step.</param>
 /// <param name="time">The real clock: where the dry run begins, and how long it may take.</param>
-internal sealed class DryRun(SiteTypes site, TriggerDevice device, SiteZone zone, IActiveCalendars calendars, IRightsEvaluator rights, IExpressionCompiler expressions, TimeProvider time)
+internal sealed class DryRun(SiteTypes site, TriggerDevice device, SiteZone zone, IActiveCalendars calendars, IRightsEvaluator rights, IExpressionCompiler expressions, CameraFinder cameras, TimeProvider time)
 {
     private readonly SiteTypes _site = site;
     private readonly TriggerDevice _device = device;
     private readonly SiteZone _zone = zone;
     private readonly IActiveCalendars _calendars = calendars;
     private readonly IRightsEvaluator _rights = rights;
+    private readonly CameraFinder _cameras = cameras;
     private readonly TimeProvider _time = time;
 
     /// <summary>The most steps the trace has.</summary>
@@ -256,7 +263,7 @@ internal sealed class DryRun(SiteTypes site, TriggerDevice device, SiteZone zone
                 (string? Strand, Step? Step, IReadOnlyList<TrialEffect> Effects) begins = move switch
                 {
                     RunMove.Sends s => (s.Strand, (Step)s.Step, s.Request is { } request ? [Command(request)] : []),
-                    RunMove.Acts a => (a.Strand, a.Step, a.Effects.Select(TrialEffect (e) => new TrialEffect.Other(e)).ToList()),
+                    RunMove.Acts a => (a.Strand, a.Step, a.Effects.Select(TrialEffect (e) => e is EffectRequest.OnCameras films ? new TrialEffect.Films(films, _owner._cameras.Find(films, _compiled.Automation.Identity)) : new TrialEffect.Other(e)).ToList()),
                     _ => (null, null, []),
                 };
                 var (strand, step, effects) = begins;
@@ -395,6 +402,9 @@ internal sealed class DryRun(SiteTypes site, TriggerDevice device, SiteZone zone
                         _ => s.Waits ? AutomationErrors.CallFailed : AutomationErrors.StartCannotRun,
                     }, Run: AutomationRunId.New());
                     break;
+                case Step.OnCameras:
+                    result = Filmed(effects.OfType<TrialEffect.Films>().FirstOrDefault(), outcome == TrialOutcome.Succeeded);
+                    break;
                 default:
                     var raised = effects.OfType<TrialEffect.Other>().Select(e => e.Request).OfType<EffectRequest.Raise>().FirstOrDefault()?.Alarm.Id;
                     result = outcome == TrialOutcome.Succeeded ? new StepResult(0, 0, null, raised)
@@ -403,6 +413,32 @@ internal sealed class DryRun(SiteTypes site, TriggerDevice device, SiteZone zone
             }
 
             return (_now + takes, strand, step, result);
+        }
+
+        /// <summary>What a step with cameras gives; whom it reaches are those who are signed in at the moment of the test.</summary>
+        private StepResult Filmed(TrialEffect.Films? films, bool works)
+        {
+            if (films is null)
+            {
+                return new StepResult(0, 0, AutomationErrors.StepTargetInvalid);
+            }
+
+            var (does, refused) = (films.Cameras.Allowed.Count, films.Cameras.Refused.Count);
+            if (films.Request is EffectRequest.Show show)
+            {
+                var error = !works ? AutomationErrors.StepEffectUnknown
+                    : !_owner._cameras.MayShow(_compiled.Automation.Identity) || (does == 0 && refused > 0) ? AutomationErrors.IdentityMissingRights
+                    : does == 0 && show.Text.Length == 0 ? AutomationErrors.StepNoCamera : null;
+                return new StepResult(0, 0, error) { Values = Values(("reached", error is null ? _owner._cameras.Reached(show.To) : 0)) };
+            }
+
+            return does + refused == 0 ? new StepResult(0, 0, AutomationErrors.StepNoCamera)
+                : new StepResult(0, 0, !works ? AutomationErrors.StepEffectUnknown : refused > 0 ? AutomationErrors.IdentityMissingRights : null)
+                {
+                    Values = Values((films.Request is EffectRequest.Photograph ? "taken" : "marked", works ? does : 0), ("failed", works ? refused : does + refused)),
+                };
+
+            static Dictionary<string, WpValue> Values(params (string Name, int Count)[] counts) => counts.ToDictionary(c => c.Name, c => WpValue.Int(c.Count), StringComparer.Ordinal);
         }
 
         /// <summary>The devices a command would go to, as the command service finds them for the identity (spec CMD §10).</summary>

@@ -23,3 +23,16 @@ public sealed record AutomationTaskLiveItem(
     [property: Key(0)] Guid Run,
     [property: Key(1)] int Number,
     [property: Key(2)] bool Open);
+
+/// <summary>
+/// An item of the live topic <c>automationScreens</c> (spec AUT §10): an automation shows cameras to the subscriber. What it shows comes from
+/// <c>GET /automation-screens/{run}/{number}</c>.
+/// </summary>
+/// <param name="Run">The run.</param>
+/// <param name="Number">The number of the step.</param>
+/// <param name="AutomationId">The automation: a new item of the same one takes the place of the last.</param>
+[MessagePackObject]
+public sealed record AutomationScreenLiveItem(
+    [property: Key(0)] Guid Run,
+    [property: Key(1)] int Number,
+    [property: Key(2)] Guid AutomationId);

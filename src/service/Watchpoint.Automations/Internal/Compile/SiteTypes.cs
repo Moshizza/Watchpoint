@@ -34,6 +34,15 @@ internal sealed class SiteTypes(IRegistryReader registry, ITypeCatalog catalog)
     /// <returns>The device, or <see langword="null"/>.</returns>
     public Device? Find(Kernel.Ids.DeviceId id) => registry.GetDevice(id).TryGetValue(out var device, out _) ? device : null;
 
+    /// <summary>What a camera has.</summary>
+    public static readonly CapabilityId VideoSource = CapabilityId.FromTrusted("videoSource");
+
+    /// <summary>The cameras that view a device (REG §4), by name.</summary>
+    /// <param name="device">The device.</param>
+    /// <returns>The cameras that are in use.</returns>
+    public IReadOnlyList<Device> CamerasOf(Kernel.Ids.DeviceId device) => [.. registry.GetLinks(device, LinkKind.CameraViews, LinkDirection.Incoming).Select(l => Find(l.From)).OfType<Device>()
+        .Where(d => d.Enabled).OrderBy(d => (d.DisplayName?.Default ?? d.VendorName), StringComparer.OrdinalIgnoreCase).ThenBy(d => d.Id.Value)];
+
     /// <summary>The definition of the type of a device.</summary>
     /// <param name="device">The device.</param>
     /// <returns>The definition, or <see langword="null"/>.</returns>
