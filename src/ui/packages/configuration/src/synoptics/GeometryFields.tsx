@@ -5,6 +5,7 @@ import { fieldClass } from '../registry/fields.tsx';
 import { isUniform, moveBy, pull, rotateBy, sizingOf } from './commands.ts';
 import type { PlanElement } from './document.ts';
 import type { Command } from './history.ts';
+import { numberFrom } from './numbers.ts';
 import { frameOf, onFrame } from './picking.ts';
 
 /** A number that is taken over when it is confirmed with Enter or left; what is no number goes back to what it was. */
@@ -18,9 +19,9 @@ export function NumberField(props: {
   const [typed, setTyped] = useState<string | undefined>(undefined);
   const id = useId();
   const take = () => {
-    const value = Number(typed);
+    const value = numberFrom(typed ?? '');
     setTyped(undefined);
-    if (typed !== undefined && typed.trim() !== '' && Number.isFinite(value) && value !== props.value) {
+    if (value !== undefined && value !== props.value) {
       props.onChange(value);
     }
   };

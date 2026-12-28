@@ -1,7 +1,7 @@
 import { ConfirmDialog } from '@watchpoint/ui';
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { CommandForm, hasParameters, parameterDefaults } from './CommandForm.tsx';
-import { commandKey, type AvailableCommand } from './model.ts';
+import { commandKey, commandParameterKey, type AvailableCommand } from './model.ts';
 import { StepUpDialog } from './StepUpDialog.tsx';
 import { translateOr, useOperationText } from './text.ts';
 
@@ -53,7 +53,7 @@ export function useCommandPrompt(
   /** Of a button that fixes arguments or adds words to the confirmation (a plan's command button). */
   fixed: { readonly preset?: Readonly<Record<string, unknown>>; readonly note?: string } = {},
 ): { start: () => void; element: ReactNode } {
-  const { t, commandName } = useOperationText();
+  const { t, commandName, argumentText } = useOperationText();
   const reasonId = useId();
   const [phase, setPhase] = useState<Phase>('idle');
   const [values, setValues] = useState<Record<string, unknown>>({});
@@ -88,7 +88,9 @@ export function useCommandPrompt(
     const args = { ...given, ...fixed.preset };
     setValues(args);
     const asked = requirementsFor(available, args);
-    if (asked.effectiveRisk === 'normal' && !reasonRequired(asked) && !asked.requiresStepUp) {
+    // Words of the plan's author are there to be read before anything is sent.
+    const unasked = asked.effectiveRisk === 'normal' && fixed.note === undefined;
+    if (unasked && !reasonRequired(asked) && !asked.requiresStepUp) {
       submit(args);
     } else {
       setPhase('confirm');
@@ -115,11 +117,36 @@ export function useCommandPrompt(
   // The command and device are named whatever the plan's author wrote.
   const confirmText = fixed.note === undefined ? standard : `${fixed.note} — ${name}, ${target}. ${standard}`;
 
+  // What the button fixes is sent whatever a field would say, so it is told and not asked.
+  const preset = Object.entries(fixed.preset ?? {});
+  const told =
+    preset.length === 0 ? null : (
+      <ul className="text-sm">
+        {preset.map(([key, value]) => (
+          <li key={key}>
+            {translateOr(t, commandParameterKey(available.command, key), key)}:{' '}
+            {argumentText(available.command, key, available.parameters.properties?.[key], value)}
+          </li>
+        ))}
+      </ul>
+    );
+  /** Worked out when the form is shown: a button is drawn for every command of a device. */
+  const openFields = () => ({
+    command: available.command,
+    parameters: {
+      ...available.parameters,
+      properties: Object.fromEntries(
+        Object.entries(available.parameters.properties ?? {}).filter(([key]) => !(key in (fixed.preset ?? {}))),
+      ),
+    },
+  });
+
   const element = (
     <>
       {phase === 'parameters' ? (
         <div data-testid="command-parameters" className="flex flex-col gap-2 p-3 rounded border border-wp-border">
-          <CommandForm available={available} values={values} onChange={setValues} />
+          {told}
+          <CommandForm available={openFields()} values={values} onChange={setValues} />
           <div className="flex justify-end gap-2">
             <button type="button" onClick={reset} className="px-3 py-1 text-sm cursor-pointer">
               {t('dialog.cancel')}
@@ -158,6 +185,7 @@ export function useCommandPrompt(
         confirmDisabled={needsReason && reason.trim() === ''}
       >
         <div className="flex flex-col gap-1.5">
+          {told}
           {needs.effectiveRisk === 'critical' ? (
             <p className="text-xs text-wp-state-alarm">{t('commands.critical')}</p>
           ) : null}

@@ -18,10 +18,12 @@ const zone = {
     [40, 30],
   ],
 };
-const open = async (elements: object[]) => {
+const part = (name: 'Elements' | 'Layers') => fireEvent.click(screen.getByRole('tab', { name }));
+const open = async (elements: object[], first: 'Elements' | 'Layers' = 'Layers') => {
   const server = planServer({ p1: { ...planContent('p1', elements), layers } });
   const app = await renderPlans(server, '/config/synoptics/p1');
   await waitFor(() => expect(screen.getByTestId('plan-editor').dataset['editable']).toBe('true'));
+  part(first);
   return {
     app,
     async saved() {
@@ -95,12 +97,13 @@ describe('the panel of the layers', () => {
       type(to, high);
       expect(done).toHaveProperty('disabled', true);
     }
-    type(from, '50');
+    // A comma, as many write it.
+    type(from, '12,5');
     type(to, '');
     fireEvent.click(done);
     press('Change Labels…');
     const again = within(screen.getByRole('dialog'));
-    expect(again.getByLabelText('Shown from zoom (%)')).toHaveProperty('value', '50');
+    expect(again.getByLabelText('Shown from zoom (%)')).toHaveProperty('value', '12.5');
     type(again.getByLabelText('Shown from zoom (%)'), '');
     type(again.getByLabelText('Shown up to zoom (%)'), '150');
     fireEvent.click(again.getByRole('button', { name: 'Apply' }));
@@ -113,7 +116,7 @@ describe('the panel of the layers', () => {
   });
 
   it('SYN-U-307 what is selected goes to another layer that is free', async () => {
-    const { app, saved } = await open([{ type: 'text', text: { en: 'A' } }]);
+    const { app, saved } = await open([{ type: 'text', text: { en: 'A' } }], 'Elements');
     expect(screen.queryByLabelText('On the layer')).toBeNull();
     select('e0');
     const layer = () => screen.getByLabelText<HTMLSelectElement>('On the layer');
@@ -121,13 +124,15 @@ describe('the panel of the layers', () => {
     fireEvent.change(layer(), { target: { value: 'k' } });
     expect(layer().value).toBe('k');
     expect((await saved()).elements[0]?.['layer']).toBe('k');
+    part('Layers');
     press('Lock Walls');
+    part('Elements');
     expect([...layer().options].filter((o) => o.disabled).map((o) => o.value)).toEqual(['l']);
     app.unmount();
   });
 
   it('SYN-U-308 a corner is moved, added and removed by numbers and buttons', async () => {
-    const { app, saved } = await open([zone]);
+    const { app, saved } = await open([zone], 'Elements');
     select('e0');
     const corners = within(screen.getByTestId('corners'));
     const field = (label: string) => corners.getByLabelText<HTMLInputElement>(label);

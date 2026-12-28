@@ -16,7 +16,7 @@ export const loc = (id: string, parentId: string | null, name: string, sortOrder
 
 export const device = (id: string, name: string, extra: Partial<DeviceRow> = {}): DeviceRow => ({
   id,
-  type: { id: 'door.sensor', version: 1 },
+  type: { id: 'door.sensor', version: '1.0.0' },
   serverId: 'srv-1',
   parentId: null,
   nativeId: `n-${id}`,

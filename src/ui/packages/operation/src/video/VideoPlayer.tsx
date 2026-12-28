@@ -1,18 +1,28 @@
 import type { ApiClient } from '@watchpoint/api-client';
-import { useT } from '@watchpoint/i18n';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCulture, useT } from '@watchpoint/i18n';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useOperation } from '../app/context.tsx';
 import { secondaryButtonClass } from '../auth/styles.ts';
 import { useErrorText } from '../shared/errors.ts';
 import { useLocked } from '../shared/locked.ts';
+import { useSiteTimeZone } from '../shared/siteTime.ts';
+import type { StreamTicket } from './api.ts';
 import type { StreamProfile } from './profile.ts';
+import type { Head, Take } from './recording.ts';
+import { stillMs } from './connection.ts';
 import { createPlayer, type Player, type PlayerState } from './player.ts';
 
 /** Asks for a ticket. The answer goes to the connection only: not into a cache, a state or a log. */
-async function requestLive(api: ApiClient, baseUrl: string, camera: string, profile: string): Promise<string> {
-  const { wsUrl } = (await api.request('POST', `/api/v1/video/cameras/${camera}/live`, {
-    body: { profile },
-  })) as { wsUrl: string };
+async function requestStream(
+  api: ApiClient,
+  baseUrl: string,
+  camera: string,
+  what: object,
+  kind: string,
+): Promise<string> {
+  const { wsUrl } = (await api.request('POST', `/api/v1/video/cameras/${camera}/${kind}`, {
+    body: what,
+  })) as StreamTicket;
   const address = new URL(wsUrl, baseUrl);
   address.protocol = address.protocol === 'https:' ? 'wss:' : 'ws:';
   return address.href;
@@ -36,12 +46,61 @@ function watchSeen(element: Element, onSeen: (seen: boolean) => void): () => voi
   };
 }
 
-/** The live video of a camera (spec VID §8). What is shown ends with the element: the tile is closed, the person signs out. */
+/** The time of the picture of a recording, as far as the client can know it: what was asked for, and how long it plays. */
+export function useHeadTime(head: Head): number {
+  const [shown, setShown] = useState({ head, at: head.at() });
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setShown({ head, at: head.at() });
+    }, 500);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [head]);
+  return shown.head === head ? shown.at : head.at();
+}
+
+function RecordingTime(props: { take: Take }) {
+  const t = useT('app');
+  const { culture } = useCulture();
+  const timeZone = useSiteTimeZone();
+  const time = new Intl.DateTimeFormat(culture, { dateStyle: 'short', timeStyle: 'medium', timeZone }).format(
+    useHeadTime(props.take.head),
+  );
+  return t(props.take.paused ? 'video.pausedAt' : 'video.recordingAt', { time });
+}
+
+/** The picture that was shown when the person paused: the stream ends, so nobody watches on, and only this one stays. */
+function PausedPicture(props: { from: RefObject<HTMLVideoElement | null>; transform: string }) {
+  const { from } = props;
+  const canvas = useRef<HTMLCanvasElement>(null);
+  // Before the player lets go of the stream and empties the element.
+  useLayoutEffect(() => {
+    if (canvas.current !== null && from.current !== null && from.current.videoWidth > 0) {
+      canvas.current.width = from.current.videoWidth;
+      canvas.current.height = from.current.videoHeight;
+      canvas.current.getContext('2d')?.drawImage(from.current, 0, 0);
+    }
+  }, [from]);
+  return (
+    <canvas
+      ref={canvas}
+      aria-hidden="true"
+      data-testid="paused-picture"
+      className="absolute inset-0 h-full w-full object-contain"
+      style={{ transform: props.transform, transformOrigin: '0 0' }}
+    />
+  );
+}
+
+/** The video of a camera, live or from a recording (spec VID §8). What is shown ends with the element: the tile is closed, the person signs out. */
 export function VideoPlayer(props: {
   cameraId: string;
   cameraName: string;
   /** Another one is another stream. The system of the camera chooses when it is absent. */
   profile?: StreamProfile;
+  /** A recording instead of live. */
+  recording?: Take | undefined;
   /** Fills the tile around it instead of having a form of its own. */
   fill?: boolean;
   /** Digital zoom, as a CSS transform. */
@@ -49,7 +108,11 @@ export function VideoPlayer(props: {
   /** Over the picture, under the texts. */
   children?: ReactNode;
 }) {
-  const { cameraId, profile = 'auto' } = props;
+  const { cameraId, profile = 'auto', recording } = props;
+  const head = recording?.head;
+  const paused = recording?.paused === true;
+  // The size of the tile is nothing to a recording.
+  const stream = head === undefined ? profile : undefined;
   const locked = useLocked();
   const t = useT('app');
   const errorText = useErrorText();
@@ -60,13 +123,31 @@ export function VideoPlayer(props: {
 
   useEffect(() => {
     const element = video.current;
-    if (element === null || locked) {
+    if (element === null || locked || paused) {
       return undefined;
     }
     const mine = createPlayer({
       video: element,
-      requestStream: () => requestLive(api, platform.serverProfile().baseUrl, cameraId, profile),
-      onState: setState,
+      requestStream: () => {
+        const { baseUrl } = platform.serverProfile();
+        if (head === undefined) {
+          return requestStream(api, baseUrl, cameraId, { profile: stream }, 'live');
+        }
+        head.ask();
+        const what = { start: new Date(head.at()).toISOString(), speed: head.speed };
+        return requestStream(api, baseUrl, cameraId, what, 'playback');
+      },
+      onState: (next) => {
+        if (next.kind === 'playing') {
+          head?.run();
+        } else {
+          head?.hold();
+          if (next.kind === 'waiting' && next.trouble.kind === 'text' && next.trouble.key === 'still') {
+            head?.back(stillMs);
+          }
+        }
+        setState(next);
+      },
     });
     player.current = mine;
     const unwatch = watchSeen(element, (seen) => {
@@ -75,10 +156,11 @@ export function VideoPlayer(props: {
     return () => {
       unwatch();
       mine.dispose();
+      head?.hold();
       player.current = undefined;
       setState({ kind: 'idle' });
     };
-  }, [api, platform, cameraId, profile, locked]);
+  }, [api, platform, cameraId, stream, head, locked, paused]);
 
   const trouble = state.kind === 'waiting' || state.kind === 'ended' ? state.trouble : undefined;
   const why =
@@ -91,8 +173,8 @@ export function VideoPlayer(props: {
   return (
     <figure
       className={`relative w-full overflow-hidden bg-black ${props.fill === true ? 'h-full' : 'aspect-video rounded-md'}`}
-      data-player={state.kind}
-      data-profile={profile}
+      data-player={paused ? 'paused' : state.kind}
+      data-profile={head === undefined ? profile : 'recording'}
     >
       <video
         ref={video}
@@ -100,14 +182,19 @@ export function VideoPlayer(props: {
         playsInline
         disablePictureInPicture
         disableRemotePlayback
-        aria-label={t('video.live', { camera: props.cameraName })}
+        aria-label={t(head === undefined ? 'video.live' : 'video.recorded', { camera: props.cameraName })}
         className="h-full w-full object-contain"
         style={{ transform: props.transform ?? 'none', transformOrigin: '0 0' }}
       />
+      {paused && !locked && <PausedPicture key={cameraId} from={video} transform={props.transform ?? 'none'} />}
       {props.children}
-      {state.kind === 'playing' ? (
+      {state.kind === 'playing' || paused ? (
         <figcaption className="pointer-events-none absolute bottom-2 start-2 rounded bg-black/60 px-2 py-0.5 text-xs text-white">
-          {t(`video.transport.${state.transport}`)}
+          {recording !== undefined ? (
+            <RecordingTime take={recording} />
+          ) : (
+            state.kind === 'playing' && t(`video.transport.${state.transport}`)
+          )}
         </figcaption>
       ) : (
         <div

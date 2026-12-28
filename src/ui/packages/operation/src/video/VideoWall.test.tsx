@@ -11,7 +11,7 @@ import { FakePeer, FakeSocket, installFakes, screenOf } from './fakes.ts';
 
 const names: Record<string, string> = { c1: 'Quay', c2: 'Gate', c3: 'Yard', d1: 'Front door', d2: 'Cupboard' };
 const row = (id: string) => ({
-  ...device(id, names[id] ?? id, id.startsWith('c') ? { type: { id: 'acme.dome', version: 2 } } : {}),
+  ...device(id, names[id] ?? id, id.startsWith('c') ? { type: { id: 'acme.dome', version: '2.0.0' } } : {}),
   tags: [],
   attributes: {},
   customFields: {},
@@ -34,9 +34,9 @@ const routes: NonNullable<HarnessOptions['routes']> = {
     items:
       params['id'] === 'd1'
         ? [
-            { kind: 'cameraViews', fromId: 'c2', toId: 'd1' },
-            { kind: 'cameraViews', fromId: 'c3', toId: 'd1' },
-            { kind: 'controls', fromId: 'c1', toId: 'd1' },
+            { kind: 'cameraViews', from: 'c2', to: 'd1' },
+            { kind: 'cameraViews', from: 'c3', to: 'd1' },
+            { kind: 'controls', from: 'c1', to: 'd1' },
           ]
         : [],
     nextCursor: null,
@@ -314,7 +314,10 @@ describe('VID-U-130 the lock', () => {
       FakePeer.last.ontrack?.({ track: 'the track' });
     });
     await screen.findByRole('dialog', { name: 'Session locked' }, { timeout: 2_000 });
-    expect(FakeSocket.all.map((s) => s.closed)).toEqual([true, true]);
+    // They end one step after the screen is locked.
+    await waitFor(() => {
+      expect(FakeSocket.all.map((s) => s.closed)).toEqual([true, true]);
+    });
     expect([...h.container.querySelectorAll('video')].map((v) => v.srcObject ?? null)).toEqual([null, null]);
     act(() => {
       screenOf.inView(true);

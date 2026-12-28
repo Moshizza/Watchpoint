@@ -80,14 +80,22 @@ export function DevicePick(props: {
   value: readonly string[];
   onChange(values: string[]): void;
   disabled?: boolean | undefined;
+  /** What it is called where not several devices are meant. */
+  label?: string;
+  /** Only devices whose type has this capability. */
+  capability?: string;
 }) {
   const t = useT('app');
   const registry = useRegistryApi();
   const [text, setText] = useState('');
   const searchId = useId();
   const found = useQuery({
-    queryKey: ['alarms', 'deviceSearch', text],
-    queryFn: () => registry.devices({ text }, { limit: 20 }),
+    queryKey: ['alarms', 'deviceSearch', text, props.capability ?? ''],
+    queryFn: () =>
+      registry.devices(
+        { text, ...(props.capability === undefined ? {} : { capability: props.capability }) },
+        { limit: 20 },
+      ),
     enabled: text.trim().length >= 2,
   });
   const chosen = useQuery({
@@ -99,7 +107,7 @@ export function DevicePick(props: {
   return (
     <div className="flex flex-col gap-1" data-testid="scope-devices">
       <label htmlFor={searchId} className="font-medium">
-        {t('config.alarms.scope.devices')}
+        {props.label ?? t('config.alarms.scope.devices')}
       </label>
       <ul className="flex flex-wrap gap-2">
         {props.value.map((id) => (
@@ -127,6 +135,12 @@ export function DevicePick(props: {
         value={text}
         onChange={(event) => {
           setText(event.target.value);
+        }}
+        onKeyDown={(event) => {
+          // Enter searches here; it is not the end of the form around it.
+          if (event.key === 'Enter') {
+            event.preventDefault();
+          }
         }}
       />
       <ul className="flex flex-col">
