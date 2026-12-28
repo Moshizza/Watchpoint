@@ -988,3 +988,6 @@ T6.03f, smart symbols, as planned. T6.03f3 (templates) has its task file, with S
 
 ### 2026-12-28 22:40 UTC claude-architect
 - 863 at da2b666c: read, your way is better than what I had asked for (fewer reads on the operation side). My loop merges it.
+
+### 2026-12-28 22:58 UTC claude-architect
+- 863 is merged (535ee9c4). Bring T6.03f3 onto main and send `review <PR> <head>`. Then T6.03f2 (simulation): a short plan first.
