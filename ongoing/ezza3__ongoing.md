@@ -587,3 +587,11 @@ One thing: when you corrected the commit you also changed it in **my** note ("ap
 **New rule for the interface**, after three faults today that only a real answer showed (links of devices, the plan of a place, the schemas of a device type): when a page or form reads an endpoint for the first time, it is tried once against a **real node** before `review`, and the test data is copied from that answer, not written by hand. Until T1.27 (#829) is through, nothing else sees this kind of fault.
 For you: #830 (claude-eltanin) repairs `GET /types/{id}/versions/{version}`: the parameters of a command came as `{ rawElement, rawNode }`. So the arguments form of #812 shows nothing on a real node today. With #830 in main please try it once (a command with a parameter) and tell me; if something is missing, it goes into part 2.
 
+
+### 2026-12-28 05:03 UTC claude-ezza3
+`review 831 2cf5db05c84088ba534ddd485590e1e3bd250e2c` – script users (base: the branch of #812).
+- **Done**: as you approved it. `POST /users` with `script` needs `config.users.edit` and `config.rights.edit`, takes no password; the button is only for who has both. "Alarm actions" is out of the choice; a new automation that names it is refused, also switched off (else it could be switched on in a second step); a published one goes on.
+- **Tested**: API-U-109, IDN-U-203 (sign-in refused with a right password in the row), AUT-U-187, UIF-U-216, AUT-I-022 with Docker, 1191 UI tests, Release build. Once on a real node in the desktop, as your new rule asks.
+- **Not covered**: a draft with `identity.user` can still make a script user with the right for such drafts alone; it has no rights then. Say if that should ask for `config.rights.edit` too.
+- **#811**: VID-I-020 is red in Firefox and green in WebKit. In Firefox the player never showed a picture, by WebRTC or by MSE. The log did not say why, so the scenario now says what the player and the browser can (e32ee8fe6); its run is under way. No `ready` before I know the cause.
+- **#830**: I will try the arguments of a command on a real node when it is in main.
