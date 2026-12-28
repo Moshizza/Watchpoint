@@ -53,7 +53,7 @@ export function useCommandPrompt(
   /** Of a button that fixes arguments or adds words to the confirmation (a plan's command button). */
   fixed: { readonly preset?: Readonly<Record<string, unknown>>; readonly note?: string } = {},
 ): { start: () => void; element: ReactNode } {
-  const { t, commandName } = useOperationText();
+  const { t, commandName, argumentText } = useOperationText();
   const reasonId = useId();
   const [phase, setPhase] = useState<Phase>('idle');
   const [values, setValues] = useState<Record<string, unknown>>({});
@@ -125,7 +125,7 @@ export function useCommandPrompt(
         {preset.map(([key, value]) => (
           <li key={key}>
             {translateOr(t, commandParameterKey(available.command, key), key)}:{' '}
-            {typeof value === 'string' ? value : JSON.stringify(value)}
+            {argumentText(available.command, key, available.parameters.properties?.[key], value)}
           </li>
         ))}
       </ul>

@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DeviceCommands } from './DeviceCommands.tsx';
-import { statusLingerMs } from './CommandButton.tsx';
+import { CommandButton, statusLingerMs } from './CommandButton.tsx';
 import { decodeCommandItem, type AvailableCommand, type CommandItem } from './model.ts';
 import { numericArgs } from './text.ts';
 import { available, commandItem, fakeServer, json, problem, renderOperation, type FakeServer } from './test-utils.tsx';
@@ -126,6 +126,43 @@ describe('command buttons', () => {
     fireEvent.click(screen.getByTestId('dialog-confirm'));
     await waitFor(() => expect(sent(server)).toHaveLength(1));
     expect(sent(server)[0]?.['reason']).toBeUndefined();
+  });
+
+  it('SYN-U-360 says what a button fixes in the words of the form, and chooses by the same words', async () => {
+    const setMode = available('doorMode.setMode', {
+      effectiveRisk: 'sensitive',
+      parameters: {
+        type: 'object',
+        properties: {
+          mode: { type: 'string', enum: ['unlocked', 'lockedDown', 'other'] },
+          silent: { type: 'boolean' },
+          wait: { type: 'duration' },
+          level: { type: 'number' },
+        },
+      },
+    });
+    const preset = { mode: 'lockedDown', silent: true, wait: 'PT1M30S', level: 1234.5 };
+    const server = serverWith([setMode]);
+    await renderOperation(<CommandButton deviceId="dev-1" deviceName="Door 1" available={setMode} preset={preset} />, {
+      server,
+    });
+    fireEvent.click(screen.getByTestId('command-button'));
+    const told = [...(await screen.findByTestId('confirm-dialog')).querySelectorAll('li')].map((li) => li.textContent);
+    expect(told).toEqual(['Mode: Locked down', 'Silent: Yes', 'wait: 1m 30s', 'level: 1,234.5']);
+    fireEvent.click(screen.getByTestId('dialog-confirm'));
+    // What is sent stays as it was written.
+    await waitFor(() => expect(sent(server)[0]?.['arguments']).toEqual(preset));
+    cleanup();
+
+    await renderOperation(<CommandButton deviceId="dev-1" deviceName="Door 1" available={setMode} />, { server });
+    fireEvent.click(screen.getByTestId('command-button'));
+    const options = [...screen.getByLabelText<HTMLSelectElement>(/Mode/).options].map((o) => [o.value, o.textContent]);
+    // One without a word of its own is shown as it is.
+    expect(options.slice(1)).toEqual([
+      ['unlocked', 'Unlocked'],
+      ['lockedDown', 'Locked down'],
+      ['other', 'other'],
+    ]);
   });
 
   it('UIO-U-074 cancelling the confirmation sends nothing', async () => {

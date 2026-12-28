@@ -670,7 +670,9 @@
         "reason": "Motif",
         "duration": "Durée"
       }
-    }
+    },
+    "yes": "Oui",
+    "no": "Non"
   },
   "eventJournal": {
     "title": "Journal des événements",

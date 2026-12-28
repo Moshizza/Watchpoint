@@ -154,12 +154,12 @@ test('SYN-E-005 buttons and data of devices are made in the editor and used on t
   await list.getByRole('button', { name: 'Unlock the door' }).click();
   await card.getByTestId('command-button').click();
   // The time was left empty in the editor, so it is asked for; the mode is said.
-  await expect(card.getByText('Mode: unlocked')).toBeVisible();
+  await expect(card.getByText('Mode: Unlocked')).toBeVisible();
   await expect(card.locator('#field-mode')).toHaveCount(0);
   await expect(card.locator('#field-until')).toBeVisible();
   await card.getByTestId('command-parameters-send').click();
   await expect(page.getByTestId('confirm-dialog')).toContainText('Is the hall empty?');
-  await expect(page.getByTestId('confirm-dialog')).toContainText('Mode: unlocked');
+  await expect(page.getByTestId('confirm-dialog')).toContainText('Mode: Unlocked');
   await page.getByTestId('dialog-confirm').click();
   await expect.poll(() => admin.property(door.id, 'doorMode.mode'), { timeout: 30_000 }).toBe('unlocked');
   await card.getByRole('button', { name: 'Close' }).click();

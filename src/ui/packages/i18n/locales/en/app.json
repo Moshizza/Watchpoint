@@ -670,7 +670,9 @@
         "reason": "Reason",
         "duration": "Duration"
       }
-    }
+    },
+    "yes": "Yes",
+    "no": "No"
   },
   "eventJournal": {
     "title": "Event journal",
