@@ -33,7 +33,7 @@ export interface PackageRecord {
   vendor: string;
   category: string;
   source: 'builtin' | 'user';
-  filePath: string;
+  filePath: string | null;
   connectors: PackageConnector[];
   licence: { class: string; featureKey: string | null };
   platforms: string[];
@@ -55,7 +55,7 @@ export interface SecretField {
   kind: string;
   required: boolean;
   /** A family of secrets named `<id>:<name>`, one per named item of the settings (SCM §5.3). */
-  pattern?: boolean;
+  pattern?: boolean | null;
 }
 
 /** `GET …/connectors/{serverType}/settings-schema`. */
@@ -160,7 +160,7 @@ export interface UpgradeBatch {
   reason: Message | null;
   nextAt: string | null;
   finishedAt: string | null;
-  changes?: UpgradeChange[];
+  changes?: UpgradeChange[] | null;
 }
 
 export interface NewConnection {

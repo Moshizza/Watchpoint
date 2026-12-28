@@ -98,7 +98,7 @@ function compareTypes(
 ): void {
   mine = bare(mine);
   theirs = bare(theirs);
-  if (depth > 6 || open(mine) || open(theirs) || name(theirs) === '{}') {
+  if (depth > 6 || open(mine) || open(theirs) || name(theirs) === "{}") {
     return;
   }
   if (checker.isArrayType(mine)) {
@@ -228,12 +228,17 @@ function compareValue(
 // The requests in the code.
 function text(node: any): string | undefined {
   if (node && ts.isTemplateExpression(node)) {
-    return node.templateSpans.reduce((all: string, span: any) => {
-      const type = checker.getTypeAtLocation(span.expression);
-      return (
-        all + (type.isStringLiteral() ? type.value : "{}") + span.literal.text
-      );
-    }, node.head.text);
+    return node.templateSpans.reduce(
+      (all: string, span: any) =>
+        all + (text(span.expression) ?? "{}") + span.literal.text,
+      node.head.text,
+    );
+  }
+  // `path(id)`, where `const path = (id) => `/api/v1/…``.
+  if (node && ts.isCallExpression(node)) {
+    const called = checker.getSymbolAtLocation(node.expression)
+      ?.valueDeclaration?.initializer;
+    return called && ts.isArrowFunction(called) ? text(called.body) : undefined;
   }
   const type = node && checker.getTypeAtLocation(node);
   return type?.isStringLiteral() ? type.value : undefined;
