@@ -5764,6 +5764,14 @@ export interface components {
             locationId: null | string;
             tags: null | string[];
         };
+        DocumentDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            version: number;
+            canRun: boolean;
+            document: components["schemas"]["JsonElement"];
+        };
         DraftOfEditDto: {
             /** Format: uuid */
             draftId: null | string;
@@ -6009,6 +6017,12 @@ export interface components {
         HookSecretBody: {
             stepUpToken: null | string;
         };
+        IdentityDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            usable: boolean;
+        };
         /** @enum {unknown} */
         IdentityProviderKind: "ldap" | "oidc" | null;
         IgnoreBody: {
@@ -6067,7 +6081,6 @@ export interface components {
             expiresAt: string;
         };
         JsonElement: unknown;
-        JsonNode: unknown;
         KioskExitBody: {
             login: null | string;
             password: null | string;
@@ -6488,8 +6501,7 @@ export interface components {
         /** @enum {unknown} */
         ParameterKind: "timeRange" | "scope" | "users" | "userGroups" | "priority" | "text" | "number" | "boolean" | "enum" | "devices" | "property";
         ParameterSchema: {
-            rawElement: components["schemas"]["JsonElement"];
-            rawNode?: components["schemas"]["JsonNode"];
+            [key: string]: unknown;
         };
         PasswordBody: {
             password: null | string;
@@ -7308,6 +7320,13 @@ export interface components {
         UnlockBody: {
             password: null | string;
             totp: null | string;
+        };
+        /** @description The answer of `unlock`. */
+        UnlockedDto: {
+            /** @description Whether the screen may open. */
+            unlocked: boolean;
+            /** @description What is still needed: `totp`, or null. */
+            next: null | string;
         };
         UploadDto: {
             /** Format: uuid */
@@ -22777,7 +22796,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["DocumentDto"][];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -22842,7 +22863,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["DocumentDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -22905,7 +22928,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["IdentityDto"][];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -29719,7 +29744,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["UnlockedDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {

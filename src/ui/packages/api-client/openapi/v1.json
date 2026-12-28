@@ -13771,7 +13771,17 @@
         "operationId": "Automations_ListDocuments",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentDto"
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -13828,7 +13838,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -13874,7 +13891,17 @@
         "operationId": "Automations_ListIdentities",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/IdentityDto"
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -19863,7 +19890,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnlockedDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -23306,6 +23340,31 @@
           }
         }
       },
+      "DocumentDto": {
+        "required": [
+          "id",
+          "version",
+          "canRun",
+          "document"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "canRun": {
+            "type": "boolean"
+          },
+          "document": {
+            "$ref": "#/components/schemas/JsonElement"
+          }
+        }
+      },
       "DraftOfEditDto": {
         "required": [
           "draftId"
@@ -24356,6 +24415,26 @@
           }
         }
       },
+      "IdentityDto": {
+        "required": [
+          "id",
+          "name",
+          "usable"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "usable": {
+            "type": "boolean"
+          }
+        }
+      },
       "IdentityProviderKind": {
         "enum": [
           "ldap",
@@ -24593,7 +24672,6 @@
         }
       },
       "JsonElement": { },
-      "JsonNode": { },
       "KioskExitBody": {
         "required": [
           "login",
@@ -25963,18 +26041,8 @@
         ]
       },
       "ParameterSchema": {
-        "required": [
-          "rawElement"
-        ],
         "type": "object",
-        "properties": {
-          "rawElement": {
-            "$ref": "#/components/schemas/JsonElement"
-          },
-          "rawNode": {
-            "$ref": "#/components/schemas/JsonNode"
-          }
-        }
+        "additionalProperties": { }
       },
       "PasswordBody": {
         "required": [
@@ -29475,6 +29543,27 @@
             ]
           }
         }
+      },
+      "UnlockedDto": {
+        "required": [
+          "unlocked",
+          "next"
+        ],
+        "type": "object",
+        "properties": {
+          "unlocked": {
+            "type": "boolean",
+            "description": "Whether the screen may open."
+          },
+          "next": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "What is still needed: `totp`, or null."
+          }
+        },
+        "description": "The answer of `unlock`."
       },
       "UploadDto": {
         "required": [
