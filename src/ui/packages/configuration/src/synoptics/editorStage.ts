@@ -829,6 +829,21 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
       tool = next;
       container.style.cursor = panning ? 'grab' : next === undefined ? '' : 'crosshair';
     },
+    /** The middle of what is seen, and how much of the plan one pixel shows there. */
+    middle() {
+      const { x, y } = toPlan({ x: konva.width() / 2, y: konva.height() / 2 });
+      return { at: { x: Math.round(x), y: Math.round(y) }, unit: 1 / konva.scaleX() };
+    },
+    /** Where on the plan something is let go that was dragged here from elsewhere, led to the lines and the grid. */
+    dropped(event: { readonly clientX: number; readonly clientY: number }): At {
+      const origin = container.getBoundingClientRect();
+      const at = toPlan({ x: event.clientX - origin.left, y: event.clientY - origin.top });
+      cancel();
+      prepare([]);
+      const { x, y } = snapping?.snapper.point(at, reach(snapWithin)) ?? at;
+      snapping = undefined;
+      return { x, y };
+    },
     /** Ends what is drawn; with nothing begun one of the usual size comes into the middle of what is seen. */
     finish() {
       if (gesture?.kind === 'draw') {

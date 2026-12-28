@@ -361,10 +361,14 @@ are workspaces. Until then a tile says that video is not available and such a li
 
 - **Layers**: add, rename, reorder, visibility, lock, LOD range (said in per cent); the uppermost first. A layer is removed only when it is empty. What is
   selected is put on another layer by a choice beside it, a group with what is in it. A layer that is hidden is hidden in the editor too.
-- **Devices**: location tree and server tree (UIO components) with "placed" ticks; filter
-  "unplaced devices of this location"; drag onto canvas → `device` element with the type's
-  default symbol already bound; multi-drag places in a row; "auto-place" row/grid; CSV import
-  of positions (`nativeId|deviceId,x,y`); for maps, "place from geo-coordinates".
+- **Form**: one part at a time beside the drawing (elements with what is selected, devices, layers), the last one kept for the person on the workstation
+  (`config.synoptics.side.<userId>`). What is selected and the problems are said above and below them, whichever part is open.
+- **Devices**: a list with name, location (with what is below it) and server as filters, at most 1,000 at a time; a device that is on the plan is ticked and leads
+  to its symbol, "only those not on the plan" shows the others. No trees: several devices are chosen at once, which the tree of the explorer cannot. Dragged onto
+  the plan, or put into the middle by a button, a device becomes a `device` element with the symbol of its type, as large as the last symbol on the plan; several
+  stand in a row or a grid. Positions from a CSV file (`deviceId` or `nativeId`, x, y; a first line of names may be there): every line that cannot be used is named,
+  a native id that several devices have is not guessed, a device that is on the plan is moved, one that is locked or in a group stays.
+  For maps, "place from geo-coordinates" (T6.04).
 - **Properties**: forms for the selection (multi-selection edits common fields); appearance
   rules editor with condition builder (state list, property picker, operators) and optional CEL
   editor (UIF CEL editor) with live result for the bound device.
