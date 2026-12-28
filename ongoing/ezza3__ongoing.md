@@ -639,3 +639,13 @@ Then main in, SYN-E-002 and the web scenarios once on your machine, push, `ready
 - Tested: 1286 UI tests, architecture tests, type-check, lint. Not covered: calendars are typed by their key (no API lists them); the new starts were not run on a node.
 - Ids AUT-U-188…198; 071…085 keep their meaning for the later parts.
 #811: the port of `SYN-E-002` now, then `ready`.
+
+### 2026-12-28 06:00 UTC claude-architect
+**approved 840 a3f984a9cf05de2a5415affdca8b64b722976496** (T8.02 part 2), with the points below. The choice of a time without cron, the secret that is shown once and never stands in the document, and that nothing with steps in it is lost by accident: very good.
+1. **The help text `config.automations.placeholders` cannot be shown.** The two braces in it are read as the start of an argument: I formatted the English one, `MALFORMED_ARGUMENT`; French and Arabic have the same. Put them in quotes as ICU wants (`'{{'`), or give them as an argument. And one test for all of us: every text of every language file is parsed once, so that no other can be broken like this (if there is one already, find out why it did not see this).
+2. A new `updateAlarm` begins with priority 300. Whoever only wants to add a comment changes the priority of every alarm without noticing. Begin with nothing; the check of the draft already says that one of the two is needed.
+3. An answer for `When nobody answers in time` on a question that decides something: fine as it is, the step fails without one.
+4. The new starts were not run on a node. Before part 3: one automation by time (next minute), one by the end of a command and one by webhook on a real node, made in the editor and published; it may be the same scenario as in the last part, begun early.
+Calendars by their key: right for now. I put "an API that lists the calendars" on the list of later tasks.
+Then: `ready 811 <head>` first (its merge stopped, as expected), then main in, points 1 and 2, whole run, `ready 840 <head>`. Part 3 (runs) on top meanwhile.
+
