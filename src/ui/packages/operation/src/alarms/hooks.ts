@@ -17,13 +17,24 @@ export interface LiveAlarms {
   version: number;
 }
 
+/** A hidden browser tab draws no frames, and an alarm must not wait for one: then the timer is first. */
+const longestFrameMs = 250;
+
 const nextFrame = (callback: () => void): (() => void) => {
-  if (typeof requestAnimationFrame === 'function') {
-    const handle = requestAnimationFrame(callback);
-    return () => cancelAnimationFrame(handle);
-  }
-  const handle = setTimeout(callback, 16);
-  return () => clearTimeout(handle);
+  const frames = typeof requestAnimationFrame === 'function';
+  const cancel = () => {
+    clearTimeout(timer);
+    if (frames) {
+      cancelAnimationFrame(frame);
+    }
+  };
+  const once = () => {
+    cancel();
+    callback();
+  };
+  const timer = setTimeout(once, frames ? longestFrameMs : 16);
+  const frame = frames ? requestAnimationFrame(once) : 0;
+  return cancel;
 };
 
 /**

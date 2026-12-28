@@ -285,7 +285,9 @@ package): the hosting app adds it to `OperationApp`'s extensions.
   window shows the muted indicator, permission or not.
 - **Pop-ups.** Threshold = preference `alarms.popupBand` (default `high`); one pop-up per batch, for the most urgent
   new alarm. Desktop: `bringToFront()` + details opened. Web: a hidden tab gets `showOsNotification("{band} alarm:
-  {title}", state, "/alarms/{id}")`; a visible tab opens the details.
+  {title}", state, "/alarms/{id}")` when the person wants notifications (WEB §4), otherwise the details wait in the tab;
+  its title flashes with the same text until it is seen. A visible tab opens the details. Alarms are drawn at the latest
+  250 ms after they arrive: a hidden tab has no animation frames.
 - **Autoplay.** On web, nothing plays until the first `pointerdown`/`keydown`; the banner button also unlocks.
 - **Controls (T2.13b).** While the sounds play, "Mute 5 min" is in the top bar (icon only on a narrow window). While
   they are muted or blocked, a warning strip across the window, under the top bar, holds the state and its buttons: it
@@ -294,9 +296,11 @@ package): the hosting app adds it to `OperationApp`'s extensions.
   `OperationExtension.banner`.
 - **Sound leader.** When the platform provides `soundLeadership` (desktop: the shell's main process, most recently
   focused visible window, DSK §9.1), it decides. Otherwise windows elect over
-  `platform.windowChannel("watchpoint.alarm-sound")` (default `BroadcastChannel`): `hello`/`alive` messages carry the
-  window's start time, the oldest leads, heartbeats every 2 s, a window silent for 3 heartbeats is dropped, `bye` on
-  close. Only the leader plays sounds and pops up.
+  `platform.windowChannel("watchpoint.alarm-sound")` (default `BroadcastChannel`). The best rank leads, of those the
+  oldest window: first a window that gets the alarms (live and with a snapshot), then one that may play sounds, then one
+  that is visible. Each window sends `ping` every 2 s and the others answer `alive`; one that left three without an answer
+  is dropped. A browser slows down the timers of a hidden tab, not its answers, so a hidden tab is not lost. `bye` when the
+  page goes. Only the leader plays sounds and pops up. A mute counts in all windows at once.
 - **Tones.** `createWebAudioSounds()` (exported): synthesised square-wave patterns per band (critical two-tone loop,
   high three beeps, medium two, low one, info silent) until site sound files exist.
 - **Host hooks (T2.17).** `OperationApp` props `layout: 'panel'` (a secondary window: its route only, without top

@@ -373,7 +373,7 @@ Changes to a draft name the draft version the editor read in `If-Match` (`Versio
 | `GET /api/v1/config/settings` | `{ publishCommentRequired, approvalRequiredFor }`: what the publish dialog shows (UIF §5.4; T3.10) |
 | `GET /api/v1/config/versions` (paged; `type`, `objectId`, `from`, `to`) · `GET …/{version}` | Versions (caller views at least one type) · entries and diff of the objects the caller may view |
 | `POST …/{version}/rollback {restore?}` · `GET …/{version}/objects/{type}/{id}` | Rollback / restore draft (`201`) · document right after the version |
-| `GET`/`POST /api/v1/config/locks/{type}/{id}` · `POST …/locks/{lockId}/renew` · `DELETE …/locks/{lockId}` · `POST …/locks/{type}/{id}/break {reason}` | §9 (renew/release only by the holder; `204` when no lock); a lock names its holder (`userName`), as a version its author (`authorName`): who configures may not list the users |
+| `GET`/`POST /api/v1/config/locks/{type}/{id}` · `POST …/locks/{lockId}/renew` · `DELETE …/locks/{lockId}` · `POST …/locks/{type}/{id}/break {reason}` | §9 (renew/release only by the holder of that id, else `404`; `GET` answers `204` when there is no lock); a lock names its holder (`userName`), as a version its author (`authorName`): who configures may not list the users |
 | `POST /api/v1/config/export` · `POST /api/v1/config/import {bundle or file, mode, dryRun, mapping, draftName}` | Bundle file (JSON, or ZIP with files) · import report (§10.1) |
 | `GET`/`POST /api/v1/config/tables/{type}?format=csv|xlsx` (`culture`, `dryRun`) | Table file · table import of the request body (§10.2) |
 
@@ -586,9 +586,9 @@ public sealed record SoftLock(Guid Id, ConfigObjectRef Ref, UserId User, DateTim
 
 public interface ILockService
 {
-    Task<Result<SoftLock>> AcquireAsync(ConfigObjectRef obj, UserId user, CancellationToken ct);   // 30 min, renewable; the holder acquiring again renews
-    Task<Result<SoftLock>> RenewAsync(Guid lockId, CancellationToken ct);                          // config.lock.not_found once expired, released or broken
-    Task ReleaseAsync(Guid lockId, CancellationToken ct);
+    Task<Result<SoftLock>> AcquireAsync(ConfigObjectRef obj, UserId user, CancellationToken ct);   // 30 min, renewable; the holder acquiring again gets a new id
+    Task<Result<SoftLock>> RenewAsync(Guid lockId, CancellationToken ct);                          // config.lock.not_found once expired, released, broken or acquired again
+    Task<bool> ReleaseAsync(Guid lockId, CancellationToken ct);                                   // false when there is no such lock
     Task<SoftLock?> GetAsync(ConfigObjectRef obj, CancellationToken ct);                           // null when none or expired
     Task<Result> BreakAsync(ConfigObjectRef obj, UserId admin, string reason, CancellationToken ct);  // permission config.locks.break, reason required
 }
@@ -603,6 +603,12 @@ change is a compare and swap on the lock the caller saw; in memory without the c
 an expired lock is removed when it is next read. Every change (`Acquired`, `Renewed`, `Released`, `Broken` with admin and
 reason, `Expired`) goes to `ISoftLockNotifier`, which the live topic `config` implements (API, T1.20/UIF; not broadcast
 without it). Breaking is logged (1320).
+
+**Two windows of one person.** Acquiring by the holder gives the lock a **new id** and keeps `AcquiredAt`; only a renewal keeps the id. The
+window that acquired last holds the lock. Renewing or releasing an old id changes nothing and says so (`config.lock.not_found`, 404), so a
+release that arrives late never frees a lock taken after it. The other window learns it at its next renewal, becomes read-only and
+never acquires again by itself: the person chooses there to go on (UIF §5.8). A renewal updates the row in place, so that a release at
+the same moment waits for it and still finds the lock.
 
 ## 10. Import and export (T3.03)
 

@@ -58,7 +58,7 @@ export function UserMenu() {
         }}
       >
         <User size={16} />
-        <span className="text-sm">{userLabel(session?.user)}</span>
+        <span className="text-sm max-lg:hidden">{userLabel(session?.user)}</span>
       </button>
       {open && (
         <div

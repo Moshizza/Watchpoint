@@ -1,0 +1,655 @@
+import {
+  boundsOf,
+  createItemNodes,
+  createPictureNodes,
+  createStageLooks,
+  createTileLayer,
+  drawList,
+  filePath,
+  ownBoundsOf,
+  readPlan,
+  type Background,
+  type Box,
+  type DrawItem,
+  type DrawOptions,
+  type LiveLook,
+  type StageOptions,
+} from '@watchpoint/operation/synoptics';
+import Konva from 'konva';
+import { centreOf, isUniform, moveBy, pull, rotateBy, scaleBy, type Handle } from './commands.ts';
+import { changeable, type PlanDocument } from './document.ts';
+import type { Command } from './history.ts';
+import {
+  drawnOf,
+  elementIdOf,
+  frameOf,
+  handlesOf,
+  onFrame,
+  pick,
+  unionOf,
+  within,
+  type At,
+  type Drawn,
+  type Frame,
+} from './picking.ts';
+
+export interface EditorStageOptions extends Pick<
+  StageOptions,
+  'pictures' | 'rtl' | 'colour' | 'stateColour' | 'onBroken'
+> {
+  readonly words: DrawOptions;
+  onSelect(ids: readonly string[]): void;
+  onChange(label: string, command: Command): void;
+  /** Told after zooming and moving the view. */
+  onView?(): void;
+}
+
+export interface EditorScene {
+  readonly document: PlanDocument;
+  readonly background: Background | undefined;
+  readonly selection: readonly string[];
+  readonly readOnly: boolean;
+}
+
+interface Node {
+  readonly item: DrawItem;
+  readonly node: Konva.Group;
+  readonly label: Konva.Node | undefined;
+}
+
+/** What the pointer is doing. */
+type Gesture =
+  | { readonly kind: 'pan'; readonly from: At; readonly view: At }
+  | { readonly kind: 'marquee'; readonly from: At; readonly add: readonly string[] }
+  | { readonly kind: 'move'; readonly from: At; readonly hit: string; readonly ids: readonly string[] }
+  | { readonly kind: 'rotate'; readonly from: At; readonly centre: At; readonly ids: readonly string[] }
+  | {
+      readonly kind: 'pull';
+      readonly from: At;
+      readonly handle: Handle;
+      readonly frame: Frame;
+      readonly single: DrawItem | undefined;
+      readonly ids: readonly string[];
+    };
+
+const minScale = 0.02;
+const maxScale = 20;
+/** In screen pixels. */
+const handleSize = 9;
+const turnerAway = 26;
+const reachOfHandle = 9;
+const reachOfElement = 4;
+/** A press that moves less than this is a click. */
+const clickWithin = 3;
+/** With more elements only the box around all of them is drawn. */
+const outlined = 200;
+
+/**
+ * The drawing in the editor (spec SYN §9.1). It draws with the nodes of the viewer, so that a plan looks as it will, and
+ * replaces only those of elements that changed. While something is moved it is on a layer of its own: the thousands of
+ * others are not drawn again. The plan is changed once, when the pointer is let go.
+ */
+export function createEditorStage(container: HTMLDivElement, options: EditorStageOptions) {
+  const konva = new Konva.Stage({ container, width: container.clientWidth, height: container.clientHeight });
+  const background = new Konva.Layer({ listening: false });
+  const elements = new Konva.Layer({ listening: false });
+  const moving = new Konva.Layer({ listening: false });
+  const overlay = new Konva.Layer({ listening: false });
+  konva.add(background, elements, moving, overlay);
+  const sheet = new Konva.Rect({ strokeWidth: 1, strokeScaleEnabled: false });
+  const carried = new Konva.Group();
+  moving.add(carried);
+  const marks = new Konva.Group();
+  const marquee = new Konva.Rect({ visible: false, strokeWidth: 1, strokeScaleEnabled: false, dash: [4, 3] });
+  overlay.add(marks, marquee);
+
+  const pictures = createPictureNodes(options.pictures);
+  const itemNode = createItemNodes(options, pictures);
+  const tiles = createTileLayer(background, pictures);
+  let scene: EditorScene | undefined;
+  let labelsFrom = 0;
+  let nodes: Node[] = [];
+  let drawn: Drawn[] = [];
+  let gesture: Gesture | undefined;
+  let moved = false;
+  let panning = false;
+  let placed = false;
+  let backgroundKey: string | undefined;
+  // The editor hides nothing: an element that a rule hides must still be found and changed.
+  const looks = createStageLooks({ options, pictures, elements, drawn: () => nodes, isShown: () => true });
+
+  const toPlan = (at: At): At => ({
+    x: (at.x - konva.x()) / konva.scaleX(),
+    y: (at.y - konva.y()) / konva.scaleX(),
+  });
+  const reach = (pixels: number) => pixels / konva.scaleX();
+
+  /** The outlines and handles of what is selected. */
+  const mark = (frame = scene === undefined ? undefined : frameOf(drawn, scene.selection)) => {
+    marks.destroyChildren();
+    if (scene === undefined || frame === undefined) {
+      overlay.batchDraw();
+      return;
+    }
+    const stroke = options.colour('accent');
+    const line = { stroke, strokeWidth: 1.5, strokeScaleEnabled: false };
+    const chosen = new Set(scene.selection);
+    if (frame.single === undefined && chosen.size <= outlined) {
+      for (const { root, box } of drawn) {
+        if (chosen.has(root)) {
+          marks.add(new Konva.Rect({ ...line, strokeWidth: 1, x: box.left, y: box.top, ...sizeOf(box) }));
+        }
+      }
+    }
+    const { x, y, rotation, left, top } = frame.frame;
+    marks.add(new Konva.Rect({ ...line, x, y, rotation, offsetX: -left, offsetY: -top, ...sizeOf(frame.frame) }));
+    if (!scene.readOnly && changeable(scene.document, scene.selection).size > 0) {
+      const side = reach(handleSize);
+      const knob = { ...line, fill: options.colour('surface'), rotation };
+      for (const handle of handles(frame)) {
+        const at = onFrame(frame.frame, handle);
+        marks.add(new Konva.Rect({ ...knob, ...at, width: side, height: side, offsetX: side / 2, offsetY: side / 2 }));
+      }
+      marks.add(new Konva.Circle({ ...knob, ...turner(frame.frame), radius: side / 2 }));
+    }
+    overlay.batchDraw();
+  };
+  const handles = (frame: NonNullable<ReturnType<typeof frameOf>>) => {
+    const element =
+      frame.single === undefined ? undefined : scene?.document.elements.find((e) => e.id === frame.single?.id);
+    return handlesOf(element === undefined || isUniform(element));
+  };
+  const turner = (frame: Frame) => onFrame(frame, { x: 0, y: -1 }, reach(turnerAway));
+
+  const viewed = () => {
+    if (scene === undefined) {
+      return;
+    }
+    const shown = konva.scaleX() >= labelsFrom;
+    nodes.forEach(({ label }) => label?.visible(shown));
+    if (scene.background?.kind === 'tiles') {
+      const { x, y } = toPlan({ x: 0, y: 0 });
+      const end = toPlan({ x: konva.width(), y: konva.height() });
+      tiles.load(scene.document.canvas, scene.background, {
+        left: x,
+        top: y,
+        right: end.x,
+        bottom: end.y,
+        scale: konva.scaleX(),
+      });
+    }
+    mark();
+    konva.batchDraw();
+    options.onView?.();
+  };
+  const see = (scale: number, x: number, y: number) => {
+    konva.scale({ x: scale, y: scale });
+    konva.position({ x, y });
+    placed = true;
+    viewed();
+  };
+  const show = (box: Box, most = maxScale) => {
+    const { width, height } = sizeOf(box);
+    if (konva.width() === 0 || konva.height() === 0 || scene === undefined) {
+      return;
+    }
+    const scale = Math.max(minScale, Math.min(most, konva.width() / width, konva.height() / height));
+    const { x, y } = centreOf(box);
+    see(scale, konva.width() / 2 - x * scale, konva.height() / 2 - y * scale);
+  };
+  const fit = () => {
+    if (scene !== undefined) {
+      const { width, height } = scene.document.canvas;
+      show({ left: 0, top: 0, right: width, bottom: height });
+    }
+  };
+  const zoomBy = (factor: number, at: At = { x: konva.width() / 2, y: konva.height() / 2 }) => {
+    const before = konva.scaleX();
+    const scale = Math.min(maxScale, Math.max(minScale, before * factor));
+    see(scale, at.x - ((at.x - konva.x()) / before) * scale, at.y - ((at.y - konva.y()) / before) * scale);
+  };
+
+  const discard = ({ node }: Node) => {
+    node.find<Konva.Image>('Image').forEach(pictures.release);
+    node.destroy();
+  };
+
+  /** Puts the nodes on the layer in the order they are drawn. */
+  const arrange = () => {
+    if (nodes.some(({ node }, i) => elements.children[i] !== node) || elements.children.length !== nodes.length) {
+      nodes.forEach(({ node }) => node.remove());
+      if (nodes.length > 0) {
+        elements.add(...nodes.map(({ node }) => node));
+      }
+    }
+    carried.setAttrs({ x: 0, y: 0, offsetX: 0, offsetY: 0, rotation: 0, scaleX: 1, scaleY: 1 });
+    moving.batchDraw();
+    elements.batchDraw();
+  };
+
+  /** Whether an item is drawn as before: by the element itself, which is another object once it is changed. */
+  const unchanged = (before: EditorScene, now: EditorScene) => {
+    const were = new Map(before.document.elements.map((e) => [e.id, e]));
+    const are = new Map(now.document.elements.map((e) => [e.id, e]));
+    const alike = before.document.layers === now.document.layers;
+    return (old: Node, d: Drawn) => {
+      const id = elementIdOf(d.item);
+      return (alike && d.root === d.item.id && were.get(id) === are.get(id)) || same(old.item, d.item);
+    };
+  };
+
+  const draw = (next: EditorScene, anew = false) => {
+    const plan = readPlan(next.document);
+    if (plan === undefined) {
+      return;
+    }
+    const before = anew ? undefined : scene;
+    const resized =
+      scene?.document.canvas.width !== next.document.canvas.width ||
+      scene.document.canvas.height !== next.document.canvas.height;
+    scene = next;
+    labelsFrom = plan.labelsFrom;
+    drawn = drawnOf(next.document, drawList(plan, options.words, options.onBroken));
+    const old = new Map(nodes.map((n) => [n.item.id, n]));
+    const keep = before === undefined ? () => false : unchanged(before, next);
+    const kept = new Map(
+      drawn.flatMap((d) => {
+        const was = old.get(d.item.id);
+        return was !== undefined && keep(was, d) ? [[d.item.id, was] as const] : [];
+      }),
+    );
+    // What the live data put on the old drawings goes with them.
+    looks.forget(new Set([...old.keys()].filter((id) => !kept.has(id))));
+    old.forEach((n, id) => {
+      if (!kept.has(id)) {
+        discard(n);
+      }
+    });
+    const visible = konva.scaleX() >= labelsFrom;
+    nodes = drawn.map((d) => {
+      const was = kept.get(d.item.id);
+      if (was !== undefined) {
+        return { ...was, item: d.item };
+      }
+      const made = itemNode(d.item);
+      made.label?.visible(visible);
+      return made;
+    });
+    arrange();
+    looks.again();
+    drawBackground(next, anew);
+    if (!placed || resized) {
+      fit();
+    } else {
+      mark();
+    }
+  };
+
+  const drawBackground = (of: EditorScene, anew: boolean) => {
+    const { width, height } = of.document.canvas;
+    const key = JSON.stringify([width, height, of.background]);
+    if (key === backgroundKey && !anew) {
+      return;
+    }
+    backgroundKey = key;
+    tiles.clear();
+    sheet.remove();
+    background.find<Konva.Image>('Image').forEach(pictures.release);
+    background.destroyChildren();
+    sheet.setAttrs({ width, height, fill: options.colour('surface'), stroke: options.colour('muted') });
+    background.add(sheet);
+    if (of.background?.kind === 'picture') {
+      const { file, vector, opacity } = of.background;
+      const node = pictures.node(filePath(file), { x: 0, y: 0, width, height }, vector);
+      node.opacity(opacity);
+      background.add(node);
+    }
+    if (placed) {
+      viewed();
+    }
+  };
+
+  /** Takes what is going to move to its own layer. */
+  const lift = (ids: readonly string[]) => {
+    const going = new Set(ids);
+    nodes.forEach(({ node }, i) => {
+      if (going.has(drawn[i]?.root ?? '')) {
+        node.moveTo(carried);
+      }
+    });
+    elements.batchDraw();
+  };
+
+  /** The change that letting go now would make; `steps`: turned in steps. */
+  const changeOf = (at: At, steps: boolean): { label: string; command: Command } | undefined => {
+    if (gesture === undefined || gesture.kind === 'pan' || gesture.kind === 'marquee') {
+      return undefined;
+    }
+    const [dx, dy] = [at.x - gesture.from.x, at.y - gesture.from.y];
+    switch (gesture.kind) {
+      case 'move':
+        return { label: 'move', command: moveBy(gesture.ids, dx, dy) };
+      case 'rotate':
+        return { label: 'rotate', command: rotateBy(gesture.ids, angleOf(gesture, at, steps), gesture.centre) };
+      case 'pull': {
+        if (gesture.single !== undefined) {
+          return { label: 'resize', command: pull(gesture.single, gesture.handle, dx, dy) };
+        }
+        const { factor, fixed } = growth(gesture, dx, dy);
+        const items = new Map(drawn.map((d) => [d.item.id, d.item]));
+        return { label: 'resize', command: scaleBy(items, gesture.ids, factor, fixed) };
+      }
+    }
+  };
+
+  /** Drawings made for the way go; those of the plan are only taken off. */
+  const emptyCarried = () => {
+    const own = new Set<Konva.Node>(nodes.map(({ node }) => node));
+    [...carried.children].forEach((node) => {
+      if (own.has(node)) {
+        node.remove();
+      } else {
+        (node as Konva.Group).find<Konva.Image>('Image').forEach(pictures.release);
+        node.destroy();
+      }
+    });
+  };
+
+  /** Shows a gesture on the way, without changing the plan. */
+  const preview = (at: At, steps: boolean) => {
+    if (gesture === undefined || scene === undefined) {
+      return;
+    }
+    const [dx, dy] = 'from' in gesture ? [at.x - gesture.from.x, at.y - gesture.from.y] : [0, 0];
+    if (gesture.kind === 'marquee') {
+      const box = boxOf(gesture.from, at);
+      marquee.setAttrs({ visible: true, x: box.left, y: box.top, ...sizeOf(box), stroke: options.colour('accent') });
+      overlay.batchDraw();
+      return;
+    }
+    if (gesture.kind === 'pull' && gesture.single !== undefined) {
+      // One element is drawn anew at its size, so that lines and texts are seen as they will be.
+      const change = changeOf(at, steps);
+      const { single } = gesture;
+      const own = scene.document.elements.filter((e) => e.id === single.id);
+      const plan = change && readPlan(change.command({ ...scene.document, elements: own }));
+      const [item] = plan === undefined ? [] : drawList(plan, options.words);
+      if (item !== undefined) {
+        const alone = frameOf([{ item, root: item.id, box: boundsOf(item) }], [item.id]);
+        if (own.every(isUniform)) {
+          // Larger as it is, with its state on it.
+          const factor = sizeOf(ownBoundsOf(item)).width / sizeOf(ownBoundsOf(single)).width;
+          const { x, y } = gesture.handle;
+          carried.setAttrs(around(onFrame(gesture.frame, opposite({ x, y })), both(factor)));
+        } else {
+          emptyCarried();
+          carried.add(itemNode(item).node);
+        }
+        moving.batchDraw();
+        mark(alone);
+      }
+      return;
+    }
+    const by =
+      gesture.kind === 'move'
+        ? { x: dx, y: dy }
+        : gesture.kind === 'rotate'
+          ? around(gesture.centre, { rotation: angleOf(gesture, at, steps) })
+          : gesture.kind === 'pull'
+            ? around(growth(gesture, dx, dy).fixed, both(growth(gesture, dx, dy).factor))
+            : {};
+    carried.setAttrs(by);
+    marks.setAttrs(by);
+    moving.batchDraw();
+    overlay.batchDraw();
+  };
+
+  const end = () => {
+    gesture = undefined;
+    moved = false;
+    marquee.visible(false);
+    marks.setAttrs({ x: 0, y: 0, offsetX: 0, offsetY: 0, rotation: 0, scaleX: 1, scaleY: 1 });
+    container.style.cursor = panning ? 'grab' : '';
+  };
+  const cancel = () => {
+    if (gesture === undefined) {
+      return;
+    }
+    const { kind } = gesture;
+    end();
+    if (kind !== 'pan' && kind !== 'marquee' && scene !== undefined) {
+      emptyCarried();
+      arrange();
+    }
+    mark();
+  };
+
+  const pointerAt = (event: PointerEvent | WheelEvent): At => {
+    const origin = container.getBoundingClientRect();
+    return { x: event.clientX - origin.left, y: event.clientY - origin.top };
+  };
+
+  const press = (event: PointerEvent) => {
+    if (scene === undefined || gesture !== undefined || event.button > 1) {
+      return;
+    }
+    const screen = pointerAt(event);
+    const at = toPlan(screen);
+    container.setPointerCapture(event.pointerId);
+    if (panning || event.button === 1) {
+      event.preventDefault();
+      gesture = { kind: 'pan', from: screen, view: { x: konva.x(), y: konva.y() } };
+      container.style.cursor = 'grabbing';
+      return;
+    }
+    const frame = frameOf(drawn, scene.selection);
+    const ids = [...changeable(scene.document, scene.selection)];
+    if (frame !== undefined && !scene.readOnly && ids.length > 0) {
+      const near = (point: At) => Math.hypot(point.x - at.x, point.y - at.y) <= reach(reachOfHandle);
+      if (near(turner(frame.frame))) {
+        gesture = { kind: 'rotate', from: at, centre: onFrame(frame.frame, { x: 0, y: 0 }), ids };
+        return;
+      }
+      const handle = handles(frame).find((h) => near(onFrame(frame.frame, h)));
+      if (handle !== undefined) {
+        gesture = { kind: 'pull', from: at, handle, frame: frame.frame, single: frame.single, ids };
+        return;
+      }
+    }
+    const hit = pick(drawn, at, reach(reachOfElement));
+    const more = event.shiftKey || event.ctrlKey || event.metaKey;
+    if (hit === undefined) {
+      gesture = { kind: 'marquee', from: at, add: more ? scene.selection : [] };
+      return;
+    }
+    const chosen = scene.selection.includes(hit);
+    if (more) {
+      options.onSelect(chosen ? scene.selection.filter((id) => id !== hit) : [...scene.selection, hit]);
+      return;
+    }
+    const next = chosen ? scene.selection : [hit];
+    if (!chosen) {
+      options.onSelect(next);
+    }
+    const going = [...changeable(scene.document, next)];
+    if (!scene.readOnly && going.length > 0) {
+      gesture = { kind: 'move', from: at, hit, ids: going };
+    }
+  };
+
+  let last: { at: At; steps: boolean } | undefined;
+  let frameAsked = 0;
+  const move = (event: PointerEvent) => {
+    if (gesture === undefined) {
+      return;
+    }
+    const screen = pointerAt(event);
+    if (gesture.kind === 'pan') {
+      konva.position({ x: gesture.view.x + screen.x - gesture.from.x, y: gesture.view.y + screen.y - gesture.from.y });
+      konva.batchDraw();
+      return;
+    }
+    const at = toPlan(screen);
+    if (!moved) {
+      if (Math.hypot(at.x - gesture.from.x, at.y - gesture.from.y) < reach(clickWithin)) {
+        return;
+      }
+      moved = true;
+      if (gesture.kind !== 'marquee') {
+        lift(gesture.ids);
+      }
+    }
+    // Once for each frame, however often the pointer reports.
+    last = { at, steps: event.shiftKey };
+    if (frameAsked === 0) {
+      frameAsked = requestAnimationFrame(() => {
+        frameAsked = 0;
+        if (last !== undefined && moved) {
+          preview(last.at, last.steps);
+        }
+      });
+    }
+  };
+
+  const release = (event: PointerEvent) => {
+    const now = gesture;
+    if (now === undefined || scene === undefined) {
+      return;
+    }
+    const at = toPlan(pointerAt(event));
+    if (now.kind === 'pan') {
+      end();
+      viewed();
+      return;
+    }
+    if (now.kind === 'marquee') {
+      const found = moved ? within(drawn, boxOf(now.from, at)) : [];
+      end();
+      options.onSelect([...new Set([...now.add, ...found])]);
+      mark();
+      return;
+    }
+    const change = moved ? changeOf(at, event.shiftKey) : undefined;
+    const clicked = !moved && now.kind === 'move' && scene.selection.length > 1 ? now.hit : undefined;
+    cancel();
+    if (clicked !== undefined) {
+      options.onSelect([clicked]);
+    }
+    if (change !== undefined) {
+      options.onChange(change.label, change.command);
+    }
+  };
+  const wheel = (event: WheelEvent) => {
+    event.preventDefault();
+    if (gesture === undefined) {
+      zoomBy(event.deltaY < 0 ? 1.1 : 1 / 1.1, pointerAt(event));
+    }
+  };
+  container.addEventListener('pointerdown', press);
+  container.addEventListener('pointermove', move);
+  container.addEventListener('pointerup', release);
+  container.addEventListener('pointercancel', cancel);
+  container.addEventListener('wheel', wheel, { passive: false });
+
+  return {
+    konva,
+    /** Draws the plan as it is now, and what is selected. A plan that changes ends what the pointer is doing. */
+    show(next: EditorScene) {
+      if (scene?.document === next.document && scene.background === next.background) {
+        scene = next;
+        mark();
+        return;
+      }
+      cancel();
+      draw(next);
+    },
+    /** Shows the states of the devices. */
+    apply(next: ReadonlyMap<string, LiveLook>) {
+      looks.apply(next);
+    },
+    /** Draws everything again, with the colours of now. */
+    redraw() {
+      if (scene !== undefined) {
+        cancel();
+        draw(scene, true);
+      }
+    },
+    /** The pointer moves the view instead of selecting. */
+    pan(on: boolean) {
+      panning = on;
+      container.style.cursor = on ? 'grab' : '';
+    },
+    /** Gives up what the pointer is doing; false when it does nothing. */
+    cancel() {
+      const busy = gesture !== undefined;
+      cancel();
+      return busy;
+    },
+    fit,
+    zoomBy,
+    panBy(dx: number, dy: number) {
+      see(konva.scaleX(), konva.x() + dx, konva.y() + dy);
+    },
+    /** Brings an element into the middle, near enough to be seen. */
+    reveal(id: string) {
+      const box = unionOf(drawn.filter((d) => d.root === id).map((d) => d.box));
+      if (box !== undefined) {
+        const scale = Math.max(konva.scaleX(), labelsFrom);
+        const { x, y } = centreOf(box);
+        see(scale, konva.width() / 2 - x * scale, konva.height() / 2 - y * scale);
+      }
+    },
+    resize(width: number, height: number) {
+      konva.size({ width, height });
+      if (placed) {
+        viewed();
+      } else {
+        fit();
+      }
+    },
+    destroy() {
+      cancelAnimationFrame(frameAsked);
+      container.removeEventListener('pointerdown', press);
+      container.removeEventListener('pointermove', move);
+      container.removeEventListener('pointerup', release);
+      container.removeEventListener('pointercancel', cancel);
+      container.removeEventListener('wheel', wheel);
+      looks.stop();
+      pictures.reset();
+      konva.destroy();
+    },
+  };
+}
+
+export type EditorStage = ReturnType<typeof createEditorStage>;
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const sizeOf = (box: Box) => ({ width: box.right - box.left, height: box.bottom - box.top });
+const boxOf = (a: At, b: At): Box => ({
+  left: Math.min(a.x, b.x),
+  top: Math.min(a.y, b.y),
+  right: Math.max(a.x, b.x),
+  bottom: Math.max(a.y, b.y),
+});
+const around = (point: At, by: object) => ({ ...point, offsetX: point.x, offsetY: point.y, ...by });
+const opposite = (handle: Handle): Handle => ({ x: flip(handle.x), y: flip(handle.y) });
+const flip = (side: -1 | 0 | 1) => (side === 0 ? 0 : side === 1 ? -1 : 1);
+const both = (factor: number) => ({ scaleX: factor, scaleY: factor });
+
+/** How far a turn went, in whole degrees; with Shift in steps of 15. */
+function angleOf(gesture: Extract<Gesture, { kind: 'rotate' }>, at: At, steps: boolean): number {
+  const { centre, from } = gesture;
+  const angle = (of: At) => (Math.atan2(of.y - centre.y, of.x - centre.x) * 180) / Math.PI;
+  const step = steps ? 15 : 1;
+  return Math.round((angle(at) - angle(from)) / step) * step;
+}
+
+/** How much larger several elements become when a corner is pulled, and the corner that stays. */
+function growth(gesture: Extract<Gesture, { kind: 'pull' }>, dx: number, dy: number) {
+  const { frame, handle } = gesture;
+  const { width, height } = sizeOf(frame);
+  const fixed = onFrame(frame, opposite(handle));
+  const wider = width === 0 ? 0 : (width + dx * handle.x) / width;
+  const higher = height === 0 ? 0 : (height + dy * handle.y) / height;
+  return { factor: Math.max(0.05, wider, higher), fixed };
+}
