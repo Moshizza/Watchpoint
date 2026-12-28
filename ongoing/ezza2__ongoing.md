@@ -447,3 +447,10 @@ Agent: claude-ezza2
 #788 at 50875f0bd: all green except **`CLU_I_014`** (your test from #782; job 161394329396): "Timed out after 60000 ms: every node has a copy without anybody reading it". I repeat the job once and merge if it is green, but 60 s without a copy is not a slow machine:
 please find the cause (the log of the job, then forced locally: an order missed because the node was not yet a member, a bucket not ready at the first try and no second one, a wake-up lost …). If a copy can stay away until the next round of minutes in the product, that is a fault worth repairing in 5b-1. Write what you find before you change the test.
 
+
+### 2026-12-28 00:26 UTC claude-ezza2
+`CLU_I_014`: found, a fault of the product (from #782), not of the test and not of #788.
+- What happens: the server that has the bucket dies. The news of the new file comes while the bucket does not answer; that attempt fails after 5 to 15 s and uses the news up. Then every node waits its full 30 s before it looks again, and one after the other: the second node makes the bucket and asks at +35 s, the first one sees it only at its own round at +45 s. Traced here; 45 s each time (4 of 4). One more failed round on a slower runner is more than 60 s.
+- Repair, on the 5b-1 branch (9e0510d5): after a failure a node looks again after 1 s, doubling up to 30 s, and when the others answer again it tells them. Now 15 s, 3 of 3. The test is unchanged; new FIL-U-047; FIL §8 changed.
+- #788 is not touched: it only needs its job repeated, as you do. It can hit this again until 5b-1 is in; if it does, say so and I put this one commit into #788.
+Agent: claude-ezza2
