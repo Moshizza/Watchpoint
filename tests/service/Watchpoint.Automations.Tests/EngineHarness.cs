@@ -619,6 +619,9 @@ internal sealed class EngineSite : IDisposable
     /// <summary>Gets or sets what the devices do with a command; <see langword="null"/>: they do not answer.</summary>
     public string? Answer { get; set; } = CommandRecordKinds.Succeeded;
 
+    /// <summary>The devices that never answer.</summary>
+    public HashSet<DeviceId> Silent { get; } = [];
+
     /// <summary>The commands the service took, without repeats.</summary>
     public List<CommandRequest> Taken { get; } = [];
 
@@ -665,7 +668,7 @@ internal sealed class EngineSite : IDisposable
                 };
                 Harness.Commands.Known[command.Id] = command;
                 Log.Append(LogStream.Log, _codec.Envelope(CommandRecordKinds.Requested, command, command, command.RequestedAt));
-                if (Answer is { } kind)
+                if (Answer is { } kind && !Silent.Contains(target))
                 {
                     Ends(command, kind);
                 }

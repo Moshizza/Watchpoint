@@ -78,7 +78,7 @@ interface Canvas {
 async function prepare(page: Page, file: { name: string; mimeType: string; buffer: Buffer }) {
   await page.getByRole('button', { name: 'Background…' }).click();
   const dialog = page.getByTestId('add-dialog');
-  await dialog.getByLabel(/^Picture/).setInputFiles(file);
+  await dialog.getByLabel(/^File/).setInputFiles(file);
   await dialog.getByRole('button', { name: 'Send' }).click();
   await expect(dialog.getByRole('group', { name: 'Size of the plan' })).toBeVisible({ timeout: 30_000 });
   return {
@@ -122,7 +122,7 @@ test('SYN-E-006 a picture becomes the background of a plan, with its scale', asy
   await page.getByRole('button', { name: 'Background…' }).click();
   const broken = page.getByTestId('add-dialog');
   await broken
-    .getByLabel(/^Picture/)
+    .getByLabel(/^File/)
     .setInputFiles({ name: 'cut.png', mimeType: 'image/png', buffer: png(600, 400).subarray(0, 300) });
   await broken.getByRole('button', { name: 'Send' }).click();
   await expect(broken.getByRole('alert')).toBeVisible({ timeout: 30_000 });
@@ -167,11 +167,17 @@ test('SYN-E-006 a picture becomes the background of a plan, with its scale', asy
     ),
   });
   await expect(drawn.dialog.getByText(/^The scale of the plan is then/)).toContainText('0.1');
+  await expect(drawn.dialog.getByLabel('White ground under the picture')).toBeChecked();
   await drawn.apply();
   await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved', { timeout: 20_000 });
   await publishDraft(page, 'As a drawing');
   const vector = await published();
-  expect(vector).toMatchObject({ width: 800, height: 500, scaleMetersPerUnit: 0.1, background: { kind: 'svg' } });
+  expect(vector).toMatchObject({
+    width: 800,
+    height: 500,
+    scaleMetersPerUnit: 0.1,
+    background: { kind: 'svg', ground: 'light' },
+  });
 
   await page.getByTestId('side-switch').getByRole('radio', { name: 'Operation' }).click();
   await page.getByRole('button', { name: 'Synoptics' }).click();

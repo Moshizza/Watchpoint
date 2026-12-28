@@ -16,7 +16,7 @@ internal sealed class CommandsOptions
     public const int MaxClientCommandIdLength = 64;
 
     /// <summary>Largest group (CMD §10).</summary>
-    public const int MaxGroupSize = 5_000;
+    public const int MaxGroupSize = Contracts.CommandTargetSpec.MaxDevices;
 
     /// <summary>How far ahead <c>NotBefore</c> may be (CMD §5 step 10).</summary>
     public static readonly TimeSpan MaxNotBeforeAhead = TimeSpan.FromHours(24);

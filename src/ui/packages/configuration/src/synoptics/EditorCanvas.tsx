@@ -3,13 +3,12 @@ import { isRtl, useCulture, useT } from '@watchpoint/i18n';
 import { useAggregates, useDeviceStates } from '@watchpoint/live';
 import { useOperation } from '@watchpoint/operation';
 import {
+  createPalette,
   createPictures,
   drawList,
   looksOf,
   maxDevices,
   readPlan,
-  stateColour,
-  themeColour,
   useLiveStale,
   type Background,
   type Pyramid,
@@ -23,7 +22,7 @@ import { createEditorStage, type EditorStage, type EditorStageOptions } from './
 function useBackground(document: PlanDocument): Background | undefined {
   const { api } = useOperation();
   const from = useMemo(() => readPlan(document)?.background, [document]);
-  const [file, kind, opacity] = [from?.file, from?.kind, from?.opacity ?? 1];
+  const [file, kind, opacity, light] = [from?.file, from?.kind, from?.opacity ?? 1, from?.light === true];
   const pyramid = useQuery({
     queryKey: ['synoptic-tiles', file],
     enabled: kind === 'tiles' && file !== undefined,
@@ -36,10 +35,10 @@ function useBackground(document: PlanDocument): Background | undefined {
       return undefined;
     }
     if (kind === 'tiles') {
-      return pyramid === undefined ? undefined : { kind, file, pyramid, opacity };
+      return pyramid === undefined ? undefined : { kind, file, pyramid, opacity, light };
     }
-    return { kind: 'picture', file, vector: kind === 'svg', opacity };
-  }, [file, kind, opacity, pyramid]);
+    return { kind: 'picture', file, vector: kind === 'svg', opacity, light };
+  }, [file, kind, opacity, light, pyramid]);
 }
 
 const none: readonly string[] = [];
@@ -122,13 +121,15 @@ export function EditorCanvas(props: {
     if (element === null) {
       return undefined;
     }
-    const pictures = createPictures(api, undefined, (name) => getComputedStyle(element).getPropertyValue(name).trim());
+    const palette = createPalette(element);
+    const pictures = createPictures(api, undefined, palette.variable);
     const created = createEditorStage(element, {
       pictures,
       words,
       rtl: isRtl(words.culture),
-      colour: themeColour(element),
-      stateColour: stateColour(element),
+      colour: palette.colour,
+      stateColour: palette.stateColour,
+      onWhite: palette.onWhite,
       onBroken: (id, cause) => {
         console.warn(`synoptics: element ${id} cannot be drawn`, cause);
       },

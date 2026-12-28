@@ -1,0 +1,111 @@
+{
+  "key": "car-park-full",
+  "name": {
+    "default": "Car park full",
+    "translations": {
+      "fr": "Parking complet",
+      "ar": "موقف السيارات ممتلئ"
+    }
+  },
+  "description": {
+    "default": "When a counter reaches a number, a message goes out. The next one comes only after the count was below that number again.",
+    "translations": {
+      "fr": "Quand un compteur atteint un nombre, un message part. Le suivant ne vient qu’après que le compte est repassé sous ce nombre.",
+      "ar": "عندما يصل العداد إلى رقم معين تُرسل رسالة. ولا تأتي التالية إلا بعد أن ينخفض العدد عن هذا الرقم مرة أخرى."
+    }
+  },
+  "notes": [],
+  "asks": [
+    {
+      "name": "counters",
+      "kind": "devices",
+      "capabilities": [
+        "measurement"
+      ],
+      "label": {
+        "default": "Device that counts the cars",
+        "translations": {
+          "fr": "Appareil qui compte les voitures",
+          "ar": "الجهاز الذي يعد السيارات"
+        }
+      }
+    },
+    {
+      "name": "places",
+      "kind": "number",
+      "min": 1,
+      "max": 1000000,
+      "label": {
+        "default": "Full from this number",
+        "translations": {
+          "fr": "Complet à partir de ce nombre",
+          "ar": "ممتلئ ابتداءً من هذا الرقم"
+        }
+      }
+    },
+    {
+      "name": "people",
+      "kind": "people",
+      "label": {
+        "default": "Who gets the message",
+        "translations": {
+          "fr": "Qui reçoit le message",
+          "ar": "من يستلم الرسالة"
+        }
+      }
+    },
+    {
+      "name": "location",
+      "kind": "location",
+      "optional": true,
+      "label": {
+        "default": "Where the automation belongs",
+        "translations": {
+          "fr": "Lieu de l’automatisation",
+          "ar": "المكان الذي تنتمي إليه الأتمتة"
+        }
+      }
+    }
+  ],
+  "document": {
+    "identity": "${identity}",
+    "location": "${location}",
+    "trigger": {
+      "kind": "property",
+      "scope": {
+        "devices": "${counters}"
+      },
+      "condition": "device.measurement.value >= ${places}"
+    },
+    "concurrency": {
+      "policy": "skipIfRunning",
+      "key": "{{trigger.device}}"
+    },
+    "nodes": [
+      {
+        "id": "tell",
+        "type": "notify",
+        "recipients": "${people}",
+        "subject": {
+          "$text": {
+            "default": "Car park full",
+            "translations": {
+              "fr": "Parking complet",
+              "ar": "موقف السيارات ممتلئ"
+            }
+          }
+        },
+        "text": {
+          "$text": {
+            "default": "{{trigger.deviceName}} counts ${places} or more.",
+            "translations": {
+              "fr": "{{trigger.deviceName}} compte ${places} ou plus.",
+              "ar": "يعد {{trigger.deviceName}} ${places} أو أكثر."
+            }
+          }
+        }
+      }
+    ],
+    "edges": []
+  }
+}

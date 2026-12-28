@@ -20,3 +20,4 @@ Who finds something of this kind in a task adds a row here.
 | A real camera that moves: how soon it starts and stops, click in the picture and rectangle | The simulator turns at once, without weight, and its lens has no distortion | VID §9, T6.06e |
 | 16 real cameras live in the desktop on a workstation: pictures per second, processor and graphics card | The simulator sends 5 small pictures a second, and there is no graphics card here | VID §8, T6.06f |
 | An export of several GB saved in the browser and in the desktop | The simulator makes files of some KB; how long several GB take, and a full disk, only show there | VID §10, FIL §6.6, T6.06g |
+| A big scan with a photo in it, near 100 megapixels, and a PDF with Asian text that brings no fonts, as background of a plan, in Electron on Windows | The PDFs of the tests are small drawings; time, memory and the fonts of the system only show there | SYN §9.3, T6.03e2 |

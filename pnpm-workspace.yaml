@@ -30,3 +30,5 @@ overrides:
   # gets a fix. Remove when electron-builder asks for minimatch 11 and takes @electron/universal 3 or later.
   "app-builder-lib>minimatch": "11.0.22"
   "@electron/universal>minimatch": "11.0.22"
+  # Draws pages in Node only: the editor draws them in the page. Not installed: it is a binary for each system.
+  "pdfjs-dist>@napi-rs/canvas": "-"

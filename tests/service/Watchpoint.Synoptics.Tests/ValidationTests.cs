@@ -96,6 +96,19 @@ public sealed class ValidationTests : IDisposable
     }
 
     [Fact]
+    public async Task SYN_U_374_The_ground_under_a_background_is_white_or_none()
+    {
+        var file = _h.Files.Add("synoptic.plan", "image/svg+xml");
+        var plan = Plan();
+        plan["canvas"]!["background"] = new JsonObject { ["file"] = file.ToString(), ["kind"] = "svg", ["ground"] = "light" };
+        Errors(await _h.ProblemsAsync(plan)).ShouldBeEmpty();
+        plan["canvas"]!["background"]!["ground"] = "#ff0000";
+        var refused = Errors(await _h.ProblemsAsync(plan)).ToList();
+        refused.ShouldNotBeEmpty();
+        refused.ShouldAllBe(c => c == SynopticErrors.DocumentInvalid);
+    }
+
+    [Fact]
     public async Task SYN_U_002_A_missing_target_is_an_error_when_new_and_a_warning_when_published_already()
     {
         var gone = TestIds.Device(99).Value.ToString();

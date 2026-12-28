@@ -38,7 +38,7 @@ import { Breadcrumbs } from './Breadcrumbs.tsx';
 import { FollowAlarms } from './FollowAlarms.tsx';
 import { mayOpen } from './widgets.ts';
 import { Widgets } from './Widgets.tsx';
-import { stateColour, themeColour } from './theme.ts';
+import { createPalette } from './theme.ts';
 import { useTrends } from './trends.ts';
 import { place, trendsIn, wantedIn, type Wanted } from './visible.ts';
 
@@ -220,9 +220,9 @@ function PlanView({ plan }: { plan: Plan }) {
     if (from.kind === 'tiles') {
       return pyramid.data === undefined
         ? undefined
-        : { kind: 'tiles', file: from.file, pyramid: pyramid.data, opacity: from.opacity };
+        : { kind: 'tiles', file: from.file, pyramid: pyramid.data, opacity: from.opacity, light: from.light };
     }
-    return { kind: 'picture', file: from.file, vector: from.kind === 'svg', opacity: from.opacity };
+    return { kind: 'picture', file: from.file, vector: from.kind === 'svg', opacity: from.opacity, light: from.light };
   }, [plan, pyramid.data]);
 
   // What is in view is what is followed.
@@ -405,7 +405,8 @@ function PlanView({ plan }: { plan: Plan }) {
     if (element === null) {
       return undefined;
     }
-    const pictures = createPictures(api, undefined, (name) => getComputedStyle(element).getPropertyValue(name).trim());
+    const palette = createPalette(element);
+    const pictures = createPictures(api, undefined, palette.variable);
     const created = createPlanStage(element, {
       pictures,
       onActivate: (item, double) => {
@@ -417,14 +418,15 @@ function PlanView({ plan }: { plan: Plan }) {
         }
       },
       initial: viewsOf(api).get(viewKey),
-      stateColour: stateColour(element),
+      stateColour: palette.stateColour,
       reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
       onView: () => {
         onView.current();
       },
       // Of the language, not of the element: the drawing itself is never mirrored.
       rtl: isRtl(culture),
-      colour: themeColour(element),
+      colour: palette.colour,
+      onWhite: palette.onWhite,
       onBroken: (broken, cause) => {
         console.warn(`synoptics: element ${broken} cannot be drawn`, cause);
       },
