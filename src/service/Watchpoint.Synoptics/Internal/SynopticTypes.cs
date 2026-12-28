@@ -18,6 +18,9 @@ internal static class SynopticTypes
     /// <summary>The tile archives made of plan pictures: larger than what may be uploaded.</summary>
     public const string TilesCategory = "synoptic.tiles";
 
+    /// <summary>What an image of a plan may be: a picture sent for a plan, or a symbol of the site.</summary>
+    public static IReadOnlyList<string> ImageCategories { get; } = [PlanCategory, SymbolCategory];
+
     /// <summary>The category a background of the given kind is in.</summary>
     public static string BackgroundCategory(string? kind) => kind == "tiles" ? TilesCategory : PlanCategory;
 }

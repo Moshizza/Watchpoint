@@ -23,7 +23,8 @@ runs the setup wizard:
 2. Database: use the bundled PostgreSQL + TimescaleDB (recommended) or connect to an
    existing database server (PostgreSQL, SQL Server, or another supported provider), with a
    connection test and a capability report — see [Data storage](../modules/data-storage.md#8-in-the-setup-wizard-and-the-client).
-3. Certificates: generate site CA (default) or import customer certificate.
+3. Certificates: generate site CA (default) or import customer certificate. The web client in Safari works only at an
+   `https` address: that browser takes the session cookie nowhere else.
 4. Administrator account (password + MFA enrolment recommended).
 5. Licence: start trial, or request activation (online/offline), or import a licence file.
 6. Deployment shape: single node now (can grow later), or join an existing cluster with a

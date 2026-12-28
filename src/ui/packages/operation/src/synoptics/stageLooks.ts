@@ -125,7 +125,7 @@ export function createStageLooks({ options, pictures, elements, drawn, isShown, 
         // On the ring, opposite to the badge of a rule.
         const size = Math.max(14, symbol.size * 0.45);
         const at = -(half + 3) * Math.SQRT1_2;
-        const sign = picture(signPath(name, colour, options.colour('surface')), size);
+        const sign = picture(signPath(name, colour, options.colour('surface'), look.state === 'alarm'), size);
         sign.position({ x: at, y: at });
         sign.offset({ x: size / 2, y: size / 2 });
         sign.name('sign');
