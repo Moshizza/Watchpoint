@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { describe, expect, it } from 'vitest';
 import type { Handler } from '@watchpoint/operation/testing';
-import { devicesData, filterDevices, locationsData } from '../test-support/registry.tsx';
+import { device, devicesData, filterDevices, locationsData } from '../test-support/registry.tsx';
 import { planContent, planServer, renderPlans } from '../test-support/plans.tsx';
 
 const routes: Record<string, Handler> = {
@@ -12,10 +12,13 @@ const routes: Record<string, Handler> = {
 };
 const open = async (
   elements: object[] = [{ type: 'device', device: 'd1', x: 100, y: 100 }],
-  options: { storage?: Record<string, string> } = {},
+  options: { storage?: Record<string, string>; routes?: Record<string, Handler> } = {},
 ) => {
   const server = planServer({ p1: planContent('p1', elements) });
-  const app = await renderPlans(server, '/config/synoptics/p1', { ...options, routes });
+  const app = await renderPlans(server, '/config/synoptics/p1', {
+    ...options,
+    routes: { ...routes, ...options.routes },
+  });
   await waitFor(() => expect(screen.getByTestId('plan-editor').dataset['editable']).toBe('true'));
   return {
     app,
@@ -133,6 +136,52 @@ describe('the panel of the devices', () => {
       expect.objectContaining({ id: 'e0', device: 'd1', x: 300, y: 310 }),
       expect.objectContaining({ device: 'd2', x: 20, y: 30 }),
     ]);
+    app.unmount();
+  });
+
+  it('SYN-U-324 looks for what is not on the plan among all devices, and says how many it shows', async () => {
+    const many = Array.from({ length: 2_500 }, (_, i) => device(`m${String(i)}`, `Door ${String(i)}`));
+    // The first 1,200 are on the plan.
+    const placed = many.slice(0, 1_200).map((d) => ({ type: 'device', device: d.id }));
+    const pages: string[] = [];
+    const { app } = await open(placed, {
+      routes: {
+        'GET /api/v1/devices': ({ url }) => {
+          const from = Number(url.searchParams.get('cursor') ?? 0);
+          pages.push(String(from));
+          const to = from + 1_000;
+          return { items: many.slice(from, to), nextCursor: to < many.length ? String(to) : null };
+        },
+      },
+    });
+    fireEvent.click(tab('Devices'));
+    expect(await screen.findByText(/^The first 1,000 devices/)).toBeDefined();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Only those not on the plan' }));
+    expect(await screen.findByText(/^The first 1,000 devices that are not on the plan/)).toBeDefined();
+    expect([names()[0], names().length]).toEqual(['m1200', 1_000]);
+    app.unmount();
+  });
+
+  it('SYN-U-325 a file or a site too large to be read whole is said, not read in part', async () => {
+    const { app } = await open([], {
+      routes: {
+        'GET /api/v1/devices': () => ({
+          items: Array.from({ length: 1_000 }, (_, i) => device(`m${String(i)}`, 'D')),
+          nextCursor: 'more',
+        }),
+      },
+    });
+    fireEvent.click(tab('Devices'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Positions from a file…' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const choose = (text: string) =>
+      fireEvent.change(dialog.getByLabelText(/^File/), { target: { files: [new File([text], 'a.csv')] } });
+    choose('m1,1,1\n');
+    expect((await dialog.findByRole('alert')).textContent).toContain('more than 20,000 devices');
+    choose('m1,1,1\n'.repeat(20_001));
+    await waitFor(() => expect(dialog.getByRole('alert').textContent).toContain('more than 20,000 lines'));
+    expect(dialog.queryByTestId('positions-found')).toBeNull();
+    expect(dialog.getByRole('button', { name: 'Apply' })).toHaveProperty('disabled', true);
     app.unmount();
   });
 

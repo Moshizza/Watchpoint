@@ -1790,18 +1790,19 @@
         "server": "Server",
         "everyServer": "Every server",
         "missing": "Only those not on the plan",
-        "more": "The first {count} devices: choose a location, a server or a name to see others.",
+        "more": "The first {count, number} devices: choose a location, a server or a name to see others.",
         "shown": "{count, plural, =0 {No devices} one {# device} other {# devices}}",
         "placed": "On the plan",
         "all": "Choose all",
         "none": "Choose none",
         "row": "Put in a row",
         "grid": "Put in a grid",
-        "file": "Positions from a file…"
+        "file": "Positions from a file…",
+        "moreMissing": "The first {count, number} devices that are not on the plan: choose a location, a server or a name to see others."
       },
       "positions": {
         "title": "Positions from a file",
-        "help": "A CSV file with one device a line: its id or the id its server gives it, then x and y in units of the plan, with a point for decimals. Only devices of the chosen location and server are looked for.",
+        "help": "A CSV file with one device a line: its id or the id its server gives it, then x and y in units of the plan. Only devices of the chosen location and server are looked for.",
         "file": "File (CSV, at most 5 MB)",
         "large": "This file is larger than 5 MB.",
         "found": "{moved, plural, =0 {None} other {#}} of the devices on the plan will be moved, {added, plural, =0 {none} other {#}} will be added.",
@@ -1812,8 +1813,11 @@
           "ambiguous": "Line {line}: {id} is the id of several devices; choose a server or use the id of the device.",
           "numbers": "Line {line}: x and y of {id} are not numbers.",
           "outside": "Line {line}: {id} would lie outside the plan.",
-          "twice": "Line {line}: {id} was given before."
-        }
+          "twice": "Line {line}: {id} was given before.",
+          "cells": "Line {line}: too many cells for {id}. A decimal comma needs a file whose cells are parted by semicolons."
+        },
+        "lines": "This file has more than {count, number} lines. Divide it into several.",
+        "devices": "There are more than {count, number} devices here. Close this, choose a location or a server, and open the file again."
       }
     },
     "locks": {

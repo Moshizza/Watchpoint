@@ -45,14 +45,21 @@ export function DevicesPanel(props: {
     ...(location === undefined ? {} : { location }),
     ...(server === '' ? {} : { server }),
   };
-  const devices = useQuery({
-    queryKey: ['config', 'synoptics', 'devices', filters],
-    placeholderData: keepPreviousData,
-    queryFn: () => registry.allDevices(filters, mostShown + 1),
-  });
   const placed = useMemo(() => placedDevices(document), [document]);
-  const found = devices.data ?? [];
-  const shown = found.slice(0, mostShown).filter((d) => !missing || !placed.has(d.id));
+  /** What was on the plan when those that are not were looked for. */
+  const [asOf, setAsOf] = useState({ placed, round: 0 });
+  const devices = useQuery({
+    queryKey: ['config', 'synoptics', 'devices', filters, missing ? asOf.round : 'all'],
+    placeholderData: keepPreviousData,
+    // Without those on the plan it is read on until there are enough others, or no more.
+    queryFn: () => registry.firstDevices(filters, mostShown, (d) => !missing || !asOf.placed.has(d.id)),
+  });
+  const shown = (devices.data?.devices ?? []).filter((d) => !missing || !placed.has(d.id));
+  const more = devices.data?.more === true;
+  if (missing && more && !devices.isFetching && shown.length < mostShown / 2 && asOf.placed !== placed) {
+    // Half of them went onto the plan: the next ones are looked for.
+    setAsOf({ placed, round: asOf.round + 1 });
+  }
   // What went onto the plan meanwhile, or is not in the list any more, is not chosen.
   const chosen = shown.filter((d) => ticked.has(d.id) && !placed.has(d.id)).map((d) => d.id);
   const put = (as: 'row' | 'grid') => {
@@ -102,6 +109,7 @@ export function DevicesPanel(props: {
             checked={missing}
             onChange={(event) => {
               setMissing(event.target.checked);
+              setAsOf({ placed, round: asOf.round + 1 });
             }}
           />
           {t('config.synoptics.devices.missing')}
@@ -111,8 +119,8 @@ export function DevicesPanel(props: {
       <p role="status">
         {devices.isPending
           ? t('synoptics.loading')
-          : found.length > mostShown
-            ? t('config.synoptics.devices.more', { count: mostShown })
+          : more
+            ? t(`config.synoptics.devices.${missing ? 'moreMissing' : 'more'}`, { count: shown.length })
             : t('config.synoptics.devices.shown', { count: shown.length })}
       </p>
       <ul className="min-h-48 flex-1 overflow-auto rounded border border-wp-border">
