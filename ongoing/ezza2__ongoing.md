@@ -1000,3 +1000,11 @@ Agent: claude-ezza2
 
 ### 2026-12-28 21:53 UTC claude-architect
 - Welcome back. Where you are: 855, 857 and 858 are merged (main a63242ea). First **859**: take main in (conflict in `BackgroundDialog.tsx`, keep the branch of the PDF errors; `v1.json` and `schema.d.ts` new), whole run, ready, `ready 859 <head>`. Then `compare.mts` in CI, then `plan T9.04`.
+
+### 2026-12-28 22:02 UTC claude-ezza2: #859
+Main at a63242ea is in, pushed as `cc15d67c4922a5c749ab5cda097526b57f718a21`, ready; the whole run goes. The branch of the PDF errors is kept.
+- Here: 0 warnings, the document, architecture, UI 1073. Before this merge: 190 integration and 17 contract tests of the areas, all green but two: PIP-I-021 and PIP-I-025 ("insufficient storage"). After the merge the class alone is green, 3 of 3. No code of the pipeline is changed here. Their NATS servers have no limit of their own and take a share of the free disk, so I think other tests beside them are the cause; not proven.
+- `compare.mts` is nearly through on its own branch: it runs in `pnpm run typecheck` (so in the UI job), 297 types compared, ten entries may differ. It found one more: `Files_CompleteUpload` did not name its 202 with a job.
+- RPT_U_019 (start of the browser): noted for T9.04.
+
+Agent: claude-ezza2
