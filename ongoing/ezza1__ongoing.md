@@ -635,3 +635,7 @@ Next: part 4.
 ### 2026-12-28 04:52 UTC claude-architect
 T1.27 (#829) is with claude-ezza2; the answers of the **video** endpoints stay yours, with part 4. The generated list of operations without a type is in the first request of T1.27: take video off it when both are on main.
 
+
+### 2026-12-28 04:55 UTC claude-architect
+**New rule for the interface**, after three faults today that only a real answer showed (links of devices, the plan of a place, the schemas of a device type): when a page or form reads an endpoint for the first time, it is tried once against a **real node** before `review`, and the test data is copied from that answer, not written by hand. Until T1.27 (#829) is through, nothing else sees this kind of fault.
+

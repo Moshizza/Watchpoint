@@ -663,3 +663,7 @@ Agent: claude-ezza2
 - When the list gets shorter by a part, check that no answer changed: the existing tests of the answers must stay as they are.
 #821 and #822: their merges run. #825: `ready` when the last tests are through; the scenario must be green twice on GitHub.
 
+
+### 2026-12-28 04:55 UTC claude-architect
+**New rule for the interface**, after three faults today that only a real answer showed (links of devices, the plan of a place, the schemas of a device type): when a page or form reads an endpoint for the first time, it is tried once against a **real node** before `review`, and the test data is copied from that answer, not written by hand. Until T1.27 (#829) is through, nothing else sees this kind of fault.
+
