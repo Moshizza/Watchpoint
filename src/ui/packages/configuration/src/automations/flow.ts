@@ -355,8 +355,8 @@ export function removeStep(flow: FlowDocument, id: string): FlowDocument | undef
     return undefined;
   }
   const at = home.block.steps.findIndex((step) => step.id === id);
-  const following: Exit =
-    home.block.steps[at + 1] === undefined ? home.block.exit : { at: home.block.steps[at + 1]!.id };
+  const after = home.block.steps[at + 1];
+  const following: Exit = after === undefined ? home.block.exit : { at: after.id };
   home.block.steps.splice(at, 1);
   for (const { block } of blocksOf(list)) {
     if (typeof block.exit === 'object' && gone.has(block.exit.at)) {

@@ -13,6 +13,12 @@ import {
   type StepNode,
 } from './flow.ts';
 
+function defined<T>(value: T | undefined): T {
+  if (value === undefined) {
+    throw new Error('expected a value');
+  }
+  return value;
+}
 const node = (id: string, type = 'wait', more: Record<string, unknown> = {}): StepNode => ({ id, type, ...more });
 /** `a>b` or `a.then>b`, with a member the editor does not know on each edge. */
 const flowOf = (nodes: StepNode[], ...edges: string[]): FlowDocument => ({
@@ -43,7 +49,7 @@ const shown = (block: Block | undefined): string | undefined => {
   ].join(' ');
 };
 
-describe('AUT-U-061 the steps of an automation as a list', () => {
+describe('the steps of an automation as a list', () => {
   const branch = node('check', 'if');
   it.each<[string, FlowDocument, string]>([
     ['no step', { nodes: [] }, ''],
@@ -101,7 +107,7 @@ describe('AUT-U-061 the steps of an automation as a list', () => {
       flowOf([node('w', 'waitUntil'), node('t', 'try'), node('a')], 'w.met>t', 'w.timeout>a', 't.failed>a'),
       'w(met: t(done: ■ | failed:) | timeout:) a',
     ],
-  ])('%s', (_, flow, expected) => {
+  ])('AUT-U-061 %s', (_, flow, expected) => {
     const before = structuredClone(flow);
     const text = shown(listFlow(flow));
     expect(text).toBe(expected);
@@ -118,14 +124,14 @@ describe('AUT-U-061 the steps of an automation as a list', () => {
     ['one id twice', flowOf([node('a'), node('a')])],
     ['a step without an id', { nodes: [{ type: 'wait' }], edges: [] }],
     ['no steps at all', { nodes: 'x' }],
-  ])('%s is no list', (_, flow) => {
+  ])('AUT-U-061 %s is no list', (_, flow) => {
     expect(listFlow(flow)).toBeUndefined();
     expect(insertStep(flow, {}, 0, node('new'))).toBeUndefined();
     expect(moveStep(flow, 'a', 1)).toBeUndefined();
   });
 });
 
-describe('AUT-U-062 a change touches only what it is about', () => {
+describe('a change touches only what it is about', () => {
   const flow = (): FlowDocument => ({
     ...flowOf(
       [
@@ -144,47 +150,47 @@ describe('AUT-U-062 a change touches only what it is about', () => {
     unknownMember: ['kept'],
   });
 
-  it('puts a step in the middle, at the end of a way, and after a decision', () => {
+  it('AUT-U-062 puts a step in the middle, at the end of a way, and after a decision', () => {
     const start = flow();
     const middle = insertStep(start, {}, 1, node('new'));
-    expect(shown(listFlow(middle!))).toBe('first new check(then: a | else: b) last');
+    expect(shown(listFlow(defined(middle)))).toBe('first new check(then: a | else: b) last');
     expect(edgesIn(middle)).toEqual(
       ['first>new', 'new>check', 'check.then>a', 'check.else>b', 'a>last', 'b>last'].sort(),
     );
     // Everything else is what it was, word for word.
-    expect(middle!['unknownMember']).toEqual(['kept']);
-    expect((middle!['nodes'] as unknown[]).slice(0, 5)).toEqual(start['nodes']);
-    expect((middle!['edges'] as unknown[]).slice(0, 4)).toEqual((start['edges'] as unknown[]).slice(1));
+    expect(defined(middle)['unknownMember']).toEqual(['kept']);
+    expect((defined(middle)['nodes'] as unknown[]).slice(0, 5)).toEqual(start['nodes']);
+    expect((defined(middle)['edges'] as unknown[]).slice(0, 4)).toEqual((start['edges'] as unknown[]).slice(1));
 
-    expect(shown(listFlow(insertStep(start, { step: 'check', branch: 'else' }, 1, node('new'))!))).toBe(
+    expect(shown(listFlow(defined(insertStep(start, { step: 'check', branch: 'else' }, 1, node('new')))))).toBe(
       'first check(then: a | else: b new) last',
     );
-    expect(shown(listFlow(insertStep(start, {}, 2, node('new'))!))).toBe('first check(then: a | else: b) new last');
+    expect(shown(listFlow(defined(insertStep(start, {}, 2, node('new')))))).toBe('first check(then: a | else: b) new last');
   });
 
-  it('a new decision goes on both ways with what comes after it', () => {
+  it('AUT-U-062 a new decision goes on both ways with what comes after it', () => {
     const more = insertStep(flow(), {}, 1, node('new', 'if'));
-    expect(shown(listFlow(more!))).toBe('first new(then: | else:) check(then: a | else: b) last');
+    expect(shown(listFlow(defined(more)))).toBe('first new(then: | else:) check(then: a | else: b) last');
     const only = insertStep({ nodes: [] }, {}, 0, node('new', 'if'));
     expect(only).toEqual({ nodes: [node('new', 'if')] });
-    const both = insertStep(only!, {}, 1, node('after'));
+    const both = insertStep(defined(only), {}, 1, node('after'));
     expect(edgesIn(both)).toEqual(['new.else>after', 'new.then>after']);
   });
 
-  it('nothing can stand after the end', () => {
+  it('AUT-U-062 nothing can stand after the end', () => {
     expect(insertStep(flow(), {}, 3, node('new'))).toBeUndefined();
     expect(insertStep(flow(), {}, 0, node('new', 'end'))).toBeUndefined();
     expect(moveStep(flow(), 'last', -1)).toBeUndefined();
   });
 
-  it('takes a step out, and a decision with its ways', () => {
-    expect(shown(listFlow(removeStep(flow(), 'a')!))).toBe('first check(then: | else: b) last');
+  it('AUT-U-062 takes a step out, and a decision with its ways', () => {
+    expect(shown(listFlow(defined(removeStep(flow(), 'a'))))).toBe('first check(then: | else: b) last');
     expect(stepsUnder(flow(), 'check')).toEqual(['check', 'a', 'b']);
     const without = removeStep(flow(), 'check');
-    expect(shown(listFlow(without!))).toBe('first last');
-    expect(without!['nodes']).toHaveLength(2);
+    expect(shown(listFlow(defined(without)))).toBe('first last');
+    expect(defined(without)['nodes']).toHaveLength(2);
     // What an insert added, a remove takes away again.
-    expect(removeStep(insertStep(flow(), {}, 1, node('new'))!, 'new')).toEqual({
+    expect(removeStep(defined(insertStep(flow(), {}, 1, node('new'))), 'new')).toEqual({
       ...flow(),
       edges: expect.arrayContaining([
         ...(flow()['edges'] as unknown[]).slice(1),
@@ -193,7 +199,7 @@ describe('AUT-U-062 a change touches only what it is about', () => {
     });
   });
 
-  it('a way that goes on at a step goes on after it when that step is taken out', () => {
+  it('AUT-U-062 a way that goes on at a step goes on after it when that step is taken out', () => {
     const cases = [
       { branch: 'one', equals: 1 },
       { branch: 'two', equals: 2 },
@@ -209,29 +215,29 @@ describe('AUT-U-062 a change touches only what it is about', () => {
     expect(edgesIn(removeStep(jump, 'd'))).toEqual(['sw.default>c', 'sw.one>c']);
   });
 
-  it('moves a step inside its list, a decision with its ways', () => {
-    expect(shown(listFlow(moveStep(flow(), 'check', -1)!))).toBe('check(then: a | else: b) first last');
+  it('AUT-U-062 moves a step inside its list, a decision with its ways', () => {
+    expect(shown(listFlow(defined(moveStep(flow(), 'check', -1))))).toBe('check(then: a | else: b) first last');
     expect(moveStep(flow(), 'first', -1)).toBeUndefined();
     expect(moveStep(flow(), 'a', 1)).toBeUndefined();
   });
 
-  it('a way ends the run or goes on', () => {
+  it('AUT-U-062 a way ends the run or goes on', () => {
     const stopped = setExit(flow(), { step: 'check', branch: 'then' }, 'stop');
     expect(edgesIn(stopped)).not.toContain('a>last');
     // The other way alone goes on: what follows stands in it. Said again, the ways meet again.
-    expect(shown(listFlow(stopped!))).toBe('first check(then: a | else: b last)');
-    const again = setExit(stopped!, { step: 'check', branch: 'then' }, { at: 'last' });
-    expect(shown(listFlow(again!))).toBe('first check(then: a | else: b) last');
+    expect(shown(listFlow(defined(stopped)))).toBe('first check(then: a | else: b last)');
+    const again = setExit(defined(stopped), { step: 'check', branch: 'then' }, { at: 'last' });
+    expect(shown(listFlow(defined(again)))).toBe('first check(then: a | else: b) last');
     expect(edgesIn(again)).toEqual(edgesIn(flow()));
   });
 
-  it('another content keeps the id, the edges and the other steps', () => {
+  it('AUT-U-062 another content keeps the id, the edges and the other steps', () => {
     const changed = changeStep(flow(), 'a', node('ignored', 'wait', { duration: 'PT5S' }));
     expect((changed['nodes'] as unknown[])[2]).toEqual({ id: 'a', type: 'wait', duration: 'PT5S' });
     expect(changed['edges']).toEqual(flow()['edges']);
   });
 
-  it('an id is free in the whole document, also in what steps hold', () => {
+  it('AUT-U-062 an id is free in the whole document, also in what steps hold', () => {
     const holding = {
       nodes: [
         node('wait'),
@@ -244,7 +250,7 @@ describe('AUT-U-062 a change touches only what it is about', () => {
   });
 });
 
-describe('AUT-U-063 any flow', () => {
+describe('any flow', () => {
   /** Always the same numbers: a failure can be repeated. */
   const numbers = (seed: number) => () => {
     seed = (seed * 1103515245 + 12345) % 2147483648;
