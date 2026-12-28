@@ -2205,6 +2205,26 @@
         "buildingHint": "Une zone pour chaque lieu directement sous l’emplacement ; un clic ouvre le plan de ce lieu.",
         "zones": "{count, plural, =0 {Aucun lieu que vous pouvez voir ne se trouve dessous.} one {# zone} other {# zones}}",
         "missing": "Il manque encore : {names}."
+      },
+      "simulation": {
+        "title": "Simulation",
+        "band": "SIMULATION : ces états sont inventés. Rien ici n’est réel.",
+        "scenario": "Scénario",
+        "scenarios": {
+          "normal": "Tout normal",
+          "alarm": "Tout en alarme",
+          "offline": "Tout hors ligne",
+          "fire": "Incendie : tous les équipements incendie en alarme"
+        },
+        "state": "État",
+        "asScenario": "Comme dans le scénario",
+        "noValue": "Aucune valeur",
+        "noNumber": "Ce n’est pas un nombre.",
+        "noInteger": "Ce n’est pas un nombre entier.",
+        "noType": "Le type de cet équipement ne peut pas être lu : seul son état peut être choisi.",
+        "select": "Sélectionnez des éléments pour choisir leurs états et leurs valeurs.",
+        "unknown": "{count, plural, one {# équipement de ce plan ne vous est pas connu pour l’instant et reste inconnu.} other {# équipements de ce plan ne vous sont pas connus pour l’instant et restent inconnus.}}",
+        "more": "{count, plural, one {et # autre équipement} other {et # autres équipements}}"
       }
     },
     "locks": {
