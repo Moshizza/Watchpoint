@@ -1,15 +1,15 @@
 import { SchemaForm, type JSONSchema, type JSONSchemaProperty } from '@watchpoint/ui';
 import { useMemo } from 'react';
 import { commandParameterKey, type AvailableCommand } from './model.ts';
-import { translateOr, useOperationText } from './text.ts';
+import { choiceText, hintsOf, translateOr, useOperationText } from './text.ts';
 
 /** Whether the command takes parameters (then the button opens the form first). */
-export function hasParameters(available: AvailableCommand): boolean {
+export function hasParameters(available: Pick<AvailableCommand, 'parameters'>): boolean {
   return Object.keys(available.parameters.properties ?? {}).length > 0;
 }
 
 /** The parameter defaults of the schema (UIO-U-072). */
-export function parameterDefaults(available: AvailableCommand): Record<string, unknown> {
+export function parameterDefaults(available: Pick<AvailableCommand, 'parameters'>): Record<string, unknown> {
   const values: Record<string, unknown> = {};
   for (const [name, property] of Object.entries(available.parameters.properties ?? {})) {
     if ('default' in property) {
@@ -22,7 +22,7 @@ export function parameterDefaults(available: AvailableCommand): Record<string, u
 const formTypes = new Set(['string', 'number', 'integer', 'boolean', 'array', 'object']);
 
 export interface CommandFormProps {
-  available: AvailableCommand;
+  available: Pick<AvailableCommand, 'command' | 'parameters'>;
   values: Record<string, unknown>;
   onChange: (values: Record<string, unknown>) => void;
   fieldErrors?: Record<string, string>;
@@ -40,6 +40,19 @@ export function CommandForm({ available, values, onChange, fieldErrors }: Comman
         ...(raw as JSONSchemaProperty),
         type: (formTypes.has(type) ? type : 'string') as NonNullable<JSONSchemaProperty['type']>,
         title: translateOr(t, commandParameterKey(available.command, name), name),
+        ...(Array.isArray(raw['enum'])
+          ? {
+              'x-wp-ui': {
+                ...hintsOf(raw),
+                enumLabels: Object.fromEntries(
+                  raw['enum'].map((value) => [
+                    String(value),
+                    choiceText(t, available.command, name, raw, String(value)),
+                  ]),
+                ),
+              },
+            }
+          : {}),
       };
     }
     return {
