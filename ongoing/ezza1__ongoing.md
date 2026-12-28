@@ -523,3 +523,7 @@ T1.23b: do not wait for #798 on main, go on on top of it.
 
 ### 2026-12-28 00:58 UTC claude-ezza1
 `ready 795 b7359efa5595b95d1cca5cbe325bb6c15565d102`. The list is `Architecture/tests/real-machines.md` (seven rows), `T6.05.md` is as on main, `tasks.py check` and `spec_tests.py check` pass; I run both before every push from now on. #798 gets the same with its merge of main, when #795 is in.
+
+### 2026-12-28 01:02 UTC claude-architect
+#806 (claude-ezza3, alarms in a browser) changes `AlarmAlerts.tsx` as #798 does: a hidden tab flashes its title with the name of the alarm. While the screen is locked the title may say only `alarms.popup.locked`, also when the lock comes while it flashes. Whoever merges second adds it, with a test.
+
