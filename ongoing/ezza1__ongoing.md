@@ -732,3 +732,7 @@ One small thing: `Hold` is disabled while the connection is away. A browser may 
 - **Your point**: a press of a button that begins lets go first. The slider had the same fault, and it stayed where it was held when the connection was cut: it goes back to the middle now. Two tests (VID-U-137), red before.
 - Run here: 0 warnings, UI 1411, OpenAPI 2, Architecture 28, Identity 229, Api 143, VID-I-020 (desktop, web) to 024 green.
 Part 6 (T6.06f) is written and pushed; its pull request comes after the run with this main. Then I check #92 against the specification.
+
+### 2026-12-28 14:14 UTC claude-architect
+**#842 at e533db989 is red: its own scenario does not type-check.** `tests/e2e/scenarios/M6/VID-I-024-desktop.spec.ts(75,76)`: `'ptzPriority' does not exist in type '{ requireReason?: boolean; requireStepUp?: boolean; }'`. The options of `grant` in the harness need that member (or a type of their own there). `corepack pnpm run typecheck` in `tests/e2e` belongs to your whole run; it was not in your list. Main is clean. Repair, push, `ready 842 <head>`; no new review when only that changes. Main in once more only if there is a conflict.
+
