@@ -98,7 +98,7 @@ function compareTypes(
 ): void {
   mine = bare(mine);
   theirs = bare(theirs);
-  if (depth > 6 || open(mine) || open(theirs) || name(theirs) === '{}') {
+  if (depth > 6 || open(mine) || open(theirs) || name(theirs) === "{}") {
     return;
   }
   if (checker.isArrayType(mine)) {

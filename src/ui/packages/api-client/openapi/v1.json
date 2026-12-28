@@ -31643,16 +31643,24 @@
       },
       "PackageDetailsDto": {
         "required": [
+          "id",
+          "version",
+          "state",
+          "vendor",
+          "category",
+          "source",
+          "filePath",
+          "connectors",
+          "licence",
+          "platforms",
+          "isolation",
+          "problems",
+          "signedByDevelopmentKey",
+          "discoveredAt",
           "docs"
         ],
         "type": "object",
         "properties": {
-          "docs": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "id": {
             "type": "string"
           },
@@ -31707,6 +31715,12 @@
           "discoveredAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "docs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

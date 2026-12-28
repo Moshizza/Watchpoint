@@ -7620,22 +7620,22 @@ export interface components {
             hasLocator: boolean;
         };
         PackageDetailsDto: {
-            docs: string[];
-            id?: string;
-            version?: string;
-            state?: components["schemas"]["PackageState"];
-            vendor?: string;
-            category?: string;
-            source?: string;
-            filePath?: null | string;
-            connectors?: components["schemas"]["PackageConnectorDto"][];
-            licence?: components["schemas"]["LicenceRequirement"];
-            platforms?: string[];
-            isolation?: string;
-            problems?: components["schemas"]["PackageProblemDto"][];
-            signedByDevelopmentKey?: boolean;
+            id: string;
+            version: string;
+            state: components["schemas"]["PackageState"];
+            vendor: string;
+            category: string;
+            source: string;
+            filePath: null | string;
+            connectors: components["schemas"]["PackageConnectorDto"][];
+            licence: components["schemas"]["LicenceRequirement"];
+            platforms: string[];
+            isolation: string;
+            problems: components["schemas"]["PackageProblemDto"][];
+            signedByDevelopmentKey: boolean;
             /** Format: date-time */
-            discoveredAt?: string;
+            discoveredAt: string;
+            docs: string[];
         };
         PackageDto: {
             id: string;
