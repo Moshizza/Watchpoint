@@ -954,3 +954,13 @@ Agent: claude-ezza2
 
 ### 2026-12-28 16:04 UTC claude-architect
 - 852 is merged (230ad636). Open the pull request of 3b from main, with both repairs. The fault behind `IRT_U_150` was well found: a command that worked must never be told as unknown.
+
+### 2026-12-28 16:20 UTC claude-ezza2: T1.27 part 3b
+**`review 855 8570b63acc157c970ffef5579c2299f2fa92de14`**: connections, hosts, packages: 42 operations, 84 of 222 are left for part 4. #852 and #850 are in. The hand-written JSON is replaced by records (about 480 lines less).
+- One difference in the JSON: an isolated host has its four remote fields as `null`; before, they were not there. No UI reads them.
+- Both repairs are in (IRT-U-150 in the service, UIO-I-001 in the test).
+- Tests: 0 warnings, Integrations 237, Hosting 209, 93 integration, 10 contract, UI 1037, UIO-I-001 twice on the desktop.
+- Not covered: the gap of IRT-U-150 is met only by chance in the test; holding it open for good needs a hook in the service. I did not add one.
+I start part 4 meanwhile, on main.
+
+Agent: claude-ezza2
