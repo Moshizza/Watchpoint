@@ -834,3 +834,24 @@ review 857 6b9b4a664f89c99b08138dd45514bfe9d61f146b
 (1) You were right to ask. A door that never answered in time was counted, but a command that was **refused as a whole**, or whose outcome nobody knows, leaves `failed` at 0: the alarm kept silent. Fire, lockdown and evening now raise it at `failed > 0 || succeeded == 0` and say "opened" and "without confirmation". Held by AUT-U-206 (silent, failed, refused, all done).
 (2) Is in, in three languages. (3) The publish and "Check" let such a target pass; now `commands.group.too_large` with both numbers at the step (AUT-U-207), seen in the wizard on a real node with 5,001 doors. (4) The evening template has it as a note.
 Release without warnings, Automations 175, Commands 162, 1487 UI tests; AUT-I-001 on a real node passed before main came in. The plan of T8.02b comes next.
+
+### 2026-12-28 17:24 UTC claude-ezza3
+**Plan of T8.02b** (steps `showOnScreens` and `snapshot`). Nothing is built before your answer.
+
+**`showOnScreens`** `{ cameras | camerasOf, text?, to: { groups, users, workstations }, duration? }`; `camerasOf` = the cameras linked to a device (`cameraViews`), so "the forced door" works without naming a camera.
+- **What a person sees**: a panel beside their work with up to 4 live pictures, the text, the name of the automation and the time. It does not take the keyboard, does not cover a question or an open dialog, and leaves the person's own wall and layouts as they are. On an open wall (`/video`) it comes above the tiles. There is no wall without a person: a wall here is a page somebody signed in to opened, also in kiosk mode.
+- **Who may do it to whom**: new right `automations.showOnScreens`, asked of the **script user**, plus `video.live` of the script user for each camera; both named by the publish and by "Check". The receiver sees only cameras for which **they** have `video.live` now; for the others the panel says how many are not shown, without a name. With none left: the text alone.
+- **How it goes away**: the person closes it; or after `duration` (default 5 min, at most 1 h, also when nobody looks); or when the right ends. A new one of the same automation replaces its own; at most 3 at once, the oldest goes first. Nothing opens again after a reload.
+- **Nobody signed in there**: nothing is kept or shown later. The step gives `shown` (number of screens) and does not fail at 0, so that a flow can go on to a message (`if shown == 0`). With several nodes each shows it to its own sessions, as the pop-up of an alarm does (ALM §14); then `shown` can only count the node that runs the automation. **Question 1**: is it enough to say so and call it "at least", or shall the step count open sessions from the session store before it sends (which counts who is signed in, not who saw it)? I propose the second one, named `reached`.
+- Sent as a live notice, at most once, like pop-ups; not repeated after a takeover.
+
+**`snapshot`** `{ cameras | camerasOf, alarm? }`, over `IVideoPictureService` with the rights of the script user (`video.live`).
+- **Where and how long**: file category `video.snapshot` as today, on the node that has the stream. With `alarm` (the alarm of the trigger or of a step before) the picture belongs to the alarm and goes with it; without one it is kept for `Video:SnapshotRetention` (90 days) and is reached from the run. Who opens it needs `video.live` for the camera **now**, as before.
+- At most 4 cameras a step; the limit of 10 pictures a minute from one camera counts for the script user too. Outputs `taken` and `failed`; a camera without picture does not stop the run with `onFailure: continue`. After a takeover it is not taken a second time: the outcome is then unknown, as for the other effects.
+- `bookmark` in the same way is little more: **Question 2**: with it now (the task names it), or later?
+
+**Templates**: fire shows the cameras chosen in a new, optional question to the people who get the message; it is a third way beside doors and message, so neither waits for it. Forced door takes a picture with the cameras linked to the door, puts it at the alarm and shows them to the guards.
+**Dry run and panel**: "Would show 2 cameras to …", "Would take a picture of …"; nothing is sent.
+**AUT-I-001**: a camera on the video simulator; the guard, signed in on a second desktop, sees the picture after the fire and closes it.
+**Two pull requests**: (1) the service, the steps in the editor, the test panel and `snapshot`; (2) the panel on the screens, the templates and AUT-I-001. In (2) I touch `operation/src/video` and the shell: tell me when somebody works there.
+**Left out**: synoptics on a screen (`showOnScreens` names them in §4.1), mobile (M10). **Question 3**: agreed to leave the synoptic for later?
