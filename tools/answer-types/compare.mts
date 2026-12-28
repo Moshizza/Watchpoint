@@ -26,7 +26,8 @@ const recorded: Record<string, any> = file
   : {};
 
 /** Differences that stay, each for its reason. The list only gets shorter: one that is not needed any more is an error. */
-const written = "the server always sends it; the document only knows that a request may leave it out";
+const written =
+  "the server always sends it; the document only knows that a request may leave it out";
 const mayDiffer: Record<string, string> = {
   "GET /api/v1/alarm-rules[].version": written,
   "GET /api/v1/alarm-rules[].lifecycle.repeat": written,
@@ -315,8 +316,9 @@ function asked(call: any, type: any): Request {
       : [
           called === "upload"
             ? "POST"
-            : (/^(post|put|patch|delete)/.exec(called)?.[1] ?? "get")
-                .toUpperCase(),
+            : (
+                /^(post|put|patch|delete)/.exec(called)?.[1] ?? "get"
+              ).toUpperCase(),
         ],
     paths: texts(call.arguments[withMethod ? 1 : 0]),
   };
@@ -353,10 +355,18 @@ for (const file of program.getSourceFiles()) {
   ) {
     continue;
   }
-  const check = (request: Request, method: string, path: string, at: string) => {
+  const check = (
+    request: Request,
+    method: string,
+    path: string,
+    at: string,
+  ) => {
     let type = checker.getTypeFromTypeNode(request.type);
     type = type.symbol?.name === "Promise" ? element(type) : type;
-    const inside = checker.isArrayType(type) || type.objectFlags & ts.ObjectFlags.Reference ? checker.getTypeArguments(type) : [];
+    const inside =
+      checker.isArrayType(type) || type.objectFlags & ts.ObjectFlags.Reference
+        ? checker.getTypeArguments(type)
+        : [];
     if ([type, ...inside].some((t: any) => t.flags & TypeFlags.TypeParameter)) {
       return; // The helper itself; who calls it says the type.
     }
