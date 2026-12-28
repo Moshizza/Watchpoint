@@ -126,7 +126,10 @@ interface Shown {
   title: string;
   onclick: (() => void) | null;
 }
-type Watched = typeof window & { shown: Shown[] };
+type Watched = typeof window & { shown: Shown[]; permission: NotificationPermission };
+
+/** The WebKit of the runner never lets a page notify, whatever `grantPermissions` says (WEB §8): there the page is told that it may. */
+const cannotNotify = process.env['E2E_BROWSER'] === 'webkit';
 
 /** A headless browser keeps every tab visible and has no place for notifications: the page is told so, and the shown are kept. */
 async function hide(page: Page, hidden: boolean): Promise<void> {
@@ -141,17 +144,24 @@ async function hide(page: Page, hidden: boolean): Promise<void> {
 
 test('E-055 web client: an alarm while the tab is hidden', async () => {
   await context.grantPermissions(['notifications'], { origin: node.webUrl });
-  await context.addInitScript(() => {
+  await context.addInitScript((pretend) => {
     const shown: Shown[] = [];
     (window as Watched).shown = shown;
     const Real = window.Notification;
+    (window as Watched).permission = Real.permission;
     window.Notification = class extends Real {
+      static override get permission(): NotificationPermission {
+        return pretend ? 'granted' : Real.permission;
+      }
+      static override requestPermission(): Promise<NotificationPermission> {
+        return pretend ? Promise.resolve('granted') : Real.requestPermission();
+      }
       constructor(title: string, options?: NotificationOptions) {
         super(title, options);
         shown.push(this as unknown as Shown);
       }
     };
-  });
+  }, cannotNotify);
   const admin = await ApiDriver.signIn(adminLogin, adminPassword);
   await grantOperator(admin);
   await expect.poll(() => admin.connectionState('Simulator'), { timeout: 30_000 }).toBe('connected');
@@ -161,6 +171,8 @@ test('E-055 web client: an alarm while the tab is hidden', async () => {
   await page.goto(node.webUrl);
   await signInOnWeb(page, operatorLogin, operatorPassword);
   await expect(live(page)).toBeVisible();
+  // As soon as this browser can, the pretence above goes.
+  expect((await page.evaluate(() => (window as Watched).permission)) === 'granted').toBe(!cannotNotify);
   const notify = page.getByTestId('alarm-notify');
   await expect(notify).toHaveAttribute('aria-pressed', 'false');
   await notify.click();

@@ -164,6 +164,11 @@ on when every browser trusts the certificate of the public address; the proxy in
 | WEB-U-019 | Deep links with `Web:PublicUrl` |
 | WEB-U-020 | Cross-browser smoke (Playwright: Chromium, Firefox, WebKit): sign-in, alarm ack, synoptic open, video tile (Chromium/Firefox) |
 
+**Browsers.** Chrome runs the web scenarios with every pull request, Firefox and WebKit every night (`web-nightly.yml`), all over HTTPS: WebKit takes
+the session cookie (`Secure`) only there, also on `localhost`. So Safari can use the web client only when the address people open is `https`.
+The WebKit of the runner never lets a page notify; the scenario gives the page that answer itself there, and what follows is tested. That a real Safari
+shows the notification is not tested.
+
 ## 9. Tasks
 
 | Task | Sections | Tests |
