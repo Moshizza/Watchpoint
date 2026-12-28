@@ -1262,11 +1262,17 @@
       "outside_location": "جهاز خارج موقع المخطط.",
       "symbols_overlap": "رمزان لجهازين يغطي أحدهما الآخر.",
       "translation_missing": "نص بلا ترجمة ({language}).",
-      "symbol_too_small": "رمز أصغر من أن يُرى عند التكبير الافتراضي."
+      "symbol_too_small": "رمز أصغر من أن يُرى عند التكبير الافتراضي.",
+      "slot_empty": "رمز ذكي في المخطط بلا قيمة لـ {slot}.",
+      "slot_empty_in_plans": "{plans, plural, zero {لا مخطط منشور} one {مخطط منشور واحد} two {مخططان منشوران} few {# مخططات منشورة} many {# مخططًا منشورًا} other {# مخطط منشور}} بلا قيمة بعد لخانة من هذا الرمز الذكي.",
+      "symbol_in_use": "{plans, plural, zero {لا مخطط منشور} one {مخطط منشور واحد} two {مخططان منشوران} few {# مخططات منشورة} many {# مخططًا منشورًا} other {# مخطط منشور}} تستخدم هذا الرمز الذكي. سيكون مفقودًا فيها."
     },
     "background": {
       "unsupported": "{reason, select, broken {تعذّر تجهيز الصورة. إنها تالفة.} other {لا يمكن استخدام هذا الملف خلفية للمخطط ({type}).}}",
       "too_large": "{limit, select, side {الصورة طويلة جدا: {width} × {height} بكسل، بحد أقصى {maxSide, number} بكسل لكل ضلع.} pixels {الصورة كبيرة جدا: {width} × {height} بكسل، الحد الأقصى {maxPixels, number} بكسل إجمالا.} other {رسم SVG كبير جدا: بحد أقصى {maxBytes, number} بايت و{maxNodes, number} عنصرا.}}"
+    },
+    "symbol": {
+      "not_found": "لم يُعثر على الرمز الذكي."
     }
   },
   "video": {

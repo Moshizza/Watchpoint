@@ -1262,11 +1262,17 @@
       "outside_location": "Un équipement est en dehors de l'emplacement du plan.",
       "symbols_overlap": "Deux symboles d'équipement se recouvrent.",
       "translation_missing": "Un texte n'a pas de traduction ({language}).",
-      "symbol_too_small": "Un symbole est trop petit pour être vu au zoom par défaut."
+      "symbol_too_small": "Un symbole est trop petit pour être vu au zoom par défaut.",
+      "slot_empty": "Un symbole intelligent du plan n’a rien pour {slot}.",
+      "slot_empty_in_plans": "{plans, plural, one {# plan publié n’a} other {# plans publiés n’ont}} encore rien pour un emplacement de ce symbole intelligent.",
+      "symbol_in_use": "{plans, plural, one {# plan publié utilise} other {# plans publiés utilisent}} ce symbole intelligent. Il y manquera."
     },
     "background": {
       "unsupported": "{reason, select, broken {L’image n’a pas pu être préparée. Elle est endommagée.} other {Ce fichier ne peut pas servir de fond de plan ({type}).}}",
       "too_large": "{limit, select, side {L’image est trop longue : {width} × {height} pixels, au plus {maxSide, number} pixels par côté.} pixels {L’image est trop grande : {width} × {height} pixels, au plus {maxPixels, number} pixels au total.} other {Le dessin SVG est trop grand : au plus {maxBytes, number} octets et {maxNodes, number} éléments.}}"
+    },
+    "symbol": {
+      "not_found": "Le symbole intelligent est introuvable."
     }
   },
   "video": {

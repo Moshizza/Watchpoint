@@ -1262,11 +1262,17 @@
       "outside_location": "A device is outside the location of the plan.",
       "symbols_overlap": "Two device symbols cover each other.",
       "translation_missing": "A text has no translation ({language}).",
-      "symbol_too_small": "A symbol is too small to be seen at the default zoom."
+      "symbol_too_small": "A symbol is too small to be seen at the default zoom.",
+      "slot_empty": "A smart symbol on the plan has nothing for {slot}.",
+      "slot_empty_in_plans": "{plans, plural, one {# published plan has} other {# published plans have}} nothing for a slot of this smart symbol yet.",
+      "symbol_in_use": "{plans, plural, one {# published plan uses} other {# published plans use}} this smart symbol: it will be missing there."
     },
     "background": {
       "unsupported": "{reason, select, broken {The picture could not be prepared. It is damaged.} other {This file cannot be used as a background ({type}).}}",
       "too_large": "{limit, select, side {The picture is too long: {width} × {height} pixels, at most {maxSide, number} pixels a side.} pixels {The picture is too large: {width} × {height} pixels, at most {maxPixels, number} pixels in all.} other {The SVG drawing is too large: at most {maxBytes, number} bytes and {maxNodes, number} elements.}}"
+    },
+    "symbol": {
+      "not_found": "The smart symbol was not found."
     }
   },
   "video": {

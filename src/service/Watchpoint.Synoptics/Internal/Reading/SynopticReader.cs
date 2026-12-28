@@ -16,6 +16,9 @@ internal sealed record PlanItem(Guid Id, string Kind, IReadOnlyDictionary<string
 internal sealed class SynopticReader(
     ISynopticStore store, PlanIndex index, SynopticDocuments documents, IRegistryReader registry, ITypeCatalog types, IFileStore files, PlanOpening opening)
 {
+    /// <summary>The member of an answer that holds the smart symbols of the site. No document has it.</summary>
+    public const string Library = "librarySymbols";
+
     public async Task<Result<(JsonObject Document, long Version)>> GetAsync(Guid id, ISight sight, CancellationToken ct)
     {
         var own = await PlansAsync([id], ct).ConfigureAwait(false);
@@ -40,7 +43,30 @@ internal sealed class SynopticReader(
 
         var view = new PlanView(sight, registry, types, linked.ContainsKey, other => linked.TryGetValue(other, out var to) && opening.Opens(to.Summary, sight),
             present.Contains, PlanOpening.Covers(plan.Summary, sight));
-        return (view.Of(document.Content), document.Version);
+        var seen = view.Of(document.Content);
+        await AddLibraryAsync(seen, ct).ConfigureAwait(false);
+        return (seen, document.Version);
+    }
+
+    /// <summary>
+    /// Gives the published smart symbols of the site that what is left of the plan uses, beside those the plan itself holds
+    /// (spec SYN §10): a changed symbol changes what is read, and so every open plan with it (§7.4).
+    /// </summary>
+    private async Task AddLibraryAsync(JsonObject plan, CancellationToken ct)
+    {
+        var own = (plan["smartSymbols"] as JsonArray ?? []).Select(d => (string?)d!["id"]).ToHashSet(StringComparer.Ordinal);
+        var used = plan["elements"]!.AsArray().Select(e => (string?)e!["definition"]).Where(d => !own.Contains(d))
+            .Select(d => Guid.TryParse(d, out var id) ? id : Guid.Empty).Where(id => id != Guid.Empty).ToHashSet();
+        if (used.Count == 0)
+        {
+            return;
+        }
+
+        var found = await documents.LoadManyAsync(SynopticTypes.SmartSymbol, used, ct).ConfigureAwait(false);
+        if (found.Count > 0)
+        {
+            plan[Library] = new JsonArray([.. found.OrderBy(d => d.Ref.Id).Select(d => (JsonNode)JsonObject.Create(d.Content)!)]);
+        }
     }
 
     /// <summary>The small picture of a plan the user may open.</summary>

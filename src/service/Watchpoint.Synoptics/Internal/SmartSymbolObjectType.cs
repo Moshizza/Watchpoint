@@ -2,6 +2,7 @@ using System.Text.Json;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Synoptics.Contracts;
+using Watchpoint.Synoptics.Internal.Reading;
 
 namespace Watchpoint.Synoptics.Internal;
 
@@ -9,7 +10,7 @@ namespace Watchpoint.Synoptics.Internal;
 /// The smart symbols of the site (spec SYN §10): a group of elements with named slots, and no device of its own, so that a
 /// symbol says nothing about the site to whoever may see it.
 /// </summary>
-internal sealed class SmartSymbolObjectType(SynopticDocuments documents, SynopticsSettings settings) : IConfigurableObjectType
+internal sealed class SmartSymbolObjectType(SynopticDocuments documents, SynopticsSettings settings, PlanIndex index) : IConfigurableObjectType
 {
     public string Type => SynopticTypes.SmartSymbol;
 
@@ -33,24 +34,24 @@ internal sealed class SmartSymbolObjectType(SynopticDocuments documents, Synopti
         return query?.Take is { } take ? all.Take(take) : all;
     }
 
-    public ValueTask<IReadOnlyList<Problem>> ValidateAsync(DraftEntry entry, IDraftView draft, CancellationToken ct)
+    public async ValueTask<IReadOnlyList<Problem>> ValidateAsync(DraftEntry entry, IDraftView draft, CancellationToken ct)
     {
         if (entry.Operation == EntryOperation.Delete)
         {
-            return ValueTask.FromResult<IReadOnlyList<Problem>>([]);
+            var plans = await PlansAsync(entry.Ref.Id, draft, ct).ConfigureAwait(false);
+            return plans.Count == 0 ? [] : [Warning(SynopticErrors.SymbolInUse, string.Empty, ("plans", plans.Count))];
         }
 
         var content = entry.Content!.Value;
         if (System.Text.Encoding.UTF8.GetByteCount(content.GetRawText()) > settings.MaxDocumentBytes)
         {
-            return ValueTask.FromResult<IReadOnlyList<Problem>>([Problem(SynopticErrors.DocumentTooLarge, string.Empty, ("limit", "bytes"))]);
+            return [Problem(SynopticErrors.DocumentTooLarge, string.Empty, ("limit", "bytes"))];
         }
 
         var violations = SynopticSchema.ValidateSmartSymbol(content);
         if (violations.Count > 0)
         {
-            return ValueTask.FromResult<IReadOnlyList<Problem>>(
-                [.. violations.Select(v => Problem(SynopticErrors.DocumentInvalid, v.Path, ("reason", "schema"), ("keyword", v.Keyword)))]);
+            return [.. violations.Select(v => Problem(SynopticErrors.DocumentInvalid, v.Path, ("reason", "schema"), ("keyword", v.Keyword)))];
         }
 
         List<Problem> problems = [];
@@ -60,7 +61,47 @@ internal sealed class SmartSymbolObjectType(SynopticDocuments documents, Synopti
         }
 
         problems.AddRange(Slots(content, string.Empty));
-        return ValueTask.FromResult<IReadOnlyList<Problem>>(problems);
+        if (problems.Count == 0)
+        {
+            var empty = (await PlansAsync(entry.Ref.Id, draft, ct).ConfigureAwait(false))
+                .Count(plan => Bindings.Items(plan, "elements").Any(e => Uses(e, entry.Ref.Id) && EmptySlots(content, e).Any()));
+            if (empty > 0)
+            {
+                problems.Add(Warning(SynopticErrors.SlotEmptyInPlans, "/parameters", ("plans", empty)));
+            }
+        }
+
+        return problems;
+    }
+
+    /// <summary>The slots of a definition that an instance does not fill.</summary>
+    public static IEnumerable<string> EmptySlots(JsonElement definition, JsonElement instance)
+    {
+        var given = Bindings.Object(instance, "parameters");
+        foreach (var name in Bindings.Items(definition, "parameters").Select(p => Bindings.Text(p, "name")!))
+        {
+            if (given is not { } filled || !filled.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
+            {
+                yield return name;
+            }
+        }
+    }
+
+    private static bool Uses(JsonElement element, Guid symbol) => Guid.TryParse(Bindings.Text(element, "definition"), out var id) && id == symbol;
+
+    /// <summary>The published plans that use the symbol, as they are after the draft; one that the draft itself changes says so itself.</summary>
+    private async Task<List<JsonElement>> PlansAsync(Guid symbol, IDraftView draft, CancellationToken ct)
+    {
+        List<Guid> left = [];
+        foreach (var id in (await index.AllAsync(ct).ConfigureAwait(false)).Where(p => p.Value.Summary.Symbols.Contains(symbol)).Select(p => p.Key))
+        {
+            if ((await draft.GetAsync(new ConfigObjectRef(SynopticTypes.Document, id), ct).ConfigureAwait(false)).Source == DraftObjectSource.Live)
+            {
+                left.Add(id);
+            }
+        }
+
+        return left.Count == 0 ? [] : [.. (await documents.LoadManyAsync(SynopticTypes.Document, left, ct).ConfigureAwait(false)).Select(d => d.Content)];
     }
 
     /// <summary>Every slot an element of a definition names is a parameter of the kind it needs.</summary>
@@ -87,6 +128,9 @@ internal sealed class SmartSymbolObjectType(SynopticDocuments documents, Synopti
     }
 
     public IReadOnlyList<ConfigObjectRef> GetReferences(JsonElement content) => [];
+
+    private static Problem Warning(string code, string path, params (string Name, object? Value)[] args) =>
+        new(ProblemSeverity.Warning, code, args.ToDictionary(a => a.Name, a => a.Value, StringComparer.Ordinal), null, path, []);
 
     private static Problem Problem(string code, string path, params (string Name, object? Value)[] args) =>
         new(ProblemSeverity.Error, code, args.ToDictionary(a => a.Name, a => a.Value, StringComparer.Ordinal), null, path, []);

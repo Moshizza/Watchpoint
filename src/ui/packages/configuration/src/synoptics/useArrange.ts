@@ -38,6 +38,8 @@ export function useArrange(
   document: PlanDocument,
   selection: readonly string[],
   readOnly: boolean,
+  /** The plan with the smart symbols of the site, for how large its elements are. */
+  shown: PlanDocument = document,
 ): Arrange {
   const { api, auth } = useOperation();
   const user = auth.session?.user?.id ?? 'anonymous';
@@ -53,7 +55,7 @@ export function useArrange(
       const { command, ids } = pasteOf(copied, document, { newId: () => crypto.randomUUID(), beside });
       session.act(label, command, { select: ids });
     };
-    const copied = (ids: Iterable<string> = selection) => copyOf(document, [...ids], boxesOf(document));
+    const copied = (ids: Iterable<string> = selection) => copyOf(document, [...ids], boxesOf(shown));
     const put = (what: Copied) => {
       clipboard.put(what);
       setCopies((count) => count + 1);
@@ -118,7 +120,7 @@ export function useArrange(
           break;
         case 'group': {
           const id = crypto.randomUUID();
-          session.act('group', group(selection, id, boxesOf(document)), { select: [id] });
+          session.act('group', group(selection, id, boxesOf(shown)), { select: [id] });
           break;
         }
         case 'ungroup':
@@ -131,7 +133,7 @@ export function useArrange(
           break;
         case 'across':
         case 'down':
-          session.act('distribute', distribute(selection, action, boxesOf(document)));
+          session.act('distribute', distribute(selection, action, boxesOf(shown)));
           break;
         case 'front':
         case 'forward':
@@ -140,9 +142,9 @@ export function useArrange(
           session.act('order', reorder(selection, action));
           break;
         default:
-          session.act('align', align(selection, action, boxesOf(document)));
+          session.act('align', align(selection, action, boxesOf(shown)));
       }
     };
     return { can, run, lost: lossy === document };
-  }, [api, user, session, document, selection, readOnly, lossy]);
+  }, [api, user, session, document, selection, readOnly, lossy, shown]);
 }

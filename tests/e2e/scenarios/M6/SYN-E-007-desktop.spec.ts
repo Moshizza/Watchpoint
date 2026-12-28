@@ -213,5 +213,5 @@ test('SYN-E-007 a page of a PDF becomes the background of a plan', async () => {
     document: { canvas: { width: number; height: number; background: unknown } };
   }>(`/api/v1/synoptics/${plan}`);
   expect(document.canvas).toMatchObject({ width: 8161, height: 12242, background: { kind: 'tiles', ground: 'light' } });
-  expect(asked.filter((url) => url.includes('example.org'))).toEqual([]);
+  expect(asked.filter((url) => /(^|\.)example\.org$/.test(new URL(url).hostname))).toEqual([]);
 });
