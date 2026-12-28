@@ -1687,7 +1687,31 @@
       "draftGone": "Le brouillon est fermé et vos dernières modifications ne sont pas enregistrées. Choisissez ou créez un brouillon pour les garder.",
       "waitsForLock": "Vos dernières modifications sont gardées ici et enregistrées dès que le plan est libre.",
       "mapLater": "Les cartes ne peuvent pas encore être modifiées.",
-      "leaveText": "Vos dernières modifications n’ont pas pu être enregistrées. Elles sont perdues si vous partez."
+      "leaveText": "Vos dernières modifications n’ont pas pu être enregistrées. Elles sont perdues si vous partez.",
+      "arrange": {
+        "title": "Disposer",
+        "copy": "Copier",
+        "cut": "Couper",
+        "paste": "Coller",
+        "duplicate": "Dupliquer",
+        "left": "Aligner à gauche",
+        "centre": "Aligner les centres",
+        "right": "Aligner à droite",
+        "top": "Aligner en haut",
+        "middle": "Aligner les milieux",
+        "bottom": "Aligner en bas",
+        "across": "Écarts égaux en largeur",
+        "down": "Écarts égaux en hauteur",
+        "front": "Au premier plan",
+        "forward": "Avancer d’un rang",
+        "backward": "Reculer d’un rang",
+        "back": "À l’arrière-plan",
+        "group": "Grouper",
+        "ungroup": "Dissocier le groupe",
+        "lock": "Verrouiller",
+        "unlock": "Déverrouiller",
+        "lost": "Le groupe avait un nom ou une condition à lui. « Annuler » les rétablit."
+      }
     },
     "locks": {
       "heldBy": "En cours de modification par {user} depuis {since} : lecture seule.",

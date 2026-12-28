@@ -11,6 +11,7 @@ public sealed class TestWorkOwnership : IWorkOwnership
     private readonly Dictionary<int, ulong> _partitions = [];
     private readonly Dictionary<ConnectionId, ulong> _connections = [];
     private readonly Dictionary<ConnectionId, ulong> _otherConnections = [];
+    private readonly Dictionary<int, ulong> _otherPartitions = [];
 
     /// <inheritdoc />
     public event Action<WorkOwnershipChange>? Changed;
@@ -82,6 +83,27 @@ public sealed class TestWorkOwnership : IWorkOwnership
         lock (_gate)
         {
             _otherConnections[connection] = token;
+        }
+    }
+
+    /// <summary>Sets the token of a partition held by another node.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="token">The other node's token.</param>
+    public void HeldElsewhere(int partition, ulong token)
+    {
+        lock (_gate)
+        {
+            _otherPartitions[partition] = token;
+        }
+    }
+
+    /// <inheritdoc />
+    public ulong? PartitionLease(int partition)
+    {
+        lock (_gate)
+        {
+            return _partitions.TryGetValue(partition, out var token) ? token
+                : _otherPartitions.TryGetValue(partition, out var other) ? other : null;
         }
     }
 

@@ -61,7 +61,7 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
         _tidied = time.GetTimestamp();
         if (ownership.IsClustered)
         {
-            _listeners = new PartitionListeners(router, requests, HandleAsync, null, time, logger);
+            _listeners = new PartitionListeners(router, requests, (worker, message) => HandleAsync(worker.Partition, message), null, time, logger);
         }
     }
 
