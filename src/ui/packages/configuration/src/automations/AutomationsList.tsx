@@ -9,6 +9,7 @@ import { fieldClass } from '../registry/fields.tsx';
 import { useLocationPaths, useNameText } from '../registry/queries.ts';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass } from '../shared/Dialog.tsx';
+import { storedName } from '../shared/storedName.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { automationType, copyAutomation, triggerKinds } from './automationTypes.ts';
 import { isMembers, textOf } from './parts.tsx';
@@ -67,8 +68,7 @@ export function AutomationsPage() {
       await saveCopy(
         copyAutomation(
           automation.document,
-          // A stored name, not shown text: without the bidi isolation marks the translation puts around arguments.
-          (name) => t('config.alarms.list.copyName', { name }).replace(/[\u2068\u2069]/g, ''),
+          (name) => storedName(t('config.alarms.list.copyName', { name })),
           list.map(keyOf),
         ),
         'create',

@@ -372,7 +372,7 @@ function IdentityForm(props: { parts: EditorParts }) {
           value: identity.id,
           label: identity.usable
             ? identity.name
-            : t('config.automations.identity.unusable', { name: identity.name }).replace(/[\u2068\u2069]/g, ''),
+            : t('config.automations.identity.unusable', { name: identity.name }),
         }))}
         onChange={(identity) => {
           setDocumentMember(parts, 'identity', identity === '' ? undefined : identity);
