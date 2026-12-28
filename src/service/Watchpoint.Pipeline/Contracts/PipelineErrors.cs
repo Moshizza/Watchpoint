@@ -142,7 +142,7 @@ public static class PipelineErrors
     /// <param name="reason">The refusal of JetStream (for developers).</param>
     /// <returns>The error (Internal).</returns>
     public static Error StreamsNoRoom(long needed, int streams, string reason) =>
-        Error.Create(ErrorKind.Internal, StreamsNoRoomCode, ("needed", needed), ("streams", streams)) with
+        Error.Create(ErrorKind.Internal, StreamsNoRoomCode, ("needed", needed), ("neededGb", Math.Ceiling(needed / (double)(1L << 30) * 10) / 10), ("streams", streams)) with
         {
             DeveloperDetail = $"JetStream cannot reserve {needed} bytes, the least for {streams} stream(s); less than that is free: {reason}. Raise max_file_store on every "
                 + "NATS server and restart them (the bundled server takes 20 % of the free disk: free or add disk space); no data is lost.",

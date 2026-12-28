@@ -117,7 +117,7 @@ phase `Infrastructure`, order 20) creates or updates the streams idempotently, `
   log and in the readiness check;
 - one node at a time plans: it holds the empty stream `WP_SETUP`, which reserves nothing. A second node waits and then finds the
   streams. Both streams are deleted at the end; what a node left that stopped in between is taken away by the next start, after the
-  same holder was there for 30 s (log 1686 when a node could not delete its own);
+  same holder was there for 30 s. Who took over like that waits 2 s and plans only when the stream is still its own, because several nodes may have waited (log 1686 when a node could not delete its own);
 - **what is there keeps its size**. An update that raises it is halved until it fits, never below the current size. When a server that
   joins has no room for its copies, its start fails with `pipeline.stream.no_room` and the size of all streams together; the streams stay as they were,
   except that small ones that did fit may already have their copies;
@@ -1103,7 +1103,7 @@ A setting out of range stops the start (exit code 78, HST §4).
 | `pipeline.observation.superseded` | Conflict | Cluster (§8.1): the connection runs on another node now, which reads the present values itself |
 | `cluster.fence.stale_token` | Conflict | Cluster (CLU §5): another writer appended to the partition; this node is fenced out |
 | `pipeline.stream.incompatible` | Internal | Existing stream conflicts in a setting that cannot be changed, or JetStream has no storage for it (start-up, §5.1) |
-| `pipeline.stream.no_room` | Internal | JetStream has less room than the streams need at least: args `needed` (bytes), `streams` (start-up, §5.1) |
+| `pipeline.stream.no_room` | Internal | JetStream has less room than the streams need at least: args `needed` (bytes), `neededGb` (rounded up to 0.1), `streams` (start-up, §5.1) |
 | `pipeline.stream.too_few_peers` | Unavailable | The NATS cluster could not place a stream on its replicas for 5 minutes (start-up, §5.1) |
 
 Log errors are raised as `PipelineException` (carrying the `Error`): the writer and reader

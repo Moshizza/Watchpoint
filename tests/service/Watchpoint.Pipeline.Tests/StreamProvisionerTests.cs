@@ -304,7 +304,7 @@ public sealed class StreamProvisionerTests : IDisposable
         var ex = await Should.ThrowAsync<PipelineException>(() => provisioner.EnsureStreamsAsync(Ct));
 
         ex.Error.Code.Value.ShouldBe("pipeline.stream.no_room");
-        (ex.Error.Args["needed"], ex.Error.Args["streams"]).ShouldBe(((object?)(256L * 1024 * 1024), (object?)4));
+        (ex.Error.Args["needed"], ex.Error.Args["neededGb"], ex.Error.Args["streams"]).ShouldBe(((object?)(256L * 1024 * 1024), (object?)0.3, (object?)4));
         ex.Message.ShouldContain("max_file_store");
         _harness.Broker.Streams.ShouldBeEmpty();
         var health = await new PipelineLogHealthCheck(_harness.Broker, provisioner).CheckHealthAsync(new(), Ct);
@@ -330,7 +330,7 @@ public sealed class StreamProvisionerTests : IDisposable
         if (log is null)
         {
             var error = failure.ShouldBeOfType<PipelineException>().Error;
-            (error.Code.Value, error.Args["needed"], error.Args["streams"]).ShouldBe(("pipeline.stream.no_room", 15 * Gb, 4));
+            (error.Code.Value, error.Args["neededGb"], error.Args["streams"]).ShouldBe(("pipeline.stream.no_room", 15.0, 4));
             _harness.Broker.Streams.ShouldAllBe(s => s.Value.MaxBytes == before[s.Key] && s.Value.Replicas == 1);
             return;
         }
@@ -408,6 +408,28 @@ public sealed class StreamProvisionerTests : IDisposable
         (await _harness.PumpAsync(Provisioner(_harness.Options).EnsureStreamsAsync(Ct).ContinueWith(t => t.Exception?.InnerException, Ct))).ShouldBeNull();
 
         _harness.Broker.ManagementCalls.ShouldNotContain("create T1_WP_LOG");
+    }
+
+    [Fact]
+    public async Task PIP_U_155_Two_nodes_that_take_over_from_one_that_stopped_make_one_plan()
+    {
+        // Both have waited long enough at the same moment; the deletion of the second one arrives when the first has its own stream there.
+        _harness.Broker.StorageLimit = 8 * Gb;
+        _harness.Broker.ReservationDelay = TimeSpan.FromSeconds(1);
+        _harness.Broker.DeletionDelay = before => before switch
+        {
+            0 => TimeSpan.FromMilliseconds(100),
+            1 => TimeSpan.FromMilliseconds(500),
+            _ => TimeSpan.Zero,
+        };
+        var options = new PipelineOptions { SubjectPrefix = "t1.wp", StreamPrefix = "T1_", Replicas = 3 };
+        _harness.Broker.AddStream(Provisioner(options).DesiredStreams()[0] with { Name = "T1_WP_SETUP", Subjects = ["t1.wp.setup.gone"], MaxBytes = -1 });
+
+        await _harness.PumpAsync(Task.WhenAll(Provisioner(options).EnsureStreamsAsync(Ct), Provisioner(options).EnsureStreamsAsync(Ct)).ContinueWith(t => t.IsCompletedSuccessfully, Ct), TimeSpan.FromMilliseconds(50));
+
+        _harness.Broker.ManagementCalls.Count(c => c == "create T1_WP_LOG").ShouldBe(1);
+        _harness.Broker.Streams.Keys.Order().ShouldBe(["T1_WP_AUT", "T1_WP_CFG", "T1_WP_LOG", "T1_WP_SYS"]);
+        _harness.Broker.Streams["T1_WP_LOG"].MaxBytes.ShouldBe(5 * Gb / 2);
     }
 
     [Fact]

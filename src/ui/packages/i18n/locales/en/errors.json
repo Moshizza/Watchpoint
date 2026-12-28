@@ -548,6 +548,7 @@
     },
     "stream": {
       "incompatible": "The data stream {stream} is not compatible with this version.",
+      "no_room": "The event log finds no room: {streams, plural, one {its data stream needs} other {its # data streams need}} at least {neededGb, number} GB. Free or add disk space on every server of the event log (with NATS servers of your own, raise max_file_store) and start the service again. No data is lost.",
       "too_few_peers": "The NATS cluster has too few servers to keep {replicas} copies of the data stream {stream}."
     },
     "target": {

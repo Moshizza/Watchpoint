@@ -157,8 +157,7 @@ internal sealed class StreamProvisioner(
         }
         finally
         {
-            await LeaveAsync(_naming.RoomStream).ConfigureAwait(false);
-            await LeaveAsync(_naming.SetupStream).ConfigureAwait(false);
+            await LeaveAsync(turn).ConfigureAwait(false);
         }
     }
 
@@ -175,18 +174,30 @@ internal sealed class StreamProvisioner(
         string? holder = null;
         var since = timeProvider.GetTimestamp();
         var refused = 0;
+        var waited = false;
         while (true)
         {
             try
             {
                 await PlacedAsync(first, token => broker.CreateStreamAsync(turn, token), wait, ct).ConfigureAwait(false);
-                return null;
+                if (!waited)
+                {
+                    return null;
+                }
+
+                // Several nodes may have waited for the same one that stopped: the deletion of another one can still be on its way, and hit
+                // this stream instead. Who is still there after a moment has the turn.
+                await Task.Delay(_reservationReport, timeProvider, ct).ConfigureAwait(false);
+                if (await HolderAsync(ct).ConfigureAwait(false) == turn.Subjects[0])
+                {
+                    return null;
+                }
             }
             catch (Exception ex) when (ex is BrokerRejectedException or BrokerStorageException)
             {
                 // Refused for the storage too: a full server takes not even a stream that reserves nothing, and it says that before it says
                 // that there is one already.
-                var now = (await RetryAsync(token => broker.GetStreamAsync(turn.Name, token), ct).ConfigureAwait(false))?.Subjects is [var subject, ..] ? subject : null;
+                var now = await HolderAsync(ct).ConfigureAwait(false);
                 if (now is null)
                 {
                     var there = await ReadAsync(desired, ct).ConfigureAwait(false);
@@ -213,12 +224,14 @@ internal sealed class StreamProvisioner(
                     continue;
                 }
 
+                waited = true;
                 if (now != holder)
                 {
                     (holder, since) = (now, timeProvider.GetTimestamp());
                 }
                 else if (timeProvider.GetElapsedTime(since) >= _turnLimit)
                 {
+                    // Read a moment ago: only what was seen all the time goes.
                     await DeleteAsync(turn.Name, ct).ConfigureAwait(false);
                     continue;
                 }
@@ -227,6 +240,10 @@ internal sealed class StreamProvisioner(
             await Task.Delay(TimeSpan.FromSeconds(1), timeProvider, ct).ConfigureAwait(false);
         }
     }
+
+    /// <summary>Whose turn it is: the subject of the empty stream.</summary>
+    private async ValueTask<string?> HolderAsync(CancellationToken ct) =>
+        (await RetryAsync(token => broker.GetStreamAsync(_naming.SetupStream, token), ct).ConfigureAwait(false))?.Subjects is [var subject, ..] ? subject : null;
 
     /// <summary>The largest sizes that fit together, in the order of <paramref name="missing"/>.</summary>
     private async ValueTask<IReadOnlyList<long>> PlanAsync(List<StreamSettings> missing, int copies, PlacementWait wait, CancellationToken ct)
@@ -286,16 +303,21 @@ internal sealed class StreamProvisioner(
         }, ct).ConfigureAwait(false);
 
     /// <summary>Best effort, also when the start was cancelled: what stays is taken away by the next start.</summary>
-    private async ValueTask LeaveAsync(string stream)
+    private async ValueTask LeaveAsync(StreamSettings turn)
     {
         using var limit = new CancellationTokenSource(options.OperationTimeout, timeProvider);
         try
         {
-            await broker.DeleteStreamAsync(stream, limit.Token).ConfigureAwait(false);
+            // Another node that took this one for stopped has its own there now.
+            if ((await broker.GetStreamAsync(turn.Name, limit.Token).ConfigureAwait(false))?.Subjects is [var subject, ..] && subject == turn.Subjects[0])
+            {
+                await broker.DeleteStreamAsync(_naming.RoomStream, limit.Token).ConfigureAwait(false);
+                await broker.DeleteStreamAsync(turn.Name, limit.Token).ConfigureAwait(false);
+            }
         }
         catch (Exception ex) when (ex is BrokerUnavailableException or BrokerRejectedException or OperationCanceledException)
         {
-            PipelineLog.SetupStreamStays(logger, ex, stream);
+            PipelineLog.SetupStreamStays(logger, ex, turn.Name);
         }
     }
 

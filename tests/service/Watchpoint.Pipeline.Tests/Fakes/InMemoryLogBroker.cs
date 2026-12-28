@@ -392,12 +392,20 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
         return ValueTask.CompletedTask;
     }
 
-    public ValueTask DeleteStreamAsync(string name, CancellationToken ct)
+    /// <summary>How long a deletion is on its way, by how many were asked for before.</summary>
+    public Func<int, TimeSpan>? DeletionDelay { get; set; }
+
+    public async ValueTask DeleteStreamAsync(string name, CancellationToken ct)
     {
+        var before = ManagementCalls.Count(c => c == "delete " + name);
         ManagementCalls.Add("delete " + name);
+        if (DeletionDelay?.Invoke(before) is { } delay && delay > TimeSpan.Zero)
+        {
+            await Task.Delay(delay, timeProvider, ct);
+        }
+
         _settings.Remove(name);
         _streams.Remove(name);
-        return ValueTask.CompletedTask;
     }
 
     private void Reserve(StreamSettings settings)
