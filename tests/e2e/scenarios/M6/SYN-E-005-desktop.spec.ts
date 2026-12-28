@@ -1,0 +1,169 @@
+/**
+ * SYN-E-005 — what the plan editor offers comes from the node and works on the plan (spec SYN §9.1): a gauge of a reading, a
+ * button with a command of the door and its parameter, and a button that starts an automation are made in the editor,
+ * published, and used by an operator.
+ */
+import { expect, test, type Page } from '@playwright/test';
+import {
+  adminLogin,
+  adminPassword,
+  ApiDriver,
+  newDraft,
+  openConfiguration,
+  openSection,
+  publishDraft,
+  reportFailure,
+  startNode,
+  type Desktop,
+  type RunningNode,
+} from '../../harness/index.ts';
+
+let node: RunningNode;
+let desktop: Desktop | undefined;
+
+test.beforeEach(async () => {
+  desktop = undefined;
+  node = await startNode({ seed: 'm1-basic.json' });
+});
+
+test.afterEach(async () => {
+  if (desktop !== undefined) {
+    await reportFailure(desktop, node);
+    await desktop.close();
+  }
+  const errors = (await node?.unexpectedErrors()) ?? [];
+  await node?.dispose();
+  expect(errors, 'node logged unexpected errors').toEqual([]);
+});
+
+/** Puts an element of a tool into the middle by key, and gives the dialog that asks what it needs. */
+async function put(page: Page, tool: string) {
+  await page.getByRole('toolbar', { name: 'Draw' }).getByRole('button', { name: tool, exact: true }).click();
+  await page.keyboard.press('Enter');
+  const dialog = page.getByTestId('add-dialog');
+  await expect(dialog).toBeVisible();
+  return {
+    dialog,
+    async device(name: string, label = 'Device') {
+      await dialog.getByLabel(label, { exact: true }).fill(name);
+      await dialog.getByRole('button', { name, exact: true }).click();
+    },
+    async add() {
+      await dialog.getByRole('button', { name: 'Add', exact: true }).click();
+      await expect(dialog).toBeHidden();
+    },
+  };
+}
+
+test('SYN-E-005 buttons and data of devices are made in the editor and used on the plan', async () => {
+  const admin = await ApiDriver.signIn(adminLogin, adminPassword);
+  await expect.poll(() => admin.connectionState('Simulator'), { timeout: 30_000 }).toBe('connected');
+  const door = await admin.device('door-0001');
+  const analog = await admin.device('ana-0001');
+  const { displayName: sensor } = await admin.get<{ displayName: string }>(`/api/v1/devices/${analog.id}`);
+  const [robot, automation, plan, layer] = Array.from({ length: 4 }, () => crypto.randomUUID()) as [
+    string,
+    string,
+    string,
+    string,
+  ];
+  await admin.publish('A user for the automation', [
+    {
+      ref: { type: 'identity.user', id: robot },
+      operation: 'create',
+      content: { login: 'night-robot', displayName: 'Night robot', kind: 'script', authSource: 'none' },
+    },
+  ]);
+  await admin.publish('An automation and an empty plan', [
+    {
+      ref: { type: 'automations.automation', id: automation },
+      operation: 'create',
+      content: {
+        key: 'night-mode',
+        name: { default: 'Night mode' },
+        identity: robot,
+        trigger: { kind: 'manual' },
+        concurrency: { policy: 'parallel' },
+        nodes: [{ id: 'hold', type: 'wait', duration: 'PT10M' }],
+        edges: [],
+      },
+    },
+    {
+      ref: { type: 'synoptics.document', id: plan },
+      operation: 'create',
+      content: {
+        schemaVersion: 1,
+        id: plan,
+        kind: 'plan',
+        name: { en: 'Desk' },
+        canvas: { width: 800, height: 500 },
+        layers: [{ id: layer, name: { en: 'Devices' } }],
+        elements: [],
+      },
+    },
+  ]);
+
+  desktop = await openConfiguration(node, adminLogin);
+  const { page } = desktop;
+  await newDraft(page, 'Buttons');
+  await openSection(page, 'Plans');
+  await page.getByRole('link', { name: 'Desk' }).click();
+  await expect(page.getByTestId('plan-editor')).toHaveAttribute('data-editable', 'true');
+
+  // The properties, commands and automations are those the node has.
+  const gauge = await put(page, 'Device data');
+  await gauge.dialog.getByLabel('Shown as').selectOption('gauge');
+  await gauge.device(sensor);
+  await gauge.dialog.getByLabel('Property').selectOption('measurement.value');
+  await gauge.add();
+
+  const command = await put(page, 'Command button');
+  await command.device('Door 0001');
+  await command.dialog.getByRole('combobox', { name: 'Command' }).selectOption('doorMode.setMode');
+  // Nothing is chosen until somebody chooses.
+  await expect(command.dialog.getByRole('button', { name: 'Add', exact: true })).toBeDisabled();
+  await command.dialog.locator('#field-mode').selectOption('unlocked');
+  await command.dialog.getByLabel('Text in English').fill('Unlock the door');
+  await command.dialog.getByLabel('Question before it, in English').fill('Is the hall empty?');
+  await command.add();
+
+  const start = await put(page, 'Automation button');
+  await start.dialog.getByRole('combobox', { name: 'Automation' }).selectOption({ label: 'Night mode' });
+  await start.dialog.getByLabel('Text in English').fill('Night');
+  await start.add();
+
+  // Only cameras are offered where a camera is meant.
+  const view = await put(page, 'Camera view');
+  const answer = page.waitForResponse((r) => r.url().includes('capability=video') && r.url().includes('Door'));
+  await view.dialog.getByLabel('Camera', { exact: true }).fill('Door 0001');
+  expect(((await (await answer).json()) as { items: unknown[] }).items).toEqual([]);
+  await view.dialog.getByRole('button', { name: 'Cancel' }).click();
+
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+  await publishDraft(page, 'Buttons');
+
+  // An operator uses them.
+  await page.getByTestId('side-switch').getByRole('radio', { name: 'Operation' }).click();
+  await page.getByRole('button', { name: 'Synoptics' }).click();
+  await page.getByRole('link', { name: 'Desk' }).click();
+  const list = page.getByRole('navigation', { name: 'On this plan' });
+  await expect(list.getByRole('listitem').filter({ hasText: sensor })).toContainText(/\d/, {
+    timeout: 30_000,
+  });
+  const card = page.getByRole('dialog', { name: 'Element details' });
+  await list.getByRole('button', { name: 'Unlock the door' }).click();
+  await card.getByTestId('command-button').click();
+  // The time was left empty in the editor, so it is asked for; the mode is said.
+  await expect(card.getByText('Mode: Unlocked')).toBeVisible();
+  await expect(card.locator('#field-mode')).toHaveCount(0);
+  await expect(card.locator('#field-until')).toBeVisible();
+  await card.getByTestId('command-parameters-send').click();
+  await expect(page.getByTestId('confirm-dialog')).toContainText('Is the hall empty?');
+  await expect(page.getByTestId('confirm-dialog')).toContainText('Mode: Unlocked');
+  await page.getByTestId('dialog-confirm').click();
+  await expect.poll(() => admin.property(door.id, 'doorMode.mode'), { timeout: 30_000 }).toBe('unlocked');
+  await card.getByRole('button', { name: 'Close' }).click();
+  await list.getByRole('button', { name: 'Night', exact: true }).click();
+  await card.getByRole('button', { name: 'Start' }).click();
+  await expect(card.getByRole('status')).toHaveText('Started.');
+});

@@ -164,6 +164,25 @@ describe('the rules beside the drawing', () => {
     app.unmount();
   });
 
+  it('SYN-U-354 the expression editor has the colours of the page, also when they change', async () => {
+    const root = document.documentElement;
+    root.dataset['theme'] = 'dark';
+    const { app, monaco } = await open({ type: 'device', device: 'd1' });
+    await start('New rule…');
+    pick('Condition', 'expression');
+    await waitFor(() => expect(monaco.editors).toHaveLength(1));
+    expect(monaco.editors[0]?.theme).toBe('vs-dark');
+    for (const [theme, name] of [
+      ['light', 'vs'],
+      ['high-contrast', 'hc-black'],
+    ] as const) {
+      root.dataset['theme'] = theme;
+      await waitFor(() => expect(monaco.themes.at(-1)).toBe(name));
+    }
+    app.unmount();
+    delete root.dataset['theme'];
+  });
+
   it('SYN-U-334 sets when an element is shown, and offers nothing where nothing could change', async () => {
     const { app, saved } = await open({
       type: 'zone',

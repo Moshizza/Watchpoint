@@ -61,6 +61,7 @@
     "save": "Enregistrer",
     "cancel": "Annuler",
     "required": "Ce champ est obligatoire",
+    "choose": "Choisir…",
     "secretSet": "•••• (défini)",
     "secretReplace": "Remplacer le secret",
     "secretKeep": "Conserver le secret existant",
@@ -669,7 +670,9 @@
         "reason": "Motif",
         "duration": "Durée"
       }
-    }
+    },
+    "yes": "Oui",
+    "no": "Non"
   },
   "eventJournal": {
     "title": "Journal des événements",
@@ -1706,7 +1709,9 @@
           "image": "Image",
           "widget": "Widget",
           "data": "Donnée d’un appareil",
-          "camera": "Vue de caméra"
+          "camera": "Vue de caméra",
+          "command": "Bouton de commande",
+          "automation": "Bouton d’automatisation"
         },
         "how": {
           "box": "Faites glisser d’un coin à l’autre, ou appuyez sur Entrée pour en placer un au milieu. Maj : côtés égaux. Échap : arrêter.",
@@ -1761,7 +1766,28 @@
         },
         "asInRegistry": "Direction et portée comme dans le registre",
         "noScale": "La portée du registre est en mètres ; ce plan n’a pas d’échelle pour la dessiner.",
-        "copied": "Les valeurs du registre sont copiées : une modification ultérieure du registre n’est pas reportée sur le plan."
+        "copied": "Les valeurs du registre sont copiées : une modification ultérieure du registre n’est pas reportée sur le plan.",
+        "newCommand": "Nouveau bouton de commande",
+        "newAutomation": "Nouveau bouton d’automatisation",
+        "command": "Commande",
+        "automation": "Automatisation",
+        "confirmIn": {
+          "en": "Question préalable, en anglais",
+          "fr": "Question préalable, en français",
+          "ar": "Question préalable, en arabe"
+        },
+        "rights": "Ce qu’il peut faire est décidé à l’appui, selon les droits de la personne qui appuie.",
+        "noCommand": "Cet appareil n’a aucune commande.",
+        "keptGroup": "Ce bouton concerne un groupe d’appareils, qui ne peut pas être choisi ici. Le groupe reste jusqu’à ce que vous choisissiez un appareil.",
+        "keptAutomation": "Ce bouton démarre une automatisation qui ne peut pas être choisie ici : elle n’existe plus, ne se démarre pas à la main ou ne vous est pas visible. Elle reste jusqu’à ce que vous en choisissiez une autre.",
+        "line": {
+          "add": "Ajouter cette courbe",
+          "name": "Nom de la courbe {number, number}",
+          "remove": "Supprimer la courbe {name}",
+          "title": "Courbes"
+        },
+        "camera": "Caméra",
+        "emptyAsked": "Ce qui reste vide est demandé quand on appuie sur le bouton."
       },
       "arrange": {
         "title": "Disposer",
