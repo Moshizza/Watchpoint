@@ -320,8 +320,8 @@ are workspaces. Until then a tile says that video is not available and such a li
   editor `/config/synoptics/{id}`; edits go to the active CFG draft (soft lock while open, UIF §5.8). Without an active draft the plan is
   shown as the caller may see it and cannot be changed: the whole document is given only through a draft, and there is no quick edit.
 - Tools: select (marquee, shift-add), pan, rectangle/ellipse/polygon/polyline/line/arrow, zone
-  polygon (snap to background lines optional), text, image, link, widget placement.
-- Rulers, grid (size per document), snapping to grid and to other elements' edges/centres with
+  polygon, text, image, link, widget placement.
+- Rulers, grid, snapping to grid and to other elements' edges/centres with
   alignment guides; align/distribute commands; z-order; group/ungroup; lock; copy/paste across
   documents (bindings kept), duplicate with offset.
 - The document in the editor is the JSON as read (migrated), never changed in place: a command is a function from one document to the
@@ -334,6 +334,21 @@ are workspaces. Until then a tile says that video is not available and such a li
   editor the write is repeated on the new version, with any other nothing is written and the person chooses between the other version and
   keeping their own as a copy. Without a confirmed lock, or without a draft, nothing is changed or
   written, and unsaved work stays in the editor.
+- **Drawing** (`drawing.ts`). Rectangle, ellipse and text from corner to corner, line and arrow from end to end; polyline, polygon and zone corner by corner,
+  ended by the last corner again (the same press, wherever that corner was led to), the first one of an area, or Enter. Until then undo takes the last corner
+  back, and nothing is done again. A click, or Enter with nothing begun, puts one of the usual size there or into the
+  middle of what is seen: so every tool works by key. Lines and letters are as thick and large as they are seen at that zoom. Points go to the grid and the
+  other elements as below; Shift makes sides equal or steps of 45 degrees. A new element is on the uppermost free layer and is selected; the tool is used once.
+  A text asks for its words first, a link for its plan, location or address, a widget for its kind and what that one cannot be without, an image for its
+  picture (sent as `synoptic.plan`, put into the drawn box with its own proportions). While the plan cannot be changed the dialog keeps what was entered or sent. Addresses are checked against the list of the server before the draft is;
+  when the list cannot be read only their form is. Chart and video tile come with the devices panel, links to a workspace with the workspaces. Zones do not snap to lines of the background.
+- **Corners** (`corners.ts`). Each corner of a line, polygon or zone has a handle, up to 60 of them; pulled, it goes to the grid and the other elements. By number
+  every corner can be moved, one added in the middle of what follows, and one removed as long as enough are left (three of an area, two of a line).
+- **Placing.** What is moved goes to the sides and middles of the elements that stay, within 6 pixels of the screen, with a guide that joins the
+  two; else its upper left corner goes to the grid, when it is on. A side that is pulled does the same. Ctrl held during the movement places freely.
+  Grid, its size (1 or more) and snapping belong to the person and are kept on the workstation
+  (`config.synoptics.aids.<userId>`): the format has no place for them in a plan. The arrow keys do not follow the grid, and
+  nothing snaps when a turned element, one that grows as a whole, or several are resized.
 - **Arranging.** Aligning and distributing go by what is seen (turned elements by the box around them); what is locked counts for the line and
   stays. The order changes within a layer. A group looks as its elements did, lies where the uppermost was and has all of them on its
   layer; taken apart they keep place, turn and size. A name or `visibleWhen` of the group itself
@@ -348,7 +363,8 @@ are workspaces. Until then a tile says that video is not available and such a li
 
 ### 9.2 Panels
 
-- **Layers**: add, rename, reorder, visibility, lock, LOD range.
+- **Layers**: add, rename, reorder, visibility, lock, LOD range (said in per cent); the uppermost first. A layer is removed only when it is empty. What is
+  selected is put on another layer by a choice beside it, a group with what is in it. A layer that is hidden is hidden in the editor too.
 - **Devices**: location tree and server tree (UIO components) with "placed" ticks; filter
   "unplaced devices of this location"; drag onto canvas → `device` element with the type's
   default symbol already bound; multi-drag places in a row; "auto-place" row/grid; CSV import

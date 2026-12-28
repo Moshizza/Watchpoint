@@ -4,7 +4,7 @@ import { changeable, childrenOf, withChildren, type PlanDocument, type PlanEleme
 import type { Command } from './history.ts';
 
 /** Positions are kept to a hundredth of a unit: finer is noise of the pointer. */
-const tidy = (value: number) => Math.round(value * 100) / 100;
+export const tidy = (value: number) => Math.round(value * 100) / 100;
 
 /** The limits of the plan format (`schemas/synoptic.schema.json`). */
 const furthest = 1_000_000;
