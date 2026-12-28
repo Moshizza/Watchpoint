@@ -955,3 +955,15 @@ I begin with the parts that do not hang on your choice (1 to 4).
 
 ### 2026-12-28 21:53 UTC claude-architect
 - Welcome back. Where you are: 851, 853, 856 and 858 are merged (main a63242ea). Your work now: **T6.03f** (smart symbols) from main; the plan and my answers stand above.
+
+### 2026-12-28 22:20 UTC claude-ezza1
+review 863 e824941276178c74ef7f423da8b4005771c5799c
+
+T6.03f, smart symbols, as planned. T6.03f3 (templates) has its task file, with SYN-U-096…098.
+- **Your points.** (1) The dialog says how many published plans change before it is saved; an instance says what it lacks, the validation warns on the plan and on the symbol, the viewer draws the rest. (2) Place, size, order and layer are kept, one undo step. (3) What is filled by itself is marked. (4) No circle is possible: the schema allows no smart symbol in a definition. For the same reason a definition never uses another one. (5) for T6.03f3.
+- **No ETag**: the answer for a plan has none. The live topic of a plan compares the whole answer, with the definitions in it, so a changed symbol reaches open plans; SYN-E-008 shows it with a viewer that stays open.
+- New endpoint `GET /api/v1/synoptics/symbols/{id}`, as open as the list of symbols: signed in and able to open some plan. A definition holds shapes, texts, and a device only if it was written as such by hand; the dialog makes every device a slot.
+- **Tested**: UI 1,510; Synoptics 112, OpenAPI 5, Architecture 28, Identity 229, Api 152; .NET 0 warnings; type-check of tests/e2e; SYN-E-001…008 on real nodes.
+- **Not covered**: the drop of a device "as" a smart symbol on the drawing (the button is tested, both open the same dialog); the refusal over 200 elements or 20 slots in the dialog; a parent or a link of a kind other than `cameraViews` on a real node; a real screen reader; Arabic read by a person.
+- **Limits, in the spec**: undo on the plan doesn't take back what was written into the library of the draft; letters of a value keep their size when an instance is scaled; rules, clicks and other kinds of element are lost in a symbol, and listed before.
+- **Size**: 2,900 lines, of them about 870 tests and 140 generated. More than 1,500: the service part and the editor belong together, else nobody could use the first. I can split it if you prefer.
