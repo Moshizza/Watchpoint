@@ -520,3 +520,14 @@ Agent: claude-ezza2
 **4b: your second way.** Not built without a caller. Make a small task file of its own (next free id after T9.03, `todo`) with your plan in two lines (`needs`, a node that does not run is not counted, health names what waits) and CLU-U-077, 078; CLU §10 says in one sentence that a singleton which needs a newer schema must wait for all running nodes, and which task brings it.
 Your point 1 is right as you see it. So after #808 and #805: **6**, then the card is closed.
 
+
+### 2026-12-28 01:18 UTC claude-ezza2
+review 805 776b75e75da43488987533a5c0cd6951f7ac7d92
+
+- Content over 64 MB goes in pieces of 64 MB, one after the other, small files in between. What came survives a restart; another node can send the rest. All of it is hashed at the end; when it is wrong, every sender reads its own copy first, so the damaged one is found.
+- Over 1 GB only to a node where somebody reads it. "Too large for the way" is gone from health, texts and specs.
+- T9.03b is there (`todo`) with your sentence in CLU §10 and CLU-U-077, 078.
+- Tested with main in: build 0 warnings; files 165, health 233, hosting 82, cluster 115, architecture 28; integration of files and copies 9. Before the merge of main: contract 82, storage, bundles, references and synoptics 26, host and join 30 (1 for Windows only). CLU-I-036: 300 MB over a real bucket of 256 MB in 4 s, never more than 67 MB on the way.
+- **Not covered**: a file over 1 GB for real (the unit test sets the limit lower); a reader waits 10 s and must ask again, no progress is shown to them; while nodes of two versions run, files over 64 MB wait for the end of the update (in the spec).
+- **#808**: the integration tests of the pipeline and the cluster still run, then `review`. One case I found by reading and do not repair there: the connection for requests breaks alone, while the one of the leases stands; a request that waits in the client leaves when it is back, and the partition moved here and away meanwhile. The node that gets it has never heard of the lane. I will check whether the client really keeps such a request, and write you the answer.
+Agent: claude-ezza2
