@@ -1,4 +1,5 @@
 import { num, ownBoundsOf, points, type Box, type DrawItem, type Text } from '@watchpoint/operation/synoptics';
+import { storedName } from '../shared/storedName.ts';
 import { changeable, childrenOf, withChildren, type PlanDocument, type PlanElement } from './document.ts';
 import type { Command } from './history.ts';
 
@@ -7,14 +8,14 @@ const tidy = (value: number) => Math.round(value * 100) / 100;
 
 /** The limits of the plan format (`schemas/synoptic.schema.json`). */
 const furthest = 1_000_000;
-const largest = 100_000;
-const place = (value: number) => tidy(Math.min(furthest, Math.max(-furthest, value)));
+export const largest = 100_000;
+export const place = (value: number) => tidy(Math.min(furthest, Math.max(-furthest, value)));
 const length = (value: number) => tidy(Math.min(largest, Math.max(0.01, value)));
 
 export const centreOf = (box: Box) => ({ x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 });
 
 /** Changes the elements that may be changed; the others, and the document when none is, stay the same objects. */
-function each(ids: Iterable<string>, change: (element: PlanElement) => PlanElement): Command {
+export function each(ids: Iterable<string>, change: (element: PlanElement) => PlanElement): Command {
   return (document) => {
     const wanted = changeable(document, ids);
     return wanted.size === 0
@@ -28,7 +29,8 @@ export const moveBy = (ids: Iterable<string>, dx: number, dy: number): Command =
     ? (document) => document
     : each(ids, (e) => ({ ...e, x: place(num(e.x, 0) + dx), y: place(num(e.y, 0) + dy) }));
 
-function turned(x: number, y: number, degrees: number): readonly [number, number] {
+/** A way on the plan, turned by an angle. */
+export function turned(x: number, y: number, degrees: number): readonly [number, number] {
   const turn = (degrees * Math.PI) / 180;
   return [x * Math.cos(turn) - y * Math.sin(turn), x * Math.sin(turn) + y * Math.cos(turn)];
 }
@@ -210,8 +212,7 @@ export function setPlan(to: PlanSettings): Command {
 export function copyName(name: Text, copied: (name: string) => string): Text {
   return Object.fromEntries(
     Object.entries(name).flatMap(([language, text]) =>
-      // The marks that keep a name apart in a sentence of another direction are not part of the name.
-      text === undefined ? [] : [[language, copied(text).replace(/[\u2068\u2069]/g, '')]],
+      text === undefined ? [] : [[language, storedName(copied(text))]],
     ),
   );
 }

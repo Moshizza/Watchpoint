@@ -1467,6 +1467,7 @@
       "tags": "Tags",
       "alarmRules": "Alarm rules",
       "procedures": "Procedures",
+      "automations": "Automations",
       "calendars": "Calendars",
       "users": "Users",
       "directories": "Directories",
@@ -1488,6 +1489,7 @@
       "devices": "Devices",
       "locationsTags": "Locations and tags",
       "alarms": "Alarms",
+      "automations": "Automations",
       "calendars": "Calendars",
       "usersRights": "Users and rights",
       "sessions": "Sessions",
@@ -1687,7 +1689,31 @@
       "draftGone": "The draft is closed and your last changes are not saved. Choose or create a draft to keep them.",
       "waitsForLock": "Your last changes are kept here and saved when the plan is free again.",
       "mapLater": "Maps cannot be edited yet.",
-      "leaveText": "Your last changes could not be saved. They are lost if you leave."
+      "leaveText": "Your last changes could not be saved. They are lost if you leave.",
+      "arrange": {
+        "title": "Arrange",
+        "copy": "Copy",
+        "cut": "Cut",
+        "paste": "Paste",
+        "duplicate": "Duplicate",
+        "left": "Align left",
+        "centre": "Align centres",
+        "right": "Align right",
+        "top": "Align top",
+        "middle": "Align middles",
+        "bottom": "Align bottom",
+        "across": "Same gaps across",
+        "down": "Same gaps down",
+        "front": "To the front",
+        "forward": "One up",
+        "backward": "One down",
+        "back": "To the back",
+        "group": "Group",
+        "ungroup": "Take the group apart",
+        "lock": "Lock",
+        "unlock": "Unlock",
+        "lost": "The group had a name or a condition of its own. Undo brings them back."
+      }
     },
     "locks": {
       "heldBy": "Being edited by {user} since {since}: read only.",
@@ -3996,6 +4022,210 @@
         "notes": "Notes"
       },
       "newInDraft": "A new roster or contact is made in a draft. Choose or make one on the left."
+    },
+    "automations": {
+      "type": "Automation",
+      "kept": "This part cannot be changed here yet. It is kept as it is.",
+      "placeholders": "What only the run knows can stand in the text, for example",
+      "sections": {
+        "identity": "Whose rights count",
+        "trigger": "What starts it",
+        "variables": "Variables",
+        "steps": "Steps",
+        "running": "Running"
+      },
+      "general": {
+        "enabled": "Switched on",
+        "safety": "Safety: its commands go before all others",
+        "location": "Place",
+        "site": "Whole site",
+        "locationHint": "Who has rights for this place can see and change the automation. Maintenance there pauses it."
+      },
+      "identity": {
+        "hint": "The steps act with the rights of this user, not with yours and not with those of who starts it.",
+        "user": "Script user",
+        "unusable": "{name} (cannot be used now)"
+      },
+      "list": {
+        "new": "New automation",
+        "search": "Search automations",
+        "state": "State",
+        "all": "On and off",
+        "on": "On",
+        "off": "Off",
+        "allTriggers": "All kinds",
+        "empty": "No automation to show.",
+        "cannotRun": "Cannot run: something it needs has changed since it was published. Open it and save it to see what.",
+        "duplicate": "Duplicate {name}"
+      },
+      "trigger": {
+        "kind": "Started by",
+        "kinds": {
+          "event": "Event of a device",
+          "property": "Value of a device",
+          "alarm": "Alarm",
+          "commandResult": "Result of a command",
+          "schedule": "Time",
+          "maintenance": "Maintenance",
+          "manual": "A person",
+          "called": "Another automation or an alarm rule",
+          "webhook": "Another system (webhook)"
+        },
+        "hints": {
+          "event": "Starts each time a device reports one of these events.",
+          "property": "Starts when the condition becomes true for a device.",
+          "alarm": "Starts when an alarm changes in one of these ways.",
+          "commandResult": "Starts when a command ends.",
+          "schedule": "Starts at certain times.",
+          "maintenance": "Starts when maintenance begins or ends.",
+          "manual": "Starts when a person with the right for it presses the button.",
+          "called": "Starts when another automation, an alarm rule or a procedure starts it.",
+          "webhook": "Starts when another system calls its address."
+        },
+        "transitions": "When the alarm is",
+        "rules": "Only alarms of these rules",
+        "minPriority": "Priority from",
+        "maxPriority": "Priority to",
+        "condition": "Only when this is true",
+        "becomes": "Starts when this becomes true",
+        "parameters": "What is asked for at the start",
+        "addParameter": "Add a value",
+        "required": "Required"
+      },
+      "rows": {
+        "name": "Name",
+        "type": "Type",
+        "initial": "Value at the start",
+        "remove": "Remove {name}",
+        "addVariable": "Add a variable",
+        "types": {
+          "bool": "Yes or no",
+          "int": "Whole number",
+          "decimal": "Number",
+          "string": "Text"
+        }
+      },
+      "running": {
+        "policy": "When it is started again while it runs",
+        "policies": {
+          "skipIfRunning": "Do not start again",
+          "queue": "Wait and run afterwards",
+          "replace": "End the running one and start",
+          "parallel": "Run both at the same time"
+        },
+        "maxParallel": "At most at the same time",
+        "key": "Counted separately for",
+        "keyHint": "A placeholder, for example the device that started it. Empty: all runs count together.",
+        "failure": "When a step fails",
+        "limits": "Limits",
+        "limitsHint": "Empty: 1 hour, 500 steps, starts at most 60 seconds late, 60 starts a minute.",
+        "maxDuration": "Longest run",
+        "maxStartAge": "Latest start",
+        "maxSteps": "Steps in a run",
+        "maxStartsPerMinute": "Starts a minute"
+      },
+      "steps": {
+        "types": {
+          "command": "Send a command",
+          "raiseAlarm": "Raise an alarm",
+          "updateAlarm": "Change the priority of an alarm",
+          "comment": "Comment on an alarm",
+          "closeAlarm": "Close an alarm",
+          "notify": "Send a message",
+          "askOperator": "Ask an operator",
+          "startAutomation": "Start another automation",
+          "if": "Decide: yes or no",
+          "switch": "Decide by a value",
+          "setVariable": "Set a variable",
+          "wait": "Wait",
+          "waitUntil": "Wait until something is true",
+          "repeat": "Repeat",
+          "parallel": "Several at the same time",
+          "try": "Try, and go on when it fails",
+          "end": "End"
+        },
+        "add": "Add a step",
+        "addTo": "Add a step: {place}",
+        "newType": "Type of the new step: {place}",
+        "moveUp": "Move up: {step}",
+        "moveDown": "Move down: {step}",
+        "remove": "Remove: {step}",
+        "removeTitle": "Remove {step}?",
+        "removeText": "{count, plural, one {The step in its ways is removed too:} other {The # steps in its ways are removed too:}}",
+        "removeAll": "Remove all",
+        "refused": "This is not possible here: the steps could no longer be shown as a list, or a step would never be reached.",
+        "noList": "The ways of these steps cross, so they cannot be shown as a list. You can change and remove steps; what follows what stays as it is.",
+        "body": "The steps inside",
+        "branches": {
+          "then": "Yes",
+          "else": "No",
+          "met": "In time",
+          "timeout": "Not in time",
+          "done": "Done",
+          "failed": "Failed",
+          "default": "Otherwise"
+        },
+        "then": "After that:",
+        "exit": "What follows: {way}",
+        "exits": {
+          "next": "goes on with {step}",
+          "over": "nothing more, the run ends",
+          "stop": "the run ends here",
+          "at": "goes on at {step}"
+        },
+        "onFailure": "When this step fails",
+        "asAutomation": "as for the whole automation",
+        "onFailures": {
+          "stop": "end the run as failed",
+          "continue": "go on with the next step"
+        },
+        "target": "Which devices",
+        "targets": {
+          "trigger": "The device that started it",
+          "device": "One device",
+          "selector": "All devices that fit"
+        },
+        "chooseDevice": "Choose the device.",
+        "triggerPlace": "At the place of the device that started it",
+        "command": "Command",
+        "arguments": "Settings of the command",
+        "argumentsAsText": "Write the values as text, to use placeholders",
+        "await": "The step is done when",
+        "awaits": {
+          "accepted": "the command was sent",
+          "completed": "the devices have answered",
+          "verified": "the devices show the new state"
+        },
+        "timeout": "Wait at most",
+        "reason": "Reason",
+        "reasonHint": "Stands in the audit beside the command.",
+        "nobody": "Choose who gets the message.",
+        "subject": "Subject",
+        "text": "Text",
+        "urgency": "Urgency",
+        "urgencies": {
+          "low": "Low",
+          "normal": "Normal",
+          "high": "High",
+          "critical": "Critical"
+        },
+        "alarmText": "Text of the alarm",
+        "about": "The alarm is about",
+        "abouts": {
+          "none": "no device"
+        },
+        "condition": "Condition",
+        "variable": "Variable",
+        "value": "New value",
+        "noVariables": "Add a variable above first.",
+        "duration": "How long",
+        "status": "The run ends as",
+        "statuses": {
+          "succeeded": "succeeded",
+          "failed": "failed"
+        },
+        "message": "Message in the log of the run"
+      }
     }
   },
   "jobs": {
@@ -4720,7 +4950,22 @@
     "noReading": "no current value",
     "notInView": "not in view",
     "alarms": "{count, plural, one {# alarm} other {# alarms}}",
-    "faults": "{count, plural, one {# fault} other {# faults}}"
+    "faults": "{count, plural, one {# fault} other {# faults}}",
+    "automation": {
+      "ask": "Start {name}?",
+      "start": "Start",
+      "started": "Started.",
+      "gone": "This automation is not there any more, or you may not see it.",
+      "off": "This automation is switched off.",
+      "notByHand": "This automation is not one that is started by hand.",
+      "broken": "This automation cannot run as it is configured now.",
+      "notAllowed": "You may not start this automation.",
+      "asked": "Asked to start. Waiting for the answer…",
+      "queued": "It waits for its turn: another run is not finished yet.",
+      "skipped": "It was not started.",
+      "unfinished": "It started, but did not finish.",
+      "identity": "The user the automation acts as cannot be used, or may not do this."
+    }
   },
   "video": {
     "title": "Video",

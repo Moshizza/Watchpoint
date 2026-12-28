@@ -66,6 +66,7 @@ packages/configuration/src/
 | Custom fields (T3.12d) | `/config/custom-fields` | `config.registry.view` |
 | Locations and tags | `/config/locations`, `/config/tags` | `config.registry.view` |
 | Alarms | `/config/alarm-rules`, `/config/procedures` | `config.alarms.view` |
+| Automations (T8.02) | `/config/automations` (AUT §9) | `config.automations.view` |
 | Notifications (T5.05b) | `/config/notifications` | `config.notifications.view` |
 | Plans (T6.03) | `/config/synoptics` | `config.synoptics.view` |
 | Calendars | `/config/calendars` | `config.calendars.edit` |
@@ -107,7 +108,7 @@ Bottom bar while a draft is active: name, entry count, problem counts (errors/wa
 **Diff**, **Validate**, **Publish…**, **Discard**. Live updates through topic `drafts` (CFG §6.1)
 (changes by collaborators, validation finished, publish result); a draft published or discarded elsewhere leaves
 quick-edit mode. An editor that saves by itself (SYN §9.1) registers how (`savesBy`): Publish, Validate, Discard and another draft wait for
-it (`settle`); all but Discard do not begin when it fails. The bar is the configuration side's `footer` (a slot of `ShellSideExtension`), under the tab content,
+it (`settle`); all but Discard do not begin when it fails. The bar stays in sight, however long the page is, and is the configuration side's `footer` (a slot of `ShellSideExtension`), under the tab content,
 with the notices and the Problems panel above it.
 
 ### 5.3 Diff view

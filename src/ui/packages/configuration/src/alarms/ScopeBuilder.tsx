@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { useId, useState } from 'react';
 import { buttonClass } from '../shared/Dialog.tsx';
+import { usePermission } from '../shared/usePermission.ts';
 import { fieldClass, LocationSelect } from '../registry/fields.tsx';
 import { useLocationPaths, useNameText, useRegistryApi, useTagRecords } from '../registry/queries.ts';
 import type { RuleScope } from './alarmApi.ts';
@@ -238,8 +239,11 @@ export function ScopeBuilder(props: {
   value: RuleScope;
   onChange(scope: RuleScope): void;
   readOnly?: boolean | undefined;
+  /** For automations (AUT §4): neither events of the system nor devices left out by a tag. */
+  devicesOnly?: boolean;
 }) {
   const t = useT('app');
+  const mayCount = usePermission('config.alarms.view').allowed;
   const tTypes = useT('types');
   const text = useNameText();
   const tags = (useTagRecords().data ?? []).map((tag) => ({ id: tag.id, label: text(tag.name) }));
@@ -261,17 +265,19 @@ export function ScopeBuilder(props: {
       aria-label={t('config.alarms.scope.title')}
       data-testid="scope-builder"
     >
-      <label className="flex items-center gap-2">
-        <input
-          type="checkbox"
-          disabled={props.readOnly}
-          checked={system}
-          onChange={(event) => {
-            props.onChange({ ...scope, system: event.target.checked });
-          }}
-        />
-        {t('config.alarms.scope.systemEvents')}
-      </label>
+      {props.devicesOnly === true ? null : (
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            disabled={props.readOnly}
+            checked={system}
+            onChange={(event) => {
+              props.onChange({ ...scope, system: event.target.checked });
+            }}
+          />
+          {t('config.alarms.scope.systemEvents')}
+        </label>
+      )}
       <DevicePick value={scope.devices ?? []} onChange={set('devices')} disabled={props.readOnly} />
       <MultiPick
         legend={t('config.alarms.scope.types')}
@@ -313,15 +319,22 @@ export function ScopeBuilder(props: {
         disabled={props.readOnly}
         testId="scope-tags-all"
       />
-      <MultiPick
-        legend={t('config.alarms.scope.tagsExclude')}
-        options={tags}
-        value={scope.tagsExclude ?? []}
-        onChange={set('tagsExclude')}
-        disabled={props.readOnly}
-        testId="scope-tags-exclude"
-      />
-      <ScopeCounter scope={scope} />
+      {props.devicesOnly === true ? null : (
+        <MultiPick
+          legend={t('config.alarms.scope.tagsExclude')}
+          options={tags}
+          value={scope.tagsExclude ?? []}
+          onChange={set('tagsExclude')}
+          disabled={props.readOnly}
+          testId="scope-tags-exclude"
+        />
+      )}
+      {
+        // The counter asks the alarm rules; it cannot count what only a run knows (a placeholder).
+        props.devicesOnly === true && (!mayCount || JSON.stringify(scope).includes('{{')) ? null : (
+          <ScopeCounter scope={scope} />
+        )
+      }
     </section>
   );
 }

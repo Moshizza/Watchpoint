@@ -270,10 +270,11 @@ public sealed class ClusterReplayTests
         var ends = Array.Empty<long>();
         var marked = await MeasureAsync(async () => ends = await Task.WhenAll(Enumerable.Range(0, 64).Select(_ => node.Reader.GetRecoverySequenceAsync(LogStream.Log, Ct).AsTask())));
         var marks = await MarksAsync();
-        marks.ShouldBeInRange(1, 3, "one for all who wait at that moment; who comes while it is written shares the next");
+        // How many there are depends on how long the 64 take to arrive: who comes while one is written shares the next (PIP-U-136 has the exact rule).
+        marks.ShouldBeInRange(1, ends.Length / 4, "shared, not one for each");
+        Enumerable.Range(1, (int)marks).ShouldAllBe(n => ends.Contains(last + n), "no mark that nobody waited for");
         // The confirmation of a mark is a contact too: who asks the second time after it needs none, and its first answer is the end.
         ends.ShouldAllBe(end => end >= last && end <= last + marks);
-        ends.ShouldContain(last + 1);
 
         var replayed = await node.Reader.ReadPartitionsAsync(Enumerable.Range(0, 64).ToHashSet(), 1, ends.Max(), Ct).CountAsync(Ct);
         replayed.ShouldBe(100);
