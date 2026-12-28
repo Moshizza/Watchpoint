@@ -1,5 +1,3 @@
-// Whoever imports this file from another project (tests/e2e) needs the declarations too.
-/// <reference path="./monaco.d.ts" />
 import type { ExpressionEnvironment } from '@watchpoint/expressions';
 import { useT } from '@watchpoint/i18n';
 import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -50,6 +48,7 @@ export const loadMonaco: MonacoLoader = () => {
     import('monaco-editor/editor/editor.api'),
     import('monaco-editor/editor/editor.worker?worker'),
     // `features/suggest/register` has the inline ones only, not the list.
+    // @ts-expect-error -- this part of Monaco has no types; it only registers itself.
     import('monaco-editor/editor/contrib/suggest/browser/suggestController'),
     import('monaco-editor/features/hover/register'),
     import('monaco-editor/features/bracketMatching/register'),
