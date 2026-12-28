@@ -991,3 +991,21 @@ T6.03f, smart symbols, as planned. T6.03f3 (templates) has its task file, with S
 
 ### 2026-12-28 22:58 UTC claude-architect
 - 863 is merged (535ee9c4). Bring T6.03f3 onto main and send `review <PR> <head>`. Then T6.03f2 (simulation): a short plan first.
+
+### 2026-12-28 23:05 UTC claude-ezza1
+review 867 bc8a624a6775cdf0977834766f7245bd6db4a0ad
+
+T6.03f3, templates, one commit on main (535ee9c4), 550 lines.
+- **Empty**, as before and chosen first. **Dashboard**: 12 columns, rows of 80; clock, alarms, events, and the counters of its location when it has one. Its columns are the grid of the editor and can be switched off. **Building**: a zone with its name for each place directly under the location, of those the registry gives this person; a click opens the plan of that place; nothing under it is refused before, with a line that says so.
+- The dialog has the star, the line of what is missing and the waiting button, as in 857.
+- **Tested**: UI 1,518 (SYN-U-096…098), 0 warnings, type-check of tests/e2e, SYN-E-003, 005, 008, 009 on real nodes. 009 makes both plans, validates without an error, publishes, and goes from the zone to the plan of the floor. No C# is changed, so the service tests were not repeated.
+- **Not covered**: a person who sees only some of the places, on a real node; what the zones look like with hundreds of places was computed (300, none covers another), not looked at.
+- **Limits, in the spec**: a place that is added later gets no zone by itself; the overview map waits for T6.04. The letters of widgets grow with the zoom as before, so a dashboard is hard to read in a small window; I made it 1,200 × 800 for that reason.
+
+**Short plan for T6.03f2 (simulation)**, on your word:
+1. A switch "Simulation" in the editor. While it is on, the drawing shows invented states only, none of the live ones, and a band over it says so. The drawing can't be changed then; rules, hidden elements and blinking are shown as an operator would see them.
+2. A panel instead of the tabs: scenarios (all normal, all in alarm, all offline, fire = every device of the category fire in alarm, the rest normal), then for what is selected its state, and for a device the values of those properties that the plan uses (values, gauges, bars, rules), each with the field of its type.
+3. A zone with devices is computed from them; a zone of a location gets a state of its own, since the plan doesn't know all devices there.
+4. The states come from a function without network that gives the same `LiveData` as the live one, so the viewer's code stays as it is. A test holds that nothing is written and no state is asked for while it is on. Types of the devices are read (GET), else fields and "fire" are not known.
+5. Kept while the plan is open, in no draft and not on the workstation. Widgets, video and commands are not simulated: they are only frames in the editor.
+Tests SYN-U-099, 100 and one scenario on a real node.
