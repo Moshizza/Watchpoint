@@ -1688,6 +1688,61 @@
       "waitsForLock": "Vos dernières modifications sont gardées ici et enregistrées dès que le plan est libre.",
       "mapLater": "Les cartes ne peuvent pas encore être modifiées.",
       "leaveText": "Vos dernières modifications n’ont pas pu être enregistrées. Elles sont perdues si vous partez.",
+      "draw": {
+        "title": "Dessiner",
+        "tool": {
+          "select": "Sélectionner",
+          "rect": "Rectangle",
+          "ellipse": "Ellipse",
+          "line": "Ligne",
+          "arrow": "Flèche",
+          "polyline": "Ligne brisée",
+          "polygon": "Polygone",
+          "zone": "Zone",
+          "text": "Texte",
+          "link": "Lien",
+          "image": "Image",
+          "widget": "Widget"
+        },
+        "how": {
+          "box": "Faites glisser d’un coin à l’autre, ou appuyez sur Entrée pour en placer un au milieu. Maj : côtés égaux. Échap : arrêter.",
+          "line": "Faites glisser d’un bout à l’autre, ou appuyez sur Entrée pour en placer une au milieu. Maj : pas de 45 degrés. Échap : arrêter.",
+          "corners": "Cliquez sur chaque sommet ; cliquez à nouveau sur le dernier ou appuyez sur Entrée pour terminer. Retour arrière : un sommet en moins. Échap : arrêter."
+        },
+        "newText": "Nouveau texte",
+        "textIn": {
+          "en": "Texte en anglais",
+          "fr": "Texte en français",
+          "ar": "Texte en arabe"
+        },
+        "add": "Ajouter",
+        "newLink": "Nouveau lien",
+        "newImage": "Nouvelle image",
+        "newWidget": "Nouveau widget",
+        "leadsTo": "Mène à",
+        "target": {
+          "synoptic": "Plan",
+          "location": "Emplacement",
+          "url": "Adresse"
+        },
+        "choose": "Choisir…",
+        "everywhere": "Partout",
+        "address": "Adresse",
+        "notListed": "Cette adresse ne figure pas dans la liste des adresses autorisées.",
+        "kind": "Type",
+        "widget": {
+          "clock": "Horloge",
+          "alarmList": "Liste d’alarmes",
+          "eventList": "Liste d’événements",
+          "stateCounters": "Compteurs d’états",
+          "text": "Texte",
+          "webPage": "Page web"
+        },
+        "picture": "Image (PNG, JPEG ou SVG, 50 Mo au maximum)",
+        "noPicture": "Ce fichier n’est pas une image PNG, JPEG ou SVG de 50 Mo au maximum.",
+        "sending": "Envoi de l’image",
+        "waits": "Le plan ne peut pas être modifié pour le moment. Votre saisie reste ici jusque-là."
+      },
       "arrange": {
         "title": "Disposer",
         "copy": "Copier",
@@ -1711,6 +1766,39 @@
         "lock": "Verrouiller",
         "unlock": "Déverrouiller",
         "lost": "Le groupe avait un nom ou une condition à lui. « Annuler » les rétablit."
+      },
+      "aids": {
+        "title": "Placement",
+        "snap": "Aligner sur les éléments",
+        "grid": "Grille",
+        "size": "Taille de la grille",
+        "help": "Maintenez Ctrl en déplaçant pour placer librement."
+      },
+      "layers": {
+        "title": "Calques ({count})",
+        "unnamed": "Sans nom",
+        "show": "Afficher {name}",
+        "lock": "Verrouiller {name}",
+        "up": "Monter {name}",
+        "down": "Descendre {name}",
+        "change": "Modifier {name}…",
+        "remove": "Supprimer {name}",
+        "add": "Nouveau calque…",
+        "new": "Nouveau calque",
+        "settings": "Calque",
+        "min": "Affiché à partir du zoom (%)",
+        "max": "Affiché jusqu’au zoom (%)",
+        "zoomHelp": "Le calque est masqué à tout autre zoom. Vide : aucune limite.",
+        "of": "Sur le calque"
+      },
+      "corners": {
+        "title": "Sommets ({count})",
+        "corner": "Sommet",
+        "number": "{number}",
+        "x": "X du sommet",
+        "y": "Y du sommet",
+        "add": "Ajouter un sommet après",
+        "remove": "Supprimer le sommet"
       }
     },
     "locks": {

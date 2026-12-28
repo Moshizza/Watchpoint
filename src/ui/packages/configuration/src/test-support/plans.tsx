@@ -23,6 +23,7 @@ export function planServer(published: Record<string, object>, draft: Draft = dra
     contents,
     /** The next writes answer this. */
     refuse: undefined as Response | (() => Response) | undefined,
+    addresses: { items: [], links: [] } as object | Response,
     writes: [] as { id: string; operation: string; content: unknown }[],
     /** Somebody changes the draft: another object, or a plan in it. */
     change(id: string, content: unknown, operation: 'create' | 'update' | 'delete' = 'update', type = planType) {
@@ -52,6 +53,8 @@ export function planServer(published: Record<string, object>, draft: Draft = dra
       })),
       nextCursor: null,
     }),
+    // Before the plan of any id: the first route that fits answers.
+    'GET /api/v1/synoptics/web-addresses': () => server.addresses,
     'GET /api/v1/synoptics/{id}': ({ params }) => {
       const document = published[params['id'] ?? ''];
       return document === undefined ? problem(404, 'synoptics.document.not_found') : { version: 3, document };

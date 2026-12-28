@@ -8,7 +8,13 @@ import type { Command } from './history.ts';
 import { frameOf, onFrame } from './picking.ts';
 
 /** A number that is taken over when it is confirmed with Enter or left; what is no number goes back to what it was. */
-function NumberField(props: { label: string; value: number; disabled: boolean; onChange(value: number): void }) {
+export function NumberField(props: {
+  label: string;
+  value: number;
+  disabled: boolean;
+  inline?: boolean;
+  onChange(value: number): void;
+}) {
   const [typed, setTyped] = useState<string | undefined>(undefined);
   const id = useId();
   const take = () => {
@@ -19,8 +25,10 @@ function NumberField(props: { label: string; value: number; disabled: boolean; o
     }
   };
   return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id}>{props.label}</label>
+    <div className={props.inline === true ? 'flex items-center gap-2' : 'flex flex-col gap-1'}>
+      <label htmlFor={id} className="whitespace-nowrap">
+        {props.label}
+      </label>
       <input
         id={id}
         inputMode="decimal"
