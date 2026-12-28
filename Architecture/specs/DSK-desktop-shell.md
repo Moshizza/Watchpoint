@@ -479,7 +479,7 @@ Unit tests with Vitest for main-process modules (Electron APIs mocked); end-to-e
 | DSK-U-032 | U | Client certificate presented only to the profile origin's mTLS port, never by Chromium (`select-client-certificate` → none); impostor server gets nothing |
 | DSK-U-033 | U | Kiosk policy: full screen, exit sequence requires admin check (policy files, guard, Shell profile lock, exit channels, prompt page) |
 | DSK-U-034 | U | Renderer crash → reload with notice; crash loop stops reloading |
-| DSK-U-035 | E | Failover between two nodes keeps session (with CLU, M9). Scenario `tests/e2e/scenarios/M9/DSK-U-035-failover-desktop.spec.ts` written in T3.16 (`fixme`: reported as skipped); T9.03 enables it |
+| DSK-U-035 | E | Failover between two nodes keeps session: a cluster of three, the desktop knows two; the first one stops → the desktop is on the second one within 90 s without a sign-in, and what the first one did goes on there. Scenario `tests/e2e/scenarios/M9/DSK-U-035-failover-desktop.spec.ts` |
 
 ## 15. Tasks
 

@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test';
@@ -28,9 +28,15 @@ export async function launchDesktop(
     language?: string;
     /** More switches of Chromium, for a scenario that needs a certificate of its own to be trusted. */
     args?: readonly string[];
+    /** Sites of the profile store from the start (`--profile-file`, DSK §4.1). */
+    profiles?: readonly Record<string, unknown>[];
   } = {},
 ): Promise<Desktop> {
   const userData = await mkdtemp(join(tmpdir(), 'wp-desktop-'));
+  const profileFile = join(userData, 'profiles-policy.json');
+  if (options.profiles) {
+    await writeFile(profileFile, JSON.stringify({ profiles: options.profiles }));
+  }
   const language = options.language ?? 'en_US.UTF-8';
   const env = { ...process.env, LANG: language, LC_ALL: language } as Record<string, string>;
   delete env['WATCHPOINT_DEV_URL'];
@@ -39,6 +45,7 @@ export async function launchDesktop(
       desktopShell,
       `--user-data-dir=${userData}`,
       '--new-instance',
+      ...(options.profiles ? [`--profile-file=${profileFile}`] : []),
       ...(options.args ?? []),
       ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
     ],

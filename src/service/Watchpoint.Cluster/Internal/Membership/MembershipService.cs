@@ -208,7 +208,15 @@ internal sealed class MembershipService : IClusterMembership
         {
             if (Interlocked.Exchange(ref _blockedReason, blocked) != blocked)
             {
-                ClusterLog.JoinBlocked(_logger, blocked);
+                if (blocked == ClusterModule.RegistryNotLoaded)
+                {
+                    // Every node is here for a moment when it starts.
+                    ClusterLog.JoinWaits(_logger);
+                }
+                else
+                {
+                    ClusterLog.JoinBlocked(_logger, blocked);
+                }
             }
 
             return false;

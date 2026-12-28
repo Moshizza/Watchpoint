@@ -135,4 +135,7 @@ internal static partial class ClusterLog
 
     [LoggerMessage(EventId = 3562, Level = LogLevel.Information, Message = "Parts of a file that was not sent stay in the bucket {Bucket} for an hour at most: {Reason}")]
     public static partial void FilePartsLeft(ILogger logger, string bucket, string reason);
+
+    [LoggerMessage(EventId = 3563, Level = LogLevel.Information, Message = "Node joins the cluster as soon as its registry is loaded")]
+    public static partial void JoinWaits(ILogger logger);
 }
