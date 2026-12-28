@@ -3,6 +3,7 @@ import { displayName } from '@watchpoint/model';
 import { Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { inputClass } from '../auth/styles.ts';
+import { dragsDevice } from '../shared/dragDevice.ts';
 import { deviceTitle } from '../shared/names.ts';
 import { useDeviceSearch, useLocations } from '../shared/queries.ts';
 import { useTabs } from './tabs.tsx';
@@ -12,6 +13,7 @@ interface Result {
   group: 'devices' | 'locations';
   label: string;
   path: string;
+  device?: string;
 }
 
 /** Global search (Ctrl+K): devices (REG text search) and locations, grouped, keyboard navigable (spec UIO §4.2). */
@@ -23,6 +25,7 @@ export function GlobalSearch() {
   const [text, setText] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  const [dragged, setDragged] = useState(false);
   const devices = useDeviceSearch(text);
   const locations = useLocations();
 
@@ -50,6 +53,7 @@ export function GlobalSearch() {
       group: 'devices',
       label: deviceTitle(device, culture),
       path: `/devices/${device.id}`,
+      device: device.id,
     }));
     const locationResults = (locations.data?.items ?? [])
       .map((location) => ({ location, label: displayName(location, culture) }))
@@ -113,33 +117,49 @@ export function GlobalSearch() {
         }}
         onKeyDown={onKeyDown}
       />
-      {open && text.trim().length >= 2 && (
-        <div
-          id="global-search-results"
-          role="listbox"
-          className="absolute z-10 mt-1 max-h-96 w-full overflow-y-auto rounded-md border border-wp-border bg-wp-surface shadow-lg"
-        >
-          {results.length === 0 && !devices.isFetching && (
-            <div className="px-3 py-2 text-sm text-wp-text-muted">{t('search.empty')}</div>
-          )}
-          {results.map((result, index) => (
-            <div
-              key={result.key}
-              role="option"
-              tabIndex={-1}
-              aria-selected={index === active}
-              className={`cursor-pointer px-3 py-1.5 text-sm ${index === active ? 'bg-wp-surface-raised' : ''}`}
-              onMouseDown={(event) => {
-                event.preventDefault();
-                choose(result);
-              }}
-            >
-              <span className="me-2 text-xs uppercase text-wp-text-muted">{groupLabel[result.group]}</span>
-              {result.label}
-            </div>
-          ))}
-        </div>
-      )}
+      <div
+        role="presentation"
+        onDragStart={() => {
+          // Out of the way of what it is dragged to; not before the browser has taken hold of the entry.
+          setTimeout(() => {
+            setDragged(true);
+          });
+        }}
+        onDragEnd={() => {
+          setDragged(false);
+          setOpen(false);
+        }}
+      >
+        {open && text.trim().length >= 2 && (
+          <div
+            id="global-search-results"
+            role="listbox"
+            className={`${dragged ? 'invisible' : ''} absolute z-10 mt-1 max-h-96 w-full overflow-y-auto rounded-md border border-wp-border bg-wp-surface shadow-lg`}
+          >
+            {results.length === 0 && !devices.isFetching && (
+              <div className="px-3 py-2 text-sm text-wp-text-muted">{t('search.empty')}</div>
+            )}
+            {results.map((result, index) => (
+              // The keyboard is with the input: arrows and Enter.
+              // eslint-disable-next-line jsx-a11y/click-events-have-key-events
+              <div
+                key={result.key}
+                role="option"
+                tabIndex={-1}
+                aria-selected={index === active}
+                className={`cursor-pointer px-3 py-1.5 text-sm ${index === active ? 'bg-wp-surface-raised' : ''}`}
+                {...dragsDevice(result.device)}
+                onClick={() => {
+                  choose(result);
+                }}
+              >
+                <span className="me-2 text-xs uppercase text-wp-text-muted">{groupLabel[result.group]}</span>
+                {result.label}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
