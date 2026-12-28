@@ -13,6 +13,7 @@ describe('the bundle of the web client', () => {
 
     expect(modules.some((id) => id.includes('/packages/operation/src/alarms/'))).toBe(true);
     expect(modules.some((id) => id.includes('/packages/operation/src/synoptics/'))).toBe(true);
+    expect(modules.some((id) => id.includes('/packages/operation/src/video/'))).toBe(true);
     expect(forbiddenModules(modules)).toEqual([]);
     expect(files.map((file) => file.fileName)).toContain('index.html');
   });

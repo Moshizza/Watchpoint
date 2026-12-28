@@ -4611,5 +4611,24 @@
     "notInView": "خارج العرض",
     "alarms": "{count, plural, zero {لا إنذارات} one {إنذار واحد} two {إنذاران} few {# إنذارات} many {# إنذارًا} other {# إنذار}}",
     "faults": "{count, plural, zero {لا أعطال} one {عطل واحد} two {عطلان} few {# أعطال} many {# عطلًا} other {# عطل}}"
+  },
+  "video": {
+    "title": "الفيديو",
+    "live": "فيديو مباشر من {camera}",
+    "connecting": "جارٍ الاتصال…",
+    "waiting": "جارٍ المحاولة من جديد…",
+    "retry": "إعادة المحاولة",
+    "transport": {
+      "webrtc": "مباشر",
+      "mse": "مباشر، بتأخير بسيط"
+    },
+    "causes": {
+      "interrupted": "انقطع الفيديو.",
+      "still": "توقفت الصورة.",
+      "rightLost": "لم يعد مسموحًا لك بمشاهدة هذه الكاميرا.",
+      "signedOut": "تم تسجيل خروجك.",
+      "cameraGone": "أُزيلت هذه الكاميرا أو عُطّلت في Watchpoint.",
+      "failed": "لا يمكن عرض الفيديو."
+    }
   }
 }
