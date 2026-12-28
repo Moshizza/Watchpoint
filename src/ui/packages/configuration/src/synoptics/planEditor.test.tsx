@@ -186,6 +186,25 @@ describe('the editor of a plan', () => {
     app.unmount();
   });
 
+  it('SYN-U-252 closing the window asks while something is unsaved, and saves it meanwhile', async () => {
+    const server = planServer(site());
+    const app = await renderPlans(server, '/config/synoptics/p1');
+    const close = () => {
+      const closing = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(closing);
+      return closing.defaultPrevented;
+    };
+    await editable();
+    expect(close()).toBe(false);
+    await nudge();
+    expect(close()).toBe(true);
+    await waitFor(() => expect(server.writes.map((w) => xOf(w.content))).toEqual([11]));
+    await waitFor(() => expect(status()).toBe('saved'));
+    // Everything is saved: it closes without a question.
+    expect(close()).toBe(false);
+    app.unmount();
+  });
+
   it('SYN-U-241 publishing saves the last changes first, and does not begin when that fails', async () => {
     const server = planServer(site());
     const app = await renderPlans(server, '/config/synoptics/p1');

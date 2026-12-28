@@ -104,6 +104,36 @@ public sealed class SystemAlarmFailoverTests
     }
 
     [Fact]
+    public async Task ALM_I_034_An_alarm_raised_while_a_node_was_cut_off_gives_one_popup_there_when_it_takes_the_partition_over()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(3, Ct, partitionable: true);
+        var (settings, pipeline) = Setup();
+        var clusterA = await ClusterTestNode.StartAsync(nats.ClientUrl(0), settings, pipeline, Ct, provisionStreams: true);
+        await Eventually.UntilAsync(() => clusterA.OwnedPartitions.Count == Partitioning.PartitionCount, timeout: TimeSpan.FromSeconds(30), because: "A owns all", ct: Ct);
+        AlarmRule[] rules = [RuleIn(clusterA.OwnedPartitions, "locked")];
+        await using var clusterB = await ClusterTestNode.StartAsync(nats.ClientUrl(1), settings, pipeline, Ct);
+        await using var b = await Node.StartAsync(clusterB, rules, Ct);
+        await using (var a = await Node.StartAsync(clusterA, rules, Ct))
+        {
+            await Eventually.UntilAsync(() => a.Follows && b.Follows, timeout: TimeSpan.FromSeconds(30), because: "both nodes follow the stream", ct: Ct);
+
+            // B hears nothing of the alarm, and A is gone when it comes back.
+            nats.Isolate(1);
+            await Eventually.UntilAsync(() => clusterA.OwnedPartitions.Count == Partitioning.PartitionCount, timeout: TimeSpan.FromSeconds(60), because: "A owns all", ct: Ct);
+            await a.RaiseEventAsync(Ct);
+            await Eventually.UntilAsync(() => a.Popups.Count == 1, timeout: TimeSpan.FromSeconds(30), because: "A raises the alarm", ct: Ct);
+        }
+
+        await clusterA.DisposeAsync();
+        b.Count("locked").ShouldBe(0);
+        nats.Isolate(1, cut: false);
+        await Eventually.UntilAsync(() => clusterB.OwnedPartitions.Count == Partitioning.PartitionCount, timeout: TimeSpan.FromSeconds(60), because: "B owns all", ct: Ct);
+        await b.RaiseEventAsync(Ct);
+        await Eventually.UntilAsync(() => b.Count("locked") == 2, timeout: TimeSpan.FromSeconds(30), because: "B counts the second event", ct: Ct);
+        b.Popups.ShouldBe([b.Find("locked").Id]);
+    }
+
+    [Fact]
     public async Task ALM_I_028_What_a_person_does_on_one_node_is_done_once_by_the_owner_also_when_the_owner_changes()
     {
         await using var nats = await NatsTestCluster.StartAsync(3, Ct, partitionable: true);
@@ -265,6 +295,7 @@ public sealed class SystemAlarmFailoverTests
             codec.Register();
             _log = new GlobalSystemAlarmLog(services.GetRequiredService<IEventLogWriter>(), cluster.Ownership);
             _runtime = new AlarmRuntime(rules, codec, registry, _log);
+            _runtime.Raised += alarm => Popups.Enqueue(alarm.Id);
             _runtime.Transitioned += t => Announced.Enqueue($"{t.Alarm.RuleKey}:{t.Kind}");
             var processor = new SystemAlarmProcessor(rules, evaluators, _runtime, new PipelineAlarmPartitions(services.GetRequiredService<IPartitionDispatcher>()), cluster.Ownership);
             var rights = new AlarmActionRights(authorizer ?? new Allowed());
@@ -318,6 +349,9 @@ public sealed class SystemAlarmFailoverTests
 
         /// <summary>What the live lists of this node got.</summary>
         public System.Collections.Concurrent.ConcurrentQueue<string> Announced { get; } = [];
+
+        /// <summary>The alarms for which this node may show a popup.</summary>
+        public System.Collections.Concurrent.ConcurrentQueue<AlarmId> Popups { get; } = [];
 
         /// <summary>The occurrences of the alarm of a rule on this node; 0 without one.</summary>
         public int Count(string rule) => _runtime.Partitions.SelectMany(p => p.All).SingleOrDefault(a => a.RuleKey == rule)?.Count ?? 0;

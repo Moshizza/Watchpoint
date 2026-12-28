@@ -60,6 +60,33 @@ export default defineConfig(
     },
   },
   {
+    // The web client is operation only (spec WEB §2); operationOnly.ts checks the finished bundle for the same.
+    files: ['apps/web/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                '@watchpoint/configuration',
+                '@watchpoint/configuration/**',
+                '**/packages/configuration/**',
+                '@watchpoint/desktop',
+                '@watchpoint/desktop/**',
+                '@watchpoint/desktop-ui',
+                '**/apps/desktop*/**',
+                'monaco-editor',
+                'monaco-editor/**',
+              ],
+              message: 'The web client contains operation only (spec WEB §2).',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     // The REST client is the only place allowed to call fetch().
     files: ['packages/api-client/**'],
     rules: { 'wp/no-direct-fetch': 'off' },

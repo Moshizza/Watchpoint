@@ -18,6 +18,7 @@ public sealed class StorageModule : IWatchpointModule
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(context);
+        services.AddSingleton(new StorageProgram(context.Node.Node.Id, context.Node.Node.Name, typeof(StorageModule).Assembly.GetName().Version ?? new Version(1, 0, 0, 0)));
         services.AddWatchpointStorage(context.Configuration, context.IsDevelopment);
         services.AddPostgresStorage();
         services.AddStartupTask<StorageWaitStartupTask>();

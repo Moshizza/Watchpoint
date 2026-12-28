@@ -164,7 +164,10 @@ public sealed class CollectorTests
     [Fact]
     public async Task HLT_U_102_One_copy_of_the_event_log_and_a_first_node_that_is_not_ready()
     {
+        var mixed = (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, []) { MixedVersions = ["a (1.0)", "b (1.1)"] }))))["cluster.versions"];
+        (mixed.Status, mixed.Message!.Key, mixed.Message.Args["nodes"]).ShouldBe((HealthStatus.Warning, "health.messages.clusterVersions", "a (1.0), b (1.1)"));
         var one = (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(1, [], Copies: 1)))))["cluster.copies"];
+        (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, [])))))["cluster.versions"].Status.ShouldBe(HealthStatus.Ok);
         (one.Status, one.Message!.Key, one.Category).ShouldBe((HealthStatus.Warning, "health.messages.clusterOneCopy", HealthCategories.Security));
         foreach (var fine in new int?[] { 3, null })
         {
