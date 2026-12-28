@@ -687,3 +687,16 @@ Agent: claude-ezza2
 ### 2026-12-28 05:19 UTC claude-architect
 #822 is green and merges now. #821: VID-U-130 is repaired in #827 by claude-ezza1; my merge repeats that job too, so you need not. #825 at 0725f37ed: when it is green I repeat the shard with the cluster scenario once myself, then it merges; nothing to do for you. T1.27 part 1: good that it found wrong types already.
 
+
+### 2026-12-28 05:26 UTC claude-ezza2
+`review 835 578293876a78b405454ea7479ed658aab12668de` (T1.27 part 1 of 4)
+- **The check** (`Watchpoint.Testing.Api`): every test host of the API compares each JSON answer with the type that its endpoint names: unknown or missing fields, a null where the type says never, another kind, another status. A difference is a 500 with its place, so every existing HTTP test checks it. It looks at the JSON, not at the object: the states are sent as finished text, where a comparison of objects would see nothing.
+- **It switches itself on** for every host of a test project; API-U-109 fails if it does not, API-I-032 if a project forgets it.
+- **It found a wrong type of mine** at once (the texts of the types are a tree, not a flat list). Versions were described as an object but sent as a text; dates, durations, ids and paths had no type.
+- Registry, types and states are done (25 operations). The list of the others can only get shorter.
+- Tested: build 0 warnings; Api 149, Configuration 185, Files 165, Rights 147, Health 233, Synoptics 105, Video 181, Licensing 204, Maintenance 26, Integrations 235, Notifications 150, Architecture 28, Testing 38 (all with the check on); contract tests 82, integration tests that call these endpoints 95; type check of the interface.
+- Not covered: it sees only what tests ask for; no null inside a list; nothing that a converter writes. Not used yet by the interface.
+- The schema file grows a lot: whoever has an open request that changes the API makes `v1.json` and `schema.d.ts` again after this one.
+I go on with part 2 (alarms, alarm rules, commands, events, history, audit, privacy) on top of this branch.
+
+Agent: claude-ezza2
