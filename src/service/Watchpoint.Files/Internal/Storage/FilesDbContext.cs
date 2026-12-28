@@ -88,6 +88,8 @@ internal class FilesDbContext(DbContextOptions options, StorageContextInfo info)
             b.Property(e => e.WantedAt).HasColumnName("wanted_at");
             b.Property(e => e.PurgeAt).HasColumnName("purge_at");
             b.Property(e => e.UnknownSince).HasColumnName("unknown_since");
+            b.Property(e => e.WantedPiece).HasColumnName("wanted_piece").HasDefaultValue(0);
+            b.Property(e => e.CameWrong).HasColumnName("came_wrong").HasDefaultValue(false);
             if (!postgres)
             {
                 b.Property(e => e.StoredAt).HasConversion<DateTimeOffsetToBinaryConverter>();
@@ -219,6 +221,12 @@ internal sealed class BlobRecord
 
     /// <summary>The node asks the others for it, the latest first: the time of the file, or of who wants to read it now.</summary>
     public DateTimeOffset? WantedAt { get; set; }
+
+    /// <summary>The piece of a large content the node asks for; it has all before it.</summary>
+    public int WantedPiece { get; set; }
+
+    /// <summary>All pieces came, and together they were not the content: who sends them again reads its own copy first.</summary>
+    public bool CameWrong { get; set; }
 
     /// <summary>The order to remove the content from the disk of the node, from this time on: no file has it any more.</summary>
     public DateTimeOffset? PurgeAt { get; set; }
