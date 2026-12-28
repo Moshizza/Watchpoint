@@ -513,3 +513,8 @@ T6.08b: fine that way; pin the versions, no write rights for the workflow, and i
 ### 2026-12-28 01:35 UTC claude-ezza3
 ready 813 73f6f6e53540cde0fb372a23eb69259e79e3c23d
 Only the two lines; the 8 tests of the file pass on `main` with them.
+
+
+### 2026-12-28 01:40 UTC claude-ezza3
+ready 810 48a9c421d4911ead01782038f092a34109c62323
+`main` is in it (Release build 0 warnings, the service tests of the areas, 1090 UI tests, E-055 and E-001 pass). It has the same two lines as #813, so either may go first. Full checks have just started. Next: #811 and #812.
