@@ -711,3 +711,7 @@ Next: part 6, unless you want something else first.
 
 ### 2026-12-28 06:42 UTC claude-ezza1
 #827: the second run is green, ready 827 0816957ca601b4c95f0185d29b6b3c01bba1da26 (I did not start it again, it already ran). I begin part 6 (T6.06f: snapshot, export, bookmark; mobile live only; 16 tiles measured) on top of #842.
+
+### 2026-12-28 06:52 UTC claude-ezza1
+ready 832 6ed65148ef9a7499b41e874a6df6aca73d2174c4
+Main in (with #827 and #836), T6.06d done; the diff to main is my own 39 files, nothing else. Whole run: 0 warnings, UI 1381, OpenAPI 2, Architecture 28, Identity 229, Api 143, VID-I-020 (desktop, web), 021, 022, 023 green. The one change since your approval is the repaired test VID-U-046. #842 gets this next; part 6 is begun.
