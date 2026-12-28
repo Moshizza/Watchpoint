@@ -8,7 +8,7 @@ import { device, loc } from '../test-support/fixtures.ts';
 import { renderOperation, type Handler } from '../test-support/harness.tsx';
 import { alarmsExtension } from './extension.tsx';
 import type { AlarmItem } from './model.ts';
-import { alarm } from './test-utils.ts';
+import { alarm, windowBus } from './test-utils.ts';
 
 const routes: Record<string, Handler> = {
   'GET /api/v1/locations': () => ({ items: [loc('loc-a', null, 'Campus')], nextCursor: null }),
@@ -223,6 +223,36 @@ describe('what comes up on the screen', () => {
       vi.useRealTimers();
       h.unmount();
     }
+  });
+
+  it('UIO-U-174 a card closed or opened in one window goes in the other windows of the same person', async () => {
+    const windowChannel = windowBus();
+    const main = await start({ platform: { windowChannel } });
+    const second = await start({ platform: { windowChannel } });
+    const inWindow = (h: typeof main) => within(h.container).queryAllByTestId('alarm-popup');
+    for (const h of [main, second]) {
+      h.alarms([named('a1'), named('a2'), named('a3')]);
+      h.open();
+      h.popup('a1');
+      h.popup('a2');
+    }
+    await waitFor(() => expect([inWindow(main).length, inWindow(second).length]).toEqual([2, 2]));
+    fireEvent.click(within(main.container).getByRole('button', { name: /^Close: .*a1/u }));
+    expect([inWindow(main).length, inWindow(second).length]).toEqual([1, 1]);
+    fireEvent.click(within(second.container).getByRole('button', { name: 'Open the alarm' }));
+    expect([inWindow(main).length, inWindow(second).length]).toEqual([0, 0]);
+
+    // Closed here before the other window hears of it.
+    main.popup('a3');
+    fireEvent.click(await within(main.container).findByRole('button', { name: /^Close: .*a3/u }));
+    second.popup('a3');
+    expect(inWindow(second)).toHaveLength(0);
+
+    // Somebody else at the same browser is not concerned.
+    second.popup('a1', 'escalated1');
+    await waitFor(() => expect(inWindow(second)).toHaveLength(1));
+    act(() => windowChannel().postMessage({ user: 'somebody-else', closed: ['alarm/a1/escalated1'] }));
+    expect(inWindow(second)).toHaveLength(1);
   });
 
   it('UIO-U-173 the timeline says for how many sessions it was, and an older record is read as before', async () => {

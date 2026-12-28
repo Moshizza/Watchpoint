@@ -1,4 +1,5 @@
 // Test helpers of the alarm screens (not exported by the package).
+import type { WindowChannel } from '../platform.ts';
 import type { AlarmItem } from './model.ts';
 
 let counter = 0;
@@ -33,5 +34,30 @@ export function alarm(overrides: Partial<AlarmItem> = {}): AlarmItem {
     mayAcknowledge: true,
     removed: false,
     ...overrides,
+  };
+}
+
+/** An in-memory `BroadcastChannel`: every window's channel delivers to every other window's listeners. */
+export function windowBus() {
+  const all = new Set<(event: { data: unknown }) => void>();
+  return (): WindowChannel => {
+    const mine = new Set<(event: { data: unknown }) => void>();
+    return {
+      postMessage: (data) => {
+        for (const listener of [...all]) {
+          if (!mine.has(listener)) {
+            listener({ data });
+          }
+        }
+      },
+      addEventListener: (_type, listener) => {
+        all.add(listener);
+        mine.add(listener);
+      },
+      removeEventListener: (_type, listener) => {
+        all.delete(listener);
+        mine.delete(listener);
+      },
+    };
   };
 }

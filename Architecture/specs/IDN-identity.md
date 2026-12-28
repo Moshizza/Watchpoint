@@ -329,7 +329,7 @@ Sign-in algorithm (a web client the node does not let in, WEB §7, is refused af
   access token ends (10 min by default). *Reason:* this is a supervision product, and an outage of the database is
   when operators need their screens (the health dashboard among them: it explains the outage; it still needs
   `admin.health.view`, and its thresholds and diagnostic bundle are refused); a revoked session on a cut-off node
-  can look for one token lifetime at most, and never act. 60 s lets a failover of the database pass unnoticed. The node recovers with the first read
+  can look for one token lifetime at most, and never act. The live topic `popups` (UIO §9.2) is among the reads: it shows an alarm to whoever may see it, and changes nothing. 60 s lets a failover of the database pass unnoticed. The node recovers with the first read
   (log 2753); clients keep their session, because a refresh that fails with 5xx does not end it.
 - A refused token gives `identity.token.invalid` (or `expired` / `revoked`) **without detail**:
   the reason is not returned to the caller.
