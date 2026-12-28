@@ -101,7 +101,7 @@ export function DraftBar(props: { draft: Draft; onPublish: () => void }) {
       role="region"
       aria-label={t('config.drafts.bar')}
       data-testid="draft-bar"
-      className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-wp-border bg-wp-surface px-2 py-1 text-sm"
+      className="flex flex-wrap items-center gap-2 border-t border-wp-border bg-wp-surface px-2 py-1 text-sm"
     >
       <span className="font-medium">{nameText(draft.name, culture)}</span>
       <span data-testid="draft-entries">{t('config.drafts.entries', { count: shown.entries })}</span>
@@ -186,7 +186,7 @@ export function ConfigFooter() {
   const { draft, problemsOpen } = useDrafts();
   const [publishing, setPublishing] = useState<Draft | undefined>(undefined);
   return (
-    <div data-testid="config-footer" className="flex flex-col">
+    <div data-testid="config-footer" className="sticky bottom-0 z-10 flex flex-col bg-wp-bg">
       <ConfigNotices />
       {draft !== undefined && problemsOpen ? <ValidationPanel draft={draft} /> : null}
       {draft === undefined ? null : (

@@ -21,6 +21,7 @@ interface Deps {
 
 /** What the live data adds to the drawing of the items. */
 export function createStageLooks({ options, pictures, elements, drawn, isShown }: Deps) {
+  const direction = options.rtl ? 'rtl' : 'ltr';
   /** What an item shows now, and what was added to show it. */
   interface Dressed {
     added: Konva.Node[];
@@ -141,7 +142,14 @@ export function createStageLooks({ options, pictures, elements, drawn, isShown }
         const [first] = item.shapes;
         const at = first?.draw === 'line' ? first.points[0] : undefined;
         added.push(
-          new Konva.Text({ x: (at?.[0] ?? 0) + 4, y: (at?.[1] ?? 0) + 4, text: look.text, fontSize: 16, fill: colour }),
+          new Konva.Text({
+            x: (at?.[0] ?? 0) + 4,
+            y: (at?.[1] ?? 0) + 4,
+            text: look.text,
+            fontSize: 16,
+            fill: colour,
+            direction,
+          }),
         );
       } else {
         const reading = node.findOne<Konva.Text>('Text');
@@ -168,7 +176,9 @@ export function createStageLooks({ options, pictures, elements, drawn, isShown }
       }
     }
     if (look.badge !== undefined) {
-      added.push(new Konva.Text(set({ x: 12, y: -24, text: look.badge, fontSize: 12, fill: options.colour('text') })));
+      added.push(
+        new Konva.Text(set({ x: 12, y: -24, text: look.badge, fontSize: 12, fill: options.colour('text'), direction })),
+      );
     }
     added.forEach((child) => {
       lighten(child as Konva.Shape);

@@ -155,6 +155,16 @@ describe('report templates', () => {
     });
   });
 
+  it('RPT-U-072 the name of a copy holds nothing but what is read', async () => {
+    const user = userEvent.setup();
+    const h = await open('/config/report-templates');
+    await user.click(within(await screen.findByTestId('template-site.week')).getByRole('button', { name: /Copy/ }));
+    await screen.findByDisplayValue(/The week.* \(copy\)/);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(h.stored).toHaveLength(1));
+    expect(h.stored[0]).toMatchObject({ content: { name: { default: 'The week (copy)' } } });
+  });
+
   it('RPT-U-062 blocks are added with their data, moved and stored', async () => {
     const user = userEvent.setup();
     const h = await open('/config/report-templates/w1');
