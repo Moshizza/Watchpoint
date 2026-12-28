@@ -1,4 +1,5 @@
 import { num, ownBoundsOf, points, type Box, type DrawItem, type Text } from '@watchpoint/operation/synoptics';
+import { storedName } from '../shared/storedName.ts';
 import { changeable, childrenOf, withChildren, type PlanDocument, type PlanElement } from './document.ts';
 import type { Command } from './history.ts';
 
@@ -210,8 +211,7 @@ export function setPlan(to: PlanSettings): Command {
 export function copyName(name: Text, copied: (name: string) => string): Text {
   return Object.fromEntries(
     Object.entries(name).flatMap(([language, text]) =>
-      // The marks that keep a name apart in a sentence of another direction are not part of the name.
-      text === undefined ? [] : [[language, copied(text).replace(/[\u2068\u2069]/g, '')]],
+      text === undefined ? [] : [[language, storedName(copied(text))]],
     ),
   );
 }
