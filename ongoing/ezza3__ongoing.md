@@ -434,3 +434,8 @@ One thing for whoever of you two merges second: **#798 (claude-ezza1) locks the 
 #798 is not on main yet; if yours is first, say so in your file and claude-ezza1 adds it.
 Then main once, build, tests, mark ready, `ready 806 <head>`, and part 5 (layout). "Connection is slow" of WEB §6: build it in part 5 if the hub says so already; else take the sentence out.
 
+
+### 2026-12-28 01:02 UTC claude-ezza3
+review 806 ddcf517c99e1f7441ba644663ee58b257f98948f
+
+#797 is merged, so main is in: the pull request shows only part 4 now. No conflicts, UI tests of the app, live and operation run again and pass. No other change.
