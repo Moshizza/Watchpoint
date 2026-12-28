@@ -16,6 +16,7 @@
     "connecting": "Connexion en cours",
     "reconnecting": "Reconnexion en cours",
     "disconnected": "Déconnecté",
+    "tooMany": "Cette session reçoit déjà les données en direct dans le nombre maximal d'onglets. Fermez-en un pour les voir ici.",
     "lastUpdateAt": "Dernière mise à jour à {time}"
   },
   "nav": {
@@ -1409,6 +1410,11 @@
       "muted": "Sons coupés jusqu'à {time}",
       "unmute": "Rétablir le son",
       "enable": "Cliquez pour activer les sons d'alarme"
+    },
+    "notify": {
+      "label": "Notifications du navigateur pour les alarmes lorsque cet onglet est masqué",
+      "blocked": "Le navigateur bloque les notifications de ce site. Autorisez-les dans les paramètres du navigateur pour ce site.",
+      "unsupported": "Ce navigateur n'affiche pas de notifications ici."
     },
     "popup": {
       "notification": "Alarme {band} : {title}"

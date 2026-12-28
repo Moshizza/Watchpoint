@@ -9,6 +9,8 @@ export interface ConnectionBannerProps {
   lastUpdateAt?: Date | string;
   /** The zone `lastUpdateAt` is shown in; the browser's by default. */
   timeZone?: string;
+  /** Says why, in place of the status. */
+  message?: string;
   className?: string;
 }
 
@@ -16,6 +18,7 @@ export function ConnectionBanner({
   status,
   lastUpdateAt,
   timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
+  message,
   className,
 }: ConnectionBannerProps) {
   const t = useT('app');
@@ -46,7 +49,7 @@ export function ConnectionBanner({
         {status === 'disconnected' && <WifiOff className="w-4 h-4 shrink-0" aria-hidden="true" />}
         {status === 'reconnecting' && <RefreshCw className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />}
         {status === 'connecting' && <RefreshCw className="w-4 h-4 shrink-0 animate-spin" aria-hidden="true" />}
-        <span>{t(`connection.${status}`)}</span>
+        <span>{message ?? t(`connection.${status}`)}</span>
       </div>
 
       {lastUpdateFormatted && (

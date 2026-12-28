@@ -16,6 +16,7 @@
     "connecting": "Connecting",
     "reconnecting": "Reconnecting",
     "disconnected": "Disconnected",
+    "tooMany": "This session has live data in as many tabs as it may. Close another one to see live data here.",
     "lastUpdateAt": "Last update at {time}"
   },
   "nav": {
@@ -1409,6 +1410,11 @@
       "muted": "Sounds muted until {time}",
       "unmute": "Unmute",
       "enable": "Click to enable alarm sounds"
+    },
+    "notify": {
+      "label": "Browser notifications for alarms while this tab is hidden",
+      "blocked": "The browser blocks notifications from this site. Allow them in the browser's settings for the site.",
+      "unsupported": "This browser shows no notifications here."
     },
     "popup": {
       "notification": "{band} alarm: {title}"
