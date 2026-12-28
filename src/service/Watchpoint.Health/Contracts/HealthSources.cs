@@ -315,7 +315,30 @@ public sealed record FileCategorySample(string Category, long UsedBytes, long? Q
 /// <param name="IntegrityIssues">Files whose content does not match their hash, and blobs not found.</param>
 /// <param name="ReplicationBacklog">Files not yet replicated to the other nodes.</param>
 /// <param name="Problem">A health message key when the store has stopped collecting, else null.</param>
-public sealed record FilesSample(IReadOnlyList<FileCategorySample> Categories, int IntegrityIssues, long ReplicationBacklog, string? Problem = null);
+public sealed record FilesSample(IReadOnlyList<FileCategorySample> Categories, int IntegrityIssues, long ReplicationBacklog, string? Problem = null)
+{
+    /// <summary>Gets the files that at most one node of the cluster has, though every node is to have them; null on a single node.</summary>
+    public long? CopiesAlone { get; init; }
+
+    /// <summary>Gets the files that stay on one node because of their size.</summary>
+    public long CopiesLeftOut { get; init; }
+
+    /// <summary>Gets the contents on the disks that belong to no file.</summary>
+    public long Unknown { get; init; }
+
+    /// <summary>Gets the time from which the first of them is removed.</summary>
+    public DateTimeOffset? UnknownUntil { get; init; }
+
+    /// <summary>Gets the nodes that still have content that was deleted.</summary>
+    public IReadOnlyList<OpenPurgesSample> OpenPurges { get; init; } = [];
+}
+
+/// <summary>Deleted files that are still on the disk of a node.</summary>
+/// <param name="Id">The node id.</param>
+/// <param name="Node">Its name.</param>
+/// <param name="Files">How many.</param>
+/// <param name="Removed">The node was removed from the cluster: it will not remove them any more.</param>
+public sealed record OpenPurgesSample(Guid Id, string Node, long Files, bool Removed);
 
 /// <summary>The copies this node keeps of the site's files.</summary>
 /// <param name="Problem">A health message key when it takes none now, else null.</param>

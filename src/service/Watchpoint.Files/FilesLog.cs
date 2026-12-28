@@ -34,6 +34,12 @@ internal static partial class FilesLog
     [LoggerMessage(EventId = 2336, Level = LogLevel.Error, Message = "{Orphans} of {Total} blobs have no file in the database: they are kept. Check the database; to remove them, set Files:AllowLargeSweep to true")]
     public static partial void SweepHeld(ILogger logger, int orphans, int total);
 
+    [LoggerMessage(EventId = 2342, Level = LogLevel.Warning, Message = "{Count} contents in the file directory belong to no file in the database: they are removed after {Until}. After a restored backup, put back what is missing in the database before")]
+    public static partial void UnknownFound(ILogger logger, int count, DateTimeOffset until);
+
+    [LoggerMessage(EventId = 2343, Level = LogLevel.Warning, Message = "Content {Sha256} could not be removed, tried again: {Reason}")]
+    public static partial void NotRemoved(ILogger logger, string sha256, string reason);
+
     [LoggerMessage(EventId = 2331, Level = LogLevel.Error, Message = "Disk free space below minimum")]
     public static partial void DiskFull(ILogger logger);
 

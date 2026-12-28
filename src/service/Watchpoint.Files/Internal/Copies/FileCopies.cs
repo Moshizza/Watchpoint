@@ -26,6 +26,12 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
     /// <summary>How long the nodes may be out of reach of each other before health says so.</summary>
     internal static readonly TimeSpan SilenceAllowed = TimeSpan.FromMinutes(5);
 
+    /// <summary>How long a node waits for news before it looks by itself.</summary>
+    internal static readonly TimeSpan Interval = TimeSpan.FromSeconds(30);
+
+    /// <summary>The first wait after the others could not be reached; it doubles up to <see cref="Interval"/>.</summary>
+    internal static readonly TimeSpan FirstRetry = TimeSpan.FromSeconds(1);
+
     /// <summary>How long one of the nodes that have a content is the one to send it; then it is the turn of the next.</summary>
     private static readonly TimeSpan _turn = TimeSpan.FromMinutes(1);
 
@@ -64,12 +70,18 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
     private bool _askAgain;
     private bool _askFull;
     private bool _arrived;
-    private (long Missing, long TooLarge) _counting;
+    private (long Missing, long TooLarge, long Alone, long LeftOut) _counting;
     private long? _counted;
     private HashSet<NodeId> _nodes = [];
     private string? _store;
 
     private Guid Node => settings.Node.Value;
+
+    /// <summary>
+    /// How long to wait before the next step. Short after a failure: the news that came while the others could not be reached is used up, and without this every
+    /// node would wait its half minute after the other one.
+    /// </summary>
+    public TimeSpan Pause { get; private set; } = Interval;
 
     /// <summary>Looks now instead of at the next interval.</summary>
     public void Wake() => _news.Writer.TryWrite(true);
@@ -168,11 +180,16 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
 
     private List<Guid> Others() => [.. transport.Nodes.Select(n => n.Value).Where(n => n != Node)];
 
+    private IQueryable<FileRecord> Replicated(FilesDbContext db)
+    {
+        var local = ((FileCategories)categories).All().Where(c => !c.Replicated).Select(c => c.Code).ToList();
+        return db.Files.Where(f => !local.Contains(f.Category));
+    }
+
     // Checked, not set aside and not deleted, in any of its files.
     private IQueryable<FileRecord> Copied(FilesDbContext db)
     {
-        var local = ((FileCategories)categories).All().Where(c => !c.Replicated).Select(c => c.Code).ToList();
-        return db.Files.Where(f => f.State == (short)FileState.Available && !f.IntegrityFailed && f.Size <= MaxFileBytes && !local.Contains(f.Category)
+        return Replicated(db).Where(f => f.State == (short)FileState.Available && !f.IntegrityFailed && f.Size <= MaxFileBytes
             && !db.Files.Any(o => o.Sha256 == f.Sha256 && (o.State == (short)FileState.Quarantined || o.IntegrityFailed)));
     }
 
@@ -330,13 +347,25 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
         var sizes = await Lacking(db, from, before).GroupBy(f => f.Size > largest).Select(g => new { TooLarge = g.Key, Files = g.LongCount() }).ToListAsync(ct).ConfigureAwait(false);
         _counting.Missing += sizes.Sum(s => s.Files);
         _counting.TooLarge += sizes.Where(s => s.TooLarge).Sum(s => s.Files);
+
+        // New files get their copies first: they say nothing yet.
+        var members = transport.Members.Select(m => m.Value).ToList();
+        var (oldest, settled) = (from ?? DateTimeOffset.MinValue, before < now - LookAllAfter ? before : now - LookAllAfter);
+        if (members.Count > 1)
+        {
+            _counting.Alone += await Copied(db).Where(f => f.Size <= largest && f.CreatedAt >= oldest && f.CreatedAt < settled
+                && db.Blobs.Count(b => members.Contains(b.Node) && b.Sha256 == f.Sha256 && b.StoredAt != null) < 2).LongCountAsync(ct).ConfigureAwait(false);
+            _counting.LeftOut += await Replicated(db).Where(f => f.Size > MaxFileBytes && f.State == (short)FileState.Available && !f.IntegrityFailed
+                && f.CreatedAt >= oldest && f.CreatedAt < before).LongCountAsync(ct).ConfigureAwait(false);
+        }
+
         _countBefore = from;
         if (from is not null)
         {
             return true;
         }
 
-        status.CopiesTooLarge = _counting.TooLarge;
+        (status.CopiesTooLarge, status.CopiesAlone, status.CopiesLeftOut) = (_counting.TooLarge, _counting.Alone, _counting.LeftOut);
         _counted = _counting.Missing;
         await db.Stores.Where(s => s.Node == Node && s.CopiesMissing != _counting.Missing)
             .ExecuteUpdateAsync(s => s.SetProperty(e => e.CopiesMissing, _counting.Missing), ct).ConfigureAwait(false);
@@ -426,6 +455,7 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
             }
 
             await db.HaveBlobAsync(Node, sha256, time.GetUtcNow(), ct).ConfigureAwait(false);
+            status.Missing.TryRemove(sha256, out _);
         }
         else
         {
@@ -581,15 +611,27 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
 
         if (underway is not null)
         {
-            _silentSince = null;
+            var back = _silentSince is not null;
+            (_silentSince, Pause) = (null, Interval);
             if (status.CopyProblem == FileStoreStatus.CopiesUnreachable)
             {
                 status.CopyProblem = null;
             }
+
+            if (back)
+            {
+                // The others may still wait, and what this node asks for since then they have not heard of.
+                await NotifyAsync(ct).ConfigureAwait(false);
+            }
         }
-        else if (time.GetUtcNow() - (_silentSince ??= time.GetUtcNow()) >= SilenceAllowed)
+        else
         {
-            status.CopyProblem ??= FileStoreStatus.CopiesUnreachable;
+            var again = _silentSince is null ? FirstRetry : 2 * Pause;
+            Pause = again < Interval ? again : Interval;
+            if (time.GetUtcNow() - (_silentSince ??= time.GetUtcNow()) >= SilenceAllowed)
+            {
+                status.CopyProblem ??= FileStoreStatus.CopiesUnreachable;
+            }
         }
 
         return underway;

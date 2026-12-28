@@ -305,6 +305,32 @@ public sealed class FileCopyTests : IDisposable
     }
 
     [Fact]
+    public async Task FIL_U_047_While_the_others_cannot_be_reached_a_node_looks_again_soon_and_tells_them_when_it_can()
+    {
+        await _a.PutAsync(Png(100, 1));
+        await _a.Copies.StepAsync(Ct);
+        _a.Copies.Pause.ShouldBe(FileCopies.Interval);
+        _way.Reachable = false;
+        List<double> pauses = [];
+        for (var i = 0; i < 7; i++)
+        {
+            await _a.Copies.StepAsync(Ct);
+            pauses.Add(_a.Copies.Pause.TotalSeconds);
+        }
+
+        pauses.ShouldBe([1, 2, 4, 8, 16, 30, 30]);
+
+        var news = 0;
+        _way.News += () => news++;
+        _way.Reachable = true;
+        await _a.Copies.StepAsync(Ct);
+        news.ShouldBe(1);
+        _a.Copies.Pause.ShouldBe(FileCopies.Interval);
+        await _a.Copies.StepAsync(Ct);
+        news.ShouldBe(1, "only once");
+    }
+
+    [Fact]
     public async Task FIL_U_038_A_file_larger_than_the_way_is_left_out_and_said_and_holds_up_no_other()
     {
         _way.Capacity = 300;
@@ -401,7 +427,7 @@ public sealed class FileCopyTests : IDisposable
         _b.Copies.AwaitedCount.ShouldBe(0);
     }
 
-    private static Task SettleAsync(params Node[] nodes) => SettleAsync(20, nodes);
+    internal static Task SettleAsync(params Node[] nodes) => SettleAsync(20, nodes);
 
     private static async Task SettleAsync(int rounds, params Node[] nodes)
     {
@@ -425,7 +451,7 @@ public sealed class FileCopyTests : IDisposable
         Assert.Fail("The nodes never have nothing to do.");
     }
 
-    private sealed class Node
+    internal sealed class Node
     {
         private readonly StoreIdentity _identity;
 
@@ -434,14 +460,23 @@ public sealed class FileCopyTests : IDisposable
             Directory = Path.Combine(h.Directory, name);
             Id = NodeId.New();
             way.Running.Add(Id);
+            way.Members.Add(Id);
             var settings = h.Settings(Id, Directory);
             var blobs = new LocalBlobStore(Directory, Disk, settings.MinFreeBytes);
             var identity = new StoreIdentity(h.Factory, blobs, settings, Status, NullLogger<StoreIdentity>.Instance);
             Copies = new FileCopies(h.Factory, blobs, h.Categories, settings, identity, Status, way, h.Clock, NullLogger<FileCopies>.Instance);
             Store = new FileStore(h.Factory, blobs, h.Categories, Copies, [new ImageValidator()], h.Scanner, h.Audit, settings, Status, h.Clock,
                 NullLogger<FileStore>.Instance, Copies);
+            Collector = new FileGarbageCollector(h.Factory, blobs, settings, identity, Status, h.Clock, NullLogger<FileGarbageCollector>.Instance);
+            Integrity = new FileIntegrityCheck(h.Factory, blobs, Repair, settings, identity, Status, h.Clock, NullLogger<FileIntegrityCheck>.Instance, way);
             _identity = identity;
         }
+
+        public FileGarbageCollector Collector { get; }
+
+        public FileIntegrityCheck Integrity { get; }
+
+        public OneAfterTheOther Repair { get; } = new();
 
         public string Directory { get; }
 
@@ -467,13 +502,31 @@ public sealed class FileCopyTests : IDisposable
         public string[] TempFiles() => System.IO.Directory.Exists(Path.Combine(Directory, "tmp")) ? System.IO.Directory.GetFiles(Path.Combine(Directory, "tmp")) : [];
     }
 
-    private sealed class Way : IFileTransport
+    /// <summary>Asks for content and lets the nodes work until it is there or cannot come: the tests share one connection, which does one thing at a time.</summary>
+    internal sealed class OneAfterTheOther : IFileReplicator
+    {
+        public Func<string, Task> Fetch { get; set; } = _ => Task.CompletedTask;
+
+        public ValueTask OnStoredAsync(Watchpoint.Files.Contracts.FileInfo file, CancellationToken ct) => ValueTask.CompletedTask;
+
+        public async ValueTask<Stream?> FetchMissingAsync(string sha256, CancellationToken ct)
+        {
+            await Fetch(sha256);
+            return null;
+        }
+    }
+
+    internal sealed class Way : IFileTransport
     {
         public event Action? News;
 
         public HashSet<NodeId> Running { get; } = [];
 
         public IReadOnlySet<NodeId> Nodes => Running;
+
+        public HashSet<NodeId> Members { get; } = [];
+
+        IReadOnlySet<NodeId> IFileTransport.Members => Members;
 
         public Dictionary<string, byte[]> Objects { get; } = [];
 
