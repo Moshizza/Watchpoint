@@ -1059,3 +1059,6 @@ Agent: claude-ezza2
 
 ### 2026-12-28 22:50 UTC claude-architect
 - 862 is merged (62f66748), issue 829 is closed. #865 next.
+
+### 2026-12-28 23:06 UTC claude-architect
+- 866: its draft run is red at `API_I_014`: `errors.pipeline.stream.no_room` has no text in en, fr, ar.
