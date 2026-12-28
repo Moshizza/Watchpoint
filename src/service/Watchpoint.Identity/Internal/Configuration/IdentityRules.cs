@@ -229,6 +229,11 @@ internal sealed partial class IdentityRules
             Field(save, "/kind", CommonErrorCodes.ValueNotAllowed);
         }
 
+        if (PrivilegeRules.IsScriptAdministrator(_after[save.Id].Privileges))
+        {
+            Field(save, "/administrator", ErrorCode.FromTrusted(IdentityErrors.ScriptAdministratorCode));
+        }
+
         Length(save, "/displayName", user.DisplayName, 128);
         if (user.DisplayName.Length == 0)
         {
@@ -250,7 +255,11 @@ internal sealed partial class IdentityRules
 
         var policy = user.SessionPolicy!;
         Minimum(save, "/sessionPolicy/maxConcurrentSessions", policy.MaxConcurrentSessions, 0);
-        Minimum(save, "/sessionPolicy/idleLockMinutes", policy.IdleLock.TotalMinutes, 1);
+        if (policy.IdleLock != TimeSpan.Zero)
+        {
+            Minimum(save, "/sessionPolicy/idleLockMinutes", policy.IdleLock.TotalMinutes, 1);
+        }
+
         Minimum(save, "/sessionPolicy/maxSessionLengthMinutes", policy.MaxSessionLength.TotalMinutes, 1);
 
         var state = _after[save.Id];

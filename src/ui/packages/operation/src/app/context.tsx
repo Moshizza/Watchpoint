@@ -16,8 +16,6 @@ export interface OperationServices {
   liveStatus: LiveStatusFeed;
   /** Terminal live-stream reasons (`sessionRevoked`, `networkNotAllowed`, `maintenance` …) forwarded by the app's live client. */
   sessionEvents?: SessionEvents;
-  /** Inactivity after which the UI locks and asks for the password again (SessionPolicy.IdleLock); no lock when absent. */
-  idleLockMs?: number;
   /** `panel`: a secondary window (undocked panel) shows its route without the shell's chrome. Default `full`. */
   layout?: 'full' | 'panel';
   /** Navigation requests from the host (desktop: a notification was clicked), opened in the active tab. */

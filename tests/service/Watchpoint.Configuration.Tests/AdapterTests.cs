@@ -140,6 +140,7 @@ public sealed class AdapterTests
         (await ValidateAsync(h, "integrations.connection", 1, """{"name":{"default":"Cameras"},"package":"onvif","settings":{"host":"10.0.0.2"}}""")).ShouldBeEmpty();
         Codes(await ValidateAsync(h, "integrations.connection", 2, """{"name":{"default":"Cameras"},"settings":"text"}""")).ShouldBe(["/package:common.value.required", "/settings:common.value.invalid_format"], ignoreOrder: true);
         (await ValidateAsync(h, "identity.user", 3, """{"login":"Jane.Doe@site","displayName":"Jane Doe","email":"jane@example.com","kind":"person","sessionPolicy":{"maxConcurrentSessions":2,"idleLockMinutes":10,"maxSessionLengthMinutes":480}}""")).ShouldBeEmpty();
+        (await ValidateAsync(h, "identity.user", 3, """{"login":"wall","displayName":"Wall","sessionPolicy":{"maxConcurrentSessions":0,"idleLockMinutes":0,"maxSessionLengthMinutes":480}}""")).ShouldBeEmpty();
         Codes(await ValidateAsync(h, "identity.user", 4, """{"login":"J","displayName":"","passwordHash":"x"}""")).ShouldBe(["/login:common.value.too_short", "/displayName:common.value.too_short", "/passwordHash:common.value.not_allowed"], ignoreOrder: true);
         h.Types.Find("identity.user")!.Module.ShouldBe("Identity");
     }

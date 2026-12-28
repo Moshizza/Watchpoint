@@ -15,7 +15,7 @@ export interface UserRecord {
   phone?: string | null;
   language: string;
   timeZone?: string | null;
-  /** `person` or `template`. */
+  /** `person`, `template`, `script`, `federation` or `breakGlass`. */
   kind: string;
   enabled: boolean;
   administrator: boolean;
@@ -106,6 +106,9 @@ export interface LockoutRecord {
 }
 
 export const isTemplate = (user: Pick<UserRecord, 'kind'>): boolean => user.kind === 'template';
+
+/** What automations act as (AUT §5): never signs in. */
+export const isScript = (user: Pick<UserRecord, 'kind'>): boolean => user.kind === 'script';
 
 /** U8 (IDN §3): an administrator or the break-glass account is changed only by an administrator. */
 export const isProtectedAccount = (user: Pick<UserRecord, 'administrator' | 'kind'>): boolean =>
@@ -323,6 +326,10 @@ export function usersApi(api: ApiClient) {
       get<EffectiveRights>(
         `/api/v1/users/${enc(userId)}/effective?permission=${enc(permission)}${device === undefined || device === '' ? '' : `&device=${enc(device)}`}`,
       ),
+    /** A user that automations act as: it never signs in, so no password. */
+    createScriptUser: async (body: { login: string; displayName: string }) =>
+      (await api.send<UserRecord>('POST', '/api/v1/users', { body: { ...body, kind: 'script', authSource: 'none' } }))
+        .body,
     updateUser: async (user: Pick<UserRecord, 'id' | 'version'>, patch: UserPatch) =>
       (
         await api.send<UserRecord>('PATCH', `/api/v1/users/${enc(user.id)}`, {

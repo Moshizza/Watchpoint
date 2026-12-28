@@ -97,7 +97,7 @@ public enum MfaPolicy
 
 /// <summary>Session policy configuration for a user (spec IDN §4).</summary>
 /// <param name="MaxConcurrentSessions">Max concurrent sessions allowed (0 = unlimited).</param>
-/// <param name="IdleLock">Client-side idle lock timeout.</param>
+/// <param name="IdleLock">How long nobody touches a client before its screen locks; zero: never (a display nobody touches).</param>
 /// <param name="MaxSessionLength">Absolute maximum session length.</param>
 public sealed record SessionPolicy(
     int MaxConcurrentSessions,

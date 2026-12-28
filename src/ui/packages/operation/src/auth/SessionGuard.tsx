@@ -5,6 +5,7 @@ import { useOperation } from '../app/context.tsx';
 import { LockedContext } from '../shared/locked.ts';
 import { readAddressState } from '../shell/address.tsx';
 import { endedByNode } from '../shared/session.ts';
+import { useIdle } from './idle.ts';
 import { IdleLock } from './IdleLock.tsx';
 import { useSession } from './useSession.ts';
 
@@ -25,7 +26,7 @@ export function SessionGuard(props: { children: ReactNode }) {
   const [restored, setRestored] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [endedBy, setEndedBy] = useState<string>();
-  const [locked, setLocked] = useState(false);
+  const { view, open } = useIdle();
   // Whose pages these are: the next person does not get the page of the one before.
   const [of, setOf] = useState(session?.user?.id ?? readAddressState(location.state)?.user);
   if (session?.user?.id !== undefined && session.user.id !== of) {
@@ -80,10 +81,13 @@ export function SessionGuard(props: { children: ReactNode }) {
       </main>
     );
   }
+  if (view === 'unknown') {
+    return null; // A page that starts locked shows nothing before it knows.
+  }
   return (
-    <LockedContext.Provider value={locked}>
+    <LockedContext.Provider value={view !== 'open'}>
       <Fragment key={session.user?.id}>{props.children}</Fragment>
-      <IdleLock locked={locked} onLocked={setLocked} />
+      {view !== 'open' && <IdleLock view={view} onUnlocked={open} />}
     </LockedContext.Provider>
   );
 }

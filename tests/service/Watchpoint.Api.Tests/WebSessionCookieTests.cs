@@ -242,6 +242,8 @@ public sealed class WebSessionCookieTests
 
         public Task<Result<TotpEnrolment>> BeginMfaEnrolmentAsync(string enrolmentToken, ClientContext client, CancellationToken ct) => throw new NotSupportedException();
 
+        public Task<Result<UnlockOutcome>> UnlockAsync(SessionId session, UnlockRequest request, CancellationToken ct) => throw new NotSupportedException();
+
         public Task<Result<StepUpProof>> StepUpAsync(SessionId session, StepUpRequest request, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<Result<WebAuthnCeremony>> BeginStepUpWebAuthnAsync(SessionId session, CancellationToken ct) => throw new NotSupportedException();

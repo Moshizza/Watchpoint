@@ -113,4 +113,6 @@ export const schemas = {
   enrolmentCode: z.string().min(1).max(40),
   password: z.string().min(1).max(1_024),
   body: z.string().max(1_000),
+  /** Epoch milliseconds. */
+  time: z.int().min(0),
 };
