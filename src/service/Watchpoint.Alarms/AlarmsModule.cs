@@ -203,7 +203,8 @@ public static class AlarmsModule
         services.TryAddSingleton(sp => new Internal.Actions.RuleAutomations(sp.GetService<IAlarmAutomations>()));
         services.TryAddSingleton<IAlarmAutomationUses, Internal.Actions.AutomationUses>();
         services.AddSingleton<ILiveTopic>(sp => sp.GetRequiredService<AlarmsTopic>());
-        services.TryAddSingleton<AlarmPopups>();
+        services.TryAddSingleton(sp => new AlarmPopups(sp.GetRequiredService<AlarmRuntime>(), sp.GetRequiredService<Internal.Service.AlarmActionRights>,
+            sp.GetRequiredService<Internal.Actions.AlarmPopupChannel>(), sp.GetRequiredService<TimeProvider>(), sp.GetService<ISessionRegistry>()));
         services.AddSingleton<ILivePopupSource>(sp => sp.GetRequiredService<AlarmPopups>());
         services.AddHostedService<FollowAlarmPopups>();
         services.TryAddSingleton<IAlarmRequestSink, RuntimeSink>();

@@ -4,6 +4,7 @@ import { openDocument, sameContent, type PlanDocument } from './document.ts';
 import type { Stored } from './saver.ts';
 
 export const planType = 'synoptics.document';
+export const smartType = 'synoptics.smartSymbol';
 
 /** A plan as it was read through a draft. */
 export interface PlanRead {
@@ -88,9 +89,20 @@ export async function createPlan(api: ConfigApi, draftId: string, document: Plan
   return draft;
 }
 
-/** Deletes a plan in a draft, as it is there now. */
-export async function deletePlan(api: ConfigApi, draftId: string, id: string): Promise<Draft> {
-  const ref = { type: planType, id };
+/** Writes a smart symbol of the site into a draft, over what is there now. */
+export async function keepSymbol(api: ConfigApi, draftId: string, id: string, content: unknown): Promise<Draft> {
+  const ref = { type: smartType, id };
+  const { target } = await readPlanIn(api, draftId, ref);
+  const { draft } = await api.setEntry(
+    { id: draftId, version: target.version },
+    { ref, operation: target.operation, baseVersion: target.baseVersion, content },
+  );
+  return draft;
+}
+
+/** Deletes a plan, or a smart symbol of the site, in a draft, as it is there now. */
+export async function deletePlan(api: ConfigApi, draftId: string, id: string, type = planType): Promise<Draft> {
+  const ref = { type, id };
   const { target } = await readPlanIn(api, draftId, ref);
   const { draft } = await api.setEntry(
     { id: draftId, version: target.version },

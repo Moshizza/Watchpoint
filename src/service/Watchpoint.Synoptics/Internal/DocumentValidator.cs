@@ -70,6 +70,7 @@ internal sealed class DocumentValidator(
         await BindingsAsync(document, context, ct).ConfigureAwait(false);
         Elements(document, context);
         Warnings(document, context);
+        await SlotsAsync(document, context, ct).ConfigureAwait(false);
         return context.Problems;
     }
 
@@ -479,6 +480,33 @@ internal sealed class DocumentValidator(
             else
             {
                 context.Problems.Add(Error(SynopticErrors.ExpressionInvalid, path + "/expression", args));
+            }
+        }
+    }
+
+    /// <summary>The slots of a smart symbol that an instance leaves empty, by the definition of the plan, else that of the draft or the site.</summary>
+    private static async Task SlotsAsync(JsonElement document, Context context, CancellationToken ct)
+    {
+        var known = Bindings.Items(document, "smartSymbols").GroupBy(d => Bindings.Text(d, "id")!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => (JsonElement?)g.First(), StringComparer.Ordinal);
+        var index = 0;
+        foreach (var element in Bindings.Items(document, "elements"))
+        {
+            var path = "/elements/" + index++ + "/parameters";
+            if (Bindings.Text(element, "type") != "smartSymbolInstance" || Bindings.Text(element, "definition") is not { } id)
+            {
+                continue;
+            }
+
+            if (!known.TryGetValue(id, out var definition))
+            {
+                definition = known[id] = Guid.TryParse(id, out var symbol)
+                    ? (await context.Draft.GetAsync(new ConfigObjectRef(SynopticTypes.SmartSymbol, symbol), ct).ConfigureAwait(false)).Document?.Content : null;
+            }
+
+            foreach (var slot in definition is { } found ? SmartSymbolObjectType.EmptySlots(found, element) : [])
+            {
+                context.Warn(SynopticErrors.SlotEmpty, path, ("slot", slot));
             }
         }
     }

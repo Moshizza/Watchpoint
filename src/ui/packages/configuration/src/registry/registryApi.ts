@@ -255,6 +255,9 @@ export function registryApi(api: ApiClient) {
       get<{ attributes?: unknown }>(`/api/v1/types/${enc(type.id)}/versions/${enc(String(type.version))}`),
     patchDevice: (id: string, patch: Record<string, unknown>, version: number): Promise<ApiAnswer> =>
       api.send('PATCH', `/api/v1/devices/${enc(id)}`, { body: patch, headers: ifMatch(version) }),
+    /** What stands under a device: a reader under its door. */
+    children: (id: string) =>
+      get<RegistryPage<DeviceRecord>>(`/api/v1/devices/${enc(id)}/children?limit=${maxPageSize}`),
     links: (id: string) => get<RegistryPage<LinkRecord>>(`/api/v1/devices/${enc(id)}/links?view=configuration`),
     site: () => get<SiteRecord>('/api/v1/site'),
     locations: () => get<RegistryPage<LocationRecord>>(`/api/v1/locations?limit=${maxPageSize}&view=configuration`),

@@ -22,14 +22,15 @@ internal sealed class AlarmPopups : ILivePopupSource
     private static readonly PopupActionParameters _everyone = new([], []);
 
     private readonly AlarmRuntime _runtime;
-    private readonly AlarmActionRights _rights;
+    private readonly Func<AlarmActionRights> _rights;
     private readonly ISessionRegistry? _sessions;
     private readonly TimeProvider _time;
     private readonly Lock _gate = new();
     private readonly Dictionary<AlarmId, List<Asked>> _asked = [];
     private DateTimeOffset _cleaned;
 
-    public AlarmPopups(AlarmRuntime runtime, AlarmActionRights rights, AlarmPopupChannel actions, TimeProvider time, ISessionRegistry? sessions = null)
+    /// <summary>Follows the alarms from now on; the rights are asked for only when somebody is to see one, so a host without them can start.</summary>
+    public AlarmPopups(AlarmRuntime runtime, Func<AlarmActionRights> rights, AlarmPopupChannel actions, TimeProvider time, ISessionRegistry? sessions = null)
     {
         (_runtime, _rights, _sessions, _time) = (runtime, rights, sessions, time);
         runtime.Raised += OnRaised;
@@ -74,7 +75,7 @@ internal sealed class AlarmPopups : ILivePopupSource
 
     /// <summary>Those who see the alarm, of them the ones the action names, when it names any.</summary>
     private bool Sees(UserId user, WorkstationId? workstation, AlarmPopup popup) =>
-        _rights.Admits(user, workstation, new AlarmAudience(popup.Audience.UserGroups, popup.Audience.Workstations)) && _rights.Sees(user, workstation, Now(popup.Alarm) ?? popup.Alarm);
+        _rights().Admits(user, workstation, new AlarmAudience(popup.Audience.UserGroups, popup.Audience.Workstations)) && _rights().Sees(user, workstation, Now(popup.Alarm) ?? popup.Alarm);
 
     private void OnRaised(Alarm alarm)
     {

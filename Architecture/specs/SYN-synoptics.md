@@ -435,15 +435,28 @@ metres. Both points can be written, so it works by key, and so can the metres of
 
 ## 10. Smart symbols and templates (T6.03)
 
-- Smart symbol definition: a group of elements with **parameters** (`device` slots with type
-  constraints, `text` slots), created from a selection ("make smart symbol" → choose which
-  bindings become parameters); stored in the document (`smartSymbols`) or in the site library
-  (CFG object type `synoptics.smartSymbol`, shared).
-- Instance placement: drop a device on a smart symbol in the library → slots auto-filled from the
-  device and its links (e.g. door → reader child, linked camera) where types match; remaining
-  slots asked in a small form.
-- Templates: new document from template (blank plan, dashboard 12-column, overview map, building
-  overview with zones per child location — generated from REG children).
+- **Definition**: shapes, texts, icons, devices and values with **parameters** (`device` slots, which may name the types that fit, and
+  `text` slots), stored in the document (`smartSymbols`) or in the site library (CFG object type `synoptics.smartSymbol`, shared). It
+  holds no group and no other smart symbol, so there is no circle.
+- **Made** from what is selected, whose groups are laid flat: each device is a slot, once however often it is used, and a text when it is
+  ticked. What a definition cannot hold (another kind of element, a rule, a click…) is named before. The instance takes the place, size,
+  order and layer of what it replaces, as one step; a value keeps its frame, not the size of its letters. Made again in place of
+  another one, its slots keep their names by kind and type; where another one could be meant by a name, the slot says to look; and the dialog says how many plans change with it. Only who may change the plans of the site changes its library: the list of symbols says so (`changesSmart`), and others are not offered it. One of the site is written into the draft
+  before the plan; undo on the plan does not take it back.
+- **Put** on the plan from the list of symbols, or by a device that is dragged or put "as" a smart symbol: the slots are filled from the device, what
+  stands under and above it and its links, where exactly one thing fits a slot that names a type, and are marked as filled by themselves. All are
+  asked in one form; an empty one is refused. An instance is changed in the same form and can be taken apart into elements.
+- **Read**: the answer for a reader has the published definitions of the site that what they see of the plan uses, as `librarySymbols`, which no
+  document may have; those of the plan go before them. A definition that changes is part of what is read, so an open plan is
+  told of it (§7.4). A part whose slot is empty is not drawn; an instance without a definition says that it cannot be shown. The editor draws the
+  definition of the draft when there is one. `GET /api/v1/synoptics/symbols/{id}` → `{ version, document }`, for the editor: signed in and able to open some plan; no operation read (IDN §6.2).
+- **Said by the validation**, as warnings: a slot that an instance does not fill, on the plan (`slot_empty`) and with the number of plans on the symbol
+  (`slot_empty_in_plans`), and deleting one that plans use (`symbol_in_use`). The list of symbols has the number of published plans
+  that use each (`plans`): all of them for who has the right over the plans of the site, else those they may open.
+- **Templates** of a new plan, chosen when it is made: an **empty** one; a **dashboard** (`kind: dashboard`, 12 columns, rows of 80) with a clock,
+  alarms and events, and the counters of its location when it has one; an **overview of a building** with a zone and its name for each
+  place directly under the chosen location that the person may see, whose click opens the plan of that place. They are made once: a place that is added
+  later gets no zone by itself. The columns and rows of a dashboard are the grid of the editor (§9.1). The overview map comes with T6.04.
 
 ## 11. Simulation mode (T6.03)
 
@@ -482,7 +495,8 @@ Errors: `synoptics.document.not_found` (reading). Problems of a draft: `synoptic
 `synoptics.binding.file_missing`, `synoptics.binding.synoptic_missing`, `synoptics.binding.symbol_missing`,
 `synoptics.binding.automation_missing`, `synoptics.binding.property_unknown`, `synoptics.binding.command_invalid`,
 `synoptics.expression.invalid`, `synoptics.url.not_allowed`. Warnings: `synoptics.warning.outside_location`,
-`synoptics.warning.symbols_overlap`, `synoptics.warning.translation_missing`, `synoptics.warning.symbol_too_small`. Later
+`synoptics.warning.symbols_overlap`, `synoptics.warning.translation_missing`, `synoptics.warning.symbol_too_small`, `synoptics.warning.slot_empty`,
+`synoptics.warning.slot_empty_in_plans`, `synoptics.warning.symbol_in_use`, `synoptics.symbol.not_found`. Later
 parts: `synoptics.map.tiles_missing`. Backgrounds: `synoptics.background.unsupported`, `synoptics.background.too_large`.
 
 | EventId | Level | Message |

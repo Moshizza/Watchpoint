@@ -44,6 +44,7 @@ type Field =
   | 'labelsFrom'
   | 'layer'
   | 'layers'
+  | 'librarySymbols'
   | 'location'
   | 'lod'
   | 'max'
@@ -186,7 +187,13 @@ export function readPlan(value: unknown): Plan | undefined {
       maxZoom: num(l.maxZoom, Infinity),
     })),
     elements: records(document.elements).filter(element),
-    smartSymbols: new Map(records(document.smartSymbols).map((s) => [str(s.id) ?? '', records(s.elements)])),
+    // Those of the site come with the answer; what the plan itself holds goes before them.
+    smartSymbols: new Map(
+      [...records(document.librarySymbols), ...records(document.smartSymbols)].map((s) => [
+        str(s.id) ?? '',
+        records(s.elements),
+      ]),
+    ),
     symbolsFrom: num(settings.symbolsFrom, 0.25),
     labelsFrom: num(settings.labelsFrom, 0.6),
   };
