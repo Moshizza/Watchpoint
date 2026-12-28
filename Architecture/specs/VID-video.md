@@ -43,12 +43,12 @@ Watchpoint.Video/
 │   ├── Pictures/PictureService.cs, PictureFiles.cs, Frames.cs (the alarm actions are in Watchpoint.Alarms, `IAlarmVideoActions`)
 │   └── Storage/VideoDbContext.cs (exports)
 ├── VideoModule.cs, VideoLog.cs
-packages/video/src/
-├── player/  VideoPlayer (WebRTC via go2rtc protocol, MSE fallback), StreamSelector (main/sub), DigitalZoom
-├── tiles/   VideoTile, TileGrid, Layouts (1/4/9/16/custom), FullScreen
-├── playback/ Timeline (records, motion, bookmarks), PlaybackControls, SyncGroup, InstantReplay
-├── ptz/     PtzOverlay, ClickToCentre, AreaZoom, PresetsMenu, JoystickAdapter (Gamepad API)
-└── actions/ Snapshot, ExportDialog, BookmarkDialog
+src/ui/packages/operation/src/video/
+├── VideoPlayer, player.ts, connection.ts (WebRTC, MSE), judge of what ends; useCameraStream.ts (requests, capabilities), CameraPlayback (tab of a camera), LinkedVideo
+├── VideoWall, VideoTile, wall.ts (shapes, layouts, preferences)
+├── PlaybackBar, Timeline, line.ts, recording.ts, step.ts (in step)
+├── PtzControls, ptz.ts, picturePoint.ts, JoystickPanel, joystick.ts, useJoystick.ts
+└── SnapshotDialog, BookmarkDialog, ExportDialog, ExportsPage, exports.ts, saveFile.ts
 ```
 
 ## 4. Media gateway (T6.05)

@@ -86,7 +86,7 @@ export interface UserSummary {
 export interface Grant {
   permission: string;
   scope: { everything: boolean; locations?: string[] };
-  constraints?: { requireReason?: boolean; requireStepUp?: boolean; ptzPriority?: number };
+  constraints?: { requireReason?: boolean; requireStepUp?: boolean; requireFourEyes?: boolean; ptzPriority?: number };
 }
 
 export interface LocationSummary {
