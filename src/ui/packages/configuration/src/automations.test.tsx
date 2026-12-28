@@ -6,6 +6,8 @@ import type { AutomationRecord } from './automations/automationTypes.ts';
 import { cameraType, renderAlarms, type AlarmOptions } from './test-support/alarms.tsx';
 import { draftOf, entry as entryOf, problemOf } from './test-support/fixtures.tsx';
 import type { StoredEntry } from './test-support/registry.tsx';
+// Answers of a real node with the simulator: `POST /automations/{id}/test` and `GET /events`.
+import real from './automations/test-run.testdata.json' with { type: 'json' };
 
 const plain = (text: string | null | undefined) => (text ?? '').replace(/[\u2068\u2069]/g, '');
 const named = (text: string) => (name: string) => plain(name) === text;
@@ -253,6 +255,9 @@ describe('the list of automations', () => {
     await addStep(user, 'Steps', 'wait');
     const content = await saved(h, user);
     expect(sent(h).operation).toBe('create');
+    // A person reads `10 s`, the document holds `PT10S`.
+    expect(plain(screen.getByTestId('step-wait').textContent)).toContain('10 s');
+    expect(screen.getByTestId('step-wait').textContent).not.toContain('PT');
     expect(content).toMatchObject({
       key: 'lights',
       enabled: false,
@@ -1054,5 +1059,174 @@ describe('the editor of an automation', () => {
     expect(within(drawing.getByTestId('drawing-step')).getByTestId('field-problems')).toBeDefined();
     expectNoUntranslatedText(screen.getByTestId('drawing'));
     h.unmount();
+  });
+});
+
+describe('the test panel', () => {
+  const forced: AutomationRecord = { id: 'a3', version: 2, canRun: true, document: { ...real.document } };
+  const event = real.events.items[0] as { id: string };
+  const open = async (
+    answer: (body: Record<string, unknown>) => unknown,
+    options: Parameters<typeof render>[0] = {},
+  ) => {
+    const bodies: Record<string, unknown>[] = [];
+    const h = await render({
+      initialEntries: ['/config/automations/a3'],
+      automations: [forced],
+      ...options,
+      routes: {
+        'GET /api/v1/events': () => real.events,
+        'POST /api/v1/automations/{id}/test': ({ body }) => {
+          bodies.push(body as Record<string, unknown>);
+          return answer(body as Record<string, unknown>) as object;
+        },
+        ...options.routes,
+      },
+    });
+    const panel = within(await screen.findByTestId('automation-test'));
+    return { h, bodies, panel, user: userEvent.setup() };
+  };
+  const result = () => screen.getByTestId('test-result');
+
+  it('AUT-U-071 starts a test with an event of the past, and shows what would have happened', async () => {
+    const asked: URLSearchParams[] = [];
+    const { h, bodies, panel, user } = await open(() => real.quiet, {
+      routes: {
+        'GET /api/v1/events': ({ url }) => {
+          asked.push(url.searchParams);
+          return real.events;
+        },
+      },
+    });
+    const start = panel.getByRole('combobox', { name: 'Start it with' });
+    const option = await within(start).findByRole('option', { name: /Door 0001/ });
+    expect(asked[0]?.get('kind')).toBe('doorPosition.forced');
+    expect(Date.parse(asked[0]?.get('to') ?? '') - Date.parse(asked[0]?.get('from') ?? '')).toBe(7 * 86_400_000);
+    await user.selectOptions(start, option);
+    // The event gives the device and the values: nothing else is asked.
+    expect(panel.queryByRole('group', { name: /Device that starts it/ })).toBeNull();
+    await user.click(panel.getByRole('button', { name: 'Test' }));
+    await waitFor(() => {
+      expect(plain(result().textContent)).toContain('Would raise the alarm “Door 0001 forced”.');
+    });
+    expect(bodies).toEqual([{ document: real.document, steps: {}, sampleRecordId: event.id }]);
+    expect(h.stored).toHaveLength(0);
+    expectNoUntranslatedText(screen.getByTestId('automation-test'));
+  });
+
+  it('AUT-U-072 the values by hand are sent by their type, and what each step gives', async () => {
+    const document = {
+      ...real.document,
+      trigger: {
+        kind: 'manual',
+        parameters: [
+          { name: 'floor', type: 'int', required: true },
+          { name: 'loud', type: 'bool' },
+          { name: 'note', type: 'string' },
+        ],
+      },
+    };
+    const { bodies, panel, user } = await open(() => real.locked, {
+      automations: [{ ...forced, document }],
+    });
+    await user.type(await panel.findByRole('spinbutton', { name: 'floor *' }), '3');
+    await user.selectOptions(panel.getByRole('combobox', { name: 'loud' }), 'true');
+    await user.click(panel.getByText('What if a step gives something else?'));
+    const what = (name: string) => panel.getByRole('combobox', { name: named(name) });
+    await user.selectOptions(what('Ask an operator (ask)'), 'Somebody answers yes');
+    await user.selectOptions(what('Send a command (lock)'), 'Takes too long');
+    await user.click(panel.getByRole('button', { name: 'Test' }));
+    await waitFor(() => {
+      expect(bodies).toHaveLength(1);
+    });
+    expect(bodies[0]?.['trigger']).toEqual({ parameters: { floor: 3, loud: true } });
+    expect(bodies[0]?.['steps']).toEqual({
+      ask: { outcome: 'succeeded', answer: 'yes' },
+      lock: { outcome: 'timedOut' },
+    });
+  });
+
+  it('AUT-U-073 the result: steps with their time, way and effect, how it ended, and what was supposed', async () => {
+    let answer: unknown = real.locked;
+    const { panel, user } = await open(() => answer);
+    const test = panel.getByRole('button', { name: 'Test' });
+    await user.click(test);
+    await waitFor(() => {
+      expect(plain(result().textContent)).toContain('Message: Seen to');
+    });
+    const steps = within(within(result()).getByRole('list', { name: 'What the test did' })).getAllByRole('listitem');
+    expect(steps).toHaveLength(real.locked.run.steps.length);
+    expect(plain(steps[1]?.textContent)).toContain('after 1 min');
+    expect(plain(steps[3]?.textContent)).toContain('Yes');
+    expect(plain(steps[4]?.textContent)).toMatch(/lockedDown.* to 1 device: Door 0001\./);
+    const supposed = plain(within(result()).getByRole('region', { name: 'What the test supposed' }).textContent);
+    expect(supposed).toContain('(lock)');
+    expect(supposed).toContain('The devices stay as they are now.');
+
+    answer = real.failed;
+    await user.click(test);
+    await waitFor(() => {
+      expect(plain(result().textContent)).toContain('Failed after 1 min');
+    });
+    expect(plain(result().textContent)).not.toContain('Seen to');
+    expectNoUntranslatedText(result());
+  });
+
+  it('AUT-U-074 the list and the drawing show the steps and the ways of the test', async () => {
+    const { panel, user } = await open(() => real.quiet);
+    await user.click(panel.getByRole('button', { name: 'Test' }));
+    const mark = (at: HTMLElement) => within(at).queryByRole('img', { name: /^Test: step/ });
+    await waitFor(() => {
+      expect(plain(mark(screen.getByTestId('step-check'))?.getAttribute('aria-label'))).toBe('Test: step 4, done');
+    });
+    expect(mark(screen.getByTestId('step-lock'))).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'Drawing' }));
+    const drawing = await screen.findByTestId('drawing', undefined, { timeout: 5000 });
+    await waitFor(() => {
+      expect(within(drawing).getAllByRole('img', { name: /^Test: step/ })).toHaveLength(real.quiet.run.steps.length);
+    });
+  });
+
+  it('AUT-U-075 not without the right to edit; problems and refused values are said; a change makes it old', async () => {
+    const reader = await render({
+      initialEntries: ['/config/automations/a3'],
+      automations: [forced],
+      permissions: ['config.registry.view', 'config.automations.view'],
+    });
+    await screen.findByTestId('automation-identity');
+    expect(screen.queryByTestId('automation-test')).toBeNull();
+    reader.unmount();
+
+    let answer: () => unknown = () => real.wrong;
+    const { h, panel, user } = await open(() => answer());
+    const test = panel.getByRole('button', { name: 'Test' });
+    await user.click(test);
+    await waitFor(() => {
+      expect(plain(result().textContent)).toMatch(/It cannot run like this:.*\(lock\)/);
+    });
+    answer = () =>
+      new Response(JSON.stringify(real.refused), {
+        status: 400,
+        headers: { 'content-type': 'application/problem+json' },
+      });
+    await user.click(test);
+    await panel.findByRole('alert');
+    // Said at the device, and the old result is gone.
+    expect(panel.getByTestId('field-problems')).toBeDefined();
+    expect(result().textContent).toBe('');
+
+    answer = () => real.quiet;
+    await user.click(test);
+    await waitFor(() => {
+      expect(result().textContent).not.toBe('');
+    });
+    expect(plain(result().textContent)).not.toContain('was changed after this test');
+    await user.click(screen.getByRole('checkbox', { name: 'Switched on' }));
+    await waitFor(() => {
+      expect(plain(result().textContent)).toContain('The automation was changed after this test.');
+    });
+    expect(within(screen.getByTestId('step-check')).queryByRole('img', { name: /^Test: step/ })).toBeNull();
+    expect(h.stored).toHaveLength(0);
   });
 });

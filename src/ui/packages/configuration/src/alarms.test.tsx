@@ -2,7 +2,8 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expectNoUntranslatedText } from '@watchpoint/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { proceduresData, renderAlarms, rule } from './test-support/alarms.tsx';
+import type { AlarmRuleRecord, RuleOverrideRecord } from './alarms/alarmApi.ts';
+import { overridesData, proceduresData, renderAlarms, rule, rulesData } from './test-support/alarms.tsx';
 import { draftOf, entry as entryOf, problemOf } from './test-support/fixtures.tsx';
 import { dataTransfer, type StoredEntry } from './test-support/registry.tsx';
 
@@ -36,6 +37,34 @@ afterEach(() => {
 });
 
 describe('alarm rules list', () => {
+  it('UIF-U-071 durations in the summaries of rules and overrides are written for people', async () => {
+    const counted = (id: string, within: string) => ({
+      ...rulesData[1],
+      id,
+      trigger: { type: 'count', kinds: ['doorPosition.forced'], count: 3, within, end: { type: 'manual' } },
+    });
+    const h = await renderAlarms({
+      initialEntries: ['/config/alarm-rules'],
+      draft: draftOf(),
+      rules: [counted('c1', 'PT10S'), counted('c2', 'PT1H30M'), counted('c3', 'PT0.5S')] as AlarmRuleRecord[],
+    });
+    const table = await screen.findByTestId('rules-table');
+    const said = (id: string) => plain(within(within(table).getByTestId(id)).getByTestId('rule-trigger').textContent);
+    await within(table).findByTestId('rule-c1');
+    expect(said('rule-c1')).toMatch(/within 10 s$/);
+    expect(said('rule-c2')).toMatch(/within 1 h 30 min$/);
+    expect(said('rule-c3')).toMatch(/within 0\.5 s$/);
+    h.unmount();
+
+    await renderAlarms({
+      initialEntries: ['/config/alarm-rules/r1'],
+      draft: draftOf(),
+      overrides: [{ ...overridesData[0], startDelay: 'PT45S', endDelay: 'PT2M' }] as RuleOverrideRecord[],
+    });
+    const row = await screen.findByTestId('override-o1');
+    expect(plain(row.textContent)).toContain('45 s2 min');
+  });
+
   it('UIF-U-071 rules list shows translated trigger and scope summaries', async () => {
     await renderAlarms({ initialEntries: ['/config/alarm-rules'], draft: draftOf() });
     const table = await screen.findByTestId('rules-table');
