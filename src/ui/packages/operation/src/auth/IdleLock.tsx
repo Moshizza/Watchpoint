@@ -63,6 +63,7 @@ export function IdleLock(props: { locked: boolean; onLocked(locked: boolean): vo
     }
     document.body.append(cover);
     const uncover = coverPage(cover);
+    cover.querySelector('input')?.focus();
     return () => {
       uncover();
       cover.remove();
@@ -107,7 +108,7 @@ export function IdleLock(props: { locked: boolean; onLocked(locked: boolean): vo
       role="dialog"
       aria-modal="true"
       aria-label={t('lock.title')}
-      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-wp-bg"
+      className="pointer-events-auto fixed inset-0 z-50 flex items-center justify-center bg-wp-bg text-wp-text"
     >
       <div className="w-full max-w-sm space-y-3 rounded-lg border border-wp-border bg-wp-surface p-6">
         <h2 className="text-lg font-semibold">{t('lock.title')}</h2>

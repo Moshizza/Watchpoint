@@ -22,7 +22,20 @@ export function coverPage(cover: HTMLElement): () => void {
   if (document.fullscreenElement) {
     void document.exitFullscreen().catch(() => undefined);
   }
+  // The page listens to keys on the document, e.g. the search and menus: none reaches it.
+  const onlyCover = (event: Event) => {
+    if (!(event.target instanceof Node && cover.contains(event.target))) {
+      event.stopImmediatePropagation();
+    }
+  };
+  const keep = (event: Event) => {
+    event.stopPropagation();
+  };
+  document.addEventListener('keydown', onlyCover, true);
+  cover.addEventListener('keydown', keep);
   return () => {
+    document.removeEventListener('keydown', onlyCover, true);
+    cover.removeEventListener('keydown', keep);
     observer.disconnect();
     for (const [element, { value, priority }] of hidden) {
       element.style.removeProperty('display');

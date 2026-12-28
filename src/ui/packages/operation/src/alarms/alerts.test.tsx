@@ -62,6 +62,7 @@ async function start(
     platform?: Partial<OperationPlatform>;
     permissions?: string[];
     storage?: Record<string, string>;
+    idleLockMs?: number;
     initialEntries?: string[];
     layout?: 'full' | 'panel';
     navigation?: { subscribe(listener: (route: string) => void): () => void };
@@ -74,6 +75,7 @@ async function start(
     routes: { ...base, 'GET /api/v1/me/permissions': () => ({ permissions: options.permissions ?? [] }) },
     platform: { windowChannel: windowBus(), ...options.platform },
     ...(options.storage === undefined ? {} : { storage: options.storage }),
+    ...(options.idleLockMs === undefined ? {} : { idleLockMs: options.idleLockMs }),
     ...(options.layout === undefined ? {} : { layout: options.layout }),
     ...(options.navigation === undefined ? {} : { navigation: options.navigation }),
   });
@@ -251,6 +253,21 @@ describe('alarm pop-ups', () => {
     expect(title.replace(/[⁨⁩]/g, '')).toBe('Critical alarm: Door forced');
     expect(route).toBe('/alarms/x');
     expect(screen.queryByTestId('details-title')).toBeNull();
+  });
+
+  it('UIO-U-151 the OS notification of a locked screen says that there is an alarm, not which', async () => {
+    const showOsNotification = vi.fn();
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    const h = await start({ platform: { kind: 'web', showOsNotification }, idleLockMs: 100 });
+    snapshot(h, []);
+    await screen.findByRole('dialog', { name: 'Session locked' }, { timeout: 2_000 });
+    delta(h, alarm({ id: 'x', band: 'critical', titleKey: 'alarms.title', titleArgs: { name: 'Door forced' } }));
+    await waitFor(() => expect(showOsNotification).toHaveBeenCalledTimes(1));
+    expect(showOsNotification.mock.calls[0]).toEqual([
+      'There is a new alarm. Unlock Watchpoint to see it.',
+      '',
+      '/alarms/x',
+    ]);
   });
 
   it('UIO-U-060 web autoplay banner until first interaction', async () => {

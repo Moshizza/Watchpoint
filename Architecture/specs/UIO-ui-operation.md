@@ -114,7 +114,7 @@ Layout per [desktop client §3.1](../../docs/clients/desktop-client.md#31-main-w
 | Global search (Ctrl+K) | Searches devices (REG text), locations; results grouped; Enter opens |
 | User menu | Language, theme (dark/light/high contrast), time display (user vs site time zone), about (versions), sign out |
 | Connection banner | From `LiveClient` status and REST failures: red banner "Connection to the server lost — reconnecting… Last update 10:41:05"; all live values show a stale marker while disconnected |
-| Session events | `Closing(sessionRevoked)` → sign-in page with message; idle lock (SessionPolicy.IdleLock) → lock overlay requiring password (re-sign-in reusing the session if still valid) |
+| Session events | `Closing(sessionRevoked)` → sign-in page with message; idle lock (SessionPolicy.IdleLock) → lock overlay requiring password (re-sign-in reusing the session if still valid). While it is locked **nothing of the page is on the screen**: everything else in the document is taken off it (also dialogs, menus and what is added meanwhile), full screen ends, video players end (VID §8), no key reaches the page, and an OS notification says that there is an alarm, not which |
 | Preferences | Panel sizes, last route, favourites stored through `platform.storage` per user id |
 
 ## 5. Device explorer (part 1)
