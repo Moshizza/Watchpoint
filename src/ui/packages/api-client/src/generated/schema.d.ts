@@ -423,6 +423,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/automation-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The templates an automation can be made from */
+        get: operations["AutomationTemplates_List"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -5648,6 +5665,14 @@ export interface components {
          * @description Identifier of a automation run (prefix `run`).
          */
         AutomationRunId: string;
+        AutomationTemplate: {
+            key: string;
+            name: components["schemas"]["LocalizedName"];
+            description: components["schemas"]["LocalizedName"];
+            notes: components["schemas"]["LocalizedName"][];
+            asks: components["schemas"]["TemplateAsk"][];
+            document: components["schemas"]["JsonElement"];
+        };
         AvailableDto: {
             command: string;
             parameters: components["schemas"]["JsonElement"];
@@ -9609,6 +9634,18 @@ export interface components {
             /** Format: uuid */
             alarmId: null | string;
         };
+        TemplateAsk: {
+            name: string;
+            kind: string;
+            label: components["schemas"]["LocalizedName"];
+            hint?: null | components["schemas"]["LocalizedName"];
+            /** @default false */
+            optional: boolean;
+            capabilities?: null | string[];
+            default?: null | string;
+            min?: unknown;
+            max?: unknown;
+        };
         TemplateDocument: {
             key: string;
             kind: string;
@@ -11846,6 +11883,71 @@ export interface operations {
             };
             /** @description Problem details (RFC 9457) */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    AutomationTemplates_List: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationTemplate"][];
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

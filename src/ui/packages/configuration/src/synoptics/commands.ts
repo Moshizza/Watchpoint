@@ -213,6 +213,8 @@ export interface PlanBackground {
   readonly file: string;
   readonly kind: 'tiles' | 'svg' | 'image';
   readonly opacity?: number;
+  /** On a white sheet, for a drawing without a ground of its own. */
+  readonly ground?: 'light';
 }
 
 export interface Size {

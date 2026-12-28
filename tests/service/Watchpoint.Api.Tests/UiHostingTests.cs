@@ -46,6 +46,29 @@ public sealed class UiHostingTests : IDisposable
     }
 
     [Fact]
+    public async Task SYN_U_376_The_fonts_and_encodings_of_the_PDF_reader_are_served_and_no_other_unknown_file()
+    {
+        var folder = Path.Combine(_root, "desktop", "assets", "pdfjs-1.0.0");
+        Directory.CreateDirectory(folder);
+        foreach (var name in (string[])["a.pfb", "b.bcmap", "c.wasm2"])
+        {
+            await File.WriteAllBytesAsync(Path.Combine(folder, name), [1, 2, 3], Ct);
+        }
+
+        await using var host = await Start(production: true);
+        foreach (var (name, type) in new[] { ("a.pfb", "application/x-font-type1"), ("b.bcmap", "application/octet-stream") })
+        {
+            using var file = await host.Client.GetAsync($"https://node-1:8443/app/desktop/assets/pdfjs-1.0.0/{name}", Ct);
+            file.StatusCode.ShouldBe(HttpStatusCode.OK, name);
+            file.Content.Headers.ContentType!.MediaType.ShouldBe(type);
+            file.Headers.GetValues("X-Content-Type-Options").ShouldBe(["nosniff"]);
+        }
+
+        (await host.Client.GetAsync("https://node-1:8443/app/desktop/assets/pdfjs-1.0.0/c.wasm2", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await host.Client.GetAsync("https://node-1:8443/app/desktop/assets/pdfjs-1.0.0/", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
     public async Task DSK_U_018_Nothing_outside_the_bundle_and_no_forged_host_in_the_CSP()
     {
         await using var host = await Start(production: true);

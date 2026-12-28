@@ -88,16 +88,21 @@ export function AutomationsPage() {
       error={error}
       toolbar={
         canEdit ? (
-          <button
-            type="button"
-            className={buttonClass}
-            disabled={draft === undefined}
-            onClick={() => {
-              navigate(`/config/automations/${crypto.randomUUID()}?new=1`);
-            }}
-          >
-            {t('config.automations.list.new')}
-          </button>
+          <>
+            <TabLink to="/config/automations/templates" className={buttonClass}>
+              {t('config.automations.templates.open')}
+            </TabLink>
+            <button
+              type="button"
+              className={buttonClass}
+              disabled={draft === undefined}
+              onClick={() => {
+                navigate(`/config/automations/${crypto.randomUUID()}?new=1`);
+              }}
+            >
+              {t('config.automations.list.new')}
+            </button>
+          </>
         ) : null
       }
     >

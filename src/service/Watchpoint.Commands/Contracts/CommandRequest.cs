@@ -26,6 +26,9 @@ public sealed record CommandRequest(CommandTargetSpec Target, CommandPath Path, 
 /// <summary>The target of a request (spec CMD §5).</summary>
 public abstract record CommandTargetSpec
 {
+    /// <summary>The most devices one request can reach (spec CMD §10): a larger one is refused as a whole.</summary>
+    public const int MaxDevices = 5_000;
+
     private CommandTargetSpec()
     {
     }

@@ -1,0 +1,206 @@
+{
+  "key": "lockdown",
+  "name": {
+    "default": "Lock down a building",
+    "translations": {
+      "fr": "Verrouiller un bâtiment",
+      "ar": "إغلاق مبنى بشكل طارئ"
+    }
+  },
+  "description": {
+    "default": "Somebody starts it by hand and somebody confirms it. Then all doors of the place are locked down. An alarm says how many doors did not follow, and a message tells the people you choose.",
+    "translations": {
+      "fr": "Quelqu’un la démarre à la main et quelqu’un la confirme. Toutes les portes du lieu sont alors verrouillées. Une alarme indique combien de portes n’ont pas suivi, et un message prévient les personnes choisies.",
+      "ar": "يبدأها شخص يدويًا ويؤكدها شخص. ثم تُغلق جميع أبواب المكان. ينبّه إنذار إلى عدد الأبواب التي لم تستجب، وتُرسل رسالة إلى من تختارهم."
+    }
+  },
+  "notes": [
+    {
+      "default": "The last command counts: a lockdown that is confirmed after a fire has opened the same doors closes them again, and a fire after a lockdown opens them.",
+      "translations": {
+        "fr": "La dernière commande compte : un verrouillage confirmé après qu’un incendie a ouvert les mêmes portes les referme, et un incendie après un verrouillage les ouvre.",
+        "ar": "الأمر الأخير هو المعتمد: إغلاق طارئ يؤكَّد بعد أن فتح الحريق الأبواب نفسها يغلقها من جديد، وحريق بعد إغلاق طارئ يفتحها."
+      }
+    }
+  ],
+  "asks": [
+    {
+      "name": "location",
+      "kind": "location",
+      "label": {
+        "default": "Building or area whose doors are locked",
+        "translations": {
+          "fr": "Bâtiment ou zone dont les portes sont verrouillées",
+          "ar": "المبنى أو المنطقة التي تُغلق أبوابها"
+        }
+      }
+    },
+    {
+      "name": "confirmers",
+      "kind": "audience",
+      "label": {
+        "default": "Who may confirm it",
+        "translations": {
+          "fr": "Qui peut la confirmer",
+          "ar": "من يمكنه تأكيدها"
+        }
+      }
+    },
+    {
+      "name": "people",
+      "kind": "people",
+      "label": {
+        "default": "Who gets the message",
+        "translations": {
+          "fr": "Qui reçoit le message",
+          "ar": "من يستلم الرسالة"
+        }
+      }
+    }
+  ],
+  "document": {
+    "identity": "${identity}",
+    "location": "${location}",
+    "trigger": {
+      "kind": "manual"
+    },
+    "concurrency": {
+      "policy": "skipIfRunning"
+    },
+    "nodes": [
+      {
+        "id": "sure",
+        "type": "askOperator",
+        "audience": "${confirmers}",
+        "kind": "confirm",
+        "text": {
+          "default": "Lock all doors? Not during a fire: doors that the fire opened would be closed again.",
+          "translations": {
+            "fr": "Verrouiller toutes les portes ? Pas pendant un incendie : les portes ouvertes par l’incendie seraient refermées.",
+            "ar": "هل تُغلق جميع الأبواب؟ ليس أثناء حريق: الأبواب التي فتحها الحريق ستُغلق من جديد."
+          }
+        },
+        "timeout": "PT2M",
+        "default": "no"
+      },
+      {
+        "id": "confirmed",
+        "type": "if",
+        "condition": "steps.sure.answer == 'yes'"
+      },
+      {
+        "id": "notConfirmed",
+        "type": "end",
+        "status": "succeeded",
+        "message": {
+          "$text": {
+            "default": "Not confirmed, nothing was locked",
+            "translations": {
+              "fr": "Non confirmée, rien n’a été verrouillé",
+              "ar": "لم يتم التأكيد، ولم يُغلق شيء"
+            }
+          }
+        }
+      },
+      {
+        "id": "lock",
+        "type": "command",
+        "target": {
+          "selector": {
+            "locationsSubtree": [
+              "${location}"
+            ],
+            "types": [
+              "ac.door"
+            ]
+          }
+        },
+        "command": "doorMode.setMode",
+        "arguments": {
+          "mode": "lockedDown"
+        },
+        "await": "completed",
+        "timeout": "PT15S",
+        "onFailure": "continue"
+      },
+      {
+        "id": "incomplete",
+        "type": "if",
+        "condition": "steps.lock.failed > 0 || steps.lock.succeeded == 0"
+      },
+      {
+        "id": "open",
+        "type": "raiseAlarm",
+        "text": {
+          "$text": {
+            "default": "Lockdown is not complete. Doors locked down: {{steps.lock.succeeded}}, without confirmation: {{steps.lock.failed}}",
+            "translations": {
+              "fr": "Le verrouillage n’est pas complet. Portes verrouillées : {{steps.lock.succeeded}}, sans confirmation : {{steps.lock.failed}}",
+              "ar": "الإغلاق الطارئ غير مكتمل. الأبواب المغلقة: {{steps.lock.succeeded}}، دون تأكيد: {{steps.lock.failed}}"
+            }
+          }
+        },
+        "priority": 100,
+        "onFailure": "continue"
+      },
+      {
+        "id": "tell",
+        "type": "notify",
+        "recipients": "${people}",
+        "subject": {
+          "$text": {
+            "default": "Lockdown",
+            "translations": {
+              "fr": "Verrouillage",
+              "ar": "إغلاق طارئ"
+            }
+          }
+        },
+        "text": {
+          "$text": {
+            "default": "Lockdown. Doors locked down: {{steps.lock.succeeded}}, without confirmation: {{steps.lock.failed}}.",
+            "translations": {
+              "fr": "Verrouillage. Portes verrouillées : {{steps.lock.succeeded}}, sans confirmation : {{steps.lock.failed}}.",
+              "ar": "إغلاق طارئ. الأبواب المغلقة: {{steps.lock.succeeded}}، دون تأكيد: {{steps.lock.failed}}."
+            }
+          }
+        },
+        "priority": "high"
+      }
+    ],
+    "edges": [
+      {
+        "from": "sure",
+        "to": "confirmed"
+      },
+      {
+        "from": "confirmed",
+        "to": "lock",
+        "branch": "then"
+      },
+      {
+        "from": "confirmed",
+        "to": "notConfirmed",
+        "branch": "else"
+      },
+      {
+        "from": "lock",
+        "to": "incomplete"
+      },
+      {
+        "from": "incomplete",
+        "to": "open",
+        "branch": "then"
+      },
+      {
+        "from": "incomplete",
+        "to": "tell",
+        "branch": "else"
+      },
+      {
+        "from": "open",
+        "to": "tell"
+      }
+    ]
+  }
+}

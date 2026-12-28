@@ -14,10 +14,12 @@ import {
   type AutomationRecord,
   type Identity,
 } from './automationTypes.ts';
+import type { AutomationTemplate } from './templates.ts';
 
 export const automationKeys = {
   documents: ['automations', 'documents'] as const,
   identities: ['automations', 'identities'] as const,
+  templates: ['automations', 'templates'] as const,
 };
 
 export function useAutomationRecords() {
@@ -32,6 +34,16 @@ export function useIdentities() {
     queryKey: automationKeys.identities,
     queryFn: async () => (await api.send<Identity[]>('GET', '/api/v1/automations/identities')).body,
     retry: false,
+  });
+}
+
+export function useTemplates(enabled: boolean) {
+  const { api } = useOperation();
+  return useQuery({
+    queryKey: automationKeys.templates,
+    queryFn: async () => (await api.send<AutomationTemplate[]>('GET', '/api/v1/automation-templates')).body,
+    enabled,
+    staleTime: Infinity,
   });
 }
 
