@@ -253,8 +253,11 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
     allow it.
   - Right to left the tiles begin at the right; the picture, the zoom and the mini-map are never mirrored.
 - **Locked screen** (UIO §4.2): every player ends when the screen locks and asks for a new ticket after it.
-- **Linked video**: alarm details and device panels show the device's linked cameras (REG links
-  `cameraViews`) automatically, live by default and "play from alarm time − 10 s" button.
+- **Linked video** (T6.06c, `video/LinkedVideo.tsx`): the details of an alarm (under its actions, which stay in place) and the panel of a device show the cameras that view the
+  device (REG link `cameraViews`), or the device itself when it is one, for `video.live`. Live by themselves; four at once, the others after *Show all*; one that is scrolled out of view has no
+  stream. The page of a camera has the tab *Video* and shows none beside it. It is an extension of the shell: `OperationExtension.deviceContext(deviceId, moment?)`.
+  - **From 10 s before the alarm** (`raisedAt`, camera with recordings, `video.playback`), per camera, and back to live: `POST …/playback` with that start. The picture says the time of the
+    recording in the time zone of the site; it is the time asked for plus how long there were pictures. After a cut a new ticket goes on from there, not from the beginning.
 - **Playback**: timeline (zoomable from 1 min to 7 days) with recordings, motion and bookmarks
   (timeline service, cached per range), play/pause/speed (¼×–16×)/step (when provider supports)/
   go to time; **sync group**: tiles in playback mode can be synchronised (one master clock; other
