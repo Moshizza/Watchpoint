@@ -347,6 +347,8 @@ Sign-in algorithm (a web client the node does not let in, WEB §7, is refused af
 - **The same moment** (T1.20g): another refresh of the same `ClientInstanceId` and kind with that token, at most 10 s after
   its rotation while the successor is unused, or a race lost between nodes, → 409 `identity.refresh.superseded`: no token is
   given and nothing is revoked.
+- A client that **starts** in that moment (a desktop opened again, a page loaded again) asks again every 2 s for 12 s and says
+  that it is connecting; the sign-in form comes only after that (UIO §4.2).
 - **A lost answer** (T1.20g): the node rotated the token and the client did not get the new one. After those 10 s the token of
   before is taken again, for every client kind, only when all of this holds: its direct successor is the newest token of the
   session and was never used; same `ClientInstanceId` and kind; the session is alive, and the user and admission checks pass as

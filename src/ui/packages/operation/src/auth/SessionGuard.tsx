@@ -1,21 +1,27 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { useT } from '@watchpoint/i18n';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { useOperation } from '../app/context.tsx';
 import { endedByNode } from '../shared/session.ts';
 import { IdleLock } from './IdleLock.tsx';
 import { useSession } from './useSession.ts';
 
+/** After this long without an answer the page says that it is connecting. */
+const waitingMs = 300;
+
 /**
- * Keeps the UI behind a session: restores one from the platform's refresh token, sends the user back to the sign-in page
+ * Keeps the UI behind a session: restores one from the platform's refresh token (the page says that it is connecting), sends the user back to the sign-in page
  * when the session ends (revoked, maintenance) and locks the screen after inactivity (spec UIO §4.2).
  */
 export function SessionGuard(props: { children: ReactNode }) {
+  const t = useT('app');
   const { auth, sessionEvents } = useOperation();
   const session = useSession();
   const location = useLocation();
   const navigate = useNavigate();
   const from = location.pathname + location.search;
   const [restored, setRestored] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const [endedBy, setEndedBy] = useState<string>();
   // Whose pages these are: the next person does not get the page of the one before.
   const [of, setOf] = useState(session?.user?.id);
@@ -28,13 +34,20 @@ export function SessionGuard(props: { children: ReactNode }) {
       return;
     }
     let cancelled = false;
-    void auth.getAccessToken().finally(() => {
+    // Mostly the answer is there at once, as after a sign-out: then the page says nothing.
+    const timer = setTimeout(() => {
+      setWaiting(true);
+    }, waitingMs);
+    void auth.resume().finally(() => {
+      clearTimeout(timer);
       if (!cancelled) {
+        setWaiting(false);
         setRestored(true);
       }
     });
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [auth, session, restored]);
 
@@ -55,7 +68,14 @@ export function SessionGuard(props: { children: ReactNode }) {
   );
 
   if (session === undefined) {
-    return !restored ? null : <Navigate to="/sign-in" replace state={{ from, of, reason: endedBy }} />;
+    if (restored) {
+      return <Navigate to="/sign-in" replace state={{ from, of, reason: endedBy }} />;
+    }
+    return !waiting ? null : (
+      <main className="flex min-h-screen items-center justify-center bg-wp-bg p-8 text-wp-text">
+        <p role="status">{t('connection.connecting')}</p>
+      </main>
+    );
   }
   return (
     <>
