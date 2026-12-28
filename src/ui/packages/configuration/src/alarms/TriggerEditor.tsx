@@ -319,7 +319,7 @@ export function ConditionField(props: {
 }
 
 /** Event kinds: the scope's declared events as checkboxes, plus any other kind typed in (system events…). */
-function KindsField(props: {
+export function KindsField(props: {
   label: string;
   value: readonly string[];
   known: readonly string[];

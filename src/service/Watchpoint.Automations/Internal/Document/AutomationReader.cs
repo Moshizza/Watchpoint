@@ -448,7 +448,8 @@ internal static partial class AutomationReader
                 var selector = Selector(s, placeholders: true);
                 if (selector.IsEmpty)
                 {
-                    t.Refuse(CommonErrorCodes.ValueRequired.Value, "selector");
+                    // Never every device because something was left out: the whole site is its top place, chosen on purpose.
+                    t.Refuse(AutomationErrors.TargetUnlimited, "selector");
                 }
 
                 target = new CommandTarget.Several(selector);

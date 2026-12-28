@@ -5,15 +5,18 @@ import { useDrafts } from '../drafts/DraftProvider.tsx';
 import type { Problem } from '../shared/configApi.ts';
 import { buttonClass } from '../shared/Dialog.tsx';
 import { useCodeText } from '../shared/problems.ts';
+import { ArrangeBar } from './ArrangeBar.tsx';
 import { moveBy, remove, setPlan } from './commands.ts';
 import { changeable, rootIds, type PlanDocument, type PlanElement } from './document.ts';
 import { EditorCanvas } from './EditorCanvas.tsx';
 import type { EditorStage } from './editorStage.ts';
 import { GeometryFields } from './GeometryFields.tsx';
 import type { Command, PlanModel } from './history.ts';
+import { commandOf, keyOf } from './keys.ts';
 import { rootsOf } from './picking.ts';
 import { PlanDialog } from './PlanDialog.tsx';
 import type { Session } from './session.ts';
+import { useArrange } from './useArrange.ts';
 
 const arrows: Readonly<Record<string, readonly [number, number]>> = {
   ArrowLeft: [-1, 0],
@@ -92,23 +95,24 @@ export function PlanEditor(props: {
     }
   });
 
+  const arrange = useArrange(session, document, selection, readOnly);
   const removeSelected = () => {
     act('remove', remove(selection));
   };
   const keys = (event: KeyboardEvent) => {
-    const command = event.ctrlKey || event.metaKey;
-    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    const command = commandOf(event);
+    const key = keyOf(event);
     const way = arrows[key];
     let done = true;
-    if (command && key === 'z') {
-      (event.shiftKey ? session.redo : session.undo)();
-    } else if (command && key === 'y') {
-      session.redo();
-    } else if (command && key === 's') {
+    if (command === 'undo' || command === 'redo') {
+      session[command]();
+    } else if (command === 'save') {
       void session.save();
-    } else if (command && key === 'a') {
+    } else if (command === 'all') {
       session.select([...changeable(document, rootIds(document))]);
-    } else if (command || event.altKey) {
+    } else if (command !== undefined) {
+      arrange.run(command);
+    } else if (event.ctrlKey || event.metaKey || event.altKey) {
       done = false;
     } else if (way !== undefined && selection.length > 0 && !readOnly) {
       const by = event.shiftKey ? further : 1;
@@ -184,6 +188,7 @@ export function PlanEditor(props: {
         )}
         <div className="flex flex-1 items-center justify-end gap-2 text-sm">{props.saving}</div>
       </div>
+      <ArrangeBar arrange={arrange} />
       <div className="flex min-h-0 flex-1 gap-3">
         {/* Every key of the drawing has a button or a field too. */}
         <div className="flex min-h-0 min-w-0 flex-1">
@@ -210,7 +215,7 @@ export function PlanEditor(props: {
               className="rounded border border-wp-border bg-wp-surface p-1"
               value={selection}
               onChange={(event) => {
-                session.select([...event.target.selectedOptions].map((option) => option.value));
+                session.select([...event.target.options].flatMap((option) => (option.selected ? [option.value] : [])));
               }}
             >
               {roots.map((element) => (
@@ -221,6 +226,7 @@ export function PlanEditor(props: {
             </select>
           </label>
           <p role="status">{t('config.synoptics.selected', { count: selection.length })}</p>
+          <div role="status">{arrange.lost ? <p>{t('config.synoptics.arrange.lost')}</p> : null}</div>
           {single === undefined ? null : (
             <GeometryFields key={single.id} element={single} item={item} readOnly={locked} onChange={act} />
           )}

@@ -18,6 +18,7 @@ export interface PlanDocument {
   readonly canvas: Readonly<Record<string, unknown>> & { readonly width: number; readonly height: number };
   readonly layers: readonly (Fields & { readonly id: string; readonly locked?: unknown })[];
   readonly elements: readonly PlanElement[];
+  readonly smartSymbols?: unknown;
   readonly [field: string]: unknown;
 }
 
@@ -95,6 +96,13 @@ export const childrenOf = (element: PlanElement): string[] =>
   element.type === 'group' && Array.isArray(element.children)
     ? element.children.flatMap((child) => str(child) ?? []).filter((child) => child !== element.id)
     : [];
+
+/** The element without its lock, as if it had never had one. */
+export function unlocked(element: PlanElement): PlanElement {
+  const free: { -readonly [K in keyof PlanElement]: PlanElement[K] } = { ...element };
+  delete free.locked;
+  return free;
+}
 
 /** The element, and every element inside it; a group that holds itself ends. */
 export function withChildren(document: PlanDocument, ids: Iterable<string>): Set<string> {

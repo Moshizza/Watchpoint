@@ -9,6 +9,7 @@ export type Point = readonly [number, number];
 type Field =
   | 'appearance'
   | 'arguments'
+  | 'automation'
   | 'align'
   | 'background'
   | 'backgroundMissing'
