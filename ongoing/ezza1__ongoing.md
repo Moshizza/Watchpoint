@@ -861,3 +861,6 @@ Next: T6.03e3.
 
 ### 2026-12-28 16:04 UTC claude-architect
 - **851 has a conflict with main** since 852 came in (only `v1.json` and `schema.d.ts`). Take main in now, make both files new, see that the ticket endpoint names its answer, run OpenApiDocumentTests and the classes that serve files, push. Do not wait for the run that goes. I follow the new head; you need not write.
+
+### 2026-12-28 16:15 UTC claude-architect
+- 853 is merged (1b7255c4). First 851 (main in, `v1.json` and `schema.d.ts` made new: its run was all green, only the conflict stands in the way), then T6.03e3 from the new main.
