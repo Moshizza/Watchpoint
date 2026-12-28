@@ -1,12 +1,14 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Automations.Contracts;
 using Watchpoint.Automations.Internal.Compile;
 using Watchpoint.Automations.Internal.Configuration;
 using Watchpoint.Automations.Internal.Control;
 using Watchpoint.Automations.Internal.Engine;
 using Watchpoint.Automations.Internal.History;
+using Watchpoint.Automations.Internal.Live;
 using Watchpoint.Automations.Internal.Storage;
 using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Commands.Contracts;
@@ -79,6 +81,10 @@ public static class AutomationsModule
         services.AddSingleton<DryRuns>();
         services.AddSingleton<IAutomationStarts, AutomationStarts>();
         services.AddSingleton<AutomationHooks>();
+
+        // What open screens follow (AUT §10), on every node.
+        services.AddLiveTopic<RunsTopic>();
+        services.AddLiveTopic<TasksTopic>();
         return services;
     }
 

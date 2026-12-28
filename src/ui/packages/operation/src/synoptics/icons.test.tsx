@@ -35,8 +35,18 @@ describe('the icons of plans', () => {
   it('SYN-U-366 puts a sign on a disc, which lies under it and has a colour or none that is written', () => {
     const source = iconSource(signPath('triangle-alert', '#ff0000', '#ffffff')) ?? '';
     expect(source).toContain('stroke="#ff0000"');
-    expect(source).toMatch(/^<svg [^>]*viewBox="-2 -2 28 28"[^>]*><circle [^>]*fill="#ffffff"[^>]*\/><path/);
+    expect(source).toMatch(/^<svg [^>]*viewBox="-2 -2 28 28"[^>]*><circle [^>]*fill="#ffffff"[^>]*><\/circle><path/);
     expect(iconSource(signPath('ban', '#ff0000', '"><script>'))).not.toContain('<script');
+  });
+
+  it('SYN-U-369 fills the sign of an alarm with its colour, and no other', () => {
+    const alarm = iconSource(signPath('circle-alert', '#ff0000', '#ffffff', true)) ?? '';
+    // The disc of the surface round it, the circle full of the colour, and what is in it in the colour of the surface.
+    expect(alarm).toContain('stroke="#ffffff"');
+    const [disc, circle] = alarm.match(/<circle [^>]*>/g) ?? [];
+    expect(disc).toMatch(/r="14" fill="#ffffff"/);
+    expect(circle).toMatch(/r="10".* fill="#ff0000" stroke="#ff0000"/);
+    expect(iconSource(signPath('info', '#ff0000', '#ffffff'))).not.toContain('fill="#ff0000"');
   });
 
   it('SYN-U-362 is a picture also when the plan asks for it while the page is being drawn', async () => {
