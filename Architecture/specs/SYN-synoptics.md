@@ -330,6 +330,13 @@ are workspaces. Until then a tile says that video is not available and such a li
   editor the write is repeated on the new version, with any other nothing is written and the person chooses between the other version and
   keeping their own as a copy. Without a confirmed lock, or without a draft, nothing is changed or
   written, and unsaved work stays in the editor.
+- **Arranging.** Aligning and distributing go by what is seen (turned elements by the box around them); what is locked counts for the line and
+  stays. The order changes within a layer. A group looks as its elements did, lies where the uppermost was and has all of them on its
+  layer; taken apart they keep place, turn and size. What is locked, or on a locked layer, does not react on the drawing: it is selected in the
+  list, where it can be unlocked.
+- **Copying** stays in the window: from one plan to another with new ids and all bindings, an element on its layer where the plan has it, else on
+  the uppermost free one, a smart symbol with its definition. It does not go through the clipboard of the system, whose content could be
+  anything, and is not given to another person who signs in.
 - A problem of the draft (`/elements/{n}/…`) selects its element, by the document as it was last saved.
 
 ### 9.2 Panels

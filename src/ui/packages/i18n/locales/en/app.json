@@ -1666,7 +1666,30 @@
       "draftGone": "The draft is closed and your last changes are not saved. Choose or create a draft to keep them.",
       "waitsForLock": "Your last changes are kept here and saved when the plan is free again.",
       "mapLater": "Maps cannot be edited yet.",
-      "leaveText": "Your last changes could not be saved. They are lost if you leave."
+      "leaveText": "Your last changes could not be saved. They are lost if you leave.",
+      "arrange": {
+        "title": "Arrange",
+        "copy": "Copy",
+        "cut": "Cut",
+        "paste": "Paste",
+        "duplicate": "Duplicate",
+        "left": "Align left",
+        "centre": "Align centres",
+        "right": "Align right",
+        "top": "Align top",
+        "middle": "Align middles",
+        "bottom": "Align bottom",
+        "across": "Same gaps across",
+        "down": "Same gaps down",
+        "front": "To the front",
+        "forward": "One up",
+        "backward": "One down",
+        "back": "To the back",
+        "group": "Group",
+        "ungroup": "Take the group apart",
+        "lock": "Lock",
+        "unlock": "Unlock"
+      }
     },
     "locks": {
       "heldBy": "Being edited by {user} since {since}: read only.",
