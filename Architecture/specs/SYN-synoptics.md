@@ -331,9 +331,10 @@ are workspaces. Until then a tile says that video is not available and such a li
   keeping their own as a copy. Without a confirmed lock, or without a draft, nothing is changed or
   written, and unsaved work stays in the editor.
 - **Placing.** What is moved goes to the sides and middles of the elements that stay, within 6 pixels of the screen, with a guide that joins the
-  two; else its upper left corner goes to the grid, when it is on. A side that is pulled does the same, but not of what is turned or grows as a
-  whole. Ctrl held during the movement places freely. Grid, its size and snapping belong to the person and are kept on the workstation
-  (`config.synoptics.aids.<userId>`): the format has no place for them in a plan.
+  two; else its upper left corner goes to the grid, when it is on. A side that is pulled does the same. Ctrl held during the movement places freely.
+  Grid, its size (1 or more) and snapping belong to the person and are kept on the workstation
+  (`config.synoptics.aids.<userId>`): the format has no place for them in a plan. The arrow keys do not follow the grid, and
+  nothing snaps when a turned element, one that grows as a whole, or several are resized.
 - **Arranging.** Aligning and distributing go by what is seen (turned elements by the box around them); what is locked counts for the line and
   stays. The order changes within a layer. A group looks as its elements did, lies where the uppermost was and has all of them on its
   layer; taken apart they keep place, turn and size. A name or `visibleWhen` of the group itself

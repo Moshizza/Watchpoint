@@ -13,7 +13,7 @@ const usual: AidSettings = { grid: false, size: 20, snap: true };
 
 export const aidsKey = (userId: string) => `config.synoptics.aids.${userId}`;
 
-const isSize = (value: unknown): value is number => typeof value === 'number' && value > 0 && value <= 10_000;
+const isSize = (value: unknown): value is number => typeof value === 'number' && value >= 1 && value <= 10_000;
 
 /** What was kept, field by field: what cannot be read is as usual. */
 function read(text: string | null | undefined): AidSettings {

@@ -256,10 +256,12 @@ describe('the editor of a plan', () => {
     fireEvent.click(grid());
     fireEvent.change(size(), { target: { value: '25' } });
     fireEvent.blur(size());
-    // Not a size: what was there stays.
-    fireEvent.change(size(), { target: { value: '0' } });
-    fireEvent.blur(size());
-    expect(size()).toHaveProperty('value', '25');
+    // Not a size, or finer than a unit of the plan: what was there stays.
+    for (const value of ['0', '0.5']) {
+      fireEvent.change(size(), { target: { value } });
+      fireEvent.blur(size());
+      expect(size()).toHaveProperty('value', '25');
+    }
     const kept = JSON.parse(app.storage.data.get('config.synoptics.aids.user-1') ?? '{}') as object;
     expect(kept).toEqual({ grid: true, size: 25, snap: true });
     // It is no part of the plan.

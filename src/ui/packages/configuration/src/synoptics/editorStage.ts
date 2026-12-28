@@ -520,6 +520,10 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
       container.style.cursor = 'grabbing';
       return;
     }
+    if (scene.aids !== undefined && (screen.x < rulerSize || screen.y < rulerSize)) {
+      // On a ruler: what lies under it is not seen, so it is not meant.
+      return;
+    }
     const frame = frameOf(drawn, scene.selection);
     const ids = [...changeable(scene.document, scene.selection)];
     if (frame !== undefined && !scene.readOnly && ids.length > 0) {

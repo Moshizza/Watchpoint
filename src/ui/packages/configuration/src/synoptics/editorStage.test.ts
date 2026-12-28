@@ -244,6 +244,20 @@ describe('the drawing in the editor', () => {
     expect(Number(element(s, 1)?.w)).toBeCloseTo(114, 0);
   });
 
+  it('SYN-U-279 a press on a ruler takes nothing that lies hidden under it, and leaves what is selected', () => {
+    // The plan is moved so that its first element lies under both rulers.
+    const s = setup([rect(0, 0), rect(300, 300)], { aids: { snap: false }, selection: ['e1'] });
+    s.stage.panBy(-rulerSize, -rulerSize);
+    // Counted from the corner between the rulers: on the upper one, and on the left one.
+    s.drag([20, -5], [50, 40]);
+    s.drag([-5, 20], [50, 40]);
+    expect(s.scene().selection).toEqual(['e1']);
+    expect(s.changes).toEqual([]);
+    // Beside the rulers it is taken as ever.
+    s.drag([20, 20], [20, 20]);
+    expect(s.scene().selection).toEqual(['e0']);
+  });
+
   it('SYN-U-261 what is locked does not react on the drawing: what lies under it does', () => {
     const s = setup([rect(100, 100), rect(90, 90, { w: 150, h: 150, locked: true })]);
     s.drag([110, 110], [110, 110]);
