@@ -26,6 +26,8 @@ export function planServer(published: Record<string, object>, draft: Draft = dra
     addresses: { items: [], links: [] } as object | Response,
     /** The symbols there are (`GET /synoptics/symbols`). */
     library: { types: [], site: [], smart: [] } as object | Response,
+    /** The published smart symbols (`GET /synoptics/symbols/{id}`). */
+    symbols: {} as Record<string, object>,
     writes: [] as { id: string; operation: string; content: unknown }[],
     /** Somebody changes the draft: another object, or a plan in it. */
     change(id: string, content: unknown, operation: 'create' | 'update' | 'delete' = 'update', type = planType) {
@@ -58,6 +60,10 @@ export function planServer(published: Record<string, object>, draft: Draft = dra
     // Before the plan of any id: the first route that fits answers.
     'GET /api/v1/synoptics/web-addresses': () => server.addresses,
     'GET /api/v1/synoptics/symbols': () => server.library,
+    'GET /api/v1/synoptics/symbols/{id}': ({ params }) => {
+      const document = server.symbols[params['id'] ?? ''];
+      return document === undefined ? problem(404, 'synoptics.symbol.not_found') : { version: 3, document };
+    },
     'GET /api/v1/synoptics/{id}': ({ params }) => {
       const document = published[params['id'] ?? ''];
       return document === undefined ? problem(404, 'synoptics.document.not_found') : { version: 3, document };
@@ -87,12 +93,12 @@ export function planServer(published: Record<string, object>, draft: Draft = dra
         return problem(412, 'common.version.conflict');
       }
       const body = (await request.json()) as {
-        ref: { id: string };
+        ref: { id: string; type: string };
         operation: 'create' | 'update' | 'delete';
         content: unknown;
       };
       server.writes.push({ id: body.ref.id, operation: body.operation, content: body.content });
-      const entry = server.change(body.ref.id, body.content, body.operation);
+      const entry = server.change(body.ref.id, body.content, body.operation, body.ref.type);
       return { draft: server.draft, entry, problems: [] };
     },
   };

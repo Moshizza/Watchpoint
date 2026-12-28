@@ -110,18 +110,16 @@ export function MakeSymbolDialog(props: {
   );
   const isSlot = (i: number) =>
     candidates[i]?.kind === 'device' || texts.has(i) !== (known[i] !== undefined && before.symbol !== undefined);
-  const taken = new Set([...names.values(), ...known.flatMap((one) => one ?? [])].map((one) => one.toLowerCase()));
+  // What is proposed does not change while another name is written.
+  const taken = new Set(known.flatMap((one) => one?.toLowerCase() ?? []));
   const slotNames = candidates.map(({ kind }, i) => {
     if (!isSlot(i)) {
       return '';
     }
-    const said = names.get(i) ?? known[i];
-    if (said !== undefined) {
-      return said;
-    }
-    const free = freeSlotName(kind === 'text' ? 'text' : (devices[i]?.data?.type.id ?? 'device'), taken);
-    taken.add(free.toLowerCase());
-    return free;
+    const proposed =
+      known[i] ?? freeSlotName(kind === 'text' ? 'text' : (devices[i]?.data?.type.id ?? 'device'), taken);
+    taken.add(proposed.toLowerCase());
+    return names.get(i) ?? proposed;
   });
   const used = slotNames.filter((_, i) => isSlot(i));
   const full = name ?? before.symbol?.name ?? {};
