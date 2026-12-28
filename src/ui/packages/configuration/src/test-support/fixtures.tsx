@@ -1,4 +1,5 @@
 import { useT } from '@watchpoint/i18n';
+import { TabLink } from '@watchpoint/operation';
 import { renderOperation, tokens, type Handler, type HarnessOptions } from '@watchpoint/operation/testing';
 import { useParams } from 'react-router';
 import { configurationExtension, createConfigurationExtension } from '../app/ConfigurationApp.tsx';
@@ -37,7 +38,19 @@ export const locations: ConfigObjectType = {
 function LocationEditor() {
   const params = useParams();
   const t = useT('app');
-  return <ObjectEditor objectType={locations} id={params['id'] ?? ''} title={t('config.sections.locations')} />;
+  // As in most editors of the product, the page stays when the address changes to another object.
+  return (
+    <ObjectEditor
+      objectType={locations}
+      id={params['id'] ?? ''}
+      title={t('config.sections.locations')}
+      actions={
+        <span data-testid="next-object">
+          <TabLink to="/config/locations/l2">{t('config.sections.locations')}</TabLink>
+        </span>
+      }
+    />
+  );
 }
 
 function MarksList() {

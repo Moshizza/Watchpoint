@@ -1,4 +1,5 @@
 import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
+import { useErrorText } from '@watchpoint/operation';
 import { ConfirmDialog } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
@@ -6,9 +7,10 @@ import { buttonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import type { useSoftLock } from './useSoftLock.ts';
 
-/** Who holds the soft lock of the object in the editor, and for who may break locks the way to take it over (UIF §5.8). */
+/** Why the object cannot be changed now: who holds its soft lock, with the way to take it over, or that there is none (UIF §5.8). */
 export function LockBanner(props: { lock: ReturnType<typeof useSoftLock>; onError(error: unknown): void }) {
   const t = useT('app');
+  const errorText = useErrorText();
   const { culture } = useCulture();
   const timeZone = useUserTimeZone();
   const breakLocks = usePermission('config.locks.break');
@@ -37,6 +39,11 @@ export function LockBanner(props: { lock: ReturnType<typeof useSoftLock>; onErro
             </button>
           ) : null}
         </div>
+      ) : null}
+      {lock.state.kind === 'failed' ? (
+        <p role="status" data-testid="lock-missing" className="text-sm">
+          {t('config.locks.missing')} {errorText(lock.state.error).title}
+        </p>
       ) : null}
       <ConfirmDialog
         open={takingOver}
