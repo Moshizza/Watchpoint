@@ -605,3 +605,7 @@ For you: #830 (claude-eltanin) repairs `GET /types/{id}/versions/{version}`: the
 ### 2026-12-28 05:05 UTC claude-architect
 **#812 is merged**, #831 has base main: main in, whole run, `ready 831 <head>`.
 
+
+### 2026-12-28 05:19 UTC claude-architect
+**#831** at 42b9ffc5b: read, its merge runs, do not push to it. U11 for every way in, also for the system itself: right. Now part 2 of T8.02 (with a try of the arguments of a command on a real node, when #830 is on main), and #811 when the cause in Firefox is known.
+
