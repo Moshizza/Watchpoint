@@ -115,11 +115,11 @@ public sealed class OpenApiDocumentTests
             .ShouldBeEmpty("their hosts do not see a wrong description: compile ../Watchpoint.Testing.Api/Module/AnswerTypesModule.cs (API §5.7)");
     }
 
-    // 204 has no body; every other good answer has a schema.
+    // 204 has no body, nor has a 202 that names no type (the test hosts compare it); every other good answer has a schema.
     private static bool NamesItsAnswer(JsonElement operation)
     {
         var good = operation.GetProperty("responses").EnumerateObject().Where(r => r.Name.StartsWith('2')).ToList();
-        return good.Count > 0 && good.All(r => r.Name == "204"
+        return good.Count > 0 && good.All(r => r.Name == "204" || (r.Name == "202" && !r.Value.TryGetProperty("content", out _))
             || (r.Value.TryGetProperty("content", out var content) && content.EnumerateObject().Any(c => c.Value.TryGetProperty("schema", out _))));
     }
 

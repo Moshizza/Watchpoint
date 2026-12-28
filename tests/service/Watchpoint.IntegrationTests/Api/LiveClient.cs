@@ -11,7 +11,7 @@ internal sealed class LiveClient : IAsyncDisposable
 {
     private readonly object _lock = new();
     private readonly List<SnapshotMessage> _snapshots = [];
-    private readonly List<DeltaMessage> _deltas = [];
+    private readonly List<(DeltaMessage Message, DateTimeOffset At)> _deltas = [];
     private readonly List<ResyncMessage> _resyncs = [];
     private readonly List<ClosingMessage> _closings = [];
     private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -20,7 +20,7 @@ internal sealed class LiveClient : IAsyncDisposable
     {
         Connection = connection;
         connection.On<SnapshotMessage>("Snapshot", m => Add(_snapshots, m));
-        connection.On<DeltaMessage>("Delta", m => Add(_deltas, m));
+        connection.On<DeltaMessage>("Delta", m => Add(_deltas, (m, DateTimeOffset.UtcNow)));
         connection.On<ResyncMessage>("Resync", m => Add(_resyncs, m));
         connection.On<ClosingMessage>("Closing", m => Add(_closings, m));
         connection.Closed += _ =>
@@ -97,7 +97,16 @@ internal sealed class LiveClient : IAsyncDisposable
     {
         lock (_lock)
         {
-            return [.. _deltas.Where(d => d.SubscriptionId == subscription).SelectMany(d => LiveSerializer.Deserialize<T>(d.ItemsMsgPack).Select(i => (d.Sequence, i)))];
+            return [.. _deltas.Where(d => d.Message.SubscriptionId == subscription).SelectMany(d => LiveSerializer.Deserialize<T>(d.Message.ItemsMsgPack).Select(i => (d.Message.Sequence, i)))];
+        }
+    }
+
+    /// <summary>The items of the deltas of a subscription, each with the time it arrived here.</summary>
+    public List<(DateTimeOffset At, T Item)> Arrivals<T>(string subscription)
+    {
+        lock (_lock)
+        {
+            return [.. _deltas.Where(d => d.Message.SubscriptionId == subscription).SelectMany(d => LiveSerializer.Deserialize<T>(d.Message.ItemsMsgPack).Select(i => (d.At, i)))];
         }
     }
 

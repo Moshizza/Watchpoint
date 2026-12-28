@@ -266,7 +266,7 @@ export function configApi(api: ApiClient) {
     releaseLock: (lockId: string, closing = false) =>
       call<undefined>('DELETE', `/api/v1/config/locks/${enc(lockId)}`, { keepalive: closing }),
     breakLock: (ref: ObjectRef, reason: string) =>
-      call<SoftLock>('POST', `/api/v1/config/locks/${enc(ref.type)}/${enc(ref.id)}/break`, { body: { reason } }),
+      call<undefined>('POST', `/api/v1/config/locks/${enc(ref.type)}/${enc(ref.id)}/break`, { body: { reason } }),
   };
 }
 

@@ -1,11 +1,12 @@
 /**
- * Compares the answer types that the operation UI writes by hand with what the node sends: with answers recorded from a node
+ * Compares the answer types that the two UIs write by hand with what the node sends: with answers recorded from a node
  * (record.spec.ts beside this file), or, for an operation that was not recorded, with the generated types of the API.
  *
  *   node tools/answer-types/compare.mts [answers.json]        (Node 24, after `pnpm install` in src/ui)
  *
  * One line for each request in the code, and under it what does not fit. "NOT SENT" is a name the node does not know. Not a check yet:
- * it finds requests by how they are written (useApiQuery, useApiMutation, `api.request(…) as T`, `get(…)).data as T`).
+ * it finds requests by how they are written (useApiQuery, useApiMutation, `api.request(…) as T`, `get(…)).data as T`,
+ * `api.send<T>(…)`, `call<T>(…)`, `get<T>(…)`).
  */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -13,19 +14,23 @@ import { resolve } from "node:path";
 
 const ui = resolve(import.meta.dirname, "../../src/ui");
 const ts = createRequire(`${ui}/package.json`)("typescript");
-const root = `${ui}/packages/operation`;
+const packages = `${ui}/packages`;
+const parts = ["operation", "configuration"];
 const schemaFile = `${ui}/packages/api-client/src/generated/schema.d.ts`;
 const recorded: Record<string, any> = process.argv[2]
   ? JSON.parse(readFileSync(process.argv[2], "utf8"))
   : {};
 
-const config = ts.getParsedCommandLineOfConfigFile(
-  `${root}/tsconfig.json`,
-  {},
-  { ...ts.sys, onUnRecoverableConfigFileDiagnostic() {} },
+const configs = parts.map((part) =>
+  ts.getParsedCommandLineOfConfigFile(
+    `${packages}/${part}/tsconfig.json`,
+    {},
+    { ...ts.sys, onUnRecoverableConfigFileDiagnostic() {} },
+  ),
 );
-const program = ts.createProgram([...config.fileNames, schemaFile], {
-  ...config.options,
+const files = configs.flatMap((config) => config.fileNames);
+const program = ts.createProgram([...files, schemaFile], {
+  ...configs[0].options,
   noEmit: true,
 });
 const checker = program.getTypeChecker();
@@ -50,6 +55,7 @@ const normal = (path: string) =>
   path
     .split("?")[0]!
     .replace(/\{[^}]*\}/g, "{}")
+    .replace(/([^/])\{\}$/, "$1") // a query that the code adds
     .replace(/\/$/, "");
 const paths = program
   .getSourceFile(schemaFile)
@@ -251,7 +257,15 @@ function requestOf(
             method: text(node.arguments[0]) ?? "?",
             path: text(node.arguments[1]),
           }
-        : undefined;
+        : called === "call" || called.endsWith(".send")
+          ? {
+              type,
+              method: text(node.arguments[0]) ?? "?",
+              path: text(node.arguments[1]),
+            }
+          : called === "get"
+            ? { type, method: "GET", path: text(node.arguments[0]) }
+            : undefined;
   }
   if (!ts.isAsExpression(node)) {
     return undefined;
@@ -274,7 +288,7 @@ function requestOf(
 
 for (const file of program.getSourceFiles()) {
   if (
-    !file.fileName.startsWith(`${root}/src`) ||
+    !parts.some((p) => file.fileName.startsWith(`${packages}/${p}/src`)) ||
     file.fileName.includes("test")
   ) {
     continue;
@@ -283,7 +297,7 @@ for (const file of program.getSourceFiles()) {
     const request = requestOf(node);
     if (request) {
       const line = file.getLineAndCharacterOfPosition(node.getStart()).line + 1;
-      const where = `${file.fileName.slice(root.length + 5)}:${line} ${request.method} ${request.path ?? "(the path is not in the code here)"}`;
+      const where = `${file.fileName.slice(packages.length + 1).replace("/src", "")}:${line} ${request.method} ${request.path ?? "(the path is not in the code here)"}`;
       let type = checker.getTypeFromTypeNode(request.type);
       type = type.symbol?.name === "Promise" ? element(type) : type;
       const path = normal(request.path ?? "");

@@ -23,24 +23,24 @@ public static class SynopticsEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var group = endpoints.MapGroup("/api/v1/synoptics").WithTags("Synoptics").RequirePermission(View);
-        group.MapGet("/", ListAsync).WithPaging().OperationRead().WithName("Synoptics_List").WithSummary("The plans the caller may open");
+        group.MapGet("/", ListAsync).WithPaging().OperationRead().Produces<PageDto<PlanDto>>().WithName("Synoptics_List").WithSummary("The plans the caller may open");
         group.MapGet("/web-addresses", ([FromServices] SynopticsSettings settings) => Results.Json(
                 new WebAddressesDto([.. UrlAllowList.Pages(settings.AllowedUrls).Select(a => a.AbsoluteUri)], settings.AllowedUrls), ApiJson.Options))
             .OperationRead().Produces<WebAddressesDto>().WithName("Synoptics_WebAddresses").WithSummary("The addresses a web page widget may show");
-        group.MapGet("/{id:guid}", GetAsync).OperationRead().WithName("Synoptics_Get").WithSummary("A plan, without what the caller may not see");
-        group.MapGet("/for-location/{id:guid}", ForLocationAsync).OperationRead().WithName("Synoptics_ForLocation")
+        group.MapGet("/{id:guid}", GetAsync).OperationRead().Produces<PlanDocumentDto>().WithName("Synoptics_Get").WithSummary("A plan, without what the caller may not see");
+        group.MapGet("/for-location/{id:guid}", ForLocationAsync).OperationRead().Produces<PlanDto>().WithName("Synoptics_ForLocation")
             .WithSummary("The plan of the location, or of the nearest one above");
-        group.MapGet("/for-device/{id:guid}", ForDeviceAsync).OperationRead().WithName("Synoptics_ForDevice").WithSummary("The plans that show the device");
-        group.MapGet("/{id:guid}/thumbnail", ThumbnailAsync).OperationRead().WithName("Synoptics_Thumbnail").WithSummary("A small picture of the plan's background");
+        group.MapGet("/for-device/{id:guid}", ForDeviceAsync).OperationRead().Produces<PageDto<PlanDto>>().WithName("Synoptics_ForDevice").WithSummary("The plans that show the device");
+        group.MapGet("/{id:guid}/thumbnail", ThumbnailAsync).OperationRead().Produces(StatusCodes.Status200OK, contentType: "image/png").WithName("Synoptics_Thumbnail").WithSummary("A small picture of the plan's background");
 
         // Editors with no device rights need these too: each answers by the file's own rule.
         var shared = endpoints.MapGroup("/api/v1/synoptics").WithTags("Synoptics").RequireAuthentication();
-        shared.MapGet("/tiles/{fileId:guid}", PyramidAsync).OperationRead().WithName("Synoptics_Tiles").WithSummary("The size and levels of a tiled background");
-        shared.MapGet("/tiles/{fileId:guid}/{z:int}/{x:int}/{y:int}.png", TileAsync).OperationRead().WithName("Synoptics_Tile").WithSummary("One tile");
-        shared.MapGet("/symbols", SymbolsAsync).OperationRead().WithName("Synoptics_Symbols").WithSummary("The symbols to choose from");
+        shared.MapGet("/tiles/{fileId:guid}", PyramidAsync).OperationRead().Produces<PyramidDto>().WithName("Synoptics_Tiles").WithSummary("The size and levels of a tiled background");
+        shared.MapGet("/tiles/{fileId:guid}/{z:int}/{x:int}/{y:int}.png", TileAsync).OperationRead().Produces(StatusCodes.Status200OK, contentType: "image/png").WithName("Synoptics_Tile").WithSummary("One tile");
+        shared.MapGet("/symbols", SymbolsAsync).OperationRead().Produces<SymbolsDto>().WithName("Synoptics_Symbols").WithSummary("The symbols to choose from");
 
         var editing = endpoints.MapGroup("/api/v1/synoptics").WithTags("Synoptics").RequirePermission("config.synoptics.edit");
-        editing.MapPost("/backgrounds", BackgroundAsync).ConfigurationEndpoint().WithName("Synoptics_ProcessBackground")
+        editing.MapPost("/backgrounds", BackgroundAsync).ConfigurationEndpoint().AnswersJob().WithName("Synoptics_ProcessBackground")
             .WithSummary("Makes an uploaded file a background, as a job");
         return endpoints;
     }

@@ -92,7 +92,7 @@ public sealed class ClusterModule : IWatchpointModule
         catch (InvalidOperationException)
         {
             // The registry is not loaded yet: wait for it before joining.
-            return "registry";
+            return Watchpoint.Cluster.ClusterModule.RegistryNotLoaded;
         }
     };
 }
