@@ -357,7 +357,7 @@ function useActionText(): (entry: AuditEntry) => string {
 function useObjectText(): (object: AuditEntry['objects'][number]) => string {
   const t = useT('app');
   return ({ type, id, label, deleted }) =>
-    label === null ? (id ?? type) : deleted === true ? t('config.audit.deletedObject', { name: label }) : label;
+    label == null ? (id ?? type) : deleted === true ? t('config.audit.deletedObject', { name: label }) : label;
 }
 
 /** The detail drawer: actor, objects with links, reason, details as a JSON tree and their diff when they hold one. */

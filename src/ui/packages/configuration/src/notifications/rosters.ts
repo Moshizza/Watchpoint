@@ -9,7 +9,7 @@ export type Weekday = (typeof weekdays)[number];
 
 /** A weekly shift; an end that is not after the start is on the next day (NOT §10). */
 export interface RosterShift {
-  days: Weekday[];
+  days?: Weekday[] | null;
   start: string;
   end: string;
 }
@@ -20,7 +20,7 @@ export interface RosterEntry {
   ranges?: RosterShift[] | null;
   from?: string | null;
   to?: string | null;
-  recipients: Recipient[];
+  recipients?: Recipient[] | null;
 }
 
 export interface RosterRecord {
@@ -151,7 +151,7 @@ export function swapEntry(entries: readonly RosterEntry[], day: string): RosterE
   for (const shift of entries.flatMap((entry) =>
     entry.from == null && entry.to == null ? (entry.ranges ?? []) : [],
   )) {
-    if (shift.days.includes(weekdayOf(day))) {
+    if (shift.days?.includes(weekdayOf(day))) {
       // The dates say on which days; so it stays right when they are made longer.
       shifts.set(`${shift.start}-${shift.end}`, { days: [...weekdays], start: shift.start, end: shift.end });
     }

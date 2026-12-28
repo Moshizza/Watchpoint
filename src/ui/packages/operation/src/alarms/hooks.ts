@@ -215,7 +215,10 @@ export function useDeviceAlarmHistory(deviceId: string) {
           ...from,
           ...(next === undefined ? {} : { cursor: next.cursor }),
         };
-        const page = (await get('/api/v1/history/alarms', { params: { query } })).data as Omit<HistoryPage, 'range'>;
+        const page = (await get('/api/v1/history/alarms', { params: { query } })).data as Omit<
+          HistoryPage,
+          'range' | 'limitedFrom'
+        >;
         return { ...page, range: from, limitedFrom };
       };
       try {

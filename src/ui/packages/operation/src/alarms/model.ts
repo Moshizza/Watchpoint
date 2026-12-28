@@ -53,9 +53,9 @@ export interface AlarmItem {
   procedureId: string | null;
   escalationLevel: number;
   /** Display names, as the server knows them now; null for nobody, and for an unknown or deleted user. */
-  acknowledgedByName: string | null;
-  ownerUserName: string | null;
-  ownerGroupName: string | null;
+  acknowledgedByName?: string | null;
+  ownerUserName?: string | null;
+  ownerGroupName?: string | null;
   /** The reader holds the right to acknowledge it (ALM §7.3). */
   mayAcknowledge: boolean;
   /** The alarm left the subscriber's filter (closed, or no longer matching). */

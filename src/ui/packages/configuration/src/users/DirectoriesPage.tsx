@@ -350,13 +350,13 @@ function LdapFields(props: { value: LdapSettings; secret: ReactNode; onChange(va
         <Choice
           label={label('groupMembership')}
           path="/ldap/groupMembership"
-          value={value.groupMembership}
+          value={value.groupMembership ?? 'memberOf'}
           options={membershipModes.map((mode) => ({ value: mode, label: label(`memberships.${mode}`) }))}
           onChange={(groupMembership) => {
             onChange({ ...value, groupMembership });
           }}
         />
-        {value.groupMembership === 'memberOf' ? null : (
+        {(value.groupMembership ?? 'memberOf') === 'memberOf' ? null : (
           <TextField
             label={label('groupSearchBase')}
             path="/ldap/groupSearchBase"

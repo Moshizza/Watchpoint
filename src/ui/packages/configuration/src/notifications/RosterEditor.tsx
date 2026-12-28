@@ -44,10 +44,10 @@ function Shifts(props: {
             <label key={day} className="flex items-center gap-1">
               <input
                 type="checkbox"
-                checked={shift.days.includes(day)}
+                checked={shift.days?.includes(day) ?? false}
                 onChange={(event) => {
                   set(index, {
-                    days: weekdays.filter((d) => (d === day ? event.target.checked : shift.days.includes(d))),
+                    days: weekdays.filter((d) => (d === day ? event.target.checked : shift.days?.includes(d))),
                   });
                 }}
               />
@@ -129,7 +129,7 @@ function Entry(props: { parts: EditorParts; index: number; entry: RosterEntry })
       <RecipientsField
         label={t('config.notifications.rosters.people')}
         testId={`entry-${String(index)}-people`}
-        recipients={entry.recipients}
+        recipients={entry.recipients ?? []}
         kinds={['user', 'contact']}
         onChange={(recipients) => {
           set({ recipients: recipients as Recipient[] });
