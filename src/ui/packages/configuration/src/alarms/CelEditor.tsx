@@ -220,6 +220,20 @@ export function CelEditor(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load]);
 
+  // Escape closes the editor's own suggestions: a dialog around it would close with everything that was written.
+  useEffect(() => {
+    const element = container.current;
+    const keep = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+      }
+    };
+    element?.addEventListener('keydown', keep);
+    return () => {
+      element?.removeEventListener('keydown', keep);
+    };
+  }, []);
+
   // A value set from outside (the condition builder, a reload) replaces the editor's text.
   useEffect(() => {
     if (ready && editor.current !== undefined && editor.current.getValue() !== props.value) {

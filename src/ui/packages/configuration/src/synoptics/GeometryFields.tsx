@@ -5,22 +5,31 @@ import { fieldClass } from '../registry/fields.tsx';
 import { isUniform, moveBy, pull, rotateBy, sizingOf } from './commands.ts';
 import type { PlanElement } from './document.ts';
 import type { Command } from './history.ts';
+import { numberFrom } from './numbers.ts';
 import { frameOf, onFrame } from './picking.ts';
 
 /** A number that is taken over when it is confirmed with Enter or left; what is no number goes back to what it was. */
-function NumberField(props: { label: string; value: number; disabled: boolean; onChange(value: number): void }) {
+export function NumberField(props: {
+  label: string;
+  value: number;
+  disabled: boolean;
+  inline?: boolean;
+  onChange(value: number): void;
+}) {
   const [typed, setTyped] = useState<string | undefined>(undefined);
   const id = useId();
   const take = () => {
-    const value = Number(typed);
+    const value = numberFrom(typed ?? '');
     setTyped(undefined);
-    if (typed !== undefined && typed.trim() !== '' && Number.isFinite(value) && value !== props.value) {
+    if (value !== undefined && value !== props.value) {
       props.onChange(value);
     }
   };
   return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id}>{props.label}</label>
+    <div className={props.inline === true ? 'flex items-center gap-2' : 'flex flex-col gap-1'}>
+      <label htmlFor={id} className="whitespace-nowrap">
+        {props.label}
+      </label>
       <input
         id={id}
         inputMode="decimal"

@@ -25,18 +25,24 @@ public sealed partial class ModuleConfigIntegrationTests
         var admin = await UserAsync(node, "admin1", administrator: true);
         var viewer = await UserAsync(node, "viewer", administrator: false);
         var nobody = await UserAsync(node, "nobody", administrator: false);
-        var (robot, automation) = (Guid.CreateVersion7(), Guid.CreateVersion7());
-        await PublishAsync(node, admin, ("identity.user", robot, EntryOperation.Create, """{"login":"robot","displayName":"Robot","kind":"script","authSource":"none"}"""));
-        await PublishAsync(node, admin, ("automations.automation", automation, EntryOperation.Create,
-            $$$"""{"key":"night","name":{"default":"Night"},"enabled":false,"identity":"{{{robot}}}","trigger":{"kind":"manual"},"concurrency":{"policy":"parallel"},"nodes":[{"id":"done","type":"end"}],"edges":[]}"""));
-        async Task GrantAsync(UserId user, params string[] permissions) => await node.Services.GetRequiredService<IGrantStore>().ReplaceAsync(user, [.. permissions.Select(p =>
-            new RightGrant(RightGrantId.New(), user, PermissionCode.FromTrusted(p), GrantScope.All, null, GrantConstraints.None, new GrantSource.Manual(), DateTimeOffset.UtcNow, admin))], Ct);
-        await GrantAsync(viewer, "config.automations.view");
         async Task<HttpClient> ClientAsync(string login, ClientKind kind = ClientKind.Desktop) => new HttpClient { BaseAddress = node.BaseAddress }
             .WithToken(((SignInOutcome.Signed)(await SignInAsync(node, login, kind)).Value).Tokens.AccessToken);
 
-        // The document comes as it was published, also when it is switched off.
+        async Task GrantAsync(UserId user, params string[] permissions) => await node.Services.GetRequiredService<IGrantStore>().ReplaceAsync(user, [.. permissions.Select(p =>
+            new RightGrant(RightGrantId.New(), user, PermissionCode.FromTrusted(p), GrantScope.All, null, GrantConstraints.None, new GrantSource.Manual(), DateTimeOffset.UtcNow, admin))], Ct);
+        // As the page of the users makes one, by somebody who is no administrator.
         using var http = await ClientAsync("viewer");
+        await GrantAsync(viewer, "config.users.edit", "config.rights.edit");
+        var made = await http.PostAsJsonAsync("/api/v1/users", new { login = "robot", displayName = "Robot", kind = "script", authSource = "none" }, Ct);
+        made.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var robot = (await made.Content.ReadFromJsonAsync<JsonElement>(ApiJson.Options, Ct)).GetProperty("id").GetGuid();
+        var automation = Guid.CreateVersion7();
+        await PublishAsync(node, admin, ("automations.automation", automation, EntryOperation.Create,
+            $$$"""{"key":"night","name":{"default":"Night"},"enabled":false,"identity":"{{{robot}}}","trigger":{"kind":"manual"},"concurrency":{"policy":"parallel"},"nodes":[{"id":"done","type":"end"}],"edges":[]}"""));
+
+        await GrantAsync(viewer, "config.automations.view");
+
+        // The document comes as it was published, also when it is switched off.
         var listed = (await http.GetFromJsonAsync<JsonElement>("/api/v1/automations/documents", ApiJson.Options, Ct)).EnumerateArray().ShouldHaveSingleItem();
         listed.GetProperty("id").GetGuid().ShouldBe(automation);
         listed.GetProperty("canRun").GetBoolean().ShouldBeTrue();
@@ -49,8 +55,10 @@ public sealed partial class ModuleConfigIntegrationTests
         // Who may only look needs no list of the script users.
         (await http.GetAsync("/api/v1/automations/identities", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         await GrantAsync(viewer, "config.automations.view", "config.automations.edit");
-        var identity = (await http.GetFromJsonAsync<JsonElement>("/api/v1/automations/identities", ApiJson.Options, Ct)).EnumerateArray()
-            .Single(u => u.GetProperty("id").GetGuid() == robot);
+        // "Alarm actions", which the node made for itself, is not among them.
+        node.Services.GetRequiredService<IUserDirectory>().FindByLogin(BuiltInUsers.AlarmActions).IsSuccess.ShouldBeTrue();
+        var identity = (await http.GetFromJsonAsync<JsonElement>("/api/v1/automations/identities", ApiJson.Options, Ct)).EnumerateArray().ShouldHaveSingleItem();
+        identity.GetProperty("id").GetGuid().ShouldBe(robot);
         (identity.GetProperty("name").GetString(), identity.GetProperty("usable").GetBoolean()).ShouldBe(("Robot", true));
 
         // Nobody else: neither without a sign-in, nor without the right.

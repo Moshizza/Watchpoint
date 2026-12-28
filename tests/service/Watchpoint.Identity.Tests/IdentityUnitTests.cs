@@ -64,6 +64,34 @@ public sealed class IdentityUnitTests : IDisposable
     }
 
     [Fact]
+    public async Task IDN_U_203_A_script_user_cannot_sign_in_whatever_is_stored_for_it()
+    {
+        const string password = "ValidPassword123!";
+        var auth = _harness.CreateAuthService();
+        var client = new ClientContext(ClientKind.Desktop, "inst1");
+        (await _harness.UserDirectory.CreateAsync(new NewUser(Login: "person1", DisplayName: "Person"), password, _systemCtx, Ct)).IsSuccess.ShouldBeTrue();
+        var script = (await _harness.UserDirectory.CreateAsync(new NewUser(Login: "robot1", DisplayName: "Robot", Kind: UserKind.Script), password, _systemCtx, Ct)).Value;
+        _harness.UserDirectory.Get(script).Value.AuthSource.ShouldBe(AuthSource.None);
+
+        // As if the row had been written by hand: a local account with a password that is right.
+        await using (var db = await _harness.DbFactory.CreateDbContextAsync(Ct))
+        {
+            var hash = (await db.Users.SingleAsync(u => u.LoginNorm == "person1", Ct)).PasswordHash;
+            hash.ShouldNotBeNull();
+            var row = await db.Users.AsTracking().SingleAsync(u => u.Id == script, Ct);
+            (row.AuthSource, row.PasswordHash) = (nameof(AuthSource.Local), hash);
+            await db.SaveChangesAsync(Ct);
+        }
+
+        await _harness.UserCache.RefreshAsync(Ct);
+        _harness.UserDirectory.Get(script).Value.AuthSource.ShouldBe(AuthSource.Local);
+        (await auth.SignInLocalAsync(new SignInRequest("person1", password, client), Ct)).IsSuccess.ShouldBeTrue();
+        var refused = await auth.SignInLocalAsync(new SignInRequest("robot1", password, client), Ct);
+        refused.IsSuccess.ShouldBeFalse();
+        refused.Error.Code.Value.ShouldBe("identity.signin.invalid_credentials");
+    }
+
+    [Fact]
     public async Task IDN_U_003_Last_administrator_protected()
     {
         // Create single admin

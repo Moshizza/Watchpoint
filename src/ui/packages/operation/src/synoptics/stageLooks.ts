@@ -175,6 +175,26 @@ export function createStageLooks({ options, pictures, elements, drawn, isShown }
         );
       }
     }
+    if (item.range !== undefined && frame?.draw === 'rect') {
+      // The whole way, and over it what is reached.
+      const way = { fill: options.colour('muted'), opacity: 0.3 };
+      const reached = { fill: look.level?.colour ?? options.colour('accent') };
+      const part = look.level?.part ?? 0;
+      if (item.type === 'bar') {
+        const at = { x: 4, y: 20, height: Math.max(4, frame.h - 24) };
+        added.push(new Konva.Rect({ ...at, width: frame.w - 8, ...way }));
+        if (part > 0) {
+          added.push(new Konva.Rect({ ...at, width: part * (frame.w - 8), ...reached }));
+        }
+      } else {
+        const radius = Math.max(4, Math.min(frame.w / 2, frame.h) - 4);
+        const at = { x: frame.w / 2, y: frame.h - 4, innerRadius: radius * 0.7, outerRadius: radius, rotation: 180 };
+        added.push(new Konva.Arc({ ...at, angle: 180, ...way }));
+        if (part > 0) {
+          added.push(new Konva.Arc({ ...at, angle: part * 180, ...reached }));
+        }
+      }
+    }
     if (look.badge !== undefined) {
       added.push(
         new Konva.Text(set({ x: 12, y: -24, text: look.badge, fontSize: 12, fill: options.colour('text'), direction })),

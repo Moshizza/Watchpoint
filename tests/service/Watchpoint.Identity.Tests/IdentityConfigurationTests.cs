@@ -82,6 +82,31 @@ public sealed class IdentityConfigurationTests : IDisposable
     }
 
     [Fact]
+    public async Task IDN_U_204_A_script_user_never_becomes_an_administrator()
+    {
+        const string code = IdentityErrors.ScriptAdministratorCode;
+        var admin = await AdminAsync("admin");
+        var context = new ChangeContext(admin, "test");
+        void Refused(Error error) => error.FieldErrors.ShouldHaveSingleItem().Code.Value.ShouldBe(code);
+
+        // Directly, also by an administrator and by the system.
+        Refused((await _directory.CreateAsync(new NewUser("robot", "Robot", Kind: UserKind.Script, Administrator: true), null, context, Ct)).Error);
+        Refused((await _directory.CreateAsync(new NewUser("robot", "Robot", Kind: UserKind.Script, Administrator: true), null, new ChangeContext(null, "test"), Ct)).Error);
+        var robot = (await _directory.CreateAsync(new NewUser("robot", "Robot", Kind: UserKind.Script), null, context, Ct)).Value;
+        Refused((await _directory.UpdateAsync(robot, new UserUpdate(Administrator: true), _directory.Get(robot).Value.Version, context, Ct)).Error);
+        var boss = await AdminAsync("boss");
+        Refused((await _directory.UpdateAsync(boss, new UserUpdate(Kind: UserKind.Script), _directory.Get(boss).Value.Version, context, Ct)).Error);
+
+        // By a draft: a new one, one there is, and an administrator who would become one.
+        (await ErrorsAsync(admin, Create(UserId.New(), new NewUser("other", "Other", Kind: UserKind.Script, Administrator: true)))).ShouldBe([code]);
+        (await ErrorsAsync(admin, Update(robot, u => u with { Administrator = true }))).ShouldBe([code]);
+        (await ErrorsAsync(admin, Update(boss, u => u with { Kind = UserKind.Script }))).ShouldBe([code]);
+        (await PublishAsync(admin, Update(robot, u => u with { Administrator = true }))).IsSuccess.ShouldBeFalse();
+        _directory.Get(robot).Value.Administrator.ShouldBeFalse();
+        (await ErrorsAsync(admin, Update(robot, u => u with { DisplayName = "Robot 2" }))).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task IDN_U_150_The_last_administrator_is_judged_on_all_the_changes_together()
     {
         var one = await AdminAsync("one");

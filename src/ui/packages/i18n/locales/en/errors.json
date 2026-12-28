@@ -479,6 +479,7 @@
       "self_change_forbidden": "You cannot change your own administrator, enabled or kind settings.",
       "external_account": "This account signs in through a directory or provider: it has no Watchpoint password.",
       "no_password": "An administrator must set a password for {login}: until then this account cannot sign in.",
+      "script_administrator": "A script user cannot be an administrator: give it the rights that it needs.",
       "login_invalid": "A login name has 2 to 64 letters, digits or the characters . _ @ -"
     },
     "webauthn": {
@@ -1171,7 +1172,7 @@
       "not_published": "This device is not published yet. Publish it first, then the automation."
     },
     "identity": {
-      "unusable": "{reason, select, not_script {The automation can only act as a script user, not as a person.} disabled {The script user of the automation is disabled or not valid now.} other {The script user of the automation does not exist.}}",
+      "unusable": "{reason, select, not_script {The automation can only act as a script user, not as a person.} reserved {This user belongs to Watchpoint itself. Choose a script user of your own.} disabled {The script user of the automation is disabled or not valid now.} other {The script user of the automation does not exist.}}",
       "missing_rights": "{identity} is not allowed to do this{count, plural, =0 {} one { on # device} other { on # devices}}: the right {permission} is missing.",
       "priorities": "{identity} sees only alarms with a priority from {min} to {max} on {count, plural, one {# device} other {# devices}}. Limit the priorities to these, or give the identity the right to see the others.",
       "rights_by_calendar": "{identity} may do this only at certain times on {count, plural, one {# device} other {# devices}}. Outside them the step fails.",
