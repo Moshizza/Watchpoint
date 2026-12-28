@@ -1,4 +1,5 @@
 import { useT } from '@watchpoint/i18n';
+import { MoreFound } from '@watchpoint/operation';
 import { useId, useRef, useState } from 'react';
 import type { EditorParts } from '../forms/ObjectEditor.tsx';
 import { fieldClass } from '../registry/fields.tsx';
@@ -37,12 +38,11 @@ export function PlaceholderText(props: {
   const text = textOf(value);
   const open = caret === undefined ? undefined : openPlaceholder(text, caret);
   const typed = open?.typed.toLowerCase() ?? '';
-  const found =
+  const matching =
     open === undefined
       ? []
-      : placeholderNames(document, step, payloadOf)
-          .filter((name) => name.toLowerCase().includes(typed))
-          .slice(0, shownAtMost);
+      : placeholderNames(document, step, payloadOf).filter((name) => name.toLowerCase().includes(typed));
+  const found = matching.slice(0, shownAtMost);
   const active = Math.min(chosen, found.length - 1);
 
   const take = (name: string) => {
@@ -121,31 +121,28 @@ export function PlaceholderText(props: {
               />
             )}
             {found.length === 0 ? null : (
-              <div
-                id={listId}
-                role="listbox"
-                dir="ltr"
-                aria-label={t('config.automations.placeholderList')}
-                className="absolute start-0 top-full z-20 max-h-64 overflow-auto rounded border border-wp-border bg-wp-surface text-sm shadow"
-              >
-                {found.map((name, index) => (
-                  <div
-                    key={name}
-                    id={`${listId}-${String(index)}`}
-                    role="option"
-                    // The focus stays in the text: the list is moved through from there.
-                    tabIndex={-1}
-                    aria-selected={index === active}
-                    className={`cursor-pointer px-2 py-1 font-mono text-xs ${index === active ? 'bg-wp-surface-raised' : ''}`}
-                    // Before the field loses the focus.
-                    onMouseDown={(event) => {
-                      event.preventDefault();
-                      take(name);
-                    }}
-                  >
-                    {name}
-                  </div>
-                ))}
+              <div className="absolute start-0 top-full z-20 max-h-64 overflow-auto rounded border border-wp-border bg-wp-surface text-sm shadow">
+                <div id={listId} role="listbox" dir="ltr" aria-label={t('config.automations.placeholderList')}>
+                  {found.map((name, index) => (
+                    <div
+                      key={name}
+                      id={`${listId}-${String(index)}`}
+                      role="option"
+                      // The focus stays in the text: the list is moved through from there.
+                      tabIndex={-1}
+                      aria-selected={index === active}
+                      className={`cursor-pointer px-2 py-1 font-mono text-xs ${index === active ? 'bg-wp-surface-raised' : ''}`}
+                      // Before the field loses the focus.
+                      onMouseDown={(event) => {
+                        event.preventDefault();
+                        take(name);
+                      }}
+                    >
+                      {name}
+                    </div>
+                  ))}
+                </div>
+                <MoreFound more={matching.length > found.length} />
               </div>
             )}
           </div>
