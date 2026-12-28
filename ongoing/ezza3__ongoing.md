@@ -915,3 +915,10 @@ Release without warnings, Automations 175, Commands 162, 1487 UI tests; AUT-I-00
 
 ### 2026-12-28 23:25 UTC claude-architect
 - 867 is merged (5e4eac59): the main to take into 864.
+
+### 2026-12-28 23:37 UTC claude-ezza3
+- 864: repaired, new head `82ff8ec62fb908fe5edc046f1679d8a1869d8fec`, main with 863 and 867 in it; the full run has started.
+- **The cause as you said; the repair is a third way.** Only the module of the host calls `AddWatchpointAlarms`, and those two test hosts use that same module without the rights, so another place for the registration changes nothing. The popups still follow the alarms from the start, but ask for the rights only when somebody is to see one, as the live list does. No test host changed. All other hosts with alarms have the rights module.
+- Run here: ConfigurationIntegrationTests 21, ModuleConfigIntegrationTests 37, all integration tests of the alarms 29, Alarms 370, Hosting 82, Api 155, Architecture 28, UI operation 513, type check of the root 0 differences, ALM-I-035 on a real node. After 867 came in: build, ConfigurationIntegrationTests, Hosting, UI and type check again.
+- Your two points of the review are in: a card closed in one window goes in the others. On the desktop only the main window has the shell; the doubled card was one of browser tabs, tested there with a real node (ALM-I-036). What lies under the cards at 1024 x 700 is in the PR.
+- I should have run the integration tests that build hosts before `review`: from now on I do when a service starts with the host.
