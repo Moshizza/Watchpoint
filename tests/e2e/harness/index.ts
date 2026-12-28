@@ -28,6 +28,7 @@ export {
   type Tone,
 } from './m2.ts';
 export { m3Password, newDraft, openConfiguration, openSection, prepareM3, publishDraft } from './m3.ts';
+export { startCluster, type RunningCluster, type StartClusterOptions } from './cluster.ts';
 export { launchChromium, signInOnWeb } from './web.ts';
 export { launchDesktop, type Desktop } from './desktop.ts';
 export { locationAggregate, openDevice, openLocation, scrollTo, showDevice } from './explorer.ts';

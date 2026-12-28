@@ -34,7 +34,10 @@ export const operatorPermissions: readonly string[] = [
  * After a failed scenario, prints what the main window shows and the node's error lines with their context, so a CI
  * log explains the failure without the report artifact.
  */
-export async function reportFailure(desktop: Desktop | undefined, node: RunningNode | undefined): Promise<void> {
+export async function reportFailure(
+  desktop: Desktop | undefined,
+  ...nodes: (RunningNode | undefined)[]
+): Promise<void> {
   const info = test.info();
   if (info.status === info.expectedStatus) {
     return;
@@ -45,12 +48,14 @@ export async function reportFailure(desktop: Desktop | undefined, node: RunningN
         .innerText({ timeout: 2_000 })
         .catch(() => '(page unreadable)')
     : '';
-  const lines = node ? (await readFile(node.logFile, 'utf8').catch(() => '')).split('\n') : [];
-  const errors = lines.flatMap((line, index) =>
-    /^\[\d{2}:\d{2}:\d{2} (ERR|FTL|WRN)\]/.test(line) ? lines.slice(index, index + 6) : [],
-  );
   console.log(`--- ${info.title}: main window text ---\n${page.slice(0, 3_000)}`);
-  console.log(`--- ${info.title}: node warnings and errors (last 80 lines) ---\n${errors.slice(-80).join('\n')}`);
+  for (const node of nodes) {
+    const lines = node ? (await readFile(node.logFile, 'utf8').catch(() => '')).split('\n') : [];
+    const errors = lines.flatMap((line, index) =>
+      /^\[\d{2}:\d{2}:\d{2} (ERR|FTL|WRN)\]/.test(line) ? lines.slice(index, index + 6) : [],
+    );
+    console.log(`--- ${info.title}: node warnings and errors (last 80 lines) ---\n${errors.slice(-80).join('\n')}`);
+  }
 }
 
 /**

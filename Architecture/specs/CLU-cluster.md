@@ -88,7 +88,7 @@ public interface IClusterMembership
 ```
 
 - T9.01 as built: the first stored heartbeat is `Joining`, the next ones `Active`. A node whose registry site differs
-  from `Site:Id` (REG §4 R1) writes no heartbeat (log 3504, reason `siteId`) and stays not ready through the
+  from `Site:Id` (REG §4 R1) writes no heartbeat (log 3504, reason `siteId`; a registry that is not loaded yet is no error, log 3563) and stays not ready through the
   registry's check (CLU-U-081); heartbeats of another site in the bucket are ignored. The join endpoint, `wpctl cluster join`, certificate issuance, licence
   `Standby` and CLU-I-003/005 are **T9.01b** (§4.1).
 
@@ -637,6 +637,7 @@ Errors: `cluster.disabled`, `cluster.no_quorum`, `cluster.join.token_invalid`, `
 | 3560 | Information | This node is on standby and has given its work back |
 | 3561 | Warning | The bucket {Bucket} that carries files between the nodes does not answer, it is made again |
 | 3562 | Information | Parts of a file that was not sent stay in the bucket {Bucket} for an hour at most |
+| 3563 | Information | Node joins the cluster as soon as its registry is loaded |
 
 Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quorum` (gauge),
 `watchpoint.cluster.leases.owned` (gauge per node), `watchpoint.cluster.failover.duration`

@@ -29,6 +29,11 @@ Rules:
   `Integrations:BuiltinPath` pointing at the staged simulator package and `Api:UiRoot` at the built
   desktop UI and web client. `wpsim` binds loopback only, so it is a harness process too (`Wpsim`), not a compose
   service.
+- A scenario that needs a cluster starts one with `startCluster({ seed, nodes })`, the way a customer gets one: every node is a
+  process with HTTPS and an event log server of its own (the pinned `nats-server` of `deploy/versions.env`), the first one has the
+  password of the database as a secret, and the others join with `wpctl cluster join` and a token. Three nodes, or the one that is
+  left after a stop has no majority and does no work. Linux only: the nodes reach the database by the address of its container,
+  because a database on `localhost` cannot be the one of a cluster.
 - A scenario that must read state persisted before a crash disables the connection in the
   database while the node is down (E-003), so a running connector cannot overwrite it first.
 - The simulator runs with fixed seeds and scenario timelines, so expected values are deterministic.

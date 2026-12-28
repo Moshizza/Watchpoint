@@ -97,7 +97,7 @@ export async function startNode(options: StartNodeOptions): Promise<RunningNode>
   const configFile = join(dataDir, 'watchpoint.json');
   await writeFile(configFile, JSON.stringify(settings, null, 2));
 
-  const node = new NodeProcess(name, dataDir, configFile);
+  const node = new NodeProcess({ database: name, dataDir, configFile, url: nodeUrl, managementUrl });
   try {
     await node.start();
   } catch (error) {
@@ -107,8 +107,8 @@ export async function startNode(options: StartNodeOptions): Promise<RunningNode>
   return node;
 }
 
-class NodeProcess implements RunningNode {
-  readonly url = nodeUrl;
+export class NodeProcess implements RunningNode {
+  readonly url: string;
   readonly logFile: string;
   private child: ChildProcess | undefined;
   private exited: Promise<number | null> = Promise.resolve(null);
@@ -117,12 +117,15 @@ class NodeProcess implements RunningNode {
   readonly database: string;
   readonly dataDir: string;
   private readonly configFile: string;
+  private readonly managementUrl: string;
 
-  constructor(database: string, dataDir: string, configFile: string) {
-    this.database = database;
-    this.dataDir = dataDir;
-    this.configFile = configFile;
-    this.logFile = join(dataDir, 'node.log');
+  constructor(node: { database: string; dataDir: string; configFile: string; url: string; managementUrl: string }) {
+    this.database = node.database;
+    this.dataDir = node.dataDir;
+    this.configFile = node.configFile;
+    this.url = node.url;
+    this.managementUrl = node.managementUrl;
+    this.logFile = join(node.dataDir, 'node.log');
     this.log = createWriteStream(this.logFile, { flags: 'a' });
   }
 
@@ -163,7 +166,7 @@ class NodeProcess implements RunningNode {
         throw new Error(`node exited during start-up (exit ${code}); log: ${this.logFile}\n${await this.logTail(40)}`);
       }
       try {
-        const response = await fetch(`${managementUrl}/health/ready`);
+        const response = await fetch(`${this.managementUrl}/health/ready`);
         if (response.status === 200) {
           this.log.write(`${readyMarker}\n`);
           return;
