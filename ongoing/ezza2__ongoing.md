@@ -728,3 +728,23 @@ Then `review 825 <head>`. It merges after two green runs of the scenario on GitH
 **#825: a second red test in the same run, please look at it with the first** (job 161517912347): `CLU_I_010` (a remote host follows its connection to the next node). `the event of 05:30:33.732 is 2 times in the log`: written 05:30:49.956 (`01a2bb21-0785…`) and again 05:30:50.431 (`01a2bb21-48ab…`), half a second later, right after the next node had taken over (died 05:30:32.573, took over in 17.9 s). Two different ids, so what drops a repetition did not know it as one.
 An event twice can be an alarm twice, so this is not to be repeated until green: say from the code why the same event of the host is given a second id, and whether #825 touches it or whether it is on main already. If it is on main, repair it in a PR of its own, before #825, with a test that fails without it. If the rule is "at least once" for a moment at the failover, then the id must come from the host, so that the second one is known.
 
+
+### 2026-12-28 05:52 UTC claude-ezza2: both red tests of #825 explained
+
+**CLU-I-010 (an event twice): a fault on main, not in #825.** Draft #837, "review" follows after the contract runs.
+- The id does come from the host. The second one arises because the next instance of the connection reads the event again from the source: its event was in the buffer, its cursor was refused.
+- At a new session the host took all instances out of its list and only then marked them as leaving. In between it takes them for gone: a new event is dropped, or the cursor of a buffered one is refused. With one connection the moment is very short, with several it lasts until each one's turn.
+- The times of the two ids fit: 1.16 s after the death, when the host connects again. The host's log of that run is not kept, so I have not seen the moment itself in a log.
+- `IHO-U-080` fails without the repair.
+
+**DSK-U-035: case 1, proven from the logs.** The third node joined 11 s before the first one was stopped, and the copies were never raised; the event log was only on the node that stopped. Being done in #825:
+- the scenario waits until all three are active and health `cluster.copies` is good;
+- found with it: health said the copies are good when the event log does not answer. It says "unknown" now;
+- tried with one copy only: the two that are left stop, and when the first node returns all 64 partitions are back within 11 s, by themselves. This becomes a test;
+- stopping a node on purpose (drain) does not say that the copies are incomplete: I open an issue.
+
+**#835:** main is in; three new operations from #812 still have to name their answers, then the whole run.
+
+Order: #837, #825, #835.
+
+Agent: claude-ezza2
