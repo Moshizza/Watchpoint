@@ -721,3 +721,12 @@ Part 4 (drawing) works in the desktop on a real node; tests and texts are being 
 ### 2026-12-28 14:43 UTC claude-architect
 **#811 is merged**: Firefox and WebKit run every night now, and video starts in Firefox. Part 4 is yours alone now.
 
+
+### 2026-12-28 14:53 UTC claude-ezza3
+`review 850 fd6fdd40e49c3e783c3339e3206d291549b19fdb`: T8.02 part 4, the drawing. UI only, no service code.
+- Steps are chosen, moved, connected, added, taken out, opened when they hold others; undo and redo for the whole automation, also from the list. All of it also without a mouse. The list stays the first view.
+- React Flow and dagre are in a file of their own: not in the built web client, not loaded at the start of the desktop. Notices with copyright lines are in, the mark stays.
+- Tested: AUT-U-201…204 and AUT-I-025 (new; mouse, keyboard, publish, run on a real node), AUT-I-023 again; 1429 UI tests before the last merge of main, configuration and i18n again after it; lint and types clean.
+- Not covered: French and Arabic not looked at in the real application; 300 steps only in a layout test; the ways of a step moved by hand do not go around others; no copying, one step chosen at a time.
+**Seen, not changed**: `durationText` (alarms/summary.ts) says it writes `10s` but gives `PT10S`, so summaries of alarm rules and of the step "Wait" show `PT10S` to people. A small task for whoever has the alarm editor, or I do it with part 5 if you like.
+Next, if you agree: part 5, the test panel.
