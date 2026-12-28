@@ -1,17 +1,16 @@
 import { ApiError } from '@watchpoint/api-client';
-import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
+import { useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
-import { ConfirmDialog, SchemaForm, type JSONSchemaProperty } from '@watchpoint/ui';
+import { SchemaForm, type JSONSchemaProperty } from '@watchpoint/ui';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { FieldDiff } from '../drafts/DiffView.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
-import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { stepUpRequired, type DiffChange, type Problem } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import type { ConfigObjectType, ObjectSchema } from '../shared/objectTypes.ts';
 import { fieldIdOf, useCodeText } from '../shared/problems.ts';
-import { usePermission } from '../shared/usePermission.ts';
+import { LockBanner } from './LockBanner.tsx';
 import { useDraftObject, useObjectSave, useSaveInNewDraft } from './useDraftObject.ts';
 import { useLeaveGuard } from './useLeaveGuard.tsx';
 import { useSoftLock } from './useSoftLock.ts';
@@ -104,8 +103,6 @@ export function ObjectEditor(props: {
 }) {
   const t = useT('app');
   const codeText = useCodeText();
-  const { culture } = useCulture();
-  const timeZone = useUserTimeZone();
   const { objectType, id } = props;
   const ref = useMemo(() => ({ type: objectType.type, id }), [objectType.type, id]);
   const { api, draft, draftId, focus, update } = useDrafts();
@@ -117,7 +114,6 @@ export function ObjectEditor(props: {
     await refetch();
   }, [refetch]);
   const lock = useSoftLock(ref, objectType.lockable === true && props.isNew !== true, readAgain);
-  const breakLocks = usePermission('config.locks.break');
   const [baseline, setBaseline] = useState<Doc>({});
   const [value, setValue] = useState<Doc>({});
   const [serverProblems, setServerProblems] = useState<Problem[] | undefined>(undefined);
@@ -125,8 +121,6 @@ export function ObjectEditor(props: {
   // What someone else changed since this document was loaded, while that is in the way of a save.
   const [theirs, setTheirs] = useState<readonly DiffChange[]>([]);
   const [error, setError] = useState<unknown>(undefined);
-  const [takingOver, setTakingOver] = useState(false);
-  const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
   const dirty = !same(value, baseline);
   const leaveQuestion = useLeaveGuard(dirty);
@@ -375,27 +369,7 @@ export function ObjectEditor(props: {
           </TabLink>
         </div>
       </header>
-      {lock.state.kind === 'other' ? (
-        <div role="status" data-testid="lock-banner" className="flex items-center gap-2 text-sm">
-          <span>
-            {t('config.locks.heldBy', {
-              user: lock.state.lock.userName ?? lock.state.lock.user,
-              since: formatDateTime(lock.state.lock.acquiredAt, { culture, timeZone, style: 'short' }),
-            })}
-          </span>
-          {breakLocks.allowed ? (
-            <button
-              type="button"
-              className={buttonClass}
-              onClick={() => {
-                setTakingOver(true);
-              }}
-            >
-              {t('config.locks.takeOver')}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      <LockBanner lock={lock} onError={setError} />
       {status === 'conflict' ? (
         <div role="alert" data-testid="conflict-prompt" className="flex flex-wrap items-center gap-2 text-sm">
           <span>{t('config.editor.conflict')}</span>
@@ -457,30 +431,6 @@ export function ObjectEditor(props: {
         </fieldset>
       )}
       {leaveQuestion}
-      <ConfirmDialog
-        open={takingOver}
-        onOpenChange={setTakingOver}
-        onConfirm={() =>
-          void lock.takeOver(reason.trim()).catch((failure: unknown) => {
-            setError(failure);
-          })
-        }
-        title={t('config.locks.takeOverTitle')}
-        description={t('config.locks.takeOverText')}
-        confirmLabel={t('config.locks.takeOver')}
-        confirmDisabled={reason.trim() === ''}
-      >
-        <label className="flex flex-col gap-1 text-sm">
-          {t('config.locks.reason')}
-          <textarea
-            value={reason}
-            onChange={(event) => {
-              setReason(event.target.value);
-            }}
-            className="rounded border border-wp-border bg-wp-surface px-2 py-1"
-          />
-        </label>
-      </ConfirmDialog>
     </section>
   );
 }

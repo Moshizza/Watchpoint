@@ -1,0 +1,240 @@
+import 'vitest-canvas-mock';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import axe from 'axe-core';
+import { describe, expect, it } from 'vitest';
+import { problem } from '@watchpoint/operation/testing';
+import { draftOf, summaryOf } from '../test-support/fixtures.tsx';
+import { planContent, planPermissions, planServer, renderPlans } from '../test-support/plans.tsx';
+import { planType } from './planStore.ts';
+
+const text = (x: number, more: object = {}) => ({ type: 'text', x, y: 10, text: { en: 'Hall' }, ...more });
+const site = () => ({ p1: planContent('p1', [text(10), text(200, { text: { en: 'Stairs' }, later: 'kept' })]) });
+
+const elements = () => screen.findByRole<HTMLSelectElement>('listbox', { name: /^Elements/ });
+const choose = async (...ids: string[]) => {
+  const list = await elements();
+  [...list.options].forEach((option) => {
+    option.selected = ids.includes(option.value);
+  });
+  fireEvent.change(list);
+};
+const drawing = () => screen.getByTestId('editor-canvas');
+const status = () => screen.getByTestId('save-status').dataset['status'];
+const editable = async () => {
+  await elements();
+  await waitFor(() => expect(screen.getByTestId('plan-editor').dataset['editable']).toBe('true'));
+};
+/** Moves the first element by so many units with the arrow key. */
+const nudge = async (times = 1) => {
+  await editable();
+  await choose('e0');
+  for (let i = 0; i < times; i += 1) {
+    fireEvent.keyDown(drawing(), { key: 'ArrowRight' });
+  }
+};
+const save = async () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(status()).toBe('saved'));
+};
+const xOf = (content: unknown, i = 0) => (content as { elements: { x: number }[] }).elements[i]?.x;
+
+describe('the editor of a plan', () => {
+  it('SYN-U-235 moves an element by key, undoes it, and saves the whole document with what nobody knows', async () => {
+    const server = planServer(site());
+    const app = await renderPlans(server, '/config/synoptics/p1');
+    await nudge(3);
+    expect(status()).toBe('unsaved');
+    fireEvent.keyDown(drawing(), { key: 'z', ctrlKey: true });
+    expect(status()).toBe('saved');
+    fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
+    await save();
+    const expected = site().p1;
+    expect(server.writes.map((w) => w.content)).toEqual([
+      { ...expected, elements: [{ ...expected.elements[0], x: 13 }, expected.elements[1]] },
+    ]);
+    app.unmount();
+  });
+
+  it('SYN-U-236 changes place, size and turn by numbers', async () => {
+    const server = planServer({
+      p1: planContent('p1', [{ type: 'shape', shape: 'rect', x: 0, y: 0, w: 100, h: 50, rotation: 90 }]),
+    });
+    const app = await renderPlans(server, '/config/synoptics/p1');
+    await editable();
+    await choose('e0');
+    const set = (label: string, value: string) => {
+      const field = within(screen.getByTestId('geometry')).getByLabelText(label);
+      fireEvent.change(field, { target: { value } });
+      fireEvent.blur(field);
+    };
+    set('Width', '140');
+    set('Height', '60');
+    set('X', '7');
+    set('Y', 'nothing');
+    await save();
+    expect((server.writes.at(-1)?.content as { elements: object[] }).elements[0]).toMatchObject({
+      x: 7,
+      y: 0,
+      w: 140,
+      h: 60,
+      rotation: 90,
+    });
+    set('Rotation (degrees)', '0');
+    await save();
+    // Around its middle, which stays where it is.
+    expect((server.writes.at(-1)?.content as { elements: object[] }).elements[0]).toMatchObject({
+      x: -93,
+      y: 40,
+      rotation: 0,
+    });
+    app.unmount();
+  });
+
+  it('SYN-U-237 without a draft the plan can only be looked at: no lock is taken and nothing is written', async () => {
+    const server = planServer(site());
+    const app = await renderPlans(server, '/config/synoptics/p1', { noDraft: true });
+    await choose('e0');
+    fireEvent.keyDown(drawing(), { key: 'ArrowRight' });
+    fireEvent.keyDown(drawing(), { key: 'Delete' });
+    expect(await elements()).toHaveProperty('length', 2);
+    expect(screen.getByText('Choose a draft to change this object.')).toBeDefined();
+    expect(screen.getByTestId('plan-editor').dataset['editable']).toBe('false');
+    expect(app.server.requests.filter((c) => c.method !== 'GET' && !c.url.pathname.includes('/auth/'))).toEqual([]);
+    app.unmount();
+  });
+
+  it('SYN-U-070 while somebody else holds the lock the plan can only be looked at', async () => {
+    const server = planServer(site());
+    const app = await renderPlans(server, '/config/synoptics/p1', {
+      routes: {
+        'POST /api/v1/config/locks/{type}/{objectId}': () => problem(409, 'config.lock.held_by'),
+        'GET /api/v1/config/locks/{type}/{objectId}': () => ({
+          id: 'lock-9',
+          ref: { type: planType, id: 'p1' },
+          user: 'user-2',
+          userName: 'Configurator One',
+          acquiredAt: '2026-12-17T09:00:00Z',
+          expiresAt: '2026-12-17T09:30:00Z',
+        }),
+      },
+    });
+    expect((await screen.findByTestId('lock-banner')).textContent).toContain('Configurator One');
+    await choose('e0');
+    fireEvent.keyDown(drawing(), { key: 'ArrowRight' });
+    expect(status()).toBe('saved');
+    expect(server.writes).toEqual([]);
+    app.unmount();
+  });
+
+  it('SYN-U-238 work of somebody else is not written over: mine becomes a copy and theirs stays', async () => {
+    const server = planServer(site());
+    const app = await renderPlans(server, '/config/synoptics/p1');
+    await nudge();
+    const theirs = planContent('p1', [text(500)], 'Theirs');
+    server.change('p1', theirs);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    const question = await screen.findByTestId('plan-conflict');
+    expect(server.writes).toEqual([]);
+    fireEvent.click(within(question).getByRole('button', { name: 'Keep mine as a copy' }));
+    expect(await screen.findByRole('heading', { name: /^Ground floor \(copy\)$/ })).toBeDefined();
+    expect(server.writes).toHaveLength(1);
+    expect(server.writes[0]?.id).not.toBe('p1');
+    expect(xOf(server.writes[0]?.content)).toBe(11);
+    expect(server.contents.get('p1')).toEqual(theirs);
+    app.unmount();
+  });
+
+  it('SYN-U-239 leaving saves first', async () => {
+    const server = planServer(site());
+    const app = await renderPlans(server, '/config/synoptics/p1');
+    await nudge();
+    fireEvent.click(screen.getByRole('link', { name: 'Drafts' }));
+    expect(await screen.findByRole('heading', { name: 'Drafts' })).toBeDefined();
+    expect(server.writes.map((w) => xOf(w.content))).toEqual([11]);
+    app.unmount();
+  });
+
+  it('SYN-U-240 leaving asks when saving fails; staying keeps the work, which is saved later', async () => {
+    const server = planServer(site());
+    const app = await renderPlans(server, '/config/synoptics/p1');
+    await nudge();
+    server.refuse = () => problem(503, 'common.unavailable');
+    fireEvent.click(screen.getByRole('link', { name: 'Drafts' }));
+    const question = await screen.findByRole('dialog', { name: 'Leave without saving?' });
+    expect(status()).toBe('failed');
+    fireEvent.click(within(question).getByRole('button', { name: 'Cancel' }));
+    server.refuse = undefined;
+    await save();
+    expect(server.writes.map((w) => xOf(w.content))).toEqual([11]);
+    app.unmount();
+  });
+
+  it('SYN-U-241 publishing saves the last changes first, and does not begin when that fails', async () => {
+    const server = planServer(site());
+    const app = await renderPlans(server, '/config/synoptics/p1');
+    await nudge();
+    server.refuse = () => problem(503, 'common.unavailable');
+    const publish = within(screen.getByTestId('draft-bar')).getByRole('button', { name: 'Publish…' });
+    fireEvent.click(publish);
+    await waitFor(() => expect(status()).toBe('failed'));
+    expect(screen.queryByTestId('publish-dialog')).toBeNull();
+    server.refuse = undefined;
+    fireEvent.click(publish);
+    expect(await screen.findByTestId('publish-dialog')).toBeDefined();
+    expect(server.writes.map((w) => xOf(w.content))).toEqual([11]);
+    app.unmount();
+  });
+
+  it('SYN-U-242 a draft that is closed elsewhere takes no work with it: it is saved in the next draft', async () => {
+    const server = planServer(site());
+    const app = await renderPlans(server, '/config/synoptics/p1', {
+      routes: {
+        'GET /api/v1/drafts': () => ({ items: [summaryOf(draftOf({ id: 'd2', version: 1 }))] }),
+      },
+    });
+    await nudge();
+    await waitFor(() => expect(app.live.subscriptions.has('drafts')).toBe(true));
+    act(() => app.live.emitDelta('drafts', { ...summaryOf(server.draft), status: 'published', version: 9 }, 1));
+    expect(await screen.findByText(/^The draft is closed/)).toBeDefined();
+    server.draft = draftOf({ id: 'd2', version: 1 });
+    fireEvent.change(screen.getByLabelText('Active draft'), { target: { value: 'd2' } });
+    await waitFor(() => expect(server.writes.map((w) => xOf(w.content))).toEqual([11]));
+    await waitFor(() => expect(status()).toBe('saved'));
+    app.unmount();
+  });
+
+  it('SYN-U-243 a problem leads to its element, also when elements before it are gone since', async () => {
+    const draft = draftOf({
+      problems: [
+        {
+          severity: 'error',
+          code: 'synoptics.binding.device_missing',
+          args: {},
+          object: { type: planType, id: 'p1' },
+          path: '/elements/1/device',
+          fixes: [],
+        },
+      ],
+      errors: 1,
+    });
+    const app = await renderPlans(planServer(site(), draft), '/config/synoptics/p1');
+    await editable();
+    await choose('e0');
+    fireEvent.keyDown(drawing(), { key: 'Delete' });
+    fireEvent.click(within(screen.getByTestId('plan-problems')).getByRole('button'));
+    expect([...(await elements()).selectedOptions].map((o) => o.value)).toEqual(['e1']);
+    app.unmount();
+  });
+
+  it('SYN-U-244 every control has a name, in a language written from right to left too, and the plan is not mirrored', async () => {
+    const app = await renderPlans(planServer(site()), '/config/synoptics/p1', {
+      culture: 'ar',
+      permissions: planPermissions,
+    });
+    await waitFor(() => expect(screen.getByTestId('plan-editor').querySelector('select')?.options.length).toBe(2));
+    const found = await axe.run(screen.getByTestId('plan-editor'), { rules: { 'color-contrast': { enabled: false } } });
+    expect(found.violations.map((v) => v.id)).toEqual([]);
+    expect(drawing().getAttribute('dir')).toBe('ltr');
+    app.unmount();
+  });
+});
