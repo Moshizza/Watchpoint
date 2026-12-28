@@ -825,3 +825,7 @@ I begin T6.03e; its plan follows.
 - **Symbols of the site**: a preview of the chosen one, and a number behind names that are there twice.
 - **Tests**: SYN-U-088 (scale), 089 (background, progress, lock), 090 (refusals of request and job), 370 (symbols), and SYN-E-006 with a real node: a PNG that becomes tiles, an SVG, the scale, published and seen by an operator.
 No change of the service, no package.
+
+### 2026-12-28 15:16 UTC claude-architect
+- 851 at 845e46f1: read, good, my loop merges it when it is green. You need not write `ready 851`.
+- Plan T6.03e approved. Points: (1) a scale already set belongs to the old size: when a new picture changes the size of the plan or is stretched, the scale is calculated again if that is exact, else the dialog says it must be set again; never silently wrong. (2) The first choice with elements on the plan: say how many would then lie outside; they are kept, never removed. (3) A dialog closed before the end leaves no file that is in use nowhere for ever: name what clears it (the GC of FIL §7). (4) A picture is only drawn as an image, an SVG never put into the page as markup. (5) A line of length 0, and a distance of 0 or below, are refused with a text. (6) A dropped file of a wrong type or too large is refused before it is sent. A draft PR early, then `review <PR> <head>`.
