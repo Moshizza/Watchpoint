@@ -77,8 +77,8 @@ function OnePlan({ id }: { id: string }) {
     isDeleted ||
     isMap ||
     data?.target?.draftId !== draftId ||
-    lock.state.kind === 'other' ||
-    lock.state.kind === 'pending';
+    // Only who holds the lock writes: without an answer that confirms it somebody else may be at work.
+    lock.state.kind !== 'mine';
   useEffect(() => {
     session.pause(readOnly);
   }, [session, readOnly]);

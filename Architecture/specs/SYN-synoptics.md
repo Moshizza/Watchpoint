@@ -328,7 +328,8 @@ are workspaces. Until then a tile says that video is not available and such a li
   then every 30 s). Leaving the editor, publishing, validating and changing the draft save first; leaving asks when that fails.
 - A write carries the draft version the plan was **read** with. When the draft moved on, the plan is read again: with content of this
   editor the write is repeated on the new version, with any other nothing is written and the person chooses between the other version and
-  keeping their own as a copy. While somebody else holds the lock, or without a draft, unsaved work stays in the editor.
+  keeping their own as a copy. Without a confirmed lock, or without a draft, nothing is changed or
+  written, and unsaved work stays in the editor.
 - A problem of the draft (`/elements/{n}/…`) selects its element, by the document as it was last saved.
 
 ### 9.2 Panels
