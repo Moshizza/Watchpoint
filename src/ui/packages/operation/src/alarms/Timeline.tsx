@@ -81,9 +81,10 @@ function Entry({ entry, stepLabel }: { entry: TimelineEntry; stepLabel(id: strin
       break;
     case 'actionExecuted': {
       // Records before it do not say how many.
-      const sessions = field(body, 'sessions');
+      const done = detailOf(body);
+      const sessions = field(done, 'sessions');
       detail =
-        field(body, 'kind') === 'popup' && sessions !== undefined
+        field(done, 'kind') === 'popup' && sessions !== undefined
           ? t('alarms.timeline.popup', { count: Number(sessions) })
           : undefined;
       break;

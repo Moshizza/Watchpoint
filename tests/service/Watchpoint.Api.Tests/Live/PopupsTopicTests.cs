@@ -35,7 +35,7 @@ public sealed class PopupsTopicTests : IDisposable
     private static Task Eventually(Func<bool> condition) => Watchpoint.Testing.Async.Eventually.UntilAsync(condition, ct: TestContext.Current.CancellationToken);
 
     [Fact]
-    public async Task API_U_112_What_is_open_comes_first_then_what_opens_opens_again_and_goes()
+    public async Task API_U_113_What_is_open_comes_first_then_what_opens_opens_again_and_goes()
     {
         var (person, other) = (new Person(), new Person());
         var (known, next, panel) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
@@ -73,7 +73,7 @@ public sealed class PopupsTopicTests : IDisposable
     }
 
     [Fact]
-    public async Task API_U_113_A_storm_is_told_at_most_once_a_second()
+    public async Task API_U_114_A_storm_is_told_at_most_once_a_second()
     {
         var person = new Person();
         var (subscription, screen) = await SignIn(person);
@@ -100,7 +100,7 @@ public sealed class PopupsTopicTests : IDisposable
     }
 
     [Fact]
-    public async Task API_U_114_A_person_whose_rights_cannot_be_read_does_not_keep_the_popup_from_the_others()
+    public async Task API_U_115_A_person_whose_rights_cannot_be_read_does_not_keep_the_popup_from_the_others()
     {
         var (person, broken) = (new Person(), new Person());
         var (first, _) = await SignIn(broken);

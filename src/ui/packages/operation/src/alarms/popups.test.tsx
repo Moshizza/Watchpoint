@@ -26,7 +26,13 @@ const named = (id: string, band = 'medium', priority = 400, extra: Partial<Alarm
 const plain = (node: Element | null | undefined) => (node?.textContent ?? '').replace(/[\u2066-\u2069]/g, '');
 
 async function start(
-  options: { platform?: Partial<OperationPlatform>; layout?: 'full' | 'panel'; tasks?: unknown[]; may?: string[] } = {},
+  options: {
+    platform?: Partial<OperationPlatform>;
+    layout?: 'full' | 'panel';
+    tasks?: unknown[];
+    may?: string[];
+    routes?: Record<string, Handler>;
+  } = {},
 ) {
   // The details of an alarm do not open by themselves here: the cards are what is tested.
   const h = await renderOperation({
@@ -35,6 +41,7 @@ async function start(
     initialEntries: ['/explore'],
     routes: {
       ...routes,
+      ...options.routes,
       'GET /api/v1/me/permissions': () => ({ permissions: options.may ?? [] }),
       ...(options.tasks === undefined ? {} : { 'GET /api/v1/automation-tasks': () => options.tasks ?? [] }),
     },
@@ -162,7 +169,13 @@ describe('what comes up on the screen', () => {
   });
 
   it('UIO-U-170 a question to the operator stands above the alarms, and a panel window shows neither', async () => {
-    const task = { run: 'r1', number: 1, automationId: 'x', automationName: { default: 'Gate', translations: {} }, kind: 'confirm' };
+    const task = {
+      run: 'r1',
+      number: 1,
+      automationId: 'x',
+      automationName: { default: 'Gate', translations: {} },
+      kind: 'confirm',
+    };
     const h = await start({
       tasks: [
         {
@@ -210,6 +223,34 @@ describe('what comes up on the screen', () => {
       vi.useRealTimers();
       h.unmount();
     }
+  });
+
+  it('UIO-U-173 the timeline says for how many sessions it was, and an older record is read as before', async () => {
+    const entry = (id: string, detail: object) => ({
+      time: '2026-12-09T10:00:00Z',
+      recordId: id,
+      kind: 'alarm.actionExecuted',
+      actorUser: null,
+      body: { count: 1, detail, priority: 400, state: 'active', workstation: null, workstationName: null },
+    });
+    const done = { action: 0, kind: 'popup', on: 'raised', outcome: 'succeeded' };
+    const h = await start({
+      routes: {
+        'GET /api/v1/alarms/{id}': () => ({
+          alarm: named('a1'),
+          timeline: [entry('1', { ...done, sessions: 2 }), entry('2', { ...done, sessions: 0 }), entry('3', done)],
+        }),
+      },
+    });
+    h.alarms([named('a1')]);
+    h.open();
+    h.popup('a1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Open the alarm' }));
+    await waitFor(() => expect(screen.getAllByTestId('timeline-entry')).toHaveLength(3));
+    const [two, nobody, old] = screen.getAllByTestId('timeline-entry').map(plain);
+    expect(two).toContain('Pop-up for 2 signed-in sessions');
+    expect(nobody).toContain('Pop-up: nobody it is for was signed in');
+    expect(old).not.toContain('Pop-up');
   });
 
   it('UIO-U-172 an alarm that is closed already is read for its card', async () => {

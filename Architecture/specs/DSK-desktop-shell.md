@@ -417,6 +417,7 @@ code creator's login.
   that is not provisioned shows the offline page, never the site list. Saved window layouts are not restored
   (`windows.restore` is a no-op): the policy fixes the windows. The `windows` entries open as `workspace` windows
   each time the main window reaches a node.
+- **Pages** know it from `getInfo().kiosk`: what comes up on the screen goes by itself (UIO §9.2).
 - **Exit.** The exit sequence (default `Ctrl+Alt+Shift+K` three times, each step within 3 s; modifier-only key
   presses neither advance nor reset it) opens a small modal shell page `kiosk-exit.html` (administrator login and
   password). Its IPC channels `wp:kiosk.exit(login ≤ 200, password ≤ 1024)` and `wp:kiosk.cancel()` answer that
