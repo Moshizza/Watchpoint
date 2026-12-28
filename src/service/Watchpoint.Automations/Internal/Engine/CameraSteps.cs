@@ -3,7 +3,6 @@ using Watchpoint.Automations.Contracts;
 using Watchpoint.Automations.Internal.Control;
 using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Kernel.Ids;
-using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Storage.Contracts;

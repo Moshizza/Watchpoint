@@ -88,7 +88,8 @@ public static class AutomationsModule
         // What open screens follow (AUT §10), on every node.
         services.AddLiveTopic<RunsTopic>();
         services.AddLiveTopic<TasksTopic>();
-        services.AddLiveTopic<ScreensTopic>();
+        services.AddSingleton<ScreenPopups>();
+        services.AddSingleton<ILivePopupSource>(sp => sp.GetRequiredService<ScreenPopups>());
         return services;
     }
 
@@ -102,6 +103,9 @@ public static class AutomationsModule
     {
         ArgumentNullException.ThrowIfNull(services);
         AutomationRecords.Register(services.GetRequiredService<ILogRecordTypeRegistry>());
+
+        // Follows what is shown from the start of the node, before anybody is connected.
+        _ = services.GetRequiredService<ScreenPopups>();
         return services.GetRequiredService<AutomationCatalog>().LoadAsync(cancellationToken);
     }
 

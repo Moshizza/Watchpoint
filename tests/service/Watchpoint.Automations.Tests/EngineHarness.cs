@@ -512,7 +512,7 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
 
     public TasksTopic TasksTopic() => new(Store, Questions);
 
-    public ScreensTopic ScreensTopic() => new(Store, Panels);
+    public ScreenPopups ScreenPopups() => new(Store, Panels, _time);
 
     /// <summary>The starts for other modules, on this node.</summary>
     public AutomationStarts Starts(EngineSite site) => new(_catalog, Store, Journal, site.Harness.Identities);
