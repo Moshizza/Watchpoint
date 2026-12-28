@@ -165,6 +165,35 @@ public sealed partial class RemoteLinkTests
         site.Store.Values[Cursor].ShouldBe([3]);
     }
 
+    [Fact]
+    public async Task IHO_U_080_While_one_connection_stops_for_the_next_node_another_goes_on_and_loses_nothing()
+    {
+        await using var site = new TwoNodes(this);
+        await using var first = await site.StartAsync();
+        await first.Probe.ReadAsync(1);
+        await using var other = await site.AddAsync();
+        await other.Probe.ReadAsync(1);
+        await site.KillAsync();
+
+        // The next node starts the connections anew. The one that stops first is not done yet when an event of the other comes.
+        Task? reading = null;
+        long buffered = 0;
+        site.Stopping = probe =>
+        {
+            if (reading is null)
+            {
+                var before = site.Buffer.Count;
+                reading = (probe == first.Probe ? other : first).Probe.ReadAsync(2);
+                buffered = site.Buffer.Count - before;
+            }
+        };
+        await using var second = await site.StartAsync();
+
+        (reading is not null).ShouldBeTrue("a connection was stopped");
+        buffered.ShouldBe(1, "the event is kept, not dropped");
+        await Should.NotThrowAsync(reading!, "and its cursor too, or the next instance reads it again");
+    }
+
     /// <summary>
     /// A source that numbers its events, read as INT S4 says: report, flush, then store the cursor. A new instance reads everything after the
     /// cursor, as the catch-up of a connector does.
@@ -240,6 +269,7 @@ public sealed partial class RemoteLinkTests
                 ConnectorFactory = _ =>
                 {
                     var probe = new NumberedReader(this);
+                    probe.OnStop = _ => Stopping?.Invoke(probe);
                     _probes.Enqueue(probe);
                     return probe;
                 },
@@ -259,6 +289,9 @@ public sealed partial class RemoteLinkTests
 
         /// <summary>Gets or sets a value indicating whether the host reaches the node.</summary>
         public bool Up { get; set; }
+
+        /// <summary>Gets or sets what happens while an instance is asked to stop.</summary>
+        public Action<NumberedReader>? Stopping { get; set; }
 
         /// <summary>Gets or sets what the next node waits for before it confirms anything.</summary>
         public Task Confirms { get; set; } = Task.CompletedTask;
@@ -285,9 +318,17 @@ public sealed partial class RemoteLinkTests
                 return new HostLinkCall(call.ResponseStream, call.RequestStream, call);
             }, _stop.Token);
             await WaitUntilAsync(() => link.Hosts.Find(Host)?.State == HostState.Ready);
-            var proxy = (RemoteConnector)link.Hosts.CreateConnector(Host, Spec("/nonexistent", string.Empty) with { ConnectionId = _connection });
+            return await RunAsync(link, _connection);
+        }
+
+        /// <summary>One more connection on the node that runs.</summary>
+        public Task<Running> AddAsync() => RunAsync(_links[^1], Guid.CreateVersion7());
+
+        private async Task<Running> RunAsync(Link link, Guid connection)
+        {
+            var proxy = (RemoteConnector)link.Hosts.CreateConnector(Host, Spec("/nonexistent", string.Empty) with { ConnectionId = connection });
             var node = HostHarness.Context();
-            node.Connection = node.Connection with { Id = _connection };
+            node.Connection = node.Connection with { Id = connection };
             _contexts.Add(node);
             var context = new CountingContext(node) { StoreOverride = Store };
             context.CountingSink.Confirms = Confirms;
