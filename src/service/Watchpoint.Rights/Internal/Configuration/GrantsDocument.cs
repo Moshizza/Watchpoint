@@ -22,7 +22,7 @@ internal sealed record GrantDto(Guid? Id, string Permission, GrantScopeDto Scope
 
     private static GrantScopeDto JsonScope(GrantScope s) => System.Text.Json.JsonSerializer.Deserialize(RightsJson.Scope(s), RightsJsonContext.Default.GrantScopeDto)!;
 
-    private static ConstraintsDto JsonConstraints(GrantConstraints c) => System.Text.Json.JsonSerializer.Deserialize(RightsJson.Constraints(c), RightsJsonContext.Default.ConstraintsDto)!;
+    public static ConstraintsDto JsonConstraints(GrantConstraints c) => System.Text.Json.JsonSerializer.Deserialize(RightsJson.Constraints(c), RightsJsonContext.Default.ConstraintsDto)!;
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
