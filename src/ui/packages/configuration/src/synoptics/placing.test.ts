@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseCsv } from '../registry/ImportExportDialog.tsx';
 import { device } from '../test-support/registry.tsx';
 import { planContent } from '../test-support/plans.tsx';
 import { openDocument, type PlanDocument } from './document.ts';
@@ -84,6 +85,37 @@ describe('positions from a CSV file', () => {
     ];
     expect(read('id,x,y\r\nd1,10,20.5\r\nA-2,30,40\r\n')).toEqual({ found, problems: [] });
     expect(read('A-1;10;20.5\n\n"d2"; 30 ;40')).toEqual({ found, problems: [] });
+  });
+
+  it('SYN-U-323 reads a file whose cells are parted by semicolons, with decimal commas, as a French spreadsheet writes it', () => {
+    expect(read('Équipement;x;y\r\nd1;12,5;30\r\nA-2;1,25;40,5\r\n')).toEqual({
+      found: [
+        { device: 'd1', x: 12.5, y: 30 },
+        { device: 'd2', x: 1.25, y: 40.5 },
+      ],
+      problems: [],
+    });
+    // Parted by commas, a decimal comma gives a cell too many: that is said, and the device goes nowhere.
+    expect(read('d1,12,5,30\nd2,1,2,\n')).toEqual({
+      found: [{ device: 'd2', x: 1, y: 2 }],
+      problems: [{ line: 1, reason: 'cells', id: 'd1' }],
+    });
+  });
+
+  it('SYN-U-326 the reader of CSV files parts the cells by one sign, the one the service takes', () => {
+    // The names of the columns say it; what the other sign parts stays in one cell, as the import of devices has it.
+    expect(parseCsv('id;name;x\nd1;Hall, north;12,5')).toEqual([
+      ['id', 'name', 'x'],
+      ['d1', 'Hall, north', '12,5'],
+    ]);
+    expect(parseCsv('id,tags\nd1,a;b')).toEqual([
+      ['id', 'tags'],
+      ['d1', 'a;b'],
+    ]);
+    expect(parseCsv('"a;b;c",d\n1,2')).toEqual([
+      ['a;b;c', 'd'],
+      ['1', '2'],
+    ]);
   });
 
   it('SYN-U-311 says of every line that cannot be used what is wrong with it, and takes the others', () => {

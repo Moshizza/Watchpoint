@@ -1790,18 +1790,19 @@
         "server": "Serveur",
         "everyServer": "Tous les serveurs",
         "missing": "Seulement ceux qui ne sont pas sur le plan",
-        "more": "Les {count} premiers équipements : choisissez un emplacement, un serveur ou un nom pour voir les autres.",
+        "more": "Les {count, number} premiers équipements : choisissez un emplacement, un serveur ou un nom pour voir les autres.",
         "shown": "{count, plural, =0 {Aucun équipement} one {# équipement} other {# équipements}}",
         "placed": "Sur le plan",
         "all": "Tout choisir",
         "none": "Ne rien choisir",
         "row": "Placer en ligne",
         "grid": "Placer en grille",
-        "file": "Positions depuis un fichier…"
+        "file": "Positions depuis un fichier…",
+        "moreMissing": "Les {count, number} premiers équipements qui ne sont pas sur le plan : choisissez un emplacement, un serveur ou un nom pour voir les autres."
       },
       "positions": {
         "title": "Positions depuis un fichier",
-        "help": "Un fichier CSV avec un équipement par ligne : son identifiant ou celui que lui donne son serveur, puis x et y en unités du plan, avec un point pour les décimales. Seuls les équipements de l’emplacement et du serveur choisis sont recherchés.",
+        "help": "Un fichier CSV avec un équipement par ligne : son identifiant ou celui que lui donne son serveur, puis x et y en unités du plan. Seuls les équipements de l’emplacement et du serveur choisis sont recherchés.",
         "file": "Fichier (CSV, 5 Mo au maximum)",
         "large": "Ce fichier dépasse 5 Mo.",
         "found": "Équipements du plan à déplacer : {moved} ; à ajouter : {added}.",
@@ -1812,8 +1813,11 @@
           "ambiguous": "Ligne {line} : {id} est l’identifiant de plusieurs équipements ; choisissez un serveur ou utilisez l’identifiant de l’équipement.",
           "numbers": "Ligne {line} : x et y de {id} ne sont pas des nombres.",
           "outside": "Ligne {line} : {id} serait hors du plan.",
-          "twice": "Ligne {line} : {id} a déjà été donné."
-        }
+          "twice": "Ligne {line} : {id} a déjà été donné.",
+          "cells": "Ligne {line} : trop de cellules pour {id}. Une virgule décimale demande un fichier séparé par des points-virgules."
+        },
+        "lines": "Ce fichier a plus de {count, number} lignes. Divisez-le en plusieurs.",
+        "devices": "Il y a plus de {count, number} équipements ici. Fermez, choisissez un emplacement ou un serveur, puis rouvrez le fichier."
       }
     },
     "locks": {

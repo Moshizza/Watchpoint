@@ -1,10 +1,11 @@
 import { num, str } from '@watchpoint/operation/synoptics';
-import { parseCsv } from '../registry/ImportExportDialog.tsx';
+import { hasSemicolons, parseCsv } from '../registry/ImportExportDialog.tsx';
 import type { DeviceRecord } from '../registry/registryApi.ts';
 import { freeLayer } from './clipboard.ts';
 import { place } from './commands.ts';
 import { changeable, rootIds, type PlanDocument, type PlanElement } from './document.ts';
 import type { Command } from './history.ts';
+import { numberFrom } from './numbers.ts';
 import type { At } from './picking.ts';
 
 /** The devices that have a symbol on the plan, with the element that shows them; the uppermost when there are several. */
@@ -97,16 +98,17 @@ export interface Position extends At {
 
 export interface LineProblem {
   readonly line: number;
-  readonly reason: 'unknown' | 'ambiguous' | 'numbers' | 'outside' | 'twice';
+  readonly reason: 'unknown' | 'ambiguous' | 'cells' | 'numbers' | 'outside' | 'twice';
   readonly id: string;
 }
 
-/** The most lines that are read. */
+/** The most lines that are read, and the most devices they are looked for among: with more nothing is read. */
 export const mostLines = 20_000;
 
 /**
  * Reads positions from a CSV file: `deviceId or nativeId, x, y`, in units of the plan. Every line that cannot be used is
- * named; nothing is guessed, also not which of two devices with the same native id is meant.
+ * named; nothing is guessed, also not which of two devices with the same native id is meant. A file with a semicolon in its
+ * first line is parted by semicolons alone, and its decimals may have a comma.
  */
 export function readPositions(
   text: string,
@@ -120,38 +122,37 @@ export function readPositions(
   });
   const found = new Map<string, Position>();
   const problems: LineProblem[] = [];
-  const numberOf = (cell: string | undefined) => (cell === undefined || cell.trim() === '' ? NaN : Number(cell));
-  parseCsv(text)
-    .slice(0, mostLines)
-    .forEach((cells, index) => {
-      const id = cells[0]?.trim() ?? '';
-      const [x, y] = [numberOf(cells[1]), numberOf(cells[2])];
-      if (cells.every((cell) => cell.trim() === '')) {
-        return;
-      }
-      const device = byId.get(id) ?? byNative.get(id);
-      if (index === 0 && device === undefined && Number.isNaN(x) && Number.isNaN(y)) {
-        // The names of the columns.
-        return;
-      }
-      const reason =
-        device === undefined
-          ? 'unknown'
-          : device === null
-            ? 'ambiguous'
-            : !Number.isFinite(x) || !Number.isFinite(y)
+  parseCsv(text, hasSemicolons(text) ? ';' : ',').forEach((cells, index) => {
+    const id = cells[0]?.trim() ?? '';
+    const [x, y] = [numberFrom(cells[1] ?? ''), numberFrom(cells[2] ?? '')];
+    if (cells.every((cell) => cell.trim() === '')) {
+      return;
+    }
+    const device = byId.get(id) ?? byNative.get(id);
+    if (index === 0 && device === undefined && x === undefined && y === undefined) {
+      // The names of the columns.
+      return;
+    }
+    const reason =
+      device === undefined
+        ? 'unknown'
+        : device === null
+          ? 'ambiguous'
+          : cells.slice(3).some((cell) => cell.trim() !== '')
+            ? 'cells'
+            : x === undefined || y === undefined
               ? 'numbers'
               : x < 0 || y < 0 || x > canvas.width || y > canvas.height
                 ? 'outside'
                 : found.has(device)
                   ? 'twice'
                   : undefined;
-      if (reason !== undefined) {
-        problems.push({ line: index + 1, reason, id });
-      } else if (typeof device === 'string') {
-        found.set(device, { device, x, y });
-      }
-    });
+    if (reason !== undefined) {
+      problems.push({ line: index + 1, reason, id });
+    } else if (typeof device === 'string' && x !== undefined && y !== undefined) {
+      found.set(device, { device, x, y });
+    }
+  });
   return { found: [...found.values()], problems };
 }
 

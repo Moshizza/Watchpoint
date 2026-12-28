@@ -42,7 +42,17 @@ export function PositionsDialog(props: {
     }
     setBusy(true);
     try {
-      const [text, devices] = await Promise.all([file.text(), registry.allDevices(among, mostLines)]);
+      const text = await file.text();
+      if (text.split('\n').length > mostLines + 1) {
+        setError('lines');
+        return;
+      }
+      const { devices, more } = await registry.firstDevices(among, mostLines, () => true);
+      if (more) {
+        // One that was not read would be called unknown.
+        setError('devices');
+        return;
+      }
       setRead(readPositions(text, devices, document.canvas));
     } catch (failure) {
       setError(failure);
@@ -78,8 +88,8 @@ export function PositionsDialog(props: {
           void open(event.target.files?.[0]);
         }}
       />
-      {error === undefined ? null : error === 'large' ? (
-        <p role="alert">{t('config.synoptics.positions.large')}</p>
+      {error === undefined ? null : typeof error === 'string' ? (
+        <p role="alert">{t(`config.synoptics.positions.${error}`, { count: mostLines })}</p>
       ) : (
         <PageError error={error} />
       )}
