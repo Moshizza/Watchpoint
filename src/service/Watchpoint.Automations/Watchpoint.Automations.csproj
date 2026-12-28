@@ -33,6 +33,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The templates of the gallery (spec AUT §9.1). -->
+    <EmbeddedResource Include="Templates/*.json" LogicalName="templates/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Watchpoint.Automations.Tests" />
     <InternalsVisibleTo Include="Watchpoint.IntegrationTests" />
     <InternalsVisibleTo Include="Watchpoint.ContractTests" />

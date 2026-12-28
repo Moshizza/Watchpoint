@@ -1,0 +1,194 @@
+{
+  "key": "evening-arming",
+  "name": {
+    "default": "Evening: arm the areas",
+    "translations": {
+      "fr": "Soir : armer les zones",
+      "ar": "المساء: تسليح المناطق"
+    }
+  },
+  "description": {
+    "default": "At a time of the day somebody is asked whether everybody has left. After a yes the areas are armed; those armed already stay so. An alarm is raised when nobody answers or an area cannot be armed.",
+    "translations": {
+      "fr": "À une heure donnée, on demande à quelqu’un si tout le monde est parti. Après un oui, les zones sont armées ; celles qui le sont déjà le restent. Une alarme est déclenchée si personne ne répond ou si une zone ne peut pas être armée.",
+      "ar": "في وقت محدد من اليوم يُسأل شخص عما إذا كان الجميع قد غادر. بعد الإجابة بنعم تُسلَّح المناطق، وتبقى المسلحة منها كما هي. يُطلق إنذار إذا لم يجب أحد أو تعذر تسليح منطقة."
+    }
+  },
+  "notes": [],
+  "asks": [
+    {
+      "name": "areas",
+      "kind": "devices",
+      "capabilities": [
+        "armable"
+      ],
+      "label": {
+        "default": "Areas to arm",
+        "translations": {
+          "fr": "Zones à armer",
+          "ar": "المناطق المراد تسليحها"
+        }
+      }
+    },
+    {
+      "name": "cron",
+      "kind": "timeOfDay",
+      "default": "0 20 * * *",
+      "label": {
+        "default": "Every day at",
+        "translations": {
+          "fr": "Chaque jour à",
+          "ar": "كل يوم في الساعة"
+        }
+      }
+    },
+    {
+      "name": "guards",
+      "kind": "audience",
+      "label": {
+        "default": "Who is asked",
+        "translations": {
+          "fr": "Qui est interrogé",
+          "ar": "من يُسأل"
+        }
+      }
+    },
+    {
+      "name": "patience",
+      "kind": "duration",
+      "default": "PT15M",
+      "min": "PT1M",
+      "max": "PT4H",
+      "label": {
+        "default": "How long to wait for an answer",
+        "translations": {
+          "fr": "Durée d’attente d’une réponse",
+          "ar": "مدة انتظار الإجابة"
+        }
+      }
+    },
+    {
+      "name": "location",
+      "kind": "location",
+      "optional": true,
+      "label": {
+        "default": "Where the automation belongs",
+        "translations": {
+          "fr": "Lieu de l’automatisation",
+          "ar": "المكان الذي تنتمي إليه الأتمتة"
+        }
+      }
+    }
+  ],
+  "document": {
+    "identity": "${identity}",
+    "location": "${location}",
+    "trigger": {
+      "kind": "schedule",
+      "when": "cron",
+      "cron": "${cron}"
+    },
+    "concurrency": {
+      "policy": "skipIfRunning"
+    },
+    "nodes": [
+      {
+        "id": "empty",
+        "type": "askOperator",
+        "audience": "${guards}",
+        "kind": "confirm",
+        "text": {
+          "default": "Has everybody left? The areas are then armed.",
+          "translations": {
+            "fr": "Tout le monde est-il parti ? Les zones seront alors armées.",
+            "ar": "هل غادر الجميع؟ ستُسلَّح المناطق بعد ذلك."
+          }
+        },
+        "timeout": "${patience}",
+        "default": "no"
+      },
+      {
+        "id": "left",
+        "type": "if",
+        "condition": "steps.empty.answer == 'yes'"
+      },
+      {
+        "id": "notArmed",
+        "type": "raiseAlarm",
+        "text": {
+          "$text": {
+            "default": "The areas were not armed: nobody said that everybody has left",
+            "translations": {
+              "fr": "Les zones n’ont pas été armées : personne n’a confirmé que tout le monde est parti",
+              "ar": "لم تُسلَّح المناطق: لم يؤكد أحد أن الجميع غادر"
+            }
+          }
+        },
+        "priority": 300
+      },
+      {
+        "id": "arm",
+        "type": "command",
+        "target": {
+          "selector": {
+            "devices": "${areas}"
+          }
+        },
+        "command": "armable.arm",
+        "arguments": {
+          "mode": "full"
+        },
+        "await": "completed",
+        "timeout": "PT1M",
+        "onFailure": "continue"
+      },
+      {
+        "id": "incomplete",
+        "type": "if",
+        "condition": "steps.arm.failed > 0"
+      },
+      {
+        "id": "stillOpen",
+        "type": "raiseAlarm",
+        "text": {
+          "$text": {
+            "default": "{{steps.arm.failed}} of {{steps.arm.total}} areas could not be armed",
+            "translations": {
+              "fr": "{{steps.arm.failed}} zones sur {{steps.arm.total}} n’ont pas pu être armées",
+              "ar": "تعذر تسليح {{steps.arm.failed}} من أصل {{steps.arm.total}} من المناطق"
+            }
+          }
+        },
+        "priority": 200
+      }
+    ],
+    "edges": [
+      {
+        "from": "empty",
+        "to": "left"
+      },
+      {
+        "from": "left",
+        "to": "arm",
+        "branch": "then"
+      },
+      {
+        "from": "left",
+        "to": "notArmed",
+        "branch": "else"
+      },
+      {
+        "from": "arm",
+        "to": "incomplete"
+      },
+      {
+        "from": "incomplete",
+        "to": "stillOpen",
+        "branch": "then"
+      }
+    ],
+    "limits": {
+      "maxDuration": "PT6H"
+    }
+  }
+}

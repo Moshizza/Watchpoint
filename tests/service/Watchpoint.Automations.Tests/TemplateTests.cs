@@ -1,0 +1,146 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Shouldly;
+using Watchpoint.Automations.Internal.Document;
+using Watchpoint.Automations.Internal.Templates;
+using Watchpoint.Kernel.Text;
+using Xunit;
+
+namespace Watchpoint.Automations.Tests;
+
+public sealed partial class TemplateTests : IDisposable
+{
+    private static readonly string[] _languages = ["fr", "ar"];
+
+    private readonly Harness _h = new();
+
+    public void Dispose() => _h.Dispose();
+
+    public static TheoryData<string> Keys => [.. AutomationTemplates.All.Select(t => t.Key)];
+
+    private static AutomationTemplate Find(string key) => AutomationTemplates.All.Single(t => t.Key == key);
+
+    /// <summary>An answer to each question, as the wizard gives it.</summary>
+    private JsonNode Answer(TemplateAsk ask) => ask.Kind switch
+    {
+        "location" => _h.BuildingA.Value.ToString(),
+        "devices" => new JsonArray([.. ask.Capabilities!.Select(c => (JsonNode)_h.Registry.Add(TypeWith(c), _h.BuildingA).Value.ToString())]),
+        "people" or "audience" => new JsonObject { ["groups"] = new JsonArray(Guid.NewGuid().ToString()) },
+        "timeOfDay" or "duration" => ask.Default.ShouldNotBeNull(),
+        "number" => 120,
+        "yesNo" => false,
+        _ => throw new InvalidOperationException($"No answer to {ask.Kind}."),
+    };
+
+    private static string TypeWith(string capability) => capability switch
+    {
+        "binaryValue" => "generic.binary-input",
+        "zoneInput" => "intrusion.zone",
+        "armable" => "intrusion.area",
+        "measurement" => "generic.analog-input",
+        _ => throw new InvalidOperationException($"No type with {capability}."),
+    };
+
+    private JsonObject Fill(AutomationTemplate template, string? language = null, Action<Dictionary<string, JsonNode>>? change = null)
+    {
+        var answers = template.Asks.ToDictionary(a => a.Name, Answer);
+        answers["identity"] = _h.Robot.Value.ToString();
+        change?.Invoke(answers);
+        var document = Fill(JsonNode.Parse(template.Document.GetRawText())!, answers, language).AsObject();
+        document["key"] = template.Key;
+        document["name"] = new JsonObject { ["default"] = template.Name.Default };
+        document["enabled"] = true;
+        return document;
+    }
+
+    private static JsonNode Fill(JsonNode node, Dictionary<string, JsonNode> answers, string? language)
+    {
+        switch (node)
+        {
+            case JsonObject o when o.TryGetPropertyValue("$text", out var text):
+                return Fill((language is null ? text!["default"] : text!["translations"]![language])!.DeepClone(), answers, language);
+            case JsonObject o:
+                return new JsonObject(o.Select(m => KeyValuePair.Create(m.Key, (JsonNode?)Fill(m.Value!, answers, language))));
+            case JsonArray a:
+                return new JsonArray([.. a.Select(i => Fill(i!, answers, language))]);
+            case JsonValue v when v.TryGetValue<string>(out var said):
+                return Gap().Match(said) is { Success: true } whole && whole.Value == said
+                    ? answers[whole.Groups[1].Value].DeepClone()
+                    : Gap().Replace(said, m => answers[m.Groups[1].Value].ToString());
+            default:
+                return node.DeepClone();
+        }
+    }
+
+    [GeneratedRegex(@"\$\{([a-z][a-zA-Z]*)\}")]
+    private static partial Regex Gap();
+
+    [Theory]
+    [MemberData(nameof(Keys))]
+    public void AUT_U_076_Every_template_becomes_an_automation_that_can_be_published(string key)
+    {
+        var template = Find(key);
+        foreach (var language in (string?[])[null, .. _languages])
+        {
+            _h.Compile(Fill(template, language)).Problems.Lines().ShouldBeEmpty();
+        }
+
+        // Nothing is asked for in vain, and no gap is left that nobody is asked about.
+        var gaps = Gap().Matches(template.Document.GetRawText()).Select(m => m.Groups[1].Value).Distinct();
+        gaps.ShouldBe(["identity", .. template.Asks.Select(a => a.Name)], ignoreOrder: true);
+    }
+
+    [Fact]
+    public void AUT_U_076_The_texts_of_the_templates_are_there_in_every_language()
+    {
+        static IEnumerable<LocalizedName> Texts(JsonElement node) => node.ValueKind switch
+        {
+            JsonValueKind.Object when node.TryGetProperty("translations", out _) => [node.Deserialize<LocalizedName>(JsonSerializerOptions.Web)!],
+            JsonValueKind.Object => node.EnumerateObject().SelectMany(m => Texts(m.Value)),
+            JsonValueKind.Array => node.EnumerateArray().SelectMany(Texts),
+            _ => [],
+        };
+
+        static string[] Named(string text) => [.. Placeholder().Matches(text).Select(m => m.Value).Order(StringComparer.Ordinal)];
+
+        AutomationTemplates.All.Select(t => t.Key).ShouldBe(["lockdown", "fire-doors", "door-forced", "evening-arming", "car-park-full"]);
+        foreach (var template in AutomationTemplates.All)
+        {
+            LocalizedName[] texts = [template.Name, template.Description, .. template.Notes, .. template.Asks.Select(a => a.Label), .. template.Asks.Select(a => a.Hint).OfType<LocalizedName>(), .. Texts(template.Document)];
+            foreach (var text in texts)
+            {
+                text.Default.ShouldNotBeNullOrWhiteSpace();
+                foreach (var language in _languages)
+                {
+                    text.Translations.ShouldContainKey(language, text.Default);
+                    text.Translations[language].ShouldNotBeNullOrWhiteSpace();
+                    Named(text.Translations[language]).ShouldBe(Named(text.Default));
+                }
+            }
+        }
+    }
+
+    [GeneratedRegex(@"\{\{[^}]*\}\}|\$\{[^}]*\}")]
+    private static partial Regex Placeholder();
+
+    [Fact]
+    public void AUT_U_076_The_fire_template_opens_the_doors_before_and_without_anything_else()
+    {
+        var automation = _h.Compile(Fill(Find("fire-doors"), change: a => a["safety"] = true)).Compiled.ShouldNotBeNull().Automation;
+        automation.Safety.ShouldBeTrue();
+        var ways = automation.Steps.OfType<Step.Parallel>().ShouldHaveSingleItem().Ways;
+        ways.Count.ShouldBe(2);
+        var release = ways[0].Steps[0].ShouldBeOfType<Step.Command>();
+        release.ContinueOnFailure.ShouldBe(true);
+        release.CommandPath.Value.ShouldBe("doorMode.setMode");
+        ways[1].Steps.ShouldHaveSingleItem().ShouldBeOfType<Step.Notify>().ContinueOnFailure.ShouldBe(true);
+        ways.SelectMany(w => w.Steps).ShouldNotContain(s => s is Step.AskOperator);
+    }
+
+    [Theory]
+    [InlineData("location", "lockdown")]
+    [InlineData("areas", "evening-arming")]
+    public void AUT_U_076_An_answer_that_names_nothing_never_means_everything(string ask, string key) =>
+        _h.Compile(Fill(Find(key), change: a => a[ask] = ask == "areas" ? new JsonArray() : "")).Compiled.ShouldBeNull();
+}

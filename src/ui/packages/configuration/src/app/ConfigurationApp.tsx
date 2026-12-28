@@ -11,6 +11,7 @@ import { alarmObjectTypes } from '../alarms/alarmTypes.ts';
 import { ProcedureEditor, ProceduresPage } from '../alarms/ProcedureEditor.tsx';
 import { AutomationEditor } from '../automations/AutomationEditor.tsx';
 import { AutomationsPage } from '../automations/AutomationsList.tsx';
+import { AutomationTemplatesPage } from '../automations/TemplateWizard.tsx';
 import { automationObjectType } from '../automations/automationTypes.ts';
 import { ConfigPage } from '../shared/ConfigPage.tsx';
 import type { ConfigObjectType } from '../shared/objectTypes.ts';
@@ -98,6 +99,7 @@ const builtSections: RouteObject[] = [
   { path: 'config/procedures', element: <ProceduresPage /> },
   { path: 'config/procedures/:id', element: <ProcedureEditor /> },
   { path: 'config/automations', element: <AutomationsPage /> },
+  { path: 'config/automations/templates', element: <AutomationTemplatesPage /> },
   { path: 'config/automations/:id', element: <AutomationEditor /> },
   { path: 'config/notifications', element: <NotificationsPage /> },
   { path: 'config/notifications/channels/:id', element: <ChannelEditorPage /> },

@@ -4,11 +4,17 @@ import { problem } from '@watchpoint/operation/testing';
 import { expectNoUntranslatedText } from '@watchpoint/testing';
 import { describe, expect, it } from 'vitest';
 import type { AutomationRecord } from './automations/automationTypes.ts';
+import { fillTemplate, missingAnswers, type AutomationTemplate } from './automations/templates.ts';
 import { cameraType, renderAlarms, type AlarmOptions } from './test-support/alarms.tsx';
 import { draftOf, entry as entryOf, problemOf } from './test-support/fixtures.tsx';
 import type { StoredEntry } from './test-support/registry.tsx';
 // Answers of a real node with the simulator: `POST /automations/{id}/test` and `GET /events`.
 import real from './automations/test-run.testdata.json' with { type: 'json' };
+import lockdown from '../../../../service/Watchpoint.Automations/Templates/1-lockdown.json' with { type: 'json' };
+import fireDoors from '../../../../service/Watchpoint.Automations/Templates/2-fire-doors.json' with { type: 'json' };
+import doorForced from '../../../../service/Watchpoint.Automations/Templates/3-door-forced.json' with { type: 'json' };
+import eveningArming from '../../../../service/Watchpoint.Automations/Templates/4-evening-arming.json' with { type: 'json' };
+import carParkFull from '../../../../service/Watchpoint.Automations/Templates/5-car-park-full.json' with { type: 'json' };
 
 const plain = (text: string | null | undefined) => (text ?? '').replace(/[\u2068\u2069]/g, '');
 const named = (text: string) => (name: string) => plain(name) === text;
@@ -1294,5 +1300,182 @@ describe('the test panel', () => {
     });
     expect(within(screen.getByTestId('step-check')).queryByRole('img', { name: /^Test: step/ })).toBeNull();
     expect(h.stored).toHaveLength(0);
+  });
+});
+
+// The templates as the service has them; it says of each question whether it can stay empty.
+const templates = [lockdown, fireDoors, doorForced, eveningArming, carParkFull].map((template) => ({
+  ...template,
+  asks: template.asks.map((ask) => ({ optional: false, ...ask })),
+})) as unknown as AutomationTemplate[];
+
+describe('the templates', () => {
+  const answer = (ask: AutomationTemplate['asks'][number]): unknown =>
+    ask.default ??
+    {
+      location: 'bldg',
+      devices: ['d1'],
+      people: { groups: ['g1'] },
+      audience: { users: ['u1'] },
+      number: 80,
+      yesNo: true,
+    }[ask.kind as 'location'];
+  const wizard = async (name: string, options: Parameters<typeof render>[0] = {}) => {
+    const checked: Record<string, unknown>[] = [];
+    const h = await render({
+      initialEntries: ['/config/automations/templates'],
+      ...options,
+      routes: {
+        'GET /api/v1/automation-templates': () => templates,
+        'GET /api/v1/user-groups': () => ({ items: [{ id: 'g1', name: 'Guards' }], nextCursor: null }),
+        'POST /api/v1/automations/{id}/test': ({ body }) => {
+          checked.push(body as Record<string, unknown>);
+          return { problems: [], run: null };
+        },
+        ...options.routes,
+      },
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: named(`Use this template: ${name}`) }));
+    return { h, checked, user, form: within(screen.getByTestId('template-form')) };
+  };
+
+  it('AUT-U-077 fills every gap, in the language of the person, and nothing when an answer is missing', () => {
+    expect(templates).toHaveLength(5);
+    for (const template of templates) {
+      const answers = { ...Object.fromEntries(template.asks.map((ask) => [ask.name, answer(ask)])), identity: 'robot' };
+      expect(missingAnswers(template, answers)).toEqual([]);
+      const written = JSON.stringify(fillTemplate(template, answers, 'fr'));
+      expect(written).not.toMatch(/\$\{|\$text/);
+      for (const ask of template.asks) {
+        const without = { ...answers, [ask.name]: undefined };
+        if (ask.optional) {
+          expect(fillTemplate(template, without, 'en')).not.toHaveProperty(ask.name);
+        } else {
+          expect(missingAnswers(template, without)).toEqual([ask]);
+          expect(() => fillTemplate(template, without, 'en')).toThrow('no answer');
+        }
+      }
+    }
+    const first = templates[0] as AutomationTemplate;
+    expect(missingAnswers(first, { location: 'bldg', confirmers: { groups: [] }, people: {} })).toHaveLength(2);
+    const park = templates.find((template) => template.key === 'car-park-full') as AutomationTemplate;
+    const count = { counters: ['d1'], people: { users: ['u1'] } };
+    expect(missingAnswers(park, { ...count, places: 0 }).map((ask) => ask.name)).toEqual(['places']);
+    expect(fillTemplate(park, { ...count, places: 120, identity: 'robot' }, 'en')['trigger']).toMatchObject({
+      condition: 'device.measurement.value >= 120',
+    });
+  });
+
+  it('AUT-U-077 the fire template asks whether it protects lives, and makes an automation that is switched off', async () => {
+    const { h, checked, user, form } = await wizard('Fire: open the doors');
+    const page = screen.getByTestId('template-form');
+    expect(plain(page.textContent)).toContain('does not replace the wired release');
+    expect(plain(page.textContent)).toContain('a lockdown that is confirmed after a fire');
+    const check = form.getByRole<HTMLButtonElement>('button', { name: 'Check' });
+    expect(check.disabled).toBe(true);
+
+    await user.selectOptions(
+      await form.findByRole('combobox', { name: 'Script user *' }),
+      await form.findByRole('option', { name: 'Robot' }),
+    );
+    await user.type(form.getByRole('textbox', { name: /^Fire contacts/ }), 'cam');
+    await user.click(await form.findByRole('button', { name: 'Camera 1' }));
+    await user.selectOptions(form.getByRole('combobox', { name: /^Building or area/ }), 'bldg');
+    await user.type(within(form.getByTestId('ask-people')).getByRole('searchbox'), 'Gua');
+    await user.click(await form.findByRole('button', { name: /Guards/ }));
+    // Neither answer is there at the start, and without one nothing is made.
+    expect(form.getAllByRole<HTMLInputElement>('radio').map((radio) => radio.checked)).toEqual([false, false]);
+    expect(check.disabled).toBe(true);
+    expectNoUntranslatedText(page);
+    await user.click(form.getByRole('radio', { name: 'Yes' }));
+    expect(check.disabled).toBe(false);
+    const search = h.server.requests.filter((r) => r.url.pathname === '/api/v1/devices').at(-1);
+    expect(search?.url.searchParams.get('capability')).toBe('binaryValue,zoneInput');
+
+    await user.click(check);
+    expect(await form.findByText(/^Nothing stands against it/)).toBeDefined();
+    expect(h.stored).toHaveLength(0);
+    await user.click(form.getByRole('button', { name: 'Make the automation' }));
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    expect(sent(h).operation).toBe('create');
+    expect(sent(h).content).toEqual(checked[0]?.['document']);
+    expect(sent(h).content).toMatchObject({
+      key: 'fire-doors',
+      name: { default: 'Fire: open the doors' },
+      enabled: false,
+      safety: true,
+      identity: 'robot',
+      location: 'bldg',
+    });
+  });
+
+  it('AUT-U-078 a script user without the right is named before anything is made; answers can be changed', async () => {
+    const problem = {
+      severity: 'error',
+      code: 'aut.identity.missing_rights',
+      args: { identity: 'Robot', permission: 'commands.doorMode.setMode', count: 3 },
+      path: '/nodes/3/command',
+    };
+    const { h, user, form } = await wizard('Lock down a building', {
+      automations: [{ ...daily, document: { ...daily.document, key: 'lockdown' } }],
+      routes: { 'POST /api/v1/automations/{id}/test': () => ({ problems: [problem], run: null }) },
+    });
+    await user.selectOptions(
+      await form.findByRole('combobox', { name: 'Script user *' }),
+      await form.findByRole('option', { name: 'Robot' }),
+    );
+    await user.selectOptions(form.getByRole('combobox', { name: /^Building or area/ }), 'bldg');
+    for (const list of ['ask-confirmers', 'ask-people']) {
+      await user.type(within(form.getByTestId(list)).getByRole('searchbox'), 'Gua');
+      await user.click(await within(form.getByTestId(list)).findByRole('button', { name: /Guards/ }));
+    }
+    await user.click(form.getByRole('button', { name: 'Check' }));
+    const said = await form.findByTestId('template-check');
+    await waitFor(() => {
+      expect(plain(said.textContent)).toMatch(
+        /not be switched on and published like this:.*\(lock\).*Robot.*commands\.doorMode\.setMode/,
+      );
+    });
+    await user.click(form.getByRole('button', { name: 'Change the answers' }));
+    expect(form.getByRole<HTMLSelectElement>('combobox', { name: 'Script user *' }).value).toBe('robot');
+    await user.click(form.getByRole('button', { name: 'Check' }));
+    await user.click(await form.findByRole('button', { name: 'Make the automation' }));
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    // Another automation has the key already.
+    expect(sent(h).content['key']).toBe('lockdown-2');
+  });
+
+  it('AUT-U-078 when only the start of the check is refused, the document is in order; without the right there is nothing', async () => {
+    const refused = () =>
+      problem(400, 'common.validation.failed', {
+        errors: [{ path: '/trigger/device', code: 'common.value.required', args: {} }],
+      } as never);
+    const { h, user, form } = await wizard('Door forced: tell the guard', {
+      routes: { 'POST /api/v1/automations/{id}/test': refused },
+    });
+    await user.selectOptions(
+      await form.findByRole('combobox', { name: 'Script user *' }),
+      await form.findByRole('option', { name: 'Robot' }),
+    );
+    await user.selectOptions(form.getByRole('combobox', { name: /^Building or area/ }), 'bldg');
+    for (const list of ['ask-guards', 'ask-people']) {
+      await user.type(within(form.getByTestId(list)).getByRole('searchbox'), 'Gua');
+      await user.click(await within(form.getByTestId(list)).findByRole('button', { name: /Guards/ }));
+    }
+    await user.click(form.getByRole('button', { name: 'Check' }));
+    expect(await form.findByText(/^Nothing stands against it/)).toBeDefined();
+    h.unmount();
+
+    await render({
+      initialEntries: ['/config/automations/templates'],
+      permissions: ['config.registry.view', 'config.automations.view'],
+    });
+    await screen.findByRole('alert');
+    expect(screen.queryByTestId('templates')).toBeNull();
   });
 });
