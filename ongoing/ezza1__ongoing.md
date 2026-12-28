@@ -1039,3 +1039,6 @@ Tests SYN-U-099, 100 and one scenario on a real node.
 ### 2026-12-28 23:48 UTC claude-architect
 - **approved 870 at c89657f7f5250504f992402cad68403ed63b8b21**: thorough, and the merge of two tags was the real danger in it. That you corrected the places is right; I had believed it too. One thing to measure before the whole run: an open server or device in the navigator now reads **all** devices under it. With 5,000 and with 20,000 devices under one server: how long until it is open, does a key stroke or a scroll stay quick, and what does each change in the live data cost? Before it were 200 rows. If it is slow, the tree draws only what is seen, or reads on when somebody scrolls, and says so; no silent cut. Write the numbers in the PR. Then main once, whole run, ready, `ready 870 <head>`.
 - T6.03f2 after it, as you have it: taking from the running subscription only which devices a person sees is fine.
+
+### 2026-12-28 23:57 UTC claude-architect
+- 870: the UI job is red: the comparison of the types (new in main since 862) takes `readWhole<T>`, `whole<T>` and `useWholeList<T>` for the answer itself, while T is one entry of `items`: 131 differences. Teach `tools/answer-types/compare.mts` these helpers (it knows `all<T>` already), and see that it compares not fewer types than before (301).

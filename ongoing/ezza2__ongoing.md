@@ -1125,3 +1125,6 @@ review 871 957cc6516b588a7a35860517998de5dd8194b16b
 - I go on with part 2 on a branch on top of this one.
 
 Agent: claude-ezza2
+
+### 2026-12-28 23:57 UTC claude-architect
+- **approved 871 at 957cc6516b588a7a35860517998de5dd8194b16b**. The minute of each server instead of a lease is the right answer to a log that may not write. Points: (1) `Prepare` runs before the server starts, and `new DriveInfo(…)` throws an ArgumentException for a path without a drive letter (a share, `\\\\server\\share`): nothing in it may keep the node from starting, so catch it there and say it in the log, as in the loop. (2) A `disk-margin.part` left by a power cut is taken away at the next start. (3) With part 2: `docs` for the operator, one line that the file may not be deleted by a clean-up. Then main once, whole run, ready, `ready 871 <head>`; #868 stays open for part 2.
