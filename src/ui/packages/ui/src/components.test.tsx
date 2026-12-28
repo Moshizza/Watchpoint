@@ -9,6 +9,7 @@ import {
   DataGrid,
   type DataGridColumn,
   DateTimeInput,
+  parseLocalInputString,
   DeviceIcon,
   EntityPicker,
   ErrorView,
@@ -573,6 +574,15 @@ describe('UI M1 components unit tests', () => {
     const nativeInput = screen.getByTestId('datetime-native-input');
     fireEvent.change(nativeInput, { target: { value: '2026-03-29T05:00' } });
     expect(changedDate).not.toBeNull();
+  });
+
+  it('UIC-U-057 a time at the end of a month is the moment that the clock of the zone shows', () => {
+    const moment = (input: string, zone: string) => parseLocalInputString(input, zone).toISOString();
+    expect(moment('2026-01-31T23:30', 'Europe/Paris')).toBe('2026-01-31T22:30:00.000Z');
+    expect(moment('2026-02-28T23:30', 'Europe/Paris')).toBe('2026-02-28T22:30:00.000Z');
+    expect(moment('2026-12-31T23:30', 'Asia/Tokyo')).toBe('2026-12-31T14:30:00.000Z');
+    expect(moment('2026-03-01T00:30', 'America/New_York')).toBe('2026-03-01T05:30:00.000Z');
+    expect(moment('2026-02-01T00:30', 'America/New_York')).toBe('2026-02-01T05:30:00.000Z');
   });
 
   it('UIC-U-058 ErrorView shows translated title and trace id', () => {

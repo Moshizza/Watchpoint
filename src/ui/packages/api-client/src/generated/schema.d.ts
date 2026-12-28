@@ -100,6 +100,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/files/{id}/ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** An address that downloads a file once, for this session, on this node */
+        post: operations["Files_RequestDownload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/types": {
         parameters: {
             query?: never;
@@ -6209,6 +6226,11 @@ export interface components {
             canRun: boolean;
             document: components["schemas"]["JsonElement"];
         };
+        DownloadTicketDto: {
+            url: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
         DraftApprovalDto: {
             /** Format: uuid */
             requestedBy: string;
@@ -8611,6 +8633,8 @@ export interface components {
             steps: null | {
                 [key: string]: components["schemas"]["TestStepBody"];
             };
+            /** Format: uuid */
+            sampleRecordId?: null | string;
         };
         TestConditionBody: {
             expression: null | string;
@@ -9436,6 +9460,7 @@ export interface operations {
                 exp?: number;
                 kid?: string;
                 sig?: string;
+                ticket?: string;
                 u?: string;
             };
             header?: never;
@@ -9455,6 +9480,64 @@ export interface operations {
             };
             /** @description Problem details (RFC 9457) */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Files_RequestDownload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadTicketDto"];
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

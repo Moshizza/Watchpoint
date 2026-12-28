@@ -1,59 +1,47 @@
 /**
  * VID-I-025 (spec VID §10): a picture of now and one of a recording, a bookmark on the time line, and an export with a reason, a proof
- * who asks and a second person; the file is saved in the desktop and is the one whose SHA-256 is shown.
+ * who asks and a second person; the file is saved in the desktop, over a connection
+ * that breaks twice, and is the one whose SHA-256 is shown.
  */
 import { createHash } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { mkdtemp, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, test } from '@playwright/test';
 import {
   adminLogin,
   adminPassword,
   ApiDriver,
+  cuttingProxy,
   launchDesktop,
   reportFailure,
   startNode,
   videoSettings,
+  type CuttingProxy,
   type Desktop,
   type RunningNode,
 } from '../../harness/index.ts';
 
 let node: RunningNode;
 let desktop: Desktop;
+let proxy: CuttingProxy;
 
 test.beforeEach(async () => {
   node = await startNode({ seed: 'm6-video.json', settings: await videoSettings() });
+  proxy = await cuttingProxy(node.url, { cuts: 2, bytes: 6_000 });
   desktop = await launchDesktop();
 });
 
 test.afterEach(async () => {
   await reportFailure(desktop, node);
   await desktop?.close();
+  await proxy?.close();
   const errors = (await node?.unexpectedErrors()) ?? [];
   await node?.dispose();
   expect(errors, 'node logged unexpected errors').toEqual([]);
 });
 
 const everything = { everything: true };
-
-/** The bytes that the page hands over to be saved: nobody answers the dialog of the system here. */
-async function savedFile(page: Page, save: () => Promise<void>): Promise<Buffer> {
-  await page.evaluate(() => {
-    let last: Blob | undefined;
-    const create = URL.createObjectURL.bind(URL);
-    URL.createObjectURL = (blob: Blob) => {
-      last = blob;
-      return create(blob);
-    };
-    HTMLAnchorElement.prototype.click = () => {
-      const reader = new FileReader();
-      reader.onload = () => Object.assign(window, { savedFile: reader.result });
-      reader.readAsDataURL(last as Blob);
-    };
-  });
-  await save();
-  const read = () => page.evaluate(() => (window as unknown as { savedFile?: string }).savedFile ?? '');
-  await expect.poll(async () => (await read()) !== '').toBe(true);
-  return Buffer.from((await read()).split(',')[1] ?? '', 'base64');
-}
 
 test('VID-I-025 pictures, a bookmark and an export that a second person approves', async () => {
   const admin = await ApiDriver.signIn(adminLogin, adminPassword);
@@ -72,7 +60,7 @@ test('VID-I-025 pictures, a bookmark and an export that a second person approves
   ]);
 
   const { page } = desktop;
-  await desktop.addSite(node.url);
+  await desktop.addSite(proxy.url);
   await desktop.signIn('guard', adminPassword);
   await page.getByRole('button', { name: 'Video', exact: true }).click();
   await page.getByRole('combobox', { name: 'Global search' }).fill('Camera 0001');
@@ -135,8 +123,27 @@ test('VID-I-025 pictures, a bookmark and an export that a second person approves
   // Step 5: the file is the one that was made.
   await expect(row.getByTestId('sha256')).toHaveText(/^[0-9a-f]{64}$/);
   const hash = await row.getByTestId('sha256').textContent();
-  const saved = await savedFile(page, () => row.getByRole('button', { name: 'Save the file' }).click());
-  expect(createHash('sha256').update(saved).digest('hex')).toBe(hash);
+  // The connection breaks twice on the way: the shell goes on where it was, and tells when the file is there. The test answers the dialog.
+  const file = join(await mkdtemp(join(tmpdir(), 'wp-export-')), 'export.zip');
+  await desktop.app.evaluate(({ session }, path) => {
+    session.defaultSession.on('will-download', (_event, item) => {
+      item.setSavePath(path);
+      item.once('done', (_e, state) => Object.assign(globalThis, { ended: state }));
+    });
+  }, file);
+  await row.getByRole('button', { name: 'Save the file' }).click();
+  await expect
+    .poll(() => desktop.app.evaluate(() => (globalThis as { ended?: string }).ended), { timeout: 30_000 })
+    .toBe('completed');
+  expect(
+    createHash('sha256')
+      .update(await readFile(file))
+      .digest('hex'),
+  ).toBe(hash);
+  expect(proxy.begins).toHaveLength(3);
+  expect(proxy.begins[0]).toBe(0);
+  expect(proxy.begins[1]).toBeGreaterThan(0);
+  expect(proxy.begins[2]).toBeGreaterThan(proxy.begins[1] ?? 0);
 
   for (const [action, count] of [
     ['video.snapshotTaken', 2],

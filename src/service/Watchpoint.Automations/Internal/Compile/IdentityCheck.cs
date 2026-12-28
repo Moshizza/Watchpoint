@@ -34,6 +34,7 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
     public static readonly PermissionCode Run = PermissionCode.FromTrusted(AutomationPermissions.Run);
 
     private static readonly PermissionCode _view = PermissionCode.FromTrusted("operate.devices.view");
+    private static readonly PermissionCode _personalData = PermissionCode.FromTrusted("operate.personalData.view");
     private static readonly PermissionCode _viewAlarms = PermissionCode.FromTrusted("alarms.view");
     private static readonly PermissionCode _acknowledge = PermissionCode.FromTrusted("alarms.acknowledge");
     private static readonly PermissionCode _comment = PermissionCode.FromTrusted("alarms.comment");
@@ -142,6 +143,12 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
                 ? AutomationErrors.IdentityMissingRights
                 : null;
     }
+
+    /// <summary>Whether an identity gets the personal fields of the events of a device (spec AUT §6).</summary>
+    /// <param name="identity">The identity.</param>
+    /// <param name="device">The device.</param>
+    /// <returns>Whether it does.</returns>
+    public bool MaySeePersonalData(UserId identity, DeviceId device) => rights.Authorize(identity, _personalData, new AuthorizationTarget.Device(device), time.GetUtcNow()).Allowed;
 
     /// <summary>Whether an identity may start another automation (spec AUT §5.2): for its whole place, as whoever starts it by hand.</summary>
     /// <param name="identity">The identity.</param>

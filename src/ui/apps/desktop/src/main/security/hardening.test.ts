@@ -198,7 +198,7 @@ describe('session guards', () => {
     const download = (url: string) => {
       let prevented = false;
       let dialog = false;
-      const item: DownloadItemLike = { getURL: () => url, setSaveDialogOptions: () => (dialog = true) };
+      const item = { getURL: () => url, setSaveDialogOptions: () => (dialog = true) } as unknown as DownloadItemLike;
       session.emit('will-download', { preventDefault: () => (prevented = true) }, item);
       return { prevented, dialog };
     };

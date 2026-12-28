@@ -57,6 +57,9 @@ public static class FileErrors
     /// <summary>The user has too many unfinished uploads.</summary>
     public const string UploadTooMany = "files.upload.too_many";
 
+    /// <summary>The person has too many downloads running (argument <c>max</c>).</summary>
+    public const string DownloadTooMany = "files.download.too_many";
+
     /// <summary>The address was not signed here for this file.</summary>
     public const string InvalidSignature = "files.url.invalid_signature";
 

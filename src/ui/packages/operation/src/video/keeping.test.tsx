@@ -89,6 +89,10 @@ const routes: NonNullable<HarnessOptions['routes']> = {
   'POST /api/v1/video/cameras/{id}/playback': ticket,
   'POST /api/v1/video/cameras/{id}/snapshot': () => ({ id: 'p1', name: 'Quay 1.png' }),
   'POST /api/v1/video/cameras/{id}/playback/snapshot': () => ({ id: 'p2', name: 'Quay 2.png' }),
+  'POST /api/v1/files/{id}/ticket': ({ url }) => ({
+    url: `${url.pathname.replace('/ticket', '/content')}?ticket=abc`,
+    expiresAt: '2026-12-28T07:00:00.000Z',
+  }),
   'GET /api/v1/files/{id}/content': () =>
     new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } }),
   'POST /api/v1/video/cameras/{id}/bookmarks': () => new Response(null, { status: 204 }),
@@ -129,13 +133,16 @@ const recording = async (options: HarnessOptions = {}) => {
 };
 
 let saved: string[];
+let addresses: string[];
 beforeEach(() => {
   installFakes();
   limits = {};
   codes = ['operate.devices.view', 'video.live', 'video.playback', 'video.export'];
   saved = [];
+  addresses = [];
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
     saved.push(this.download);
+    addresses.push(this.href);
   });
 });
 afterEach(() => {
@@ -330,6 +337,9 @@ describe('VID-U-139 the page of the exports', () => {
     await waitFor(() => {
       expect(saved).toEqual([ready.fileName]);
     });
+    // The browser loads it by itself: nothing of the file came into the page.
+    expect(new URL(addresses[0] ?? '').pathname).toBe('/api/v1/files/f1/content');
+    expect(h.server.requests.some((r) => r.url.pathname.endsWith('/content'))).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Cancel the export' }));
     act(() => {
       h.live.emitDelta('videoExports', decodeExport(['e1', 'cancelled', 40, null, null]), 2);

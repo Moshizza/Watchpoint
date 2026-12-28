@@ -37,7 +37,8 @@ function toLocalInputString(date: Date, timeZone: string): string {
   return `${y}-${m}-${d}T${h}:${min}`;
 }
 
-function parseLocalInputString(input: string, timeZone: string): Date {
+/** The moment that a clock in the zone shows as `input` (`yyyy-MM-ddTHH:mm`, as a `datetime-local` field gives it). */
+export function parseLocalInputString(input: string, timeZone: string): Date {
   const [datePart, timePart] = input.split('T');
   if (!datePart || !timePart) return new Date();
 
@@ -53,16 +54,8 @@ function parseLocalInputString(input: string, timeZone: string): Date {
   let utcGuess = new Date(Date.UTC(year, month - 1, day, hour, minute, 0));
   for (let i = 0; i < 3; i++) {
     const formatted = toLocalInputString(utcGuess, timeZone);
-    const [fDate, fTime] = formatted.split('T');
-    const [fy, fm, fd] = (fDate ?? '').split('-').map(Number);
-    const [fh, fmin] = (fTime ?? '').split(':').map(Number);
-
-    const diffMinutes =
-      (year - (fy ?? 0)) * 525600 +
-      (month - (fm ?? 0)) * 43200 +
-      (day - (fd ?? 0)) * 1440 +
-      (hour - (fh ?? 0)) * 60 +
-      (minute - (fmin ?? 0));
+    // The distance of the two clocks; both are read as UTC, so that months count their real days.
+    const diffMinutes = (Date.UTC(year, month - 1, day, hour, minute) - Date.parse(`${formatted}Z`)) / 60_000;
 
     if (diffMinutes === 0) break;
     utcGuess = new Date(utcGuess.getTime() + diffMinutes * 60000);
