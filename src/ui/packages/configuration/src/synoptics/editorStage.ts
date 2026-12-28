@@ -18,6 +18,7 @@ import {
 import Konva from 'konva';
 import { centreOf, isUniform, moveBy, pull, rotateBy, scaleBy, type Handle } from './commands.ts';
 import { changeable, type PlanDocument } from './document.ts';
+import { elementOf, evenly, isClosed, isComplete, mostCorners, usual, wayOf, type Tool } from './drawing.ts';
 import type { Command } from './history.ts';
 import {
   drawnOf,
@@ -42,6 +43,8 @@ export interface EditorStageOptions extends Pick<
   readonly words: DrawOptions;
   onSelect(ids: readonly string[]): void;
   onChange(label: string, command: Command): void;
+  /** A tool was used: the points it was given, and how much of the plan one pixel shows there. */
+  onDraw(tool: Tool, points: readonly At[], unit: number): void;
   /** Told after zooming and moving the view. */
   onView?(): void;
 }
@@ -64,6 +67,8 @@ interface Node {
 type Gesture =
   | { readonly kind: 'pan'; readonly from: At; readonly view: At }
   | { readonly kind: 'marquee'; readonly from: At; readonly add: readonly string[] }
+  /** Dragged from its first point to the last one, or given corner by corner: then it stays while no button is down. */
+  | { readonly kind: 'draw'; readonly from: At; readonly tool: Tool; readonly points: readonly At[] }
   | { readonly kind: 'move'; readonly from: At; readonly hit: string; readonly ids: readonly string[] }
   | { readonly kind: 'rotate'; readonly from: At; readonly centre: At; readonly ids: readonly string[] }
   | {
@@ -131,6 +136,7 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
   /** For the movement that goes on: the lines of what stays, and the box of what moves. */
   let snapping: { snapper: Snapper; box: Box | undefined } | undefined;
   let panning = false;
+  let tool: Tool | undefined;
   let placed = false;
   let backgroundKey: string | undefined;
   // The editor hides nothing: an element that a rule hides must still be found and changed.
@@ -380,7 +386,7 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
 
   /** The change that letting go now would make; `steps`: turned in steps, `freely`: not led to any line. */
   const changeOf = (at: At, { steps, freely }: Keys): { label: string; command: Command } | undefined => {
-    if (gesture === undefined || gesture.kind === 'pan' || gesture.kind === 'marquee') {
+    if (gesture === undefined || ['pan', 'marquee', 'draw'].includes(gesture.kind)) {
       return undefined;
     }
     const { dx, dy } = wayTo(at, freely);
@@ -397,6 +403,8 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
         const items = new Map(drawn.map((d) => [d.item.id, d.item]));
         return { label: 'resize', command: scaleBy(items, gesture.ids, factor, fixed) };
       }
+      default:
+        return undefined;
     }
   };
 
@@ -413,9 +421,49 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
     });
   };
 
+  /** Where a point that is drawn goes: with Shift even to the one before, else to the lines of the elements and the grid. */
+  const pointOf = (at: At, { steps, freely }: Keys): At & { readonly guides: readonly Guide[] } => {
+    const before = gesture?.kind === 'draw' ? gesture.points.at(-1) : undefined;
+    if (tool !== undefined && steps && before !== undefined) {
+      return { ...evenly(tool, before, at), guides: [] };
+    }
+    return freely || snapping === undefined ? { ...at, guides: [] } : snapping.snapper.point(at, reach(snapWithin));
+  };
+
+  /** Shows what is drawn so far, as it will look. */
+  const sketch = (of: Extract<Gesture, { kind: 'draw' }>, points: readonly At[]) => {
+    emptyCarried();
+    const box = boxOf(points[0] ?? of.from, points.at(-1) ?? of.from);
+    // A text has no words yet, only its width.
+    const framed = of.tool === 'text';
+    marquee.setAttrs({ visible: framed, x: box.left, y: box.top, ...sizeOf(box), stroke: options.colour('accent') });
+    // Until there are corners for an area it is a line.
+    const as = !framed && isClosed(of.tool) && !isComplete(of.tool, points) ? 'polyline' : of.tool;
+    const element = framed ? undefined : elementOf(as, points, 1 / konva.scaleX());
+    const plan =
+      element === undefined || scene === undefined
+        ? undefined
+        : readPlan({
+            ...scene.document,
+            elements: [{ ...element, id: 'sketch', layer: scene.document.layers[0]?.id }],
+          });
+    const [item] = plan === undefined ? [] : drawList(plan, options.words);
+    if (item !== undefined) {
+      carried.add(itemNode(item).node);
+    }
+    moving.batchDraw();
+    overlay.batchDraw();
+  };
+
   /** Shows a gesture on the way, without changing the plan. */
   const preview = (at: At, keys: Keys) => {
     if (gesture === undefined || scene === undefined) {
+      return;
+    }
+    if (gesture.kind === 'draw') {
+      const to = pointOf(at, keys);
+      rulers.guide(to.guides);
+      sketch(gesture, [...gesture.points, to]);
       return;
     }
     const { steps } = keys;
@@ -487,7 +535,7 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
     rulers.guide([]);
     marquee.visible(false);
     marks.setAttrs({ x: 0, y: 0, offsetX: 0, offsetY: 0, rotation: 0, scaleX: 1, scaleY: 1 });
-    container.style.cursor = panning ? 'grab' : '';
+    container.style.cursor = panning ? 'grab' : tool === undefined ? '' : 'crosshair';
   };
   const cancel = () => {
     if (gesture === undefined) {
@@ -507,7 +555,40 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
     return { x: event.clientX - origin.left, y: event.clientY - origin.top };
   };
 
+  /** Hands over what was drawn. */
+  const drew = (points: readonly At[]) => {
+    const unit = 1 / konva.scaleX();
+    cancel();
+    if (tool !== undefined && isComplete(tool, points)) {
+      options.onDraw(tool, points, unit);
+    }
+  };
+  const near = (a: At, b: At, pixels: number) => Math.hypot(a.x - b.x, a.y - b.y) <= reach(pixels);
+
+  /** One more corner; the last one again, or the first one of an area, ends. */
+  const corner = (of: Extract<Gesture, { kind: 'draw' }>, at: At, keys: Keys) => {
+    const { points } = of;
+    const [first, last] = [points[0], points.at(-1)];
+    const again = last !== undefined && near(last, at, reachOfElement);
+    const closes = isClosed(of.tool) && first !== undefined && near(first, at, reachOfHandle);
+    if ((again || closes) && isComplete(of.tool, points)) {
+      drew(points);
+      return;
+    }
+    if (!again && points.length < mostCorners) {
+      const { x, y } = pointOf(at, keys);
+      gesture = { ...of, points: [...points, { x, y }] };
+    }
+    if (gesture?.kind === 'draw') {
+      sketch(gesture, gesture.points);
+    }
+  };
+
   const press = (event: PointerEvent) => {
+    if (gesture?.kind === 'draw' && wayOf(gesture.tool) === 'corners' && event.button === 0) {
+      corner(gesture, toPlan(pointerAt(event)), keysOf(event));
+      return;
+    }
     if (scene === undefined || gesture !== undefined || event.button > 1) {
       return;
     }
@@ -524,15 +605,24 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
       // On a ruler: what lies under it is not seen, so it is not meant.
       return;
     }
+    if (tool !== undefined) {
+      if (!scene.readOnly) {
+        prepare([]);
+        const { x, y } = pointOf(at, keysOf(event));
+        gesture = { kind: 'draw', from: at, tool, points: [{ x, y }] };
+        // Corners are shown at once: the pointer may be let go before it moves.
+        moved = wayOf(tool) === 'corners';
+      }
+      return;
+    }
     const frame = frameOf(drawn, scene.selection);
     const ids = [...changeable(scene.document, scene.selection)];
     if (frame !== undefined && !scene.readOnly && ids.length > 0) {
-      const near = (point: At) => Math.hypot(point.x - at.x, point.y - at.y) <= reach(reachOfHandle);
-      if (near(turner(frame.frame))) {
+      if (near(turner(frame.frame), at, reachOfHandle)) {
         gesture = { kind: 'rotate', from: at, centre: onFrame(frame.frame, { x: 0, y: 0 }), ids };
         return;
       }
-      const handle = handles(frame).find((h) => near(onFrame(frame.frame, h)));
+      const handle = handles(frame).find((h) => near(onFrame(frame.frame, h), at, reachOfHandle));
       if (handle !== undefined) {
         gesture = { kind: 'pull', from: at, handle, frame: frame.frame, single: frame.single, ids };
         return;
@@ -577,7 +667,7 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
         return;
       }
       moved = true;
-      if (gesture.kind !== 'marquee') {
+      if (gesture.kind !== 'marquee' && gesture.kind !== 'draw') {
         lift(gesture.ids);
         prepare(gesture.ids);
       }
@@ -605,6 +695,22 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
       viewed();
       return;
     }
+    if (now.kind === 'draw') {
+      if (wayOf(now.tool) === 'corners') {
+        return;
+      }
+      const [first] = now.points;
+      if (moved) {
+        const { x, y } = pointOf(at, keysOf(event));
+        drew([...now.points, { x, y }]);
+      } else if (first !== undefined) {
+        // Only a click: one of the usual size, from there on.
+        const points = usual(now.tool, first, 1 / konva.scaleX());
+        const [dx, dy] = [first.x - (points[0]?.x ?? 0), first.y - (points[0]?.y ?? 0)];
+        drew(points.map((p) => ({ x: p.x + dx, y: p.y + dy })));
+      }
+      return;
+    }
     if (now.kind === 'marquee') {
       const found = moved ? within(touchable, boxOf(now.from, at)) : [];
       end();
@@ -624,7 +730,8 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
   };
   const wheel = (event: WheelEvent) => {
     event.preventDefault();
-    if (gesture === undefined) {
+    // Corners far from each other are found by zooming in between.
+    if (gesture === undefined || gesture.kind === 'draw') {
       zoomBy(event.deltaY < 0 ? 1.1 : 1 / 1.1, pointerAt(event));
     }
   };
@@ -662,7 +769,38 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
     /** The pointer moves the view instead of selecting. */
     pan(on: boolean) {
       panning = on;
-      container.style.cursor = on ? 'grab' : '';
+      container.style.cursor = on ? 'grab' : tool === undefined ? '' : 'crosshair';
+    },
+    /** The pointer draws with this tool, until it is given none. */
+    draw(next: Tool | undefined) {
+      cancel();
+      tool = next;
+      container.style.cursor = panning ? 'grab' : next === undefined ? '' : 'crosshair';
+    },
+    /** Ends what is drawn; with nothing begun one of the usual size comes into the middle of what is seen. */
+    finish() {
+      if (gesture?.kind === 'draw') {
+        if (isComplete(gesture.tool, gesture.points)) {
+          drew(gesture.points);
+        }
+      } else if (tool !== undefined && scene !== undefined && !scene.readOnly && gesture === undefined) {
+        const { x, y } = toPlan({ x: konva.width() / 2, y: konva.height() / 2 });
+        drew(usual(tool, { x: Math.round(x), y: Math.round(y) }, 1 / konva.scaleX()));
+      }
+    },
+    /** Takes the last corner back; false when nothing is drawn. */
+    back() {
+      if (gesture?.kind !== 'draw') {
+        return false;
+      }
+      const points = gesture.points.slice(0, -1);
+      if (points.length === 0) {
+        cancel();
+      } else {
+        gesture = { ...gesture, points };
+        sketch(gesture, points);
+      }
+      return true;
     },
     /** Gives up what the pointer is doing; false when it does nothing. */
     cancel() {

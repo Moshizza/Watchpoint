@@ -316,7 +316,7 @@ are workspaces. Until then a tile says that video is not available and such a li
   editor `/config/synoptics/{id}`; edits go to the active CFG draft (soft lock while open, UIF §5.8). Without an active draft the plan is
   shown as the caller may see it and cannot be changed: the whole document is given only through a draft, and there is no quick edit.
 - Tools: select (marquee, shift-add), pan, rectangle/ellipse/polygon/polyline/line/arrow, zone
-  polygon (snap to background lines optional), text, image, link, widget placement.
+  polygon, text, image, link, widget placement.
 - Rulers, grid, snapping to grid and to other elements' edges/centres with
   alignment guides; align/distribute commands; z-order; group/ungroup; lock; copy/paste across
   documents (bindings kept), duplicate with offset.
@@ -330,6 +330,11 @@ are workspaces. Until then a tile says that video is not available and such a li
   editor the write is repeated on the new version, with any other nothing is written and the person chooses between the other version and
   keeping their own as a copy. Without a confirmed lock, or without a draft, nothing is changed or
   written, and unsaved work stays in the editor.
+- **Drawing** (`drawing.ts`). Rectangle, ellipse and text from corner to corner, line and arrow from end to end; polyline, polygon and zone corner by corner,
+  ended by the last corner again, the first one of an area, or Enter. A click, or Enter with nothing begun, puts one of the usual size there or into the
+  middle of what is seen: so every tool works by key. Lines and letters are as thick and large as they are seen at that zoom. Points go to the grid and the
+  other elements as below; Shift makes sides equal or steps of 45 degrees. A new element is on the uppermost free layer and is selected; the tool is used once.
+  A text asks for its words first. Zones do not snap to lines of the background.
 - **Placing.** What is moved goes to the sides and middles of the elements that stay, within 6 pixels of the screen, with a guide that joins the
   two; else its upper left corner goes to the grid, when it is on. A side that is pulled does the same. Ctrl held during the movement places freely.
   Grid, its size (1 or more) and snapping belong to the person and are kept on the workstation

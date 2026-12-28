@@ -74,7 +74,11 @@ describe('what the drawing tools make', () => {
 
   it('SYN-U-282 a new element is the uppermost of the uppermost free layer; without one nothing is added', () => {
     const element = { type: 'zone', points: [] };
-    const layers = [{ id: 'l', name: {} }, { id: 'free', name: {} }, { id: 'k', name: {}, locked: true }];
+    const layers = [
+      { id: 'l', name: {} },
+      { id: 'free', name: {} },
+      { id: 'k', name: {}, locked: true },
+    ];
     const document = documentOf(layers);
     expect(add(element, 'new')(document).elements.at(-1)).toEqual({ ...element, id: 'new', layer: 'free' });
     const locked = documentOf([{ id: 'l', name: {}, locked: true }]);

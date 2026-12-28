@@ -84,6 +84,7 @@ export function EditorCanvas(props: {
   label: string;
   onSelect: EditorStageOptions['onSelect'];
   onChange: EditorStageOptions['onChange'];
+  onDraw: EditorStageOptions['onDraw'];
   onStage(stage: EditorStage | undefined): void;
   /** The keys while the drawing has the focus. */
   onKey(event: KeyboardEvent): void;
@@ -132,6 +133,9 @@ export function EditorCanvas(props: {
       },
       onChange: (label, command) => {
         told.current.onChange(label, command);
+      },
+      onDraw: (tool, points, unit) => {
+        told.current.onDraw(tool, points, unit);
       },
     });
     const sized = new ResizeObserver(() => {

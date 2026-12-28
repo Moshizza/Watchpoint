@@ -1668,6 +1668,28 @@
       "waitsForLock": "Your last changes are kept here and saved when the plan is free again.",
       "mapLater": "Maps cannot be edited yet.",
       "leaveText": "Your last changes could not be saved. They are lost if you leave.",
+      "draw": {
+        "title": "Draw",
+        "tool": {
+          "select": "Select",
+          "rect": "Rectangle",
+          "ellipse": "Ellipse",
+          "line": "Line",
+          "arrow": "Arrow",
+          "polyline": "Line with corners",
+          "polygon": "Polygon",
+          "zone": "Zone",
+          "text": "Text"
+        },
+        "how": {
+          "box": "Drag from corner to corner, or press Enter to put one into the middle. Shift: equal sides. Escape: stop.",
+          "line": "Drag from end to end, or press Enter to put one into the middle. Shift: steps of 45 degrees. Escape: stop.",
+          "corners": "Click each corner; click the last one again or press Enter to end. Backspace: one corner back. Escape: stop."
+        },
+        "newText": "New text",
+        "textIn": { "en": "Text in English", "fr": "Text in French", "ar": "Text in Arabic" },
+        "add": "Add"
+      },
       "arrange": {
         "title": "Arrange",
         "copy": "Copy",

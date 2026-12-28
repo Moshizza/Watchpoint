@@ -1668,6 +1668,28 @@
       "waitsForLock": "Vos dernières modifications sont gardées ici et enregistrées dès que le plan est libre.",
       "mapLater": "Les cartes ne peuvent pas encore être modifiées.",
       "leaveText": "Vos dernières modifications n’ont pas pu être enregistrées. Elles sont perdues si vous partez.",
+      "draw": {
+        "title": "Dessiner",
+        "tool": {
+          "select": "Sélectionner",
+          "rect": "Rectangle",
+          "ellipse": "Ellipse",
+          "line": "Ligne",
+          "arrow": "Flèche",
+          "polyline": "Ligne brisée",
+          "polygon": "Polygone",
+          "zone": "Zone",
+          "text": "Texte"
+        },
+        "how": {
+          "box": "Faites glisser d’un coin à l’autre, ou appuyez sur Entrée pour en placer un au milieu. Maj : côtés égaux. Échap : arrêter.",
+          "line": "Faites glisser d’un bout à l’autre, ou appuyez sur Entrée pour en placer une au milieu. Maj : pas de 45 degrés. Échap : arrêter.",
+          "corners": "Cliquez sur chaque sommet ; cliquez à nouveau sur le dernier ou appuyez sur Entrée pour terminer. Retour arrière : un sommet en moins. Échap : arrêter."
+        },
+        "newText": "Nouveau texte",
+        "textIn": { "en": "Texte en anglais", "fr": "Texte en français", "ar": "Texte en arabe" },
+        "add": "Ajouter"
+      },
       "arrange": {
         "title": "Disposer",
         "copy": "Copier",

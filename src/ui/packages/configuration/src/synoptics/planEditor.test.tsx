@@ -2,10 +2,11 @@ import 'vitest-canvas-mock';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import axe from 'axe-core';
 import Konva from 'konva';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { problem } from '@watchpoint/operation/testing';
 import { draftOf, summaryOf } from '../test-support/fixtures.tsx';
 import { planContent, planPermissions, planServer, renderPlans } from '../test-support/plans.tsx';
+import { lockRenewMs } from '../forms/useSoftLock.ts';
 import { planType } from './planStore.ts';
 
 const text = (x: number, more: object = {}) => ({ type: 'text', x, y: 10, text: { en: 'Hall' }, ...more });
@@ -348,12 +349,48 @@ describe('the editor of a plan', () => {
     app.unmount();
   });
 
+  it('SYN-U-288 a text that was begun is kept while the lock is lost, not dropped by adding it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let held = true;
+      const app = await renderPlans(planServer(site()), '/config/synoptics/p1', {
+        routes: {
+          'POST /api/v1/config/locks/{type}/{objectId}': ({ params }) =>
+            held
+              ? { id: 'lock-1', ref: { type: planType, id: 'p1' }, user: 'user-1', userName: 'Me' }
+              : params['objectId'] === 'renew'
+                ? problem(404, 'config.lock.not_found')
+                : problem(503, 'common.unavailable'),
+        },
+      });
+      await editable();
+      fireEvent.click(screen.getByRole('button', { name: 'Text' }));
+      fireEvent.keyDown(drawing(), { key: 'Enter' });
+      const dialog = screen.getByRole('dialog');
+      const field = within(dialog).getByLabelText('Text in English');
+      fireEvent.change(field, { target: { value: 'Lobby' } });
+      const add = within(dialog).getByRole('button', { name: 'Add' });
+      expect(add).toHaveProperty('disabled', false);
+      held = false;
+      await act(() => vi.advanceTimersByTimeAsync(lockRenewMs));
+      await waitFor(() => expect(screen.getByTestId('plan-editor').dataset['editable']).toBe('false'));
+      expect(add).toHaveProperty('disabled', true);
+      expect(field).toHaveProperty('value', 'Lobby');
+      app.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('SYN-U-286 draws a shape by key, undoes it, and Escape puts the tool away; without a free layer there is none', async () => {
     const server = planServer(site());
     const app = await renderPlans(server, '/config/synoptics/p1');
     await editable();
     const tool = (name: string) => screen.getByRole('button', { name });
+    await choose('e0');
     fireEvent.click(tool('Rectangle'));
+    // What was selected is not in the way of what is drawn.
+    expect(await chosen()).toEqual([]);
     fireEvent.keyDown(drawing(), { key: 'Escape' });
     expect(tool('Rectangle').getAttribute('aria-pressed')).toBe('false');
     fireEvent.keyDown(drawing(), { key: 'Enter' });

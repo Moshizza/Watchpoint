@@ -267,12 +267,12 @@ describe('the drawing in the editor', () => {
     const s = setup([rect(100, 100)], { aids: { snap: true } });
     s.stage.draw('rect');
     // The corner is led to the right side of what is there, at 200.
-    s.drag([202, 120], [300, 180]);
+    s.drag([202, 112], [300, 180]);
     expect(s.drawings).toEqual([
       {
         tool: 'rect',
         points: [
-          { x: 200, y: 120 },
+          { x: 200, y: 112 },
           { x: 300, y: 180 },
         ],
       },
@@ -285,7 +285,10 @@ describe('the drawing in the editor', () => {
     // A click puts one of the usual size there.
     s.drag([400, 400], [400, 400]);
     expect(s.drawings[2]?.points[0]).toEqual({ x: 400, y: 400 });
-    expect(s.drawings).toHaveLength(3);
+    // With Shift both sides are equal.
+    s.drag([400, 400], [440, 420], { shiftKey: true });
+    expect(s.drawings[3]?.points[1]).toEqual({ x: 440, y: 440 });
+    expect(s.drawings).toHaveLength(4);
     s.stage.draw(undefined);
     s.drag([120, 120], [120, 120]);
     expect(s.scene().selection).toEqual(['e0']);
@@ -342,6 +345,11 @@ describe('the drawing in the editor', () => {
     s.stage.finish();
     const xs = s.drawings[1]?.points.map((p) => p.x) ?? [];
     expect((Math.min(...xs) + Math.max(...xs)) / 2).toBe(400);
+    // Not on a plan that can only be looked at, and not without a tool.
+    s.show({ readOnly: true });
+    s.stage.finish();
+    s.drag([10, 10], [90, 90]);
+    s.show({ readOnly: false });
     s.stage.draw(undefined);
     s.stage.finish();
     expect(s.drawings).toHaveLength(2);

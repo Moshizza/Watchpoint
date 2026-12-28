@@ -5,18 +5,22 @@ import { useDrafts } from '../drafts/DraftProvider.tsx';
 import type { Problem } from '../shared/configApi.ts';
 import { buttonClass } from '../shared/Dialog.tsx';
 import { useCodeText } from '../shared/problems.ts';
+import { AidFields } from './AidFields.tsx';
 import { ArrangeBar } from './ArrangeBar.tsx';
+import { freeLayer } from './clipboard.ts';
 import { moveBy, remove, setPlan } from './commands.ts';
 import { changeable, rootIds, type PlanDocument, type PlanElement } from './document.ts';
+import { DrawBar } from './DrawBar.tsx';
+import { add, elementOf, wayOf, type NewElement, type Tool } from './drawing.ts';
 import { EditorCanvas } from './EditorCanvas.tsx';
 import type { EditorStage } from './editorStage.ts';
-import { AidFields } from './AidFields.tsx';
 import { GeometryFields } from './GeometryFields.tsx';
 import type { Command, PlanModel } from './history.ts';
 import { commandOf, keyOf } from './keys.ts';
 import { rootsOf } from './picking.ts';
 import { PlanDialog } from './PlanDialog.tsx';
 import type { Session } from './session.ts';
+import { TextDialog } from './TextDialog.tsx';
 import { useAids } from './useAids.ts';
 import { useArrange } from './useArrange.ts';
 
@@ -54,6 +58,9 @@ export function PlanEditor(props: {
   const [stage, setStage] = useState<EditorStage>();
   const [panning, setPanning] = useState(false);
   const [settings, setSettings] = useState(false);
+  const [chosenTool, setChosenTool] = useState<Tool>();
+  /** A text that was drawn and has no words yet. */
+  const [wordless, setWordless] = useState<NewElement>();
   const name = pick(document.name, culture);
 
   const act = useCallback(
@@ -98,6 +105,30 @@ export function PlanEditor(props: {
   });
 
   const { settings: aidSettings, aids, change: changeAids } = useAids();
+  const noTools = readOnly || freeLayer(document) === undefined;
+  const tool = noTools ? undefined : chosenTool;
+  useEffect(() => {
+    stage?.draw(tool);
+  }, [stage, tool]);
+  const chooseTool = (next: Tool | undefined) => {
+    setChosenTool(next);
+    if (next !== undefined) {
+      session.select([]);
+      // The keys of the tool are those of the drawing.
+      stage?.konva.container().focus();
+    }
+  };
+  const putNew = (element: NewElement) => {
+    const id = crypto.randomUUID();
+    act('draw', add(element, id), { select: [id] });
+  };
+  const onDraw = (used: Tool, points: Parameters<typeof elementOf>[1], unit: number) => {
+    const element = elementOf(used, points, unit);
+    setChosenTool(undefined);
+    if (element !== undefined) {
+      (used === 'text' ? setWordless : putNew)(element);
+    }
+  };
   const arrange = useArrange(session, document, selection, readOnly);
   const removeSelected = () => {
     act('remove', remove(selection));
@@ -117,6 +148,10 @@ export function PlanEditor(props: {
       arrange.run(command);
     } else if (event.ctrlKey || event.metaKey || event.altKey) {
       done = false;
+    } else if (key === 'Enter' && tool !== undefined) {
+      stage?.finish();
+    } else if (key === 'Backspace' && tool !== undefined) {
+      stage?.back();
     } else if (way !== undefined && selection.length > 0 && !readOnly) {
       const by = event.shiftKey ? further : 1;
       act('move', moveBy(selection, way[0] * by, way[1] * by), { merge: `${key} ${selection.join()}` });
@@ -126,7 +161,12 @@ export function PlanEditor(props: {
       removeSelected();
     } else if (key === 'Escape') {
       if (stage?.cancel() !== true) {
-        session.select([]);
+        // First what is begun, then the tool, then the selection.
+        if (tool === undefined) {
+          session.select([]);
+        } else {
+          setChosenTool(undefined);
+        }
       }
     } else if (key === '+' || key === '=') {
       stage?.zoomBy(1.25);
@@ -153,7 +193,7 @@ export function PlanEditor(props: {
   }, [document, single, culture]);
   const locked = readOnly || changeable(document, selection).size === 0;
 
-  const tool = (label: string, onClick: () => void, disabled = false, pressed?: boolean) => (
+  const control = (label: string, onClick: () => void, disabled = false, pressed?: boolean) => (
     <button
       type="button"
       className={`${buttonClass} ${pressed === true ? 'bg-wp-accent/15' : ''}`}
@@ -167,10 +207,10 @@ export function PlanEditor(props: {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2" data-testid="plan-editor" data-editable={!readOnly}>
       <div role="toolbar" aria-label={t('config.synoptics.tools')} className="flex flex-wrap items-center gap-1">
-        {tool('undo', session.undo, readOnly || model.past === undefined)}
-        {tool('redo', session.redo, readOnly || model.future === undefined)}
-        {tool('remove', removeSelected, locked)}
-        {tool(
+        {control('undo', session.undo, readOnly || model.past === undefined)}
+        {control('redo', session.redo, readOnly || model.future === undefined)}
+        {control('remove', removeSelected, locked)}
+        {control(
           'moveView',
           () => {
             stage?.pan(!panning);
@@ -179,10 +219,10 @@ export function PlanEditor(props: {
           false,
           panning,
         )}
-        {tool('zoomIn', () => stage?.zoomBy(1.25))}
-        {tool('zoomOut', () => stage?.zoomBy(0.8))}
-        {tool('fit', () => stage?.fit())}
-        {tool(
+        {control('zoomIn', () => stage?.zoomBy(1.25))}
+        {control('zoomOut', () => stage?.zoomBy(0.8))}
+        {control('fit', () => stage?.fit())}
+        {control(
           'settings',
           () => {
             setSettings(true);
@@ -196,6 +236,7 @@ export function PlanEditor(props: {
         <AidFields settings={aidSettings} onChange={changeAids} />
       </div>
       <div className="flex min-h-0 flex-1 gap-3">
+        <DrawBar tool={tool} disabled={noTools} onTool={chooseTool} />
         {/* Every key of the drawing has a button or a field too. */}
         <div className="flex min-h-0 min-w-0 flex-1">
           <EditorCanvas
@@ -206,6 +247,7 @@ export function PlanEditor(props: {
             label={t('config.synoptics.drawing', { name })}
             onSelect={session.select}
             onChange={act}
+            onDraw={onDraw}
             onStage={setStage}
             onKey={keys}
           />
@@ -232,7 +274,12 @@ export function PlanEditor(props: {
               ))}
             </select>
           </label>
-          <p role="status">{t('config.synoptics.selected', { count: selection.length })}</p>
+          {/* Here, not over the drawing, which would move under the pointer when a tool is chosen. */}
+          <p role="status">
+            {tool === undefined
+              ? t('config.synoptics.selected', { count: selection.length })
+              : t(`config.synoptics.draw.how.${wayOf(tool)}`)}
+          </p>
           <div role="status">{arrange.lost ? <p>{t('config.synoptics.arrange.lost')}</p> : null}</div>
           {single === undefined ? null : (
             <GeometryFields key={single.id} element={single} item={item} readOnly={locked} onChange={act} />
@@ -267,6 +314,18 @@ export function PlanEditor(props: {
           )}
         </aside>
       </div>
+      {wordless === undefined ? null : (
+        <TextDialog
+          disabled={noTools}
+          onConfirm={(words) => {
+            putNew({ ...wordless, text: words });
+            setWordless(undefined);
+          }}
+          onClose={() => {
+            setWordless(undefined);
+          }}
+        />
+      )}
       {settings ? (
         <PlanDialog
           title={t('config.synoptics.settings')}
