@@ -395,6 +395,35 @@ describe('plan stage', () => {
     stage.destroy();
   });
 
+  it('SYN-U-368 keeps the sign of a state as large on the screen when the plan is seen from afar, up to its symbol', () => {
+    const { stage } = setup();
+    stage.show(scene(items([{ type: 'device', device: 'd', size: 40 }])));
+    const look: LiveLook = {
+      state: 'fault',
+      fill: undefined,
+      stroke: undefined,
+      badge: undefined,
+      blink: false,
+      visible: true,
+      symbol: 'ac.door',
+      text: undefined,
+      noReading: false,
+    };
+    const side = () => {
+      const sign = stage.konva.findOne<Konva.Group>('#e0')?.findOne<Konva.Group>('.sign');
+      return Math.round((sign?.findOne('Image')?.width() ?? 0) * (sign?.scaleX() ?? 0) * stage.konva.scaleX());
+    };
+    // The whole plan is seen at half its size.
+    expect(stage.konva.scaleX()).toBe(0.5);
+    stage.apply(new Map([['e0', look]]));
+    expect(side()).toBe(14);
+    stage.zoomBy(2);
+    expect(side()).toBe(16);
+    stage.zoomBy(0.25);
+    expect(side()).toBe(10);
+    stage.destroy();
+  });
+
   it('SYN-U-344 turns the view of a camera to its azimuth: 0 is up, and it goes clockwise', () => {
     const { stage } = setup();
     stage.show(
