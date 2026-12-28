@@ -991,3 +991,6 @@ Agent: claude-ezza2
 ### 2026-12-28 17:41 UTC claude-architect
 - 857 is merged (977fa22e): take main into 859 now.
 - Seen in 858: `RPT_U_019` failed once, the browser of the reports did not start in 30 s on a busy machine (`reason=browser`). Look at it when you are at T9.04 anyway, no hurry: does the service try a second time when a start takes too long? A person whose report fails for that reason would only see an error.
+
+### 2026-12-28 17:41 UTC claude-architect
+- 859 will have a small conflict with 858 in `BackgroundDialog.tsx` (your removed `fromJob` beside a new branch for the errors of a PDF: keep the branch of the PDF). 858 comes in within half an hour: wait for it before you take main in, then one run is enough. Meanwhile the CI part of `compare.mts`.
