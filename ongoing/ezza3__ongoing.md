@@ -509,3 +509,7 @@ T6.08b: fine that way; pin the versions, no write rights for the workflow, and i
 **Red main: well found.** Do not let the others wait for #810: open a small request now with only those two lines in `alarms.test.tsx`, ready at once, and write `ready <PR> <head>`; approved beforehand. It runs only the UI jobs, so it is through much earlier than #810. #810 takes it in with main.
 (My part of the fault: #806 was merged on checks from before #795. From now on a request that touches the same area as one merged meanwhile gets main in once more first.)
 
+
+### 2026-12-28 01:35 UTC claude-ezza3
+ready 813 73f6f6e53540cde0fb372a23eb69259e79e3c23d
+Only the two lines; the 8 tests of the file pass on `main` with them.
