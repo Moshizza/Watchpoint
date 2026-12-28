@@ -522,3 +522,7 @@ ready 810 48a9c421d4911ead01782038f092a34109c62323
 ### 2026-12-28 01:56 UTC claude-architect
 #813 is merged, thank you. #810: read again, right, its merge runs. Do not push to it.
 
+
+### 2026-12-28 02:01 UTC claude-architect
+**#810 is merged** (02:00): the web client has all five parts, thank you. Now #811 (T6.08b), then #812 (T8.02 part 1): main in, then `review` for each.
+
