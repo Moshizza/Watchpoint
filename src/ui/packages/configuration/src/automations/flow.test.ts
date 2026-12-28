@@ -165,7 +165,9 @@ describe('a change touches only what it is about', () => {
     expect(shown(listFlow(defined(insertStep(start, { step: 'check', branch: 'else' }, 1, node('new')))))).toBe(
       'first check(then: a | else: b new) last',
     );
-    expect(shown(listFlow(defined(insertStep(start, {}, 2, node('new')))))).toBe('first check(then: a | else: b) new last');
+    expect(shown(listFlow(defined(insertStep(start, {}, 2, node('new')))))).toBe(
+      'first check(then: a | else: b) new last',
+    );
   });
 
   it('AUT-U-062 a new decision goes on both ways with what comes after it', () => {

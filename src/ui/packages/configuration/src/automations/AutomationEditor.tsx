@@ -374,7 +374,7 @@ function IdentityForm(props: { parts: EditorParts }) {
             ? identity.name
             : t('config.automations.identity.unusable', { name: identity.name }).replace(/[\u2068\u2069]/g, ''),
         }))}
-        {...(identities.data?.length === 0 ? { hint: t('config.automations.identity.none') } : {})}
+        hint={t('config.automations.identity.create')}
         onChange={(identity) => {
           setDocumentMember(parts, 'identity', identity === '' ? undefined : identity);
         }}

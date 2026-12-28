@@ -4016,7 +4016,7 @@
         "hint": "Les étapes agissent avec les droits de cet utilisateur, ni avec les vôtres ni avec ceux de la personne qui la démarre.",
         "user": "Utilisateur de script",
         "unusable": "{name} (inutilisable actuellement)",
-        "none": "Il n’y a pas encore d’utilisateur de script. Créez-en un sous Utilisateurs."
+        "create": "Les utilisateurs de script se créent sous Utilisateurs."
       },
       "list": {
         "new": "Nouvelle automatisation",

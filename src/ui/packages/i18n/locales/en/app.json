@@ -4016,7 +4016,7 @@
         "hint": "The steps act with the rights of this user, not with yours and not with those of who starts it.",
         "user": "Script user",
         "unusable": "{name} (cannot be used now)",
-        "none": "There is no script user yet. Create one under Users."
+        "create": "Script users are created under Users."
       },
       "list": {
         "new": "New automation",

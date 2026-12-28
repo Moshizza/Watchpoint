@@ -66,6 +66,7 @@ packages/configuration/src/
 | Custom fields (T3.12d) | `/config/custom-fields` | `config.registry.view` |
 | Locations and tags | `/config/locations`, `/config/tags` | `config.registry.view` |
 | Alarms | `/config/alarm-rules`, `/config/procedures` | `config.alarms.view` |
+| Automations (T8.02) | `/config/automations` (AUT §9) | `config.automations.view` |
 | Notifications (T5.05b) | `/config/notifications` | `config.notifications.view` |
 | Plans (T6.03) | `/config/synoptics` | `config.synoptics.view` |
 | Calendars | `/config/calendars` | `config.calendars.edit` |
