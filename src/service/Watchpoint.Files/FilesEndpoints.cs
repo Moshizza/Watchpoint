@@ -209,7 +209,7 @@ public static class FilesEndpoints
 
     private static async Task<IResult> DownloadAsync(Guid id, HttpContext http, [FromServices] FileAccessControl access, [FromServices] FileUrlService urls,
         [FromServices] IFileStore store, [FromServices] IAuditSink audit, [FromServices] FilesMetrics metrics, [FromServices] DownloadAudit downloads, [FromServices] DownloadTickets tickets,
-        [FromServices] ISessionRegistry sessions, [FromServices] TimeProvider time, long? exp, Guid? u, string? disposition, string? kid, string? sig, string? ticket)
+        [FromServices] ISessionRegistry sessions, [FromServices] IUserDirectory users, [FromServices] IPermissionEvaluator evaluator, [FromServices] TimeProvider time, long? exp, Guid? u, string? disposition, string? kid, string? sig, string? ticket)
     {
         var ct = http.RequestAborted;
         if (id == Guid.Empty)
@@ -223,27 +223,31 @@ public static class FilesEndpoints
         if (ticket is not null)
         {
             var info = await store.GetInfoAsync(FileId.From(id), ct).ConfigureAwait(false);
-            if (!info.TryGetValue(out var wanted, out var missing))
-            {
-                return HttpResults.Problem(missing);
-            }
+            var exists = info.TryGetValue(out var wanted, out var missing);
+            var goesOn = exists ? DownloadResult.GoesOn(http.Request, wanted!) : http.Request.Headers.ContainsKey(HeaderNames.Range);
 
-            if (!tickets.Use(ticket, wanted.Id, AddressOf(http), DownloadResult.GoesOn(http.Request, wanted)).TryGetValue(out var use, out var refused))
+            // The ticket first: whoever has none does not hear whether there is such a file.
+            if (!tickets.Use(ticket, FileId.From(id), AddressOf(http), goesOn).TryGetValue(out var use, out var refused))
             {
                 return HttpResults.Problem(refused);
             }
 
             try
             {
+                if (!exists)
+                {
+                    return HttpResults.Problem(missing!);
+                }
+
                 // The session and the right may have gone since the ticket was given, or since the cut.
-                var user = use.Grant.User;
+                var user = new DownloadUser(use.Grant.User, users, evaluator, time);
                 var session = await sessions.GetAsync(user.SessionId, ct).ConfigureAwait(false);
-                if (sessions.IsRevoked(user.SessionId) || !session.TryGetValue(out var found, out _) || found.RevokedAt is not null || found.ExpiresAt <= time.GetUtcNow())
+                if (!user.IsAuthenticated || sessions.IsRevoked(user.SessionId) || !session.TryGetValue(out var found, out _) || found.RevokedAt is not null || found.ExpiresAt <= time.GetUtcNow())
                 {
                     return HttpResults.Problem(Error.Forbidden(FileErrors.UrlExpired));
                 }
 
-                var readable = await access.ReadableAsync(wanted.Id, user, ct).ConfigureAwait(false);
+                var readable = await access.ReadableAsync(wanted!.Id, user, ct).ConfigureAwait(false);
                 if (!readable.TryGetValue(out var allowed, out var error))
                 {
                     return HttpResults.Problem(error);
@@ -341,7 +345,7 @@ public static class FilesEndpoints
         }
 
         http.Response.Headers.CacheControl = "no-store";
-        return HttpResults.From(tickets.Issue(new DownloadGrant(file.Id, user, AddressOf(http))),
+        return HttpResults.From(tickets.Issue(new DownloadGrant(file.Id, new DownloadHolder(user.UserId, user.SessionId, user.ClientKind, user.WorkstationId), AddressOf(http))),
             t => ApiResults.Ok(new DownloadTicketDto($"/api/v1/files/{file.Id.Value:D}/content?ticket={t.Ticket}", t.ExpiresAt)));
     }
 

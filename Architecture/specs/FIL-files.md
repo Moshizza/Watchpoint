@@ -280,12 +280,14 @@ served as attachments only.
 For a file that a browser writes to the disk by itself, however large it is: it cannot send a token, and the page would need the whole file in its memory. `POST /api/v1/files/{id}/ticket` (whoever
 may read the file) → `{ url, expiresAt }`, with `?ticket=` 256 random bits, of which the node keeps a hash in its memory.
 
-- It begins **one** download within 30 s, of this file, from the network address that asked. The session and the right are asked again. A request that is refused does not use it up.
+- It begins **one** download within 30 s, of this file, from the network address that asked. The session and the right are asked again, as they are now: the ticket keeps who
+  asked, never what they were allowed. A request that is refused does not use it up. Without a good ticket the answer is `files.url.invalid_signature`, whether there is such a file or not.
 - **After a cut** the same address goes on with a `Range` that does not begin at 0, until 10 min after the last byte; session, right and address are asked again each time. From the beginning it needs a new
   ticket (`files.url.invalid_signature`; too late: `files.url.expired`).
 - Always an attachment. The audit and `no-store` are those of every download (§6.1). The ticket stands in no log.
 - A person has at most 20; the oldest that sends nothing makes room. When 20 are being sent: `files.download.too_many`.
 - Only the node that gave it knows it. When that node is gone the download fails, and the next press of the button asks the node the page is on then.
+- Open: attachments of alarms and reports still go through the memory of the page; they come this way where a file can be large.
 - A download that runs is not ended when the right goes meanwhile, as one with a token is not.
 
 ## 7. References, GC and retention

@@ -1,7 +1,6 @@
 using System.Buffers.Text;
 using System.Security.Cryptography;
 using System.Text;
-using Watchpoint.Api.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -10,9 +9,9 @@ namespace Watchpoint.Files.Internal.Http;
 
 /// <summary>What a download ticket is for.</summary>
 /// <param name="File">The file.</param>
-/// <param name="User">Who asked for it, with their session.</param>
+/// <param name="User">Who asked for it.</param>
 /// <param name="Address">The network address they asked from.</param>
-internal sealed record DownloadGrant(FileId File, ICurrentUser User, string? Address);
+internal sealed record DownloadGrant(FileId File, DownloadHolder User, string? Address);
 
 /// <summary>
 /// The download tickets of this node (spec FIL §6.6), for a browser that writes a large file to the disk by itself and cannot send a token: 256 random bits
@@ -20,11 +19,12 @@ internal sealed record DownloadGrant(FileId File, ICurrentUser User, string? Add
 /// </summary>
 internal sealed class DownloadTickets(TimeProvider time)
 {
-    private readonly TimeProvider _time = time;
     public static readonly TimeSpan Life = TimeSpan.FromSeconds(30);
 
     /// <summary>How long after its last byte a download can go on.</summary>
     public static readonly TimeSpan Rest = TimeSpan.FromMinutes(10);
+
+    private readonly TimeProvider _time = time;
     private readonly Lock _lock = new();
     private readonly Dictionary<string, Entry> _open = new(StringComparer.Ordinal);
 

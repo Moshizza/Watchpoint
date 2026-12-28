@@ -18,6 +18,7 @@ using Watchpoint.Files.Internal.Signing;
 using Watchpoint.Files.Internal.Uploads;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Secrets.Contracts;
 using Xunit;
@@ -39,6 +40,7 @@ public sealed class FileApiTests : IAsyncLifetime
     private readonly Tokens _tokens = new();
     private readonly Names _names = new();
     private readonly Sessions _sessions;
+    private readonly Users _users = new();
     private WebApplication _app = null!;
 
     public FileApiTests() => _sessions = new Sessions(_h.Clock);
@@ -57,6 +59,7 @@ public sealed class FileApiTests : IAsyncLifetime
         services.AddSingleton<ISessionRegistry>(_sessions);
         services.AddSingleton<IAuditSink>(_h.Audit);
         services.AddSingleton<IUserNames>(_names);
+        services.AddSingleton<IUserDirectory>(_users);
         services.AddSingleton<IFileCategories>(_h.Categories);
         services.AddSingleton<IFileStore>(_h.Store);
         services.AddSingleton<IFileReferences>(_h.Store);
@@ -384,10 +387,49 @@ public sealed class FileApiTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task FIL_U_054_What_somebody_was_when_they_asked_for_a_ticket_does_not_count_later()
+    {
+        var file = await _h.PutAsync(Png(), NewPng(category: Secret));
+        using var client = Client(administrator: true);
+        using var browser = _app.GetTestServer().CreateClient();
+        _secretPolicy.OnlyAdministrators = true;
+        _users.Administrator = true;
+        var url = await TicketAsync(client, file);
+        (await LoadAsync(browser, url)).Status.ShouldBe(HttpStatusCode.OK);
+
+        _users.Administrator = false;
+        (await LoadAsync(browser, url, 30)).Code.ShouldBe(FileErrors.FileNotFound);
+        _users.Administrator = true;
+        (await LoadAsync(browser, url, 30)).Status.ShouldBe(HttpStatusCode.PartialContent);
+        _users.Enabled = false;
+        (await LoadAsync(browser, url, 30)).Code.ShouldBe(FileErrors.UrlExpired);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(30L)]
+    public async Task FIL_U_055_Without_a_good_ticket_nobody_hears_whether_a_file_exists(long? from)
+    {
+        var file = await _h.PutAsync(Png(), NewPng(category: Secret));
+        using var client = Client();
+        using var browser = _app.GetTestServer().CreateClient();
+        var ticket = (await TicketAsync(client, file)).Split("ticket=")[1];
+        var other = await _h.PutAsync(Png(41), NewPng(category: Secret));
+
+        foreach (var bad in new[] { "x", new string('A', 43), ticket })
+        {
+            var there = await LoadAsync(browser, $"/api/v1/files/{other.Id.Value}/content?ticket={bad}", from);
+            var absent = await LoadAsync(browser, $"/api/v1/files/{Guid.CreateVersion7()}/content?ticket={bad}", from);
+            there.Code.ShouldBe(FileErrors.InvalidSignature);
+            (absent.Status, absent.Code).ShouldBe((there.Status, there.Code));
+        }
+    }
+
+    [Fact]
     public void FIL_U_053_A_ticket_is_for_one_address_and_waits_while_something_is_sent()
     {
         var tickets = new DownloadTickets(_h.Clock);
-        var grant = new DownloadGrant(FileId.New(), new FileHttpTests.FakeUser(), "10.0.0.1");
+        var grant = new DownloadGrant(FileId.New(), Holder(), "10.0.0.1");
         var ticket = tickets.Issue(grant).Value.Ticket;
 
         tickets.Use(ticket, grant.File, "10.0.0.2", goesOn: false).Error.Code.Value.ShouldBe(FileErrors.InvalidSignature);
@@ -409,7 +451,7 @@ public sealed class FileApiTests : IAsyncLifetime
     public void FIL_U_055_A_person_has_a_limited_number_of_tickets()
     {
         var tickets = new DownloadTickets(_h.Clock);
-        var grant = new DownloadGrant(FileId.New(), new FileHttpTests.FakeUser(), "10.0.0.1");
+        var grant = new DownloadGrant(FileId.New(), Holder(), "10.0.0.1");
         var given = new List<string>();
         for (var i = 0; i <= DownloadTickets.MaxPerUser; i++)
         {
@@ -421,7 +463,7 @@ public sealed class FileApiTests : IAsyncLifetime
         tickets.Use(given[0], grant.File, "10.0.0.1", goesOn: false).IsSuccess.ShouldBeFalse();
         var running = given.Skip(1).Select(t => tickets.Use(t, grant.File, "10.0.0.1", goesOn: false).Value).ToList();
         tickets.Issue(grant).Error.Code.Value.ShouldBe(FileErrors.DownloadTooMany);
-        tickets.Issue(grant with { User = new FileHttpTests.FakeUser() }).IsSuccess.ShouldBeTrue();
+        tickets.Issue(grant with { User = Holder() }).IsSuccess.ShouldBeTrue();
         running[3].Dispose();
         tickets.Issue(grant).IsSuccess.ShouldBeTrue();
     }
@@ -449,10 +491,12 @@ public sealed class FileApiTests : IAsyncLifetime
         (await LoadAsync(browser, url)).Code.ShouldBe(FileErrors.InvalidSignature);
     }
 
-    private HttpClient Client()
+    private static DownloadHolder Holder() => new(UserId.New(), SessionId.New(), ClientKind.Desktop, null);
+
+    private HttpClient Client(bool administrator = false)
     {
         var client = _app.GetTestServer().CreateClient();
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _tokens.Issue());
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", _tokens.Issue(administrator));
         return client;
     }
 
@@ -470,12 +514,14 @@ public sealed class FileApiTests : IAsyncLifetime
     {
         public bool Allow { get; set; } = true;
 
+        public bool OnlyAdministrators { get; set; }
+
         public string Category => category;
 
         public ValueTask<bool> CanUploadAsync(UploadTarget? target, ICurrentUser user, CancellationToken ct) => ValueTask.FromResult(Allow);
 
         public ValueTask<bool> CanReadAsync(FileInfo file, IReadOnlyList<FileRef> references, ICurrentUser user, CancellationToken ct) =>
-            ValueTask.FromResult(Allow);
+            ValueTask.FromResult(Allow && (!OnlyAdministrators || user.IsAdministrator));
 
         public ValueTask<bool> CanDeleteAsync(FileInfo file, IReadOnlyList<FileRef> references, ICurrentUser user, CancellationToken ct) =>
             ValueTask.FromResult(Allow);
@@ -485,13 +531,13 @@ public sealed class FileApiTests : IAsyncLifetime
     {
         private readonly Dictionary<string, AccessTokenClaims> _issued = new(StringComparer.Ordinal);
 
-        public string Issue()
+        public string Issue(bool administrator = false)
         {
             var token = "tok-" + Guid.NewGuid().ToString("N");
             var now = DateTimeOffset.UtcNow;
             lock (_issued)
             {
-                _issued[token] = new AccessTokenClaims(UserId.New(), SessionId.New(), ClientKind.Desktop, null, false, "en", "urn:test", "watchpoint",
+                _issued[token] = new AccessTokenClaims(UserId.New(), SessionId.New(), ClientKind.Desktop, null, administrator, "en", "urn:test", "watchpoint",
                     now.AddMinutes(-1), now.AddHours(1), token);
             }
 
@@ -538,5 +584,35 @@ public sealed class FileApiTests : IAsyncLifetime
         public void Touch(SessionId id)
         {
         }
+    }
+
+    private sealed class Users : IUserDirectory
+    {
+        public event EventHandler<UserChangedEventArgs>? Changed
+        {
+            add { }
+            remove { }
+        }
+
+        public bool Enabled { get; set; } = true;
+
+        public bool Administrator { get; set; }
+
+        public Result<User> Get(UserId id) => new User(id, "u", "U", null, null, "en", null, UserKind.Person, Enabled, Administrator, AuthSource.Local, null, null, null, null,
+            new HashSet<ClientKind>(), [], SessionPolicy.Default, MfaPolicy.NotRequired, null, false, null, null, 1);
+
+        public Result<User> FindByLogin(string login) => throw new NotSupportedException();
+
+        public Page<User> Query(UserQuery query, PageRequest page) => throw new NotSupportedException();
+
+        public Task<Result<UserId>> CreateAsync(NewUser user, string? initialPassword, ChangeContext ctx, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<Result> UpdateAsync(UserId id, UserUpdate update, long expectedVersion, ChangeContext ctx, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<Result> DeleteAsync(UserId id, ChangeContext ctx, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<Result> SetPasswordAsync(UserId id, string newPassword, bool mustChange, ChangeContext ctx, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<Result> ChangeOwnPasswordAsync(UserId id, string current, string newPassword, SessionId? currentSession, CancellationToken ct) => throw new NotSupportedException();
     }
 }
