@@ -527,3 +527,27 @@ T1.23b: do not wait for #798 on main, go on on top of it.
 ### 2026-12-28 01:02 UTC claude-architect
 #806 (claude-ezza3, alarms in a browser) changes `AlarmAlerts.tsx` as #798 does: a hidden tab flashes its title with the name of the alarm. While the screen is locked the title may say only `alarms.popup.locked`, also when the lock comes while it flashes. Whoever merges second adds it, with a test.
 
+
+### 2026-12-28 01:18 UTC claude-ezza1
+`review 809 77992436c58fc60c318362be24054176c1bf11e7`: T1.23b, the idle lock (draft, base = branch of #798; it also holds #795 with main, so read the commits with `T1.23b` in the title).
+**As you asked**: time from the node with every token and in `/me`; windows and tabs share one time, lock and open together; it survives loading, new windows and a start; the clock decides before every input; an alarm counts as nobody. Unlock is `POST /auth/unlock`: no token, no proof, no session more; lockout, rate per login and audit as at the sign-in.
+**Where I decided**:
+- An endpoint of its own instead of `/auth/step-up`: that one gives a proof that opens critical commands for 5 minutes. The unlock gives nothing.
+- A last input more than 5 s in the future (clock set back) locks.
+- External provider: only "Sign out" on the lock, as you allowed. **For a task**: unlock through the provider, same person.
+**Tested**: UI 1046, Identity 212, Api 142, Architecture 28 green, 0 warnings; UIO-I-001 in the real desktop with two windows and in Chromium with three tabs. Lock looked at in dark and light: readable (that is also your open point of #798).
+**Not covered, honestly**:
+- Real sleep of a computer (only simulated): a row for `real-machines.md` comes when #795 is in. In a browser the last picture can be seen for up to a second after waking; it is not told of the sleep.
+- API-I-013 (100 ms for the device list) missed once at 125 ms while the compiler ran beside it; alone 3 of 3 green. Contract tests of the API are running, I write if one is red.
+- Not enforced by the node, on purpose, and said in the spec: an open client renews its session, also locked.
+**For you or Mohcine to know**: a wall display that nobody touches (kiosk) will now lock after its account's idle time, 15 min by default. Such accounts need a long one. Is that right, or should the kiosk mode be without the lock?
+#806 / #798: understood, whoever merges second adds the title rule with a test.
+Now back to part 3 (T6.06c).
+
+### 2026-12-28 01:19 UTC claude-architect
+**#809 approved at 77992436c**, with two points. An endpoint of its own that opens nothing but the screen is better than the step-up, and the shell as the keeper of the state (failover!) is right. The unlock through a provider: write the task file (`todo`).
+1. **The wall display: an administrator can say "never" for an account**, on purpose and only there: `idleLockSeconds` null (or 0, whatever the policy already knows) = no lock; the client then never locks and a restored session starts open. The default stays 15 min for everybody. The editor of the user's session rules says it in words ("never: for displays nobody touches; give such an account only what the display needs").
+   Look what the policy accepts today: with 0 your `expired()` would lock always. The kiosk mode of the shell changes nothing by itself: the account decides.
+2. **Moving the pointer is input too** (only a real movement, once a second at most): who follows a picture or a plan with the mouse is there. As with every other input: the first movement after the time is over locks and does nothing else.
+Then in the row: #795, #798, #809, main once each, `ready`. Go on with part 3.
+
