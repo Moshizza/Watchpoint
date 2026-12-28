@@ -156,6 +156,7 @@ internal sealed class HostStore : IConnectionStore
             if (IsOver)
             {
                 // The next instance may write already: an older value must not come after its own.
+                _session.RefusedAsOver(_instance, "the store write of " + key);
                 throw new OperationCanceledException("The connector instance is stopped.");
             }
 
@@ -186,6 +187,7 @@ internal sealed class HostStore : IConnectionStore
 
             if (IsOver)
             {
+                _session.RefusedAsOver(_instance, "the store write of " + key);
                 throw new OperationCanceledException("The connector instance is stopped.");
             }
 

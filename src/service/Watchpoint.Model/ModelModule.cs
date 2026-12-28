@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
 using Watchpoint.Model.Internal;
@@ -23,6 +24,8 @@ public static class ModelModule
         services.TryAddSingleton<IValueValidator, ValueValidator>();
         services.TryAddSingleton<IStateSummaryEvaluator, StateSummaryEvaluator>();
         services.TryAddSingleton<ModelMetrics>();
+        services.AddSingleton(new ApiTextType(typeof(SemVersion)));
+        services.AddSingleton(new ApiObjectType(typeof(ParameterSchema)));
 
         // Register configuration storage for Model module
         services.AddModuleStorage<ModelDbContext>(

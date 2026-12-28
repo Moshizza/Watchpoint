@@ -701,6 +701,65 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
         await connector.StopAsync(CancellationToken.None);
     }
 
+    /// <summary>
+    /// Gets two devices of the simulator whose events their source keeps until the connector has them: it moves a cursor or acknowledges
+    /// them. Null when the source keeps nothing. A connector with a catch-up has a cursor.
+    /// </summary>
+    protected virtual (string Device, string Other)? KeptEvents =>
+        Options.SupportsEventCatchUp && !connectorIsNot<IEventCatchUp>() ? ("door-0001", "door-0002") : null;
+
+    /// <summary>INT-C-043: An event reported just before the connector stops is taken to its end (cursor stored, source acknowledged): the next instance does not report it again.</summary>
+    [Fact]
+    public virtual async Task INT_C_043_An_event_reported_before_a_stop_is_not_reported_again()
+    {
+        if (KeptEvents is not { } kept)
+        {
+            Assert.Skip("The source of this connector keeps no events");
+            return;
+        }
+
+        await using var sim = CreateSimulator();
+        await sim.StartAsync();
+        using var context = new TestConnectorContext(CreateSettings(sim), TestTime.CreateProvider(), CreateSecrets(sim));
+        context.Sink.FlushDelay = context.Store.WriteTime = TimeSpan.FromMilliseconds(200);
+        await RunUntilAsync(kept.Device);
+
+        context.Sink.FlushDelay = context.Store.WriteTime = TimeSpan.Zero;
+        await RunUntilAsync(kept.Other);
+        context.Sink.Events.Count(e => e.Device.NativeId == kept.Device).ShouldBe(1, "the first instance reported it, and then stopped");
+
+        // An instance that stops as soon as it has reported an event of the device.
+        async Task RunUntilAsync(string device)
+        {
+            await using var connector = CreateConnector();
+
+            // A connector with a catch-up reads what happened before; to the others the source hands it over.
+            var before = !connectorIsNot<IEventCatchUp>();
+            if (before)
+            {
+                await sim.InjectEventAsync(device, "accessEvents.granted");
+            }
+
+            await connector.InitializeAsync(context, CancellationToken.None);
+            await connector.StartAsync(CancellationToken.None);
+            await WaitForHealthAsync(context, h => h.Status == ConnectionStatus.Connected, "the connector must connect");
+            if (!before)
+            {
+                await sim.InjectEventAsync(device, "accessEvents.granted");
+            }
+
+            var clock = TimeProvider.System;
+            var started = clock.GetTimestamp();
+            while (context.Sink.Events.All(e => e.Device.NativeId != device))
+            {
+                clock.GetElapsedTime(started).ShouldBeLessThan(TimeSpan.FromSeconds(10), "the event must be reported");
+                await Task.Delay(TimeSpan.FromMilliseconds(5), clock, TestContext.Current.CancellationToken);
+            }
+
+            await connector.StopAsync(CancellationToken.None);
+        }
+    }
+
     /// <summary>INT-C-025: Back-pressure: sink flush delayed 5 s -> connector does not grow memory unboundedly and does not lose events.</summary>
     [Fact]
     public virtual async Task INT_C_025_Delayed_sink_flush_does_not_grow_memory_unboundedly_nor_lose_events()

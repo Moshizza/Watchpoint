@@ -90,7 +90,7 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
 | `shape` | `shape`: `line`, `polyline`, `rect`, `ellipse`, `polygon`, `arrow`; stroke, fill |
 | `text` | localized text, font size, weight, alignment (logical start/end) |
 | `image` | `file`, fit |
-| `icon` | Lucide icon name, colour |
+| `icon` | Lucide icon name, colour. The viewer has those of `icons.ts`, about sixty a site needs; another one is drawn as a mark |
 | `group` | `children` (element ids) — transforms apply to children |
 | `smartSymbolInstance` | `definition` (id), `parameters` (values: devices, texts) |
 
@@ -244,6 +244,10 @@ the sender or an editor of the whole site.
   milliseconds.
 - Blink via a single shared animation (opacity 1 ↔ 0.3 at 1 Hz, disabled with
   `prefers-reduced-motion`: replaced by a thick outline).
+- **State without colour**: the symbol of a device, and the icon a rule puts in its place, has a sign on its ring: alarm
+  (exclamation in a circle), fault (in a triangle), warning (i), maintenance (wrench), disabled (barred), offline (power
+  off); nothing when it is normal, a dashed ring when it is not known. Seen from afar a sign stays 16 pixels large on the
+  screen, but never larger than its symbol. The list beside the plan says the state in words.
 - Unavailable devices (deleted, out of scope): out of scope → hidden; deleted → grey dashed
   symbol + tooltip "Device no longer exists".
 
@@ -391,9 +395,9 @@ are workspaces. Until then a tile says that video is not available and such a li
 - **Rules** (`rules.ts`), of one element: the rules in their order, the first one that holds first, and when the element is shown at all. A condition asks the state, a
   property the type of the device has (compared as its values allow), or an expression in the CEL editor, checked for what a plan does not know (EXP §4.5). Beside
   it stands whether it holds for the device now, by the judgement of the viewer (`holds`): "cannot be said" is not "no". A zone has a state only; an element
-  with neither device nor state is offered no condition, for its answer would never change. An icon of a rule is not offered while the viewer draws none; one that is written stays.
-- **Symbols**: standard library (per type and state), package symbols, site symbols (upload
-  SVG → FIL `synoptic.symbol`, sanitised).
+  with neither device nor state is offered no condition, for its answer would never change. The icon of a rule stands in place of the symbol of a device, in the colour of its state, and is offered for devices only; one that is written elsewhere, or that the viewer does not have, stays and is not drawn.
+- **Symbols**: a device has the symbol of its type or another one of the library (types and packages), chosen in its dialog. Symbols of the
+  site are not offered yet: a plan takes files of `synoptic.plan` only, in drafts, export and import. **Icons** (`IconField.tsx`): one tool, and the icon of a rule, offer those the viewer has.
 - **Validation**: problems from the draft (server) and immediate client checks, click to select
   element.
 

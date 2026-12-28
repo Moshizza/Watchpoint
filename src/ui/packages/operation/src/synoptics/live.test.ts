@@ -230,6 +230,25 @@ describe('what is not current', () => {
     expect(looks({ serverUnavailable: true, overall: 'alarm' }).get('e0')?.state).toBe('alarm');
   });
 
+  it('SYN-U-361 gives a device the icon of the first rule that holds', () => {
+    const appearance = [
+      { when: { state: ['alarm'] }, icon: 'siren' },
+      { when: { property: 'a.b', gt: 3 }, icon: 'flame' },
+    ];
+    const drawn = items([{ type: 'device', device: 'd', appearance }]);
+    const icon = (over: object) =>
+      looksOf(drawn, {
+        devices: new Map([['d', state(over)]]),
+        counts: new Map(),
+        connected: true,
+        culture: 'en',
+        counted: () => '',
+      }).get('e0')?.icon;
+    expect(icon({ overall: 'alarm' })).toBe('siren');
+    expect(icon({})).toBe('flame');
+    expect(icon({ properties: {} })).toBeUndefined();
+  });
+
   it.each(['gauge', 'bar'])('SYN-U-342 a %s says its reading and how far it is between its ends', (type) => {
     const thresholds = [
       { value: 8, colour: '#ff0000' },

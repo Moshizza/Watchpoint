@@ -1,10 +1,13 @@
 import 'vitest-canvas-mock';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import axe from 'axe-core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Handler } from '@watchpoint/operation/testing';
 import { device, devicesData, filterDevices, locationsData } from '../test-support/registry.tsx';
 import { planContent, planServer, renderPlans } from '../test-support/plans.tsx';
+
+// Fewer than on a site: a thousand rows take a slow machine seconds to draw, and say no more.
+vi.mock('./limits.ts', () => ({ mostShown: 10 }));
 
 const routes: Record<string, Handler> = {
   'GET /api/v1/locations': () => ({ items: locationsData, nextCursor: null }),
@@ -140,25 +143,25 @@ describe('the panel of the devices', () => {
   });
 
   it('SYN-U-324 looks for what is not on the plan among all devices, and says how many it shows', async () => {
-    const many = Array.from({ length: 2_500 }, (_, i) => device(`m${String(i)}`, `Door ${String(i)}`));
-    // The first 1,200 are on the plan.
-    const placed = many.slice(0, 1_200).map((d) => ({ type: 'device', device: d.id }));
+    const many = Array.from({ length: 25 }, (_, i) => device(`m${String(i)}`, `Door ${String(i)}`));
+    // The first 12 are on the plan.
+    const placed = many.slice(0, 12).map((d) => ({ type: 'device', device: d.id }));
     const pages: string[] = [];
     const { app } = await open(placed, {
       routes: {
         'GET /api/v1/devices': ({ url }) => {
           const from = Number(url.searchParams.get('cursor') ?? 0);
           pages.push(String(from));
-          const to = from + 1_000;
+          const to = from + 10;
           return { items: many.slice(from, to), nextCursor: to < many.length ? String(to) : null };
         },
       },
     });
     fireEvent.click(tab('Devices'));
-    expect(await screen.findByText(/^The first 1,000 devices/)).toBeDefined();
+    expect(await screen.findByText(/^The first 10 devices/)).toBeDefined();
     fireEvent.click(screen.getByRole('checkbox', { name: 'Only those not on the plan' }));
-    expect(await screen.findByText(/^The first 1,000 devices that are not on the plan/)).toBeDefined();
-    expect([names()[0], names().length]).toEqual(['m1200', 1_000]);
+    expect(await screen.findByText(/^The first 10 devices that are not on the plan/)).toBeDefined();
+    expect([names()[0], names().length]).toEqual(['m12', 10]);
     app.unmount();
   });
 

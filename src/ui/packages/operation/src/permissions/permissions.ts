@@ -12,6 +12,8 @@ export const operationPermissions = {
   videoPlayback: 'video.playback',
   videoPtz: 'video.ptz',
   videoExport: 'video.export',
+  automationsView: 'automations.view',
+  automationsAnswer: 'automations.answer',
 } as const;
 
 /** The caller's permissions, held anywhere (`GET /api/v1/me/permissions`, for UI gating only; the server re-checks). */

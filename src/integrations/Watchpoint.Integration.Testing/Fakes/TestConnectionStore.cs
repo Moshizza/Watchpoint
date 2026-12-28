@@ -14,6 +14,9 @@ public sealed class TestConnectionStore : IConnectionStore
     /// <summary>Records the sink flush count at the time of each key write.</summary>
     public ConcurrentDictionary<string, int> FlushCountAtSave { get; } = new(StringComparer.Ordinal);
 
+    /// <summary>Gets or sets how long a write takes; cancelled meanwhile, it is not made.</summary>
+    public TimeSpan WriteTime { get; set; }
+
     /// <summary>Initializes a new instance of <see cref="TestConnectionStore"/>.</summary>
     public TestConnectionStore(TestObservationSink sink)
     {
@@ -28,11 +31,15 @@ public sealed class TestConnectionStore : IConnectionStore
     }
 
     /// <inheritdoc />
-    public ValueTask SetAsync(string key, ReadOnlyMemory<byte> value, CancellationToken ct)
+    public async ValueTask SetAsync(string key, ReadOnlyMemory<byte> value, CancellationToken ct)
     {
+        if (WriteTime > TimeSpan.Zero)
+        {
+            await Task.Delay(WriteTime, TimeProvider.System, ct);
+        }
+
         FlushCountAtSave[key] = _sink.FlushCount;
         _storage[key] = value.ToArray();
-        return ValueTask.CompletedTask;
     }
 
     /// <inheritdoc />

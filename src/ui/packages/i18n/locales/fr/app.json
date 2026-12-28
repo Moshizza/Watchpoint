@@ -994,7 +994,8 @@
     "journals": "Journaux",
     "events": "Événements",
     "commands": "Commandes",
-    "synoptics": "Synoptiques"
+    "synoptics": "Synoptiques",
+    "automations": "Automatisations"
   },
   "deviceList": {
     "title": "Équipements",
@@ -1711,7 +1712,8 @@
           "data": "Donnée d’un appareil",
           "camera": "Vue de caméra",
           "command": "Bouton de commande",
-          "automation": "Bouton d’automatisation"
+          "automation": "Bouton d’automatisation",
+          "icon": "Icône"
         },
         "how": {
           "box": "Faites glisser d’un coin à l’autre, ou appuyez sur Entrée pour en placer un au milieu. Maj : côtés égaux. Échap : arrêter.",
@@ -1787,7 +1789,8 @@
           "title": "Courbes"
         },
         "camera": "Caméra",
-        "emptyAsked": "Ce qui reste vide est demandé quand on appuie sur le bouton."
+        "emptyAsked": "Ce qui reste vide est demandé quand on appuie sur le bouton.",
+        "newIcon": "Nouvelle icône"
       },
       "arrange": {
         "title": "Disposer",
@@ -1989,7 +1992,8 @@
           "stroke": "trait",
           "blink": "clignote",
           "badge": "badge",
-          "visibility": "masqué ou affiché"
+          "visibility": "masqué ou affiché",
+          "icon": "icône"
         },
         "noNumber": "Écrivez un nombre.",
         "needsEffect": "Choisissez ce qui change quand la condition est vraie."
@@ -2000,6 +2004,76 @@
         "from": "Seuil {number, number} à partir de",
         "colour": "Couleur du seuil {number, number}",
         "remove": "Supprimer le seuil {number, number}"
+      },
+      "icons": {
+        "title": "Icône",
+        "none": "Comme d’habitude",
+        "other": "L’icône {name} n’est pas parmi celles-ci. Elle reste jusqu’à ce que vous en choisissiez une autre.",
+        "door-open": "Porte ouverte",
+        "door-closed": "Porte fermée",
+        "door-closed-locked": "Porte verrouillée",
+        "lock": "Cadenas",
+        "lock-open": "Cadenas ouvert",
+        "key-round": "Clé",
+        "cctv": "Caméra de surveillance",
+        "video": "Vidéo",
+        "video-off": "Vidéo coupée",
+        "bell": "Cloche",
+        "bell-ring": "Cloche qui sonne",
+        "bell-off": "Cloche muette",
+        "siren": "Sirène",
+        "flame": "Feu",
+        "fire-extinguisher": "Extincteur",
+        "thermometer": "Température",
+        "droplets": "Eau",
+        "wind": "Air",
+        "fan": "Ventilateur",
+        "zap": "Électricité",
+        "zap-off": "Électricité coupée",
+        "plug": "Prise",
+        "battery-warning": "Batterie faible",
+        "lightbulb": "Lumière",
+        "lightbulb-off": "Lumière éteinte",
+        "wifi": "Sans-fil",
+        "wifi-off": "Sans-fil coupé",
+        "server": "Serveur",
+        "monitor": "Écran",
+        "phone": "Téléphone",
+        "mic": "Microphone",
+        "volume-2": "Haut-parleur",
+        "user": "Personne",
+        "users": "Personnes",
+        "accessibility": "Accessible",
+        "car": "Voiture",
+        "truck": "Camion",
+        "square-parking": "Parking",
+        "building": "Bâtiment",
+        "arrow-up-down": "Ascenseur",
+        "log-in": "Entrée",
+        "log-out": "Sortie",
+        "map-pin": "Lieu",
+        "info": "Information",
+        "triangle-alert": "Avertissement",
+        "octagon-alert": "Danger",
+        "circle-alert": "Alarme",
+        "circle-check": "En ordre",
+        "circle-x": "Pas en ordre",
+        "ban": "Interdit",
+        "shield": "Protégé",
+        "shield-alert": "Protection rompue",
+        "eye": "Vu",
+        "eye-off": "Non vu",
+        "wrench": "Maintenance",
+        "power": "Interrupteur",
+        "power-off": "Arrêté",
+        "heart-pulse": "Premiers secours",
+        "package": "Colis",
+        "footprints": "Mouvement"
+      },
+      "symbols": {
+        "symbol": "Symbole",
+        "ofType": "Celui de son type",
+        "notRead": "Les symboles n’ont pas pu être lus."
       }
     },
     "locks": {
@@ -5588,6 +5662,104 @@
       "approve": "Approuver",
       "reject": "Refuser",
       "rejectText": "La personne qui a demandé voit votre motif."
+    }
+  },
+  "automations": {
+    "notAllowed": "Vous ne pouvez pas voir les automatisations.",
+    "otherReason": "Un problème est survenu ({code}).",
+    "device": "Appareil",
+    "alarm": "Alarme",
+    "status": {
+      "requested": "Demandée",
+      "queued": "En attente",
+      "running": "En cours",
+      "held": "En pause",
+      "succeeded": "Terminée",
+      "failed": "Échouée",
+      "cancelled": "Arrêtée",
+      "timedOut": "Trop longue",
+      "skipped": "Non exécutée"
+    },
+    "tasks": {
+      "title": "Questions pour vous",
+      "none": "Aucune automatisation ne vous pose de question.",
+      "waiting": "{count, plural, one {# question en attente} other {# questions en attente}}",
+      "until": "Jusqu’à {time}",
+      "yes": "Oui",
+      "no": "Non",
+      "answer": "Réponse",
+      "send": "Envoyer"
+    },
+    "start": {
+      "title": "Démarrer à la main",
+      "open": "Démarrer {name}…",
+      "openShort": "Démarrer…",
+      "close": "Fermer {name}",
+      "closeShort": "Fermer",
+      "notSet": "Non défini"
+    },
+    "runs": {
+      "title": "Exécutions",
+      "automation": "Automatisation",
+      "anyAutomation": "Toutes les automatisations",
+      "status": "État",
+      "anyStatus": "Tous les états",
+      "open": "Pas encore finies",
+      "period": "Période",
+      "anyTime": "Toute période",
+      "last": {
+        "hour": "Dernière heure",
+        "day": "Dernières 24 heures",
+        "week": "7 derniers jours"
+      },
+      "columns": {
+        "requested": "Heure",
+        "automation": "Automatisation",
+        "status": "État",
+        "startedBy": "Démarrée par",
+        "took": "Durée",
+        "remark": "Remarque"
+      },
+      "times": "{count, plural, one {# fois} other {# fois}}",
+      "heldBy": "Mise en pause par {name}",
+      "maintenance": "En pause pour maintenance",
+      "cancelledBy": "Arrêtée par {name}",
+      "none": "Aucune exécution.",
+      "more": "Afficher plus"
+    },
+    "run": {
+      "title": "Exécution d’automatisation",
+      "back": "Toutes les exécutions",
+      "pause": "Mettre en pause",
+      "resume": "Reprendre",
+      "cancel": "Arrêter l’exécution",
+      "cancelTitle": "Arrêter cette exécution ?",
+      "cancelText": "Elle s’arrête aussitôt. Ce qui a déjà été fait n’est pas annulé.",
+      "openAlarm": "Ouvrir l’alarme",
+      "openCaller": "Ouvrir l’exécution",
+      "messageLeftOut": "Non conservé ici, car il pourrait concerner une personne.",
+      "facts": {
+        "startedBy": "Démarrée par",
+        "caller": "Démarrée depuis",
+        "requestedAt": "Demandée",
+        "startedAt": "Démarrée",
+        "finishedAt": "Finie",
+        "held": "En pause",
+        "cancelledBy": "Arrêtée par",
+        "error": "Raison",
+        "message": "Message"
+      },
+      "steps": "Étapes",
+      "noSteps": "Aucune étape pour l’instant.",
+      "at": "Actuellement à",
+      "outcomes": {
+        "done": "faite",
+        "failed": "échouée",
+        "underWay": "en cours",
+        "unfinished": "non finie"
+      },
+      "way": "voie : {way}",
+      "devices": "{succeeded, plural, one {# appareil l’a fait} other {# appareils l’ont fait}}{failed, plural, =0 {} one {, # non} other {, # non}}"
     }
   }
 }

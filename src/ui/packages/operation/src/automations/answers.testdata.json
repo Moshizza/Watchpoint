@@ -1,0 +1,392 @@
+{
+  "automations": [
+    {
+      "id": "390c440f-9177-4a16-9679-aef5991088d3",
+      "key": "fails",
+      "name": {
+        "default": "Fails",
+        "translations": {
+          "ar": "فتح البوابة",
+          "fr": "Fails (fr)"
+        }
+      },
+      "locationId": null,
+      "version": 1,
+      "enabled": true,
+      "safety": false,
+      "canRun": true,
+      "trigger": "manual",
+      "parameters": [],
+      "mayStart": true,
+      "needsStepUp": false,
+      "mayControl": true
+    },
+    {
+      "id": "7968b7e9-a661-4964-992c-7a1298cd6ea9",
+      "key": "gate",
+      "name": {
+        "default": "Open the gate",
+        "translations": {
+          "ar": "فتح البوابة",
+          "fr": "Open the gate (fr)"
+        }
+      },
+      "locationId": null,
+      "version": 1,
+      "enabled": true,
+      "safety": false,
+      "canRun": true,
+      "trigger": "manual",
+      "parameters": [
+        {
+          "name": "gate",
+          "type": "string",
+          "required": true
+        },
+        {
+          "name": "minutes",
+          "type": "int",
+          "required": false
+        },
+        {
+          "name": "silent",
+          "type": "bool",
+          "required": false
+        }
+      ],
+      "mayStart": true,
+      "needsStepUp": false,
+      "mayControl": true
+    }
+  ],
+  "runs": {
+    "items": [
+      {
+        "id": "01a2bce9-5c4e-7b64-8ff0-37193f446bee",
+        "automationId": "7968b7e9-a661-4964-992c-7a1298cd6ea9",
+        "automationName": {
+          "default": "Open the gate",
+          "translations": {
+            "ar": "فتح البوابة",
+            "fr": "Open the gate (fr)"
+          }
+        },
+        "version": 1,
+        "status": "cancelled",
+        "trigger": "manual",
+        "deviceId": null,
+        "alarmId": null,
+        "commandId": null,
+        "startedBy": "01a2bce9-30d5-75e4-b4ca-f351776f3d45",
+        "startedByName": "admin",
+        "requestedAt": "2026-12-28T13:48:59.854Z",
+        "startedAt": "2026-12-28T13:48:59.856Z",
+        "finishedAt": "2026-12-28T13:49:00.867Z",
+        "error": "aut.run.cancelled",
+        "message": null,
+        "messageLeftOut": false,
+        "step": "sure",
+        "count": 1,
+        "cancelledBy": "01a2bce9-30d5-75e4-b4ca-f351776f3d45",
+        "cancelledByName": "admin",
+        "heldAt": null,
+        "heldBy": null,
+        "heldByName": null,
+        "inMaintenance": false,
+        "callerRun": null
+      },
+      {
+        "id": "01a2bce9-58e8-7225-8692-e6531a70be75",
+        "automationId": "390c440f-9177-4a16-9679-aef5991088d3",
+        "automationName": {
+          "default": "Fails",
+          "translations": {
+            "ar": "فتح البوابة",
+            "fr": "Fails (fr)"
+          }
+        },
+        "version": 1,
+        "status": "failed",
+        "trigger": "manual",
+        "deviceId": null,
+        "alarmId": null,
+        "commandId": null,
+        "startedBy": "01a2bce9-30d5-75e4-b4ca-f351776f3d45",
+        "startedByName": "admin",
+        "requestedAt": "2026-12-28T13:48:58.984Z",
+        "startedAt": "2026-12-28T13:48:58.989Z",
+        "finishedAt": "2026-12-28T13:48:58.991Z",
+        "error": "aut.flow.failed",
+        "message": "No",
+        "messageLeftOut": false,
+        "step": "stop",
+        "count": 1,
+        "cancelledBy": null,
+        "cancelledByName": null,
+        "heldAt": null,
+        "heldBy": null,
+        "heldByName": null,
+        "inMaintenance": false,
+        "callerRun": null
+      },
+      {
+        "id": "01a2bce9-4509-7750-a131-5bea552a6729",
+        "automationId": "7968b7e9-a661-4964-992c-7a1298cd6ea9",
+        "automationName": {
+          "default": "Open the gate",
+          "translations": {
+            "ar": "فتح البوابة",
+            "fr": "Open the gate (fr)"
+          }
+        },
+        "version": 1,
+        "status": "succeeded",
+        "trigger": "manual",
+        "deviceId": null,
+        "alarmId": null,
+        "commandId": null,
+        "startedBy": "01a2bce9-30d5-75e4-b4ca-f351776f3d45",
+        "startedByName": "admin",
+        "requestedAt": "2026-12-28T13:48:53.897Z",
+        "startedAt": "2026-12-28T13:48:53.932Z",
+        "finishedAt": "2026-12-28T13:48:58.073Z",
+        "error": null,
+        "message": "The gate was opened",
+        "messageLeftOut": false,
+        "step": "end",
+        "count": 1,
+        "cancelledBy": null,
+        "cancelledByName": null,
+        "heldAt": null,
+        "heldBy": null,
+        "heldByName": null,
+        "inMaintenance": false,
+        "callerRun": null
+      }
+    ],
+    "nextCursor": null
+  },
+  "held": {
+    "run": {
+      "id": "01a2bce9-4509-7750-a131-5bea552a6729",
+      "automationId": "7968b7e9-a661-4964-992c-7a1298cd6ea9",
+      "automationName": {
+        "default": "Open the gate",
+        "translations": {
+          "ar": "فتح البوابة",
+          "fr": "Open the gate (fr)"
+        }
+      },
+      "version": 1,
+      "status": "held",
+      "trigger": "manual",
+      "deviceId": null,
+      "alarmId": null,
+      "commandId": null,
+      "startedBy": "01a2bce9-30d5-75e4-b4ca-f351776f3d45",
+      "startedByName": "admin",
+      "requestedAt": "2026-12-28T13:48:53.897Z",
+      "startedAt": "2026-12-28T13:48:53.932Z",
+      "finishedAt": null,
+      "error": null,
+      "message": null,
+      "messageLeftOut": false,
+      "step": null,
+      "count": 1,
+      "cancelledBy": null,
+      "cancelledByName": null,
+      "heldAt": "2026-12-28T13:48:54.992Z",
+      "heldBy": "01a2bce9-30d5-75e4-b4ca-f351776f3d45",
+      "heldByName": "admin",
+      "inMaintenance": false,
+      "callerRun": null
+    },
+    "steps": [
+      {
+        "number": 1,
+        "step": "sure",
+        "branch": null,
+        "error": null,
+        "startedAt": "2026-12-28T13:48:53.977Z",
+        "completedAt": null,
+        "commandId": null,
+        "commandGroup": false,
+        "succeeded": null,
+        "failed": null
+      }
+    ],
+    "at": ["sure"]
+  },
+  "done": {
+    "run": {
+      "id": "01a2bce9-4509-7750-a131-5bea552a6729",
+      "automationId": "7968b7e9-a661-4964-992c-7a1298cd6ea9",
+      "automationName": {
+        "default": "Open the gate",
+        "translations": {
+          "ar": "فتح البوابة",
+          "fr": "Open the gate (fr)"
+        }
+      },
+      "version": 1,
+      "status": "succeeded",
+      "trigger": "manual",
+      "deviceId": null,
+      "alarmId": null,
+      "commandId": null,
+      "startedBy": "01a2bce9-30d5-75e4-b4ca-f351776f3d45",
+      "startedByName": "admin",
+      "requestedAt": "2026-12-28T13:48:53.897Z",
+      "startedAt": "2026-12-28T13:48:53.932Z",
+      "finishedAt": "2026-12-28T13:48:58.073Z",
+      "error": null,
+      "message": "The gate was opened",
+      "messageLeftOut": false,
+      "step": "end",
+      "count": 1,
+      "cancelledBy": null,
+      "cancelledByName": null,
+      "heldAt": null,
+      "heldBy": null,
+      "heldByName": null,
+      "inMaintenance": false,
+      "callerRun": null
+    },
+    "steps": [
+      {
+        "number": 1,
+        "step": "sure",
+        "branch": null,
+        "error": null,
+        "startedAt": "2026-12-28T13:48:53.977Z",
+        "completedAt": "2026-12-28T13:48:56.630Z",
+        "commandId": null,
+        "commandGroup": false,
+        "succeeded": null,
+        "failed": null
+      },
+      {
+        "number": 2,
+        "step": "open",
+        "branch": null,
+        "error": null,
+        "startedAt": "2026-12-28T13:48:56.645Z",
+        "completedAt": "2026-12-28T13:48:57.168Z",
+        "commandId": "01a2bce9-4fd5-7d24-a1b1-07388b051963",
+        "commandGroup": false,
+        "succeeded": 1,
+        "failed": 0
+      },
+      {
+        "number": 3,
+        "step": "which",
+        "branch": null,
+        "error": null,
+        "startedAt": "2026-12-28T13:48:57.170Z",
+        "completedAt": "2026-12-28T13:48:57.968Z",
+        "commandId": null,
+        "commandGroup": false,
+        "succeeded": null,
+        "failed": null
+      },
+      {
+        "number": 4,
+        "step": "why",
+        "branch": null,
+        "error": null,
+        "startedAt": "2026-12-28T13:48:57.969Z",
+        "completedAt": "2026-12-28T13:48:58.067Z",
+        "commandId": null,
+        "commandGroup": false,
+        "succeeded": null,
+        "failed": null
+      }
+    ],
+    "at": []
+  },
+  "questions": [
+    {
+      "run": "01a2bce9-4509-7750-a131-5bea552a6729",
+      "number": 1,
+      "automationId": "7968b7e9-a661-4964-992c-7a1298cd6ea9",
+      "automationName": {
+        "default": "Open the gate",
+        "translations": {
+          "ar": "فتح البوابة",
+          "fr": "Open the gate (fr)"
+        }
+      },
+      "kind": "confirm",
+      "text": {
+        "default": "Open the gate now?",
+        "translations": {
+          "ar": "هل تفتح البوابة الآن؟"
+        }
+      },
+      "options": [],
+      "askedAt": "2026-12-28T13:48:53.977Z",
+      "until": "2026-12-28T13:53:53.969Z",
+      "deviceId": null,
+      "alarmId": null
+    },
+    {
+      "run": "01a2bce9-4509-7750-a131-5bea552a6729",
+      "number": 3,
+      "automationId": "7968b7e9-a661-4964-992c-7a1298cd6ea9",
+      "automationName": {
+        "default": "Open the gate",
+        "translations": {
+          "ar": "فتح البوابة",
+          "fr": "Open the gate (fr)"
+        }
+      },
+      "kind": "choose",
+      "text": {
+        "default": "Which way?",
+        "translations": {}
+      },
+      "options": [
+        {
+          "key": "in",
+          "label": {
+            "default": "Inwards",
+            "translations": {}
+          }
+        },
+        {
+          "key": "out",
+          "label": {
+            "default": "Outwards",
+            "translations": {}
+          }
+        }
+      ],
+      "askedAt": "2026-12-28T13:48:57.170Z",
+      "until": "2026-12-28T13:53:57.170Z",
+      "deviceId": null,
+      "alarmId": null
+    },
+    {
+      "run": "01a2bce9-4509-7750-a131-5bea552a6729",
+      "number": 4,
+      "automationId": "7968b7e9-a661-4964-992c-7a1298cd6ea9",
+      "automationName": {
+        "default": "Open the gate",
+        "translations": {
+          "ar": "فتح البوابة",
+          "fr": "Open the gate (fr)"
+        }
+      },
+      "kind": "text",
+      "text": {
+        "default": "Why was it opened?",
+        "translations": {}
+      },
+      "options": [],
+      "askedAt": "2026-12-28T13:48:57.969Z",
+      "until": "2026-12-28T13:53:57.969Z",
+      "deviceId": null,
+      "alarmId": null
+    }
+  ]
+}

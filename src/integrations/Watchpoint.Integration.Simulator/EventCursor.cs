@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Integration.Sdk.Resilience;
 
 namespace Watchpoint.Integration.Simulator;
 
@@ -23,6 +24,7 @@ internal sealed class EventCursor(IConnectorContext context, ILogger logger)
     public const int MaxHeld = 4096;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly UnfinishedReports _unfinished = new();
 
     // Lost by an earlier instance: still to be reported.
     private readonly SortedSet<ulong> _missed = [];
@@ -94,7 +96,7 @@ internal sealed class EventCursor(IConnectorContext context, ILogger logger)
                 List<ulong> seqs = [.. device];
                 _missed.ExceptWith(seqs);
                 _waiting.UnionWith(seqs);
-                _ = SettleAsync(seqs, settled);
+                _unfinished.Add(SettleAsync(seqs, settled));
             }
 
             _cursor = Math.Max(_cursor, reported.Max(r => r.Seq));
@@ -108,6 +110,9 @@ internal sealed class EventCursor(IConnectorContext context, ILogger logger)
             _gate.Release();
         }
     }
+
+    /// <summary>The connector stops: what the sink settles in a moment is taken off the list, or the next instance asks for it again.</summary>
+    public Task FinishAsync() => _unfinished.FinishAsync();
 
     private async Task SettleAsync(List<ulong> seqs, Task settled)
     {

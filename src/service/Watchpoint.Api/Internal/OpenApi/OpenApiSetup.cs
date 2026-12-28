@@ -18,6 +18,11 @@ internal static class OpenApiSetup
             document.Servers = [];
             return Task.CompletedTask;
         });
+        options.AddSchemaTransformer((schema, context, _) =>
+        {
+            TextSchemas.Describe(schema, context.JsonTypeInfo, context.ApplicationServices);
+            return Task.CompletedTask;
+        });
         options.AddOperationTransformer((operation, context, _) =>
         {
             var metadata = context.Description.ActionDescriptor.EndpointMetadata;

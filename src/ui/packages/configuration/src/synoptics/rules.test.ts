@@ -69,7 +69,7 @@ describe('the rules of an element', () => {
   });
 
   it('SYN-U-080 a rule needs a condition and something it does, and keeps what the dialog does not show', () => {
-    const rule = { when: { state: ['alarm'] }, fill: 'state', blink: true, icon: 'door-open', badge: 'hot' };
+    const rule = { when: { state: ['alarm'] }, fill: 'state', blink: true, icon: 'door-open', badge: 'hot', later: 1 };
     const draft = draftOf(rule, properties);
     expect(ruleOf(draft, properties)).toEqual(rule);
     const nothing: RuleDraft = { ...draft, does: {}, kept: {} };
@@ -77,11 +77,11 @@ describe('the rules of an element', () => {
     expect(ruleOf({ ...draft, does: { visibility: false } }, properties)).toEqual({
       when: { state: ['alarm'] },
       visibility: false,
-      icon: 'door-open',
+      later: 1,
     });
     // A usual value says nothing.
     expect(ruleOf({ ...nothing, does: { blink: false, badge: ' ' } }, properties)).toBeUndefined();
-    expect(effects).toEqual(['fill', 'stroke', 'blink', 'badge', 'visibility']);
+    expect(effects).toEqual(['fill', 'stroke', 'icon', 'blink', 'badge', 'visibility']);
   });
 
   it('SYN-U-331 offers rules only where the viewer follows them', () => {
