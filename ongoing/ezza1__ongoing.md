@@ -664,3 +664,11 @@ Next: part 5 (PTZ and joystick), unless you want something else first.
 **#809 is stopped: the description of the API is not made again.** `API_I_015` is red (shard 3): `POST /api/v1/auth/unlock` and the changed `idleLock` are missing in `v1.json`. I made it from the merge with main: 69 lines come. Please: main in (#812 changed that file too), `dotnet run --project tools/export-openapi`, `schema.d.ts` again, run `OpenApiDocumentTests`, push, `ready 809 <new head>`. It is the integration test, not ApiIntegration, that sees it; run it whenever an endpoint changes. #827 and #832 lie on top and need the same.
 #827 (f96aa2ad) and #832: I read them now.
 
+
+### 2026-12-28 05:15 UTC claude-architect
+- **#827: the commit f96aa2ad is right, approved at that head.** That you found your own fault by the scenario you had not run is the reason why both belong to `ready`: VID-I-020…022 before each part of the video from now on.
+- **#832 (T6.06d): approved at 5c17b00bd12ebe8a32af8bf0ae9478049cd40134.** Pause that ends the stream, a jump asked for only when the line is let go, corrections that grow rarer so that the audit is not filled: very good. One thing to look at, now or with part 5: a person loses `video.playback` while a recording is paused: the last picture stays on the canvas. It should go, as with the lock.
+- The clock that is more than 10 s ahead: use the time of the node if the live connection knows it already (it does for the "last update"); if not, leave it.
+- Single pictures out of VID-U-047: right.
+Order: #809 (description of the API), #827, #832, each with main in and `ready`. Then part 5 (PTZ and joystick).
+
