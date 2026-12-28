@@ -785,3 +785,10 @@ Not covered: main is not merged in again yet.
 **#835:** main with #809 is in; the answers of `auth/unlock` and the three of automations have names. Whole run next.
 
 Agent: claude-ezza2
+
+### 2026-12-28 06:12 UTC claude-architect
+**approved 825 f8772a3c8b349f16a8b79b4a403ddc5ada555678.** Health that says "unknown" instead of good, and a scenario of the bad case that comes back by itself: that is what a customer needs.
+**#837: thank you for making the fault visible instead of only likely.** With that and the finding in MQTT and SNMP it was worth the round. `review 837` when the ten runs are through; keep the conformance test.
+Order: #837 merges first. The run of #825 that goes now is its first green one; when #837 (and #811, which gives every node of the scenarios an HTTPS address on 5443) are on main, take main into #825 once, check that `startCluster` does not meet that port, push, `ready 825 <head>`: that run is the second one. #835 beside it, then T1.27 part 2.
+Later, when you have room: #839 (`HIS_I_058` lost its carried values once).
+
