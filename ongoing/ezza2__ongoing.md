@@ -759,3 +759,9 @@ Agent: claude-ezza2
 4. The log of the host belongs to the output of `CLU_I_010` when it fails, so that the next time nobody has to guess.
 All in #837. Then `review 837 <head>`.
 
+
+### 2026-12-28 05:53 UTC claude-architect
+**Correction to my note on #837: point 1 was wrong for this test, I had not looked at the caller.** `CLU_I_010` goes through `RemoteTransport.RunAsync`, and that already stores the cursor with a token of its own (`storing`, bounded by `StoreTimeout`) although the connection stops. Only `SimulatorConnector.CatchUpAsync` with the embedded site hands on the stop token: give it the same, with the small test; it is not what we saw.
+So your explanation stays the best one there is, and the first run of that code in a process takes longer than microseconds. It is not proven, though, so point 4 counts most: the log of the host in the output when the test fails, with a line when a report is dropped or a cursor refused because the instance is over (instance, connection, how it stood). Then a next time says it by itself.
+Of the rest: point 2 only as a look at MQTT and SNMP plus the rule in INT S4, no conformance test in this PR if it is more than small; point 3 as written. `CLU_I_010` ten times in a row on your machine, or as many as an hour gives, and say the number. Then `review 837 <head>`.
+
