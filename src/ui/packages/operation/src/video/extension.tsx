@@ -4,6 +4,7 @@ import { operationPermissions } from '../permissions/permissions.ts';
 import { deviceTitle } from '../shared/names.ts';
 import { useDevice } from '../shared/queries.ts';
 import { VideoPlayer } from './VideoPlayer.tsx';
+import { VideoWall } from './VideoWall.tsx';
 
 /** The device page "Video" tab of a camera. */
 function DeviceVideoTab(props: { deviceId: string }) {
@@ -23,6 +24,19 @@ function DeviceVideoTab(props: { deviceId: string }) {
 /** T6.06: video in the operation UI (spec VID §8). */
 export const videoExtension: OperationExtension = {
   id: 'video',
+  routes: [
+    { path: 'video', element: <VideoWall key="own" /> },
+    { path: 'video/:id', element: <VideoWall /> },
+  ],
+  screens: [
+    {
+      id: 'video',
+      labelKey: 'video.title',
+      path: '/video',
+      permitted: (codes) => codes.includes(operationPermissions.videoLive),
+    },
+  ],
+  tabTitle: (path, t) => (path === '/video' || path.startsWith('/video/') ? t('video.title') : undefined),
   deviceTabs: [
     {
       id: 'video',

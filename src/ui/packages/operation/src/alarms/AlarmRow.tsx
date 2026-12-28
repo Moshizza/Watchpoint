@@ -1,5 +1,6 @@
 import { Check, ExternalLink } from 'lucide-react';
 import { memo } from 'react';
+import { dragsDevice } from '../shared/dragDevice.ts';
 import { useAlarms, useAlarmSource } from './AlarmsContext.tsx';
 import { isUnacknowledged, type AlarmItem } from './model.ts';
 import { useAlarmText } from './text.ts';
@@ -55,6 +56,7 @@ export const AlarmRow = memo(function AlarmRow(props: AlarmRowProps) {
       data-state={alarm.state}
       data-focused={focused ? 'true' : undefined}
       tabIndex={focused ? 0 : -1}
+      {...dragsDevice(alarm.device)}
       onFocus={() => props.onFocus(index)}
       onDoubleClick={() => props.onOpen(alarm.id)}
       className={`flex items-center gap-2 border-b border-wp-border px-1 text-sm ${

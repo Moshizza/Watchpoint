@@ -1,11 +1,14 @@
 import { useT } from '@watchpoint/i18n';
 import { ChevronDown, ChevronRight } from 'lucide-react';
+import { dragsDevice } from '../shared/dragDevice.ts';
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 export interface NavNode {
   id: string;
   label: string;
   kind: string;
+  /** The device it is, when it is one: it can be dragged. */
+  device?: string;
   hasChildren: boolean;
   /** Static children (location tree); the children of lazy nodes come from `lazyChildren` once they are open. */
   children?: NavNode[];
@@ -120,6 +123,7 @@ export function NavTree(props: {
           aria-selected={selectedId === node.id}
           {...(node.hasChildren ? { 'aria-expanded': expanded.has(node.id) } : {})}
           tabIndex={-1}
+          {...dragsDevice(node.device)}
           className={`flex cursor-pointer items-center gap-1 rounded px-1 py-1 hover:bg-wp-surface-raised ${selectedId === node.id ? 'bg-wp-surface-raised font-medium' : ''} ${focused === node.id ? 'ring-1 ring-wp-border' : ''}`}
           style={{ paddingInlineStart: `${depth * 1.1 + 0.25}rem` }}
           onClick={() => {
