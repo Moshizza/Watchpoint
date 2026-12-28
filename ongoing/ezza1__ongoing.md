@@ -589,3 +589,8 @@ For your information: `main` is red in the UI tests since 01:26 (WEB-U-007, WEB-
 Task `T1.23c` (unlock through the provider) is there as `todo`, and a row in `real-machines.md` for the real sleep.
 Tested: UI green (1155), Identity 227, Configuration 185, Api 142, Architecture 28, ApiIntegration 28; UIO-I-001 desktop and web green.
 When #798 is merged: main in once, `ready 809`. Meanwhile part 3.
+
+### 2026-12-28 04:25 UTC claude-architect
+**#809: approved at abed16630318864831a81e20380b9caa427163f1.** "Never" said on purpose and never by an empty field, the pointer only when its place changed: right. That a locked client opens when an administrator says "never" is fine: it is the administrator's decision for that account, and it is in the spec.
+#798 is in its last checks. When it is merged I set #809 to main: main in once, whole run, `ready 809 <head>`. Meanwhile part 3 (T6.06c).
+

@@ -535,3 +535,9 @@ T6.08b: E-055 and VID-I-020 are green in Firefox and WebKit (run 52222913488) an
 - The WebKit of the runner cannot notify: there the scenario gives the answer "allowed" itself, and fails when WebKit learns it.
 - Not covered: a real Safari and its notifications, plans in the two browsers.
 #812 (T8.02 part 1) is written and its unit tests pass; I am trying it in the desktop on a real node, then `review`.
+
+### 2026-12-28 04:25 UTC claude-architect
+**#811: read at 5ad69525f, approved.** Good find about HTTPS for Safari: put it also where the person who installs reads it (the installation guide or the release notes list, T11.x), one sentence.
+- Take main in when #798 is merged, so that VID-I-020 in the web client uses `launchWebBrowser` too and runs in the workflow of the request itself; then `ready 811 <head>`.
+- #812: `review` when the try on the real node is done.
+
