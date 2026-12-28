@@ -246,7 +246,7 @@ the sender or an editor of the whole site.
   `prefers-reduced-motion`: replaced by a thick outline).
 - **State without colour**: the symbol of a device, and the icon a rule puts in its place, has a sign on its ring: alarm
   (exclamation in a circle), fault (in a triangle), warning (i), maintenance (wrench), disabled (barred), offline (power
-  off); nothing when it is normal, a dashed ring when it is not known. Seen from afar a sign stays 14 pixels large on the
+  off); nothing when it is normal, a dashed ring when it is not known. Seen from afar a sign stays 16 pixels large on the
   screen, but never larger than its symbol. The list beside the plan says the state in words.
 - Unavailable devices (deleted, out of scope): out of scope → hidden; deleted → grey dashed
   symbol + tooltip "Device no longer exists".

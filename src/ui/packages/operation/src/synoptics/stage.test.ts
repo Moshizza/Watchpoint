@@ -333,7 +333,7 @@ describe('plan stage', () => {
     asked.length = 0;
     stage.apply(new Map([['e2', { ...look, icon: 'door-open' }]]));
     // In the colour of the state, which its ring has too.
-    const sign = 'icon:circle-alert/#000000';
+    const sign = 'icon:circle-alert/#000000|#000000';
     expect(asked).toEqual(['icon:door-open/#000000', sign]);
     await Promise.resolve();
     // Of the symbol nothing is left under it: the icon and the sign of the state.
@@ -410,15 +410,19 @@ describe('plan stage', () => {
       noReading: false,
     };
     const side = () => {
-      const sign = stage.konva.findOne<Konva.Group>('#e0')?.findOne<Konva.Group>('.sign');
-      return Math.round((sign?.findOne('Image')?.width() ?? 0) * (sign?.scaleX() ?? 0) * stage.konva.scaleX());
+      const sign = stage.konva.findOne<Konva.Group>('#e0')?.findOne<Konva.Image>('.sign');
+      return Math.round((sign?.width() ?? 0) * (sign?.scaleX() ?? 0) * stage.konva.scaleX());
     };
     // The whole plan is seen at half its size.
     expect(stage.konva.scaleX()).toBe(0.5);
     stage.apply(new Map([['e0', look]]));
-    expect(side()).toBe(14);
-    stage.zoomBy(2);
     expect(side()).toBe(16);
+    stage.zoomBy(2);
+    expect(side()).toBe(18);
+    // It grows about its middle, which is on the ring (23 from the middle of the symbol).
+    const sign = stage.konva.findOne<Konva.Image>('.sign');
+    expect(Math.round(Math.hypot(sign?.x() ?? 0, sign?.y() ?? 0))).toBe(23);
+    expect(sign?.offset()).toEqual({ x: 9, y: 9 });
     stage.zoomBy(0.25);
     expect(side()).toBe(10);
     stage.destroy();

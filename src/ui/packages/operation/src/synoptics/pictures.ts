@@ -1,5 +1,5 @@
 import type { ApiClient } from '@watchpoint/api-client';
-import { iconSource, isIconPath } from './icons.ts';
+import { iconSource, isIconPath, isSignPath } from './icons.ts';
 
 /** Pictures nobody draws are kept up to this many, the last used first. */
 export const idleLimit = 200;
@@ -16,6 +16,14 @@ async function drawing(source: string): Promise<HTMLImageElement> {
   image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(source)}`;
   await image.decode();
   return image;
+}
+
+/** A drawing as pixels: a sign is small and there on many symbols, and drawing its lines each time takes far longer. */
+function flat(image: HTMLImageElement): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas;
 }
 
 /** How wide and high a picture is, in its own measure; throws for one that cannot be shown. */
@@ -63,7 +71,8 @@ export function createPictures(
       if (isIconPath(path)) {
         // A plan asks while React draws the page, and React draws nothing else before it has done so.
         await Promise.resolve();
-        return await drawing(iconSource(path) ?? '');
+        const icon = await drawing(iconSource(path) ?? '');
+        return isSignPath(path) ? flat(icon) : icon;
       }
       const { blob } = await api.download('GET', path);
       return vector || blob.type === 'image/svg+xml' ? await svg(blob) : await createImageBitmap(blob);

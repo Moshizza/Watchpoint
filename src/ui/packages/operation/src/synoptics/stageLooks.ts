@@ -1,4 +1,4 @@
-import { iconPath, isIcon } from './icons.ts';
+import { iconPath, isIcon, signPath } from './icons.ts';
 import Konva from 'konva';
 import type { DrawItem } from './drawList.ts';
 import { lighten, set } from './konvaKit.ts';
@@ -35,15 +35,15 @@ const signs: Partial<Record<LiveLook['state'], string>> = {
   offline: 'power-off',
 };
 /** How large a sign is on the screen at least, in pixels, however far the plan is seen from; never larger than its symbol. */
-const leastSign = 14;
+const leastSign = 16;
 
 /** What the live data adds to the drawing of the items. */
 export function createStageLooks({ options, pictures, elements, drawn, isShown, scale }: Deps) {
   const direction = options.rtl ? 'rtl' : 'ltr';
   /** The signs now drawn, each with its size and that of its symbol. */
-  const signsNow = new Map<Konva.Group, { size: number; most: number }>();
+  const signsNow = new Map<Konva.Image, { size: number; most: number }>();
   let sizedFor = scale();
-  const sizeSign = (sign: Konva.Group, { size, most }: { size: number; most: number }) => {
+  const sizeSign = (sign: Konva.Image, { size, most }: { size: number; most: number }) => {
     const by = Math.max(1, Math.min(leastSign / scale(), most) / size);
     sign.scale({ x: by, y: by });
   };
@@ -123,17 +123,12 @@ export function createStageLooks({ options, pictures, elements, drawn, isShown, 
       const name = signs[look.state];
       if (name !== undefined) {
         // On the ring, opposite to the badge of a rule.
-        const size = Math.max(12, symbol.size * 0.4);
+        const size = Math.max(14, symbol.size * 0.45);
         const at = -(half + 3) * Math.SQRT1_2;
-        const sign = new Konva.Group({ x: at, y: at, name: 'sign', listening: false });
-        const corner = -size / 2 - 1;
-        const under = { x: corner, y: corner, width: size + 2, height: size + 2, cornerRadius: size / 2 + 1 };
-        const parts = [
-          new Konva.Rect({ ...under, fill: options.colour('surface') }),
-          picture(iconPath(name, colour), size),
-        ];
-        parts.forEach(lighten);
-        sign.add(...parts);
+        const sign = picture(signPath(name, colour, options.colour('surface')), size);
+        sign.position({ x: at, y: at });
+        sign.offset({ x: size / 2, y: size / 2 });
+        sign.name('sign');
         const sizes = { size, most: symbol.size };
         signsNow.set(sign, sizes);
         releases.push(() => signsNow.delete(sign));
@@ -252,9 +247,7 @@ export function createStageLooks({ options, pictures, elements, drawn, isShown, 
       );
     }
     added.forEach((child) => {
-      if (child instanceof Konva.Shape) {
-        lighten(child);
-      }
+      lighten(child as Konva.Shape);
       node.add(child as Konva.Shape);
     });
     const restore = () => {
