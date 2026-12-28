@@ -36,7 +36,9 @@ export function ExportDialog(props: {
   const reads = useDeviceReads(cameras);
   const id = useId();
   const [from, setFrom] = useState(() => new Date(Math.floor(props.at / minute) * minute - minute));
-  const [to, setTo] = useState(() => new Date(Math.min(from.getTime() + 5 * minute, Math.floor(Date.now() / minute) * minute)));
+  const [to, setTo] = useState(
+    () => new Date(Math.min(from.getTime() + 5 * minute, Math.floor(Date.now() / minute) * minute)),
+  );
   const [format, setFormat] = useState(formats[0] ?? '');
   const [reason, setReason] = useState('');
   const [password, setPassword] = useState('');
@@ -79,7 +81,9 @@ export function ExportDialog(props: {
     return (
       <AskDialog
         title={t('video.export.asked')}
-        description={t(create.data.state === 'awaitingApproval' ? 'video.export.needsSecond' : 'video.export.background')}
+        description={t(
+          create.data.state === 'awaitingApproval' ? 'video.export.needsSecond' : 'video.export.background',
+        )}
         confirmLabel={t('video.close')}
         onAsk={props.onClose}
         onClose={props.onClose}

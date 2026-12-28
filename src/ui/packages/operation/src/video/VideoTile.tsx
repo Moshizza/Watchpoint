@@ -1,5 +1,5 @@
 import { useCulture, useT } from '@watchpoint/i18n';
-import { Maximize, Minimize, Move, Radio, X, ZoomOut } from 'lucide-react';
+import { Camera, Maximize, Minimize, Move, Radio, X, ZoomOut } from 'lucide-react';
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { operationPermissions, usePermissions } from '../permissions/permissions.ts';
 import { deviceTitle } from '../shared/names.ts';
@@ -110,6 +110,25 @@ function useStick(options: {
   }, [stickRef, handRef, enabled]);
 }
 
+/** Lets the joystick take a picture of the tile that is used. */
+function usePictureRequest(pictureRef: RefObject<(() => void) | null>, enabled: boolean, onPicture: () => void) {
+  const latest = useRef(onPicture);
+  useEffect(() => {
+    latest.current = onPicture;
+  });
+  useEffect(() => {
+    if (!enabled) {
+      return undefined;
+    }
+    pictureRef.current = () => {
+      latest.current();
+    };
+    return () => {
+      pictureRef.current = null;
+    };
+  }, [pictureRef, enabled]);
+}
+
 interface TileActions {
   onStream(stream: StreamChoice): void;
   /** Goes back by this much and plays the recording. */
@@ -120,9 +139,13 @@ interface TileActions {
   onClear(): void;
   /** Moving the camera begins or ends; one tile at a time. */
   onMoving(on: boolean): void;
+  /** Takes a picture: of now, or of the recording that is shown. */
+  onPicture(camera: string, name: string): void;
   moving: boolean;
   /** The tile that was used last: the joystick is for it. */
   active: boolean;
+  /** Where the tile that is used says how to take its picture, for the button of a joystick. */
+  pictureRef: RefObject<(() => void) | null>;
   /** Where a tile takes the joystick. */
   stickRef: RefObject<((reading: Reading) => void) | null>;
 }
@@ -139,7 +162,7 @@ function CameraTile(props: TileActions & { index: number; tile: WallTile; take: 
   const name = read?.data ? deviceTitle(read.data, culture) : t('video.wall.unknown');
   const { codes } = usePermissions();
   const handRef = useRef<Hand>(null);
-  const { choosable, playback, profile, ptz } = useCameraStream(
+  const { choosable, playback, profile, ptz, snapshot } = useCameraStream(
     tile.camera,
     picture,
     props.moving ? 1 : view.scale,
@@ -149,6 +172,9 @@ function CameraTile(props: TileActions & { index: number; tile: WallTile; take: 
   // The whole picture is there then: a click is a place in what the camera sees.
   const moving = props.moving && movable;
   const zoomed = view.scale > 1 && !moving;
+  usePictureRequest(props.pictureRef, props.active && snapshot, () => {
+    props.onPicture(tile.camera, name);
+  });
   useStick({
     stickRef: props.stickRef,
     handRef,
@@ -277,6 +303,16 @@ function CameraTile(props: TileActions & { index: number; tile: WallTile; take: 
                 </option>
               ))}
             </select>
+          )}
+          {snapshot && (
+            <Tool
+              label={t('video.snapshot.button')}
+              onClick={() => {
+                props.onPicture(tile.camera, name);
+              }}
+            >
+              <Camera size={16} aria-hidden="true" />
+            </Tool>
           )}
           {movable && (
             <Tool

@@ -33,7 +33,10 @@ function RejectDialog(props: { id: string; onDone(): void; onClose(): void }) {
       error={reject.error}
       onClose={props.onClose}
       onAsk={() => {
-        reject.mutate({ path: { id: props.id }, body: { reason: reason.trim() } }, { onSuccess: props.onDone });
+        reject.mutate(
+          { params: { path: { id: props.id } }, body: { reason: reason.trim() } },
+          { onSuccess: props.onDone },
+        );
       }}
     >
       <label htmlFor={field} className="text-sm font-medium">
@@ -52,7 +55,12 @@ function RejectDialog(props: { id: string; onDone(): void; onClose(): void }) {
   );
 }
 
-function ExportRow(props: { item: CameraExport; live: ExportLiveItem | undefined; decide: boolean; onChanged(): void }) {
+function ExportRow(props: {
+  item: CameraExport;
+  live: ExportLiveItem | undefined;
+  decide: boolean;
+  onChanged(): void;
+}) {
   const { item, live, decide, onChanged } = props;
   const t = useT('app');
   const { culture } = useCulture();
@@ -87,7 +95,9 @@ function ExportRow(props: { item: CameraExport; live: ExportLiveItem | undefined
     }
   };
   const error = failure ?? cancel.error ?? approve.error;
-  const reason = item.decisionReason ?? (item.error === null ? undefined : errorText(new ApiError({ status: 0, code: item.error })).title);
+  const reason =
+    item.decisionReason ??
+    (item.error === null ? undefined : errorText(new ApiError({ status: 0, code: item.error })).title);
   const handlers = { onSuccess: onChanged, onError: onChanged };
   return (
     <li data-testid="export" data-state={state} className="flex flex-col gap-1 rounded-md border border-wp-border p-2">
@@ -113,8 +123,11 @@ function ExportRow(props: { item: CameraExport; live: ExportLiveItem | undefined
         )}
       </div>
       {item.sha256 !== null && (
-        <span className="break-all font-mono text-xs text-wp-text-muted" dir="ltr">
-          {t('video.export.sha256', { hash: item.sha256 })}
+        <span className="text-xs text-wp-text-muted">
+          {t('video.export.sha256')} {/* An element of its own: it is copied to compare it. */}
+          <bdi data-testid="sha256" className="break-all font-mono">
+            {item.sha256}
+          </bdi>
         </span>
       )}
       <div className="flex flex-wrap items-center gap-2 empty:hidden">
@@ -136,7 +149,7 @@ function ExportRow(props: { item: CameraExport; live: ExportLiveItem | undefined
             className={secondaryButtonClass}
             disabled={cancel.isPending}
             onClick={() => {
-              cancel.mutate({ path: { id: item.id } }, handlers);
+              cancel.mutate({ params: { path: { id: item.id } } }, handlers);
             }}
           >
             {t('video.export.cancel')}
@@ -149,7 +162,7 @@ function ExportRow(props: { item: CameraExport; live: ExportLiveItem | undefined
               className={secondaryButtonClass}
               disabled={approve.isPending}
               onClick={() => {
-                approve.mutate({ path: { id: item.id } }, handlers);
+                approve.mutate({ params: { path: { id: item.id } } }, handlers);
               }}
             >
               {t('video.export.approve')}
@@ -196,7 +209,11 @@ export function ExportsPage() {
     useApiQuery<{ items: CameraExport[]; nextCursor: string | null }>(exportsPath, { query: { limit: shown } }),
   );
   const waiting = keptQuery(useApiQuery<{ items: CameraExport[] }>(approvalsPath));
-  const { items: live } = useLiveCollection<ExportLiveItem>('videoExports', {}, { key: ({ id }) => id, decode: decodeExport });
+  const { items: live } = useLiveCollection<ExportLiveItem>(
+    'videoExports',
+    {},
+    { key: ({ id }) => id, decode: decodeExport },
+  );
 
   // The topic says where an export is; what else changed with that is read again.
   const states = [...live.values()].map(({ id, state }) => `${id} ${state}`).join();

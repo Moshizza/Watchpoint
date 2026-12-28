@@ -11,6 +11,7 @@ export const operationPermissions = {
   videoLive: 'video.live',
   videoPlayback: 'video.playback',
   videoPtz: 'video.ptz',
+  videoExport: 'video.export',
 } as const;
 
 /** The caller's permissions, held anywhere (`GET /api/v1/me/permissions`, for UI gating only; the server re-checks). */

@@ -14,6 +14,8 @@ export interface JoystickMap {
   readonly zoom: AxisUse;
   /** The button for the next camera, from 0; -1: none. */
   readonly nextCamera: number;
+  /** The button for a picture, from 0; -1: none. */
+  readonly snapshot: number;
 }
 
 /** Pushed away from the person an axis gives −1; the camera looks up then. */
@@ -22,6 +24,7 @@ export const usualMap: JoystickMap = {
   tilt: { axis: 1, inverted: true },
   zoom: { axis: 2, inverted: false },
   nextCamera: 9,
+  snapshot: 10,
 };
 
 export const presetButtons = 9;
@@ -47,6 +50,7 @@ export function readMap(stored: unknown): JoystickMap {
     tilt: axisOf('tilt'),
     zoom: axisOf('zoom'),
     nextCamera: number(from['nextCamera'], mostButtons, usualMap.nextCamera),
+    snapshot: number(from['snapshot'], mostButtons, usualMap.snapshot),
   };
 }
 

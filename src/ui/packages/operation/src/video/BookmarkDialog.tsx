@@ -27,7 +27,7 @@ export function BookmarkDialog(props: { camera: string; cameraName: string; at: 
       onClose={onClose}
       onAsk={() => {
         create.mutate(
-          { path: { id: camera }, body: { at: new Date(at).toISOString(), text: text.trim() } },
+          { params: { path: { id: camera } }, body: { at: new Date(at).toISOString(), text: text.trim() } },
           {
             onSuccess: () => {
               void client.invalidateQueries({ queryKey: ['video.timeline', camera] });

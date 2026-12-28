@@ -15,6 +15,7 @@ import { readMap, type JoystickMap, type Reading } from './joystick.ts';
 import { JoystickPanel } from './JoystickPanel.tsx';
 import { PlaybackBar } from './PlaybackBar.tsx';
 import { createHead, replay, type Take } from './recording.ts';
+import { SnapshotDialog } from './SnapshotDialog.tsx';
 import { createGroup } from './step.ts';
 import { useSpeeds } from './useCameraStream.ts';
 import { useJoystick, useStickThere } from './useJoystick.ts';
@@ -206,6 +207,7 @@ function WallPlayback({ wall, state }: { wall: Wall; state: ReturnType<typeof us
     <PlaybackBar
       key={`${leader} ${camera}`}
       camera={camera}
+      cameras={cameras}
       cameraName={read?.data ? deviceTitle(read.data, culture) : t('video.wall.unknown')}
       take={take}
       speeds={speeds}
@@ -236,6 +238,7 @@ function WallPlayback({ wall, state }: { wall: Wall; state: ReturnType<typeof us
 function useWallStick(
   root: RefObject<HTMLElement | null>,
   stickRef: RefObject<((reading: Reading) => void) | null>,
+  pictureRef: RefObject<(() => void) | null>,
   wall: Wall | undefined,
   active: number,
   setActive: (index: number) => void,
@@ -255,7 +258,11 @@ function useWallStick(
         root.current?.querySelector<HTMLElement>(`[data-tile="${next}"]`)?.focus();
       }
     }
-    stickRef.current?.({ direction, pressed: pressed.filter((button) => button !== map.nextCamera) });
+    if (pressed.includes(map.snapshot)) {
+      pictureRef.current?.();
+    }
+    const others = pressed.filter((button) => button !== map.nextCamera && button !== map.snapshot);
+    stickRef.current?.({ direction, pressed: others });
   });
   return {
     there,
@@ -278,8 +285,10 @@ function OneWall({ id }: { id: string | undefined }) {
   const { saved, wall, change, changeSaved } = useWall(id);
   const state = useTakes(wall);
   const root = useRef<HTMLElement>(null);
+  const pictureRef = useRef<(() => void) | null>(null);
+  const [picture, setPicture] = useState<{ camera: string; name: string; at: number | undefined }>();
   const stickRef = useRef<((reading: Reading) => void) | null>(null);
-  const joystick = useWallStick(root, stickRef, wall, state.active, state.setActive);
+  const joystick = useWallStick(root, stickRef, pictureRef, wall, state.active, state.setActive);
   // The camera with the tile: another one in its place is not moved.
   const [moving, setMoving] = useState<{ index: number; camera: string }>();
   const [naming, setNaming] = useState<string>();
@@ -502,6 +511,10 @@ function OneWall({ id }: { id: string | undefined }) {
               }}
               active={index === state.active}
               stickRef={stickRef}
+              pictureRef={pictureRef}
+              onPicture={(camera, name) => {
+                setPicture({ camera, name, at: state.takes.get(index)?.head.at() });
+              }}
               moving={tile !== null && moving?.index === index && moving.camera === tile.camera}
               onMoving={(on) => {
                 setMoving(on && tile !== null ? { index, camera: tile.camera } : undefined);
@@ -521,6 +534,16 @@ function OneWall({ id }: { id: string | undefined }) {
         ))}
       </div>
       <WallPlayback wall={wall} state={state} />
+      {picture !== undefined && (
+        <SnapshotDialog
+          camera={picture.camera}
+          cameraName={picture.name}
+          at={picture.at}
+          onClose={() => {
+            setPicture(undefined);
+          }}
+        />
+      )}
       <ConfirmDialog
         open={removing}
         onOpenChange={setRemoving}

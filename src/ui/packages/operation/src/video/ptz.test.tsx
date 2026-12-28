@@ -50,6 +50,7 @@ const routes: NonNullable<HarnessOptions['routes']> = {
   }),
   'POST /api/v1/video/cameras/{id}/live': () => ({ ticket: 't', wsUrl: '/video/v1/ws?ticket=t' }),
   'POST /api/v1/video/cameras/{id}/playback': () => ({ ticket: 't', wsUrl: '/video/v1/ws?ticket=t' }),
+  'POST /api/v1/video/cameras/{id}/snapshot': () => problem(503, 'video.source.failed'),
   'POST /api/v1/video/cameras/{id}/ptz/ticket': ({ params }) => ({
     ticket: 't',
     expiresAt: '2026-12-28T05:47:09.660Z',
@@ -429,6 +430,18 @@ describe('VID-U-054 the joystick', () => {
     expect(said().at(-1)).toEqual({ action: 'stop' });
   });
 
+  it('VID-U-054 a button takes a picture of the tile that was used', async () => {
+    const h = await open(['c1', 'c2']);
+    fireEvent.focus(await within(tile(2)).findByRole('group', { name: /^Tile 2/ }));
+    await within(tile(2)).findByRole('button', { name: 'Take a picture' });
+    await plugIn();
+    await press(10);
+    await waitFor(() => {
+      expect(h.server.requests.some((r) => r.url.pathname === '/api/v1/video/cameras/c2/snapshot')).toBe(true);
+    });
+    expect(screen.getByRole('dialog', { name: /^Picture of .?Gate/ })).toBeTruthy();
+  });
+
   it('VID-U-054 a throttle that rests at its end moves nothing; the axes are chosen and kept', async () => {
     const h = await open(['c1']);
     await within(tile(1)).findByRole('button', { name: 'Move the camera' });
@@ -448,12 +461,13 @@ describe('VID-U-054 the joystick', () => {
     // Trying it out moves no camera.
     expect(sockets()).toHaveLength(0);
     await press(4);
-    await user.click(await screen.findByRole('button', { name: 'Use button 5 for the next camera' }));
+    await user.click((await screen.findAllByRole('button', { name: 'Use button 5' }))[0] as HTMLElement);
     expect(JSON.parse(h.storage.get('wp.user-1.video.joystick') ?? '')).toEqual({
       pan: { axis: 0, inverted: false },
       tilt: { axis: 1, inverted: true },
       zoom: { axis: 3, inverted: true },
       nextCamera: 4,
+      snapshot: 10,
     });
     const result = await axe.run(screen.getByRole('region', { name: 'Joystick' }), {
       rules: { 'color-contrast': { enabled: false } },

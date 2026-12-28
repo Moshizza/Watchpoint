@@ -1,3 +1,4 @@
+import { text, type Raw } from '../commands/model.ts';
 import type { CameraExport } from './api.ts';
 
 export const exportsPath = '/api/v1/video/exports';
@@ -17,12 +18,8 @@ export interface ExportLiveItem {
   readonly progress: number;
 }
 
-type Raw = Record<string, unknown> | readonly unknown[];
-
-/** The items come by name (JSON) or by place (MessagePack). */
-export function decodeExport(raw: Raw): ExportLiveItem {
-  const [id, state, progress] = Array.isArray(raw)
-    ? (raw as readonly unknown[])
-    : ['id', 'state', 'progress'].map((key) => (raw as Record<string, unknown>)[key]);
-  return { id: String(id), state: state as ExportLiveItem['state'], progress: Number(progress) };
-}
+export const decodeExport = (raw: Raw): ExportLiveItem => ({
+  id: text(raw[0]),
+  state: text(raw[1]) as ExportLiveItem['state'],
+  progress: Number(raw[2]),
+});

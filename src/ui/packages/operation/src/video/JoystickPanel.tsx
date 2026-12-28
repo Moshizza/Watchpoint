@@ -77,19 +77,28 @@ export function JoystickPanel(props: { map: JoystickMap; onChange(map: JoystickM
       <p>{t('video.joystick.help', { count: presetButtons })}</p>
       {(['pan', 'tilt', 'zoom'] as const).map(row)}
       <div className="flex flex-wrap items-center gap-3">
-        <span>
-          {map.nextCamera < 0 ? t('video.joystick.noNext') : t('video.joystick.next', { number: map.nextCamera + 1 })}
-        </span>
-        <button
-          type="button"
-          className={secondaryButtonClass}
-          disabled={pressed === undefined || pressed === map.nextCamera}
-          onClick={() => {
-            onChange({ ...map, nextCamera: pressed ?? map.nextCamera });
-          }}
-        >
-          {pressed === undefined ? t('video.joystick.press') : t('video.joystick.useForNext', { number: pressed + 1 })}
-        </button>
+        {(['nextCamera', 'snapshot'] as const).map((use) => (
+          <div key={use} role="group" aria-label={t(`video.joystick.${use}`)} className="flex items-center gap-2">
+            <span>
+              {map[use] < 0
+                ? t('video.joystick.noButton', { what: t(`video.joystick.${use}`) })
+                : t('video.joystick.button', { what: t(`video.joystick.${use}`), number: map[use] + 1 })}
+            </span>
+            <button
+              type="button"
+              className={secondaryButtonClass}
+              disabled={pressed === undefined || pressed === map[use]}
+              onClick={() => {
+                // A button does one thing.
+                const other = use === 'snapshot' ? 'nextCamera' : 'snapshot';
+                const button = pressed ?? map[use];
+                onChange({ ...map, [use]: button, ...(map[other] === button ? { [other]: -1 } : {}) });
+              }}
+            >
+              {pressed === undefined ? t('video.joystick.press') : t('video.joystick.use', { number: pressed + 1 })}
+            </button>
+          </div>
+        ))}
         <button
           type="button"
           className={secondaryButtonClass}

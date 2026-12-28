@@ -78,6 +78,7 @@ export function useCameraStream(
   return {
     choosable,
     playback: can?.playback === true,
+    snapshot: can?.snapshot === true,
     /** What can be moved; empty for a camera that stands still. */
     ptz: can?.ptz ?? [],
     profile: isPending || bySize === undefined ? undefined : wanted,

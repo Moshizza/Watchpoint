@@ -14,6 +14,11 @@ export type RecordingTimeline = Omit<Schemas['TimelineDto'], 'recordings' | 'mot
   motion: VideoRange[];
   bookmarks: VideoBookmark[];
 };
+/** A picture that was stored. */
+export type StoredPicture = WithTimes<Schemas['PictureDto'], 'createdAt'>;
+export type CameraExport = Omit<WithTimes<Schemas['ExportDto'], 'from' | 'to' | 'requestedAt'>, 'finishedAt'> & {
+  finishedAt: string | null;
+};
 /** An operation of a camera that moves (VID §7); what is not said is left out. */
 export type PtzRequest = Pick<Schemas['PtzRequest'], 'action'> & {
   [K in Exclude<keyof Schemas['PtzRequest'], 'action'>]?: NonNullable<Schemas['PtzRequest'][K]>;
