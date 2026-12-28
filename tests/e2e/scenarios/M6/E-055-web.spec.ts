@@ -1,11 +1,13 @@
 /**
  * E-055 — Web client operation only (Architecture/tests/e2e-scenarios.md §7): the finished bundle as the node serves it, in
- * Chromium. Steps 1 (sign-in, tabs, links), 4 and 5; alarms in a hidden tab (2) come with their part of T6.08, video (3) with T6.06.
+ * Chromium. Steps 1 (also one window with panels), 2, 4 and 5; video (3) comes with T6.06.
  */
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import {
   adminLogin,
   adminPassword,
+  ApiDriver,
+  grantOperator,
   launchChromium,
   operatorLogin,
   operatorPassword,
@@ -73,7 +75,7 @@ test('E-055 web client: sign-in, tabs of one browser, links, no configuration, n
   const extra = await context.newPage();
   await extra.goto(`${node.url}/app/web/`);
   await expect(extra.locator('header [data-status="disconnected"]')).toBeVisible();
-  await expect(extra.getByTestId('connection-banner')).toBeVisible();
+  await expect(extra.getByTestId('connection-banner')).toContainText('Close another one');
   await tabs.pop()!.close();
   await expect(live(extra)).toBeVisible({ timeout: 30_000 });
   tabs.push(extra);
@@ -116,6 +118,116 @@ test('E-055 web client: sign-in, tabs of one browser, links, no configuration, n
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('button', { name: 'User menu' })).toBeVisible();
   await expect(live(page)).toBeVisible();
+
+  expect(problems).toEqual([]);
+});
+
+interface Shown {
+  title: string;
+  onclick: (() => void) | null;
+}
+type Watched = typeof window & { shown: Shown[] };
+
+/** A headless browser keeps every tab visible and has no place for notifications: the page is told so, and the shown are kept. */
+async function hide(page: Page, hidden: boolean): Promise<void> {
+  await page.evaluate(
+    (state) => {
+      Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    },
+    hidden ? 'hidden' : 'visible',
+  );
+}
+
+test('E-055 web client: an alarm while the tab is hidden', async () => {
+  await context.grantPermissions(['notifications'], { origin: node.url });
+  await context.addInitScript(() => {
+    const shown: Shown[] = [];
+    (window as Watched).shown = shown;
+    const Real = window.Notification;
+    window.Notification = class extends Real {
+      constructor(title: string, options?: NotificationOptions) {
+        super(title, options);
+        shown.push(this as unknown as Shown);
+      }
+    };
+  });
+  const admin = await ApiDriver.signIn(adminLogin, adminPassword);
+  await grantOperator(admin);
+  await expect.poll(() => admin.connectionState('Simulator'), { timeout: 30_000 }).toBe('connected');
+
+  // Step 1: the click for the notifications is also the one that lets the page play sounds.
+  const page = await context.newPage();
+  await page.goto(node.url);
+  await signInOnWeb(page, operatorLogin, operatorPassword);
+  await expect(live(page)).toBeVisible();
+  const notify = page.getByTestId('alarm-notify');
+  await expect(notify).toHaveAttribute('aria-pressed', 'false');
+  await notify.click();
+  await expect(notify).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('alarm-sound-enable')).toHaveCount(0);
+
+  // Step 2: a door is forced while nobody looks at the tab: one notification, and the title says it.
+  await admin.restartSimulator('Simulator');
+  await hide(page, true);
+  const shown = () => page.evaluate(() => (window as Watched).shown.map((n) => n.title));
+  await expect.poll(shown, { timeout: 45_000 }).toEqual([expect.stringContaining('Door forced')]);
+  await expect.poll(() => page.title()).toContain('Door forced');
+
+  await page.evaluate(() => (window as Watched).shown[0]!.onclick!());
+  await hide(page, false);
+  await expect.poll(() => page.title()).toBe('Watchpoint');
+  const alarm = page.getByTestId('alarm-page');
+  await expect(alarm.getByTestId('details-title')).toContainText('Door forced');
+  await alarm.getByTestId('details-acknowledge').click();
+  await expect(alarm.getByTestId('details-acknowledged')).toBeVisible();
+
+  expect(problems).toEqual([]);
+});
+
+test('E-055 web client: one window with tabs, panels and a small screen', async () => {
+  const page = await context.newPage();
+  await page.goto(node.url);
+  await signInOnWeb(page, adminLogin, adminPassword);
+  const tab = page.getByRole('tab');
+  const panel = page.getByTestId('panel');
+  const press = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  await expect(page).toHaveURL(/\/app\/web\/explore$/);
+
+  // The address is that of the tab: the browser's back and forward move the tab, and a reload keeps everything.
+  await page.getByText('Events', { exact: true }).first().click();
+  await expect(page).toHaveURL(/\/app\/web\/events/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/explore$/);
+  await expect(page.getByRole('button', { name: 'Forward' })).toBeEnabled();
+  await page.goForward();
+  await expect(page).toHaveURL(/\/events/);
+
+  await press('Two panels');
+  await expect(panel).toHaveCount(2);
+  await panel.nth(1).click();
+  await expect(page).toHaveURL(/\/explore$/);
+  await page.reload();
+  await expect(panel).toHaveCount(2);
+  await expect(panel.nth(1)).toHaveAttribute('data-active', 'true');
+  await expect(tab).toHaveCount(2);
+  await page.goBack();
+  await expect(panel).toHaveCount(2);
+  await expect(page).toHaveURL(/\/app\/web\//);
+
+  // A tablet: the side panels come when asked for. A phone: the same, with a word about it.
+  const navigator = page.getByTestId('app-shell-navigator');
+  await expect(navigator).toBeVisible();
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await expect(navigator).toBeHidden();
+  await expect(page.getByTestId('small-screen')).toBeHidden();
+  await press('Open or close the navigator');
+  await expect(navigator).toBeVisible();
+  await press('Open or close the navigator');
+  await expect(page.getByRole('button', { name: 'User menu' })).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(page.getByTestId('small-screen')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'User menu' })).toBeInViewport({ ratio: 1 });
 
   expect(problems).toEqual([]);
 });
