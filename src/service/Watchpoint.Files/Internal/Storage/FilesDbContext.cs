@@ -86,14 +86,20 @@ internal class FilesDbContext(DbContextOptions options, StorageContextInfo info)
             b.Property(e => e.Revision).HasColumnName("revision");
             b.Property(e => e.StoredAt).HasColumnName("stored_at");
             b.Property(e => e.WantedAt).HasColumnName("wanted_at");
+            b.Property(e => e.PurgeAt).HasColumnName("purge_at");
+            b.Property(e => e.UnknownSince).HasColumnName("unknown_since");
             if (!postgres)
             {
                 b.Property(e => e.StoredAt).HasConversion<DateTimeOffsetToBinaryConverter>();
                 b.Property(e => e.WantedAt).HasConversion<DateTimeOffsetToBinaryConverter>();
+                b.Property(e => e.PurgeAt).HasConversion<DateTimeOffsetToBinaryConverter>();
+                b.Property(e => e.UnknownSince).HasConversion<DateTimeOffsetToBinaryConverter>();
             }
 
             // Few rows at a time: what a node asks the others for.
             b.HasIndex(e => e.WantedAt).HasFilter("wanted_at IS NOT NULL");
+            b.HasIndex(e => e.PurgeAt).HasFilter("purge_at IS NOT NULL");
+            b.HasIndex(e => e.UnknownSince).HasFilter("unknown_since IS NOT NULL");
         });
 
         modelBuilder.Entity<UploadRecord>(b =>
@@ -213,6 +219,12 @@ internal sealed class BlobRecord
 
     /// <summary>The node asks the others for it, the latest first: the time of the file, or of who wants to read it now.</summary>
     public DateTimeOffset? WantedAt { get; set; }
+
+    /// <summary>The order to remove the content from the disk of the node, from this time on: no file has it any more.</summary>
+    public DateTimeOffset? PurgeAt { get; set; }
+
+    /// <summary>Since when the node knows that it has content no file ever says it has.</summary>
+    public DateTimeOffset? UnknownSince { get; set; }
 }
 
 internal sealed class CategoryUsageRecord

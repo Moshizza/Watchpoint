@@ -28,7 +28,7 @@ src/ui/apps/web/
 ├── index.html, vite.config.ts (one chunk), operationOnly.ts (no config packages in the bundle), public/ (icon, manifest.webmanifest)
 └── src/
     ├── main.tsx, bootstrap.tsx  OperationApp with WebPlatform, browser history under /app/web
-    ├── extensions.ts            operation screens of this client (video joins with T6.06)
+    ├── extensions.ts            operation screens of this client
     ├── askWhileDown.ts          asks the node why the live stream is down
     ├── platform/WebPlatform.ts  OperationPlatform implementation (§4)
     ├── auth/CookieTokenStore.ts refresh via HttpOnly cookie, access token in memory

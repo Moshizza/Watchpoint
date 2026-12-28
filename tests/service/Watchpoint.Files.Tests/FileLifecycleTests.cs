@@ -68,17 +68,20 @@ public sealed class FileLifecycleTests : IDisposable
     }
 
     [Fact]
-    public async Task FIL_U_014_A_blob_without_a_row_goes_after_seven_days_and_one_with_a_row_stays()
+    public async Task FIL_U_014_A_blob_without_a_row_goes_seven_days_after_it_was_found_and_one_with_a_row_stays()
     {
         var file = await _h.PutAsync(Png(40, 1));
         await _h.Store.AddAsync(new FileRef(file.Id, "a", "b", Guid.CreateVersion7()), Ct);
         var orphan = Png(40, 7);
         Directory.CreateDirectory(Path.GetDirectoryName(_h.BlobPath(Hash(orphan)))!);
         await File.WriteAllBytesAsync(_h.BlobPath(Hash(orphan)), orphan, Ct);
-        _h.Age(Hash(orphan));
-        _h.Age(file.Sha256);
+
+        // Its own age does not count: a disk can be older than a restored database.
+        File.SetLastWriteTimeUtc(_h.BlobPath(Hash(orphan)), new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
 
         (await _h.Collector.RunAsync(Ct)).Purged.ShouldBe(0);
+        var found = await _h.Store.SampleAsync(Ct);
+        (found.Unknown, found.UnknownUntil).ShouldBe((1, _h.Clock.GetUtcNow() + TimeSpan.FromDays(7)));
         _h.Clock.Advance(TimeSpan.FromDays(6));
         (await _h.Collector.RunAsync(Ct)).Purged.ShouldBe(0);
         _h.Clock.Advance(TimeSpan.FromDays(1) + TimeSpan.FromMinutes(1));
@@ -86,10 +89,43 @@ public sealed class FileLifecycleTests : IDisposable
 
         File.Exists(_h.BlobPath(Hash(orphan))).ShouldBeFalse();
         File.Exists(_h.BlobPath(file.Sha256)).ShouldBeTrue();
+        (await _h.Store.SampleAsync(Ct)).Unknown.ShouldBe(0);
     }
 
     [Fact]
-    public async Task FIL_U_014_Another_node_marks_but_does_not_purge()
+    public async Task FIL_U_041_Unknown_content_that_gets_a_file_or_was_taken_away_is_forgotten_and_counts_anew()
+    {
+        var bytes = Png(40, 7);
+        var path = _h.BlobPath(Hash(bytes));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllBytesAsync(path, bytes, Ct);
+        await _h.Collector.RunAsync(Ct);
+        _h.Clock.Advance(TimeSpan.FromDays(5));
+
+        var file = await _h.PutAsync(bytes);
+        (await _h.Store.SampleAsync(Ct)).Unknown.ShouldBe(0);
+        await using (var db = _h.Factory.CreateDbContext())
+        {
+            // The database of before the upload is back.
+            await db.Files.Where(f => f.Id == file.Id.Value).ExecuteDeleteAsync(Ct);
+        }
+
+        await _h.Collector.RunAsync(Ct);
+        _h.Clock.Advance(TimeSpan.FromDays(6));
+        (await _h.Collector.RunAsync(Ct)).Purged.ShouldBe(0);
+        File.Exists(path).ShouldBeTrue("seven days from the second time it was found");
+
+        File.Delete(path);
+        await _h.Collector.RunAsync(Ct);
+        (await _h.Store.SampleAsync(Ct)).Unknown.ShouldBe(0);
+        await File.WriteAllBytesAsync(path, bytes, Ct);
+        _h.Clock.Advance(TimeSpan.FromDays(6));
+        (await _h.Collector.RunAsync(Ct)).Purged.ShouldBe(0);
+        File.Exists(path).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task FIL_U_014_Another_node_purges_the_file_and_leaves_an_order_for_the_content()
     {
         var file = await _h.PutAsync(Png());
         var other = _h.CreateCollector(NodeId.New(), Path.Combine(_h.Directory, "other"));
@@ -97,10 +133,10 @@ public sealed class FileLifecycleTests : IDisposable
         _h.Clock.Advance(TimeSpan.FromDays(2));
         (await other.RunAsync(Ct)).Deleted.ShouldBe(1);
         _h.Clock.Advance(TimeSpan.FromDays(8));
-        (await other.RunAsync(Ct)).Purged.ShouldBe(0);
+        (await other.RunAsync(Ct)).ShouldBe(new GcReport(0, 1, 0));
 
         File.Exists(_h.BlobPath(file.Sha256)).ShouldBeTrue();
-        (await _h.Collector.RunAsync(Ct)).Purged.ShouldBe(1);
+        (await _h.Collector.RunAsync(Ct)).ShouldBe(new GcReport(0, 0, 40));
         File.Exists(_h.BlobPath(file.Sha256)).ShouldBeFalse();
     }
 
@@ -177,7 +213,6 @@ public sealed class FileLifecycleTests : IDisposable
     public async Task FIL_U_014_A_database_that_is_not_this_directorys_removes_nothing_until_adopted()
     {
         var file = await _h.PutAsync(Png());
-        _h.Age(file.Sha256);
         await using (var db = _h.Factory.CreateDbContext())
         {
             // A fresh or wrong database: no rows, no identity.
@@ -197,6 +232,8 @@ public sealed class FileLifecycleTests : IDisposable
         (await _h.Identity(_h.Node, adopt: "something else").CheckAsync(Ct)).ShouldBeFalse();
         (await _h.Identity(_h.Node, adopt: value).CheckAsync(Ct)).ShouldBeTrue();
         _h.Status.Problem.ShouldBeNull();
+        (await _h.Collector.RunAsync(Ct)).Purged.ShouldBe(0, "found only now");
+        _h.Clock.Advance(TimeSpan.FromDays(7));
         (await _h.Collector.RunAsync(Ct)).Purged.ShouldBe(1);
 
         // A setting left behind adopts nothing a second time.
@@ -232,9 +269,10 @@ public sealed class FileLifecycleTests : IDisposable
             var sha = i.ToString("x64", System.Globalization.CultureInfo.InvariantCulture);
             Directory.CreateDirectory(Path.GetDirectoryName(_h.BlobPath(sha))!);
             await File.WriteAllBytesAsync(_h.BlobPath(sha), [1], Ct);
-            _h.Age(sha);
         }
 
+        (await _h.Collector.RunAsync(Ct)).Purged.ShouldBe(0);
+        (_h.Status.Problem, (await _h.Store.SampleAsync(Ct)).Unknown).ShouldBe((null, 1001));
         _h.Clock.Advance(TimeSpan.FromDays(8));
 
         (await _h.Collector.RunAsync(Ct)).Purged.ShouldBe(0);

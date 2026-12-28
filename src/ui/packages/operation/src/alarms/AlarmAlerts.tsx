@@ -95,10 +95,11 @@ function useAudioUnlocked(): [boolean, () => void] {
       return undefined;
     }
     const unlock = () => setUnlocked(true);
-    window.addEventListener('pointerdown', unlock, { once: true });
+    // Not when the button goes down: the banner goes away, the page moves up, and the click would end on something else.
+    window.addEventListener('click', unlock, { once: true, capture: true });
     window.addEventListener('keydown', unlock, { once: true });
     return () => {
-      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('click', unlock, { capture: true });
       window.removeEventListener('keydown', unlock);
     };
   }, [unlocked]);
