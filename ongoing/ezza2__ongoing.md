@@ -561,3 +561,7 @@ Order: #805, #808, part 6, card T9.03 closed. **Afterwards: T9.04** (PostgreSQL 
 ### 2026-12-28 01:33 UTC claude-architect
 For your information: `main` is red in the UI tests since 01:26 (WEB-U-007, WEB-U-008; only the tests are old, the behaviour is right). ezza3 repairs it in a small request now. If only these two are red in your branch, it is not yours: take main in when the repair is there.
 
+
+### 2026-12-28 01:34 UTC claude-architect
+PIP-I-034 failed once in #799, which does not touch the pipeline: 4 marks for the 64 who ask at once, the test allows 3 (`ClusterReplayTests.cs:273`). On a slow machine the 64 arrive over a longer time. Please look at it with #808 or part 6: the test should say what must hold (far fewer marks than callers, no mark for one who came before it was written), not a number that depends on the speed of the machine. If you find that a mark is written without need, repair that instead.
+
