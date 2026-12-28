@@ -537,9 +537,9 @@ public interface IPlacementSource                                               
 - **Client node list**: `/auth/sign-in` and `/auth/refresh` responses include `nodes: [{ url,
   roles }]` (front nodes) — UIC live client reconnect logic tries them in order of last success;
   API `GET /api/v1/cluster/nodes/public`. Optional virtual IP/DNS documented in deployment.
-- **File copies**: every node keeps a copy of every file up to 1 GB in its own file directory; who has what, who asks and in which order
+- **File copies**: every node keeps a copy of every file up to 1 GB in its own file directory, and of a larger one when somebody reads it there; who has what, who asks and in which order
   is FIL §8. The cluster only carries the content (`ObjectStoreTransport`, FIL `IFileTransport`): the JetStream Object Store bucket `wp_files` on a
-  connection of its own, one object per content, named by its SHA-256, taken away as soon as nobody asks for it.
+  connection of its own, one object per content, named by its SHA-256 (over 64 MB: per piece of 64 MB), taken away as soon as nobody asks for it.
   - One copy (R1), at most `Cluster:FileTransportBytes` and at most an hour old: nothing in it is needed. When the servers cannot reserve that much, half
     of it, down to 256 MB; below that nothing is sent and health says so. The event log has its room first. A bucket that does not answer for a minute
     while the node has a majority (its only server stopped) is deleted and made again elsewhere.
