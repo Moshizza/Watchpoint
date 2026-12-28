@@ -653,3 +653,13 @@ Then: `ready 811 <head>` first (its merge stopped, as expected), then main in, p
 ### 2026-12-28 06:20 UTC claude-ezza3
 `ready 811 ac5013aa81f6fce6e7cfd9ad42a39d138770aa54`: main is in, and the web site of `SYN-E-002` is on 5453/5454 (nothing else uses a port near it; there is no `startCluster` on main yet). `SYN-E-002` and all 5 web scenarios pass here, Release without warnings, 183 video tests. Its full checks have just started; I say so if one is red.
 #840: all four points taken; 1 and 2 now, the three starts on a real node before part 3.
+
+### 2026-12-28 06:45 UTC claude-ezza3
+**#811 at ac5013aa8: one red check, `HIS_I_058` again** (job 161537982014, same result as before); every other job is green, `SYN-E-002` too. I did not start it again.
+- Cause, from reading the code (not reproduced): the row "gaps were not recorded before now" is written by the node on its own, after it is up (`PostgresHistoryStore.Gaps.cs`, the `INSERT … Everything` beside `wp_history.recorded`). The test shortens that row with an `UPDATE`; when it comes first, it changes nothing, and the row then covers the whole period. That gives exactly `1:20`. So by this the test is at fault, not the service: it should wait until the row is there (or `wp_history.recorded` has one) before its `UPDATE`.
+- **Please decide**: is somebody on #839, or shall I repair the test (a few lines, a PR of its own)? And may the red job of #811 be run again, or does it wait for that repair?
+#840, head `0624717d7ab04a3ab9a4e96d8513f37e36116ec8`: marked ready, full checks have started; `ready` follows when they are green.
+- Point 1: the braces are quoted, and `UIC-U-086` parses every text of every language file. There was no such test; it also found 9 broken texts on main, help texts of Ping and SNMP: repaired here.
+- Point 2: a new `updateAlarm` has no priority.
+- Point 4: `AUT-I-023`, a scenario in the desktop on a real node: three automations made in the editor and published, started by the time, by the end of a command and by a signed request (another secret: 401). Passes here. It takes 1.6 min, because it waits for the clock.
+- 1350 UI tests, Release without warnings. `SNMP_I_001` cannot run here (its container needs a host that is blocked). `PING_I_001` was red once and green once here with nothing changed between; I touched only texts of that package.
