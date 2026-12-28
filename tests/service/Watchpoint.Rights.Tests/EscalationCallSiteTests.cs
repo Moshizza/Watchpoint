@@ -158,7 +158,10 @@ public sealed class EscalationCallSiteTests : IDisposable
         using var client = app.GetTestClient();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", FakeTokens.Token);
 
-        var answer = await client.GetFromJsonAsync<JsonElement>($"/api/v1/users/{_h.Actor.Value}/effective?permission={Held}", Ct);
+        using var response = await client.GetAsync($"/api/v1/users/{_h.Actor.Value}/effective?permission={Held}", Ct);
+        var text = await response.Content.ReadAsStringAsync(Ct);
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, text);
+        var answer = JsonDocument.Parse(text).RootElement;
 
         answer.GetProperty("allowed").GetBoolean().ShouldBeTrue();
         var constraints = answer.GetProperty("constraints");
@@ -211,6 +214,7 @@ public sealed class EscalationCallSiteTests : IDisposable
         builder.Services.AddSingleton<ISessionRegistry, NoSessions>();
         builder.Services.AddSingleton<IPermissionEvaluator>(new PermissionEvaluatorAdapter(_h.H.Evaluator, _h.H.Time));
         builder.Services.AddSingleton<IGrantStore>(_h.H.Store);
+        builder.Services.AddSingleton<IRightsEvaluator>(_h.H.Evaluator);
         builder.Services.AddSingleton<IPermissionCatalogue>(_h.H.Catalogue);
         builder.Services.AddSingleton<IUserGroupService>(_h.Groups);
         builder.Services.AddSingleton(_h.Guard);

@@ -11,6 +11,7 @@ using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Internal.Configuration;
 using Watchpoint.Rights.Internal.Escalation;
 using Watchpoint.Rights.Internal.Evaluation;
+using Watchpoint.Rights.Internal.Storage;
 
 namespace Watchpoint.Rights;
 
@@ -107,7 +108,7 @@ public static class RightsEndpoints
             AuthorizationTarget target = device is { } d ? new AuthorizationTarget.Device(DeviceId.From(d)) : new AuthorizationTarget.System();
             var decision = e.Authorize(UserId.From(id), code, target, now);
             var why = e.Explain(UserId.From(id), code, target, now).Select(x => new ExplanationDto(GrantDto.Of(x.Grant), x.Matched, x.Reason)).ToList();
-            return ApiResults.Ok(new EffectiveRightDto(decision.Allowed, decision.EffectiveConstraints, decision.DenialCode, why));
+            return ApiResults.Ok(new EffectiveRightDto(decision.Allowed, GrantDto.JsonConstraints(decision.EffectiveConstraints), decision.DenialCode, why));
         }).RequireAuthentication().Produces<EffectiveRightDto>().WithName("Rights_Effective").WithSummary("Decision and explanation for a user");
 
         var groupRoutes = api.MapGroup("/user-groups");
@@ -162,7 +163,7 @@ public static class RightsEndpoints
 
     private sealed record UserGrantsDto(IReadOnlyList<GrantDto> Grants, long Version);
 
-    private sealed record EffectiveRightDto(bool Allowed, GrantConstraints Constraints, string? DenialCode, IReadOnlyList<ExplanationDto> Explanation);
+    private sealed record EffectiveRightDto(bool Allowed, ConstraintsDto Constraints, string? DenialCode, IReadOnlyList<ExplanationDto> Explanation);
 
     private sealed record ExplanationDto(GrantDto Grant, bool Matched, string Reason);
 
