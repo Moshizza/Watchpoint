@@ -5335,6 +5335,28 @@
       "liveOf": "العودة إلى البث المباشر: {camera}",
       "all": "عرض كل الكاميرات ({count, number})",
       "error": "تعذرت قراءة الكاميرات المرتبطة: {reason}"
+    },
+    "pausedAt": "متوقف مؤقتًا، {time}",
+    "playback": {
+      "title": "تسجيل {camera}",
+      "line": "الخط الزمني لـ {camera}",
+      "earlier": "أقدم",
+      "later": "أحدث",
+      "closer": "عرض مدة أقصر",
+      "wider": "عرض مدة أطول",
+      "play": "تشغيل",
+      "pause": "إيقاف مؤقت",
+      "back": "إعادة من قبل {seconds, number} ث",
+      "backShort": "−{seconds, number} ث",
+      "speed": "السرعة",
+      "times": "{speed, number}×",
+      "goTo": "الانتقال إلى وقت…",
+      "time": "الوقت",
+      "go": "انتقال",
+      "inStep": "إبقاء التسجيلات ({count, number}) متزامنة",
+      "bookmark": "إشارة مرجعية، {time}: {text}{others, plural, =0 {} one { وواحدة أخرى} two { واثنتان أخريان} few { و# أخرى} many { و# أخرى} other { و# أخرى}}",
+      "nothing": "لم يُسجَّل شيء في هذه المدة.",
+      "notRead": "تعذّرت قراءة التسجيلات: {reason}"
     }
   }
 }

@@ -5335,6 +5335,28 @@
       "liveOf": "Retour au direct : {camera}",
       "all": "Afficher les {count, number} caméras",
       "error": "Les caméras liées n’ont pas pu être lues : {reason}"
+    },
+    "pausedAt": "En pause, {time}",
+    "playback": {
+      "title": "Enregistrement de {camera}",
+      "line": "Ligne de temps de {camera}",
+      "earlier": "Plus tôt",
+      "later": "Plus tard",
+      "closer": "Afficher une durée plus courte",
+      "wider": "Afficher une durée plus longue",
+      "play": "Lire",
+      "pause": "Pause",
+      "back": "Revoir depuis {seconds, number} s",
+      "backShort": "−{seconds, number} s",
+      "speed": "Vitesse",
+      "times": "{speed, number}×",
+      "goTo": "Aller à une heure…",
+      "time": "Heure",
+      "go": "Aller",
+      "inStep": "Garder les {count, number} enregistrements synchronisés",
+      "bookmark": "Signet, {time} : {text}{others, plural, =0 {} one { et un autre} other { et # autres}}",
+      "nothing": "Rien n’a été enregistré pendant cette période.",
+      "notRead": "Les enregistrements n’ont pas pu être lus : {reason}"
     }
   }
 }

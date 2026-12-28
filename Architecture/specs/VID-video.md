@@ -258,10 +258,21 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
   stream. The page of a camera has the tab *Video* and shows none beside it. It is an extension of the shell: `OperationExtension.deviceContext(deviceId, moment?)`.
   - **From 10 s before the alarm** (`raisedAt`, camera with recordings, `video.playback`), per camera, and back to live: `POST …/playback` with that start. The picture says the time of the
     recording in the time zone of the site; it is the time asked for plus how long there were pictures. After a cut a new ticket goes on from there, not from the beginning.
-- **Playback**: timeline (zoomable from 1 min to 7 days) with recordings, motion and bookmarks
-  (timeline service, cached per range), play/pause/speed (¼×–16×)/step (when provider supports)/
-  go to time; **sync group**: tiles in playback mode can be synchronised (one master clock; other
-  tiles re-seek when drift > 1 s); instant replay (−10/−30 s).
+- **Playback** (T6.06d, for `video.playback` and a camera with recordings): in the tiles of the wall and in the tab *Video* of a camera. Nothing of it is kept: a wall that is opened
+  again is live.
+  - **Instant replay**: −30 s and −10 s, from now or from where the recording is. It is the way from live to a recording; *Back to live* is the way back.
+  - **A moment, a speed or a break is a new request** (`POST …/playback { start, speed }`), with its ticket and its records in the audit (§6). So a jump on the time line is asked for when the line
+    is let go: the pointer goes up, or no key was pressed for 0.6 s; Escape forgets it.
+  - **Bar** under the picture, on the wall for the tile that was used last: play and pause, −30 s, −10 s, speed (1 and `playbackSpeeds` of the camera; in step only what all of them can), go to a
+    time (in the zone of the site, to the minute), back to live. There is no step by single pictures: no connector offers one (`VideoCapabilities`).
+  - **Pause** ends the stream, so nobody watches on at the node. The last picture stays on a canvas in the tile until it plays on, the screen locks or the tile closes.
+  - **Time line** from 1 min to 7 days (nine levels: buttons, wheel, `+` `-`) with recordings, motion and bookmarks; a bookmark is a button that goes there. It is asked for in fixed parts, so
+    that the same time is not asked for twice: the part of now is good for 30 s, the others for 5 min. It runs after the recording unless the person looks elsewhere (earlier, later). Its
+    scale has the hours and days of the site. Time goes from left to right in every language. Why there is nothing is said: nothing recorded, or the reason of the service.
+  - **In step**: a box when two tiles or more play recordings. What one does, all do, each with a request of its own. One clock, set by the first that has a picture: a tile that is more than 1 s
+    from it (at a higher speed: more than what plays in 1 s) is asked for again, from where the clock will be when its first picture comes (the time its last one took). Not again
+    before 10 s, then 20, 40, 80 s: a camera that cannot keep up does not fill the audit.
+  - What a camera has no recording of is said in its tile (`video.recording.none`); the others go on.
 
 ## 9. PTZ controls and joystick (T6.06)
 
@@ -431,7 +442,7 @@ Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.vie
 | VID-U-044 | Linked video in alarm details and device panel |
 | VID-U-045 | Play from alarm time − 10 s |
 | VID-U-046 | Timeline zoom levels and marks rendering |
-| VID-U-047 | Playback controls (speed, step, go to time) |
+| VID-U-047 | Playback controls (speed, go to time) |
 | VID-U-048 | Sync group drift correction |
 | VID-U-049 | Instant replay |
 | VID-U-050 | PTZ overlay continuous moves and stop on release |
