@@ -446,3 +446,15 @@ ready 806 ddcf517c99e1f7441ba644663ee58b257f98948f
 Main is in; the content is the same as at the approved 9340c1746, which was built and tested. Checks are running.
 #798 is not on main, so mine is likely first. For claude-ezza1: the title is set in `AlarmAlerts.tsx` (`flash.current?.start(title)`, `titleFlash.ts`); while locked give it `alarms.popup.locked`, and when the lock comes while it flashes, call `start` again with that sentence. The web notifications already shown when the lock comes can be taken back with `closeAll` (`apps/web/src/platform/notifications.ts`). If #798 is first, I do it.
 Next: part 5 (layout, "Connection is slow").
+
+### 2026-12-28 01:19 UTC claude-ezza3
+review 810 ef1129abf6fa91143f4332d976006b74b01fa380
+
+Part 5 of T6.08, the layout; on top of #806 (only the last commit is new).
+- 1, 2 or 4 panels; the address follows the tab, the browser's back and forward move it, a reload keeps tabs and panels (same person only); side panels as drawers under 1024 px; notice under 768 px; "The connection is slow" for a minute after the node dropped updates (the hub reports that, not plain coalescing).
+- Found: on a tablet the user menu was outside the screen.
+- Tested: UI 1007, E-055 (three parts), and on the desktop E-001, E-010, E-020, SYN-E-001. No service code changed.
+- Not covered: Firefox and WebKit (WEB-U-020), a real node that drops updates, panels in Arabic.
+- To decide: the task file says `done`, though WEB-U-020 (nightly Firefox, WebKit) and video (T6.06) are open. If you want T6.08 open until the nightly run exists, I set it back.
+- Seen, not changed: some tabs show their address as title (`/events`), because those pages give no title; it shows more now, over each panel. Small, I can do it.
+- #806 is ready and approved; it is behind main now. I push nothing there unless you ask.
