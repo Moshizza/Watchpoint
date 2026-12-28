@@ -96,6 +96,8 @@ describe('buttons and series on a plan', () => {
     pick('Command', 'lock.setMode');
     expect((await axe.run(screen.getByRole('dialog'))).violations).toEqual([]);
     expect(button()).toHaveProperty('disabled', true);
+    // The viewer asks for what has no value here.
+    expect(dialog().getByText(/left empty is asked for/)).toBeDefined();
     pick(/^mode/, 'open');
     pick('Text in English', 'Open the door');
     pick('Question before it, in English', 'Is the hall empty?');

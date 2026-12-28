@@ -1780,7 +1780,8 @@
           "remove": "Supprimer la courbe {name}",
           "title": "Courbes"
         },
-        "camera": "Caméra"
+        "camera": "Caméra",
+        "emptyAsked": "Ce qui reste vide est demandé quand on appuie sur le bouton."
       },
       "arrange": {
         "title": "Disposer",

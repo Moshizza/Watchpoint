@@ -78,6 +78,9 @@ export function CommandDialog({ element, disabled, changing, onAdd, onClose }: A
       {device !== undefined && ready && Object.keys(commands).length === 0 ? (
         <p role="status">{t('config.synoptics.draw.noCommand')}</p>
       ) : null}
+      {Object.keys(definition?.parameters.properties ?? {}).length === 0 ? null : (
+        <p>{t('config.synoptics.draw.emptyAsked')}</p>
+      )}
       {definition === undefined ? null : (
         <CommandForm
           key={command}

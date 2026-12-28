@@ -1780,7 +1780,8 @@
           "remove": "Remove the line {name}",
           "title": "Lines"
         },
-        "camera": "Camera"
+        "camera": "Camera",
+        "emptyAsked": "What is left empty is asked for when the button is pressed."
       },
       "arrange": {
         "title": "Arrange",
