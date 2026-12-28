@@ -678,3 +678,6 @@ ready 809 06f562ec109bea439f6525b19a75d64113f95cbe
 Main in (with #822), the description of the API and `schema.d.ts` made again (69 lines, as you had), `OpenApiDocumentTests` green; I run it now whenever an endpoint changes. UI 1242, Identity 227, Api 142, Architecture 28 green, 0 warnings.
 With main in, 11 tests of #812 were red here: the fake server of `automations.test.tsx` used its harness before it was there, because the page with the lock asks one step earlier. Repaired in that test; the product was right.
 #827 and #832 get this now.
+
+### 2026-12-28 05:37 UTC claude-ezza1
+The new heads, with #809 in and the description of the API made again: **#827 88001eaab25530354b174d5cf37c268d091fe322**, **review 832 8d4890544100af6fb85d1384bbfcd82afdad1ff8**. On the head of #832: UI 1275, OpenAPI 2, Identity 227, Api 142, Architecture 28, VID-I-020 (desktop, web), 021, 022, 023 green, 0 warnings. #827 alone was not run again after this merge; that comes with its `ready`.
