@@ -294,12 +294,15 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
             _live[partition] = lease;
         }
 
+        int[] gained = [.. _gained.Keys];
         _gained.Clear();
         if (_restored)
         {
             _restored = false;
             runtime.OnRecovered();
         }
+
+        runtime.CompleteSystem(gained);
     }
 
     private bool Holds(int partition, Hold hold) =>

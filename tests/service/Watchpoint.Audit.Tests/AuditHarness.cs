@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Audit.Internal;
+using Watchpoint.Storage.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Logging;
 using Watchpoint.Testing.Time;
@@ -18,13 +19,13 @@ internal sealed class AuditHarness : IAsyncDisposable
 
     private readonly ILoggerFactory _loggers;
 
-    public AuditHarness(Func<AuditSettings, AuditSettings>? configure = null)
+    public AuditHarness(Func<AuditSettings, AuditSettings>? configure = null, DatabaseGate? gate = null)
     {
         FallbackDirectory = Path.Combine(Path.GetTempPath(), "wp-audit-tests-" + Guid.NewGuid().ToString("N"));
         Settings = (configure ?? (s => s))(new AuditSettings { ChainId = "node-1", FallbackDirectory = FallbackDirectory });
         _loggers = LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Trace).AddProvider(Logs));
         Metrics = new AuditMetrics();
-        Writer = new AuditWriter(Store, Settings, Clock, _loggers.CreateLogger<AuditWriter>(), Metrics);
+        Writer = new AuditWriter(Store, Settings, Clock, _loggers.CreateLogger<AuditWriter>(), Metrics, gate);
     }
 
     public TestClock Clock { get; } = new();
