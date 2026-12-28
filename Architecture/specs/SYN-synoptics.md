@@ -47,8 +47,8 @@ Watchpoint.Synoptics/
 ├── SynopticsModule.cs, SynopticsLog.cs
 packages/operation/src/synoptics/      the viewer: document.ts (reading), migrations.ts, drawList.ts (what is drawn, without Konva), itemNodes.ts,
 │                                       stage.ts, stageLooks.ts (states), tileLayer.ts, live and page parts; kit.ts is what the editor draws with
-packages/configuration/src/synoptics/  the editor, desktop only: document.ts, history.ts (undo), commands.ts (no React, no Konva),
-│                                       saver.ts, planStore.ts, session.ts (saving)
+packages/configuration/src/synoptics/  the editor, desktop only: document.ts, history.ts (undo), commands.ts, picking.ts (no React, no Konva),
+│                                       saver.ts, planStore.ts, session.ts (saving), editorStage.ts, EditorCanvas, PlanEditor
 ```
 
 ## 4. Document model (T6.01)
@@ -311,8 +311,9 @@ are workspaces. Until then a tile says that video is not available and such a li
 
 ### 9.1 Canvas and tools
 
-- Desktop configuration side, route `/config/synoptics/{id}`; edits go to the active CFG draft
-  (soft lock while open, UIF §5.8).
+- Desktop configuration side, route `/config/synoptics/{id}`; edits go to the active CFG draft (soft lock while open, UIF §5.8). Without an
+  active draft the plan is shown as the caller may see it (§5.2) and cannot be changed: the whole document is given only through a draft, and
+  there is no quick edit.
 - Tools: select (marquee, shift-add), pan, rectangle/ellipse/polygon/polyline/line/arrow, zone
   polygon (snap to background lines optional), text, image, link, widget placement.
 - Rulers, grid (size per document), snapping to grid and to other elements' edges/centres with
@@ -320,11 +321,15 @@ are workspaces. Until then a tile says that video is not available and such a li
   documents (bindings kept), duplicate with offset.
 - The document in the editor is the JSON as read (migrated), never changed in place: a command is a function from one document to the
   next, and fields the editor does not know stay. Undo/redo keeps the difference of each step (unlimited in session).
+- Elements in a group are selected and moved as the group. A frame selects what lies wholly in it. What is moved is on a layer of its
+  own and the document changes once, when the pointer is let go. The editor shows every element at every zoom, also one a rule hides.
 - Saving into the draft 10 s after the first unsaved change, one write at a time; a write that fails is said and tried again (after 5, 15,
-  then every 30 s).
+  then every 30 s). Leaving the editor, publishing, validating and changing the draft save first; leaving asks when that fails.
 - A write carries the draft version the plan was **read** with. When the draft moved on, the plan is read again: with content of this
   editor the write is repeated on the new version, with any other nothing is written and the person chooses between the other version and
-  keeping their own as a copy. While somebody else holds the lock, or without a draft, unsaved work stays in the editor.
+  keeping their own as a copy. Without a confirmed lock, or without a draft, nothing is changed or
+  written, and unsaved work stays in the editor.
+- A problem of the draft (`/elements/{n}/…`) selects its element, by the document as it was last saved.
 
 ### 9.2 Panels
 
