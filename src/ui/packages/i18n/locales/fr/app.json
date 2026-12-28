@@ -1829,7 +1829,8 @@
         "snap": "Aligner sur les éléments",
         "grid": "Grille",
         "size": "Taille de la grille",
-        "help": "Maintenez Ctrl en déplaçant pour placer librement."
+        "help": "Maintenez Ctrl en déplaçant pour placer librement.",
+        "columns": "Colonnes du tableau de bord"
       },
       "layers": {
         "title": "Calques ({count})",
@@ -2193,6 +2194,17 @@
         "apart": "Décomposer le symbole intelligent",
         "apartLost": "Le symbole intelligent avait un nom ou une condition à lui. Annuler les rétablit.",
         "as": "Placer un équipement comme"
+      },
+      "template": {
+        "title": "Commencer avec",
+        "blank": "Un plan vide",
+        "blankHint": "Pour dessiner, ou poser sur une image.",
+        "dashboard": "Un tableau de bord",
+        "dashboardHint": "Douze colonnes avec une horloge, les alarmes et les événements ; avec un emplacement, ses compteurs aussi.",
+        "building": "Une vue d’ensemble d’un bâtiment",
+        "buildingHint": "Une zone pour chaque lieu directement sous l’emplacement ; un clic ouvre le plan de ce lieu.",
+        "zones": "{count, plural, =0 {Aucun lieu que vous pouvez voir ne se trouve dessous.} one {# zone} other {# zones}}",
+        "missing": "Il manque encore : {names}."
       }
     },
     "locks": {

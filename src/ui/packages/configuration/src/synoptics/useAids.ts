@@ -1,5 +1,6 @@
 import { useOperation } from '@watchpoint/operation';
 import { useCallback, useMemo, useState } from 'react';
+import type { PlanDocument } from './document.ts';
 import type { Aids } from './snapping.ts';
 
 /** What a person chose for placing elements; kept on the workstation, since a plan has no place for it. */
@@ -7,6 +8,8 @@ export interface AidSettings {
   readonly grid: boolean;
   readonly size: number;
   readonly snap: boolean;
+  /** The columns and rows of a dashboard, which are its own: there unless somebody does not want them. */
+  readonly columns?: boolean;
 }
 
 const usual: AidSettings = { grid: false, size: 20, snap: true };
@@ -23,13 +26,22 @@ function read(text: string | null | undefined): AidSettings {
       grid: kept?.grid === true,
       size: isSize(kept?.size) ? kept.size : usual.size,
       snap: kept?.snap !== false,
+      ...(kept?.columns === false ? { columns: false } : {}),
     };
   } catch {
     return usual;
   }
 }
 
-export function useAids() {
+/** The columns and rows a plan has itself. */
+export function columnsOf({ canvas, grid }: PlanDocument): { x: number; y: number } | undefined {
+  const { columns, rowHeight } = (grid ?? {}) as { columns?: unknown; rowHeight?: unknown };
+  return typeof columns === 'number' && columns > 0 && typeof rowHeight === 'number' && rowHeight > 0
+    ? { x: canvas.width / columns, y: rowHeight }
+    : undefined;
+}
+
+export function useAids(document: PlanDocument) {
   const { platform, auth } = useOperation();
   const key = aidsKey(auth.session?.user?.id ?? 'anonymous');
   const [settings, setSettings] = useState(() => read(platform.storage.get(key)));
@@ -46,9 +58,20 @@ export function useAids() {
     },
     [platform, key],
   );
+  const { x, y } = columnsOf(document) ?? {};
   const aids = useMemo<Aids>(
-    () => ({ snap: settings.snap, grid: settings.grid ? settings.size : undefined }),
-    [settings],
+    () => ({
+      snap: settings.snap,
+      grid:
+        x !== undefined && y !== undefined
+          ? settings.columns === false
+            ? undefined
+            : { x, y }
+          : settings.grid
+            ? settings.size
+            : undefined,
+    }),
+    [settings, x, y],
   );
-  return { settings, aids, change };
+  return { settings, aids, change, ofPlan: x !== undefined };
 }

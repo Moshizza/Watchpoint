@@ -1829,7 +1829,8 @@
         "snap": "Snap to elements",
         "grid": "Grid",
         "size": "Grid size",
-        "help": "Hold Ctrl while dragging to place freely."
+        "help": "Hold Ctrl while dragging to place freely.",
+        "columns": "Columns of the dashboard"
       },
       "layers": {
         "title": "Layers ({count})",
@@ -2193,6 +2194,17 @@
         "apart": "Take the smart symbol apart",
         "apartLost": "The smart symbol had a name or a condition of its own. Undo brings them back.",
         "as": "Put a device as"
+      },
+      "template": {
+        "title": "Start with",
+        "blank": "An empty plan",
+        "blankHint": "To draw, or to put on a picture.",
+        "dashboard": "A dashboard",
+        "dashboardHint": "Twelve columns with a clock, alarms and events; with a location, its counters too.",
+        "building": "An overview of a building",
+        "buildingHint": "A zone for each place directly under the location; a click opens the plan of that place.",
+        "zones": "{count, plural, =0 {There is no place under it that you may see.} one {# zone} other {# zones}}",
+        "missing": "Still missing: {names}."
       }
     },
     "locks": {
