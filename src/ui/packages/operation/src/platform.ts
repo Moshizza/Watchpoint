@@ -49,6 +49,8 @@ export interface IdleStore {
 /** What the hosting app (desktop or web) provides to the operation screens (spec UIO §3.1). */
 export interface OperationPlatform {
   kind: 'desktop' | 'web';
+  /** Desktop in kiosk mode: there may be nobody who can click, so what comes up goes by itself (spec UIO §9.2). */
+  kiosk?: boolean;
   tokenStore: PlatformTokenStore;
   serverProfile(): { baseUrl: string; siteName?: string };
   /** Desktop only. */

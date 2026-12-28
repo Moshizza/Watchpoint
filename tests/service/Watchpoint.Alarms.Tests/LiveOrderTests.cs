@@ -21,7 +21,7 @@ public sealed class LiveOrderTests : AlarmRig
 {
     private readonly AlarmsTopic _topic;
 
-    public LiveOrderTests() => _topic = new AlarmsTopic(_runtime, _query, _bands, new DiscardingNoticeSender());
+    public LiveOrderTests() => _topic = new AlarmsTopic(_runtime, _query, _bands);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 

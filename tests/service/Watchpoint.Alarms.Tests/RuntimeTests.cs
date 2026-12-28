@@ -589,7 +589,7 @@ public sealed class SystemAlarmTests : AlarmRig
         var raised = SysEvent(1, "identity.accountLocked", 1);
         await live.EventsAsync(raised);
         var node = new Run(this);
-        var topic = new AlarmsTopic(node.Runtime, new AlarmQuery(node.Runtime, _h.Facts, _bands), _bands, new DiscardingNoticeSender());
+        var topic = new AlarmsTopic(node.Runtime, new AlarmQuery(node.Runtime, _h.Facts, _bands), _bands);
         var client = new LiveClientModel(i => ((AlarmDto)i).Id.ToString(), i => ((AlarmDto)i).Removed);
         await using var subscription = (await topic.CreateAsync(new LiveOrderTests.User(), JsonDocument.Parse("{}").RootElement, null, client, ct)).Value;
         await subscription.StartAsync(ct);
@@ -612,7 +612,7 @@ public sealed class SystemAlarmTests : AlarmRig
         var ownership = new Ownership();
         var node = new Run(this, ownership);
         await node.RecoverAsync([]);
-        var topic = new AlarmsTopic(node.Runtime, new AlarmQuery(node.Runtime, _h.Facts, _bands), _bands, new DiscardingNoticeSender());
+        var topic = new AlarmsTopic(node.Runtime, new AlarmQuery(node.Runtime, _h.Facts, _bands), _bands);
         var client = new LiveClientModel(i => ((AlarmDto)i).Id.ToString(), i => ((AlarmDto)i).Removed);
         await using var subscription = (await topic.CreateAsync(new LiveOrderTests.User(), JsonDocument.Parse("{}").RootElement, null, client, ct)).Value;
         await subscription.StartAsync(ct);

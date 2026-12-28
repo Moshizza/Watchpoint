@@ -537,6 +537,35 @@ describe('alarm rule editor', () => {
     expect(lastEntry(h).content['actions']).toEqual([notify({ recipients: [{ user: 'u1' }] })]);
   });
 
+  it('UIF-U-219 a pop-up is for groups and for workstations, which are chosen by name', async () => {
+    const h = await renderAlarms({
+      initialEntries: ['/config/alarm-rules/r1'],
+      permissions: ['config.registry.view', 'config.alarms.view', 'config.alarms.edit', 'admin.workstations.view'],
+      draft: draftOf(),
+      routes: {
+        ...people,
+        'GET /api/v1/workstations': () => [
+          { id: 'w1', name: 'Gate desk', revokedAt: null },
+          { id: 'w2', name: 'Old desk', revokedAt: '2026-01-01T00:00:00Z' },
+        ],
+      },
+    });
+    const actions = await screen.findByTestId('actions');
+    await within(screen.getByTestId('rule-general')).findByDisplayValue('Door unlocked');
+    const user = userEvent.setup();
+    await user.click(within(actions).getByRole('button', { name: 'Add action' }));
+    const desks = within(await within(actions).findByTestId('action-0-workstations'));
+    expect(desks.queryByRole('checkbox', { name: 'Old desk' })).toBeNull();
+    await user.click(desks.getByRole('checkbox', { name: 'Gate desk' }));
+    await user.click(save());
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    expect(lastEntry(h).content['actions']).toEqual([
+      { on: 'raised', kind: 'popup', parameters: { userGroups: [], workstations: ['w1'] } },
+    ]);
+  });
+
   it('UIF-U-082 action forms per kind build the ALM parameters', async () => {
     const h = await renderAlarms({ initialEntries: ['/config/alarm-rules/r1'], draft: draftOf(), routes: people });
     const actions = await screen.findByTestId('actions');

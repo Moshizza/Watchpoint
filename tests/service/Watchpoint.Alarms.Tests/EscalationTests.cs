@@ -197,7 +197,7 @@ public sealed class EscalationTests : AlarmRig
     {
         var rule = Rule(Step(_min, EscalationWhen.NotAcknowledged), Step(2 * _min, EscalationWhen.NotAcknowledged, louder: true));
         var alarm = Raise(rule, Ids.D1);
-        var topic = new AlarmsTopic(_runtime, _query, _bands, new DiscardingNoticeSender());
+        var topic = new AlarmsTopic(_runtime, _query, _bands);
 
         Tick(Ids.D1, 60);
         topic.Dto(Current(alarm.Id), "en").LouderSound.ShouldBeFalse();
