@@ -122,6 +122,7 @@ export function createItemNodes(options: StageOptions, pictures: PictureNodes) {
               align: 'center',
               text: '?',
               fontSize: half,
+              direction: options.rtl ? 'rtl' : 'ltr',
               fill: paint({ role: 'muted' }),
             }),
           ),

@@ -62,6 +62,7 @@ async function start(
     platform?: Partial<OperationPlatform>;
     permissions?: string[];
     storage?: Record<string, string>;
+    idleLockMs?: number;
     initialEntries?: string[];
     layout?: 'full' | 'panel';
     navigation?: { subscribe(listener: (route: string) => void): () => void };
@@ -74,6 +75,7 @@ async function start(
     routes: { ...base, 'GET /api/v1/me/permissions': () => ({ permissions: options.permissions ?? [] }) },
     platform: { windowChannel: windowBus(), ...options.platform },
     ...(options.storage === undefined ? {} : { storage: options.storage }),
+    ...(options.idleLockMs === undefined ? {} : { idleLockMs: options.idleLockMs }),
     ...(options.layout === undefined ? {} : { layout: options.layout }),
     ...(options.navigation === undefined ? {} : { navigation: options.navigation }),
   });
@@ -252,6 +254,40 @@ describe('alarm pop-ups', () => {
     expect(route).toBe('/alarms/x');
     expect(screen.queryByTestId('details-title')).toBeNull();
   });
+
+  it('UIO-U-151 the OS notification of a locked screen says that there is an alarm, not which', async () => {
+    const showOsNotification = vi.fn();
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    const h = await start({ platform: { kind: 'web', showOsNotification }, idleLockMs: 100 });
+    snapshot(h, []);
+    await screen.findByRole('dialog', { name: 'Session locked' }, { timeout: 2_000 });
+    delta(h, alarm({ id: 'x', band: 'critical', titleKey: 'alarms.title', titleArgs: { name: 'Door forced' } }));
+    await waitFor(() => expect(showOsNotification).toHaveBeenCalledTimes(1));
+    expect(showOsNotification.mock.calls[0]).toEqual([
+      'There is a new alarm. Unlock Watchpoint to see it.',
+      '',
+      '/alarms/x',
+    ]);
+  });
+
+  it('UIO-U-151 nor does the title of a hidden tab, also when the lock comes while it flashes', async () => {
+    document.title = 'Watchpoint';
+    const told = 'There is a new alarm. Unlock Watchpoint to see it.';
+    const titles = new Set<string>();
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    const h = await start({ platform: { kind: 'web' }, idleLockMs: 1_000 });
+    snapshot(h, []);
+    delta(h, alarm({ id: 'x', band: 'critical', titleKey: 'alarms.title', titleArgs: { name: 'Door forced' } }));
+    await waitFor(() => expect(document.title).toContain('Door forced'));
+    await screen.findByRole('dialog', { name: 'Session locked' }, { timeout: 4_000 });
+    expect(document.title).toBe(told);
+    delta(h, alarm({ id: 'y', band: 'critical', titleKey: 'alarms.title', titleArgs: { name: 'Gate forced' } }));
+    const watch = setInterval(() => titles.add(document.title), 20);
+    await waitFor(() => expect(titles).toEqual(new Set(['Watchpoint', told])), { timeout: 3_000 });
+    clearInterval(watch);
+    h.unmount();
+    expect(document.title).toBe('Watchpoint');
+  }, 12_000);
 
   it('UIO-U-060 web autoplay banner until first interaction', async () => {
     const sounds = soundSpy();

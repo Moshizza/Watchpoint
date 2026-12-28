@@ -34,8 +34,9 @@ internal sealed record ForwardedObservation(
 /// <param name="Connection">The connection.</param>
 /// <param name="Token">The lease token under which the sender ran the connection.</param>
 /// <param name="After">Set when an earlier attempt may have been processed: its records can only be after this sequence of the log.</param>
+/// <param name="Lease">The token of the lease of the partition for which it is sent: under another one it is late. An older version does not send it.</param>
 /// <param name="Items">The observations, in order.</param>
-internal sealed record ForwardedRequest(Guid Lane, long Number, Guid Connection, ulong? Token, long? After, IReadOnlyList<ForwardedObservation> Items);
+internal sealed record ForwardedRequest(Guid Lane, long Number, Guid Connection, ulong? Token, long? After, ulong? Lease, IReadOnlyList<ForwardedObservation> Items);
 
 /// <summary>An observation refused for good.</summary>
 internal sealed record ForwardedError(int Index, ErrorKind Kind, string Code, string? Detail);
@@ -81,7 +82,7 @@ internal static class ForwardedObservations
         _observation);
 
     /// <summary>A request around observations already written.</summary>
-    public static byte[] WriteRequest(Guid lane, long number, ConnectionId connection, ulong? token, long? after, IEnumerable<byte[]> items)
+    public static byte[] WriteRequest(Guid lane, long number, ConnectionId connection, ulong? token, long? after, ulong? lease, IEnumerable<byte[]> items)
     {
         var buffer = new ArrayBufferWriter<byte>(4096);
         using (var writer = new Utf8JsonWriter(buffer))
@@ -98,6 +99,11 @@ internal static class ForwardedObservations
             if (after is { } sequence)
             {
                 writer.WriteNumber("after"u8, sequence);
+            }
+
+            if (lease is { } held)
+            {
+                writer.WriteNumber("lease"u8, held);
             }
 
             writer.WriteStartArray("items"u8);

@@ -7,6 +7,7 @@ import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { useObjectSave } from '../forms/useDraftObject.ts';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass } from '../shared/Dialog.tsx';
+import { storedName } from '../shared/storedName.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { fieldClass } from '../registry/fields.tsx';
 import { useLocationPaths, useNameText, useTagRecords } from '../registry/queries.ts';
@@ -87,8 +88,7 @@ export function AlarmRulesPage() {
     try {
       const copy = duplicateRule(
         documentOf(rule),
-        // A stored name, not shown text: without the bidi isolation marks the translation puts around arguments.
-        (name) => t('config.alarms.list.copyName', { name }).replace(/[\u2068\u2069]/g, ''),
+        (name) => storedName(t('config.alarms.list.copyName', { name })),
         (rules.data ?? []).map((candidate) => candidate.key),
       );
       await saveCopy(copy as unknown as Record<string, unknown>, 'create', undefined);

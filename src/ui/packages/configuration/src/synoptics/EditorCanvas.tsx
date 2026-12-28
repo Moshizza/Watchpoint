@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useCulture, useT } from '@watchpoint/i18n';
+import { isRtl, useCulture, useT } from '@watchpoint/i18n';
 import { useAggregates, useDeviceStates } from '@watchpoint/live';
 import { useOperation } from '@watchpoint/operation';
 import {
@@ -119,7 +119,7 @@ export function EditorCanvas(props: {
     const created = createEditorStage(element, {
       pictures,
       words,
-      rtl: getComputedStyle(element).direction === 'rtl',
+      rtl: isRtl(words.culture),
       colour: themeColour(element),
       stateColour: stateColour(element),
       onBroken: (id, cause) => {

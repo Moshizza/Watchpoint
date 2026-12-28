@@ -51,6 +51,11 @@ public interface IWorkOwnership
     /// <returns>The token; <see langword="null"/> on a single node or when not owned.</returns>
     ulong? PartitionFence(int partition);
 
+    /// <summary>Returns the fencing token of the current lease of a partition, whichever node holds it.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <returns>The token; <see langword="null"/> on a single node or when nobody is known to hold the partition.</returns>
+    ulong? PartitionLease(int partition) => PartitionFence(partition);
+
     /// <summary>Returns whether this node runs a connection.</summary>
     /// <param name="connection">The connection.</param>
     /// <returns><see langword="true"/> when owned.</returns>

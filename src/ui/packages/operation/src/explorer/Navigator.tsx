@@ -7,6 +7,7 @@ import { useOperation } from '../app/context.tsx';
 import type { JournalLink } from '../app/extensions.ts';
 import { usePermissions } from '../permissions/permissions.ts';
 import { usePreferences } from '../shared/preferences.ts';
+import { dragsDevice } from '../shared/dragDevice.ts';
 import { useErrorText } from '../shared/errors.ts';
 import { isTransient } from '../shared/keptQuery.ts';
 import { deviceTitle } from '../shared/names.ts';
@@ -128,6 +129,7 @@ function ServersTree(props: { selectedId: string | undefined; onSelect(path: str
             id: `dev:${device.id}`,
             label: deviceTitle(device, culture),
             kind: 'device',
+            device: device.id,
             hasChildren: true,
           }));
           const note = read?.error ? (
@@ -193,7 +195,7 @@ function FavouritesList(props: { onSelect(path: string): void }) {
       {entries.some((favourite) => favourite.outdated) ? <StaleNote /> : null}
       <ul aria-label={t('navigator.favourites')} className="text-sm">
         {entries.map((favourite) => (
-          <li key={favourite.id}>
+          <li key={favourite.id} {...dragsDevice(favourite.id)}>
             <button
               type="button"
               className="w-full truncate rounded px-2 py-1 text-start hover:bg-wp-surface-raised"

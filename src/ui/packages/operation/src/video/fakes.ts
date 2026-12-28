@@ -115,9 +115,20 @@ export class FakeMediaSource {
 }
 
 /** The screen: whether the element is in view, and how many pictures it showed. */
+type SizeCallback = (entries: { contentRect: { width: number; height: number } }[]) => void;
+
 export const screenOf = {
   frames: 0,
   observers: new Set<(entries: { isIntersecting: boolean }[]) => void>(),
+  sizes: new Map<Element, SizeCallback>(),
+  /** Gives the element that holds `inner` another size. */
+  resize(inner: Element, width: number, height: number): void {
+    for (const [element, tell] of screenOf.sizes) {
+      if (element.contains(inner)) {
+        tell([{ contentRect: { width, height } }]);
+      }
+    }
+  },
   inView(isIntersecting: boolean): void {
     for (const observer of screenOf.observers) {
       observer([{ isIntersecting }]);
@@ -133,6 +144,27 @@ export function installFakes(options: { inView?: boolean } = {}): void {
   FakeMediaSource.played = ['avc1.640029'];
   screenOf.frames = 0;
   screenOf.observers.clear();
+  screenOf.sizes.clear();
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      private seen: Element | undefined;
+      constructor(private readonly callback: SizeCallback) {}
+      observe(element: Element) {
+        this.seen = element;
+        screenOf.sizes.set(element, this.callback);
+        this.callback([{ contentRect: { width: 400, height: 225 } }]);
+      }
+      unobserve(element: Element) {
+        screenOf.sizes.delete(element);
+      }
+      disconnect() {
+        if (this.seen !== undefined) {
+          screenOf.sizes.delete(this.seen);
+        }
+      }
+    },
+  );
   vi.stubGlobal('WebSocket', FakeSocket);
   vi.stubGlobal('RTCPeerConnection', FakePeer);
   vi.stubGlobal('MediaSource', FakeMediaSource);
