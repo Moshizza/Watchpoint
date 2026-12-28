@@ -68,6 +68,12 @@ internal sealed class ObservationIntake : IAsyncDisposable
             return ForwardedObservations.WriteAnswer(new ForwardedAnswer(false, 0, [], []));
         }
 
+        // It was sent for another time of the partition, here or on another node: the lane may have gone on since.
+        if (request.Lease is { } lease && _ownership.PartitionFence(worker.Partition) != lease)
+        {
+            return ForwardedObservations.WriteAnswer(new ForwardedAnswer(false, 0, [], []));
+        }
+
         var result = await AttemptAsync(worker, request.Lane, request.Number,
             () => ProcessAsync(worker, ConnectionId.From(request.Connection), request.Token, request.After, items)).ConfigureAwait(false);
         return ForwardedObservations.WriteAnswer(result is null

@@ -346,7 +346,8 @@ public sealed class ClusterFencingTests
         var q = Partitioning.Of(harness.Door);
         await harness.StartAsync();
 
-        // Nobody has the partition when the request leaves.
+        // Nobody listens when the request leaves: the node that was known to have the partition is gone.
+        ownership.HeldElsewhere(q, 11);
         var way = new TaskCompletionSource();
         harness.Transport.OnTheWay = way.Task;
         var waiting = harness.IngestAsync(harness.PositionOf(harness.Door, "forced"));

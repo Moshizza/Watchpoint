@@ -963,7 +963,10 @@ partition (drain) does the same. A single node has none of this: `IngestService`
   delivers to its own worker, with the same number. The request can arrive at this node too: whichever of the two is second gets the answer of the first.
 - **A request that arrives late is refused, never applied**: its values would come after newer ones. The owner knows the last number of each lane as long as
   the partition runs there without a break, whatever way the attempt came, and refuses a lower one. A request belongs to the worker that ran when it reached
-  the node: once the partition was lost, it is refused, also when the partition is back. The sender of a late request waits for it no more, so nothing is lost.
+  the node: once the partition was lost, it is refused, also when the partition is back. And it names the lease of the partition it was made for (`lease`), and is refused
+  under another one: a server that stands still for a while delivers requests whose senders gave up long ago (measured), also to a node that never heard of the lane.
+  While no node is known to have the partition nothing is sent. The sender of a late request waits for it no more, so nothing is lost. A node of an earlier version
+  sends no `lease`; its requests are taken as before, for as long as the update lasts.
 - **The connection moved.** A request carries the lease token under which the observation was read. A property or health value with an
   older token than the present one is rejected (`pipeline.observation.superseded`): the new node read the present values itself. An
   event is recorded all the same, never lost. The connector saves its cursor after its events are recorded, so an event recorded
