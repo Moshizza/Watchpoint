@@ -69,6 +69,32 @@ describe('auth provider', () => {
     });
   });
 
+  it('UIC-U-084 the idle time comes with every token, a restored session is told from a new one, and the unlock leaves the session as it is', async () => {
+    const answers: Record<string, unknown> = {
+      '/api/v1/auth/refresh': { ...tokens(2), idleLock: { seconds: 900, password: true } },
+      '/api/v1/auth/sign-in': tokens(3),
+      '/api/v1/auth/unlock': { unlocked: false, next: 'totp' },
+    };
+    const { auth, calls } = setup('desktop', answers, 'refresh-stored');
+    await auth.refresh();
+    expect(auth.session).toMatchObject({ restored: true, idleLock: { seconds: 900, password: true } });
+    answers['/api/v1/auth/refresh'] = { ...tokens(2), idleLock: { seconds: 60, password: true } };
+    await auth.refresh();
+    expect(auth.session).toMatchObject({ restored: true, idleLock: { seconds: 60 } });
+
+    const before = auth.session;
+    expect(await auth.unlock('secret')).toBe('totp');
+    answers['/api/v1/auth/unlock'] = { unlocked: true, next: null };
+    expect(await auth.unlock('secret', '123456')).toBe('unlocked');
+    expect(calls.at(-1)?.body).toEqual({ password: 'secret', totp: '123456' });
+    expect(auth.session).toBe(before);
+
+    await auth.signIn('admin', 'secret');
+    expect(auth.session?.restored).toBe(false);
+    await auth.refresh();
+    expect(auth.session?.restored).toBe(false);
+  });
+
   it('UIC-U-076 the web client refreshes with its cookie: no token in the body, the value of the readable cookie in a header', async () => {
     vi.useFakeTimers();
     try {

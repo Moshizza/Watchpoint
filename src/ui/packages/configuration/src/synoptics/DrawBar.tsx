@@ -1,6 +1,8 @@
 import { useT } from '@watchpoint/i18n';
 import {
+  Cctv,
   Circle,
+  Gauge,
   Image,
   LandPlot,
   LayoutDashboard,
@@ -29,6 +31,8 @@ const icons: Readonly<Record<Tool, LucideIcon>> = {
   link: Link,
   image: Image,
   widget: LayoutDashboard,
+  data: Gauge,
+  camera: Cctv,
 };
 
 /** The tools that draw. */

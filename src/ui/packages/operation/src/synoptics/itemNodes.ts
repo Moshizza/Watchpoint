@@ -75,7 +75,7 @@ export function createItemNodes(options: StageOptions, pictures: PictureNodes) {
               y: 0,
               radius: shape.radius,
               angle: shape.angle,
-              rotation: -shape.angle / 2,
+              rotation: shape.turn - shape.angle / 2,
               fill: paint(shape.fill),
               opacity: shape.opacity,
             }),

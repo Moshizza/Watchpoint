@@ -5,6 +5,7 @@ import { fieldClass } from '../registry/fields.tsx';
 import { AddDialog } from './AddDialog.tsx';
 import { isWritten, LanguageFields, written } from './LanguageFields.tsx';
 import type { LayerSettings } from './layers.ts';
+import { numberFrom } from './numbers.ts';
 
 type Settings = Pick<LayerSettings, 'name' | 'minZoom' | 'maxZoom'>;
 
@@ -15,8 +16,8 @@ function zoomOf(text: string): number | undefined | null {
   if (text.trim() === '') {
     return undefined;
   }
-  const value = Number(text) / 100;
-  return Number.isFinite(value) && value >= 0 && value <= 1_000 ? value : null;
+  const value = numberFrom(text);
+  return value !== undefined && value >= 0 && value <= 100_000 ? value / 100 : null;
 }
 
 /** Name and zoom range of a layer. */
