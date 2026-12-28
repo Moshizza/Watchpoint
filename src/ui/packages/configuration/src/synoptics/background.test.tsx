@@ -232,9 +232,14 @@ describe('SYN-U-090 a background that is refused', () => {
     app.unmount();
   });
 
-  it('SYN-U-090 the request says size and limit, the job that it could not be made; it is not sent again', async () => {
+  it('SYN-U-090 the request and the job say size and limit, or that the picture is damaged; it is not sent again', async () => {
     let refuse = true;
-    jobs = [{ status: 'failed', error: { code: 'synoptics.background.unsupported' } }, tiles(2000, 1600)];
+    const failed = (code: string, args: object) => ({ status: 'failed', error: { code, messageKey: code, args } });
+    jobs = [
+      failed('synoptics.background.too_large', { limit: 'pixels', width: 30000, height: 9000, maxPixels: 100000000 }),
+      failed('synoptics.background.unsupported', { reason: 'broken', type: 'image/png' }),
+      tiles(2000, 1600),
+    ];
     const { app } = await open(canvasOf(), [], {
       'POST /api/v1/synoptics/backgrounds': (request) => {
         if (refuse) {
@@ -252,11 +257,9 @@ describe('SYN-U-090 a background that is refused', () => {
     await dialog().findByRole('alert');
     expect(said('at most 30,000 pixels a side')).toBe(true);
     press('Send');
-    await waitFor(() => {
-      expect(dialog().getByRole('alert').textContent).toBe(
-        'The picture could not be prepared. It is damaged or too large.',
-      );
-    });
+    await waitFor(() => expect(said('at most 100,000,000 pixels in all')).toBe(true));
+    press('Send');
+    await waitFor(() => expect(said('The picture could not be prepared. It is damaged.')).toBe(true));
     press('Send');
     expect(await dialog().findByRole('group', { name: 'Size of the plan' })).toBeDefined();
     expect(calls.filter((call) => call.startsWith('upload'))).toHaveLength(1);

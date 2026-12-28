@@ -2090,7 +2090,6 @@
         "file": "Fichier (PNG, JPEG, SVG ou PDF, 50 Mo au plus) : choisissez-le ou déposez-le ici",
         "send": "Envoyer",
         "preparing": "Le serveur prépare l'image",
-        "notMade": "L'image n'a pas pu être préparée. Elle est endommagée ou trop grande.",
         "size": "Taille du plan",
         "asPicture": "Celle de l'image : {width, number} × {height, number}",
         "asPlan": "Inchangée : {width, number} × {height, number}",

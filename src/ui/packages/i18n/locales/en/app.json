@@ -2090,7 +2090,6 @@
         "file": "File (PNG, JPEG, SVG or PDF, at most 50 MB): choose it, or drop it here",
         "send": "Send",
         "preparing": "The server prepares the picture",
-        "notMade": "The picture could not be prepared. It is damaged or too large.",
         "size": "Size of the plan",
         "asPicture": "As large as the picture: {width, number} × {height, number}",
         "asPlan": "As it is: {width, number} × {height, number}",

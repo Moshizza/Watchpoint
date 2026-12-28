@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -26,26 +27,26 @@ internal static class AuthEndpoints
     public static void Map(IEndpointRouteBuilder endpoints)
     {
         var auth = endpoints.MapGroup("/api/v1/auth").WithTags("Auth");
-        auth.MapPost("/sign-in", SignInAsync).AllowAnonymous().WithName("Auth_SignIn").WithSummary("Sign in with login and password");
-        auth.MapPost("/refresh", RefreshAsync).AllowAnonymous().WithName("Auth_RefreshTokens").WithSummary("Exchange a refresh token for a new pair");
-        auth.MapPost("/sign-out", SignOutAsync).RequireAuthentication().WithName("Auth_SignOut").WithSummary("Revoke the current session");
-        auth.MapPost("/change-password", ChangePasswordAsync).AllowAnonymous().WithName("Auth_ChangePassword")
+        auth.MapPost("/sign-in", SignInAsync).AllowAnonymous().Produces<SignInAnswer>().WithName("Auth_SignIn").WithSummary("Sign in with login and password");
+        auth.MapPost("/refresh", RefreshAsync).AllowAnonymous().Produces<TokensDto>().WithName("Auth_RefreshTokens").WithSummary("Exchange a refresh token for a new pair");
+        auth.MapPost("/sign-out", SignOutAsync).RequireAuthentication().Produces(StatusCodes.Status204NoContent).WithName("Auth_SignOut").WithSummary("Revoke the current session");
+        auth.MapPost("/change-password", ChangePasswordAsync).AllowAnonymous().Produces<SignInAnswer>().Produces(StatusCodes.Status204NoContent).WithName("Auth_ChangePassword")
             .WithSummary("Change the password (access token with current password, or changeToken)");
-        auth.MapGet("/me", MeAsync).RequireAuthentication().OperationRead().WithName("Auth_GetMe").WithSummary("Current user, session and permissions");
-        auth.MapPost("/mfa/verify", VerifyMfaAsync).AllowAnonymous().WithName("Auth_VerifyMfa").WithSummary("Complete a sign-in with a second factor");
-        auth.MapPost("/mfa/enrol/totp", BeginEnrolmentAsync).AllowAnonymous().WithName("Auth_BeginTotpEnrolment").WithSummary("Start the TOTP enrolment of a sign-in");
-        auth.MapPost("/mfa/enrol/totp/confirm", CompleteEnrolmentAsync).AllowAnonymous().WithName("Auth_ConfirmTotpEnrolment")
+        auth.MapGet("/me", MeAsync).RequireAuthentication().OperationRead().Produces<MeDto>().WithName("Auth_GetMe").WithSummary("Current user, session and permissions");
+        auth.MapPost("/mfa/verify", VerifyMfaAsync).AllowAnonymous().Produces<TokensDto>().WithName("Auth_VerifyMfa").WithSummary("Complete a sign-in with a second factor");
+        auth.MapPost("/mfa/enrol/totp", BeginEnrolmentAsync).AllowAnonymous().Produces<TotpEnrolmentDto>().WithName("Auth_BeginTotpEnrolment").WithSummary("Start the TOTP enrolment of a sign-in");
+        auth.MapPost("/mfa/enrol/totp/confirm", CompleteEnrolmentAsync).AllowAnonymous().Produces<TotpEnrolledDto>().WithName("Auth_ConfirmTotpEnrolment")
             .WithSummary("Confirm the TOTP enrolment → tokens and recovery codes");
 
-        auth.MapPost("/step-up", StepUpAsync).RequireAuthentication().WithName("Auth_StepUp").WithSummary("Step-up proof for a critical command (one factor)");
-        auth.MapPost("/step-up/webauthn/options", BeginStepUpWebAuthnAsync).RequireAuthentication().WithName("Auth_BeginStepUpWebAuthn")
+        auth.MapPost("/step-up", StepUpAsync).RequireAuthentication().Produces<StepUpDto>().WithName("Auth_StepUp").WithSummary("Step-up proof for a critical command (one factor)");
+        auth.MapPost("/step-up/webauthn/options", BeginStepUpWebAuthnAsync).RequireAuthentication().Produces<WebAuthnOptionsDto>().WithName("Auth_BeginStepUpWebAuthn")
             .WithSummary("WebAuthn assertion options for a step-up");
 
         auth.MapPost("/unlock", UnlockAsync).RequireAuthentication().WithName("Auth_Unlock").WithSummary("The person of the session is at its locked screen: gives no token").Produces<UnlockedDto>();
 
         var sessions = endpoints.MapGroup("/api/v1/sessions").WithTags("Sessions");
-        sessions.MapGet("/", ListSessionsAsync).RequireAuthentication().WithName("Sessions_ListSessions").WithSummary("Active sessions (own; others with admin.sessions.view)");
-        sessions.MapDelete("/{id:guid}", RevokeSessionAsync).RequireAuthentication().WithName("Sessions_RevokeSession")
+        sessions.MapGet("/", ListSessionsAsync).RequireAuthentication().Produces<PageDto<SessionDto>>().WithName("Sessions_ListSessions").WithSummary("Active sessions (own; others with admin.sessions.view)");
+        sessions.MapDelete("/{id:guid}", RevokeSessionAsync).RequireAuthentication().Produces(StatusCodes.Status204NoContent).WithName("Sessions_RevokeSession")
             .WithSummary("Revoke a session (own; others with admin.sessions.manage)");
 
         UserEndpoints.Map(endpoints);
@@ -56,6 +57,28 @@ internal static class AuthEndpoints
     /// <param name="Unlocked">Whether the screen may open.</param>
     /// <param name="Next">What is still needed: <c>totp</c>, or null.</param>
     internal sealed record UnlockedDto(bool Unlocked, string? Next);
+
+    /// <summary>What a sign-in answers: the tokens, or the <c>next</c> step of the person (spec IDN §7.1).</summary>
+    [JsonPolymorphic(TypeDiscriminatorPropertyName = "next")]
+    [JsonDerivedType(typeof(TokensDto))]
+    [JsonDerivedType(typeof(SecondFactorStepDto), "mfa")]
+    [JsonDerivedType(typeof(ChangePasswordStepDto), "changePassword")]
+    [JsonDerivedType(typeof(EnrolmentStepDto), "mfaEnrolment")]
+    internal abstract record SignInAnswer;
+
+    internal sealed record SecondFactorStepDto(string MfaToken, IReadOnlyList<string> Methods) : SignInAnswer;
+
+    internal sealed record ChangePasswordStepDto(string ChangeToken) : SignInAnswer;
+
+    internal sealed record EnrolmentStepDto(string EnrolmentToken) : SignInAnswer;
+
+    internal sealed record TotpEnrolmentDto(string Secret, string OtpAuthUri);
+
+    internal sealed record TotpEnrolledDto(TokensDto Tokens, IReadOnlyList<string> RecoveryCodes);
+
+    internal sealed record StepUpDto(string StepUpToken, DateTimeOffset ExpiresAt);
+
+    internal sealed record WebAuthnOptionsDto(System.Text.Json.JsonElement Options, DateTimeOffset ExpiresAt);
 
     internal sealed record SignInBody(string? Login, string? Password, string? ClientKind, string? ClientInstanceId, string? WorkstationId, string? Side = null,
         string? WorkstationName = null);
@@ -209,7 +232,7 @@ internal static class AuthEndpoints
         }
 
         var enrolment = await authentication.BeginMfaEnrolmentAsync(body.EnrolmentToken!, client!, http.RequestAborted).ConfigureAwait(false);
-        return HttpResults.From(enrolment, e => ApiResults.Ok(new { secret = e.SecretBase32, otpAuthUri = e.OtpAuthUri.ToString() }));
+        return HttpResults.From(enrolment, e => ApiResults.Ok(new TotpEnrolmentDto(e.SecretBase32, e.OtpAuthUri.ToString())));
     }
 
     private static async Task<IResult> CompleteEnrolmentAsync(EnrolmentBody body, HttpContext http, [FromServices] IAuthenticationService authentication)
@@ -225,7 +248,7 @@ internal static class AuthEndpoints
 
         var completed = await authentication.CompleteMfaEnrolmentAsync(body.EnrolmentToken!, body.Code!, client!, http.RequestAborted).ConfigureAwait(false);
         return completed.TryGetValue(out var done, out var error)
-            ? ApiResults.Ok(new { tokens = await TokensAsync(done.Tokens, http).ConfigureAwait(false), recoveryCodes = done.RecoveryCodes.Codes })
+            ? ApiResults.Ok(new TotpEnrolledDto(await TokensAsync(done.Tokens, http).ConfigureAwait(false), done.RecoveryCodes.Codes))
             : HttpResults.Problem(error);
     }
 
@@ -233,7 +256,7 @@ internal static class AuthEndpoints
     {
         var proof = await authentication.StepUpAsync(http.CurrentUser().SessionId, new StepUpRequest(body.Password, body.Totp, body.Assertion), http.RequestAborted)
             .ConfigureAwait(false);
-        return HttpResults.From(proof, p => ApiResults.Ok(new { stepUpToken = p.StepUpToken, expiresAt = p.ExpiresAt }));
+        return HttpResults.From(proof, p => ApiResults.Ok(new StepUpDto(p.StepUpToken, p.ExpiresAt)));
     }
 
     private static async Task<IResult> UnlockAsync(UnlockBody body, HttpContext http, [FromServices] IAuthenticationService authentication)
@@ -251,7 +274,7 @@ internal static class AuthEndpoints
     private static async Task<IResult> BeginStepUpWebAuthnAsync(HttpContext http, [FromServices] IAuthenticationService authentication)
     {
         var ceremony = await authentication.BeginStepUpWebAuthnAsync(http.CurrentUser().SessionId, http.RequestAborted).ConfigureAwait(false);
-        return HttpResults.From(ceremony, c => ApiResults.Ok(new { options = System.Text.Json.JsonDocument.Parse(c.OptionsJson).RootElement.Clone(), expiresAt = c.ExpiresAt }));
+        return HttpResults.From(ceremony, c => ApiResults.Ok(new WebAuthnOptionsDto(System.Text.Json.JsonDocument.Parse(c.OptionsJson).RootElement.Clone(), c.ExpiresAt)));
     }
 
     /// <summary>Longest revocation reason kept (it goes to the audit trail).</summary>
@@ -286,10 +309,10 @@ internal static class AuthEndpoints
 
     internal static IResult Outcome(SignInOutcome outcome, HttpContext http) => outcome switch
     {
-        SignInOutcome.Signed signed => ApiResults.Ok(TokensDto.Of(signed.Tokens, signed.User, http)),
-        SignInOutcome.MfaRequired mfa => ApiResults.Ok(new { next = "mfa", mfaToken = mfa.MfaToken, methods = mfa.Methods }),
-        SignInOutcome.PasswordChangeRequired change => ApiResults.Ok(new { next = "changePassword", changeToken = change.ChangeToken }),
-        SignInOutcome.MfaEnrolmentRequired enrol => ApiResults.Ok(new { next = "mfaEnrolment", enrolmentToken = enrol.EnrolmentToken }),
+        SignInOutcome.Signed signed => ApiResults.Ok<SignInAnswer>(TokensDto.Of(signed.Tokens, signed.User, http)),
+        SignInOutcome.MfaRequired mfa => ApiResults.Ok<SignInAnswer>(new SecondFactorStepDto(mfa.MfaToken, mfa.Methods)),
+        SignInOutcome.PasswordChangeRequired change => ApiResults.Ok<SignInAnswer>(new ChangePasswordStepDto(change.ChangeToken)),
+        SignInOutcome.MfaEnrolmentRequired enrol => ApiResults.Ok<SignInAnswer>(new EnrolmentStepDto(enrol.EnrolmentToken)),
         _ => HttpResults.Problem(Error.Internal("unknown sign-in outcome")),
     };
 
@@ -349,7 +372,7 @@ internal static class AuthEndpoints
     /// the client locks its screen (spec UIO §4.2).
     /// </summary>
     internal sealed record TokensDto(string AccessToken, DateTimeOffset AccessExpiresAt, string? RefreshToken, DateTimeOffset RefreshExpiresAt, Guid SessionId, UserDto? User,
-        IReadOnlyList<ClientNodeDto> Nodes, IdleLockDto? IdleLock)
+        IReadOnlyList<ClientNodeDto> Nodes, IdleLockDto? IdleLock) : SignInAnswer
     {
         /// <summary>The one place where tokens leave the service: every sign-in and every refresh ends here.</summary>
         public static TokensDto Of(TokenPair pair, User? user, HttpContext http)

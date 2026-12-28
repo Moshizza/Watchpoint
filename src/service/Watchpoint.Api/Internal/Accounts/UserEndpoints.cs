@@ -25,17 +25,17 @@ internal static class UserEndpoints
     public static void Map(IEndpointRouteBuilder endpoints)
     {
         var read = endpoints.MapGroup("/api/v1/users").WithTags("Users").RequirePermission(AuthEndpoints.UsersView);
-        read.MapGet("/", ListUsers).WithPaging().WithName("Users_ListUsers").WithSummary("Users");
-        read.MapGet("/{id:guid}", GetUserAsync).WithName("Users_GetUser").WithSummary("One user");
-        read.MapGet("/{id:guid}/lockout", LockoutAsync).WithName("Users_GetLockout").WithSummary("Lockout state of a user");
+        read.MapGet("/", ListUsers).WithPaging().Produces<PageDto<UserDetailDto>>().WithName("Users_ListUsers").WithSummary("Users");
+        read.MapGet("/{id:guid}", GetUserAsync).Produces<UserDetailDto>().WithName("Users_GetUser").WithSummary("One user");
+        read.MapGet("/{id:guid}/lockout", LockoutAsync).Produces<LockoutDto>().WithName("Users_GetLockout").WithSummary("Lockout state of a user");
 
         var write = endpoints.MapGroup("/api/v1/users").WithTags("Users").RequirePermission(UsersEdit).ConfigurationEndpoint();
-        write.MapPost("/", CreateAsync).WithName("Users_CreateUser").WithSummary("Create a user");
-        write.MapPatch("/{id:guid}", UpdateAsync).Versioned().WithName("Users_UpdateUser").WithSummary("Change a user (null clears an optional field)");
-        write.MapDelete("/{id:guid}", DeleteAsync).WithName("Users_DeleteUser").WithSummary("Delete a user");
-        write.MapPost("/{id:guid}/password", ResetPasswordAsync).WithName("Users_ResetPassword").WithSummary("Administrator password reset");
-        write.MapPost("/{id:guid}/unlock", UnlockAsync).WithName("Users_Unlock").WithSummary("Lift a lockout");
-        write.MapPost("/{id:guid}/mfa/reset", ResetMfaAsync).WithName("Users_ResetMfa").WithSummary("Administrator MFA reset (audited)");
+        write.MapPost("/", CreateAsync).Produces<UserDetailDto>(StatusCodes.Status201Created).WithName("Users_CreateUser").WithSummary("Create a user");
+        write.MapPatch("/{id:guid}", UpdateAsync).Versioned().Produces<UserDetailDto>().WithName("Users_UpdateUser").WithSummary("Change a user (null clears an optional field)");
+        write.MapDelete("/{id:guid}", DeleteAsync).Produces(StatusCodes.Status204NoContent).WithName("Users_DeleteUser").WithSummary("Delete a user");
+        write.MapPost("/{id:guid}/password", ResetPasswordAsync).Produces(StatusCodes.Status204NoContent).WithName("Users_ResetPassword").WithSummary("Administrator password reset");
+        write.MapPost("/{id:guid}/unlock", UnlockAsync).Produces(StatusCodes.Status204NoContent).WithName("Users_Unlock").WithSummary("Lift a lockout");
+        write.MapPost("/{id:guid}/mfa/reset", ResetMfaAsync).Produces(StatusCodes.Status204NoContent).WithName("Users_ResetMfa").WithSummary("Administrator MFA reset (audited)");
     }
 
     internal sealed record PasswordBody(string? Password, bool MustChange = true);

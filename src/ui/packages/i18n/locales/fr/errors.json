@@ -1264,7 +1264,7 @@
       "symbol_too_small": "Un symbole est trop petit pour être vu au zoom par défaut."
     },
     "background": {
-      "unsupported": "Ce fichier ne peut pas servir de fond de plan ({reason}, {type}).",
+      "unsupported": "{reason, select, broken {L’image n’a pas pu être préparée. Elle est endommagée.} other {Ce fichier ne peut pas servir de fond de plan ({type}).}}",
       "too_large": "{limit, select, side {L’image est trop longue : {width} × {height} pixels, au plus {maxSide, number} pixels par côté.} pixels {L’image est trop grande : {width} × {height} pixels, au plus {maxPixels, number} pixels au total.} other {Le dessin SVG est trop grand : au plus {maxBytes, number} octets et {maxNodes, number} éléments.}}"
     }
   },
