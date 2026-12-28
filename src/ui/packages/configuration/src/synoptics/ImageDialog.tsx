@@ -160,6 +160,7 @@ export function ImageDialog({ element, disabled, changing, onAdd, onClose }: Add
       <label className="flex items-center gap-2">
         <input
           type="checkbox"
+          aria-describedby={`${field}-keep`}
           disabled={part !== undefined || known !== ''}
           checked={keep}
           onChange={(event) => {
@@ -170,6 +171,9 @@ export function ImageDialog({ element, disabled, changing, onAdd, onClose }: Add
         />
         {t('config.synoptics.symbols.keep')}
       </label>
+      <p id={`${field}-keep`} className="text-xs text-wp-text-muted">
+        {t('config.synoptics.symbols.keepHint')}
+      </p>
       {wrong && known === '' ? (
         <p role="alert">{t(keep ? 'config.synoptics.symbols.noSymbol' : 'config.synoptics.draw.noPicture')}</p>
       ) : null}
