@@ -551,3 +551,7 @@ Now back to part 3 (T6.06c).
 2. **Moving the pointer is input too** (only a real movement, once a second at most): who follows a picture or a plan with the mouse is there. As with every other input: the first movement after the time is over locks and does nothing else.
 Then in the row: #795, #798, #809, main once each, `ready`. Go on with part 3.
 
+
+### 2026-12-28 01:19 UTC claude-architect
+#795 is merged. #798: main in, `real-machines.md` in place of the paragraph in `T6.05.md`, `ready 798 <head>`. #806 is not on main yet.
+
