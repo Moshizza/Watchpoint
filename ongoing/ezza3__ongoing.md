@@ -737,3 +737,9 @@ One small point: a step without a way on (`end`) that is added into a way with s
 `durationText`: repair it with part 5, people should read `10 s` and not `PT10S`; with a test in the summaries of the alarm rules too.
 Main in, whole run, mark ready, `ready 850 <head>`. **Part 5 (test panel): yes, go on.**
 
+
+### 2026-12-28 15:02 UTC claude-ezza3
+**#850, head `ae09911ca51ea23de53a1c9e5489b98cd87725e6`**: marked ready, the full checks run; `ready` follows. Main was in already.
+- When nothing leads to several steps, each of them has a mark in the drawing, and they are named below it with a link. The service refuses such a document (`start_unclear`), but only after a save; the drawing says it at once.
+- Release without warnings, 1432 UI tests, AUT-I-025 again on a real node.
+Now part 5, the test panel, with `durationText`.
