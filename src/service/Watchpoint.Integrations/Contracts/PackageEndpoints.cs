@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Audit.Contracts;
-using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -34,47 +33,35 @@ public static class PackageEndpoints
         ArgumentNullException.ThrowIfNull(endpoints);
         var group = endpoints.MapGroup("/api/v1/packages").WithTags("Packages").RequirePermission(ConnectionEndpoints.ViewPermission);
 
-        group.MapGet(string.Empty, (IPackageCatalog catalog) => Json(StatusCodes.Status200OK, writer =>
-        {
-            writer.WriteStartObject();
-            writer.WriteStartArray("items");
-            foreach (var package in catalog.List())
-            {
-                PackageJson.Write(writer, package);
-            }
-
-            writer.WriteEndArray();
-            writer.WriteNull("nextCursor");
-            writer.WriteEndObject();
-        })).WithName("Packages_ListPackages");
+        group.MapGet(string.Empty, (IPackageCatalog catalog) => ApiResults.Page([.. catalog.List().Select(PackageDto.Of)], null)).Produces<PageDto<PackageDto>>().WithName("Packages_ListPackages");
 
         group.MapGet("{id}/versions/{version}", (string id, string version, PackageCatalog catalog) =>
             Parse(id, version, out var packageId, out var semVersion) is { } invalid ? invalid
             : catalog.Get(packageId, semVersion).TryGetValue(out var package, out var error)
-                ? Json(StatusCodes.Status200OK, writer => WriteDetails(writer, package, catalog.ListDocumentation(packageId, semVersion)))
-                : Problem(error)).WithName("Packages_GetPackageVersion");
+                ? ApiResults.Ok(PackageDetailsDto.Of(package, catalog.ListDocumentation(packageId, semVersion)))
+                : Problem(error)).Produces<PackageDetailsDto>().WithName("Packages_GetPackageVersion");
 
         group.MapGet("{id}/versions/{version}/docs/{**path}", (string id, string version, string path, PackageCatalog catalog) =>
             Parse(id, version, out var packageId, out var semVersion) is { } invalid ? invalid
             : catalog.GetDocumentationFile(packageId, semVersion, path).TryGetValue(out var file, out var error)
                 ? Results.File(file, "text/markdown; charset=utf-8")
-                : Problem(error)).WithName("Packages_GetPackageDocument");
+                : Problem(error)).Produces(StatusCodes.Status200OK, contentType: "text/markdown").WithName("Packages_GetPackageDocument");
 
         group.MapGet("{id}/versions/{version}/connectors/{serverType}/settings-schema", (string id, string version, string serverType, IPackageCatalog catalog) =>
             Parse(id, version, out var packageId, out var semVersion) is { } invalid ? invalid
             : catalog.GetSettingsSchema(packageId, semVersion, serverType).TryGetValue(out var schema, out var error)
-                ? Json(StatusCodes.Status200OK, writer => PackageJson.Write(writer, schema))
-                : Problem(error)).WithName("Packages_GetSettingsSchema");
+                ? ApiResults.Ok(ConnectorSettingsDto.Of(schema))
+                : Problem(error)).Produces<ConnectorSettingsDto>().WithName("Packages_GetSettingsSchema");
 
         // Install, enable, disable (IRT §10): config.integrations.install, desktop client only; upload ≤ 500 MB (API §4.1).
         var changes = endpoints.MapGroup("/api/v1/packages").WithTags("Packages").RequirePermission(InstallPermission).ConfigurationEndpoint();
         changes.MapPost(string.Empty, InstallAsync).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(MaxUploadBytes + (1024 * 1024)))
-            .DisableAntiforgery().WithName("Packages_InstallPackage");
+            .DisableAntiforgery().Produces<PackageDto>(StatusCodes.Status201Created).WithName("Packages_InstallPackage");
         changes.MapPost("{id}/versions/{version}/enable", (string id, string version, IPackageCatalog catalog, CancellationToken ct) => SetEnabledAsync(catalog, id, version, true, ct))
-            .WithName("Packages_EnablePackageVersion");
+            .Produces<PackageDto>().WithName("Packages_EnablePackageVersion");
         changes.MapPost("{id}/versions/{version}/disable", (string id, string version, IPackageCatalog catalog, CancellationToken ct) => SetEnabledAsync(catalog, id, version, false, ct))
-            .WithName("Packages_DisablePackageVersion");
-        changes.MapDelete("{id}/versions/{version}", RemoveAsync).WithName("Packages_RemovePackageVersion");
+            .Produces<PackageDto>().WithName("Packages_DisablePackageVersion");
+        changes.MapDelete("{id}/versions/{version}", RemoveAsync).Produces(StatusCodes.Status204NoContent).WithName("Packages_RemovePackageVersion");
         return endpoints;
     }
 
@@ -122,7 +109,7 @@ public static class PackageEndpoints
         // An invalid package is a business refusal: 422 with the verification problems.
         var status = package.State == PackageState.Invalid ? StatusCodes.Status422UnprocessableEntity : StatusCodes.Status201Created;
         var location = status == StatusCodes.Status201Created ? $"/api/v1/packages/{package.Id.Value}/versions/{package.Version}" : null;
-        return Json(status, writer => PackageJson.Write(writer, package), location);
+        return EndpointResults.Json(status, PackageDto.Of(package), location);
     }
 
     private static async Task<IResult> SetEnabledAsync(IPackageCatalog catalog, string id, string version, bool enabled, CancellationToken ct)
@@ -134,7 +121,7 @@ public static class PackageEndpoints
 
         var result = await catalog.SetEnabledAsync(packageId, semVersion, enabled, default, ct).ConfigureAwait(false);
         return result.IsSuccess
-            ? Json(StatusCodes.Status200OK, writer => PackageJson.Write(writer, catalog.Get(packageId, semVersion).Value))
+            ? ApiResults.Ok(PackageDto.Of(catalog.Get(packageId, semVersion).Value))
             : Problem(result.Error);
     }
 
@@ -185,34 +172,5 @@ public static class PackageEndpoints
         return null;
     }
 
-    private static void WriteDetails(Utf8JsonWriter writer, PackageInfo package, IReadOnlyList<string> docs)
-    {
-        // The package fields, plus the documentation index.
-        using var buffer = new MemoryStream();
-        using (var inner = new Utf8JsonWriter(buffer))
-        {
-            PackageJson.Write(inner, package);
-        }
-
-        using var document = JsonDocument.Parse(buffer.ToArray());
-        writer.WriteStartObject();
-        foreach (var property in document.RootElement.EnumerateObject())
-        {
-            property.WriteTo(writer);
-        }
-
-        writer.WriteStartArray("docs");
-        foreach (var doc in docs)
-        {
-            writer.WriteStringValue(doc);
-        }
-
-        writer.WriteEndArray();
-        writer.WriteEndObject();
-    }
-
     private static IResult Problem(Error error) => EndpointResults.Problem(error);
-
-    private static IResult Json(int status, Action<Utf8JsonWriter> write, string? location = null, string contentType = "application/json") =>
-        EndpointResults.Json(status, write, location, contentType);
 }
