@@ -62,7 +62,10 @@ const routes: NonNullable<HarnessOptions['routes']> = {
     return {
       recordings: [{ from, to: later(55) }],
       motion: [{ from: later(20), to: later(21) }],
-      bookmarks: [{ at: later(30), duration: null, text: 'Lorry' }],
+      // Nobody marks what is not recorded yet: one of the last 45 minutes, whatever the time is.
+      bookmarks: [later(10), later(40)]
+        .filter((at) => Date.parse(at) <= Date.now())
+        .map((at) => ({ at, duration: null, text: 'Lorry' })),
     };
   },
   'POST /api/v1/video/cameras/{id}/live': ticket,
@@ -276,7 +279,7 @@ describe('VID-U-046 the time line on the screen', () => {
     await waitFor(() => {
       expect(requests(h)).toHaveLength(2);
     });
-    expect((requests(h)[1]?.at ?? 0) % 1_800_000).toBe(0);
+    expect((requests(h)[1]?.at ?? 0) % 1_800_000).toBe(600_000);
   });
 
   it('VID-U-046 says why there is nothing', async () => {
