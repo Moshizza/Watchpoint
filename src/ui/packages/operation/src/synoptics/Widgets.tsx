@@ -46,6 +46,8 @@ export function Widgets(props: {
     () => items.filter((i) => i.widget !== undefined && looks.get(i.id)?.visible !== false),
     [items, looks],
   );
+  /** Those whose zoom range holds the zoom of now, by id. */
+  const [near, setNear] = useState<ReadonlySet<string>>(new Set());
   const stage = widgets.length === 0 ? undefined : props.stage;
   const t = useT('app');
   useEffect(
@@ -58,8 +60,14 @@ export function Widgets(props: {
             element.style.transform = `translate(${String(view.x)}px, ${String(view.y)}px) scale(${String(view.scale)})`;
           }
         }
+        const { scale } = view ?? {};
+        const now = widgets.flatMap((i) =>
+          scale !== undefined && scale >= i.minZoom && scale <= i.maxZoom ? [i.id] : [],
+        );
+        // The same set while nothing comes or goes: moving the view draws nothing again.
+        setNear((before) => (before.size === now.length && now.every((id) => before.has(id)) ? before : new Set(now)));
       }),
-    [stage],
+    [stage, widgets],
   );
   if (widgets.length === 0) {
     return null;
@@ -69,7 +77,7 @@ export function Widgets(props: {
       <div ref={layer} hidden className="absolute start-0 top-0 origin-top-left">
         {widgets.map((item) => {
           const [frame] = item.shapes;
-          return item.widget === undefined || frame?.draw !== 'rect' ? null : (
+          return item.widget === undefined || frame?.draw !== 'rect' || !near.has(item.id) ? null : (
             <div
               key={item.id}
               className="pointer-events-auto absolute origin-top-left overflow-auto p-1 text-sm"

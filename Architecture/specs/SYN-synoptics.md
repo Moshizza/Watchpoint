@@ -112,7 +112,7 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
   per visual channel (fill, stroke, icon, blink, badge, visibility) wins; type defaults last.
 - An element is visible only when every group and smart symbol instance around it is. These have no device, so their `visibleWhen` does not follow
   live data: a `state` is `unknown`, and what cannot be said is shown. What is hidden is nowhere in the viewer: not in the list, the search or as a
-  widget. The editor shows it.
+  widget. A widget over the drawing also keeps to the zoom range of its layer, of itself and of the groups around it. The editor shows everything.
 - A stored expression whose attributes do not fit (T2.08d, EXP §4.5) goes on as before in the client. While the published plan holds it for the same device, or when a rollback
   brings it back, saving the plan gives a warning (`synoptics.expression.invalid`); a new one is an error. The same holds for what a plan does not know (tags, location, attributes,
   maintenance, enabled, `inSchedule`, `event`, and `device` where the element shows none) and for `has(...)` of something the type does not have (T2.08g; table in EXP §4.5). The problem carries the `diagnostic` and the `name`.

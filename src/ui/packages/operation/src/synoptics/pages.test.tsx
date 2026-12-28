@@ -595,6 +595,53 @@ describe('widgets on a plan', () => {
     app.unmount();
   });
 
+  it('SYN-U-287 shows a widget only in the zoom range of its layer, of itself and of the group around it', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const clock = (name: string, more: object = {}) => ({
+      id: name,
+      layer: 'l',
+      type: 'widget',
+      widget: 'clock',
+      label: { en: name },
+      ...more,
+    });
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/site': () => ({ id: 's', name: { default: 'Main' }, defaultTimezone: 'UTC', version: 1 }),
+      'GET /api/v1/synoptics/{id}': () => ({
+        version: 1,
+        document: {
+          ...document('Ranges'),
+          layers: [
+            { id: 'l', name: {} },
+            { id: 'far', name: {}, maxZoom: 7 },
+          ],
+          elements: [
+            clock('Always'),
+            clock('Own', { maxZoom: 7 }),
+            clock('Near', { minZoom: 7 }),
+            clock('Layer', { layer: 'far' }),
+            clock('Grouped'),
+            { id: 'g', type: 'group', layer: 'l', children: ['Grouped'], maxZoom: 7 },
+          ],
+        },
+      }),
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    const names = ['Always', 'Own', 'Near', 'Layer', 'Grouped'];
+    const shown = () => names.filter((name) => screen.queryByRole('region', { name }) !== null);
+    // The plan of 100 by 100 fills 600 pixels: six times.
+    await waitFor(() => expect(shown()).toEqual(['Always', 'Own', 'Layer', 'Grouped']));
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(shown()).toEqual(['Always', 'Near']);
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
+    expect(shown()).toEqual(['Always', 'Own', 'Layer', 'Grouped']);
+    width.mockRestore();
+    height.mockRestore();
+    app.unmount();
+  });
+
   it('SYN-U-049 draws clock, counters and a video tile as text over the plan', async () => {
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
     const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
