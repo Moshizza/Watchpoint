@@ -24,6 +24,30 @@ internal sealed class EventReader(IEventJournal journal, IHistoryQueries history
         return query with { Scope = scope, CanViewSystemEvents = system, CanViewPersonalData = personal };
     }
 
+    public async Task<Result<JournalEvent>> FindAsync(ICurrentUser reader, Guid id, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        var scope = await reader.GetVisibleScopeAsync(PermissionCode.FromTrusted(EventPermissions.View), ct).ConfigureAwait(false);
+        var result = await journal.GetAsync(id, scope, ct).ConfigureAwait(false);
+        if (!result.TryGetValue(out var e, out var error))
+        {
+            return error;
+        }
+
+        if (e.Source is null && !await reader.HasPermissionAsync(PermissionCode.FromTrusted(EventPermissions.SystemEventsView), ct).ConfigureAwait(false))
+        {
+            return EventErrors.NotFound(id);
+        }
+
+        // Asked last, after every "not found": who may not see an event does not learn that an old one exists.
+        if (window.Refuse(e.ReceivedTime) is { } old)
+        {
+            return old;
+        }
+
+        return PersonalDataMasker.Apply(e, await reader.HasPermissionAsync(PermissionCode.FromTrusted(EventPermissions.PersonalDataView), ct).ConfigureAwait(false));
+    }
+
     public async Task<Result<Page<JournalEvent>>> QueryAsync(ICurrentUser reader, EventQuery query, PageRequest page, CancellationToken ct)
     {
         if (window.Refuse(query.From) is { } refused)

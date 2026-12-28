@@ -8633,6 +8633,8 @@ export interface components {
             steps: null | {
                 [key: string]: components["schemas"]["TestStepBody"];
             };
+            /** Format: uuid */
+            sampleRecordId?: null | string;
         };
         TestConditionBody: {
             expression: null | string;

@@ -35548,6 +35548,13 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/TestStepBody"
             }
+          },
+          "sampleRecordId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },

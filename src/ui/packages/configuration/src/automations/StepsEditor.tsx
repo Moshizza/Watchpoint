@@ -28,7 +28,15 @@ import {
 } from './flow.ts';
 import { controlId } from './parts.tsx';
 import { newStep, StepForm } from './stepForms.tsx';
-import { AddStep, problemsAt, useStepSummary, useStepType, useWayTitle, type FlowProps } from './stepView.tsx';
+import {
+  AddStep,
+  problemsAt,
+  TestMark,
+  useStepSummary,
+  useStepType,
+  useWayTitle,
+  type FlowProps,
+} from './stepView.tsx';
 
 /**
  * The steps of an automation or of a step that holds others, one below the other (AUT §9): the ways of a decision are
@@ -112,6 +120,7 @@ export function StepsEditor(props: FlowProps) {
                 <ChevronRight aria-hidden="true" className="size-4 shrink-0 rtl:rotate-180" />
               )}
               <span className="font-medium">{typeText(step.type)}</span>
+              <TestMark mark={props.marks?.get(step.id)} />
               <bdi className="truncate text-wp-text-muted">{summary(step)}</bdi>
               <code dir="ltr" className="ms-auto text-xs text-wp-text-muted">
                 {step.id}
