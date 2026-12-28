@@ -319,6 +319,59 @@ describe('the editor of a plan', () => {
     app.unmount();
   });
 
+  it('SYN-U-059 puts a text by key, asks what it says, and adds nothing when that is given up', async () => {
+    const server = planServer(site());
+    const app = await renderPlans(server, '/config/synoptics/p1');
+    await editable();
+    const tool = (name: string) => screen.getByRole('button', { name });
+    fireEvent.click(tool('Text'));
+    expect(tool('Text').getAttribute('aria-pressed')).toBe('true');
+    // The keys go to the drawing at once.
+    expect(document.activeElement).toBe(drawing());
+    fireEvent.keyDown(drawing(), { key: 'Enter' });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect((await elements()).options).toHaveLength(2);
+    fireEvent.click(tool('Text'));
+    fireEvent.keyDown(drawing(), { key: 'Enter' });
+    const dialog = screen.getByRole('dialog');
+    const add = within(dialog).getByRole('button', { name: 'Add' });
+    expect(add).toHaveProperty('disabled', true);
+    fireEvent.change(within(dialog).getByLabelText('Text in English'), { target: { value: ' Lobby ' } });
+    fireEvent.click(add);
+    expect([...(await elements()).options].map((o) => o.textContent)).toContain('Text · Lobby');
+    // It is selected, to be moved, and the tool is put away.
+    expect(await chosen()).toHaveLength(1);
+    expect(tool('Text').getAttribute('aria-pressed')).toBe('false');
+    await save();
+    const saved = server.writes.at(-1)?.content as { elements: object[] };
+    expect(saved.elements[2]).toMatchObject({ type: 'text', layer: 'l', text: { en: 'Lobby' } });
+    app.unmount();
+  });
+
+  it('SYN-U-286 draws a shape by key, undoes it, and Escape puts the tool away; without a free layer there is none', async () => {
+    const server = planServer(site());
+    const app = await renderPlans(server, '/config/synoptics/p1');
+    await editable();
+    const tool = (name: string) => screen.getByRole('button', { name });
+    fireEvent.click(tool('Rectangle'));
+    fireEvent.keyDown(drawing(), { key: 'Escape' });
+    expect(tool('Rectangle').getAttribute('aria-pressed')).toBe('false');
+    fireEvent.keyDown(drawing(), { key: 'Enter' });
+    expect((await elements()).options).toHaveLength(2);
+    fireEvent.click(tool('Rectangle'));
+    fireEvent.keyDown(drawing(), { key: 'Enter' });
+    expect((await elements()).options).toHaveLength(3);
+    fireEvent.keyDown(drawing(), { key: 'z', code: 'KeyZ', ctrlKey: true });
+    expect((await elements()).options).toHaveLength(2);
+    app.unmount();
+
+    const locked = { ...planContent('p1', [text(10)]), layers: [{ id: 'l', name: {}, locked: true }] };
+    const other = await renderPlans(planServer({ p1: locked }), '/config/synoptics/p1');
+    await editable();
+    expect(tool('Rectangle')).toHaveProperty('disabled', true);
+    other.unmount();
+  });
+
   it('SYN-U-263 what is copied in one plan is pasted into another one, with what it is bound to', async () => {
     const server = planServer({
       p1: planContent('p1', [{ type: 'device', device: 'd1', x: 5, y: 5 }]),

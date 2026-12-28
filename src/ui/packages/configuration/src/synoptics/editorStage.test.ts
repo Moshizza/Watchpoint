@@ -65,12 +65,16 @@ function setup(elements: object[], more: Partial<EditorScene> = {}) {
     ...more,
   };
   const changes: string[] = [];
+  const drawings: { tool: string; points: readonly { x: number; y: number }[] }[] = [];
   const stage = createEditorStage(container, {
     pictures,
     rtl: false,
     colour: () => '#000000',
     onBroken: () => undefined,
     words: { culture: 'en', words: { deleted: '', unavailable: '', broken: '' } },
+    onDraw: (tool, points) => {
+      drawings.push({ tool, points });
+    },
     onSelect: (selection) => {
       scene = { ...scene, selection };
       stage.show(scene);
@@ -105,6 +109,7 @@ function setup(elements: object[], more: Partial<EditorScene> = {}) {
   return {
     stage,
     changes,
+    drawings,
     pointer,
     drag(from: readonly [number, number], to: readonly [number, number], init: object = {}) {
       pointer('pointerdown', ...from, init);
@@ -256,6 +261,90 @@ describe('the drawing in the editor', () => {
     // Beside the rulers it is taken as ever.
     s.drag([20, 20], [20, 20]);
     expect(s.scene().selection).toEqual(['e0']);
+  });
+
+  it('SYN-U-283 draws a box by dragging, led to other elements, and selects and moves nothing meanwhile', () => {
+    const s = setup([rect(100, 100)], { aids: { snap: true } });
+    s.stage.draw('rect');
+    // The corner is led to the right side of what is there, at 200.
+    s.drag([202, 120], [300, 180]);
+    expect(s.drawings).toEqual([
+      {
+        tool: 'rect',
+        points: [
+          { x: 200, y: 120 },
+          { x: 300, y: 180 },
+        ],
+      },
+    ]);
+    // Begun on an element: a drawing all the same.
+    s.drag([120, 120], [160, 140], { ctrlKey: true });
+    expect(s.drawings[1]?.points[0]).toEqual({ x: 120, y: 120 });
+    expect(s.changes).toEqual([]);
+    expect(s.scene().selection).toEqual([]);
+    // A click puts one of the usual size there.
+    s.drag([400, 400], [400, 400]);
+    expect(s.drawings[2]?.points[0]).toEqual({ x: 400, y: 400 });
+    expect(s.drawings).toHaveLength(3);
+    s.stage.draw(undefined);
+    s.drag([120, 120], [120, 120]);
+    expect(s.scene().selection).toEqual(['e0']);
+  });
+
+  it('SYN-U-284 takes corner by corner, the last one twice or the first one again to end', () => {
+    const s = setup([]);
+    const click = (x: number, y: number) => {
+      s.drag([x, y], [x, y]);
+    };
+    s.stage.draw('zone');
+    click(10, 10);
+    s.pointer('pointermove', 60, 12);
+    expect(s.carried()).toHaveLength(1);
+    click(100, 10);
+    // Too few corners to end.
+    click(100, 10);
+    expect(s.drawings).toEqual([]);
+    click(100, 90);
+    click(11, 11);
+    expect(s.drawings.map((d) => d.points)).toEqual([
+      [
+        { x: 10, y: 10 },
+        { x: 100, y: 10 },
+        { x: 100, y: 90 },
+      ],
+    ]);
+    expect(s.carried()).toEqual([]);
+    s.stage.draw('polyline');
+    click(10, 10);
+    click(50, 50);
+    click(50, 50);
+    expect(s.drawings[1]).toMatchObject({ tool: 'polyline', points: [{ x: 10 }, { x: 50 }] });
+  });
+
+  it('SYN-U-285 by key: Enter ends or puts one into the middle, Backspace takes a corner back, Escape gives up', () => {
+    const s = setup([]);
+    const click = (x: number, y: number) => {
+      s.drag([x, y], [x, y]);
+    };
+    s.stage.draw('polygon');
+    [10, 100, 200].forEach((x) => {
+      click(x, x === 100 ? 90 : 10);
+    });
+    click(300, 300);
+    expect(s.stage.back()).toBe(true);
+    s.stage.finish();
+    expect(s.drawings.map((d) => d.points.map((p) => p.x))).toEqual([[10, 100, 200]]);
+    click(10, 10);
+    expect(s.stage.cancel()).toBe(true);
+    expect(s.stage.cancel()).toBe(false);
+    expect(s.stage.back()).toBe(false);
+    // Nothing begun: one of the usual size, in the middle of what is seen.
+    s.stage.finish();
+    const xs = s.drawings[1]?.points.map((p) => p.x) ?? [];
+    expect((Math.min(...xs) + Math.max(...xs)) / 2).toBe(400);
+    s.stage.draw(undefined);
+    s.stage.finish();
+    expect(s.drawings).toHaveLength(2);
   });
 
   it('SYN-U-261 what is locked does not react on the drawing: what lies under it does', () => {
