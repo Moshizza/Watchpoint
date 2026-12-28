@@ -266,7 +266,8 @@ public sealed class NotifierTests : IAsyncDisposable
         _log.Append(_partitions.Records);
         await WaitAsync(() => _log.Acknowledged == 2 && Executed().Count == 2);
         _hook.Sent.ShouldHaveSingleItem().Alarm.Id.ShouldBe(next.Id);
-        Executed()[0].GetProperty("outcome").GetString().ShouldBe("failed");
+        // The lines are of two partitions: either can be written first.
+        Executed().Select(d => d.GetProperty("outcome").GetString()).ShouldBe(["failed", "succeeded"], ignoreOrder: true);
         _logs.WithEventId(2649).Count().ShouldBe(4);
     }
 

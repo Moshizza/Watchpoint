@@ -1,15 +1,17 @@
 import type { ApiClient } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useOperation } from '../app/context.tsx';
 import { secondaryButtonClass } from '../auth/styles.ts';
 import { useErrorText } from '../shared/errors.ts';
+import { useLocked } from '../shared/locked.ts';
+import type { StreamProfile } from './profile.ts';
 import { createPlayer, type Player, type PlayerState } from './player.ts';
 
 /** Asks for a ticket. The answer goes to the connection only: not into a cache, a state or a log. */
-async function requestLive(api: ApiClient, baseUrl: string, camera: string): Promise<string> {
+async function requestLive(api: ApiClient, baseUrl: string, camera: string, profile: string): Promise<string> {
   const { wsUrl } = (await api.request('POST', `/api/v1/video/cameras/${camera}/live`, {
-    body: { profile: 'auto' },
+    body: { profile },
   })) as { wsUrl: string };
   const address = new URL(wsUrl, baseUrl);
   address.protocol = address.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -35,8 +37,20 @@ function watchSeen(element: Element, onSeen: (seen: boolean) => void): () => voi
 }
 
 /** The live video of a camera (spec VID §8). What is shown ends with the element: the tile is closed, the person signs out. */
-export function VideoPlayer(props: { cameraId: string; cameraName: string }) {
-  const { cameraId } = props;
+export function VideoPlayer(props: {
+  cameraId: string;
+  cameraName: string;
+  /** Another one is another stream. The system of the camera chooses when it is absent. */
+  profile?: StreamProfile;
+  /** Fills the tile around it instead of having a form of its own. */
+  fill?: boolean;
+  /** Digital zoom, as a CSS transform. */
+  transform?: string;
+  /** Over the picture, under the texts. */
+  children?: ReactNode;
+}) {
+  const { cameraId, profile = 'auto' } = props;
+  const locked = useLocked();
   const t = useT('app');
   const errorText = useErrorText();
   const { api, platform } = useOperation();
@@ -46,12 +60,12 @@ export function VideoPlayer(props: { cameraId: string; cameraName: string }) {
 
   useEffect(() => {
     const element = video.current;
-    if (element === null) {
+    if (element === null || locked) {
       return undefined;
     }
     const mine = createPlayer({
       video: element,
-      requestStream: () => requestLive(api, platform.serverProfile().baseUrl, cameraId),
+      requestStream: () => requestLive(api, platform.serverProfile().baseUrl, cameraId, profile),
       onState: setState,
     });
     player.current = mine;
@@ -62,8 +76,9 @@ export function VideoPlayer(props: { cameraId: string; cameraName: string }) {
       unwatch();
       mine.dispose();
       player.current = undefined;
+      setState({ kind: 'idle' });
     };
-  }, [api, platform, cameraId]);
+  }, [api, platform, cameraId, profile, locked]);
 
   const trouble = state.kind === 'waiting' || state.kind === 'ended' ? state.trouble : undefined;
   const why =
@@ -74,7 +89,11 @@ export function VideoPlayer(props: { cameraId: string; cameraName: string }) {
         : errorText(trouble.error).title;
 
   return (
-    <figure className="relative aspect-video w-full overflow-hidden rounded-md bg-black" data-player={state.kind}>
+    <figure
+      className={`relative w-full overflow-hidden bg-black ${props.fill === true ? 'h-full' : 'aspect-video rounded-md'}`}
+      data-player={state.kind}
+      data-profile={profile}
+    >
       <video
         ref={video}
         muted
@@ -83,15 +102,17 @@ export function VideoPlayer(props: { cameraId: string; cameraName: string }) {
         disableRemotePlayback
         aria-label={t('video.live', { camera: props.cameraName })}
         className="h-full w-full object-contain"
+        style={{ transform: props.transform ?? 'none', transformOrigin: '0 0' }}
       />
+      {props.children}
       {state.kind === 'playing' ? (
-        <figcaption className="absolute start-2 top-2 rounded bg-black/60 px-2 py-0.5 text-xs text-white">
+        <figcaption className="pointer-events-none absolute bottom-2 start-2 rounded bg-black/60 px-2 py-0.5 text-xs text-white">
           {t(`video.transport.${state.transport}`)}
         </figcaption>
       ) : (
         <div
           role={state.kind === 'ended' ? 'alert' : 'status'}
-          className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center text-sm text-white"
+          className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center text-sm text-white"
         >
           {why !== undefined && <p>{why}</p>}
           {state.kind === 'connecting' && <p>{t('video.connecting')}</p>}
@@ -99,7 +120,7 @@ export function VideoPlayer(props: { cameraId: string; cameraName: string }) {
           {state.kind === 'ended' && (
             <button
               type="button"
-              className={secondaryButtonClass}
+              className={`pointer-events-auto ${secondaryButtonClass}`}
               onClick={() => {
                 player.current?.retry();
               }}
