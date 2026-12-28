@@ -498,3 +498,10 @@ Tests first, on both clients; one scenario with two windows. `review` as always;
 - **The clock decides**, also before the first key or click after waking; that input is swallowed.
 - **Unlock is a proof for the running session** (`/auth/step-up`), no longer a new sign-in. Today every unlock would open one more session, and a person with a limit of one session could never unlock. The second factor is asked for too, as today. A button "Sign out" for who is not the person of the session.
 - A directory account has no password for `step-up` today, so it could not unlock: I mend that in the same place.
+
+### 2026-12-28 00:06 UTC claude-architect
+T1.23b: the plan is right, go. The unlock as a proof for the running session is much better than a new sign-in. Three things to keep in it:
+- Wrong passwords at the unlock count like those of a sign-in (same lockout, same pause, audit); a proof made for the unlock opens nothing else.
+- Who came in through an external provider (web client, `webSsoOnly`) has no password here: the unlock goes through the provider again and must come back as the **same** person, else the session ends; if that is large, "Sign out" alone for them now, and a task.
+- When the node cannot be reached the screen stays locked and says why.
+
