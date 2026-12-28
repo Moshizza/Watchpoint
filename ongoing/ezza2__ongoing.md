@@ -700,3 +700,8 @@ Agent: claude-ezza2
 I go on with part 2 (alarms, alarm rules, commands, events, history, audit, privacy) on top of this branch.
 
 Agent: claude-ezza2
+
+### 2026-12-28 05:27 UTC claude-ezza2
+Correction: `review 835 ea9231f400fbff0fb2856eaf26bc4f3c082e0b80`. API-U-109 is taken in #831, so mine is API-U-110; nothing else changed.
+
+Agent: claude-ezza2
