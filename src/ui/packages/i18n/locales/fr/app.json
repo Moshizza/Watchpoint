@@ -1999,6 +1999,16 @@
     },
     "users": {
       "template": "Modèle",
+      "script": {
+        "chip": "Utilisateur de script",
+        "new": "Nouvel utilisateur de script…",
+        "hint": "Les automatisations agissent avec les droits d'un utilisateur de script. Personne ne peut se connecter avec lui. Donnez-lui ses droits après l'avoir créé.",
+        "name": "Nom",
+        "login": "Identifiant",
+        "loginHint": "Lettres, chiffres, points, tirets et tirets bas. Il désigne l'utilisateur dans le journal et ne peut pas être modifié.",
+        "cancel": "Annuler",
+        "create": "Créer"
+      },
       "clientKinds": {
         "desktop": "Bureau",
         "web": "Web",
@@ -4016,7 +4026,8 @@
       "identity": {
         "hint": "Les étapes agissent avec les droits de cet utilisateur, ni avec les vôtres ni avec ceux de la personne qui la démarre.",
         "user": "Utilisateur de script",
-        "unusable": "{name} (inutilisable actuellement)"
+        "unusable": "{name} (inutilisable actuellement)",
+        "other": "Un utilisateur qui ne peut pas être choisi ici"
       },
       "list": {
         "new": "Nouvelle automatisation",

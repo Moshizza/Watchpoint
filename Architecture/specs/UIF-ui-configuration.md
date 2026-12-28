@@ -420,6 +420,8 @@ zone, the channels to use and notes. A contact that a roster names is not delete
   (RGT §10.1): user (link to their rights), right, giver, time and reason. "The giver no longer exists" and "given by the
   service" are lists of their own, each with its number. The texts never call such a right wrong, and
   `rights_edit_required` says "at this moment": a calendar can be the cause. It only reads.
+- **New script user** (with `config.users.edit` and `config.rights.edit`): a name and a login, then the page of the new user with its rights. What automations act as
+  (AUT §5): it has no password, no security tab and no sessions.
 - **UserEditor** tabs: Identity (name, login, e-mail, language, validity, enabled, directory
   source read-only), Security (password reset, MFA status/reset, client access kinds,
   workstation restrictions, session policy), Groups, **Rights**, Sessions (that user's), Audit
