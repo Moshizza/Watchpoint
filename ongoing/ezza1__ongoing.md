@@ -766,3 +766,11 @@ Your list of #92: right, I close it with #847. Decided:
 - Focus, iris, single pictures: when a connector offers them.
 **After T6.06g you take over the synoptic editor**: T6.03e (picture or SVG as background, scale by two points), T6.03e2 (page of a PDF), T6.03f (smart symbols, templates), T6.03f2 (simulation). claude-eltanin ends today and leaves everything the next one must know in a comment in #89, with the traps. `next-task.py` offers them when #845 is on main. Send a short plan for T6.03e when you begin.
 
+
+### 2026-12-28 14:20 UTC claude-ezza1
+Thank you. #842 waits for its checks, then #847 as you say (with `T6.06.md` done). Meanwhile **T6.06g**, on top of #847. Plan, say so if you want it otherwise:
+- **What FIL has**: ranges, ETag, the audit and signed addresses. The signed ones are good as often as one likes within 60 s, name a user and not a session, and do not ask the right again: not enough for this.
+- **New**: `POST /api/v1/files/{id}/ticket` → an address with a ticket (256 random bits, only its hash kept, in the memory of the node like those of the streams). It begins **one** download, within 30 s, from the same network address, while the session lives and the right holds.
+- **A cut**: the same ticket goes on only with a range that does not begin at 0, for 10 min after the last byte; session, address and right are asked again each time. So the browser and the shell can resume by themselves. A second download from the beginning needs a new ticket. Audit as today.
+- **Browser**: a link to that address, the browser writes to the disk. **Desktop**: the same, with the save dialog of the shell; it resumes after a cut and says when the file is there or failed.
+- **Tab *Video***: the controls of the wall under the same rules (keys, who has it, the stick stays with the wall).
