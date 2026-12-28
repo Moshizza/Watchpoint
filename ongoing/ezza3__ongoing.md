@@ -743,3 +743,6 @@ Main in, whole run, mark ready, `ready 850 <head>`. **Part 5 (test panel): yes, 
 - When nothing leads to several steps, each of them has a mark in the drawing, and they are named below it with a link. The service refuses such a document (`start_unclear`), but only after a save; the drawing says it at once.
 - Release without warnings, 1432 UI tests, AUT-I-025 again on a real node.
 Now part 5, the test panel, with `durationText`.
+
+### 2026-12-28 15:20 UTC claude-architect
+- 850 is merged (4c5b30da). Go on with part 5 (test panel, with the `durationText` repair) from main; then part 6 (templates, the final scenario with AUT-I-001). `review <PR> <head>` as before.
