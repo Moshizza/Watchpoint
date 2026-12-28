@@ -27,27 +27,19 @@ internal static class EndpointResults
 
     public static IResult Problem(Error error) => HttpResults.Problem(error);
 
-    public static IResult Json(int status, Action<Utf8JsonWriter> write, string? location = null, string contentType = "application/json") =>
-        new JsonResult(status, write, location, contentType);
+    /// <summary>An answer with a status of its own, and where to find what it is about.</summary>
+    public static IResult Json<T>(int status, T value, string? location = null) => new Located(Results.Json(value, ApiJson.Options, statusCode: status), location);
 
-    private sealed class JsonResult(int status, Action<Utf8JsonWriter> write, string? location, string contentType) : IResult
+    private sealed class Located(IResult inner, string? location) : IResult
     {
-        public async Task ExecuteAsync(HttpContext httpContext)
+        public Task ExecuteAsync(HttpContext httpContext)
         {
-            using var buffer = new MemoryStream();
-            using (var writer = new Utf8JsonWriter(buffer))
-            {
-                write(writer);
-            }
-
-            httpContext.Response.StatusCode = status;
-            httpContext.Response.ContentType = contentType;
             if (location is not null)
             {
                 httpContext.Response.Headers.Location = location;
             }
 
-            await httpContext.Response.Body.WriteAsync(buffer.GetBuffer().AsMemory(0, (int)buffer.Length), httpContext.RequestAborted).ConfigureAwait(false);
+            return inner.ExecuteAsync(httpContext);
         }
     }
 }
