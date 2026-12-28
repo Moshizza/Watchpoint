@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Kernel.Results;

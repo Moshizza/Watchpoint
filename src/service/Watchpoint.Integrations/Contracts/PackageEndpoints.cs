@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Audit.Contracts;
-using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -39,7 +38,7 @@ public static class PackageEndpoints
         group.MapGet("{id}/versions/{version}", (string id, string version, PackageCatalog catalog) =>
             Parse(id, version, out var packageId, out var semVersion) is { } invalid ? invalid
             : catalog.Get(packageId, semVersion).TryGetValue(out var package, out var error)
-                ? ApiResults.Ok(new PackageDetailsDto(PackageDto.Of(package), catalog.ListDocumentation(packageId, semVersion)))
+                ? ApiResults.Ok(PackageDetailsDto.Of(package, catalog.ListDocumentation(packageId, semVersion)))
                 : Problem(error)).Produces<PackageDetailsDto>().WithName("Packages_GetPackageVersion");
 
         group.MapGet("{id}/versions/{version}/docs/{**path}", (string id, string version, string path, PackageCatalog catalog) =>

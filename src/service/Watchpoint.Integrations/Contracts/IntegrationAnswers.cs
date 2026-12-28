@@ -5,7 +5,6 @@ using System.Xml;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Hosting.Contracts;
-using Watchpoint.Integrations.Internal.Context;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Documents.Library;
@@ -22,9 +21,7 @@ internal sealed record MessageDto(string Key, IReadOnlyDictionary<string, string
         new(message.Key, message.Args.ToDictionary(a => a.Key, a => Convert.ToString(a.Value, CultureInfo.InvariantCulture), StringComparer.Ordinal));
 }
 
-/// <summary>A connection with its status.</summary>
-/// <param name="Secrets">The secrets that are set, each as <c>set</c>: never a value, never a secret id.</param>
-/// <param name="DescribeInterval">An ISO 8601 duration.</param>
+/// <summary>A connection with its status. <c>secrets</c>: the secrets that are set, each as <c>set</c>: never a value, never a secret id. <c>describeInterval</c>: an ISO 8601 duration.</summary>
 internal sealed record ConnectionDto(Guid Id, LocalizedName Name, string PackageId, string PackageVersion, string? UpdateAvailable, bool Upgrading, string ServerType, JsonElement Settings,
     IReadOnlyDictionary<string, string> Secrets, Guid LocationId, HostMode HostMode, Guid? HostId, bool Enabled, bool AutoImport, string DescribeInterval,
     DateTimeOffset? ProtocolTraceUntil, long Version, ConnectionStatusDto Status)
@@ -66,8 +63,7 @@ internal sealed record ConnectionUpgradeDto(Guid ConnectionId, string FromVersio
         u.FinishedAt, u.InstanceAbandoned, u.EventsMissingSince);
 }
 
-/// <summary>A bulk upgrade, or a requested upgrade.</summary>
-/// <param name="Changes">What it would still change; only in the answer for one batch.</param>
+/// <summary>A bulk upgrade, or a requested upgrade. <c>changes</c>: what it would still change; only in the answer for one batch.</summary>
 internal sealed record UpgradeBatchDto(Guid Id, string ToVersion, UpgradeBatchStatus Status, IReadOnlyList<UpgradeBatchItemDto> Items, Guid RequestedBy, string? RequestedByName,
     DateTimeOffset RequestedAt, Guid? ApprovedBy, DateTimeOffset? ExpiresAt, Guid? StoppedAt, MessageDto? Reason, DateTimeOffset? NextAt, DateTimeOffset? FinishedAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<UpgradeChangeDto>? Changes)
@@ -108,8 +104,7 @@ internal sealed record DiagnosticsDto(IReadOnlyList<DiagnosticItemDto> Items, IR
 /// <summary>A diagnostic value.</summary>
 internal sealed record DiagnosticItemDto(string Id, MessageDto Label, WpValue Value, DiagnosticLevel Level);
 
-/// <summary>A diagnostic action.</summary>
-/// <param name="Parameters">The schema of its parameters.</param>
+/// <summary>A diagnostic action. <c>parameters</c>: the schema of its parameters.</summary>
 internal sealed record DiagnosticActionDto(string Id, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Parameters, bool WritesToDevice);
 
 /// <summary>What a diagnostic action answered.</summary>
@@ -143,9 +138,7 @@ internal sealed record HostDto(Guid Id, HostKind Kind, LocalizedName Name, HostS
     }
 }
 
-/// <summary>Something that happened to an integration host.</summary>
-/// <param name="ExitCode">Of a crash.</param>
-/// <param name="StderrTail">The last lines it wrote before a crash.</param>
+/// <summary>Something that happened to an integration host. <c>exitCode</c>: of a crash. <c>stderrTail</c>: the last lines it wrote before a crash.</summary>
 internal sealed record HostTimelineDto(DateTimeOffset At, string Kind, string Detail, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ExitCode,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? StderrTail)
 {
@@ -159,7 +152,7 @@ internal sealed record PairingCodeDto(string Code, Guid HostId, DateTimeOffset E
 internal sealed record HostPairedDto(Guid HostId, string Certificate, string CaCertificate, IReadOnlyList<string> Addresses);
 
 /// <summary>An integration package.</summary>
-internal record PackageDto(string Id, string Version, PackageState State, string Vendor, string Category, string Source, string? FilePath, IReadOnlyList<PackageConnectorDto> Connectors,
+internal sealed record PackageDto(string Id, string Version, PackageState State, string Vendor, string Category, string Source, string? FilePath, IReadOnlyList<PackageConnectorDto> Connectors,
     LicenceRequirement Licence, IReadOnlyList<string> Platforms, string Isolation, IReadOnlyList<PackageProblemDto> Problems, bool SignedByDevelopmentKey, DateTimeOffset DiscoveredAt)
 {
     public static PackageDto Of(PackageInfo p) => new(p.Id.Value, p.Version.ToString(), p.State, p.Vendor, p.Category, p.Source, p.FilePath,
@@ -168,34 +161,33 @@ internal record PackageDto(string Id, string Version, PackageState State, string
 }
 
 /// <summary>A package with the paths of its documentation.</summary>
-internal sealed record PackageDetailsDto : PackageDto
+internal sealed record PackageDetailsDto(string Id, string Version, PackageState State, string Vendor, string Category, string Source, string? FilePath,
+    IReadOnlyList<PackageConnectorDto> Connectors, LicenceRequirement Licence, IReadOnlyList<string> Platforms, string Isolation, IReadOnlyList<PackageProblemDto> Problems,
+    bool SignedByDevelopmentKey, DateTimeOffset DiscoveredAt, IReadOnlyList<string> Docs)
 {
-    public PackageDetailsDto(PackageDto package, IReadOnlyList<string> docs)
-        : base(package) => Docs = docs;
-
-    /// <summary>The documentation files.</summary>
-    public IReadOnlyList<string> Docs { get; }
+    public static PackageDetailsDto Of(PackageInfo package, IReadOnlyList<string> docs)
+    {
+        var p = PackageDto.Of(package);
+        return new(p.Id, p.Version, p.State, p.Vendor, p.Category, p.Source, p.FilePath, p.Connectors, p.Licence, p.Platforms, p.Isolation, p.Problems, p.SignedByDevelopmentKey,
+            p.DiscoveredAt, docs);
+    }
 }
 
 /// <summary>A connector of a package.</summary>
 internal sealed record PackageConnectorDto(string ServerType, IReadOnlyList<string> Features, string SupportedVendorVersions, bool HasLocator);
 
-/// <summary>A problem of a package.</summary>
-/// <param name="Severity"><c>error</c> or <c>warning</c>.</param>
+/// <summary>A problem of a package. <c>severity</c>: <c>error</c> or <c>warning</c>.</summary>
 internal sealed record PackageProblemDto(string Severity, string Source, string Path, string Code, IReadOnlyDictionary<string, object?> Args)
 {
     public static PackageProblemDto Of(DocumentProblem p) => new(p.Severity == ProblemSeverity.Error ? "error" : "warning", p.SourcePath, p.JsonPath, p.Code.Value, p.Args);
 }
 
-/// <summary>What a connection of a connector can be given.</summary>
-/// <param name="Settings">The schema of the settings.</param>
-/// <param name="UiHints">How to show them.</param>
+/// <summary>What a connection of a connector can be given. <c>settings</c>: the schema of the settings. <c>uiHints</c>: how to show them.</summary>
 internal sealed record ConnectorSettingsDto(string ServerType, JsonElement Settings, IReadOnlyList<SecretFieldDto> Secrets, JsonElement? UiHints)
 {
     public static ConnectorSettingsDto Of(ConnectionSettingsSchema s) =>
         new(s.ServerType, s.Settings, [.. s.Secrets.Select(f => new SecretFieldDto(f.Id, f.Kind, f.Required, f.Pattern ? true : null))], s.UiHints);
 }
 
-/// <summary>A secret of the settings.</summary>
-/// <param name="Pattern">True when the id is a pattern; else it is not there.</param>
+/// <summary>A secret of the settings. <c>pattern</c>: true when the id is a pattern; else it is not there.</summary>
 internal sealed record SecretFieldDto(string Id, string Kind, bool Required, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Pattern);
