@@ -127,6 +127,22 @@ describe('the editor of a plan', () => {
     app.unmount();
   });
 
+  it('SYN-U-250 without an answer that confirms the lock nothing is changed or written', async () => {
+    const server = planServer(site());
+    const app = await renderPlans(server, '/config/synoptics/p1', {
+      routes: { 'POST /api/v1/config/locks/{type}/{objectId}': () => problem(503, 'common.unavailable') },
+    });
+    await choose('e0');
+    await waitFor(() => expect(app.server.requests.some((r) => r.url.pathname.includes('/config/locks/'))).toBe(true));
+    // The refusal has arrived: the page had time to open the plan for changes, and did not.
+    await act(() => new Promise((later) => setTimeout(later, 100)));
+    expect(screen.getByTestId('plan-editor').dataset['editable']).toBe('false');
+    fireEvent.keyDown(drawing(), { key: 'ArrowRight' });
+    expect(status()).toBe('saved');
+    expect(server.writes).toEqual([]);
+    app.unmount();
+  });
+
   it('SYN-U-238 work of somebody else is not written over: mine becomes a copy and theirs stays', async () => {
     const server = planServer(site());
     const app = await renderPlans(server, '/config/synoptics/p1');
