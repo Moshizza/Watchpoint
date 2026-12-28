@@ -122,6 +122,19 @@ public sealed class PublishRuleTests : IDisposable
     }
 
     [Fact]
+    public async Task AUT_U_185_A_command_that_names_no_devices_is_refused_instead_of_going_to_all()
+    {
+        JsonObject Doors(string selector) => _h.Document(d => Node(d, 0)["target"] = Json($$"""{"selector":{{selector}}}"""));
+
+        (await _h.ValidateAsync(Doors("{}"))).Lines().ShouldBe(["aut.target.unlimited /nodes/0/target/selector"]);
+        // Neither does a list with nothing in it.
+        foreach (var list in new[] { "devices", "locationsSubtree", "types", "categories", "servers", "tagsAll", "tagsAny" })
+        {
+            (await _h.ValidateAsync(Doors($$"""{"{{list}}":[]}"""))).ShouldContain(p => p.Severity == ProblemSeverity.Error, list);
+        }
+    }
+
+    [Fact]
     public async Task AUT_U_021_A_target_without_devices_or_with_some_that_lack_the_command_is_a_warning()
     {
         JsonObject Doors(string selector) => _h.Document(d => Node(d, 0)["target"] = Json($$"""{"selector":{{selector}}}"""));

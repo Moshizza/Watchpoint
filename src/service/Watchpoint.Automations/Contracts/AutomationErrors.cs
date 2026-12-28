@@ -60,6 +60,9 @@ public static class AutomationErrors
     /// <summary>The target selects no device now: a warning.</summary>
     public const string TargetEmpty = "aut.target.empty";
 
+    /// <summary>The target of a command names nothing, so it would be every device.</summary>
+    public const string TargetUnlimited = "aut.target.unlimited";
+
     /// <summary>The device is not published yet, so that its commands and the rights on it cannot be checked (argument <c>id</c>).</summary>
     public const string TargetNotPublished = "aut.target.not_published";
 
