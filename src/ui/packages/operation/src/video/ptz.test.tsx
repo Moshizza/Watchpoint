@@ -264,7 +264,7 @@ describe('VID-U-053 who has the camera', () => {
     fireEvent.pointerUp(button('Right'), { pointerId: 1 });
   });
 
-  it('VID-U-053 lets go when the person ends it, looks elsewhere or locks nothing behind', async () => {
+  it('VID-U-053 lets go when the person ends it or does not see the tile', async () => {
     const { user } = await moving();
     act(() => {
       socket().tell(mine());
