@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Shouldly;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
@@ -12,7 +13,7 @@ public sealed class JsonShapeTests
 {
     private const string Good = """
         {"id":"0197a0a0-0000-7000-8000-000000000001","name":"a","note":null,"size":2,"open":true,"at":"2026-01-02T03:04:05Z","after":"PT10S",
-         "version":"1.2.0","parts":[{"key":"x"}],"byKey":{"y":{"key":"z"}},"value":{"k":"int","v":5}}
+         "version":"1.2.0","parts":[{"key":"x"}],"byKey":{"y":{"key":"z"}},"value":{"k":"int","v":5},"schema":{"type":"object"}}
         """;
 
     [Fact]
@@ -31,18 +32,22 @@ public sealed class JsonShapeTests
     [InlineData("\"open\":true", "\"open\":1", "/open: is Number, not True")]
     [InlineData("\"after\":\"PT10S\"", "\"after\":10", "/after: is Number, not String")]
     [InlineData("\"version\":\"1.2.0\"", "\"version\":{\"major\":1}", "/version: is Object, not String")]
+    [InlineData("{\"type\":\"object\"}", "\"object\"", "/schema: is String, not Object")]
     [InlineData("[{\"key\":\"x\"}]", "{\"key\":\"x\"}", "/parts: is Object, not Array")]
     [InlineData("[{\"key\":\"x\"}]", "[{\"key\":\"x\"},{\"id\":1}]", "/parts/*/id: Part does not have it|/parts/*/key: is missing, Part says always")]
     [InlineData("{\"key\":\"z\"}", "{\"key\":null}", "/byKey/*/key: is null, Part says never")]
     public void TST_U_020_Every_difference_is_named_with_its_place(string part, string instead, string expected) =>
         Differences(Good.Replace(part, instead, StringComparison.Ordinal)).ShouldBe(expected.Split('|'));
 
-    private static IReadOnlyList<string> Differences(string json) => JsonShape.Differences(Encoding.UTF8.GetBytes(json), typeof(Whole), typeof(TextVersion));
+    private static IReadOnlyList<string> Differences(string json) => JsonShape.Differences(Encoding.UTF8.GetBytes(json), typeof(Whole),
+        new Dictionary<Type, JsonValueKind> { [typeof(TextVersion)] = JsonValueKind.String, [typeof(AnySchema)] = JsonValueKind.Object });
 
     private sealed record Whole(DeviceId Id, string Name, string? Note, int Size, bool Open, DateTimeOffset At, TimeSpan After, TextVersion Version, IReadOnlyList<Part> Parts,
-        IReadOnlyDictionary<string, Part> ByKey, WpValue Value);
+        IReadOnlyDictionary<string, Part> ByKey, WpValue Value, AnySchema Schema);
 
     private sealed record Part(string Key);
+
+    private sealed record AnySchema(int Depth);
 
     private sealed record TextVersion(int Major, int Minor);
 }

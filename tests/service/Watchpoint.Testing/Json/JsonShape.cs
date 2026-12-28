@@ -17,14 +17,15 @@ public static class JsonShape
     /// <summary>The differences between a JSON text and a type, as <c>/path: what is wrong</c>.</summary>
     /// <param name="json">The JSON text (UTF-8).</param>
     /// <param name="type">The type that is said to describe it.</param>
-    /// <param name="texts">Types that are written as a text although they have fields.</param>
+    /// <param name="written">Types that are written in another way than their fields say: as a text, or as an object with any fields.</param>
     /// <returns>The differences; empty when the type is true.</returns>
-    public static IReadOnlyList<string> Differences(ReadOnlyMemory<byte> json, Type type, params IReadOnlyCollection<Type> texts)
+    public static IReadOnlyList<string> Differences(ReadOnlyMemory<byte> json, Type type, IReadOnlyDictionary<Type, JsonValueKind> written)
     {
         ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(written);
         using var document = JsonDocument.Parse(json);
         var differences = new SortedSet<string>(StringComparer.Ordinal);
-        new Comparison(texts, differences).Compare(document.RootElement, _options.GetTypeInfo(type), string.Empty);
+        new Comparison(written, differences).Compare(document.RootElement, _options.GetTypeInfo(type), string.Empty);
         return [.. differences];
     }
 
@@ -35,7 +36,7 @@ public static class JsonShape
         return options;
     }
 
-    private sealed class Comparison(IReadOnlyCollection<Type> texts, SortedSet<string> differences)
+    private sealed class Comparison(IReadOnlyDictionary<Type, JsonValueKind> written, SortedSet<string> differences)
     {
         public void Compare(JsonElement value, JsonTypeInfo type, string path)
         {
@@ -45,9 +46,9 @@ public static class JsonShape
                 return;
             }
 
-            if (IsText(type.Type))
+            if (written.TryGetValue(type.Type, out var kind) || IsText(type.Type))
             {
-                Expect(value, JsonValueKind.String, path);
+                Expect(value, kind == JsonValueKind.Undefined ? JsonValueKind.String : kind, path);
                 return;
             }
 
@@ -158,8 +159,8 @@ public static class JsonShape
             return value.ValueKind == kind;
         }
 
-        private bool IsText(Type type) =>
-            texts.Contains(type) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan)
+        private static bool IsText(Type type) =>
+            type == typeof(DateTimeOffset) || type == typeof(TimeSpan)
             || (type.IsValueType && !type.IsEnum && type != typeof(WpValue) && type.IsDefined(typeof(JsonConverterAttribute), false));
     }
 }

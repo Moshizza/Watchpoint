@@ -206,7 +206,8 @@ cancelled`, progress (0–100 + message key), result (JSON or file id), errors; 
   response types, problem responses, permission (`x-wp-permission`), `x-wp-config`.
 - **Every endpoint names each good answer**: `Produces<T>()` with a named type, `Produces(204)` for one without a body. The interface takes its types from
   there, so nobody writes them by hand (API-I-030, with the exceptions in `AnswersToName`: files and images, and until T1.27 is through the operations that are still
-  to do). What a converter writes as a text (ids, dates, durations, paths, versions: `ApiTextType`) is a string in the document; a `WpValue` is `{ k, v }`.
+  to do). What a converter writes as a text (ids, dates, durations, paths, versions: `ApiTextType`) is a string in the document; a `WpValue` is `{ k, v }`;
+  a type that is written as another object (a JSON schema: `ApiObjectType`) is an object with any fields.
 - **What is named is true**: every test host of the API compares each JSON answer with the named type (`Watchpoint.Testing.Api`): a field the type does not have, one that
   is missing, a null where the type says never, or another status. The answer becomes a 500 that says what differs, so the test that asked fails (API-U-110). A test
   project that hosts the API compiles `Module/AnswerTypesModule.cs`; nothing else switches it on.

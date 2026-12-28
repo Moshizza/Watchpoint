@@ -11,7 +11,7 @@ namespace Watchpoint.Api.Internal.OpenApi;
 
 /// <summary>
 /// Describes what a converter writes, which the generator cannot see (spec API §5.7): ids, dates, durations and paths are strings, a <see cref="WpValue"/> is its
-/// kind and its value.
+/// kind and its value, and some types are an object with any fields.
 /// </summary>
 internal static class TextSchemas
 {
@@ -32,6 +32,15 @@ internal static class TextSchemas
         if (type == typeof(WpValue))
         {
             DescribeValue(schema);
+            return;
+        }
+
+        if (services.GetServices<ApiObjectType>().Any(t => t.Type == type))
+        {
+            schema.Type = JsonSchemaType.Object;
+            schema.Properties = null;
+            schema.Required = null;
+            schema.AdditionalProperties = new OpenApiSchema();
             return;
         }
 
