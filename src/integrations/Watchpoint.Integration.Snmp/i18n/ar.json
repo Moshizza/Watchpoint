@@ -64,7 +64,7 @@
             },
             "credentialSets": {
               "label": "مجموعات بيانات الاعتماد",
-              "description": "بيانات اعتماد SNMP مسماة؛ تُدخل الأسرار بالصيغ community:<id> وauthKey:<id> وprivKey:<id>."
+              "description": "بيانات اعتماد SNMP مسماة؛ تُدخل الأسرار بالصيغ community:'<id>' وauthKey:'<id>' وprivKey:'<id>'."
             },
             "user": {
               "label": "اسم المستخدم",

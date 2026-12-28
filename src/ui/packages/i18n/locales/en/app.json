@@ -4120,7 +4120,7 @@
     "automations": {
       "type": "Automation",
       "kept": "This part cannot be changed here yet. It is kept as it is.",
-      "placeholders": "After {{ the names of what only the run knows are offered, for example",
+      "placeholders": "After '{{' the names of what only the run knows are offered, for example",
       "sections": {
         "identity": "Whose rights count",
         "trigger": "What starts it",

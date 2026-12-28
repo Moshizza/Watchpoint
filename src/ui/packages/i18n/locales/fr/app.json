@@ -4120,7 +4120,7 @@
     "automations": {
       "type": "Automatisation",
       "kept": "Cette partie ne peut pas encore être modifiée ici. Elle est conservée telle quelle.",
-      "placeholders": "Après {{ sont proposés les noms de ce que seule l’exécution connaît, par exemple",
+      "placeholders": "Après '{{' sont proposés les noms de ce que seule l’exécution connaît, par exemple",
       "sections": {
         "identity": "Les droits qui comptent",
         "trigger": "Ce qui la démarre",

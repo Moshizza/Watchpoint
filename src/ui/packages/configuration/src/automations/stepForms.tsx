@@ -62,7 +62,8 @@ export function newStep(type: EditableStep, id: string, document: AutomationDocu
     case 'end':
       return { id, type, status: 'succeeded' };
     case 'updateAlarm':
-      return { id, type, alarm: hasTriggerAlarm(document) ? '{{trigger.alarm}}' : '', priority: 300 };
+      // No priority: who only adds a comment must not change it unseen.
+      return { id, type, alarm: hasTriggerAlarm(document) ? '{{trigger.alarm}}' : '' };
     case 'comment':
       return { id, type, alarm: hasTriggerAlarm(document) ? '{{trigger.alarm}}' : '', text: '' };
     case 'closeAlarm':

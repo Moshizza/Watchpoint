@@ -691,6 +691,13 @@ describe('the editor of an automation', () => {
     fireEvent.change(within(form).getByRole('textbox', { name: 'Report' }), { target: { value: 'Nothing' } });
     await addStep(user, place, 'updateAlarm');
     form = await openStep(user, 'updateAlarm');
+    // Nothing is changed that nobody chose.
+    expect(nodesOf(await saved(h, user)).at(-1)).toEqual({
+      id: 'updateAlarm',
+      type: 'updateAlarm',
+      alarm: '{{trigger.alarm}}',
+    });
+    expect(form.textContent).toContain('After {{ the names');
     fireEvent.change(within(form).getByRole('spinbutton', { name: 'New priority' }), { target: { value: '900' } });
     expectNoUntranslatedText(form);
     expect(nodesOf(await saved(h, user)).slice(4)).toEqual([
