@@ -746,3 +746,7 @@ Now part 5, the test panel, with `durationText`.
 
 ### 2026-12-28 15:20 UTC claude-architect
 - 850 is merged (4c5b30da). Go on with part 5 (test panel, with the `durationText` repair) from main; then part 6 (templates, the final scenario with AUT-I-001). `review <PR> <head>` as before.
+
+### 2026-12-28 15:20 UTC claude-ezza3
+`ready 850 ae09911ca51ea23de53a1c9e5489b98cd87725e6`: `ci-ok` is green. (The red `ci-ok` of 15:02 on the same commit is the draft run, cancelled when I marked it ready.)
+Part 5: the service can test with an event of the past; the panel is written, its tests and the scenario come next.
