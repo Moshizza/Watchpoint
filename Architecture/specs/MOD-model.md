@@ -301,7 +301,7 @@ MOD owns these endpoints (implemented through the API framework, see API §6):
 | Method and path | Permission | Response |
 |---|---|---|
 | `GET /api/v1/types?role=&category=&capability=&source=` | authenticated | List of type summaries (ref, role, category, source, icon, capabilities) |
-| `GET /api/v1/types/{id}/versions/{version}` | authenticated | Full flattened definition (JSON form of §4.1) |
+| `GET /api/v1/types/{id}/versions/{version}` | authenticated | Full flattened definition (JSON form of §4.1); the schemas of attributes, command parameters and event payloads as they are written |
 | `GET /api/v1/capabilities/{id}/versions/{version}` | authenticated | Capability definition |
 | `GET /api/v1/i18n/types/{culture}` | anonymous (no secrets inside) | Merged translation bundle; `ETag`; `Cache-Control: no-cache` (revalidate) |
 | `GET /api/v1/symbols/{symbolId}/{state}.svg` | authenticated | SVG with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'`, `X-Content-Type-Options: nosniff` |

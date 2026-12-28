@@ -74,6 +74,35 @@ public class TypeCatalogTests
     }
 
     [Fact]
+    public void MOD_U_042_The_API_gives_the_schemas_of_a_type_as_they_are_written()
+    {
+        var (catalog, _) = CreateCatalog();
+        var seen = 0;
+        foreach (var type in catalog.List(new TypeQuery()).Select(t => catalog.Get(t.Ref).Value))
+        {
+            var json = JsonSerializer.SerializeToElement(type, ModelEndpoints.Json);
+            Same(json.GetProperty("attributes"), type.Attributes, type.Ref.Id.Value);
+            foreach (var (path, command) in type.Commands)
+            {
+                Same(json.GetProperty("commands").GetProperty(path.Value).GetProperty("parameters"), command.Parameters, path.Value);
+            }
+
+            foreach (var (path, definition) in type.Events)
+            {
+                Same(json.GetProperty("events").GetProperty(path.Value).GetProperty("payload"), definition.Payload, path.Value);
+            }
+        }
+
+        seen.ShouldBeGreaterThan(0, "some type has attributes, commands or events with fields");
+
+        void Same(JsonElement given, ParameterSchema schema, string of)
+        {
+            JsonElement.DeepEquals(given, schema.RawElement).ShouldBeTrue($"{of}: {given.GetRawText()}");
+            seen += given.TryGetProperty("properties", out _) ? 1 : 0;
+        }
+    }
+
+    [Fact]
     public void MOD_U_002_Invalid_standard_library_is_fatal()
     {
         var folder = new Watchpoint.Model.Documents.Library.LibraryFolder
