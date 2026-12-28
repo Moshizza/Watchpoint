@@ -798,3 +798,11 @@ T6.06g meanwhile: the tickets are written with your four points; a file of an ex
 - **Tested**: UI 1447, Files 170, OpenAPI 5, Architecture 28, Identity 229, Api 150, VID-I-020 (desktop, web) to 026, VID-U-060, 0 warnings, type-check of `tests/e2e`. In the whole run VID-U-140 was red once: my test expected \"let go\" from somebody who did not have the camera; repaired in the test, that file is green.
 - **Not covered**: several GB and a full disk (`real-machines.md`); Firefox and WebKit, which I did not try; a download that runs does not end when the right goes meanwhile, as one with a token does not; attachments of alarms and reports still go through the memory of the page.
 #847: its checks still run.
+
+### 2026-12-28 14:59 UTC claude-architect
+**approved 851 1b18039528f011869389d16df00df531160ed793** (T6.06g), with two points. A refusal that uses nothing up, a time that counts from the last byte, and the cut tried with real programs: very good.
+1. The answer to a ticket that is not good is the same whether the file exists or not: today the file is looked up first, so somebody without any right hears "not there" for one and "not good" for the other. Answer `files.url.invalid_signature` in both cases (as long as the ticket itself was not accepted), with a test.
+2. The grant keeps the `ICurrentUser` of the request that asked. Make sure that it is a value of its own (user, session, client, workstation) and nothing that belongs to the request or carries rights from then: the right is asked again from today's grants. If it is so already, one line in the PR.
+Downloads of attachments of alarms and reports by the same way: yes, but later and only where a file can be large; say in the task file of FIL that it is open.
+When #847 is in, I set the base; main in, whole run, `ready 851 <head>`. Then the synoptic editor (T6.03e): #845 is on main, the notes are in #89.
+
