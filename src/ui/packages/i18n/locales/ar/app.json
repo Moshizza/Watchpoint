@@ -4842,7 +4842,8 @@
           "done": "التجربة: الخطوة {number}، تمت{times, plural, one {} other {، # مرات}}",
           "failed": "التجربة: الخطوة {number}، فشلت{times, plural, one {} other {، # مرات}}",
           "unfinished": "التجربة: الخطوة {number}، لم تنتهِ{times, plural, one {} other {، # مرات}}"
-        }
+        },
+        "eventsUnread": "لا يمكن قراءة أحداث الماضي: {reason}"
       }
     }
   },

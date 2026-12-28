@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { problem } from '@watchpoint/operation/testing';
 import { expectNoUntranslatedText } from '@watchpoint/testing';
 import { describe, expect, it } from 'vitest';
 import type { AutomationRecord } from './automations/automationTypes.ts';
@@ -1144,6 +1145,47 @@ describe('the test panel', () => {
       ask: { outcome: 'succeeded', answer: 'yes' },
       lock: { outcome: 'timedOut' },
     });
+  });
+
+  it('AUT-U-072 a time by hand is one of the zone of the user, as the events beside it', async () => {
+    const written = {
+      ...real.document,
+      nodes: [{ id: 'done', type: 'end', message: 'At {{trigger.time}}' }],
+      edges: [],
+    };
+    // Neither the zone of this machine nor UTC, whatever the machine has.
+    const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const [zone, moment] =
+      here === 'Asia/Tokyo'
+        ? ['America/New_York', '2026-02-01T04:30:00.000Z']
+        : ['Asia/Tokyo', '2026-01-31T14:30:00.000Z'];
+    const { bodies, panel, user } = await open(() => real.quiet, {
+      automations: [{ ...forced, document: written }],
+      timeZone: zone,
+    });
+    const time = await panel.findByLabelText('time');
+    expect(panel.getByText(zone)).toBeDefined();
+    fireEvent.change(time, { target: { value: '2026-01-31T23:30' } });
+    await user.click(panel.getByRole('button', { name: 'Test' }));
+    await waitFor(() => {
+      expect(bodies).toHaveLength(1);
+    });
+    expect(bodies[0]?.['trigger']).toEqual({ time: moment });
+  });
+
+  it('AUT-U-071 events that cannot be read are not said to be none', async () => {
+    const none = 'In the last 7 days no event that you may see could have started it.';
+    let shown = await open(() => real.quiet, {
+      routes: { 'GET /api/v1/events': () => problem(403, 'common.forbidden') },
+    });
+    expect(await shown.panel.findByText(/^The events of the past cannot be read: ./)).toBeDefined();
+    expect(shown.panel.queryByText((text) => plain(text) === none)).toBeNull();
+    // A test by hand is still there.
+    expect(shown.panel.getByRole<HTMLButtonElement>('button', { name: 'Test' }).disabled).toBe(false);
+    shown.h.unmount();
+
+    shown = await open(() => real.quiet, { routes: { 'GET /api/v1/events': () => ({ items: [], nextCursor: null }) } });
+    expect(await shown.panel.findByText((text) => plain(text) === none)).toBeDefined();
   });
 
   it('AUT-U-073 the result: steps with their time, way and effect, how it ended, and what was supposed', async () => {

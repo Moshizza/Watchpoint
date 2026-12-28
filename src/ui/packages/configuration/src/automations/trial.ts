@@ -1,3 +1,4 @@
+import { parseLocalInputString } from '@watchpoint/ui';
 import type { Problem } from '../shared/configApi.ts';
 import type { AutomationDocument } from './automationTypes.ts';
 import type { StepNode } from './flow.ts';
@@ -156,6 +157,8 @@ export function triggerBody(
   fields: readonly StartField[],
   values: Readonly<Record<string, string>>,
   device: string | undefined,
+  /** A time is what a clock in the zone of the user shows, as the events beside it are. */
+  timeZone: string,
 ): Record<string, unknown> {
   const body: Record<string, unknown> = device === undefined ? {} : { device };
   for (const { name, type } of fields) {
@@ -163,7 +166,7 @@ export function triggerBody(
     if (text === '') {
       continue;
     }
-    const at = type === 'timestamp' ? new Date(text) : undefined;
+    const at = type === 'timestamp' ? parseLocalInputString(text, timeZone) : undefined;
     const value =
       type === 'bool'
         ? text === 'true'

@@ -4842,7 +4842,8 @@
           "done": "Test: step {number}, done{times, plural, one {} other {, # times}}",
           "failed": "Test: step {number}, failed{times, plural, one {} other {, # times}}",
           "unfinished": "Test: step {number}, not finished{times, plural, one {} other {, # times}}"
-        }
+        },
+        "eventsUnread": "The events of the past cannot be read: {reason}"
       }
     }
   },

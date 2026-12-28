@@ -62,7 +62,7 @@ function usePastEvents(document: AutomationDocument) {
     enabled: kinds.length > 0,
     retry: false,
   });
-  return kinds.length === 0 ? undefined : (events.data ?? []);
+  return kinds.length === 0 ? undefined : events;
 }
 
 /** One value of the start, by its type. */
@@ -74,6 +74,7 @@ function StartValue(props: {
 }) {
   const t = useT('app');
   const id = useId();
+  const timeZone = useUserTimeZone();
   const { field, value, messages, onChange } = props;
   const name = field.name.startsWith('parameters.') ? field.name.slice('parameters.'.length) : field.name;
   const label = field.required === true ? `${name} *` : name;
@@ -124,6 +125,7 @@ function StartValue(props: {
           ))}
         </select>
       )}
+      {field.type === 'timestamp' ? <span className="text-xs text-wp-text-muted">{timeZone}</span> : null}
       <FieldProblems messages={messages} />
     </div>
   );
@@ -281,7 +283,8 @@ export function TestPanel(props: {
   const { api } = useOperation();
   const { id, document, tested, outdated, onTested } = props;
   const { payloadOf, fieldOf } = useAutomationModel(document);
-  const past = usePastEvents(document);
+  const pastEvents = usePastEvents(document);
+  const past = pastEvents?.data ?? [];
   const sampleId = useId();
   const [sample, setSample] = useState('');
   const [device, setDevice] = useState<string | undefined>(undefined);
@@ -296,7 +299,7 @@ export function TestPanel(props: {
 
   const kind = isMembers(document['trigger']) ? textOf(document['trigger']['kind']) : '';
   // An event that no longer fits the start of the automation is not sent.
-  const chosen = past?.find((event) => event.id === sample);
+  const chosen = past.find((event) => event.id === sample);
   const fields = startFields(document, payloadOf, fieldOf);
   const decided = allSteps(document).flatMap((step) => {
     const possible = choicesAt(step);
@@ -315,7 +318,7 @@ export function TestPanel(props: {
         document,
         steps,
         ...(chosen === undefined
-          ? { trigger: triggerBody(fields, values, deviceTriggers.includes(kind) ? device : undefined) }
+          ? { trigger: triggerBody(fields, values, deviceTriggers.includes(kind) ? device : undefined, timeZone) }
           : { sampleRecordId: chosen.id }),
       },
       {
@@ -349,7 +352,7 @@ export function TestPanel(props: {
     <div className="flex flex-col gap-3 text-sm">
       <p>{t('config.automations.test.text')}</p>
       <p className="text-wp-text-muted">{t('config.automations.test.real')}</p>
-      {past === undefined ? null : (
+      {pastEvents === undefined ? null : (
         <div className="flex flex-col gap-1">
           <label htmlFor={sampleId} className="font-medium">
             {t('config.automations.test.start')}
@@ -373,9 +376,15 @@ export function TestPanel(props: {
               </option>
             ))}
           </select>
-          <p className="text-xs text-wp-text-muted">
-            {t(past.length === 0 ? 'config.automations.test.noEvents' : 'config.automations.test.events', { days })}
-          </p>
+          {pastEvents.isPending ? null : pastEvents.isError ? (
+            <p className="text-xs text-wp-state-alarm-fg">
+              {t('config.automations.test.eventsUnread', { reason: errorText(pastEvents.error).title })}
+            </p>
+          ) : (
+            <p className="text-xs text-wp-text-muted">
+              {t(past.length === 0 ? 'config.automations.test.noEvents' : 'config.automations.test.events', { days })}
+            </p>
+          )}
           <FieldProblems messages={messagesAt('/sampleRecordId')} />
         </div>
       )}

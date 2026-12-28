@@ -4842,7 +4842,8 @@
           "done": "Essai : étape {number}, terminée{times, plural, one {} other {, # fois}}",
           "failed": "Essai : étape {number}, échouée{times, plural, one {} other {, # fois}}",
           "unfinished": "Essai : étape {number}, non terminée{times, plural, one {} other {, # fois}}"
-        }
+        },
+        "eventsUnread": "Les événements passés ne peuvent pas être lus : {reason}"
       }
     }
   },
