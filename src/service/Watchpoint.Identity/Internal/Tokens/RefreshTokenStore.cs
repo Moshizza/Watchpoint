@@ -12,8 +12,8 @@ namespace Watchpoint.Identity.Internal.Tokens;
 /// <summary>Manages refresh token generation, hashing (SHA-256), rotation, and reuse detection (spec IDN §6.3).</summary>
 internal sealed class RefreshTokenStore : IDisposable
 {
-    /// <summary>How long after its rotation a token of the web client is taken for that of another tab, and not for a stolen one (spec IDN §6.3).</summary>
-    internal static readonly TimeSpan OtherTab = TimeSpan.FromSeconds(10);
+    /// <summary>How long after its rotation a token sent again by the same client counts as a request of the same moment: it gets nothing and ends nothing (spec IDN §6.3).</summary>
+    internal static readonly TimeSpan SameMoment = TimeSpan.FromSeconds(10);
 
     private readonly IDbContextFactory<IdentityDbContext> _dbFactory;
     private readonly ISessionRegistry _sessionRegistry;
@@ -68,7 +68,7 @@ internal sealed class RefreshTokenStore : IDisposable
     }
 
     /// <summary>Rotates an existing refresh token, issuing a new one and detecting reuse (spec IDN §6.3).</summary>
-    public Task<Result<(string NewToken, DateTimeOffset NewExpiresAt, Session Session)>> RotateRefreshTokenAsync(
+    public Task<Result<(string NewToken, DateTimeOffset NewExpiresAt, Session Session, bool Repeated)>> RotateRefreshTokenAsync(
         string presentedToken,
         ClientContext client,
         CancellationToken ct) =>
@@ -78,8 +78,9 @@ internal sealed class RefreshTokenStore : IDisposable
     /// Rotates an existing refresh token. The token is validated and claimed first (one refresh at a time per token;
     /// an already rotated token is a reuse), then <paramref name="admit"/> decides (user and admission checks), and
     /// the token is rotated only when it allows: a refusal leaves the token as it was (spec IDN §6.3).
+    /// <c>Repeated</c> says that the token of before was taken again, because the answer with its successor was lost.
     /// </summary>
-    public async Task<Result<(string NewToken, DateTimeOffset NewExpiresAt, Session Session)>> RotateRefreshTokenAsync(
+    public async Task<Result<(string NewToken, DateTimeOffset NewExpiresAt, Session Session, bool Repeated)>> RotateRefreshTokenAsync(
         string presentedToken,
         ClientContext client,
         Func<Session, CancellationToken, Task<Result>>? admit,
@@ -93,7 +94,7 @@ internal sealed class RefreshTokenStore : IDisposable
         var presentedHash = ComputeHash(presentedToken);
 
         // Two refreshes with the same token must not both rotate it (that would fork the token family and hide a
-        // theft): the second one sees rotated_at set and takes the reuse path (spec IDN §6.3).
+        // theft): the second one sees rotated_at set (spec IDN §6.3).
         var gate = _rotationLocks[(int)((uint)string.GetHashCode(presentedHash, StringComparison.Ordinal) % (uint)_rotationLocks.Length)];
         await gate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -106,7 +107,7 @@ internal sealed class RefreshTokenStore : IDisposable
         }
     }
 
-    private async Task<Result<(string NewToken, DateTimeOffset NewExpiresAt, Session Session)>> RotateCoreAsync(
+    private async Task<Result<(string NewToken, DateTimeOffset NewExpiresAt, Session Session, bool Repeated)>> RotateCoreAsync(
         string presentedHash,
         ClientContext client,
         Func<Session, CancellationToken, Task<Result>>? admit,
@@ -115,19 +116,40 @@ internal sealed class RefreshTokenStore : IDisposable
         var now = _clock.GetUtcNow();
 
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var tokenEntity = await db.RefreshTokens.AsTracking().FirstOrDefaultAsync(r => r.TokenHash == presentedHash, ct).ConfigureAwait(false);
 
-        if (tokenEntity is null)
+        // The token and its successor in one statement: read one after the other, a refresh of another node in between would look like a reuse.
+        var found = await db.RefreshTokens.AsTracking().Where(r => r.TokenHash == presentedHash)
+            .LeftJoin(db.RefreshTokens.AsTracking(), r => r.ReplacedByHash, n => n.TokenHash, (r, n) => new { Token = r, Successor = n })
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+
+        if (found is null)
         {
             return IdentityErrors.RefreshInvalid();
         }
 
-        // Reuse detection: already rotated token presented -> revoke the whole session
+        var tokenEntity = found.Token;
+
+        // Reuse detection: already rotated token presented -> revoke the whole session. Not so for the client of the session
+        // when another request was first a moment ago, or when the answer with the successor was lost.
+        RefreshTokenEntity? lost = null;
         if (tokenEntity.RotatedAt is { } rotatedAt)
         {
-            return now - rotatedAt <= OtherTab && await IsOpenWebSessionAsync(db, tokenEntity.SessionId, client, ct).ConfigureAwait(false)
-                ? IdentityErrors.RefreshSuperseded()
-                : await ReuseDetectedAsync(tokenEntity.SessionId, ct).ConfigureAwait(false);
+            if (!await IsOpenSessionOfAsync(db, tokenEntity.SessionId, client, ct).ConfigureAwait(false))
+            {
+                return await ReuseDetectedAsync(tokenEntity.SessionId, ct).ConfigureAwait(false);
+            }
+
+            // The tabs of a browser share one cookie, so there the new token may even have been used by then.
+            lost = found.Successor is { RotatedAt: null } unused ? unused : null;
+            if (now - rotatedAt <= SameMoment && (lost is not null || (client.Kind == ClientKind.Web && tokenEntity.ReplacedByHash is not null)))
+            {
+                return IdentityErrors.RefreshSuperseded();
+            }
+
+            if (lost is null || now > tokenEntity.ExpiresAt)
+            {
+                return await ReuseDetectedAsync(tokenEntity.SessionId, ct).ConfigureAwait(false);
+            }
         }
 
         // Check token expiration
@@ -179,6 +201,13 @@ internal sealed class RefreshTokenStore : IDisposable
         var newHash = ComputeHash(newToken);
         var newExpiresAt = CalculateExpiration(now, session);
 
+        // The successor that nobody used ends with the same write. It has no replacement, so it is never a token of before:
+        // presented later, it is a reuse. Its rotated_at also decides between two nodes, and against its own use.
+        if (lost is not null)
+        {
+            lost.RotatedAt = now;
+        }
+
         // Mark old token rotated and link to replacement
         tokenEntity.RotatedAt = now;
         tokenEntity.ReplacedByHash = newHash;
@@ -197,20 +226,17 @@ internal sealed class RefreshTokenStore : IDisposable
         }
         catch (StorageException ex) when (ex.Error.Code.Value == "storage.concurrency.conflict")
         {
-            // rotated_at is a concurrency token: another node rotated this token between the read and the write.
-            return session.ClientKind == ClientKind.Web ? IdentityErrors.RefreshSuperseded() : await ReuseDetectedAsync(tokenEntity.SessionId, ct).ConfigureAwait(false);
+            // rotated_at is a concurrency token: another request rotated the token, or its successor, between the read and the write.
+            return IdentityErrors.RefreshSuperseded();
         }
 
-        return (newToken, newExpiresAt, session);
+        return (newToken, newExpiresAt, session, lost is not null);
     }
 
-    /// <summary>
-    /// The tabs of a browser share one cookie, so two of them can send the same token at the same moment. The later one gets nothing and the session goes on;
-    /// it comes again with the new cookie. The same token after <see cref="OtherTab"/> is a reuse, as for every client.
-    /// </summary>
-    private async Task<bool> IsOpenWebSessionAsync(IdentityDbContext db, SessionId id, ClientContext client, CancellationToken ct) =>
+    /// <summary>Whether the session is alive and belongs to this client: same instance and same kind.</summary>
+    private async Task<bool> IsOpenSessionOfAsync(IdentityDbContext db, SessionId id, ClientContext client, CancellationToken ct) =>
         (await _sessionRegistry.GetAsync(id, ct).ConfigureAwait(false)).TryGetValue(out var session, out _)
-        && session.ClientKind == ClientKind.Web && client.Kind == ClientKind.Web
+        && session.ClientKind == client.Kind
         && string.Equals(session.ClientInstanceId, client.ClientInstanceId, StringComparison.Ordinal)
         && session.RevokedAt is null && !_sessionRegistry.IsRevoked(id)
         && !await db.Sessions.AnyAsync(s => s.Id == id && s.RevokedAt != null, ct).ConfigureAwait(false);
