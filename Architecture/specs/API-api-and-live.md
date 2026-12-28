@@ -208,7 +208,7 @@ cancelled`, progress (0–100 + message key), result (JSON or file id), errors; 
   there, so nobody writes them by hand (API-I-030, with the exceptions in `AnswersToName`: files and images, and until T1.27 is through the operations that are still
   to do). What a converter writes as a text (ids, dates, durations, paths, versions: `ApiTextType`) is a string in the document; a `WpValue` is `{ k, v }`.
 - **What is named is true**: every test host of the API compares each JSON answer with the named type (`Watchpoint.Testing.Api`): a field the type does not have, one that
-  is missing, a null where the type says never, or another status. The answer becomes a 500 that says what differs, so the test that asked fails (API-U-109). A test
+  is missing, a null where the type says never, or another status. The answer becomes a 500 that says what differs, so the test that asked fails (API-U-110). A test
   project that hosts the API compiles `Module/AnswerTypesModule.cs`; nothing else switches it on.
 
 ## 6. System endpoints (owned by API)

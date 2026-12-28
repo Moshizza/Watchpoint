@@ -24,7 +24,7 @@ public sealed class AnswerTypesTests
     [InlineData("/body", HttpStatusCode.InternalServerError, "GET /body answers 200 with JSON, but names no type for it")]
     [InlineData("/empty", HttpStatusCode.InternalServerError, "GET /empty answers 200 without a body, but names Named")]
     [InlineData("/refused", HttpStatusCode.NotFound, "")]
-    public async Task API_U_109_A_test_host_refuses_an_answer_that_is_not_what_the_endpoint_names(string path, HttpStatusCode status, string body)
+    public async Task API_U_110_A_test_host_refuses_an_answer_that_is_not_what_the_endpoint_names(string path, HttpStatusCode status, string body)
     {
         await using var host = await ApiHost.StartAsync(app =>
         {
