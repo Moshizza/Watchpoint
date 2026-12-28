@@ -43,7 +43,7 @@ internal sealed class AlarmActionIdentity(IAlarmRuleStore store, ILogger<AlarmAc
     public const string SettingKey = "Alarms:ActionIdentity";
 
     /// <summary>The login of the Script user.</summary>
-    public const string Login = "alarm-actions";
+    public const string Login = BuiltInUsers.AlarmActions;
 
     /// <summary>The display name of the Script user.</summary>
     public const string DisplayName = "Alarm actions";

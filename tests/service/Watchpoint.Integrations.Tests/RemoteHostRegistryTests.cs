@@ -8,6 +8,7 @@ using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Integrations.Internal.Hosting;
 using Watchpoint.Integrations.Internal.Storage;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Text;
 
@@ -321,13 +322,53 @@ public sealed class RemoteHostRegistryTests : IAsyncDisposable
         (await other.DeleteAsync(HostId.From(host), Admin, Ct)).Error.Code.Value.ShouldBe(HostingErrors.HostInUse);
     }
 
+    /// <summary>A report writes the row it has read: a deletion in between must not be undone by it.</summary>
+    [Theory]
+    [InlineData("the report is being stored when the host is deleted")]
+    [InlineData("the report comes after the deletion")]
+    public async Task IHO_U_079_A_late_report_does_not_bring_a_deleted_host_back(string when)
+    {
+        var feed = new HostRegistryFeed();
+        var slow = new SlowReports(_hosts);
+        await using var registry = new HostRegistry(feed, slow, _time, NullLogger<HostRegistry>.Instance, null, _remote, _pairing, () => _connections, _audit);
+        await registry.StartAsync(Ct);
+        var host = await PairAsync("H1", registry: registry);
+        _remote.Set(host, HostState.Ready, version: "1.0.0");
+
+        Task<Result> deletion;
+        if (when.StartsWith("the report is", StringComparison.Ordinal))
+        {
+            feed.OnHostEvent(host.ToString("D"), string.Empty, HostState.Ready, new HostTimelineEvent(_time.GetUtcNow(), "ready", "session open"));
+            await slow.Reporting.Task.WaitAsync(Ct);
+            deletion = registry.DeleteAsync(HostId.From(host), Admin, Ct);
+            var waits = !deletion.IsCompleted;
+            slow.Go.SetResult();
+            waits.ShouldBeTrue("one after the other");
+        }
+        else
+        {
+            slow.Go.SetResult();
+            deletion = registry.DeleteAsync(HostId.From(host), Admin, Ct);
+            (await deletion).IsSuccess.ShouldBeTrue();
+            feed.OnHostEvent(host.ToString("D"), string.Empty, HostState.Ready, new HostTimelineEvent(_time.GetUtcNow(), "ready", "session open"));
+        }
+
+        (await deletion).IsSuccess.ShouldBeTrue();
+        feed.OnHostEvent(host.ToString("D"), string.Empty, HostState.Unavailable, new HostTimelineEvent(_time.GetUtcNow(), "disconnected", "session ended"));
+        await registry.DisposeAsync(); // Everything reported is taken before.
+
+        registry.All.ShouldBeEmpty();
+        registry.Credential(host).ShouldBeNull();
+        (await _hosts.EventsAsync(host, DateTimeOffset.MinValue, DateTimeOffset.MaxValue, Ct)).ShouldBeEmpty("no timeline without its host");
+    }
+
     private HostRegistry NewRegistry() =>
         new(new HostRegistryFeed(), _hosts, _time, NullLogger<HostRegistry>.Instance, null, _remote, _pairing, () => _connections, _audit);
 
-    private async Task<Guid> PairAsync(string thumbprint, string? previous = null)
+    private async Task<Guid> PairAsync(string thumbprint, string? previous = null, HostRegistry? registry = null)
     {
         var id = Guid.CreateVersion7();
-        var added = await _registry.AddRemoteAsync(new HostRow(id, HostRegistry.RemoteKind, LocalizedName.Of("host " + thumbprint), true, "machine-" + thumbprint, null)
+        var added = await (registry ?? _registry).AddRemoteAsync(new HostRow(id, HostRegistry.RemoteKind, LocalizedName.Of("host " + thumbprint), true, "machine-" + thumbprint, null)
         {
             CertThumbprint = thumbprint,
             CertPreviousThumbprint = previous,
@@ -348,14 +389,49 @@ public sealed class RemoteHostRegistryTests : IAsyncDisposable
 
         public IReadOnlyList<RemoteHostSnapshot> Hosts => [.. _snapshots.Values];
 
-        public void Set(Guid host, HostState state, DateTimeOffset? since = null) =>
-            _snapshots[host] = new RemoteHostSnapshot(host, state, []) { UnavailableSince = state == HostState.Ready ? null : since };
+        public void Set(Guid host, HostState state, DateTimeOffset? since = null, string? version = null) =>
+            _snapshots[host] = new RemoteHostSnapshot(host, state, []) { Version = version, UnavailableSince = state == HostState.Ready ? null : since };
 
         public IConnector CreateConnector(Guid hostId, IsolatedConnectorSpec spec) => throw new NotSupportedException();
 
         public RemoteHostSnapshot? Find(Guid hostId) => _snapshots.GetValueOrDefault(hostId);
 
         public void Disconnect(Guid hostId, string reason) => Disconnects.Add((hostId, reason));
+    }
+
+    /// <summary>The store of the hosts, which keeps a report until the test lets it go.</summary>
+    private sealed class SlowReports(InMemoryHostRepository inner) : IHostRepository
+    {
+        public TaskCompletionSource Reporting { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Go { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task ReportAsync(Guid id, string? version, string? os, string? arch, DateTimeOffset? lastSeen, CancellationToken ct)
+        {
+            Reporting.TrySetResult();
+            await Go.Task.WaitAsync(ct);
+            await inner.ReportAsync(id, version, os, arch, lastSeen, ct);
+        }
+
+        public Task<IReadOnlyList<HostRow>> ListAsync(CancellationToken ct) => inner.ListAsync(ct);
+
+        public Task<HostRow> EnsureAsync(HostRow row, CancellationToken ct) => inner.EnsureAsync(row, ct);
+
+        public Task<HostRow?> UpdateAsync(Guid id, LocalizedName name, bool enabled, Guid? backupHost, long expectedVersion, CancellationToken ct) =>
+            inner.UpdateAsync(id, name, enabled, backupHost, expectedVersion, ct);
+
+        public Task<bool> AddAsync(HostRow row, CancellationToken ct) => inner.AddAsync(row, ct);
+
+        public Task SetCertificateAsync(Guid id, string? thumbprint, DateTimeOffset? notAfter, string? previousThumbprint, CancellationToken ct) =>
+            inner.SetCertificateAsync(id, thumbprint, notAfter, previousThumbprint, ct);
+
+        public Task<bool> DeleteAsync(Guid id, CancellationToken ct) => inner.DeleteAsync(id, ct);
+
+        public Task AppendEventsAsync(IReadOnlyList<HostEventRow> events, CancellationToken ct) => inner.AppendEventsAsync(events, ct);
+
+        public Task<IReadOnlyList<HostEventRow>> EventsAsync(Guid id, DateTimeOffset from, DateTimeOffset to, CancellationToken ct) => inner.EventsAsync(id, from, to, ct);
+
+        public Task<int> PurgeEventsAsync(DateTimeOffset before, CancellationToken ct) => inner.PurgeEventsAsync(before, ct);
     }
 
     private sealed class RecordingAudit : IAuditSink

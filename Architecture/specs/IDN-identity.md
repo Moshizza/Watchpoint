@@ -101,6 +101,7 @@ Rules:
 | U8 | Changing, deleting or setting the password of an **administrator** or a **break-glass** account needs an enabled administrator as acting user (else `identity.user.admin_required`, audited `Denied`); a change without acting user is the system. In `UserDirectory`, so every caller (API, CFG, rights copy, group bulk actions) is held to it; the rights copy of a non-administrator always leaves administrators out (RGT §8) |
 | U9 | Setting **another** user's password, and changing another user's `AuthSource`, `ExternalId` or `ExternalProvider`, needs an enabled administrator too (same error and audit): these take over an account and its rights. Creating a user with a password stays `config.users.edit`; one's own password (`auth/change-password`, change token) is unaffected; giving the same values again is no change |
 | U10 | **Restoring** a deleted account (the same id, by a published configuration, §4.1) needs an enabled administrator, whoever it was: the rights stored for its id come back with it |
+| U11 | A `Script` user is never an administrator (`identity.user.script_administrator` at `/administrator`), whoever asks and by whichever way: it acts with nobody signing in, so with the rights it was given and no more |
 
 ```csharp
 public interface IUserDirectory
@@ -513,7 +514,7 @@ the creation fails (e.g. the password of the variable does not meet the policy) 
 | `POST /api/v1/auth/change-password` | access token or `changeToken` | `{ current?, new }` |
 | `GET /api/v1/auth/me` | access token | Current user, session, `idleLock`, effective permissions summary (RGT, M3) |
 | `GET /api/v1/users`, `GET /api/v1/users/{id}` | `config.users.view` (M1: administrator) | User JSON (below); the detail adds `mfaEnrolled` and an `ETag` (T3.14) |
-| `POST /api/v1/users`, `PATCH /api/v1/users/{id}`, `DELETE /api/v1/users/{id}` | `config.users.edit` (M1: administrator) | Create: user JSON fields plus `login` and `displayName` (required), `password?`, `mustChangePassword?` → `201` with `Location` and `ETag`. PATCH (If-Match): a field left out keeps its value, `null` clears `email`, `phone`, `timeZone`, `validFrom`, `validUntil` (`UserClearFields`); `login` and unknown fields → field error `/<name>`; `timeZone` must be a known zone; `validUntil` after `validFrom`; `sessionPolicy` minimums 0 / 1 / 1 (T3.14). PATCH and DELETE of an administrator or break-glass account, and a PATCH of another user's `authSource`, `externalId` or `externalProvider`, need an administrator (U8, U9: `403 identity.user.admin_required`) |
+| `POST /api/v1/users`, `PATCH /api/v1/users/{id}`, `DELETE /api/v1/users/{id}` | `config.users.edit` (M1: administrator) | Create: user JSON fields plus `login` and `displayName` (required), `password?`, `mustChangePassword?`; `kind` `person` (default), `template` or `script`; a script user also needs `config.rights.edit` and takes no `password` and no `authSource` but `none` → `201` with `Location` and `ETag`. PATCH (If-Match): a field left out keeps its value, `null` clears `email`, `phone`, `timeZone`, `validFrom`, `validUntil` (`UserClearFields`); `login` and unknown fields → field error `/<name>`; `timeZone` must be a known zone; `validUntil` after `validFrom`; `sessionPolicy` minimums 0 / 1 / 1 (T3.14). PATCH and DELETE of an administrator or break-glass account, and a PATCH of another user's `authSource`, `externalId` or `externalProvider`, need an administrator (U8, U9: `403 identity.user.admin_required`) |
 | `POST /api/v1/users/{id}/password` | `config.users.edit`, and an administrator for another user (U9) | Admin reset `{ password, mustChange }` (`mustChange` defaults to `true`; empty password → field `/password`) → `204`; a non-administrator → `403 identity.user.admin_required` |
 | `POST /api/v1/users/{id}/unlock` | `config.users.edit` | `204`; unknown user `404` |
 | `GET /api/v1/sessions?user=` or `?all=true` | access token; other users' sessions `admin.sessions.view` | Active sessions (`ISessionManagement`): neither → the caller's, `user` → that user's, `all=true` → every user's (both → field `/query/all`); each item has `side` (`operation` \| `configuration`, MNT §5) (T3.14) |
@@ -853,6 +854,7 @@ public interface IWorkstationService
 | `identity.provider.users_affected` | Unprocessable | Warning of a publish that disables or deletes a provider (§4.1): args `count` |
 | `identity.user.self_change_forbidden` | Forbidden | U4 |
 | `identity.user.admin_required` | Forbidden | U5 |
+| `identity.user.script_administrator` | Validation | U11 |
 | `identity.password.too_short` / `too_long` / `invalid_characters` / `too_simple` / `contains_login` / `breached` / `reused` / `incorrect` | Validation | field errors |
 | `identity.directory.unavailable` | Unavailable | No LDAP server of the provider answered (§8) |
 | `identity.oidc.state_invalid` / `token_invalid` / `provider_error` | Unauthenticated | No detail (§9) |
