@@ -11,6 +11,8 @@ export interface LiveClientOptions {
   onStatus?: (status: LiveStatus) => void;
   /** The server ended the stream for good (`sessionRevoked`, `signedInElsewhere`, `networkNotAllowed`, `maintenance`): sign out or show the maintenance screen. */
   onClosing?: (reason: string) => void;
+  /** The connection is too slow: the node dropped updates and sends a fresh snapshot (API §8.6). */
+  onSlow?: () => void;
   /** Connection factory (tests); defaults to the SignalR connection with the MessagePack protocol. */
   createConnection?: (request: ConnectionRequest) => HubConnectionLike;
   /** Clock in epoch milliseconds (tests); defaults to `Date.now`. */
@@ -60,6 +62,12 @@ export interface LiveClient {
    * (API §8.6), so that what was read over REST is read again. Returns the way to stop.
    */
   onRightsChanged?(listener: () => void): () => void;
+  /**
+   * Ends the subscriptions of these topics on the server until `resume`, also those opened in the meantime (WEB §6: a hidden
+   * tab). Their subscribers get `onResync('paused')`, so that nothing old is shown as current, and a fresh snapshot afterwards.
+   */
+  pause(topics: readonly string[]): void;
+  resume(): void;
 }
 
 interface WireError {
@@ -130,6 +138,8 @@ interface Entry {
   lastHealAt: number;
   subscribed: boolean;
   closed: boolean;
+  /** The topic is paused: nothing is asked and nothing that still arrives counts. */
+  paused: boolean;
 }
 
 const renewalFraction = 0.8;
@@ -174,6 +184,7 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
   /** The connection a reconnect loop runs for. */
   let reconnecting: HubConnectionLike | undefined;
   let outOfOrderResyncs = 0;
+  let pausedTopics: ReadonlySet<string> = new Set();
   const rightsListeners = new Set<() => void>();
   let rightsTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -215,6 +226,9 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
   };
 
   const subscribeEntry = async (entry: Entry, resume: boolean): Promise<void> => {
+    if (entry.paused) {
+      return;
+    }
     const resumeFrom = resume && !entry.needsSnapshot && entry.lastSequence > 0 ? entry.lastSequence : null;
     entry.resuming = resumeFrom !== null;
     if (resumeFrom === null) {
@@ -226,6 +240,9 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
       const result = await invoke<SubscribeResult>('Subscribe', request(entry, resumeFrom));
       const resuming = entry.resuming;
       entry.resuming = false;
+      if (entry.paused) {
+        return; // Paused since: the server was told already.
+      }
       if (result.Error) {
         entry.subscribed = false;
         entry.handlers.onError?.(toApiError(result.Error));
@@ -244,7 +261,7 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     } catch (cause) {
       entry.subscribed = false;
       entry.resuming = false;
-      if (!stopped) {
+      if (!stopped && !entry.paused) {
         entry.handlers.onError?.(
           cause instanceof ApiError ? cause : new ApiError({ status: 0, code: 'api.live.subscribe_failed' }),
         );
@@ -379,7 +396,7 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     on('Snapshot', (message) => {
       const wireMessage = message as SnapshotWire;
       const entry = entries.get(wireMessage.SubscriptionId);
-      if (entry === undefined || entry.closed) {
+      if (entry === undefined || entry.closed || entry.paused) {
         return;
       }
       if (wireMessage.Chunk === 0) {
@@ -404,7 +421,7 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     on('Delta', (message) => {
       const wireMessage = message as DeltaWire;
       const entry = entries.get(wireMessage.SubscriptionId);
-      if (entry === undefined || entry.closed) {
+      if (entry === undefined || entry.closed || entry.paused) {
         return;
       }
       if (wireMessage.Sequence <= entry.lastSequence) {
@@ -427,8 +444,11 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
         rightsChanged();
       }
       const entry = entries.get(wireMessage.SubscriptionId);
-      if (entry === undefined || entry.closed) {
+      if (entry === undefined || entry.closed || entry.paused) {
         return;
+      }
+      if (wireMessage.Reason === 'overflow') {
+        options.onSlow?.();
       }
       entry.lastSequence = 0;
       entry.pending.clear();
@@ -586,6 +606,7 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
         lastHealAt: 0,
         subscribed: false,
         closed: false,
+        paused: pausedTopics.has(topic),
       };
       entries.set(entry.id, entry);
       if (status === 'connected') {
@@ -624,6 +645,40 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     },
     get outOfOrderResyncs() {
       return outOfOrderResyncs;
+    },
+    pause(topics: readonly string[]) {
+      pausedTopics = new Set(topics);
+      for (const entry of entries.values()) {
+        if (entry.paused || !pausedTopics.has(entry.topic)) {
+          continue;
+        }
+        entry.paused = true;
+        entry.subscribed = false;
+        entry.resuming = false;
+        entry.lastSequence = 0;
+        entry.positionFromDelta = false;
+        entry.needsSnapshot = false;
+        entry.pending.clear();
+        entry.nextChunk = 0;
+        clearTimeout(entry.healTimer);
+        entry.healTimer = undefined;
+        if (status === 'connected') {
+          // Also when its Subscribe has no answer yet: the server takes the calls of a connection in their order.
+          void invoke('Unsubscribe', entry.id).catch(() => undefined);
+        }
+        entry.handlers.onResync('paused');
+      }
+    },
+    resume() {
+      pausedTopics = new Set();
+      for (const entry of entries.values()) {
+        if (entry.paused) {
+          entry.paused = false;
+          if (status === 'connected') {
+            void subscribeEntry(entry, false);
+          }
+        }
+      }
     },
     onRightsChanged(listener: () => void) {
       rightsListeners.add(listener);

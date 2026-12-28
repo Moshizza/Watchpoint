@@ -16,6 +16,8 @@
     "connecting": "Connecting",
     "reconnecting": "Reconnecting",
     "disconnected": "Disconnected",
+    "tooMany": "This session has live data in as many tabs as it may. Close another one to see live data here.",
+    "slow": "The connection is slow. Some updates are grouped.",
     "lastUpdateAt": "Last update at {time}"
   },
   "nav": {
@@ -928,6 +930,16 @@
     "tabs": "Tabs",
     "closeTab": "Close tab",
     "newTab": "New tab",
+    "split": {
+      "label": "Panels side by side",
+      "1": "One panel",
+      "2": "Two panels",
+      "4": "Four panels"
+    },
+    "toggleNavigator": "Open or close the navigator",
+    "toggleContext": "Open or close the selection details",
+    "smallScreen": "This screen is small for Watchpoint. A tablet or a computer shows more at once.",
+    "closeNotice": "Close the notice",
     "navigator": "Navigator",
     "context": "Selection details",
     "live": {
@@ -1410,6 +1422,11 @@
       "unmute": "Unmute",
       "enable": "Click to enable alarm sounds"
     },
+    "notify": {
+      "label": "Browser notifications for alarms while this tab is hidden",
+      "blocked": "The browser blocks notifications from this site. Allow them in the browser's settings for the site.",
+      "unsupported": "This browser shows no notifications here."
+    },
     "popup": {
       "notification": "{band} alarm: {title}"
     },
@@ -1783,6 +1800,8 @@
     },
     "locks": {
       "heldBy": "Being edited by {user} since {since}: read only.",
+      "elsewhere": "Read only: this object is open in another window of yours.",
+      "goOn": "Go on here",
       "missing": "Read only: this object could not be reserved for you. It is tried again.",
       "takeOver": "Take over",
       "takeOverTitle": "Take over the lock?",
@@ -4229,10 +4248,9 @@
       "fileStoreNotThisDatabase": "The file directory does not belong to this database: nothing is collected or checked. Check the database connection and that the disk is mounted; the log names the setting that accepts it.",
       "fileSweepHeld": "Many stored files are unknown to the database and are kept. Check the database; the log names the setting that removes them.",
       "fileCopiesDiskFull": "This node takes no more copies of the site's files: the free space on its disk is at the reserve. Free or add disk space.",
-      "fileCopiesTooLarge": "Files too large to be sent between the nodes: {count}. They stay on the node that has them. Give the event log servers more disk space or raise Cluster:FileTransportBytes.",
       "fileCopiesUnreachable": "The nodes have not been able to send each other files for some minutes: new files are on one node only. Check the event log servers and their disk space.",
       "filesAlone": "{count, plural, one {# file is} other {# files are}} on one node only: lost if that node is lost. The other nodes copy them when the node that has them runs and there is disk space.",
-      "filesLarge": "{count, plural, one {# file is} other {# files are}} larger than 1 GB: they are not copied and stay on the node that stored them. Include the file directory of that node in the backup.",
+      "filesLarge": "{count, plural, one {# file larger than 1 GB is} other {# files larger than 1 GB are}} on one node only: another node gets such a file when somebody reads it there. Include the file directory of every node in the backup.",
       "filesUnknown": "{count, plural, one {# content on the disks belongs} other {# contents on the disks belong}} to no file in the database: removed from {until} on. After restoring an older backup of the database, restore what is missing before then.",
       "filesPurgesWait": "{count, plural, one {# deleted file is} other {# deleted files are}} still on the disk of {node}: removed when it runs again.",
       "filesPurgesRemoved": "{node} was removed, but its disk still has {count, plural, one {# deleted file} other {# deleted files}}. Erase that disk, then acknowledge the removal of the node.",
@@ -4810,5 +4828,24 @@
     "notInView": "not in view",
     "alarms": "{count, plural, one {# alarm} other {# alarms}}",
     "faults": "{count, plural, one {# fault} other {# faults}}"
+  },
+  "video": {
+    "title": "Video",
+    "live": "Live video of {camera}",
+    "connecting": "Connecting…",
+    "waiting": "Trying again…",
+    "retry": "Try again",
+    "transport": {
+      "webrtc": "Live",
+      "mse": "Live, a little later than now"
+    },
+    "causes": {
+      "interrupted": "The video was interrupted.",
+      "still": "The picture stood still.",
+      "rightLost": "You may not watch this camera any more.",
+      "signedOut": "You were signed out.",
+      "cameraGone": "This camera was removed or is switched off in Watchpoint.",
+      "failed": "The video cannot be shown."
+    }
   }
 }

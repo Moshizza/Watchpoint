@@ -333,6 +333,24 @@ describe('live client', () => {
     expect(seen.deltas.at(-1)).toMatchObject({ delta: ['after'], sequence: 6 });
   });
 
+  it('UIC-U-083 a node that dropped updates is told once for each time, another resync is not that', async () => {
+    const hub = new FakeHub();
+    const onSlow = vi.fn();
+    const client = createLiveClient({
+      url: 'https://wp.test',
+      auth: stubAuth(),
+      createConnection: hub.factory,
+      onSlow,
+    });
+    await client.start();
+    client.subscribe('devices', {}, recorder().handlers);
+    await vi.advanceTimersByTimeAsync(0);
+    hub.push('Resync', { SubscriptionId: 's1', Reason: 'rightsChanged' });
+    expect(onSlow).not.toHaveBeenCalled();
+    hub.push('Resync', { SubscriptionId: 's1', Reason: 'overflow' });
+    expect(onSlow).toHaveBeenCalledTimes(1);
+  });
+
   it('UIC-U-064 a subscription ended because the right was lost is reported and not asked for again', async () => {
     const { hub, client } = setup();
     await client.start();

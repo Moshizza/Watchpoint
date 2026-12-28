@@ -43,7 +43,7 @@ public sealed record SoftLockChange(SoftLockChangeKind Kind, SoftLock Lock, User
 /// </summary>
 public interface ILockService
 {
-    /// <summary>Takes the lock of an object for <c>Configuration:SoftLockDuration</c> (30 min). The holder taking it again renews it.</summary>
+    /// <summary>Takes the lock of an object for <c>Configuration:SoftLockDuration</c> (30 min). The holder taking it again gets it under a new id, with its start; the old id is gone.</summary>
     /// <param name="obj">The object.</param>
     /// <param name="user">The user (needs the edit permission of the type).</param>
     /// <param name="ct">The cancellation token.</param>
@@ -53,14 +53,14 @@ public interface ILockService
     /// <summary>Extends a lock that has not expired.</summary>
     /// <param name="lockId">The lock.</param>
     /// <param name="ct">The cancellation token.</param>
-    /// <returns>The lock with its new expiry, or <c>config.lock.not_found</c> when it expired, was released or was broken.</returns>
+    /// <returns>The lock with its new expiry, or <c>config.lock.not_found</c> when it expired, was released, broken or taken again by its holder.</returns>
     Task<Result<SoftLock>> RenewAsync(Guid lockId, CancellationToken ct);
 
     /// <summary>Gives a lock back; nothing happens when it is gone already.</summary>
     /// <param name="lockId">The lock.</param>
     /// <param name="ct">The cancellation token.</param>
-    /// <returns>A task.</returns>
-    Task ReleaseAsync(Guid lockId, CancellationToken ct);
+    /// <returns><see langword="false"/> when there was no such lock.</returns>
+    Task<bool> ReleaseAsync(Guid lockId, CancellationToken ct);
 
     /// <summary>Gets the lock of an object, if one is held and not expired.</summary>
     /// <param name="obj">The object.</param>

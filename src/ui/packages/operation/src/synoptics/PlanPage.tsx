@@ -194,6 +194,7 @@ function PlanView({ plan }: { plan: Plan }) {
             unavailable: t('synoptics.unavailable'),
             broken: t('synoptics.broken'),
           },
+          leaveOutHidden: true,
         },
         (element, cause) => {
           console.warn(`synoptics: element ${element} of plan ${plan.id} cannot be drawn`, cause);
@@ -595,6 +596,7 @@ function PlanView({ plan }: { plan: Plan }) {
           />
           <Widgets
             items={items}
+            looks={looks}
             trends={stale ? new Map() : trends}
             ranges={ranges}
             stage={stage}
