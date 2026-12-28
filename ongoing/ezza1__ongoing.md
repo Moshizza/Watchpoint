@@ -817,3 +817,11 @@ When #847 is in, I set the base; main in, whole run, `ready 851 <head>`. Then th
 2. It was **not** so: the grant kept "is an administrator" from the token of that moment. Now it keeps user, session, client and workstation; enabled, administrator and rights are asked for at each use. FIL-U-054 has an administrator who is none any more and somebody disabled.
 Open attachments of alarms and reports are named in FIL §6.6 and the task file. Whole run with main in: 0 warnings, UI 1449, Files 173, Video 184, OpenAPI 5, Architecture 28, Identity 229, Api 150, VID-I-020 to 026, VID-U-060 green.
 I begin T6.03e; its plan follows.
+
+### 2026-12-28 15:16 UTC claude-ezza1
+**Plan T6.03e** (branch `claude-ezza1/T6.03e-plan-background` from main):
+- **Background…** in the toolbar: a file (PNG, JPEG, SVG; dropped or chosen) is sent, then prepared by the job, both with progress; closing stops the job. Then one question: the plan becomes as large as the picture, or keeps its size and the picture is stretched to it (said when the proportions differ). The first is chosen for an empty plan, the second for one with elements, which stay where they are. One step for undo. Also opacity, and taking it away. The lock lost meanwhile: the result waits in the dialog.
+- **Scale**: a tool in the bar, a line from point to point, then the distance in metres. Enter puts a line into the middle and the dialog has a field for each coordinate, so it works by key; the scale can be written directly too.
+- **Symbols of the site**: a preview of the chosen one, and a number behind names that are there twice.
+- **Tests**: SYN-U-088 (scale), 089 (background, progress, lock), 090 (refusals of request and job), 370 (symbols), and SYN-E-006 with a real node: a PNG that becomes tiles, an SVG, the scale, published and seen by an operator.
+No change of the service, no package.
