@@ -331,34 +331,181 @@ public sealed class FileCopyTests : IDisposable
     }
 
     [Fact]
-    public async Task FIL_U_038_A_file_larger_than_the_way_is_left_out_and_said_and_holds_up_no_other()
+    public async Task FIL_U_038_A_file_larger_than_the_way_comes_in_pieces_and_holds_up_no_other()
     {
-        _way.Capacity = 300;
-        var old = await _a.PutAsync(Png(200, 1));
-        List<string> large = [];
-        for (var i = 0; i < 5; i++)
+        (_a.Copies.PieceBytes, _b.Copies.PieceBytes, _way.Capacity) = (100, 100, 250);
+        var bytes = Png(950, 1);
+        var large = await _a.PutAsync(bytes);
+        await _b.Copies.StepAsync(Ct);
+        await _a.Copies.StepAsync(Ct);
+        _h.Clock.Advance(TimeSpan.FromMinutes(1));
+        var small = await _a.PutAsync(Png(90, 2));
+        for (var i = 0; i < 40 && !File.Exists(_b.PathOf(large)); i++)
         {
-            _h.Clock.Advance(TimeSpan.FromMinutes(1));
-            large.Add((await _a.PutAsync(Png(400, (byte)(10 + i)))).Sha256);
+            await _b.Copies.StepAsync(Ct);
+            await _a.Copies.StepAsync(Ct);
+            _way.Objects.Values.Sum(o => o.Length).ShouldBeLessThanOrEqualTo(250);
         }
 
+        (await File.ReadAllBytesAsync(_b.PathOf(large), Ct)).ShouldBe(bytes);
+        _way.Sent.Where(s => s != small.Sha256).ShouldBe(Enumerable.Range(0, 10).Select(i => $"{large.Sha256}.{i}"), "each piece once");
+        _way.Sent.IndexOf(small.Sha256).ShouldBeInRange(0, 5);
         await SettleAsync(_a, _b);
-
-        _way.Sent.ShouldBe([old.Sha256]);
-        (_b.Status.CopiesTooLarge, _b.Status.CopyProblem).ShouldBe((5, null));
-        await using (var db = await _h.Factory.CreateDbContextAsync(Ct))
-        {
-            (await db.Blobs.CountAsync(b => b.WantedAt != null, Ct)).ShouldBe(0, "nobody is asked for what cannot come");
-        }
-
-        // The bucket is made again with more room.
-        _way.Capacity = 10_000;
-        _h.Clock.Advance(FileCopies.LookAllAfter);
-        await SettleAsync(_a, _b);
+        _way.Objects.ShouldBeEmpty();
+        _b.Pieces().ShouldBeEmpty();
         _h.Clock.Advance(TimeSpan.FromMinutes(1));
         await SettleAsync(_a, _b);
-        _way.Sent.Skip(1).ShouldBe(large, ignoreOrder: true);
-        (_b.Status.CopiesTooLarge, await _b.Copies.CountMissingAsync(Ct)).ShouldBe((0, 0));
+        (await _b.Copies.CountMissingAsync(Ct)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task CLU_U_080_A_large_file_is_copied_when_somebody_reads_it_on_another_node_and_not_before()
+    {
+        foreach (var node in new[] { _a, _b })
+        {
+            (node.Copies.PieceBytes, node.Copies.UnaskedBytes) = (100, 500);
+        }
+
+        var bytes = Png(950, 1);
+        var large = await _a.PutAsync(bytes);
+        await SettleAsync(_a, _b);
+        _way.Sent.ShouldBeEmpty();
+
+        // Too large for the disk: the reader hears that it is elsewhere, and the small ones go on.
+        _b.Disk.Free = 900;
+        var small = await _a.PutAsync(Png(200, 2));
+        (await _b.Store.OpenAsync(large.Id, null, Ct)).Error.Code.Value.ShouldBe(FileErrors.BlobElsewhere);
+        await SettleAsync(_a, _b);
+        File.Exists(_b.PathOf(small)).ShouldBeTrue();
+        _b.Status.CopyProblem.ShouldBeNull();
+        _b.Disk.Free = 10_000;
+
+        // The reader gives up after a while; the pieces come all the same, also when the node that has them is away for a time.
+        _way.Sent.Clear();
+        var read = _b.Copies.FetchMissingAsync(large.Sha256, Ct).AsTask();
+        while (_way.Sent.Count < 3)
+        {
+            await _b.Copies.StepAsync(Ct);
+            await _a.Copies.StepAsync(Ct);
+        }
+
+        _h.Clock.Advance(FileCopies.FetchTimeout);
+        (await read).ShouldBeNull();
+        _way.Running.Remove(_a.Id);
+        _h.Clock.Advance(FileCopies.LookAllAfter);
+        await SettleAsync(_b);
+        _way.Running.Add(_a.Id);
+        await SettleAsync(40, _a, _b);
+
+        await using var content = (await _b.Store.OpenAsync(large.Id, null, Ct)).Value;
+        content.Stream.Length.ShouldBe(bytes.Length);
+        (await File.ReadAllBytesAsync(_b.PathOf(large), Ct)).ShouldBe(bytes);
+        _way.Sent.Count(s => s.StartsWith(large.Sha256, StringComparison.Ordinal)).ShouldBeLessThanOrEqualTo(11, "nothing that came is sent again, but what was on the way");
+    }
+
+    [Fact]
+    public async Task FIL_U_050_Pieces_that_are_half_lost_or_together_wrong_come_again()
+    {
+        (_a.Copies.PieceBytes, _b.Copies.PieceBytes) = (100, 100);
+        var bytes = Png(350, 1);
+        var file = await _a.PutAsync(bytes);
+        await _b.Copies.StepAsync(Ct);
+        await _a.Copies.StepAsync(Ct);
+
+        // Half a piece, then a longer one.
+        foreach (var wrong in new[] { bytes[..50], bytes[..101] })
+        {
+            _way.Objects[file.Sha256 + ".0"] = wrong;
+            await _b.Copies.StepAsync(Ct);
+            _way.Objects.ShouldBeEmpty("it is taken away, so that it is sent again");
+            await _a.Copies.StepAsync(Ct);
+        }
+
+        // The first piece came; the disk loses it.
+        await _b.Copies.StepAsync(Ct);
+        await _a.Copies.StepAsync(Ct);
+        _b.Pieces().ShouldHaveSingleItem();
+        File.Delete(_b.Pieces().Single());
+        await _b.Copies.StepAsync(Ct);
+        (await WantedPieceAsync(file)).ShouldBe(0);
+
+        // A piece of the right length with other bytes shows only at the end.
+        await _a.Copies.StepAsync(Ct);
+        _way.Objects[file.Sha256 + ".0"] = new byte[100];
+        for (var i = 0; i < 4; i++)
+        {
+            await _b.Copies.StepAsync(Ct);
+            File.Exists(_b.PathOf(file)).ShouldBeFalse();
+            await _a.Copies.StepAsync(Ct);
+        }
+
+        _b.Pieces().ShouldBeEmpty();
+        await SettleAsync(_a, _b);
+        (await File.ReadAllBytesAsync(_b.PathOf(file), Ct)).ShouldBe(bytes);
+        _way.Objects.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task FIL_U_051_A_node_whose_large_content_is_damaged_finds_it_when_the_pieces_were_wrong()
+    {
+        var c = new Node(_h, _way, "c");
+        foreach (var node in new[] { _a, _b, c })
+        {
+            node.Copies.PieceBytes = 100;
+        }
+
+        // Two nodes have it, one of them damaged; the third gets pieces of either.
+        _way.Running.Remove(c.Id);
+        var bytes = Png(950, 1);
+        var file = await _a.PutAsync(bytes);
+        await SettleAsync(40, _a, _b);
+        var damaged = bytes.ToArray();
+        damaged[^1] ^= 1;
+        await File.WriteAllBytesAsync(_b.PathOf(file), damaged, Ct);
+        _way.Running.Add(c.Id);
+
+        // Only the damaged one sends, until it reads its own.
+        _way.Running.Remove(_a.Id);
+        await SettleAsync(60, _b, c);
+        File.Exists(c.PathOf(file)).ShouldBeFalse();
+        _way.Running.Add(_a.Id);
+        for (var i = 0; i < 4; i++)
+        {
+            await SettleAsync(40, _a, _b, c);
+            _h.Clock.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        (await File.ReadAllBytesAsync(c.PathOf(file), Ct)).ShouldBe(bytes);
+        (await File.ReadAllBytesAsync(_b.PathOf(file), Ct)).ShouldBe(bytes, "it asked for it itself");
+    }
+
+    [Fact]
+    public async Task FIL_U_052_Pieces_that_nobody_asks_for_any_more_are_removed()
+    {
+        (_a.Copies.PieceBytes, _b.Copies.PieceBytes) = (100, 100);
+        var file = await _a.PutAsync(Png(350, 1));
+        await _b.Copies.StepAsync(Ct);
+        await _a.Copies.StepAsync(Ct);
+        await _b.Copies.StepAsync(Ct);
+        await _b.Collector.RunAsync(Ct);
+        _b.Pieces().ShouldHaveSingleItem("it still comes");
+
+        await using (var db = await _h.Factory.CreateDbContextAsync(Ct))
+        {
+            await db.Files.Where(f => f.Id == file.Id.Value).ExecuteUpdateAsync(s => s.SetProperty(f => f.State, (short)FileState.Deleted), Ct);
+        }
+
+        _h.Clock.Advance(FileCopies.LookAllAfter);
+        await SettleAsync(_a, _b);
+        _way.Objects.ShouldBeEmpty();
+        await _b.Collector.RunAsync(Ct);
+        _b.Pieces().ShouldBeEmpty();
+    }
+
+    private async Task<int> WantedPieceAsync(Watchpoint.Files.Contracts.FileInfo file)
+    {
+        await using var db = await _h.Factory.CreateDbContextAsync(Ct);
+        return await db.Blobs.Where(b => b.Node == _b.Id.Value && b.Sha256 == file.Sha256).Select(b => b.WantedPiece).SingleAsync(Ct);
     }
 
     [Fact]
@@ -498,6 +645,8 @@ public sealed class FileCopyTests : IDisposable
         }
 
         public string PathOf(Watchpoint.Files.Contracts.FileInfo file) => Path.Combine(Directory, "blobs", file.Sha256[..2], file.Sha256[2..4], file.Sha256);
+
+        public string[] Pieces() => System.IO.Directory.Exists(Path.Combine(Directory, "pieces")) ? System.IO.Directory.GetFiles(Path.Combine(Directory, "pieces")) : [];
 
         public string[] TempFiles() => System.IO.Directory.Exists(Path.Combine(Directory, "tmp")) ? System.IO.Directory.GetFiles(Path.Combine(Directory, "tmp")) : [];
     }

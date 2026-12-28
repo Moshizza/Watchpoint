@@ -98,6 +98,7 @@ export interface LiveClient {
   start(): Promise<void>;
   stop(): Promise<void>;
   subscribe<TItem, TDelta>(topic: string, filter: unknown, handlers: SubscriptionHandlers<TItem, TDelta>): LiveSubscription;
+  pause(topics: readonly string[]): void; resume(): void;
   status: LiveStatus;
   serverTimeOffsetMs: number;             // from Ping
   outOfOrderResyncs: number;              // diagnostics: fresh snapshots asked for after an out-of-order delta
@@ -121,7 +122,10 @@ Behaviour:
   (`RenewToken`), so an app may call it on every change of the session. Another session replaces the connection and closes
   the one before. After a first connect that failed, `start()` makes a new one.
 - `createSessionLive` runs the live client for an app: started with the session, stopped with it, and a first connection that
-  failed is tried again every 5 s; until then the status is `disconnected`.
+  failed is tried again every 5 s; until then the status is `disconnected`. `onTooMany` says that the session has the most live
+  connections it may have (409, API §8.7).
+- `pause(topics)` ends the subscriptions of these topics on the server until `resume()`, also those opened in the meantime:
+  `onResync('paused')`, then a fresh snapshot afterwards (WEB §6: a hidden tab).
 - On reconnect, re-subscribes every active subscription with `ResumeFrom = lastSequence`.
 - Ignores deltas with sequence ≤ the last snapshot; one ≤ the last applied delta was overtaken, so the client subscribes
   again for a fresh snapshot, with a back-off (API §8.4, T1.25d). Applies snapshot chunks in order; on `Resync`,

@@ -16,6 +16,7 @@
     "connecting": "Connexion en cours",
     "reconnecting": "Reconnexion en cours",
     "disconnected": "Déconnecté",
+    "tooMany": "Cette session reçoit déjà les données en direct dans le nombre maximal d'onglets. Fermez-en un pour les voir ici.",
     "lastUpdateAt": "Dernière mise à jour à {time}"
   },
   "nav": {
@@ -1409,6 +1410,11 @@
       "muted": "Sons coupés jusqu'à {time}",
       "unmute": "Rétablir le son",
       "enable": "Cliquez pour activer les sons d'alarme"
+    },
+    "notify": {
+      "label": "Notifications du navigateur pour les alarmes lorsque cet onglet est masqué",
+      "blocked": "Le navigateur bloque les notifications de ce site. Autorisez-les dans les paramètres du navigateur pour ce site.",
+      "unsupported": "Ce navigateur n'affiche pas de notifications ici."
     },
     "popup": {
       "notification": "Alarme {band} : {title}"
@@ -4117,10 +4123,9 @@
       "fileStoreNotThisDatabase": "Le dossier des fichiers n'appartient pas à cette base de données : rien n'est nettoyé ni vérifié. Vérifiez la connexion à la base et que le disque est monté ; le journal indique le réglage qui l'accepte.",
       "fileSweepHeld": "De nombreux fichiers enregistrés sont inconnus de la base de données et sont conservés. Vérifiez la base ; le journal indique le réglage qui les supprime.",
       "fileCopiesDiskFull": "Ce nœud ne prend plus de copies des fichiers du site : l'espace libre de son disque est à la réserve. Libérez ou ajoutez de l'espace disque.",
-      "fileCopiesTooLarge": "Fichiers trop volumineux pour être envoyés entre les nœuds : {count}. Ils restent sur le nœud qui les a. Donnez plus d'espace disque aux serveurs du journal d'événements ou augmentez Cluster:FileTransportBytes.",
       "fileCopiesUnreachable": "Depuis quelques minutes, les nœuds ne peuvent plus s'envoyer de fichiers : les nouveaux fichiers ne sont que sur un seul nœud. Vérifiez les serveurs du journal d'événements et leur espace disque.",
       "filesAlone": "{count, plural, one {# fichier n'est} other {# fichiers ne sont}} que sur un seul nœud : perdus si ce nœud est perdu. Les autres nœuds les copient quand le nœud qui les a fonctionne et qu'il y a de l'espace disque.",
-      "filesLarge": "{count, plural, one {# fichier dépasse} other {# fichiers dépassent}} 1 Go : ils ne sont pas copiés et restent sur le nœud qui les a enregistrés. Incluez le dossier des fichiers de ce nœud dans la sauvegarde.",
+      "filesLarge": "{count, plural, one {# fichier de plus de 1 Go n'est} other {# fichiers de plus de 1 Go ne sont}} que sur un seul nœud : un autre nœud prend un tel fichier quand quelqu'un l'y lit. Incluez le dossier des fichiers de chaque nœud dans la sauvegarde.",
       "filesUnknown": "{count, plural, one {# contenu sur les disques n'appartient} other {# contenus sur les disques n'appartiennent}} à aucun fichier de la base de données : supprimés à partir du {until}. Après la restauration d'une sauvegarde plus ancienne de la base, restaurez avant cette date ce qui manque.",
       "filesPurgesWait": "{count, plural, one {# fichier supprimé est} other {# fichiers supprimés sont}} encore sur le disque de {node} : effacés quand il fonctionnera de nouveau.",
       "filesPurgesRemoved": "{node} a été retiré, mais son disque contient encore {count, plural, one {# fichier supprimé} other {# fichiers supprimés}}. Effacez ce disque, puis confirmez le retrait du nœud.",
@@ -4698,5 +4703,24 @@
     "notInView": "hors de la vue",
     "alarms": "{count, plural, one {# alarme} other {# alarmes}}",
     "faults": "{count, plural, one {# défaut} other {# défauts}}"
+  },
+  "video": {
+    "title": "Vidéo",
+    "live": "Vidéo en direct de {camera}",
+    "connecting": "Connexion…",
+    "waiting": "Nouvelle tentative…",
+    "retry": "Réessayer",
+    "transport": {
+      "webrtc": "Direct",
+      "mse": "Direct, avec un léger retard"
+    },
+    "causes": {
+      "interrupted": "La vidéo a été interrompue.",
+      "still": "L’image s’est figée.",
+      "rightLost": "Vous n’avez plus le droit de regarder cette caméra.",
+      "signedOut": "Vous avez été déconnecté.",
+      "cameraGone": "Cette caméra a été supprimée ou est désactivée dans Watchpoint.",
+      "failed": "La vidéo ne peut pas être affichée."
+    }
   }
 }
