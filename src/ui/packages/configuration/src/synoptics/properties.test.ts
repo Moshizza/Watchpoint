@@ -6,10 +6,17 @@ import { openDocument, type PlanDocument, type PlanElement } from './document.ts
 import { commonFields, fieldsOf, replaceElement, setField, valueOf } from './properties.ts';
 
 const documentOf = (elements: object[]) => openDocument(planContent('p1', elements)) as PlanDocument;
+interface Rule {
+  enum?: unknown[];
+  minimum?: number;
+  maximum?: number;
+  maxLength?: number;
+  properties?: Record<string, Rule>;
+}
 const { $defs } = JSON.parse(
   readFileSync(join(import.meta.dirname, '../../../../../../schemas/synoptic.schema.json'), 'utf8'),
 ) as {
-  $defs: Record<string, { properties: Record<string, { enum?: unknown[]; minimum?: number; maximum?: number }> }>;
+  $defs: Record<string, { properties: Record<string, Rule> }>;
 };
 
 describe('the properties of elements', () => {
@@ -19,10 +26,13 @@ describe('the properties of elements', () => {
     for (const type of types) {
       const known = $defs[`element-${type}`]?.properties ?? {};
       for (const field of fieldsOf({ id: 'e', layer: 'l', type } as PlanElement)) {
-        const rule = known[field.key];
+        const rule = (field.within === undefined ? known : known[field.within]?.properties)?.[field.key];
         expect(rule, `${type}.${field.key}`).toBeDefined();
         if (field.kind === 'choice') {
           expect(rule?.enum, `${type}.${field.key}`).toEqual(expect.arrayContaining([...field.choices]));
+        }
+        if (field.kind === 'line') {
+          expect(rule?.maxLength).toBe(field.most);
         }
         if (field.kind === 'number') {
           expect(rule?.minimum ?? -Infinity).toBeLessThanOrEqual(field.min);

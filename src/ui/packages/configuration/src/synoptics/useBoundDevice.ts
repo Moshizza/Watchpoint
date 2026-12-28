@@ -46,6 +46,14 @@ export function useBoundDevice(device: string | undefined) {
     () => (definition === undefined ? noProperties : new Map(Object.entries(typeInfoOf(definition).properties))),
     [definition],
   );
+  /** Those of which nothing is kept, so that they have no trend. */
+  const unrecorded = useMemo(
+    () =>
+      new Set(
+        Object.entries(definition?.properties ?? {}).flatMap(([path, p]) => (p.history?.mode === 'none' ? [path] : [])),
+      ),
+    [definition],
+  );
   /** The answer the viewer would give (spec SYN §4.2). */
   const judge = useCallback(
     (when: unknown): Now => {
@@ -68,6 +76,7 @@ export function useBoundDevice(device: string | undefined) {
     error: type.error ?? undefined,
     env,
     properties,
+    unrecorded,
     judge,
   };
 }

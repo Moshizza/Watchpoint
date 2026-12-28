@@ -79,6 +79,8 @@ export function DevicePick(props: {
   value: readonly string[];
   onChange(values: string[]): void;
   disabled?: boolean | undefined;
+  /** What it is called where not several devices are meant. */
+  label?: string;
 }) {
   const t = useT('app');
   const registry = useRegistryApi();
@@ -98,7 +100,7 @@ export function DevicePick(props: {
   return (
     <div className="flex flex-col gap-1" data-testid="scope-devices">
       <label htmlFor={searchId} className="font-medium">
-        {t('config.alarms.scope.devices')}
+        {props.label ?? t('config.alarms.scope.devices')}
       </label>
       <ul className="flex flex-wrap gap-2">
         {props.value.map((id) => (
@@ -126,6 +128,12 @@ export function DevicePick(props: {
         value={text}
         onChange={(event) => {
           setText(event.target.value);
+        }}
+        onKeyDown={(event) => {
+          // Enter searches here; it is not the end of the form around it.
+          if (event.key === 'Enter') {
+            event.preventDefault();
+          }
         }}
       />
       <ul className="flex flex-col">

@@ -21,7 +21,7 @@ import {
 import type { BoundDevice } from './useBoundDevice.ts';
 
 /** The name of a property or of one of its values in the language of the page, else as the type calls it. */
-function usePropertyText() {
+export function usePropertyText() {
   const text = useExpressionText();
   return (path: string, value?: string) => {
     const [capability, member] = path.split('.');

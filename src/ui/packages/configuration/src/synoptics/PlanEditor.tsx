@@ -24,6 +24,7 @@ import { LayerSelect } from './LayerSelect.tsx';
 import { LayersPanel } from './LayersPanel.tsx';
 import { rootsOf, type At } from './picking.ts';
 import { around, arranged, putDevices, symbolSize } from './placing.ts';
+import { LimitFields } from './LimitFields.tsx';
 import { asksFor, NewDialog } from './NewDialog.tsx';
 import { PlanDialog } from './PlanDialog.tsx';
 import { replaceElement } from './properties.ts';
@@ -76,6 +77,8 @@ export function PlanEditor(props: {
   /** What is changed in the dialog it was made in. */
   const [edited, setEdited] = useState<PlanElement>();
   const name = pick(document.name, culture);
+  const scale = (document.canvas as Readonly<Record<string, unknown>>)['scaleMetersPerUnit'];
+  const metersPerUnit = typeof scale === 'number' && scale > 0 ? scale : undefined;
 
   const act = useCallback(
     (label: string, command: Command, options?: Parameters<Session['act']>[2]) => {
@@ -302,6 +305,9 @@ export function PlanEditor(props: {
                 />
                 {single === undefined ? null : (
                   <>
+                    {single.type === 'gauge' || single.type === 'bar' ? (
+                      <LimitFields key={`${single.id} limits`} element={single} readOnly={locked} onChange={act} />
+                    ) : null}
                     <RulesPanel key={`${single.id} rules`} element={single} readOnly={locked} onChange={act} />
                     <GeometryFields key={single.id} element={single} item={item} readOnly={locked} onChange={act} />
                     <CornerFields key={`${single.id} corners`} element={single} readOnly={locked} onChange={act} />
@@ -368,6 +374,7 @@ export function PlanEditor(props: {
         <NewDialog
           element={unfinished}
           plan={document.id}
+          metersPerUnit={metersPerUnit}
           disabled={noTools}
           onAdd={(element) => {
             putNew(element);
@@ -382,6 +389,7 @@ export function PlanEditor(props: {
         <NewDialog
           element={edited}
           plan={document.id}
+          metersPerUnit={metersPerUnit}
           disabled={readOnly || changeable(document, [edited.id]).size === 0}
           changing
           onAdd={(element) => {

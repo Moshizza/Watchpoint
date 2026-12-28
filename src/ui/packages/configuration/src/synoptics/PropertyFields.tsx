@@ -21,6 +21,12 @@ interface FieldProps<Kind extends Field['kind']> {
   onSet(value: unknown): string | undefined;
 }
 
+/** Two that belong together: the first one is the lower. */
+const pairs = [
+  ['minZoom', 'maxZoom'],
+  ['min', 'max'],
+];
+
 /** What was written: a value, or why it is none. */
 type Read = { readonly value: unknown } | { readonly refused: string };
 
@@ -98,15 +104,40 @@ function NumberLine({ field, label, shared, disabled, onSet }: FieldProps<'numbe
         disabled={disabled}
         read={(text) => {
           const value = numberFrom(text);
-          return value === undefined || value / factor < field.min || value / factor > field.max
+          return value === undefined ||
+            value / factor < field.min ||
+            value / factor > field.max ||
+            (field.whole === true && !Number.isInteger(value))
             ? {
-                refused: t('config.synoptics.properties.refused.number', {
+                refused: t(`config.synoptics.properties.refused.${field.whole === true ? 'whole' : 'number'}`, {
                   min: field.min * factor,
                   max: field.max * factor,
                 }),
               }
             : { value: value / factor };
         }}
+        onSet={onSet}
+      />
+    </>
+  );
+}
+
+function TextLine({ field, label, shared, disabled, onSet }: FieldProps<'line'>) {
+  const id = useId();
+  const t = useT('app');
+  return (
+    <>
+      <label htmlFor={id}>{label}</label>
+      <Line
+        id={id}
+        shown={shared.mixed || typeof shared.value !== 'string' ? '' : shared.value}
+        mixed={shared.mixed}
+        disabled={disabled}
+        read={(text) =>
+          text.length > field.most
+            ? { refused: t('config.synoptics.properties.refused.long', { most: field.most }) }
+            : { value: text }
+        }
         onSet={onSet}
       />
     </>
@@ -253,6 +284,8 @@ function One(props: FieldProps<Field['kind']>) {
       return <CheckLine {...props} field={field} />;
     case 'location':
       return <LocationLine {...props} field={field} />;
+    case 'line':
+      return <TextLine {...props} field={field} />;
     case 'words':
       return <WordsLine {...props} field={field} />;
   }
@@ -273,14 +306,20 @@ export function PropertyFields(props: {
     return null;
   }
   const ids = elements.map((e) => e.id);
-  /** A zoom range that holds no zoom would hide the element for good. */
+  /** A zoom range that holds no zoom would hide the element for good, and between ends that are none nothing is shown. */
   const whyNot = (field: Field, value: unknown): string | undefined => {
-    if (field.key !== 'minZoom' && field.key !== 'maxZoom') {
+    const pair = pairs.find((keys) => keys.includes(field.key));
+    if (pair === undefined) {
       return undefined;
     }
+    const fields = commonFields(elements);
+    const [low, high] = pair.map((key) => fields.find((one) => one.key === key));
     const fits = elements.every((e) => {
-      const [min, max] = field.key === 'minZoom' ? [value, e.maxZoom] : [e.minZoom, value];
-      return num(min, 0) < num(max, Infinity);
+      const [min, max] = [low, high].map((one) => {
+        const { value: own } = valueOf([e], one) as { readonly value: unknown };
+        return one?.key === field.key ? (value ?? field.usual) : own;
+      });
+      return num(min, -Infinity) < num(max, Infinity);
     });
     return fits ? undefined : t(`config.synoptics.properties.refused.${others.length > 0 ? 'oneOfThem' : field.key}`);
   };

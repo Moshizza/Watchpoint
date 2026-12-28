@@ -8,7 +8,7 @@ const none: readonly string[] = [];
 
 /** The names of the devices on the plan, the same object while none of them changes: states change many times a second. */
 function useDeviceNames(elements: readonly PlanElement[]): string {
-  const key = [...new Set(elements.flatMap((e) => (e.type === 'device' ? (str(e.device) ?? []) : [])))].join();
+  const key = [...new Set(elements.flatMap((e) => str(e.device) ?? []))].join();
   const ids = useMemo(() => {
     const all = key === '' ? none : key.split(',');
     return all.length > maxDevices ? none : all;
