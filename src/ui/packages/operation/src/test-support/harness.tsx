@@ -140,7 +140,7 @@ export async function renderOperation(options: HarnessOptions = {}): Promise<Har
     fetch: server.fetch,
   });
   const auth = createAuthProvider(api, platform.tokenStore, {
-    kind: 'desktop',
+    kind: platform.kind,
     clientInstanceId: 'test',
     appVersion: '1',
   });

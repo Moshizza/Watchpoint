@@ -82,6 +82,7 @@
         "signInFailed": "فشل تسجيل الدخول",
         "signedOut": "تسجيل الخروج",
         "sessionRevoked": "إلغاء الجلسة",
+        "refreshRepeated": "تكرار تجديد الجلسة",
         "accountLocked": "قفل الحساب",
         "accountUnlocked": "فتح قفل الحساب",
         "passwordChanged": "تغيير كلمة المرور",

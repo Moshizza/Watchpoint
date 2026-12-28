@@ -45,15 +45,21 @@ function corners(shape: Shape): (readonly [number, number])[] {
   }
 }
 
-/** The box of an item in plan units, turned and scaled as it is placed. */
-export function boundsOf(item: DrawItem): Box {
-  const { x, y, rotation, scale } = item.placement;
+/** The box of an item's shapes, before it is placed. */
+export function ownBoundsOf(item: DrawItem): Box {
   const own = item.shapes.flatMap(corners);
   const xs = own.map((c) => c[0]);
   const ys = own.map((c) => c[1]);
+  return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
+}
+
+/** The box of an item in plan units, turned and scaled as it is placed. */
+export function boundsOf(item: DrawItem): Box {
+  const { x, y, rotation, scale } = item.placement;
+  const own = ownBoundsOf(item);
   const turn = (rotation * Math.PI) / 180;
-  const placed = [Math.min(...xs), Math.max(...xs)].flatMap((cx) =>
-    [Math.min(...ys), Math.max(...ys)].map((cy) => [
+  const placed = [own.left, own.right].flatMap((cx) =>
+    [own.top, own.bottom].map((cy) => [
       x + scale * (cx * Math.cos(turn) - cy * Math.sin(turn)),
       y + scale * (cx * Math.sin(turn) + cy * Math.cos(turn)),
     ]),
