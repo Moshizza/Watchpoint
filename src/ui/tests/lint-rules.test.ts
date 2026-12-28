@@ -50,3 +50,16 @@ it.each([
   expect(result?.messages.filter((message) => message.fatal)).toEqual([]);
   expect(result?.messages.filter((message) => message.ruleId === 'no-restricted-syntax')).toHaveLength(expected);
 });
+
+it.each([
+  ["import { configurationExtension } from '@watchpoint/configuration';", 1],
+  ["import '@watchpoint/configuration/parts';", 1],
+  ["import '../../../packages/configuration/src/index.ts';", 1],
+  ["import { editor } from 'monaco-editor';", 1],
+  ["import type { WatchpointDesktopBridge } from '@watchpoint/desktop/bridge';", 1],
+  ["import { OperationApp } from '@watchpoint/operation';", 0],
+])('WEB-U-002 the web client: %s', async (code, problems) => {
+  const eslint = new ESLint({ cwd: workspaceRoot });
+  const [result] = await eslint.lintText(code, { filePath: join(workspaceRoot, 'apps', 'web', 'src', 'probe.ts') });
+  expect(result?.messages.filter((m) => m.ruleId === 'no-restricted-imports')).toHaveLength(problems);
+});
