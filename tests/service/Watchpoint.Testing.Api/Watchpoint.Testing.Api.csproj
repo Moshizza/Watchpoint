@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The check that the endpoints answer what they name (Architecture/specs/API-api-and-live.md §5.7), for the test projects that host the API. -->
+  <PropertyGroup>
+    <RootNamespace>Watchpoint.Testing.Api</RootNamespace>
+  </PropertyGroup>
+
+  <!-- For the test projects: they compile it, this project does not. -->
+  <ItemGroup>
+    <Compile Remove="Module/**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Api/Watchpoint.Api.csproj" />
+    <ProjectReference Include="../Watchpoint.Testing/Watchpoint.Testing.csproj" />
+  </ItemGroup>
+
+</Project>

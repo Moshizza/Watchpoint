@@ -54,6 +54,8 @@
     <ProjectReference Include="../../../src/service/Watchpoint.Kernel.Testing/Watchpoint.Kernel.Testing.csproj" />
     <ProjectReference Include="../Watchpoint.Testing/Watchpoint.Testing.csproj" />
     <ProjectReference Include="../Watchpoint.Testing.Containers/Watchpoint.Testing.Containers.csproj" />
+    <ProjectReference Include="../Watchpoint.Testing.Api/Watchpoint.Testing.Api.csproj" />
+    <Compile Include="../Watchpoint.Testing.Api/Module/AnswerTypesModule.cs" Link="AnswerTypesModule.cs" />
   </ItemGroup>
 
   <!-- The node starts isolated hosts from integration-host/ (IHO §3). -->

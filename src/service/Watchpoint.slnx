@@ -109,6 +109,7 @@
     <Project Path="../../tests/service/Watchpoint.State.Tests/Watchpoint.State.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Storage.Certification/Watchpoint.Storage.Certification.csproj" />
     <Project Path="../../tests/service/Watchpoint.Storage.Tests/Watchpoint.Storage.Tests.csproj" />
+    <Project Path="../../tests/service/Watchpoint.Testing.Api/Watchpoint.Testing.Api.csproj" />
     <Project Path="../../tests/service/Watchpoint.Testing.Containers/Watchpoint.Testing.Containers.csproj" />
     <Project Path="../../tests/service/Watchpoint.Testing.Tests/Watchpoint.Testing.Tests.csproj" />
     <Project Path="../../tests/e2e/stage/Watchpoint.E2e.Stage.csproj" />

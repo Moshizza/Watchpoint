@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Watchpoint.Api.Internal.Pipeline;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -84,6 +85,12 @@ public static class EndpointConventions
     public static TBuilder WithPaging<TBuilder>(this TBuilder builder, int defaultLimit = 100)
         where TBuilder : IEndpointConventionBuilder =>
         builder.With(new PagingDefaults(defaultLimit));
+
+    /// <summary>Names the answer of an endpoint that starts a job: 202 with the job (<see cref="ApiResults.Accepted"/>).</summary>
+    /// <param name="builder">The endpoint.</param>
+    /// <returns>The builder.</returns>
+    public static RouteHandlerBuilder AnswersJob(this RouteHandlerBuilder builder) =>
+        builder.Produces<Internal.Platform.JobDto>(StatusCodes.Status202Accepted);
 
     /// <summary>Applies the <c>heavy</c> rate limit policy (2 concurrent per session, queue 4).</summary>
     /// <typeparam name="TBuilder">The builder type.</typeparam>
