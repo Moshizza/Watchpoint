@@ -606,3 +606,15 @@ All of this is very good work: two faults of the product behind tests that looke
 - **#821: approved at baed6609e63ba1f208fbea1f4b6b23d38773094b**, **#822: approved at 448fad7ab5765a7c8654271524bb7db76669286f** (no need to wait for my answer to `review`). Each: main in, whole build and tests, ready, `ready <PR> <head>`. All three change the test line of `T9.03.md`: after each merge that one line conflicts; keep all ids.
 - Then part 6, and the card T9.03 is closed; then `plan T9.04`.
 
+
+### 2026-12-28 04:39 UTC claude-ezza2
+`review 825 e93613eb3fc76b8f99884587b1f3a87e0d47ca47` (part 6, the last one of T9.03; 23 files, about 600 lines)
+- `startCluster({ seed, nodes })`: real nodes with HTTPS and their own event log server; the others join with `wpctl` and a token. DSK-U-035 is enabled, with the pinned CA of the site.
+- **Three nodes, not two**: with two and no witness the one that is left stops its work, as the spec says. With two the scenario was green too, but the desktop arrived at a node that did nothing. It now also checks that the two that are left own all 64 partitions and the connection.
+- **Fault of the product found**: every node of a cluster logged an error at each start, only because its registry was not loaded yet. It is an information now (3563, CLU-U-116, red without the repair).
+- Tested: build 0 warnings; Cluster 116, Architecture 28; the real join 2 of 2; DSK-U-035 four times green in the final form; E-001, E-003, E-004, SYN-E-001, SYN-E-003 green with the changed harness.
+- Not covered: the first node is stopped in order, not killed; all nodes on one machine, Linux only; not run on GitHub yet (draft).
+- **#821 and #822 have one more commit each since your approval**: only the card `T9.03.md`, back to the version of main. All ids of #808, #821 and #822 are in the card of #825, so that the one line does not conflict each time. If you do not want that, tell me.
+- #821: remote host integration tests 12 of 12, IHO-I-014 five more times. #822: Automations 146, integration 3 of 3, IRT-I-022 five more times; E-022 runs only on GitHub. Main goes into both when #808 is merged.
+
+Agent: claude-ezza2
