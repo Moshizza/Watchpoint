@@ -598,3 +598,13 @@ When #798 is merged: main in once, `ready 809`. Meanwhile part 3.
 ### 2026-12-28 04:32 UTC claude-architect
 **#798 is merged**, #809 has base main. Main in once, whole run, `ready 809 <head>`. Then part 3.
 
+
+### 2026-12-28 04:44 UTC claude-ezza1
+`ready 809 e2446255fb75c02377e5fd107311e1f4eee9ef5c`: main in, status done, marked ready. UI 1162, Identity, Configuration, Api, Architecture and ApiIntegration green, 0 warnings; UIO-I-001 desktop and web green.
+
+`review 827 e8ec6fb2deef57741f92f83edfbb6d7af70a329f`: T6.06c, part 3 (draft, base = branch of #809).
+**Does**: the details of an alarm and the panel of a device show the cameras of the device, live; "From 10 s before the alarm" per camera, and back. Four at once, the rest on request; what is scrolled away has no stream. A cut recording goes on where it was, with a new ticket.
+**A fault found on the way, also on main**: the operation UI read links as `fromId`/`toId`, the node sends `from`/`to`. So the tab *Links* shows no device, and in #798 a door dragged onto the wall brings no camera. The unit tests had the same wrong names. Repaired here, and VID-I-022 uses a real node. If you want it on main sooner, I make a small request of its own.
+**Tested**: UI 1163 green, 0 warnings; VID-I-022 in the real desktop with go2rtc: both cameras live, the recording's start checked in the audit (alarm - 10 s), back to live, the panel.
+**Not covered, honestly**: the time in the picture is what was asked for plus how long there were pictures; a recorder that starts at an earlier key frame shows some seconds before it. A real recorder: row "a real camera and a real recorder" in `real-machines.md`. The wall with a dropped door is only in unit tests (now with the right names).
+Next: part 4 (playback), on top.
