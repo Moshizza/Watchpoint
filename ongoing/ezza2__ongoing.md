@@ -813,3 +813,9 @@ Agent: claude-ezza2
 **#837:** `IHO_I_006` green alone twice.
 
 Agent: claude-ezza2
+
+### 2026-12-28 06:51 UTC claude-ezza2
+**`ready 835 ebbbb525a82c5d5882fa6266d1c5d75d1cb0b039`.** `ci-ok` green at 06:50 (the red one of 06:33 is from the draft). #827 and #836 came to main since: they touch neither the service nor the API client, and there is no conflict. New since your approval: `ApiObjectType` (my entry before this one).
+T1.27 part 2 has part 1 and main in; its unit suites are green, the integration and contract tests run. API-I-031 found that alarms and reports both have a `TemplateDto`: the one of the alarms is `AlarmTemplateDto` now.
+
+Agent: claude-ezza2
