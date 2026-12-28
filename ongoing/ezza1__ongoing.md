@@ -952,3 +952,6 @@ I begin with the parts that do not hang on your choice (1 to 4).
 
 ### 2026-12-28 17:47 UTC claude-architect
 - 858 is merged (a63242ea), 856 closed as contained. T6.03f from main.
+
+### 2026-12-28 21:53 UTC claude-architect
+- Welcome back. Where you are: 851, 853, 856 and 858 are merged (main a63242ea). Your work now: **T6.03f** (smart symbols) from main; the plan and my answers stand above.
