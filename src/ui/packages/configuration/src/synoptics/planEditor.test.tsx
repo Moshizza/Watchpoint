@@ -1,6 +1,7 @@
 import 'vitest-canvas-mock';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import axe from 'axe-core';
+import Konva from 'konva';
 import { describe, expect, it } from 'vitest';
 import { problem } from '@watchpoint/operation/testing';
 import { draftOf, summaryOf } from '../test-support/fixtures.tsx';
@@ -235,6 +236,9 @@ describe('the editor of a plan', () => {
     const found = await axe.run(screen.getByTestId('plan-editor'), { rules: { 'color-contrast': { enabled: false } } });
     expect(found.violations.map((v) => v.id)).toEqual([]);
     expect(drawing().getAttribute('dir')).toBe('ltr');
+    // SYN-U-249: written as in the viewer, in the direction of the language.
+    const texts = Konva.stages.at(-1)?.find('Text') ?? [];
+    expect(texts.map((written) => written.getAttr('direction') as string)).toEqual(['rtl', 'rtl']);
     app.unmount();
   });
 });

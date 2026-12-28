@@ -18,6 +18,17 @@ const ok = (body: unknown = {}) => body as object;
 /** Text without the bidi isolation marks around interpolated arguments. */
 const plain = (text: string | null | undefined) => (text ?? '').replace(/[\u2068\u2069]/g, '');
 
+describe('the draft bar', () => {
+  it('UIF-U-210 stays in sight under a page that is longer than the window', async () => {
+    await renderConfig({ initialEntries: ['/config/locations/l1'], draft: draftOf() });
+    await screen.findByTestId('draft-bar');
+    const footer = screen.getByTestId('config-footer');
+    // What sticks is a child of what scrolls: inside a box of its own it would go with that box.
+    expect(footer.parentElement?.className).toContain('overflow-y-auto');
+    expect(footer.className.split(' ')).toEqual(expect.arrayContaining(['sticky', 'bottom-0']));
+  });
+});
+
 describe('drafts', () => {
   it('UIF-U-005 DraftPicker creates and selects drafts, remembered per user', async () => {
     const user = userEvent.setup();

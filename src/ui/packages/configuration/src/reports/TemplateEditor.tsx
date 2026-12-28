@@ -14,6 +14,7 @@ import { member, setDocumentMember } from '../alarms/RuleSections.tsx';
 import { FieldProblems, ObjectEditor, type EditorParts } from '../forms/ObjectEditor.tsx';
 import { NameField } from '../registry/fields.tsx';
 import { PageError } from '../shared/ConfigPage.tsx';
+import { storedName } from '../shared/storedName.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { BlocksEditor, TemplateScopeContext } from './BlockEditor.tsx';
 import { Choice, OptionalName, OwnProblems, TextField } from './fields.tsx';
@@ -69,7 +70,7 @@ function TemplateForm(props: { parts: EditorParts; isNew: boolean; copy: string 
           ? undefined
           : copyTemplate(
               original.data.document,
-              (name) => t('config.reports.copyName', { name }),
+              (name) => storedName(t('config.reports.copyName', { name })),
               known.data.map((k) => k.key),
             );
   useEffect(() => {

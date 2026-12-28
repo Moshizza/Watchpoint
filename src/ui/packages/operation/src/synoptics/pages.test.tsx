@@ -199,6 +199,30 @@ describe('plan pages', () => {
     height.mockRestore();
   });
 
+  it.each([
+    ['ar', 'rtl'],
+    ['en', 'ltr'],
+  ] as const)(
+    'SYN-U-249 the texts of a plan are written in the direction of the language (%s)',
+    async (culture, to) => {
+      const app = await renderOperation({
+        routes,
+        signedIn: true,
+        culture,
+        initialEntries: ['/synoptics/p1'],
+        extensions: [synopticsExtension],
+      });
+      await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+      act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+      await waitFor(() => expect(Konva.stages.at(-1)?.find('Text').length).toBeGreaterThan(0));
+      const texts = Konva.stages.at(-1)?.find('Text') ?? [];
+      expect(new Set(texts.map((text) => text.getAttr('direction') as string))).toEqual(new Set([to]));
+      // The plan itself is not mirrored.
+      expect(screen.getByRole('application').getAttribute('dir')).toBe('ltr');
+      app.unmount();
+    },
+  );
+
   it('SYN-U-156 offers the plans in the navigator, as a screen and not as a journal', async () => {
     const app = await open('/explore', {
       'GET /api/v1/me/permissions': () => ({ permissions: ['operate.devices.view'] }),
