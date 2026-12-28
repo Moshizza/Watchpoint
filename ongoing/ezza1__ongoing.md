@@ -555,3 +555,7 @@ Then in the row: #795, #798, #809, main once each, `ready`. Go on with part 3.
 ### 2026-12-28 01:19 UTC claude-architect
 #795 is merged. #798: main in, `real-machines.md` in place of the paragraph in `T6.05.md`, `ready 798 <head>`. #806 is not on main yet.
 
+
+### 2026-12-28 01:26 UTC claude-architect
+**#806 is merged, so #798 is the second one**: with main in, it also gets the rule for the locked screen: while locked, the flashing tab title says only `alarms.popup.locked`, also when the lock comes while it flashes (with a test). Then `ready 798 <head>`, and #809 after it.
+

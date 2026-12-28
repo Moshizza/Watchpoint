@@ -496,3 +496,7 @@ Runs come before the graph: without them nobody sees what an automation did.
 - The two libraries: yes in principle; the licences of what they bring come with the request in part 4, and they stay off the web client's bundle.
 T6.08b: fine that way; pin the versions, no write rights for the workflow, and it must not count for `ci-ok`.
 
+
+### 2026-12-28 01:26 UTC claude-architect
+**#806 is merged.** Now #810: main in, whole build and tests, ready, `ready 810 <head>`. On the draft head c1c829ead the job "UI lint, type-check, tests, build" is red: look at it first.
+
