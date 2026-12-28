@@ -17,6 +17,11 @@ export interface StartClusterOptions {
   seed: string;
   /** How many nodes. */
   nodes: number;
+  /**
+   * The event log and the leases stay on the first node alone, as in the first seconds after the third one came: a scenario about a node
+   * that stops too early. Otherwise a cluster of three has three copies of them.
+   */
+  oneCopy?: boolean;
 }
 
 export interface RunningCluster {
@@ -32,13 +37,17 @@ let instance = 0;
 
 /**
  * Starts a cluster as a customer gets one (CLU §4.1): the first node has the database password as a secret, HTTPS and its own
- * event log server; every other one is installed, joins with `wpctl` and a token, and starts. Needs Linux: the nodes reach the
+ * event log server; every other one is installed, joins with `wpctl` and a token, and starts. It is ready when every node works
+ * and the event log has all its copies, so that a scenario may stop one of three. Needs Linux: the nodes reach the
  * database by the address of its container, because a database on `localhost` is not one for a second machine.
  */
 export async function startCluster(options: StartClusterOptions): Promise<RunningCluster> {
   instance += 1;
   const name = `e2e_${process.pid}_c${instance}`;
   const [host] = await Promise.all([databaseAddress(), createDatabase(name), fetchNatsServer()]);
+  const copies = options.oneCopy
+    ? { Cluster: { Enabled: true, Replicas: 1 }, Log: { MaxBytes: '1GB', Replicas: 1 } }
+    : {};
   const nodes: NodeProcess[] = [];
   const authorities = getCACertificates('default');
   const stop = async () => {
@@ -58,6 +67,7 @@ export async function startCluster(options: StartClusterOptions): Promise<Runnin
       },
       Cluster: { Enabled: true },
       Dev: { SeedFile: join(seedsDir, options.seed) },
+      ...copies,
     });
     nodes.push(first);
     await withInput([stageDll, 'secret', first.dataDir, 'database.default'], infra.postgres.password);
@@ -67,12 +77,12 @@ export async function startCluster(options: StartClusterOptions): Promise<Runnin
     setDefaultCACertificates([...authorities, pem]);
     const admin = await ApiDriver.signIn(adminLogin, adminPassword, first.url);
     for (let index = 1; index < options.nodes; index++) {
-      const node = await install(name, index, {});
+      const node = await install(name, index, copies);
       nodes.push(node);
       await joinCluster(node, first.url, await joinToken(admin));
       await node.start();
     }
-    await everyMemberActive(admin, options.nodes);
+    await complete(admin, options.nodes, options.nodes >= 3 && !options.oneCopy);
     return { nodes, ca: { pem, fingerprintSha256: new X509Certificate(pem).fingerprint256 }, stop };
   } catch (error) {
     await stop();
@@ -139,17 +149,25 @@ async function joinCluster(node: NodeProcess, address: string, token: string): P
   }
 }
 
-async function everyMemberActive(admin: ApiDriver, count: number): Promise<void> {
-  const deadline = Date.now() + 30_000;
-  let states: string[] = [];
+/**
+ * Every node works, and the event log has its copies on them. The nodes say both themselves: until health calls `cluster.copies` good, the
+ * first node is the only one with everything, and the others cannot go on without it (CLU §4.4).
+ */
+async function complete(admin: ApiDriver, count: number, withCopies: boolean): Promise<void> {
+  const deadline = Date.now() + 60_000;
+  let found = '';
   while (Date.now() < deadline) {
-    states = (await admin.get<{ members: { state: string }[] }>('/api/v1/cluster')).members.map((m) => m.state);
-    if (states.length === count && states.every((state) => state === 'active')) {
+    const { members } = await admin.get<{ members: { state: string }[] }>('/api/v1/cluster');
+    const { items } = await admin.get<{ items: { id: string; status: string }[] }>('/api/v1/health');
+    const active = members.filter((m) => m.state === 'active').length;
+    const copies = items.find((item) => item.id === 'cluster.copies')?.status;
+    if (active === count && (!withCopies || copies === 'ok')) {
       return;
     }
+    found = `${active} active members, cluster.copies ${copies}`;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  throw new Error(`the cluster has no ${count} active members within 30 s: ${states.join(', ')}`);
+  throw new Error(`the cluster of ${count} is not complete within 60 s: ${found}`);
 }
 
 /** The address of the database that is the same from every machine: the one of its container. */

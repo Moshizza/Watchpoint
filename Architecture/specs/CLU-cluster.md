@@ -221,7 +221,8 @@ stream or bucket has as many as there are servers for: 1 with one or two servers
   A question to the event log is asked again when nobody answers it or it is unavailable for now: a cluster without a leader for a moment drops it (CLU-I-032).
 - The positions of the durable consumers get their copies after the stream has its own; until then a copy is not complete and does not count.
 - A server that leaves never lowers them. A smaller setting does, at the next start.
-- With one copy, health says so (`cluster.copies`): if this server fails, the event log stops.
+- With one copy, health says so (`cluster.copies`): if this server fails, the event log stops. That is also so for some seconds after the third server came, until
+  the copies are complete: whoever stops the first server before health is good stops the event log until it is back. No answer is `Unknown`, not good.
 
 ### 4.5 The new node (T9.01b)
 

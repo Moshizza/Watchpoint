@@ -169,10 +169,10 @@ public sealed class CollectorTests
         var one = (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(1, [], Copies: 1)))))["cluster.copies"];
         (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, [])))))["cluster.versions"].Status.ShouldBe(HealthStatus.Ok);
         (one.Status, one.Message!.Key, one.Category).ShouldBe((HealthStatus.Warning, "health.messages.clusterOneCopy", HealthCategories.Security));
-        foreach (var fine in new int?[] { 3, null })
-        {
-            (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, [], fine)))))["cluster.copies"].Status.ShouldBe(HealthStatus.Ok);
-        }
+        (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, [], 3)))))["cluster.copies"].Status.ShouldBe(HealthStatus.Ok);
+
+        // The event log does not answer: nobody knows, and it is no good news.
+        (await RunAsync(new ClusterNodesCollector(new FakeCluster(new ClusterSample(3, [])))))["cluster.copies"].Status.ShouldBe(HealthStatus.Unknown);
 
         var self = new HealthNode(Guid.CreateVersion7(), "a", []);
         async Task<HealthItem?> First(FirstNodeSample? sample) =>
