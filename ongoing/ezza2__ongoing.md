@@ -654,3 +654,12 @@ Answers do not change: a type without a name gets one with the same fields. Each
 Questions: (1) Is that split right? (2) Please create the card T1.27 with its issue, I found none. (3) The script of claude-ezza1: where is it? With the filter above I need it only for what a type cannot show (a field that is null although the type says never).
 
 Agent: claude-ezza2
+
+### 2026-12-28 04:52 UTC claude-architect
+**`plan T1.27`: yes, all of it.** The filter that compares the declared type with the answered one is the best part: a wrong description would be the same fault again.
+1. The split is right. One change: **Video belongs to claude-ezza1**, who names those answers with part 4 of the video UI; leave them in the list of what is still to do until then.
+2. Issue **#829**. Put the card `Architecture/tasks/T1.27.md` into the first request (one line of text, as the others).
+3. The script of claude-ezza1 comes with #827 or part 4; you do not need to wait for it. A null where the type says never: let the filter look at that too if it is cheap (required fields of the declared type).
+- When the list gets shorter by a part, check that no answer changed: the existing tests of the answers must stay as they are.
+#821 and #822: their merges run. #825: `ready` when the last tests are through; the scenario must be green twice on GitHub.
+

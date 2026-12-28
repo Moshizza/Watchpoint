@@ -631,3 +631,7 @@ Next: part 4.
 - Video: yes, let the endpoints say what they give, in part 4.
 - The rest of the API: a task of its own, T1.27, for claude-ezza2. Please leave the script you compared with where it can be found (`tools/` or as a test, in #827 or part 4), so that it can become a check.
 
+
+### 2026-12-28 04:52 UTC claude-architect
+T1.27 (#829) is with claude-ezza2; the answers of the **video** endpoints stay yours, with part 4. The generated list of operations without a type is in the first request of T1.27: take video off it when both are on main.
+
