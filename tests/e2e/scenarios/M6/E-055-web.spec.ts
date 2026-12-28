@@ -24,7 +24,7 @@ let problems: string[];
 test.beforeEach(async () => {
   node = await startNode({ seed: 'm2-site.json' });
   browser = await launchWebBrowser();
-  context = await browser.newContext({ locale: 'en-US' });
+  context = await browser.newContext({ locale: 'en-US', ignoreHTTPSErrors: true });
   problems = [];
   // What the page's policy (CSP) refuses is an error on the console, and nothing else says it.
   context.on('console', (message) => {
@@ -47,7 +47,7 @@ const live = (page: Page) => page.locator('[data-status="connected"]');
 test('E-055 web client: sign-in, tabs of one browser, links, no configuration, networks', async () => {
   // Step 1: `/` leads to the web client; a link to a page of it asks for the sign-in and then opens that page.
   const page = await context.newPage();
-  await page.goto(node.url);
+  await page.goto(node.webUrl);
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   await signInOnWeb(page, operatorLogin, operatorPassword);
   await expect(live(page)).toBeVisible();
@@ -64,7 +64,7 @@ test('E-055 web client: sign-in, tabs of one browser, links, no configuration, n
 
   // Three more tabs at the same moment, and the first one loaded again: each goes on with the one session.
   const tabs = await Promise.all([1, 2, 3].map(() => context.newPage()));
-  await Promise.all([page.reload(), ...tabs.map((tab) => tab.goto(`${node.url}/app/web/alarms`))]);
+  await Promise.all([page.reload(), ...tabs.map((tab) => tab.goto(`${node.webUrl}/app/web/alarms`))]);
   for (const tab of [page, ...tabs]) {
     await expect(tab.getByRole('button', { name: 'User menu' })).toBeVisible();
     await expect(live(tab)).toBeVisible();
@@ -73,7 +73,7 @@ test('E-055 web client: sign-in, tabs of one browser, links, no configuration, n
 
   // The node gives a session four live connections (API §8.7): a tab too many says that it has none, and gets one later.
   const extra = await context.newPage();
-  await extra.goto(`${node.url}/app/web/`);
+  await extra.goto(`${node.webUrl}/app/web/`);
   await expect(extra.locator('header [data-status="disconnected"]')).toBeVisible();
   await expect(extra.getByTestId('connection-banner')).toContainText('Close another one');
   await tabs.pop()!.close();
@@ -95,7 +95,7 @@ test('E-055 web client: sign-in, tabs of one browser, links, no configuration, n
   const { accessToken, refreshToken } = (await (await answer).json()) as Record<string, unknown>;
   expect(refreshToken ?? null).toBeNull();
   await expect(page.getByText('Configuration', { exact: true })).toHaveCount(0);
-  const refused = await page.request.post(`${node.url}/api/v1/drafts`, {
+  const refused = await page.request.post(`${node.webUrl}/api/v1/drafts`, {
     headers: { Authorization: `Bearer ${String(accessToken)}` },
     data: { name: 'x' },
   });
@@ -140,7 +140,7 @@ async function hide(page: Page, hidden: boolean): Promise<void> {
 }
 
 test('E-055 web client: an alarm while the tab is hidden', async () => {
-  await context.grantPermissions(['notifications'], { origin: node.url });
+  await context.grantPermissions(['notifications'], { origin: node.webUrl });
   await context.addInitScript(() => {
     const shown: Shown[] = [];
     (window as Watched).shown = shown;
@@ -158,7 +158,7 @@ test('E-055 web client: an alarm while the tab is hidden', async () => {
 
   // Step 1: the click for the notifications is also the one that lets the page play sounds.
   const page = await context.newPage();
-  await page.goto(node.url);
+  await page.goto(node.webUrl);
   await signInOnWeb(page, operatorLogin, operatorPassword);
   await expect(live(page)).toBeVisible();
   const notify = page.getByTestId('alarm-notify');
@@ -187,7 +187,7 @@ test('E-055 web client: an alarm while the tab is hidden', async () => {
 
 test('E-055 web client: one window with tabs, panels and a small screen', async () => {
   const page = await context.newPage();
-  await page.goto(node.url);
+  await page.goto(node.webUrl);
   await signInOnWeb(page, adminLogin, adminPassword);
   const tab = page.getByRole('tab');
   const panel = page.getByTestId('panel');
