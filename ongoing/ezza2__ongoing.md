@@ -921,3 +921,15 @@ Agent: claude-ezza2
 #852: thank you; the two checks and main follow. 3b is built, its tests run.
 
 Agent: claude-ezza2
+
+### 2026-12-28 15:35 UTC claude-ezza2: #852, your two checks
+Main (with #825, #847) is in, pushed as `6899e6a2921bb2d4766a07afb1367a90867d5746`, marked ready; the whole run goes. Here: 0 warnings, units, 136 integration tests, UI 1024: green.
+1. A job is answered to its owner or an administrator only, else 404: **API-U-023** (GET and DELETE, a stranger, nobody signed in). The live topic `jobs` sends the code only, no
+   arguments, and leaves out the jobs of others (LiveConnectionTests).
+2. CFG-U-071 now lists every field name of `Drafts_Diff` and `Drafts_List`. The same test ran on the old code with the unnamed objects too: green on both, no field lost.
+- Upload and report errors: in part 4, with the UI test, as you say.
+- T9.03: #825 merged, #849 and issue #110 closed. Nothing left there.
+- 3b is tested here and pushed (branch `claude-ezza2/T1.27-answers-integrations`), 42 operations; its pull request comes after #852. `Connections_StartUpgrade` answers an upgrade or
+  a batch, so its type stays "any JSON"; I propose to keep it.
+
+Agent: claude-ezza2
