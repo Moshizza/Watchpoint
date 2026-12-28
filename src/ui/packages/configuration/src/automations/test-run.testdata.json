@@ -1,0 +1,508 @@
+{
+  "events": {
+    "items": [
+      {
+        "id": "01a2bd39-258e-7ac2-a0bb-a7f0e5b4fb13",
+        "sequence": 110,
+        "kind": "doorPosition.forced",
+        "category": "device",
+        "severity": "alarm",
+        "sourceTime": "2026-12-28T15:16:08.706Z",
+        "receivedTime": "2026-12-28T15:16:08.718Z",
+        "source": {
+          "entityId": "01a2bd38-836c-7182-b925-3a33136a5158",
+          "isServer": false,
+          "displayName": "Door 0001",
+          "typeId": "ac.door",
+          "locationId": "01a2bd38-7a26-72c6-a765-d7ffc43a313b",
+          "locationNames": ["HQ", "Building A", "Floor 0"],
+          "serverId": "01a2bd38-835b-7600-98d7-b21fb488dd3c",
+          "tagKeys": []
+        },
+        "origin": "connection",
+        "originId": "01a2bd38-7d9e-7863-9a6d-3440bb2a9907",
+        "payload": {},
+        "title": {
+          "key": "capabilities.doorPosition.events.forced.title",
+          "args": {
+            "device": "Door 0001"
+          }
+        },
+        "masked": false,
+        "personalDataFields": []
+      }
+    ],
+    "nextCursor": null
+  },
+  "document": {
+    "key": "forced",
+    "name": {
+      "default": "Forced"
+    },
+    "enabled": false,
+    "identity": "3b7caa8c-a031-406d-a416-691b5302a4ac",
+    "trigger": {
+      "kind": "event",
+      "events": ["doorPosition.forced"],
+      "scope": {
+        "types": ["ac.door"]
+      }
+    },
+    "concurrency": {
+      "policy": "parallel"
+    },
+    "nodes": [
+      {
+        "id": "pause",
+        "type": "wait",
+        "duration": "PT1M"
+      },
+      {
+        "id": "tell",
+        "type": "raiseAlarm",
+        "text": "{{trigger.deviceName}} forced",
+        "priority": 200
+      },
+      {
+        "id": "ask",
+        "type": "askOperator",
+        "kind": "confirm",
+        "text": {
+          "default": "Lock it?"
+        },
+        "audience": {
+          "users": ["3b7caa8c-a031-406d-a416-691b5302a4ac"]
+        },
+        "timeout": "PT5M",
+        "default": "no"
+      },
+      {
+        "id": "check",
+        "type": "if",
+        "condition": "steps.ask.answer == 'yes'"
+      },
+      {
+        "id": "lock",
+        "type": "command",
+        "target": {
+          "deviceId": "{{trigger.device}}"
+        },
+        "command": "doorMode.setMode",
+        "arguments": {
+          "mode": "lockedDown"
+        },
+        "await": "completed",
+        "timeout": "PT15S",
+        "onFailure": "continue"
+      },
+      {
+        "id": "done",
+        "type": "end",
+        "message": "Seen to"
+      }
+    ],
+    "edges": [
+      {
+        "from": "pause",
+        "to": "tell"
+      },
+      {
+        "from": "tell",
+        "to": "ask"
+      },
+      {
+        "from": "ask",
+        "to": "check"
+      },
+      {
+        "from": "check",
+        "branch": "then",
+        "to": "lock"
+      },
+      {
+        "from": "check",
+        "branch": "else",
+        "to": "done"
+      },
+      {
+        "from": "lock",
+        "to": "done"
+      }
+    ]
+  },
+  "quiet": {
+    "problems": [],
+    "run": {
+      "status": "succeeded",
+      "error": null,
+      "message": "Seen to",
+      "startedAt": "2026-12-28T15:16:09.083Z",
+      "finishedAt": "2026-12-28T15:22:09.083Z",
+      "steps": [
+        {
+          "number": 1,
+          "step": "pause",
+          "startedAt": "2026-12-28T15:16:09.083Z",
+          "completedAt": "2026-12-28T15:17:09.083Z",
+          "branch": null,
+          "error": null,
+          "cause": null,
+          "values": {},
+          "effects": []
+        },
+        {
+          "number": 2,
+          "step": "tell",
+          "startedAt": "2026-12-28T15:17:09.083Z",
+          "completedAt": "2026-12-28T15:17:09.083Z",
+          "branch": null,
+          "error": null,
+          "cause": null,
+          "values": {
+            "steps.tell.alarm": "85b27f46-33fd-83d9-b0bf-3716bdc57f94"
+          },
+          "effects": [
+            {
+              "kind": "raiseAlarm",
+              "command": null,
+              "arguments": null,
+              "deviceCount": null,
+              "refusedCount": null,
+              "devices": null,
+              "deviceId": null,
+              "alarmId": null,
+              "change": null,
+              "automationId": null,
+              "subject": null,
+              "text": "Door 0001 forced",
+              "priority": "200",
+              "to": null
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "step": "ask",
+          "startedAt": "2026-12-28T15:17:09.083Z",
+          "completedAt": "2026-12-28T15:22:09.083Z",
+          "branch": null,
+          "error": null,
+          "cause": null,
+          "values": {
+            "steps.ask.answer": "no",
+            "steps.ask.answered": "false",
+            "steps.ask.answeredBy": ""
+          },
+          "effects": [
+            {
+              "kind": "question",
+              "command": null,
+              "arguments": null,
+              "deviceCount": null,
+              "refusedCount": null,
+              "devices": null,
+              "deviceId": null,
+              "alarmId": null,
+              "change": null,
+              "automationId": null,
+              "subject": null,
+              "text": "Lock it?",
+              "priority": null,
+              "to": null
+            }
+          ]
+        },
+        {
+          "number": 4,
+          "step": "check",
+          "startedAt": "2026-12-28T15:22:09.083Z",
+          "completedAt": "2026-12-28T15:22:09.083Z",
+          "branch": "else",
+          "error": null,
+          "cause": null,
+          "values": {},
+          "effects": []
+        },
+        {
+          "number": 5,
+          "step": "done",
+          "startedAt": "2026-12-28T15:22:09.083Z",
+          "completedAt": "2026-12-28T15:22:09.083Z",
+          "branch": null,
+          "error": null,
+          "cause": null,
+          "values": {},
+          "effects": []
+        }
+      ],
+      "stepCount": 5,
+      "failureAlarm": null,
+      "assumed": [
+        {
+          "what": "step",
+          "name": "ask"
+        },
+        {
+          "what": "step",
+          "name": "tell"
+        },
+        {
+          "what": "deviceState",
+          "name": null
+        }
+      ]
+    }
+  },
+  "locked": {
+    "problems": [],
+    "run": {
+      "status": "succeeded",
+      "error": null,
+      "message": "Seen to",
+      "startedAt": "2026-12-28T15:16:09.181Z",
+      "finishedAt": "2026-12-28T15:17:09.181Z",
+      "steps": [
+        {
+          "number": 1,
+          "step": "pause",
+          "startedAt": "2026-12-28T15:16:09.181Z",
+          "completedAt": "2026-12-28T15:17:09.181Z",
+          "branch": null,
+          "error": null,
+          "cause": null,
+          "values": {},
+          "effects": []
+        },
+        {
+          "number": 2,
+          "step": "tell",
+          "startedAt": "2026-12-28T15:17:09.181Z",
+          "completedAt": "2026-12-28T15:17:09.181Z",
+          "branch": null,
+          "error": null,
+          "cause": null,
+          "values": {
+            "steps.tell.alarm": "9bab25e4-fc1a-83e4-9f24-732dfb696072"
+          },
+          "effects": [
+            {
+              "kind": "raiseAlarm",
+              "command": null,
+              "arguments": null,
+              "deviceCount": null,
+              "refusedCount": null,
+              "devices": null,
+              "deviceId": null,
+              "alarmId": null,
+              "change": null,
+              "automationId": null,
+              "subject": null,
+              "text": "Door 0001 forced",
+              "priority": "200",
+              "to": null
+            }
+          ]
+        },
+        {
+          "number": 3,
+          "step": "ask",
+          "startedAt": "2026-12-28T15:17:09.181Z",
+          "completedAt": "2026-12-28T15:17:09.181Z",
+          "branch": null,
+          "error": null,
+          "cause": null,
+          "values": {
+            "steps.ask.answer": "yes",
+            "steps.ask.answered": "true",
+            "steps.ask.answeredBy": "admin"
+          },
+          "effects": [
+            {
+              "kind": "question",
+              "command": null,
+              "arguments": null,
+              "deviceCount": null,
+              "refusedCount": null,
+              "devices": null,
+              "deviceId": null,
+              "alarmId": null,
+              "change": null,
+              "automationId": null,
+              "subject": null,
+              "text": "Lock it?",
+              "priority": null,
+              "to": null
+            }
+          ]
+        },
+        {
+          "number": 4,
+          "step": "check",
+          "startedAt": "2026-12-28T15:17:09.181Z",
+          "completedAt": "2026-12-28T15:17:09.181Z",
+          "branch": "then",
+          "error": null,
+          "cause": null,
+          "values": {},
+          "effects": []
+        },
+        {
+          "number": 5,
+          "step": "lock",
+          "startedAt": "2026-12-28T15:17:09.181Z",
+          "completedAt": "2026-12-28T15:17:09.181Z",
+          "branch": null,
+          "error": null,
+          "cause": null,
+          "values": {
+            "steps.lock.succeeded": "1",
+            "steps.lock.failed": "0",
+            "steps.lock.total": "1"
+          },
+          "effects": [
+            {
+              "kind": "command",
+              "command": "doorMode.setMode",
+              "arguments": {
+                "mode": "lockedDown"
+              },
+              "deviceCount": 1,
+              "refusedCount": 0,
+              "devices": [
+                {
+                  "id": "01a2bd38-836c-7182-b925-3a33136a5158",
+                  "name": "Door 0001",
+                  "refuses": false
+                }
+              ],
+              "deviceId": null,
+              "alarmId": null,
+              "change": null,
+              "automationId": null,
+              "subject": null,
+              "text": null,
+              "priority": null,
+              "to": null
+            }
+          ]
+        },
+        {
+          "number": 6,
+          "step": "done",
+          "startedAt": "2026-12-28T15:17:09.181Z",
+          "completedAt": "2026-12-28T15:17:09.181Z",
+          "branch": null,
+          "error": null,
+          "cause": null,
+          "values": {},
+          "effects": []
+        }
+      ],
+      "stepCount": 6,
+      "failureAlarm": null,
+      "assumed": [
+        {
+          "what": "step",
+          "name": "lock"
+        },
+        {
+          "what": "step",
+          "name": "tell"
+        },
+        {
+          "what": "deviceState",
+          "name": null
+        }
+      ]
+    }
+  },
+  "failed": {
+    "problems": [],
+    "run": {
+      "status": "failed",
+      "error": "aut.step.effect_unknown",
+      "message": null,
+      "startedAt": "2026-12-28T15:16:09.173Z",
+      "finishedAt": "2026-12-28T15:17:09.173Z",
+      "steps": [
+        {
+          "number": 1,
+          "step": "pause",
+          "startedAt": "2026-12-28T15:16:09.173Z",
+          "completedAt": "2026-12-28T15:17:09.173Z",
+          "branch": null,
+          "error": null,
+          "cause": null,
+          "values": {},
+          "effects": []
+        },
+        {
+          "number": 2,
+          "step": "tell",
+          "startedAt": "2026-12-28T15:17:09.173Z",
+          "completedAt": "2026-12-28T15:17:09.173Z",
+          "branch": null,
+          "error": "aut.step.effect_unknown",
+          "cause": null,
+          "values": {},
+          "effects": [
+            {
+              "kind": "raiseAlarm",
+              "command": null,
+              "arguments": null,
+              "deviceCount": null,
+              "refusedCount": null,
+              "devices": null,
+              "deviceId": null,
+              "alarmId": null,
+              "change": null,
+              "automationId": null,
+              "subject": null,
+              "text": "Door 0001 forced",
+              "priority": "200",
+              "to": null
+            }
+          ]
+        }
+      ],
+      "stepCount": 2,
+      "failureAlarm": null,
+      "assumed": [
+        {
+          "what": "deviceState",
+          "name": null
+        }
+      ]
+    }
+  },
+  "refused": {
+    "type": "https://watchpoint.dev/errors/common.validation.failed",
+    "title": "common.validation.failed",
+    "status": 400,
+    "code": "common.validation.failed",
+    "messageKey": "errors.common.validation.failed",
+    "args": {},
+    "errors": [
+      {
+        "path": "/trigger/device",
+        "code": "common.value.required",
+        "args": {}
+      }
+    ],
+    "traceId": "00-c8c93361747272548867cea136132bbb-62481909a46b6b62-00"
+  },
+  "wrong": {
+    "problems": [
+      {
+        "severity": "error",
+        "code": "model.value.enum_unknown",
+        "args": {
+          "code": "locked",
+          "allowed": ["normal", "unlocked", "lockedDown", "emergencyOpen", "emergencyClose"]
+        },
+        "path": "/nodes/4/arguments/mode"
+      }
+    ],
+    "run": null
+  }
+}

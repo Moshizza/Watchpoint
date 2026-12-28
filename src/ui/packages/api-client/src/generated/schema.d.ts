@@ -6876,6 +6876,13 @@ export interface components {
             location: components["schemas"]["LocationDto"];
             ancestors: components["schemas"]["LocationDto"][];
         };
+        MessageRecipients: {
+            users: string[];
+            groups: string[];
+            contacts: string[];
+            rosters: string[];
+            isEmpty?: boolean;
+        };
         /** @enum {unknown} */
         MessageStatus: "queued" | "sending" | "sent" | "delivered" | "failed" | "deadLetter" | "suppressed" | "held" | "summarised" | null;
         MfaVerifyBody: {
@@ -7562,6 +7569,8 @@ export interface components {
         RunListDto: {
             items: components["schemas"]["RunDto"][];
         };
+        /** @enum {unknown} */
+        RunStage: "requested" | "queued" | "running" | "held" | "succeeded" | "failed" | "cancelled" | "timedOut" | "skipped";
         ScheduleBody: {
             name: null | string;
             template: null | string;
@@ -7966,21 +7975,94 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
+        TestAssumptionDto: {
+            what: components["schemas"]["TrialSubject"];
+            name: null | string;
+        };
         TestBody: {
             document: null | components["schemas"]["JsonElement"];
             trigger: null | components["schemas"]["JsonElement"];
             steps: null | {
                 [key: string]: components["schemas"]["TestStepBody"];
             };
+            /** Format: uuid */
+            sampleRecordId?: null | string;
         };
         TestConditionBody: {
             expression: null | string;
             /** Format: uuid */
             deviceId: null | string;
         };
+        TestDeviceDto: {
+            /** Format: uuid */
+            id: string;
+            name: null | string;
+            refuses: boolean;
+        };
+        TestDto: {
+            problems: components["schemas"]["TestProblemDto"][];
+            run: null | components["schemas"]["TestRunDto"];
+        };
+        TestEffectDto: {
+            kind: string;
+            command?: null | string;
+            arguments?: null | components["schemas"]["JsonElement"];
+            /** Format: int32 */
+            deviceCount?: null | number;
+            /** Format: int32 */
+            refusedCount?: null | number;
+            devices?: null | components["schemas"]["TestDeviceDto"][];
+            /** Format: uuid */
+            deviceId?: null | string;
+            /** Format: uuid */
+            alarmId?: null | string;
+            change?: null | string;
+            /** Format: uuid */
+            automationId?: null | string;
+            subject?: null | string;
+            text?: null | string;
+            priority?: null | string;
+            to?: null | components["schemas"]["MessageRecipients"];
+        };
+        TestProblemDto: {
+            severity: string;
+            code: string;
+            args: Record<string, never>;
+            path: null | string;
+        };
+        TestRunDto: {
+            status: components["schemas"]["RunStage"];
+            error: null | string;
+            message: null | string;
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            finishedAt: string;
+            steps: components["schemas"]["TestStepDto"][];
+            /** Format: int32 */
+            stepCount: number;
+            failureAlarm: null | components["schemas"]["TestEffectDto"];
+            assumed: components["schemas"]["TestAssumptionDto"][];
+        };
         TestStepBody: {
             outcome: components["schemas"]["TrialOutcome"];
             answer: null | string;
+        };
+        TestStepDto: {
+            /** Format: int32 */
+            number: number;
+            step: string;
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            completedAt: null | string;
+            branch: null | string;
+            error: null | string;
+            cause: null | string;
+            values: {
+                [key: string]: string;
+            };
+            effects: components["schemas"]["TestEffectDto"][];
         };
         ThresholdDto: {
             metric: string;
@@ -8020,6 +8102,8 @@ export interface components {
         };
         /** @enum {unknown} */
         TrialOutcome: "succeeded" | "failed" | "timedOut";
+        /** @enum {unknown} */
+        TrialSubject: "step" | "triggerValue" | "triggerCondition" | "calendar" | "deviceState";
         TypeDisplay: {
             icon: string;
             symbol: string;
@@ -24048,7 +24132,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["TestDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {

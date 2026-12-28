@@ -4408,7 +4408,8 @@
         "trigger": "What starts it",
         "variables": "Variables",
         "steps": "Steps",
-        "running": "Running"
+        "running": "Running",
+        "test": "Try it out"
       },
       "general": {
         "enabled": "Switched on",
@@ -4778,6 +4779,70 @@
         },
         "loose": "Nothing leads to this step",
         "looseSteps": "A run has one beginning, but nothing leads to these steps:"
+      },
+      "test": {
+        "text": "A test goes through the automation as it stands here, also before it is saved. It does nothing: no command, alarm or message is sent, and waiting takes no time.",
+        "real": "To see it with real devices: let it act on a test device in a draft, publish it and start it by hand.",
+        "start": "Start it with",
+        "byHand": "Values that I give",
+        "noEvents": "In the last {days} days no event that you may see could have started it.",
+        "events": "Events of the last {days} days that could have started it.",
+        "device": "Device that starts it",
+        "empty": "Empty",
+        "true": "Yes",
+        "false": "No",
+        "whatIf": "What if a step gives something else?",
+        "answerText": "Answer to {step}",
+        "run": "Test",
+        "clear": "Remove the result",
+        "outcomes": {
+          "succeeded": "Works",
+          "failed": "Fails",
+          "timedOut": "Takes too long",
+          "nobody": "Nobody answers",
+          "asNow": "As the devices are now",
+          "met": "Comes true in time",
+          "text": "Somebody answers…"
+        },
+        "answers": {
+          "yes": "Somebody answers yes",
+          "no": "Somebody answers no",
+          "option": "Somebody answers “{option}”"
+        },
+        "outdated": "The automation was changed after this test.",
+        "cannotRun": "It cannot run like this:",
+        "warnings": "It can run, but look at this:",
+        "ended": "{status} after {after}",
+        "message": "Message: {text}",
+        "steps": "What the test did",
+        "after": "after {time}",
+        "unfinished": "not finished",
+        "more": "{count, plural, one {# more step} other {# more steps}}",
+        "failureAlarm": "It would have raised an alarm because it failed: {text}",
+        "effects": {
+          "command": "Would send {command} to {count, plural, =0 {no device} one {# device: {devices}} other {# devices: {devices}}}.",
+          "refused": "{count, plural, one {# device} other {# devices}} would refuse it: {devices}.",
+          "raiseAlarm": "Would raise the alarm “{text}”.",
+          "message": "Would send the message “{text}”.",
+          "question": "Would ask “{text}”.",
+          "startAutomation": "Would start “{name}”.",
+          "priority": "Would change the priority of the alarm.",
+          "comment": "Would write a comment at the alarm.",
+          "close": "Would close the alarm."
+        },
+        "assumed": {
+          "title": "What the test supposed",
+          "step": "These steps give what is usual, and nobody answers questions: {steps}",
+          "triggerValue": "These values were empty: {names}",
+          "triggerCondition": "The condition of the start is true.",
+          "calendar": "These calendars do not exist, so they are never active: {names}",
+          "deviceState": "The devices stay as they are now."
+        },
+        "marks": {
+          "done": "Test: step {number}, done{times, plural, one {} other {, # times}}",
+          "failed": "Test: step {number}, failed{times, plural, one {} other {, # times}}",
+          "unfinished": "Test: step {number}, not finished{times, plural, one {} other {, # times}}"
+        }
       }
     }
   },

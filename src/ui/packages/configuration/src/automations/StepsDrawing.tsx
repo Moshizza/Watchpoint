@@ -43,11 +43,22 @@ import {
 } from './graph.ts';
 import { drawn, stepSize, wayId, type Route } from './layout.ts';
 import { newStep, StepForm } from './stepForms.tsx';
-import { AddStep, problemsAt, useStepSummary, useStepType, useWayTitle, type FlowProps } from './stepView.tsx';
+import type { StepMark } from './trial.ts';
+import {
+  AddStep,
+  problemsAt,
+  TestMark,
+  useStepSummary,
+  useStepType,
+  useWayTitle,
+  type FlowProps,
+} from './stepView.tsx';
 
 type StepNodeData = {
   title: string;
   summary: string;
+  /** What the last test did; `null`: there was a test, and it did not come here. */
+  mark: StepMark | null | undefined;
   /** What is wrong with it, for the mark. */
   problems: number;
   /** Nothing leads to it, and it is not the only one. */
@@ -75,10 +86,11 @@ function StepBox({ data, selected }: NodeProps<DrawnStep>) {
       dir="auto"
       className={`flex h-full flex-col justify-center gap-0.5 rounded border bg-wp-surface px-3 text-wp-text ${
         selected ? 'border-wp-accent ring-2 ring-wp-accent' : 'border-wp-border'
-      }`}
+      } ${data.mark === null ? 'opacity-60' : ''}`}
     >
       <Handle type="target" position={Position.Top} className={handleClass} />
       <span className="flex items-center gap-1 text-sm font-medium">
+        <TestMark mark={data.mark ?? undefined} />
         <span className="truncate">{data.title}</span>
         {data.loose ? (
           <Unlink
@@ -112,7 +124,7 @@ function StepBox({ data, selected }: NodeProps<DrawnStep>) {
     </div>
   );
 }
-type DrawnWay = Edge<{ outlet: Outlet; route?: Route }, 'way'>;
+type DrawnWay = Edge<{ outlet: Outlet; route?: Route; taken: boolean }, 'way'>;
 
 /** Straight lines from bend to bend with round corners. */
 function lineOf(points: readonly Point[]): string {
@@ -154,6 +166,7 @@ function WayLine(props: EdgeProps<DrawnWay>) {
   return (
     <BaseEdge
       id={props.id}
+      {...(data?.taken === true ? { style: { strokeWidth: 3, stroke: 'var(--wp-accent)' } } : {})}
       path={path}
       label={label}
       labelX={labelX}
@@ -194,7 +207,7 @@ function Drawing(props: DrawingProps) {
   const summary = useStepSummary();
   const wayTitle = useWayTitle();
   const flowApi = useReactFlow();
-  const { parts, document, env, undo, redo } = props;
+  const { parts, document, env, marks, undo, redo } = props;
   const [levels, setLevels] = useState<readonly Level[]>([]);
   const [selected, setSelected] = useState<Selected>(undefined);
   /** Where steps are while they are dragged: the document hears of it when they are let go. */
@@ -254,6 +267,7 @@ function Drawing(props: DrawingProps) {
     data: {
       title: typeText(one.type),
       summary: summary(one),
+      mark: marks === undefined ? undefined : (marks.get(one.id) ?? null),
       loose: loose.includes(one.id),
       problems: problemsAt(parts, one, pointerOf(one), false).length,
       holds: idsIn(one).length,
@@ -283,7 +297,12 @@ function Drawing(props: DrawingProps) {
         way: title ?? '',
       }),
       ...(title === undefined ? {} : { label: title }),
-      data: { outlet, ...(route === undefined ? {} : { route }) },
+      data: {
+        outlet,
+        // The last test went this way.
+        taken: (marks?.get(edge.from)?.ways.has(outlet.branch) ?? false) && marks?.has(edge.to) === true,
+        ...(route === undefined ? {} : { route }),
+      },
     };
   });
 

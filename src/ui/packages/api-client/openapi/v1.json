@@ -14539,7 +14539,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -28032,6 +28039,48 @@
           }
         }
       },
+      "MessageRecipients": {
+        "required": [
+          "users",
+          "groups",
+          "contacts",
+          "rosters"
+        ],
+        "type": "object",
+        "properties": {
+          "users": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "contacts": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "rosters": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "isEmpty": {
+            "type": "boolean"
+          }
+        }
+      },
       "MessageStatus": {
         "enum": [
           "queued",
@@ -30740,6 +30789,19 @@
           }
         }
       },
+      "RunStage": {
+        "enum": [
+          "requested",
+          "queued",
+          "running",
+          "held",
+          "succeeded",
+          "failed",
+          "cancelled",
+          "timedOut",
+          "skipped"
+        ]
+      },
       "ScheduleBody": {
         "required": [
           "name",
@@ -32400,6 +32462,24 @@
           }
         }
       },
+      "TestAssumptionDto": {
+        "required": [
+          "what",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "what": {
+            "$ref": "#/components/schemas/TrialSubject"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "TestBody": {
         "required": [
           "document",
@@ -32436,6 +32516,13 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/TestStepBody"
             }
+          },
+          "sampleRecordId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -32461,6 +32548,250 @@
           }
         }
       },
+      "TestDeviceDto": {
+        "required": [
+          "id",
+          "name",
+          "refuses"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "refuses": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TestDto": {
+        "required": [
+          "problems",
+          "run"
+        ],
+        "type": "object",
+        "properties": {
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TestProblemDto"
+            }
+          },
+          "run": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TestRunDto"
+              }
+            ]
+          }
+        }
+      },
+      "TestEffectDto": {
+        "required": [
+          "kind"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "command": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "arguments": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonElement"
+              }
+            ]
+          },
+          "deviceCount": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "refusedCount": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "devices": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TestDeviceDto"
+            }
+          },
+          "deviceId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "alarmId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "change": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "automationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "subject": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "priority": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "to": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MessageRecipients"
+              }
+            ]
+          }
+        }
+      },
+      "TestProblemDto": {
+        "required": [
+          "severity",
+          "code",
+          "args",
+          "path"
+        ],
+        "type": "object",
+        "properties": {
+          "severity": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "args": {
+            "type": "object"
+          },
+          "path": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "TestRunDto": {
+        "required": [
+          "status",
+          "error",
+          "message",
+          "startedAt",
+          "finishedAt",
+          "steps",
+          "stepCount",
+          "failureAlarm",
+          "assumed"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/RunStage"
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "message": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TestStepDto"
+            }
+          },
+          "stepCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "failureAlarm": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TestEffectDto"
+              }
+            ]
+          },
+          "assumed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TestAssumptionDto"
+            }
+          }
+        }
+      },
       "TestStepBody": {
         "required": [
           "outcome",
@@ -32476,6 +32807,70 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "TestStepDto": {
+        "required": [
+          "number",
+          "step",
+          "startedAt",
+          "completedAt",
+          "branch",
+          "error",
+          "cause",
+          "values",
+          "effects"
+        ],
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "step": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "branch": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "error": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cause": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "effects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TestEffectDto"
+            }
           }
         }
       },
@@ -32637,6 +33032,15 @@
           "succeeded",
           "failed",
           "timedOut"
+        ]
+      },
+      "TrialSubject": {
+        "enum": [
+          "step",
+          "triggerValue",
+          "triggerCondition",
+          "calendar",
+          "deviceState"
         ]
       },
       "TypeDisplay": {

@@ -3,7 +3,7 @@ import { ExprTypes, type ExpressionEnvironment } from '@watchpoint/expressions';
 import { useOperation, type TypeDefinition } from '@watchpoint/operation';
 import { useMemo } from 'react';
 import type { RuleScope } from '../alarms/alarmApi.ts';
-import { alarmKeys, useAlarmApi, useScopeModel, useTypeSummaries } from '../alarms/queries.ts';
+import { alarmKeys, useAlarmApi, useScopeModel, useTypeSummaries, type ScopeModel } from '../alarms/queries.ts';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { objectQueryKey } from '../forms/useDraftObject.ts';
 import {
@@ -122,6 +122,7 @@ export function useAutomationModel(document: AutomationDocument): {
   env: ExpressionEnvironment;
   events: string[];
   payloadOf(event: string): string[];
+  fieldOf: ScopeModel['fieldOf'];
 } {
   const kind = kindOf(document);
   const hasDevice = deviceTriggers.includes(kind);
@@ -135,5 +136,5 @@ export function useAutomationModel(document: AutomationDocument): {
     }),
     [hasDevice, model.types],
   );
-  return { env, events: model.events, payloadOf: model.payloadOf };
+  return { env, events: model.events, payloadOf: model.payloadOf, fieldOf: model.fieldOf };
 }

@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Api.Contracts;
-using Watchpoint.Events.Internal;
 using Watchpoint.Events.Internal.Export;
 using Watchpoint.History.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -153,31 +152,8 @@ public static class EventsEndpoints
         return HttpResults.From(page, x => ApiResults.Page([.. x.Items.Select(ToDto)], x.NextCursor));
     }
 
-    private static async Task<IResult> GetAsync(Guid id, HttpContext http, [FromServices] IEventJournal journal)
-    {
-        var user = http.CurrentUser();
-        var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(EventPermissions.View), http.RequestAborted).ConfigureAwait(false);
-        var result = await journal.GetAsync(id, scope, http.RequestAborted).ConfigureAwait(false);
-        if (!result.TryGetValue(out var e, out var error))
-        {
-            return HttpResults.Problem(error);
-        }
-
-        var system = await user.HasPermissionAsync(PermissionCode.FromTrusted(EventPermissions.SystemEventsView), http.RequestAborted).ConfigureAwait(false);
-        if (e.Source is null && !system)
-        {
-            return HttpResults.Problem(EventErrors.NotFound(id));
-        }
-
-        // Asked last, after every "not found": who may not see an event does not learn that an old one exists.
-        if (http.RequestServices.GetService<IHistoryWindow>().Refuse(e.ReceivedTime) is { } old)
-        {
-            return HttpResults.Problem(old);
-        }
-
-        var personal = await user.HasPermissionAsync(PermissionCode.FromTrusted(EventPermissions.PersonalDataView), http.RequestAborted).ConfigureAwait(false);
-        return ApiResults.Ok(ToDto(PersonalDataMasker.Apply(e, personal)));
-    }
+    private static async Task<IResult> GetAsync(Guid id, HttpContext http, [FromServices] IEventReader events) =>
+        HttpResults.From(await events.FindAsync(http.CurrentUser(), id, http.RequestAborted).ConfigureAwait(false), e => ApiResults.Ok(ToDto(e)));
 
     private static async Task<IResult> AddNoteAsync(NoteBody? body, HttpContext http, [FromServices] IEventJournal journal)
     {

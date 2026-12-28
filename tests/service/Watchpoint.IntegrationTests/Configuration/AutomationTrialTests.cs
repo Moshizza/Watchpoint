@@ -61,6 +61,10 @@ public sealed partial class ModuleConfigIntegrationTests
         (effect.GetProperty("kind").GetString(), effect.GetProperty("text").GetString()).ShouldBe(("raiseAlarm", "Door north"));
         run.GetProperty("assumed").EnumerateArray().Select(a => $"{a.GetProperty("what").GetString()} {a.GetProperty("name").GetString()}").ShouldBe(["step alarm"]);
 
+        // An event nobody has, or the caller may not see.
+        (await TestAsync(new { document, sampleRecordId = Guid.CreateVersion7() })).ShouldSatisfyAllConditions(
+            t => t.Status.ShouldBe(HttpStatusCode.NotFound), t => t.Body.ToString().ShouldContain("events."));
+
         // It never was: no automation, no run, no alarm.
         (await TestAsync(new { })).Status.ShouldBe(HttpStatusCode.NotFound);
         (await http.GetFromJsonAsync<JsonElement>($"/api/v1/automation-runs?automation={automation}", ApiJson.Options, Ct)).GetProperty("items").GetArrayLength().ShouldBe(0);

@@ -20,6 +20,13 @@ public interface IEventReader
     /// <returns>The query.</returns>
     Task<EventQuery> WithinAsync(ICurrentUser reader, EventQuery query, CancellationToken ct);
 
+    /// <summary>One event; personal data is masked for a reader who may not see it.</summary>
+    /// <param name="reader">Who reads.</param>
+    /// <param name="id">The event.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The event, or "not found" also for one the reader may not see.</returns>
+    Task<Result<JournalEvent>> FindAsync(ICurrentUser reader, Guid id, CancellationToken ct);
+
     /// <summary>Lists events; personal data is masked for a reader who may not see it.</summary>
     /// <param name="reader">Who reads.</param>
     /// <param name="query">Which events.</param>

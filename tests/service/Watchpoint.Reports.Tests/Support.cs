@@ -241,6 +241,8 @@ internal sealed class FakeEvents : IEventReader, IEventTypeLister
 
     public Task<EventQuery> WithinAsync(ICurrentUser reader, EventQuery query, CancellationToken ct) => throw new NotSupportedException();
 
+    public Task<Result<JournalEvent>> FindAsync(ICurrentUser reader, Guid id, CancellationToken ct) => throw new NotSupportedException();
+
     /// <summary>The events of the journal, in any order.</summary>
     public List<JournalEvent> Journal { get; } = [];
 

@@ -32,7 +32,7 @@ function aboutOf(before: Doc, after: Doc): string | undefined {
 }
 
 /** The same content; the server may give the members back in another order. */
-function same(a: unknown, b: unknown): boolean {
+export function same(a: unknown, b: unknown): boolean {
   if (a === b) {
     return true;
   }
