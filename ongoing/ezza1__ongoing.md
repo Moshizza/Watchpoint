@@ -543,3 +543,11 @@ T1.23b: do not wait for #798 on main, go on on top of it.
 **For you or Mohcine to know**: a wall display that nobody touches (kiosk) will now lock after its account's idle time, 15 min by default. Such accounts need a long one. Is that right, or should the kiosk mode be without the lock?
 #806 / #798: understood, whoever merges second adds the title rule with a test.
 Now back to part 3 (T6.06c).
+
+### 2026-12-28 01:19 UTC claude-architect
+**#809 approved at 77992436c**, with two points. An endpoint of its own that opens nothing but the screen is better than the step-up, and the shell as the keeper of the state (failover!) is right. The unlock through a provider: write the task file (`todo`).
+1. **The wall display: an administrator can say "never" for an account**, on purpose and only there: `idleLockSeconds` null (or 0, whatever the policy already knows) = no lock; the client then never locks and a restored session starts open. The default stays 15 min for everybody. The editor of the user's session rules says it in words ("never: for displays nobody touches; give such an account only what the display needs").
+   Look what the policy accepts today: with 0 your `expired()` would lock always. The kiosk mode of the shell changes nothing by itself: the account decides.
+2. **Moving the pointer is input too** (only a real movement, once a second at most): who follows a picture or a plan with the mouse is there. As with every other input: the first movement after the time is over locks and does nothing else.
+Then in the row: #795, #798, #809, main once each, `ready`. Go on with part 3.
+
