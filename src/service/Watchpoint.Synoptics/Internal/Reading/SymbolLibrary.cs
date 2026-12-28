@@ -1,6 +1,9 @@
+using Watchpoint.Configuration.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Model.Contracts;
+using Watchpoint.Synoptics.Contracts;
 
 namespace Watchpoint.Synoptics.Internal.Reading;
 
@@ -17,6 +20,12 @@ internal sealed record Symbols(IReadOnlyList<string> Types, IReadOnlyList<SiteSy
 internal sealed class SymbolLibrary(ITypeResources resources, IFileStore files, IFileReferences references, PlanFileAccess access, SynopticDocuments documents, PlanIndex index,
     PlanOpening opening)
 {
+    /// <summary>A published smart symbol, for whoever looks at plans: it names nothing of the site.</summary>
+    public async Task<Result<ConfigDocument>> SmartAsync(Guid id, ISight sight, CancellationToken ct) =>
+        sight.Browses() && await documents.LoadAsync(SynopticTypes.SmartSymbol, id, ct).ConfigureAwait(false) is { } symbol
+            ? symbol
+            : Error.NotFound(SynopticErrors.SymbolNotFound, ("id", id.ToString("D")));
+
     public async Task<Symbols> ListAsync(string language, UserId user, ISight sight, CancellationToken ct)
     {
         List<SiteSymbol> site = [];

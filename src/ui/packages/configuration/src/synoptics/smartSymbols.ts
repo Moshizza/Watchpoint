@@ -10,7 +10,7 @@ import {
   type DrawItem,
   type Text,
 } from '@watchpoint/operation/synoptics';
-import { centreOf, largest, place, tidy } from './commands.ts';
+import { centreOf, each, largest, place, tidy } from './commands.ts';
 import { freeLayer } from './clipboard.ts';
 import { changeable, childrenOf, sameContent, withChildren, type PlanDocument, type PlanElement } from './document.ts';
 import type { Command } from './history.ts';
@@ -50,7 +50,14 @@ const where = ['type', 'x', 'y', 'rotation'];
 /** What says nothing of how it looks: nobody misses it. */
 const unsaid = ['id', 'layer', 'locked', 'scale', 'children'];
 /** What is written and is what the drawing takes anyway. */
-const usual: Members = { showLabel: true, onClick: 'panel', weight: 'normal', align: 'start', minZoom: 0, rules: [] };
+const usual: Members = {
+  showLabel: true,
+  onClick: 'panel',
+  weight: 'normal',
+  align: 'start',
+  minZoom: 0,
+  appearance: [],
+};
 
 /** The smart symbols that the plan itself holds. */
 export const symbolsOf = (document: PlanDocument): readonly SmartSymbol[] =>
@@ -190,6 +197,24 @@ export function candidatesOf(parts: readonly Members[]): readonly Candidate[] {
   return found;
 }
 
+/**
+ * What each device and text was called in a symbol that is made again: by its kind and type, in their order, so that the
+ * instances there are keep what they have.
+ */
+export function knownSlots(
+  candidates: readonly { readonly kind: Slot['kind']; readonly type: string | undefined }[],
+  before: SmartSymbol | undefined,
+): readonly (string | undefined)[] {
+  const left = [...(before?.parameters ?? [])];
+  return candidates.map(({ kind, type }) => {
+    const found = left.findIndex(
+      (slot) =>
+        slot.kind === kind && (kind === 'text' || (slot.types ?? []).length === 0 || slot.types?.includes(type ?? '')),
+    );
+    return found < 0 ? undefined : left.splice(found, 1)[0]?.name;
+  });
+}
+
 /** A name for a slot that is free: the last word of what it is for, with a number when it is taken. */
 export function freeSlotName(wish: string, taken: ReadonlySet<string>): string {
   const word = (wish.split(/[^A-Za-z0-9]+/).findLast((part) => /^[A-Za-z]/.test(part)) ?? 'slot').slice(0, 30);
@@ -247,11 +272,18 @@ const instanceOf = (id: string, layer: string, definition: string, answers: Answ
   parameters: answers,
 });
 
-/** The plan with the definition in it; one it holds already stays as it is. */
-const holding = (document: PlanDocument, symbol: SmartSymbol | undefined): PlanDocument =>
-  symbol === undefined || symbolsOf(document).some(({ id }) => id === symbol.id)
+/** The plan with the definition in it, in place of one with the same id. */
+const holding = (document: PlanDocument, symbol: SmartSymbol | undefined): PlanDocument => {
+  const own = symbolsOf(document);
+  return symbol === undefined || own.includes(symbol)
     ? document
-    : { ...document, smartSymbols: [...symbolsOf(document), symbol] };
+    : {
+        ...document,
+        smartSymbols: own.some(({ id }) => id === symbol.id)
+          ? own.map((one) => (one.id === symbol.id ? symbol : one))
+          : [...own, symbol],
+      };
+};
 
 /** Whether all that is selected may be replaced: not half of it, when something is locked. */
 export function mayBeMade(document: PlanDocument, ids: readonly string[]): boolean {
@@ -293,6 +325,10 @@ export const putInstance =
           keep,
         );
   };
+
+/** Other devices and texts in the slots of an instance. */
+export const setAnswers = (instance: string, answers: Answers): Command =>
+  each([instance], (e) => ({ ...e, parameters: answers }) as PlanElement);
 
 /** Makes elements of an instance again, in its place in the order and as large as it was. */
 export function takeApart(

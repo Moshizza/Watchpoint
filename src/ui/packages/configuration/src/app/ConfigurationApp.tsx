@@ -42,7 +42,7 @@ import { templateObjectType } from '../reports/reportTypes.ts';
 import { TemplateEditor } from '../reports/TemplateEditor.tsx';
 import { TemplatesPage } from '../reports/TemplatesPage.tsx';
 import { PlanEditorPage } from '../synoptics/PlanEditorPage.tsx';
-import { planObjectType } from '../synoptics/planApi.ts';
+import { planObjectType, symbolObjectType } from '../synoptics/planApi.ts';
 import { PlansConfigPage } from '../synoptics/PlansConfigPage.tsx';
 import { AuditViewer } from '../system/AuditViewer.tsx';
 import { SessionsPage } from '../system/SessionsGrid.tsx';
@@ -192,6 +192,7 @@ export function createConfigurationExtension(options: ConfigurationOptions = {})
     contactObjectType,
     templateObjectType,
     planObjectType,
+    symbolObjectType,
     grantsObjectType,
   ];
   const objectTypes = [...builtIn.filter((own) => !extra.some((other) => other.type === own.type)), ...extra];

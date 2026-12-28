@@ -38,6 +38,7 @@ public static class SynopticsEndpoints
         shared.MapGet("/tiles/{fileId:guid}", PyramidAsync).OperationRead().Produces<PyramidDto>().WithName("Synoptics_Tiles").WithSummary("The size and levels of a tiled background");
         shared.MapGet("/tiles/{fileId:guid}/{z:int}/{x:int}/{y:int}.png", TileAsync).OperationRead().Produces(StatusCodes.Status200OK, contentType: "image/png").WithName("Synoptics_Tile").WithSummary("One tile");
         shared.MapGet("/symbols", SymbolsAsync).OperationRead().Produces<SymbolsDto>().WithName("Synoptics_Symbols").WithSummary("The symbols to choose from");
+        shared.MapGet("/symbols/{id:guid}", SymbolAsync).OperationRead().Produces<PlanDocumentDto>().WithName("Synoptics_Symbol").WithSummary("A smart symbol of the site");
 
         var editing = endpoints.MapGroup("/api/v1/synoptics").WithTags("Synoptics").RequirePermission("config.synoptics.edit");
         editing.MapPost("/backgrounds", BackgroundAsync).ConfigurationEndpoint().AnswersJob().WithName("Synoptics_ProcessBackground")
@@ -131,6 +132,13 @@ public static class SynopticsEndpoints
             ApiJson.Options);
     }
 
+    private static async Task<IResult> SymbolAsync(Guid id, HttpContext http, [FromServices] IServiceProvider services)
+    {
+        var found = await Service<SymbolLibrary>(services).SmartAsync(id, Sight(http, services), http.RequestAborted).ConfigureAwait(false);
+        return HttpResults.From(found, symbol =>
+            Results.Json(new PlanDocumentDto(symbol.Version, System.Text.Json.Nodes.JsonObject.Create(symbol.Content)!), ApiJson.Options));
+    }
+
     private static async Task<IResult> BackgroundAsync(BackgroundRequest body, HttpContext http, [FromServices] IServiceProvider services,
         [FromServices] IJobRegistry jobs)
     {
@@ -180,6 +188,6 @@ public static class SynopticsEndpoints
     /// <summary>A smart symbol, and how many published plans use it, of those the caller may know of.</summary>
     internal sealed record SmartSymbolDto(Guid Id, string Name, int Plans);
 
-    /// <summary>A plan document.</summary>
+    /// <summary>A plan, or a smart symbol.</summary>
     internal sealed record PlanDocumentDto(long Version, System.Text.Json.Nodes.JsonObject Document);
 }

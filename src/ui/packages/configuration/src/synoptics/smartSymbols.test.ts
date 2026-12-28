@@ -138,13 +138,21 @@ describe('smart symbols', () => {
         x: 0,
         y: 0,
       },
-      { type: 'device', device: 'd', x: 1, y: 1, showLabel: false, onClick: 'panel', rules: [{ when: 'x', set: {} }] },
+      {
+        type: 'device',
+        device: 'd',
+        x: 1,
+        y: 1,
+        showLabel: false,
+        onClick: 'panel',
+        appearance: [{ when: 'x', set: {} }],
+      },
       { type: 'text', text: { en: 'T' }, x: 1, y: 1, weight: 'bold', align: 'start' },
     ]);
     expect(contentOf(document, ['e0', 'e1', 'e2']).losses).toEqual([
       { type: 'zone', field: undefined },
       { type: 'device', field: 'showLabel' },
-      { type: 'device', field: 'rules' },
+      { type: 'device', field: 'appearance' },
       { type: 'text', field: 'weight' },
     ]);
     const locked = documentOf([door[0] ?? {}, { ...door[1], locked: true }]);

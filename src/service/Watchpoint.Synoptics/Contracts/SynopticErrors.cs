@@ -27,6 +27,9 @@ public static class SynopticErrors
     /// <summary>A linked synoptic does not exist (args <c>id</c>).</summary>
     public const string SynopticMissing = "synoptics.binding.synoptic_missing";
 
+    /// <summary>The smart symbol that was asked for does not exist (args <c>id</c>).</summary>
+    public const string SymbolNotFound = "synoptics.symbol.not_found";
+
     /// <summary>A smart symbol does not exist (args <c>id</c>).</summary>
     public const string SymbolMissing = "synoptics.binding.symbol_missing";
 

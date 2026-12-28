@@ -4,12 +4,14 @@ import { useOperation } from '@watchpoint/operation';
 import type { Text } from '@watchpoint/operation/synoptics';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import type { ConfigObjectType, LiveDocument } from '../shared/objectTypes.ts';
-import { planType, readPlanIn, type PlanRead } from './planStore.ts';
+import { planType, readPlanIn, smartType, type PlanRead } from './planStore.ts';
 
 /** The symbols there are (spec SYN §6): of the types of devices, by name, and those the site keeps as files. */
 export interface SymbolLibrary {
   readonly types: readonly string[];
   readonly site: readonly { readonly file: string; readonly name: string; readonly contentType: string }[];
+  /** The smart symbols of the site, and how many published plans use each. */
+  readonly smart: readonly { readonly id: string; readonly name: string; readonly plans: number }[];
 }
 export const symbolsKey = ['config', 'synoptics', 'symbols'];
 export function useSymbols() {
@@ -50,6 +52,24 @@ export const planObjectType: ConfigObjectType = {
     const name = content?.['name'] as Text | undefined;
     return name === undefined ? undefined : (name['en'] ?? Object.values(name)[0]);
   },
+};
+
+/** A smart symbol of the site as it is published (spec SYN §10). */
+export const readSymbol = async (api: ApiClient, id: string): Promise<LiveDocument> => {
+  const { body } = await api.send<{ version: number; document: Record<string, unknown> }>(
+    'GET',
+    `/api/v1/synoptics/symbols/${encodeURIComponent(id)}`,
+  );
+  return { content: body.document, version: body.version };
+};
+
+/** It has no editor of its own: it is made on a plan. */
+export const symbolObjectType: ConfigObjectType = {
+  type: smartType,
+  labelKey: 'config.synoptics.types.smartSymbolInstance',
+  route: () => '/config/synoptics',
+  read: readSymbol,
+  ...(planObjectType.label === undefined ? {} : { label: planObjectType.label }),
 };
 
 /** The published plans the caller may open, every page. */

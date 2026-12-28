@@ -144,6 +144,11 @@ public sealed class SmartSymbolTests : IDisposable
         // Who has no right over the plans of the whole site is told of those they may open only.
         (await PlansAsync(new FakeSight { Configured = [], Covered = [], Devices = [_h.DoorB] })).ShouldBe([0, 0]);
 
+        var library = _h.Get<SymbolLibrary>();
+        (await library.SmartAsync(_other, new FakeSight(), Ct)).ShouldBeSuccess().Version.ShouldBe(2);
+        (await library.SmartAsync(PlanId, new FakeSight(), Ct)).IsSuccess.ShouldBeFalse();
+        (await library.SmartAsync(_other, new FakeSight { Looking = false }, Ct)).IsSuccess.ShouldBeFalse();
+
         async Task<IReadOnlyList<Problem>> DeleteAsync(Guid id, long version)
         {
             var draft = (await _h.Drafts.CreateAsync(LocalizedName.Of("d"), Alice, Ct)).ShouldBeSuccess();

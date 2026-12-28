@@ -1853,7 +1853,8 @@
       "parts": {
         "elements": "Éléments",
         "devices": "Équipements",
-        "layers": "Calques"
+        "layers": "Calques",
+        "symbols": "Symboles intelligents"
       },
       "devices": {
         "search": "Rechercher des équipements",
@@ -2129,6 +2130,62 @@
         "now": "Jusqu'ici, une unité vaut {scale} m.",
         "onePoint": "Il faut deux points différents pour une distance.",
         "wrong": "Écrivez un nombre supérieur à 0."
+      },
+      "smart": {
+        "make": "Créer un symbole intelligent",
+        "makeOf": "Créer un symbole intelligent…",
+        "makeIt": "Créer",
+        "makeAgain": "Refaire",
+        "keptIn": "Conservé",
+        "of": {
+          "plan": "Dans ce plan",
+          "site": "Dans la bibliothèque du site"
+        },
+        "siteHint": "Tous les plans peuvent l’utiliser. Il est publié avec le brouillon ; annuler dans ce plan ne le retire pas.",
+        "inPlaceOf": "À la place de",
+        "newOne": "Aucun : un nouveau symbole",
+        "changesPlans": "{count, plural, =0 {Aucun plan publié ne l’utilise encore.} one {# plan publié change avec lui.} other {# plans publiés changent avec lui.}}",
+        "changesHere": "{count, plural, =0 {Il n’est pas sur ce plan pour l’instant.} one {# endroit de ce plan change avec lui.} other {# endroits de ce plan changent avec lui.}}",
+        "slots": "Emplacements",
+        "slotsHint": "Un emplacement est demandé chaque fois que le symbole est placé sur un plan.",
+        "asSlot": "Demander ce texte : {text}",
+        "slotName": "Emplacement pour {what}",
+        "unknownDevice": "Un équipement qui ne peut pas être lu",
+        "onlyType": "Seulement pour le type {type}",
+        "wrongName": {
+          "form": "Une lettre d’abord, puis des lettres et des chiffres sans accent, 39 au plus.",
+          "twice": "Deux emplacements ont ce nom."
+        },
+        "refused": {
+          "empty": "Rien de ce qui est sélectionné ne peut être dans un symbole intelligent.",
+          "parts": "Un symbole intelligent a au plus {most, number} éléments.",
+          "slots": "Un symbole intelligent a au plus {most, number} emplacements."
+        },
+        "lost": {
+          "title": "Ceci est perdu dans le symbole",
+          "whole": "{element} : l’élément entier",
+          "appearance": "Règles",
+          "visibleWhen": "Quand il est affiché",
+          "symbol": "Son propre symbole",
+          "format": "Décimales",
+          "other": "Autres réglages"
+        },
+        "put": "Placer {name}",
+        "putShort": "Placer…",
+        "putOne": "Placer…",
+        "change": "Modifier {name}",
+        "noSlots": "Ce symbole ne demande rien.",
+        "filledByItself": "Rempli automatiquement à partir de ce qui est lié : veuillez vérifier.",
+        "otherType": "Cet emplacement est pour : {types}.",
+        "missing": "Il manque encore : {names}.",
+        "none": "Il n’y a pas encore de symbole intelligent. Sélectionnez des éléments du plan pour en créer un.",
+        "usedHere": "{count, plural, =0 {Pas sur ce plan} other {# sur ce plan}}",
+        "usedIn": "{count, plural, =0 {dans aucun plan publié} one {dans # plan publié} other {dans # plans publiés}}",
+        "deleteTitle": "Supprimer le symbole intelligent ?",
+        "deleteText": "{name} disparaît quand le brouillon est publié. {count, plural, =0 {Aucun plan publié ne l’utilise.} one {# plan publié l’utilise et dira qu’il manque.} other {# plans publiés l’utilisent et diront qu’il manque.}}",
+        "apart": "Décomposer le symbole intelligent",
+        "apartLost": "Le symbole intelligent avait un nom ou une condition à lui. Annuler les rétablit.",
+        "as": "Placer un équipement comme"
       }
     },
     "locks": {

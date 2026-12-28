@@ -84,16 +84,22 @@ export function DevicePick(props: {
   label?: string;
   /** Only devices whose type has this capability. */
   capability?: string;
+  /** Only devices of this type. */
+  type?: string;
 }) {
   const t = useT('app');
   const registry = useRegistryApi();
   const [text, setText] = useState('');
   const searchId = useId();
   const found = useQuery({
-    queryKey: ['alarms', 'deviceSearch', text, props.capability ?? ''],
+    queryKey: ['alarms', 'deviceSearch', text, props.capability ?? '', props.type ?? ''],
     queryFn: () =>
       registry.devices(
-        { text, ...(props.capability === undefined ? {} : { capability: props.capability }) },
+        {
+          text,
+          ...(props.capability === undefined ? {} : { capability: props.capability }),
+          ...(props.type === undefined ? {} : { type: props.type }),
+        },
         { limit: 20 },
       ),
     enabled: text.trim().length >= 2,
