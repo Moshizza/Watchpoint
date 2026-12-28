@@ -1860,6 +1860,57 @@
         "colour": "Colour",
         "minZoom": "Shown from zoom (%)",
         "maxZoom": "Shown up to zoom (%)"
+      },
+      "rules": {
+        "title": "Rules ({count})",
+        "add": "New rule…",
+        "one": "Rule",
+        "visibleWhen": "Shown only when…",
+        "visible": "Shown only when",
+        "always": "Always shown",
+        "up": "Rule {number} first",
+        "change": "Change rule {number}…",
+        "remove": "Remove rule {number}",
+        "condition": "Condition",
+        "kind": {
+          "state": "State",
+          "property": "Property of the device",
+          "expression": "Expression"
+        },
+        "states": "In one of these states",
+        "property": "Property",
+        "comparison": "Comparison",
+        "operator": {
+          "in": "is one of",
+          "equals": "is",
+          "gt": "is greater than",
+          "lt": "is less than"
+        },
+        "value": "Value",
+        "oneOf": "Is one of",
+        "expression": "Expression",
+        "now": {
+          "yes": "For this device it holds now.",
+          "no": "For this device it does not hold now.",
+          "unknown": "For this device it cannot be said now.",
+          "wrong": "For this device it cannot be worked out."
+        },
+        "does": "Then",
+        "asEver": "As ever",
+        "stateColour": "Colour of the state",
+        "ownColour": "Own colour",
+        "badge": "Badge",
+        "visibility": "Hidden or shown",
+        "hidden": "Hidden",
+        "shown": "Shown",
+        "blink": "Blink",
+        "effect": {
+          "fill": "fill",
+          "stroke": "line",
+          "blink": "blinks",
+          "badge": "badge",
+          "visibility": "hidden or shown"
+        }
       }
     },
     "locks": {

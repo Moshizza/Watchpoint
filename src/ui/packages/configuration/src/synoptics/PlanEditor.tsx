@@ -28,6 +28,7 @@ import { asksFor, NewDialog } from './NewDialog.tsx';
 import { PlanDialog } from './PlanDialog.tsx';
 import { replaceElement } from './properties.ts';
 import { PropertyFields } from './PropertyFields.tsx';
+import { RulesPanel } from './RulesPanel.tsx';
 import type { Session } from './session.ts';
 import { SideTabs } from './SideTabs.tsx';
 import { useAids } from './useAids.ts';
@@ -301,6 +302,7 @@ export function PlanEditor(props: {
                 />
                 {single === undefined ? null : (
                   <>
+                    <RulesPanel key={`${single.id} rules`} element={single} readOnly={locked} onChange={act} />
                     <GeometryFields key={single.id} element={single} item={item} readOnly={locked} onChange={act} />
                     <CornerFields key={`${single.id} corners`} element={single} readOnly={locked} onChange={act} />
                   </>

@@ -1860,6 +1860,57 @@
         "colour": "Couleur",
         "minZoom": "Affiché à partir du zoom (%)",
         "maxZoom": "Affiché jusqu’au zoom (%)"
+      },
+      "rules": {
+        "title": "Règles ({count})",
+        "add": "Nouvelle règle…",
+        "one": "Règle",
+        "visibleWhen": "Affiché seulement si…",
+        "visible": "Affiché seulement si",
+        "always": "Toujours affiché",
+        "up": "Règle {number} avant",
+        "change": "Modifier la règle {number}…",
+        "remove": "Supprimer la règle {number}",
+        "condition": "Condition",
+        "kind": {
+          "state": "État",
+          "property": "Propriété de l’équipement",
+          "expression": "Expression"
+        },
+        "states": "Dans l’un de ces états",
+        "property": "Propriété",
+        "comparison": "Comparaison",
+        "operator": {
+          "in": "est l’un de",
+          "equals": "est",
+          "gt": "est supérieur à",
+          "lt": "est inférieur à"
+        },
+        "value": "Valeur",
+        "oneOf": "Est l’un de",
+        "expression": "Expression",
+        "now": {
+          "yes": "Pour cet équipement, elle est vraie maintenant.",
+          "no": "Pour cet équipement, elle n’est pas vraie maintenant.",
+          "unknown": "Pour cet équipement, on ne peut pas le dire maintenant.",
+          "wrong": "Pour cet équipement, elle ne peut pas être calculée."
+        },
+        "does": "Alors",
+        "asEver": "Comme d’habitude",
+        "stateColour": "Couleur de l’état",
+        "ownColour": "Couleur propre",
+        "badge": "Badge",
+        "visibility": "Masqué ou affiché",
+        "hidden": "Masqué",
+        "shown": "Affiché",
+        "blink": "Clignoter",
+        "effect": {
+          "fill": "remplissage",
+          "stroke": "trait",
+          "blink": "clignote",
+          "badge": "badge",
+          "visibility": "masqué ou affiché"
+        }
       }
     },
     "locks": {

@@ -58,6 +58,18 @@ function current(device: DeviceStateView, path: string): WpValue | undefined {
 
 const calm: ReadonlySet<OverallState> = new Set(['normal', 'normalActive']);
 
+/** The state a device is shown in. One that cannot be reached is not calm, whatever it last said. */
+function stateOf(own: DeviceStateView | undefined): OverallState {
+  const state = own?.overall ?? 'unknown';
+  return own?.isStale === true && calm.has(state) ? 'unknown' : state;
+}
+
+/** What rules may ask of a device. */
+export const knownOf = (own: DeviceStateView | undefined, state = stateOf(own)): Known | undefined =>
+  own === undefined && state === 'unknown'
+    ? undefined
+    : { state, property: (path) => (own === undefined ? undefined : scalar(current(own, path))) };
+
 /** The looks of the items that live data drives, by item id. */
 export function looksOf(
   items: readonly DrawItem[],
@@ -77,11 +89,7 @@ export function looksOf(
       continue;
     }
     const own = device(item.device);
-    // A device that cannot be reached is not calm, whatever it last said.
-    let state: OverallState = own?.overall ?? 'unknown';
-    if (own?.isStale === true && calm.has(state)) {
-      state = 'unknown';
-    }
+    let state = stateOf(own);
     let text: string | undefined;
     let noReading = false;
     if (item.members.length > 0) {
@@ -107,11 +115,7 @@ export function looksOf(
           ? '—'
           : `${prefix}${formatWpValue(value, decimals === undefined ? undefined : { decimals }, data.culture)}${suffix}`;
     }
-    const known: Known | undefined =
-      own === undefined && state === 'unknown'
-        ? undefined
-        : { state, property: (path) => (own === undefined ? undefined : scalar(current(own, path))) };
-    const look = lookOf(item, known, evaluate(item));
+    const look = lookOf(item, knownOf(own, state), evaluate(item));
     looks.set(item.id, {
       state,
       fill: look.fill,
