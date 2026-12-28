@@ -317,7 +317,7 @@ are workspaces. Until then a tile says that video is not available and such a li
   shown as the caller may see it and cannot be changed: the whole document is given only through a draft, and there is no quick edit.
 - Tools: select (marquee, shift-add), pan, rectangle/ellipse/polygon/polyline/line/arrow, zone
   polygon (snap to background lines optional), text, image, link, widget placement.
-- Rulers, grid (size per document), snapping to grid and to other elements' edges/centres with
+- Rulers, grid, snapping to grid and to other elements' edges/centres with
   alignment guides; align/distribute commands; z-order; group/ungroup; lock; copy/paste across
   documents (bindings kept), duplicate with offset.
 - The document in the editor is the JSON as read (migrated), never changed in place: a command is a function from one document to the
@@ -330,6 +330,10 @@ are workspaces. Until then a tile says that video is not available and such a li
   editor the write is repeated on the new version, with any other nothing is written and the person chooses between the other version and
   keeping their own as a copy. Without a confirmed lock, or without a draft, nothing is changed or
   written, and unsaved work stays in the editor.
+- **Placing.** What is moved goes to the sides and middles of the elements that stay, within 6 pixels of the screen, with a guide that joins the
+  two; else its upper left corner goes to the grid, when it is on. A side that is pulled does the same, but not of what is turned or grows as a
+  whole. Ctrl held during the movement places freely. Grid, its size and snapping belong to the person and are kept on the workstation
+  (`config.synoptics.aids.<userId>`): the format has no place for them in a plan.
 - **Arranging.** Aligning and distributing go by what is seen (turned elements by the box around them); what is locked counts for the line and
   stays. The order changes within a layer. A group looks as its elements did, lies where the uppermost was and has all of them on its
   layer; taken apart they keep place, turn and size. What is locked, or on a locked layer, does not react on the drawing: it is selected in the

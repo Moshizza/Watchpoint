@@ -10,11 +10,13 @@ import { moveBy, remove, setPlan } from './commands.ts';
 import { changeable, rootIds, type PlanDocument, type PlanElement } from './document.ts';
 import { EditorCanvas } from './EditorCanvas.tsx';
 import type { EditorStage } from './editorStage.ts';
+import { AidFields } from './AidFields.tsx';
 import { GeometryFields } from './GeometryFields.tsx';
 import type { Command, PlanModel } from './history.ts';
 import { rootsOf } from './picking.ts';
 import { PlanDialog } from './PlanDialog.tsx';
 import type { Session } from './session.ts';
+import { useAids } from './useAids.ts';
 import { arrangeKey, useArrange } from './useArrange.ts';
 
 const arrows: Readonly<Record<string, readonly [number, number]>> = {
@@ -94,6 +96,7 @@ export function PlanEditor(props: {
     }
   });
 
+  const { settings: aidSettings, aids, change: changeAids } = useAids();
   const arrange = useArrange(session, document, selection, readOnly);
   const removeSelected = () => {
     act('remove', remove(selection));
@@ -189,7 +192,10 @@ export function PlanEditor(props: {
         )}
         <div className="flex flex-1 items-center justify-end gap-2 text-sm">{props.saving}</div>
       </div>
-      <ArrangeBar arrange={arrange} />
+      <div className="flex flex-wrap items-end gap-3">
+        <ArrangeBar arrange={arrange} />
+        <AidFields settings={aidSettings} onChange={changeAids} />
+      </div>
       <div className="flex min-h-0 flex-1 gap-3">
         {/* Every key of the drawing has a button or a field too. */}
         <div className="flex min-h-0 min-w-0 flex-1">
@@ -197,6 +203,7 @@ export function PlanEditor(props: {
             document={document}
             selection={selection}
             readOnly={readOnly}
+            aids={aids}
             label={t('config.synoptics.drawing', { name })}
             onSelect={session.select}
             onChange={act}

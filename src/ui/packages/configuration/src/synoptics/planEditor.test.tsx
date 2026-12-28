@@ -245,6 +245,35 @@ describe('the editor of a plan', () => {
     app.unmount();
   });
 
+  it('SYN-U-270 grid and snapping are chosen by each person and kept', async () => {
+    const server = planServer(site());
+    const app = await renderPlans(server, '/config/synoptics/p1');
+    await editable();
+    const grid = () => screen.getByRole('checkbox', { name: 'Grid' });
+    const size = () => screen.getByRole('textbox', { name: 'Grid size' });
+    expect(grid()).toHaveProperty('checked', false);
+    expect(screen.getByRole('checkbox', { name: 'Snap to elements' })).toHaveProperty('checked', true);
+    fireEvent.click(grid());
+    fireEvent.change(size(), { target: { value: '25' } });
+    fireEvent.blur(size());
+    // Not a size: what was there stays.
+    fireEvent.change(size(), { target: { value: '0' } });
+    fireEvent.blur(size());
+    expect(size()).toHaveProperty('value', '25');
+    const kept = JSON.parse(app.storage.data.get('config.synoptics.aids.user-1') ?? '{}') as object;
+    expect(kept).toEqual({ grid: true, size: 25, snap: true });
+    // It is no part of the plan.
+    expect(status()).toBe('saved');
+    app.unmount();
+    const again = await renderPlans(server, '/config/synoptics/p1', {
+      storage: { 'config.synoptics.aids.user-1': JSON.stringify(kept) },
+    });
+    await editable();
+    expect(grid()).toHaveProperty('checked', true);
+    expect(size()).toHaveProperty('value', '25');
+    again.unmount();
+  });
+
   it('SYN-U-263 what is copied in one plan is pasted into another one, with what it is bound to', async () => {
     const server = planServer({
       p1: planContent('p1', [{ type: 'device', device: 'd1', x: 5, y: 5 }]),

@@ -1690,6 +1690,13 @@
         "ungroup": "Dissocier le groupe",
         "lock": "Verrouiller",
         "unlock": "Déverrouiller"
+      },
+      "aids": {
+        "title": "Placement",
+        "snap": "Aligner sur les éléments",
+        "grid": "Grille",
+        "size": "Taille de la grille",
+        "help": "Maintenez Ctrl en déplaçant pour placer librement."
       }
     },
     "locks": {

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openDocument, type PlanDocument } from './document.ts';
 import { createEditorStage, type EditorScene } from './editorStage.ts';
 import type { Command } from './history.ts';
+import { rulerSize } from './stageAids.ts';
 
 const pictures: Pictures = {
   hold: () => ({ image: Promise.resolve(undefined), release: () => undefined }),
@@ -46,8 +47,10 @@ afterEach(() => {
 /** The plan fills the drawing one to one: a screen pixel is a unit of the plan. */
 function setup(elements: object[], more: Partial<EditorScene> = {}) {
   const container = document.createElement('div');
-  Object.defineProperty(container, 'clientWidth', { value: 800 });
-  Object.defineProperty(container, 'clientHeight', { value: 600 });
+  // With aids there are rulers beside the plan.
+  const rulers = more.aids === undefined ? 0 : rulerSize;
+  Object.defineProperty(container, 'clientWidth', { value: 800 + rulers });
+  Object.defineProperty(container, 'clientHeight', { value: 600 + rulers });
   container.setPointerCapture = () => undefined;
   document.body.append(container);
   const frames = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => {
@@ -88,9 +91,12 @@ function setup(elements: object[], more: Partial<EditorScene> = {}) {
   );
   const pointer = (type: string, x: number, y: number, init: object = {}) =>
     container.dispatchEvent(
-      Object.assign(new MouseEvent(type, { clientX: x, clientY: y, button: 0, ...init }), { pointerId: 1 }),
+      Object.assign(new MouseEvent(type, { clientX: x + rulers, clientY: y + rulers, button: 0, ...init }), {
+        pointerId: 1,
+      }),
     );
-  const [, elementsLayer, moving, overlay] = stage.konva.getLayers() as [
+  const [, , elementsLayer, moving, overlay] = stage.konva.getLayers() as [
+    unknown,
     unknown,
     Konva.Layer,
     Konva.Layer,
@@ -201,6 +207,41 @@ describe('the drawing in the editor', () => {
     expect(s.scene().selection).toEqual(['e0']);
     s.drag([200, 125], [240, 125]);
     expect(s.changes).toEqual([]);
+  });
+
+  it('SYN-U-268 what is dragged near the line of another element goes to it, with a guide until it is let go', () => {
+    const s = setup([rect(10, 10), rect(300, 200)], { aids: { snap: true, grid: undefined } });
+    const guides = () => s.overlay.find('.guide').length;
+    s.pointer('pointerdown', 20, 20);
+    s.pointer('pointermove', 307, 100);
+    expect(guides()).toBe(1);
+    s.pointer('pointerup', 307, 100);
+    expect(guides()).toBe(0);
+    // Its left side was at 297.
+    expect(element(s)).toMatchObject({ x: 300, y: 90 });
+    // Its own place holds it back no more than the empty plan does.
+    s.drag([310, 100], [310, 105]);
+    expect(element(s)).toMatchObject({ x: 300, y: 95 });
+    s.drag([310, 105], [310, 100]);
+    // With Ctrl it goes where the pointer is.
+    s.pointer('pointerdown', 310, 100);
+    s.pointer('pointermove', 313, 120, { ctrlKey: true });
+    s.pointer('pointermove', 314, 120, { ctrlKey: true });
+    s.pointer('pointerup', 314, 120, { ctrlKey: true });
+    expect(element(s)?.x).toBe(304);
+  });
+
+  it('SYN-U-269 a pulled side goes to the grid and to other elements; what is turned is pulled freely', () => {
+    const s = setup([rect(100, 100), rect(400, 300, { rotation: 30 })], {
+      selection: ['e0'],
+      aids: { snap: true, grid: 20 },
+    });
+    s.drag([200, 125], [247, 125]);
+    expect(element(s)).toMatchObject({ x: 100, w: 140 });
+    s.show({ selection: ['e1'] });
+    const right = { x: 400 + 100 * Math.cos(Math.PI / 6) - 25 * 0.5, y: 300 + 100 * 0.5 + 25 * Math.cos(Math.PI / 6) };
+    s.drag([right.x, right.y], [right.x + 14 * Math.cos(Math.PI / 6), right.y + 14 * 0.5]);
+    expect(Number(element(s, 1)?.w)).toBeCloseTo(114, 0);
   });
 
   it('SYN-U-261 what is locked does not react on the drawing: what lies under it does', () => {

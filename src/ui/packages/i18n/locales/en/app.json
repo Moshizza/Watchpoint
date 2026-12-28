@@ -1690,6 +1690,13 @@
         "ungroup": "Take the group apart",
         "lock": "Lock",
         "unlock": "Unlock"
+      },
+      "aids": {
+        "title": "Placing",
+        "snap": "Snap to elements",
+        "grid": "Grid",
+        "size": "Grid size",
+        "help": "Hold Ctrl while dragging to place freely."
       }
     },
     "locks": {

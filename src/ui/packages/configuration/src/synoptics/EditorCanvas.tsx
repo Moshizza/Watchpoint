@@ -16,6 +16,7 @@ import {
 } from '@watchpoint/operation/synoptics';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PlanDocument } from './document.ts';
+import type { Aids } from './snapping.ts';
 import { createEditorStage, type EditorStage, type EditorStageOptions } from './editorStage.ts';
 
 /** The background of the document, once its tiles are known. */
@@ -79,6 +80,7 @@ export function EditorCanvas(props: {
   document: PlanDocument;
   selection: readonly string[];
   readOnly: boolean;
+  aids: Aids;
   label: string;
   onSelect: EditorStageOptions['onSelect'];
   onChange: EditorStageOptions['onChange'];
@@ -91,7 +93,7 @@ export function EditorCanvas(props: {
   const { culture } = useCulture();
   const host = useRef<HTMLDivElement>(null);
   const [stage, setStage] = useState<EditorStage>();
-  const { document, selection, readOnly, onStage } = props;
+  const { document, selection, readOnly, aids, onStage } = props;
   const told = useRef(props);
   useEffect(() => {
     told.current = props;
@@ -165,8 +167,8 @@ export function EditorCanvas(props: {
     onStage(stage);
   }, [stage, onStage]);
   useEffect(() => {
-    stage?.show({ document, background, selection, readOnly });
-  }, [stage, document, background, selection, readOnly]);
+    stage?.show({ document, background, selection, readOnly, aids });
+  }, [stage, document, background, selection, readOnly, aids]);
   useEffect(() => {
     stage?.apply(looks);
   }, [stage, looks]);

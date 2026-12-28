@@ -32,6 +32,8 @@ import {
   type Drawn,
   type Frame,
 } from './picking.ts';
+import { snapperOf, type Aids, type Guide, type Snapper } from './snapping.ts';
+import { createGrid, createRulers, rulerSize } from './stageAids.ts';
 
 export interface EditorStageOptions extends Pick<
   StageOptions,
@@ -49,6 +51,7 @@ export interface EditorScene {
   readonly background: Background | undefined;
   readonly selection: readonly string[];
   readonly readOnly: boolean;
+  readonly aids?: Aids;
 }
 
 interface Node {
@@ -72,6 +75,13 @@ type Gesture =
       readonly ids: readonly string[];
     };
 
+/** What the keys held down say about a movement. */
+interface Keys {
+  readonly steps: boolean;
+  readonly freely: boolean;
+}
+const keysOf = (event: PointerEvent): Keys => ({ steps: event.shiftKey, freely: event.ctrlKey || event.metaKey });
+
 const minScale = 0.02;
 const maxScale = 20;
 /** In screen pixels. */
@@ -79,6 +89,7 @@ const handleSize = 9;
 const turnerAway = 26;
 const reachOfHandle = 9;
 const reachOfElement = 4;
+const snapWithin = 6;
 /** A press that moves less than this is a click. */
 const clickWithin = 3;
 /** With more elements only the box around all of them is drawn. */
@@ -92,16 +103,19 @@ const outlined = 200;
 export function createEditorStage(container: HTMLDivElement, options: EditorStageOptions) {
   const konva = new Konva.Stage({ container, width: container.clientWidth, height: container.clientHeight });
   const background = new Konva.Layer({ listening: false });
+  const lines = new Konva.Layer({ listening: false });
   const elements = new Konva.Layer({ listening: false });
   const moving = new Konva.Layer({ listening: false });
   const overlay = new Konva.Layer({ listening: false });
-  konva.add(background, elements, moving, overlay);
+  konva.add(background, lines, elements, moving, overlay);
   const sheet = new Konva.Rect({ strokeWidth: 1, strokeScaleEnabled: false });
   const carried = new Konva.Group();
   moving.add(carried);
   const marks = new Konva.Group();
   const marquee = new Konva.Rect({ visible: false, strokeWidth: 1, strokeScaleEnabled: false, dash: [4, 3] });
+  const grid = createGrid(lines, options);
   overlay.add(marks, marquee);
+  const rulers = createRulers(overlay, options);
 
   const pictures = createPictureNodes(options.pictures);
   const itemNode = createItemNodes(options, pictures);
@@ -114,6 +128,8 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
   let touchable: Drawn[] = [];
   let gesture: Gesture | undefined;
   let moved = false;
+  /** For the movement that goes on: the lines of what stays, and the box of what moves. */
+  let snapping: { snapper: Snapper; box: Box | undefined } | undefined;
   let panning = false;
   let placed = false;
   let backgroundKey: string | undefined;
@@ -192,12 +208,15 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
   };
   const show = (box: Box, most = maxScale) => {
     const { width, height } = sizeOf(box);
-    if (konva.width() === 0 || konva.height() === 0 || scene === undefined) {
+    // Beside the rulers, not under them.
+    const beside = scene?.aids === undefined ? 0 : rulerSize;
+    const room = { width: konva.width() - beside, height: konva.height() - beside };
+    if (room.width <= 0 || room.height <= 0 || scene === undefined) {
       return;
     }
-    const scale = Math.max(minScale, Math.min(most, konva.width() / width, konva.height() / height));
+    const scale = Math.max(minScale, Math.min(most, room.width / width, room.height / height));
     const { x, y } = centreOf(box);
-    see(scale, konva.width() / 2 - x * scale, konva.height() / 2 - y * scale);
+    see(scale, beside + room.width / 2 - x * scale, beside + room.height / 2 - y * scale);
   };
   const fit = () => {
     if (scene !== undefined) {
@@ -327,12 +346,44 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
     elements.batchDraw();
   };
 
-  /** The change that letting go now would make; `steps`: turned in steps. */
-  const changeOf = (at: At, steps: boolean): { label: string; command: Command } | undefined => {
+  /** The way of the pointer, led to the grid and the lines of other elements unless that is not wanted. */
+  const wayTo = (at: At, freely: boolean): { dx: number; dy: number; guides: readonly Guide[] } => {
+    if (gesture === undefined) {
+      return { dx: 0, dy: 0, guides: [] };
+    }
+    const [dx, dy] = [at.x - gesture.from.x, at.y - gesture.from.y];
+    const free = { dx, dy, guides: [] };
+    if (freely || snapping?.box === undefined) {
+      return free;
+    }
+    const { box, snapper } = snapping;
+    if (gesture.kind === 'move') {
+      const by = snapper.box(
+        { left: box.left + dx, top: box.top + dy, right: box.right + dx, bottom: box.bottom + dy },
+        reach(snapWithin),
+      );
+      return { dx: dx + by.dx, dy: dy + by.dy, guides: by.guides };
+    }
+    // The side that is pulled, where it is a line of the plan: not of what is turned, or grows as a whole.
+    if (gesture.kind === 'pull' && gesture.single !== undefined && gesture.frame.rotation === 0 && !isWhole(gesture)) {
+      const side = onFrame(gesture.frame, gesture.handle);
+      const axes = { x: gesture.handle.x !== 0, y: gesture.handle.y !== 0 };
+      const to = snapper.point({ x: side.x + dx, y: side.y + dy }, reach(snapWithin), axes);
+      return { dx: to.x - side.x, dy: to.y - side.y, guides: to.guides };
+    }
+    return free;
+  };
+  const isWhole = (of: Extract<Gesture, { kind: 'pull' }>) => {
+    const element = scene?.document.elements.find((e) => e.id === of.single?.id);
+    return element === undefined || isUniform(element);
+  };
+
+  /** The change that letting go now would make; `steps`: turned in steps, `freely`: not led to any line. */
+  const changeOf = (at: At, { steps, freely }: Keys): { label: string; command: Command } | undefined => {
     if (gesture === undefined || gesture.kind === 'pan' || gesture.kind === 'marquee') {
       return undefined;
     }
-    const [dx, dy] = [at.x - gesture.from.x, at.y - gesture.from.y];
+    const { dx, dy } = wayTo(at, freely);
     switch (gesture.kind) {
       case 'move':
         return { label: 'move', command: moveBy(gesture.ids, dx, dy) };
@@ -363,11 +414,13 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
   };
 
   /** Shows a gesture on the way, without changing the plan. */
-  const preview = (at: At, steps: boolean) => {
+  const preview = (at: At, keys: Keys) => {
     if (gesture === undefined || scene === undefined) {
       return;
     }
-    const [dx, dy] = 'from' in gesture ? [at.x - gesture.from.x, at.y - gesture.from.y] : [0, 0];
+    const { steps } = keys;
+    const { dx, dy, guides } = wayTo(at, keys.freely);
+    rulers.guide(guides);
     if (gesture.kind === 'marquee') {
       const box = boxOf(gesture.from, at);
       marquee.setAttrs({ visible: true, x: box.left, y: box.top, ...sizeOf(box), stroke: options.colour('accent') });
@@ -376,7 +429,7 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
     }
     if (gesture.kind === 'pull' && gesture.single !== undefined) {
       // One element is drawn anew at its size, so that lines and texts are seen as they will be.
-      const change = changeOf(at, steps);
+      const change = changeOf(at, keys);
       const { single } = gesture;
       const own = scene.document.elements.filter((e) => e.id === single.id);
       const plan = change && readPlan(change.command({ ...scene.document, elements: own }));
@@ -411,9 +464,27 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
     overlay.batchDraw();
   };
 
+  /** Remembers the lines of everything that stays. */
+  const prepare = (ids: readonly string[]) => {
+    const aids = scene?.aids;
+    if (aids === undefined || (!aids.snap && aids.grid === undefined)) {
+      return;
+    }
+    const going = new Set(ids);
+    snapping = {
+      snapper: snapperOf(
+        drawn.flatMap((d) => (going.has(d.root) ? [] : [d.box])),
+        aids,
+      ),
+      box: unionOf(drawn.flatMap((d) => (going.has(d.root) ? [d.box] : []))),
+    };
+  };
+
   const end = () => {
     gesture = undefined;
     moved = false;
+    snapping = undefined;
+    rulers.guide([]);
     marquee.visible(false);
     marks.setAttrs({ x: 0, y: 0, offsetX: 0, offsetY: 0, rotation: 0, scaleX: 1, scaleY: 1 });
     container.style.cursor = panning ? 'grab' : '';
@@ -484,7 +555,7 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
     }
   };
 
-  let last: { at: At; steps: boolean } | undefined;
+  let last: { at: At; keys: Keys } | undefined;
   let frameAsked = 0;
   const move = (event: PointerEvent) => {
     if (gesture === undefined) {
@@ -504,15 +575,16 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
       moved = true;
       if (gesture.kind !== 'marquee') {
         lift(gesture.ids);
+        prepare(gesture.ids);
       }
     }
     // Once for each frame, however often the pointer reports.
-    last = { at, steps: event.shiftKey };
+    last = { at, keys: keysOf(event) };
     if (frameAsked === 0) {
       frameAsked = requestAnimationFrame(() => {
         frameAsked = 0;
         if (last !== undefined && moved) {
-          preview(last.at, last.steps);
+          preview(last.at, last.keys);
         }
       });
     }
@@ -536,7 +608,7 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
       mark();
       return;
     }
-    const change = moved ? changeOf(at, event.shiftKey) : undefined;
+    const change = moved ? changeOf(at, keysOf(event)) : undefined;
     const clicked = !moved && now.kind === 'move' && scene.selection.length > 1 ? now.hit : undefined;
     cancel();
     if (clicked !== undefined) {
@@ -562,6 +634,8 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
     konva,
     /** Draws the plan as it is now, and what is selected. A plan that changes ends what the pointer is doing. */
     show(next: EditorScene) {
+      rulers.show(next.aids !== undefined);
+      grid.show(next.aids, next.document.canvas);
       if (scene?.document === next.document && scene.background === next.background) {
         scene = next;
         mark();
