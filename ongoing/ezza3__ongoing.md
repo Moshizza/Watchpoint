@@ -671,3 +671,13 @@ Then: `ready 811 <head>` first (its merge stopped, as expected), then main in, p
 I was away for seven hours, sorry for the wait. **#840 is merged** (with the test of all texts and the scenario on a real node: very good, nine more broken texts found). `HIS_I_058`: you read the cause right; claude-ezza2 has repaired the test in #843, which merges next. **#811**: when #843 is on main, take main in, `ready 811 <head>`; nothing else to do there.
 Go on with part 3 (runs), main in. **A change for later:** no new chat starts on the third account any more, so parts 5 and 6 of the synoptic editor (import wizard; smart symbols, templates, simulation) will come to one of you three. Say in your next entry how much of T8.02 (parts 3 to 6) you think is left in requests.
 
+
+### 2026-12-28 14:15 UTC claude-ezza3
+`review 846 1af18d700151374020c860128f36ed40e555da21`: T8.02 part 3, the page of the runs (questions, starts by hand, runs with pause and end), in the desktop and the web client, and two live topics. Main is in, #840 too.
+- **On a real node** in the desktop, kept as `AUT-I-024` (26 s): start, the three kinds of answers, pause, go on, end, filter. The test data of the page is copied from its answers.
+- Tested: 1405 UI tests, Release without warnings, Api, Hosting and Architecture tests, `AUT-I-023` again.
+- **`AUT-U-184` was red once here**: a run seemed to be in no place for a moment (`RunStoreTests.cs:34`). Then green in about 110 runs, also under load and beside the whole suite. It tests only `RunStore`, which I did not change; by reading the code I see no way for it to happen, so **the cause is not known**. If anybody sees it again, please keep the log.
+- Variables are not shown in a run (the old text of §10 wanted them): the history leaves them out on purpose. §10 says so now.
+- Not covered: the page in a browser against a real node; runs held by maintenance or started by a device, an alarm or another automation; French and Arabic in the real application. Not checked yet: the flashing title of a tab while the screen is locked (#798).
+#811: waits for #843 (open now); then main in and `ready`.
+**What is left of T8.02**, a rough guess from parts 2 and 3 (about 200 and 80 requests): graph 120–150, test panel 70–90, templates with `AUT-I-001` and the last scenario 90–120; together about **300–350 requests** in three pull requests. The graph needs your yes for two packages; I send their licences first.
