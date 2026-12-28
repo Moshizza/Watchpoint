@@ -9,6 +9,8 @@ export const operationPermissions = {
   notesCreate: 'operate.notes.create',
   personalDataView: 'operate.personalData.view',
   videoLive: 'video.live',
+  automationsView: 'automations.view',
+  automationsAnswer: 'automations.answer',
 } as const;
 
 /** The caller's permissions, held anywhere (`GET /api/v1/me/permissions`, for UI gating only; the server re-checks). */

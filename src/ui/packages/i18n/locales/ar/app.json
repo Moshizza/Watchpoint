@@ -991,7 +991,8 @@
     "journals": "السجلات",
     "events": "الأحداث",
     "commands": "الأوامر",
-    "synoptics": "المخططات التفاعلية"
+    "synoptics": "المخططات التفاعلية",
+    "automations": "الأتمتة"
   },
   "deviceList": {
     "title": "الأجهزة",
@@ -5432,6 +5433,104 @@
       "full": "ملء الشاشة",
       "leaveFull": "إنهاء ملء الشاشة",
       "clear": "إزالة من المربع"
+    }
+  },
+  "automations": {
+    "notAllowed": "لا يُسمح لك برؤية الأتمتة.",
+    "otherReason": "حدث خطأ ما ({code}).",
+    "device": "الجهاز",
+    "alarm": "الإنذار",
+    "status": {
+      "requested": "مطلوب",
+      "queued": "في الانتظار",
+      "running": "قيد التشغيل",
+      "held": "متوقف مؤقتًا",
+      "succeeded": "اكتمل",
+      "failed": "فشل",
+      "cancelled": "أُنهي مبكرًا",
+      "timedOut": "استغرق وقتًا طويلًا",
+      "skipped": "لم يُشغَّل"
+    },
+    "tasks": {
+      "title": "أسئلة موجهة إليك",
+      "none": "لا توجد أتمتة تسألك شيئًا الآن.",
+      "waiting": "{count, plural, zero {لا أسئلة} one {سؤال واحد ينتظر} two {سؤالان ينتظران} few {# أسئلة تنتظر} many {# سؤالًا ينتظر} other {# سؤال ينتظر}}",
+      "until": "حتى {time}",
+      "yes": "نعم",
+      "no": "لا",
+      "answer": "الإجابة",
+      "send": "إرسال"
+    },
+    "start": {
+      "title": "التشغيل يدويًا",
+      "open": "تشغيل {name}…",
+      "openShort": "تشغيل…",
+      "close": "إغلاق {name}",
+      "closeShort": "إغلاق",
+      "notSet": "غير محدد"
+    },
+    "runs": {
+      "title": "عمليات التشغيل",
+      "automation": "الأتمتة",
+      "anyAutomation": "كل الأتمتة",
+      "status": "الحالة",
+      "anyStatus": "أي حالة",
+      "open": "لم تنتهِ بعد",
+      "period": "الوقت",
+      "anyTime": "أي وقت",
+      "last": {
+        "hour": "الساعة الأخيرة",
+        "day": "آخر 24 ساعة",
+        "week": "آخر 7 أيام"
+      },
+      "columns": {
+        "requested": "الوقت",
+        "automation": "الأتمتة",
+        "status": "الحالة",
+        "startedBy": "بدأها",
+        "took": "المدة",
+        "remark": "ملاحظة"
+      },
+      "times": "{count, plural, zero {لا مرات} one {مرة واحدة} two {مرتان} few {# مرات} many {# مرة} other {# مرة}}",
+      "heldBy": "أوقفها مؤقتًا {name}",
+      "maintenance": "متوقفة بسبب الصيانة",
+      "cancelledBy": "أنهاها {name}",
+      "none": "لا توجد عمليات تشغيل.",
+      "more": "عرض المزيد"
+    },
+    "run": {
+      "title": "عملية تشغيل أتمتة",
+      "back": "كل عمليات التشغيل",
+      "pause": "إيقاف مؤقت",
+      "resume": "متابعة",
+      "cancel": "إنهاء التشغيل",
+      "cancelTitle": "إنهاء عملية التشغيل هذه؟",
+      "cancelText": "تتوقف فورًا. ما نُفِّذ بالفعل لا يُلغى.",
+      "openAlarm": "فتح الإنذار",
+      "openCaller": "فتح عملية التشغيل",
+      "messageLeftOut": "غير محفوظة هنا لأنها قد تتعلق بشخص.",
+      "facts": {
+        "startedBy": "بدأها",
+        "caller": "بدأت من",
+        "requestedAt": "طُلبت",
+        "startedAt": "بدأت",
+        "finishedAt": "انتهت",
+        "held": "متوقفة",
+        "cancelledBy": "أنهاها",
+        "error": "السبب",
+        "message": "الرسالة"
+      },
+      "steps": "الخطوات",
+      "noSteps": "لا خطوات بعد.",
+      "at": "الآن عند",
+      "outcomes": {
+        "done": "تمت",
+        "failed": "فشلت",
+        "underWay": "جارية",
+        "unfinished": "لم تكتمل"
+      },
+      "way": "المسار: {way}",
+      "devices": "{succeeded, plural, zero {لم ينفذها أي جهاز} one {نفذها جهاز واحد} two {نفذها جهازان} few {نفذتها # أجهزة} many {نفذها # جهازًا} other {نفذها # جهاز}}{failed, plural, =0 {} one {، ولم ينفذها جهاز واحد} two {، ولم ينفذها جهازان} few {، ولم تنفذها # أجهزة} many {، ولم ينفذها # جهازًا} other {، ولم ينفذها # جهاز}}"
     }
   }
 }

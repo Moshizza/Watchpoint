@@ -13,6 +13,7 @@ export * from './journals/extension.tsx';
 export * from './synoptics/extension.tsx';
 export * from './reports/extension.tsx';
 export * from './video/extension.tsx';
+export * from './automations/extension.tsx';
 export { useEventTitle } from './events/EventRow.tsx';
 export type { JournalEventDto } from './events/model.ts';
 export * from './permissions/permissions.ts';
