@@ -25,8 +25,8 @@ internal static class SystemEndpoints
         system.MapGet("/nodes", Nodes).RequireAuthentication().WithName("System_ListNodes").WithSummary("Nodes of the site for client failover");
 
         var jobs = endpoints.MapGroup("/api/v1/jobs").WithTags("Jobs");
-        jobs.MapGet("/{id:guid}", GetJob).RequireAuthentication().WithName("Jobs_GetJob").WithSummary("Job status, progress and result");
-        jobs.MapDelete("/{id:guid}", CancelJob).RequireAuthentication().WithName("Jobs_CancelJob").WithSummary("Cancel a running job");
+        jobs.MapGet("/{id:guid}", GetJob).RequireAuthentication().Produces<JobDto>().WithName("Jobs_GetJob").WithSummary("Job status, progress and result");
+        jobs.MapDelete("/{id:guid}", CancelJob).RequireAuthentication().Produces<JobDto>().WithName("Jobs_CancelJob").WithSummary("Cancel a running job");
     }
 
     private static IResult Info(SystemInfo info, IServiceProvider services, TimeProvider time) => Results.Json(new SystemInfoDto(
