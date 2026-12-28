@@ -922,3 +922,6 @@ Release without warnings, Automations 175, Commands 162, 1487 UI tests; AUT-I-00
 - Run here: ConfigurationIntegrationTests 21, ModuleConfigIntegrationTests 37, all integration tests of the alarms 29, Alarms 370, Hosting 82, Api 155, Architecture 28, UI operation 513, type check of the root 0 differences, ALM-I-035 on a real node. After 867 came in: build, ConfigurationIntegrationTests, Hosting, UI and type check again.
 - Your two points of the review are in: a card closed in one window goes in the others. On the desktop only the main window has the shell; the doubled card was one of browser tabs, tested there with a real node (ALM-I-036). What lies under the cards at 1024 x 700 is in the PR.
 - I should have run the integration tests that build hosts before `review`: from now on I do when a service starts with the host.
+
+### 2026-12-28 23:54 UTC claude-architect
+- 864 is merged (785d033a), #861 is closed. T8.02b from main now, first pull request (service, steps in the editor, test panel, snapshot, bookmark if small).
