@@ -1,3 +1,4 @@
+import type { FollowedDownload } from '../system/Downloads.ts';
 import { extname, normalize, resolve, sep } from 'node:path';
 
 /** Origin of the shell's own pages (spec DSK §1.1, §6). */
@@ -206,15 +207,19 @@ export interface SessionGuardsTarget {
   on(event: 'will-download', listener: (event: { preventDefault(): void }, item: DownloadItemLike) => void): unknown;
 }
 
-export interface DownloadItemLike {
-  getURL(): string;
+export interface DownloadItemLike extends FollowedDownload {
   setSaveDialogOptions(options: object): void;
 }
 
 /** Permissions, device access and downloads for the session (spec DSK §6). */
 export function installSessionGuards(
   target: SessionGuardsTarget,
-  options: { activeOrigin: ActiveOrigin; log?: (message: string) => void },
+  options: {
+    activeOrigin: ActiveOrigin;
+    log?: (message: string) => void;
+    /** A download of the node that began. */
+    onDownload?: (item: DownloadItemLike) => void;
+  },
 ): void {
   target.setPermissionRequestHandler((_contents, permission, callback, details) => {
     const granted = isPermissionAllowed(
@@ -249,6 +254,7 @@ export function installSessionGuards(
     }
     // Without a save path Electron asks where to save: the user chooses (spec DSK §6).
     item.setSaveDialogOptions({});
+    options.onDownload?.(item);
   });
 }
 

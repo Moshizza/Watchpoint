@@ -167,6 +167,41 @@ describe('symbols and icons', () => {
     app.unmount();
   });
 
+  it('SYN-U-370 shows the chosen symbol of the site, and tells two of one name apart', async () => {
+    const urls = { createObjectURL: vi.fn(() => 'blob:seen'), revokeObjectURL: vi.fn() };
+    Object.assign(URL, urls);
+    const site = ['f-1', 'f-2', 'f-3'].map((file, i) => ({
+      file,
+      name: i === 2 ? 'gate.svg' : 'pump.svg',
+      contentType: 'image/svg+xml',
+    }));
+    const { app } = await open(
+      [],
+      {
+        'GET /api/v1/files/{id}/content': ({ params }) =>
+          params['id'] === 'f-3'
+            ? problem(404, 'files.file.not_found')
+            : new Response('<svg/>', { headers: { 'Content-Type': 'image/svg+xml' } }),
+      },
+      { ...library, site },
+    );
+    put('Image');
+    const known = await dialog().findByLabelText<HTMLSelectElement>(/^Symbol of the site/);
+    const plain = [...known.options].map((o) => o.textContent.replace(/[\u2066-\u2069]/g, ''));
+    expect(plain).toEqual(['None', 'pump.svg (1)', 'pump.svg (2)', 'gate.svg']);
+    fireEvent.change(known, { target: { value: 'f-2' } });
+    // As a picture, never as part of the page.
+    expect((await dialog().findByRole('img', { name: 'What this symbol looks like' })).getAttribute('src')).toBe(
+      'blob:seen',
+    );
+    expect(screen.getByRole('dialog').querySelector('svg')).toBeNull();
+    fireEvent.change(known, { target: { value: 'f-3' } });
+    expect(await dialog().findByText('The symbol could not be shown.')).toBeDefined();
+    expect(urls.revokeObjectURL).toHaveBeenCalledWith('blob:seen');
+    press('Cancel');
+    app.unmount();
+  });
+
   it('SYN-U-364 without the library a device keeps its symbol, and a picture can still be sent', async () => {
     const { app } = await open(
       [{ type: 'device', device: 'd1', symbol: 'ac.door' }],

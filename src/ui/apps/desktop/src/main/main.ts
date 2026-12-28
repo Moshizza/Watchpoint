@@ -41,6 +41,7 @@ import { nodeJsonFiles } from './system/files.ts';
 import { clientInstanceId } from './system/InstanceId.ts';
 import { machinePolicyFile, policyAllowsDevTools, policyFiles, userDataOverride } from './system/policy.ts';
 import { acquireSingleInstance } from './system/SingleInstance.ts';
+import { followDownload } from './system/Downloads.ts';
 import { mainTexts } from './texts.ts';
 import { TokenVault } from './tokens/TokenVault.ts';
 import { desktopSignIn, httpsPost, refuseClientCertificates } from './workstation/DesktopSignIn.ts';
@@ -164,7 +165,18 @@ async function start(): Promise<void> {
     log: info,
   });
   trust.install(uiSession);
-  installSessionGuards(uiSession, { activeOrigin, log: info });
+  installSessionGuards(uiSession, {
+    activeOrigin,
+    log: info,
+    onDownload: (item) => {
+      followDownload(item, {
+        log: info,
+        onEnd: (result, name) => {
+          windowSet.notify(result === 'saved' ? texts.saved : texts.notSaved, name, undefined);
+        },
+      });
+    },
+  });
 
   protocol.handle('app', (request) => {
     const response = resolveLocalRequest(request.url, join(here, '../renderer'));

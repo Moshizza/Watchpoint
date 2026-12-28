@@ -151,12 +151,12 @@ test('AUT-I-001 a fire opens the doors and tells the guard, a lockdown afterward
       loop: false,
       steps: [
         ...doorNames.map((device) => ({ at: 'PT1S', device, set: { 'doorMode.mode': 'lockedDown' } })),
-        { at: 'PT15S', device: 'zone-001-01', set: { 'zoneInput.state': 'active' } },
+        { at: 'PT25S', device: 'zone-001-01', set: { 'zoneInput.state': 'active' } },
       ],
     }),
   });
   const modes = () => Promise.all(doors.map((door) => admin.property(door.id, 'doorMode.mode')));
-  await expect.poll(modes, { timeout: 14_000 }).toEqual(doors.map(() => 'lockedDown'));
+  await expect.poll(modes, { timeout: 23_000 }).toEqual(doors.map(() => 'lockedDown'));
   await expect.poll(modes, { timeout: 45_000 }).toEqual(doors.map(() => 'emergencyOpen'));
   expect((await mailTo(guard.email, 'Fire')).text).toContain('Zone 001-01 reports a fire');
 

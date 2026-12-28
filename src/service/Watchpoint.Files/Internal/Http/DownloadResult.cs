@@ -17,9 +17,31 @@ internal sealed class DownloadResult(FileInfo file, IFileStore store, bool inlin
     /// <summary>Called when bytes are about to be sent.</summary>
     public Func<CancellationToken, ValueTask>? Sending { get; init; }
 
+    /// <summary>Called when nothing is sent any more, whatever the reason.</summary>
+    public Action? Ended { get; init; }
+
+    /// <summary>Whether a request asks for a later part of the file only.</summary>
+    public static bool GoesOn(HttpRequest request, FileInfo file)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return Range(request.GetTypedHeaders(), new EntityTagHeaderValue("\"" + file.Sha256 + "\""), file.Size, out var unsatisfiable) is { Offset: > 0 } || unsatisfiable;
+    }
+
     public async Task ExecuteAsync(HttpContext httpContext)
     {
         ArgumentNullException.ThrowIfNull(httpContext);
+        try
+        {
+            await SendAsync(httpContext).ConfigureAwait(false);
+        }
+        finally
+        {
+            Ended?.Invoke();
+        }
+    }
+
+    private async Task SendAsync(HttpContext httpContext)
+    {
         var request = httpContext.Request;
         var response = httpContext.Response;
         var etag = new EntityTagHeaderValue("\"" + file.Sha256 + "\"");
