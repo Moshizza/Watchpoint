@@ -40,6 +40,15 @@ export interface OperationPlatform {
    * when present it replaces the `windowChannel` election.
    */
   soundLeadership?: SoundLeadership;
+  /** Web only: sign-in with an external provider (spec IDN §9). It leaves the page and comes back to `/auth/callback`. */
+  externalSignIn?: {
+    /** `from`: the route to open after it. */
+    start(providerId: string, from: string | undefined): void;
+    /** The route `start` was given. */
+    from(): string | undefined;
+  };
+  /** The address of a route, to copy. Omitted: the page's address with the route as its fragment. */
+  linkTo?(route: string): string;
   /** Per-user UI preferences. */
   storage: { get(key: string): string | null; set(key: string, value: string): void };
 }

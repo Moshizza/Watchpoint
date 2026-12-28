@@ -7,14 +7,15 @@ import { useAlarms } from '../alarms/AlarmsContext.tsx';
 import { isUnacknowledged } from '../alarms/model.ts';
 import { useAlarmText } from '../alarms/text.ts';
 import { useOperation } from '../app/context.tsx';
+import type { OperationPlatform } from '../platform.ts';
 import { within } from './keyboard.ts';
 
 /**
  * The address of a route of this application: the route after `#`, where it is read at a start. Without the query,
  * which names a profile of this machine.
  */
-function linkTo(route: string): string {
-  return `${window.location.origin}${window.location.pathname}#${route}`;
+function linkTo(platform: OperationPlatform, route: string): string {
+  return platform.linkTo?.(route) ?? `${window.location.origin}${window.location.pathname}#${route}`;
 }
 
 export interface MenuAt {
@@ -74,7 +75,7 @@ export function PlanMenu({ plan, at, onClose }: { plan: string; at: MenuAt; onCl
         className={entry}
         onClick={() => {
           // A failed copy is said: else one pastes what was copied before.
-          navigator.clipboard.writeText(linkTo(`/synoptics/${plan}?focus=${at.device}`)).catch(() => {
+          navigator.clipboard.writeText(linkTo(platform, `/synoptics/${plan}?focus=${at.device}`)).catch(() => {
             ProblemToast.error(t('synoptics.copyFailed'));
           });
           onClose();

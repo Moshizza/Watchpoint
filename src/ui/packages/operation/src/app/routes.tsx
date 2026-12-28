@@ -24,6 +24,7 @@ export function createTabRoutes(extensions: readonly OperationExtension[] = []):
 export function createOperationRoutes(): RouteObject[] {
   return [
     { path: '/sign-in', element: <SignInPage /> },
+    { path: '/auth/callback', element: <SignInPage returned /> },
     { path: '/*', element: <ShellLayout /> },
   ];
 }
