@@ -335,8 +335,9 @@ are workspaces. Until then a tile says that video is not available and such a li
   back, and nothing is done again. A click, or Enter with nothing begun, puts one of the usual size there or into the
   middle of what is seen: so every tool works by key. Lines and letters are as thick and large as they are seen at that zoom. Points go to the grid and the
   other elements as below; Shift makes sides equal or steps of 45 degrees. A new element is on the uppermost free layer and is selected; the tool is used once.
-  **Device data** (T6.03d3): one tool for a device and one of its properties, shown as value, gauge, bar or trend; with it camera view, command button, and
-  the widgets chart and video tile. A command button offers only the commands the type of the device has, and its form says that whoever presses it needs the right.
+  **Device data** (T6.03d3): one tool for a device and one of its properties, shown as value, gauge, bar or trend; with it camera view, command button, automation button, and
+  the widgets chart and video tile. A command button offers only the commands the type of the device has, an automation button those that can be started by hand, and their forms say that whoever
+  presses them needs the right.
   A text asks for its words first, a link for its plan, location or address, a widget for its kind and what that one cannot be without, an image for its
   picture (sent as `synoptic.plan`, put into the drawn box with its own proportions). While the plan cannot be changed the dialog keeps what was entered or sent. Addresses are checked against the list of the server before the draft is;
   when the list cannot be read only their form is. Chart and video tile come with the devices panel, links to a workspace with the workspaces. Zones do not snap to lines of the background.
@@ -374,7 +375,7 @@ are workspaces. Until then a tile says that video is not available and such a li
   than 20,000 devices, is not read in part.
   For maps, "place from geo-coordinates" (T6.04).
 - **Properties** (`properties.ts`): what the selected elements have in common, one value set for all of them as one step; a value that differs is said and stays until
-  another is given. What is usual is not written. Text, target, picture and kind of widget are changed in the dialog that made the element. The list of elements
+  another is given. What is refused stays in its field with the reason, and the plan as it was. What is usual is not written. Text, target, picture and kind of widget are changed in the dialog that made the element. The list of elements
   names each by what is written on it, else by its device or the kind of widget. Appearance
   rules editor with condition builder (state list, property picker, operators) and optional CEL
   editor (UIF CEL editor) with live result for the bound device.

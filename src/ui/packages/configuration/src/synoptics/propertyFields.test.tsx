@@ -58,6 +58,63 @@ describe('the properties beside the drawing', () => {
     app.unmount();
   });
 
+  it('SYN-U-335 a value that is refused is said beside its field, with what is allowed, until another one is written', async () => {
+    const { app } = await open([
+      { type: 'text', text: { en: 'A' } },
+      { type: 'text', text: { en: 'B' }, maxZoom: 0.5 },
+    ]);
+    select('e0');
+    const field = (label: string) => fields().getByLabelText<HTMLInputElement>(label);
+    const said = (label: string) => {
+      const id = field(label).getAttribute('aria-describedby') ?? '';
+      return field(label).getAttribute('aria-invalid') === 'true'
+        ? document.getElementById(id)?.textContent
+        : undefined;
+    };
+    write('Letter size', '0');
+    expect(said('Letter size')).toMatch(/1 .*100,000/);
+    // What was written stands there, to be put right; what is on the plan is as it was.
+    expect(field('Letter size').value).toBe('0');
+    write('Letter size', 'large');
+    expect(said('Letter size')).toMatch(/number/);
+    write('Letter size', '20');
+    expect(said('Letter size')).toBeUndefined();
+    write('Colour', 'red');
+    expect(said('Colour')).toContain('#RRGGBB');
+    fireEvent.keyDown(field('Colour'), { key: 'Escape' });
+    expect([said('Colour'), field('Colour').value]).toEqual([undefined, '']);
+    write('Shown up to zoom (%)', '80');
+    write('Shown from zoom (%)', '90');
+    expect(said('Shown from zoom (%)')).toMatch(/lower/);
+    select('e0', 'e1');
+    // It fits the first one and not the second.
+    write('Shown from zoom (%)', '60');
+    expect(said('Shown from zoom (%)')).toMatch(/one of/);
+    app.unmount();
+  });
+
+  it('SYN-U-336 a link to what the dialog does not offer keeps its target until another one is chosen', async () => {
+    const target = { workspace: 'w1' };
+    const { app, saved } = await open([{ type: 'link', target, text: { en: 'Desk' } }]);
+    const change = () => {
+      select('e0');
+      fireEvent.click(screen.getByRole('button', { name: 'Change…' }));
+      return within(screen.getByRole('dialog'));
+    };
+    let dialog = change();
+    expect(dialog.getByText(/cannot be chosen here/)).toBeDefined();
+    fireEvent.change(dialog.getByLabelText('Text in English'), { target: { value: 'My desk' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Apply' }));
+    expect((await saved())[0]).toMatchObject({ target, text: { en: 'My desk' } });
+    dialog = change();
+    await waitFor(() => expect(dialog.getByLabelText<HTMLSelectElement>('Plan').options).toHaveLength(2));
+    fireEvent.change(dialog.getByLabelText('Plan'), { target: { value: 'p2' } });
+    expect(dialog.queryByText(/cannot be chosen here/)).toBeNull();
+    fireEvent.click(dialog.getByRole('button', { name: 'Apply' }));
+    expect((await saved())[0]?.['target']).toEqual({ synoptic: 'p2' });
+    app.unmount();
+  });
+
   it('SYN-U-328 a name is written in several languages as one step, and is gone when all of them are empty', async () => {
     const { app, saved } = await open([
       {

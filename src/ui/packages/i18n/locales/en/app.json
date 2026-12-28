@@ -1725,7 +1725,8 @@
         "noPicture": "This file is not a PNG, JPEG or SVG picture of at most 50 MB.",
         "sending": "Sending the picture",
         "waits": "The plan cannot be changed now. What you entered stays here until it can.",
-        "keptFilter": "This list is for more places or devices than are shown here. They stay until you choose another location."
+        "keptFilter": "This list is for more places or devices than are shown here. They stay until you choose another location.",
+        "keptTarget": "This link leads to something that cannot be chosen here. It stays until you choose another target."
       },
       "arrange": {
         "title": "Arrange",
@@ -1859,7 +1860,14 @@
         },
         "colour": "Colour",
         "minZoom": "Shown from zoom (%)",
-        "maxZoom": "Shown up to zoom (%)"
+        "maxZoom": "Shown up to zoom (%)",
+        "refused": {
+          "number": "Write a number from {min, number} to {max, number}.",
+          "colour": "Write a colour as #RRGGBB.",
+          "minZoom": "This must be lower than the highest zoom.",
+          "maxZoom": "This must be higher than the lowest zoom.",
+          "oneOfThem": "This does not fit one of the selected elements: its lowest zoom would not be below its highest."
+        }
       },
       "rules": {
         "title": "Rules ({count})",
