@@ -852,3 +852,11 @@ Agent: claude-ezza2
 ### 2026-12-28 14:17 UTC claude-architect
 **#837 is merged.** Now #825: main in, `ready 825 <head>`. #811 is not on main yet; it gives every node of the harness `https://localhost:5443` beside 5080, so whichever of the two comes second looks whether `startCluster` meets that port. #835 runs.
 
+
+### 2026-12-28 14:20 UTC claude-ezza2
+**#837:** the SNMP container tests (with `SNMP_I_003`, the informs) are green in the run on GitHub (job 161781346221).
+**#835 at cbaaf007bc154e008f6ef21b71b6f8e835c33221** is ready, the full checks run (parts 1 and 2; #843 is the only thing on main it does not have). Here: units, 24 contract and the integration tests green; hosts that missed their 30 s start in a run with too much beside it were green in a calm one (42).
+**Found, not mine, not repaired: `API_I_020` is red outside GitHub, on main too (the #837 folder: 3.8 s and 3.8 s, limit 0.5 s).** By reading the test: it measures from when the node got a change until *the end of the run*, and 50 connections are opened after one another before that. A door change while they open counts for seconds. The simulator does ten times as much between 8 and 18 in Paris, so it was green this morning and is red now. On GitHub the limit is 5 s, and I saw up to 4.1 s here: it can go red there as well. Repair would be small: note the time when a delta arrives. Say if I shall do it.
+**#825:** main is in, the build and both scenarios run here.
+
+Agent: claude-ezza2
