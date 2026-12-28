@@ -1,12 +1,14 @@
 import { useCulture, useT } from '@watchpoint/i18n';
-import { Maximize, Minimize, Radio, X, ZoomOut } from 'lucide-react';
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { Camera, Maximize, Minimize, Move, Radio, X, ZoomOut } from 'lucide-react';
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { operationPermissions, usePermissions } from '../permissions/permissions.ts';
 import { deviceTitle } from '../shared/names.ts';
 import { droppedDevice, hasDevice } from '../shared/dragDevice.ts';
 import { useDeviceReads } from '../shared/queries.ts';
 import { CameraPicker } from './CameraPicker.tsx';
+import { presetButtons, type Reading } from './joystick.ts';
 import { replayMs } from './PlaybackBar.tsx';
+import { PtzControls, type Hand } from './PtzControls.tsx';
 import type { Take } from './recording.ts';
 import { useCameraStream } from './useCameraStream.ts';
 import { useZoom } from './usePicture.ts';
@@ -37,12 +39,94 @@ function MiniMap({ view }: { view: View }) {
   );
 }
 
-function Tool(props: { label: string; onClick(): void; children: ReactNode }) {
+function Tool(props: { label: string; pressed?: boolean; onClick(): void; children: ReactNode }) {
   return (
-    <button type="button" aria-label={props.label} title={props.label} className={toolClass} onClick={props.onClick}>
+    <button
+      type="button"
+      aria-label={props.label}
+      aria-pressed={props.pressed}
+      title={props.label}
+      className={toolClass}
+      onClick={props.onClick}
+    >
       {props.children}
     </button>
   );
+}
+
+/** A position whose button was pressed before the camera could be moved is forgotten after this. */
+const presetWaitMs = 3_000;
+
+/** Lets the joystick move the camera of the tile that is used. */
+function useStick(options: {
+  stickRef: RefObject<((reading: Reading) => void) | null>;
+  handRef: RefObject<Hand | null>;
+  enabled: boolean;
+  onStart(): void;
+}) {
+  const { stickRef, handRef, enabled } = options;
+  const start = useRef(options.onStart);
+  useEffect(() => {
+    start.current = options.onStart;
+  });
+  useEffect(() => {
+    if (!enabled) {
+      return undefined;
+    }
+    // A stick that is held while another tile is chosen does not move that camera too.
+    let rested = false;
+    let held = false;
+    let wanted: { index: number; until: number } | undefined;
+    stickRef.current = ({ direction, pressed }) => {
+      const { pan, tilt, zoom } = direction;
+      const rests = pan === 0 && tilt === 0 && zoom === 0;
+      rested ||= rests;
+      const index = pressed.find((button) => button < presetButtons);
+      if (index !== undefined) {
+        wanted = { index, until: Date.now() + presetWaitMs };
+      }
+      if (handRef.current === null) {
+        if ((rested && !rests) || index !== undefined) {
+          start.current();
+        }
+        return;
+      }
+      if (rested && (held || !rests)) {
+        held = !rests;
+        handRef.current.move(direction);
+      }
+      if (wanted !== undefined && (Date.now() > wanted.until || handRef.current.preset(wanted.index))) {
+        wanted = undefined;
+      }
+    };
+    return () => {
+      stickRef.current = null;
+      if (held) {
+        // The controls that are there now, not those of the beginning.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        handRef.current?.move({ pan: 0, tilt: 0, zoom: 0 });
+      }
+    };
+  }, [stickRef, handRef, enabled]);
+}
+
+/** Lets the joystick take a picture of the tile that is used. */
+function usePictureRequest(pictureRef: RefObject<(() => void) | null>, enabled: boolean, onPicture: () => void) {
+  const latest = useRef(onPicture);
+  useEffect(() => {
+    latest.current = onPicture;
+  });
+  useEffect(() => {
+    if (!enabled) {
+      return undefined;
+    }
+    pictureRef.current = () => {
+      latest.current();
+    };
+    return () => {
+      pictureRef.current = null;
+    };
+  }, [pictureRef, enabled]);
 }
 
 interface TileActions {
@@ -53,6 +137,17 @@ interface TileActions {
   /** The tile is the one the playback bar is for. */
   onFocus(): void;
   onClear(): void;
+  /** Moving the camera begins or ends; one tile at a time. */
+  onMoving(on: boolean): void;
+  /** Takes a picture: of now, or of the recording that is shown. */
+  onPicture(camera: string, name: string): void;
+  moving: boolean;
+  /** The tile that was used last: the joystick is for it. */
+  active: boolean;
+  /** Where the tile that is used says how to take its picture, for the button of a joystick. */
+  pictureRef: RefObject<(() => void) | null>;
+  /** Where a tile takes the joystick. */
+  stickRef: RefObject<((reading: Reading) => void) | null>;
 }
 
 function CameraTile(props: TileActions & { index: number; tile: WallTile; take: Take | undefined }) {
@@ -66,7 +161,28 @@ function CameraTile(props: TileActions & { index: number; tile: WallTile; take: 
   const read = useDeviceReads([tile.camera]).get(tile.camera);
   const name = read?.data ? deviceTitle(read.data, culture) : t('video.wall.unknown');
   const { codes } = usePermissions();
-  const { choosable, playback, profile } = useCameraStream(tile.camera, picture, view.scale, tile.stream);
+  const handRef = useRef<Hand>(null);
+  const { choosable, playback, profile, ptz, snapshot } = useCameraStream(
+    tile.camera,
+    picture,
+    props.moving ? 1 : view.scale,
+    tile.stream,
+  );
+  const movable = take === undefined && ptz.length > 0 && codes.includes(operationPermissions.videoPtz);
+  // The whole picture is there then: a click is a place in what the camera sees.
+  const moving = props.moving && movable;
+  const zoomed = view.scale > 1 && !moving;
+  usePictureRequest(props.pictureRef, props.active && snapshot, () => {
+    props.onPicture(tile.camera, name);
+  });
+  useStick({
+    stickRef: props.stickRef,
+    handRef,
+    enabled: props.active && movable,
+    onStart: () => {
+      props.onMoving(true);
+    },
+  });
 
   useEffect(() => {
     const changed = () => {
@@ -81,13 +197,17 @@ function CameraTile(props: TileActions & { index: number; tile: WallTile; take: 
     void (full ? document.exitFullscreen() : root.current?.requestFullscreen())?.catch(() => undefined);
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.target !== event.currentTarget || onKey(event)) {
+    if (event.target !== event.currentTarget || (!moving && onKey(event))) {
       return;
     }
     if (event.key === 'f') {
       toggleFull();
     } else if (event.key === 'Delete') {
       props.onClear();
+    } else if (event.key === 'p' && movable) {
+      props.onMoving(!moving);
+    } else if (event.key === 'Escape' && moving) {
+      props.onMoving(false);
     }
   };
 
@@ -100,7 +220,8 @@ function CameraTile(props: TileActions & { index: number; tile: WallTile; take: 
       // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={0}
       aria-label={t('video.wall.tile', { number: index + 1, camera: name })}
-      aria-keyshortcuts="+ - 0 f Delete"
+      aria-keyshortcuts={`+ - 0 f Delete${movable ? ' p' : ''}`}
+      data-tile={index}
       className="group relative h-full w-full overflow-hidden bg-black focus:outline-none focus-visible:ring-2 focus-visible:ring-wp-accent"
       onKeyDown={onKeyDown}
       onFocus={props.onFocus}
@@ -114,10 +235,23 @@ function CameraTile(props: TileActions & { index: number; tile: WallTile; take: 
             profile={profile}
             recording={take}
             fill
-            transform={transform}
+            transform={moving ? 'none' : transform}
           />
         )}
       </div>
+      {moving && (
+        <PtzControls
+          key={tile.camera}
+          camera={tile.camera}
+          cameraName={name}
+          can={ptz}
+          root={root}
+          handRef={handRef}
+          onClose={() => {
+            props.onMoving(false);
+          }}
+        />
+      )}
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center gap-1 bg-linear-to-b from-black/70 to-transparent p-1 text-xs text-white">
         {/* Without a mouse the camera of a tile is chosen again from the list. */}
         {/* eslint-disable-next-line jsx-a11y/no-static-element-interactions */}
@@ -170,7 +304,28 @@ function CameraTile(props: TileActions & { index: number; tile: WallTile; take: 
               ))}
             </select>
           )}
-          {view.scale > 1 && (
+          {snapshot && (
+            <Tool
+              label={t('video.snapshot.button')}
+              onClick={() => {
+                props.onPicture(tile.camera, name);
+              }}
+            >
+              <Camera size={16} aria-hidden="true" />
+            </Tool>
+          )}
+          {movable && (
+            <Tool
+              label={t('video.ptz.move')}
+              pressed={moving}
+              onClick={() => {
+                props.onMoving(!moving);
+              }}
+            >
+              <Move size={16} aria-hidden="true" />
+            </Tool>
+          )}
+          {zoomed && (
             <Tool label={t('video.wall.whole')} onClick={reset}>
               <ZoomOut size={16} aria-hidden="true" />
             </Tool>
@@ -183,7 +338,7 @@ function CameraTile(props: TileActions & { index: number; tile: WallTile; take: 
           </Tool>
         </div>
       </div>
-      {view.scale > 1 && <MiniMap view={view} />}
+      {zoomed && <MiniMap view={view} />}
     </div>
   );
 }

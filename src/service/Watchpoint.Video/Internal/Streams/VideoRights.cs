@@ -1,3 +1,4 @@
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Registry.Contracts;
@@ -84,6 +85,12 @@ internal sealed class VideoRights(IRightsEvaluator evaluator, TimeProvider time)
         if (!evaluator.Authorize(requester.User, _view, target, now, requester.Client).Allowed)
         {
             return RegistryErrors.DeviceNotFound(camera.Value.ToString("D"));
+        }
+
+        // A phone shows live video, nothing else (spec VID §6).
+        if (requester.Client == ClientKind.Mobile && permission != Live)
+        {
+            return Error.Forbidden(RightsErrors.ClientKindCode);
         }
 
         var decision = evaluator.Authorize(requester.User, permission, target, now, requester.Client);

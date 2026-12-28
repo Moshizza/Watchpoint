@@ -40,7 +40,12 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   const stack = startStack();
 
   if (process.env['E2E_SKIP_BUILD'] !== '1') {
-    for (const project of ['src/service/Watchpoint.Host', 'tests/e2e/stage', 'tools/wpsim']) {
+    for (const project of [
+      'src/service/Watchpoint.Host',
+      'src/service/Watchpoint.Ctl',
+      'tests/e2e/stage',
+      'tools/wpsim',
+    ]) {
       await step(`dotnet build ${project}`, 'dotnet', ['build', project, '-c', 'Release', '-v', 'q', '-nologo']);
     }
     if (desktopUi) {

@@ -88,7 +88,7 @@ public interface IClusterMembership
 ```
 
 - T9.01 as built: the first stored heartbeat is `Joining`, the next ones `Active`. A node whose registry site differs
-  from `Site:Id` (REG §4 R1) writes no heartbeat (log 3504, reason `siteId`) and stays not ready through the
+  from `Site:Id` (REG §4 R1) writes no heartbeat (log 3504, reason `siteId`; a registry that is not loaded yet is no error, log 3563) and stays not ready through the
   registry's check (CLU-U-081); heartbeats of another site in the bucket are ignored. The join endpoint, `wpctl cluster join`, certificate issuance, licence
   `Standby` and CLU-I-003/005 are **T9.01b** (§4.1).
 
@@ -221,7 +221,8 @@ stream or bucket has as many as there are servers for: 1 with one or two servers
   A question to the event log is asked again when nobody answers it or it is unavailable for now: a cluster without a leader for a moment drops it (CLU-I-032).
 - The positions of the durable consumers get their copies after the stream has its own; until then a copy is not complete and does not count.
 - A server that leaves never lowers them. A smaller setting does, at the next start.
-- With one copy, health says so (`cluster.copies`): if this server fails, the event log stops.
+- With one copy, health says so (`cluster.copies`): if this server fails, the event log stops. That is also so for some seconds after the third server came, until
+  the copies are complete: whoever stops the first server before health is good stops the event log until it is back. No answer is `Unknown`, not good.
 
 ### 4.5 The new node (T9.01b)
 
@@ -637,6 +638,7 @@ Errors: `cluster.disabled`, `cluster.no_quorum`, `cluster.join.token_invalid`, `
 | 3560 | Information | This node is on standby and has given its work back |
 | 3561 | Warning | The bucket {Bucket} that carries files between the nodes does not answer, it is made again |
 | 3562 | Information | Parts of a file that was not sent stay in the bucket {Bucket} for an hour at most |
+| 3563 | Information | Node joins the cluster as soon as its registry is loaded |
 
 Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quorum` (gauge),
 `watchpoint.cluster.leases.owned` (gauge per node), `watchpoint.cluster.failover.duration`

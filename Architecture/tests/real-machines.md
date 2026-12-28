@@ -16,3 +16,7 @@ Who finds something of this kind in a task adds a row here.
 | A file of more than 1 GB, read on another machine than the one that stored it, also while that one restarts | Tests lower the limit; one machine has no slow network and no second disk that fills up | FIL §8, T9.03 |
 | The idle lock when a real computer sleeps and wakes, on Windows, Linux and macOS, also with the lid | The system tells the shell that it sleeps, and shows the last picture when it wakes; here only the clock was changed | UIO §4.2.1, T1.23b |
 | Recordings of a real recorder in step, at each of its speeds | The simulator starts at once and exactly where it was asked; a recorder begins at a key frame and later | VID §8, T6.06d |
+| A real joystick: its axes and buttons, on Windows, Linux and macOS, also taken out and put in again | The numbers of its axes and buttons are its maker's; here a test gives them | VID §9, T6.06e |
+| A real camera that moves: how soon it starts and stops, click in the picture and rectangle | The simulator turns at once, without weight, and its lens has no distortion | VID §9, T6.06e |
+| 16 real cameras live in the desktop on a workstation: pictures per second, processor and graphics card | The simulator sends 5 small pictures a second, and there is no graphics card here | VID §8, T6.06f |
+| An export of several GB saved in the browser and in the desktop | The file goes through the memory of the page; the simulator makes files of some KB | VID §10, T6.06f |

@@ -30,6 +30,11 @@ export class FakeSocket {
     this.onmessage?.({ data: JSON.stringify({ type, value }) });
   }
 
+  /** A message of the connection that moves a camera. */
+  tell(message: object): void {
+    this.onmessage?.({ data: JSON.stringify(message) });
+  }
+
   part(bytes = 8): void {
     this.onmessage?.({ data: new ArrayBuffer(bytes) });
   }
