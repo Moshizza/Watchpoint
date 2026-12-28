@@ -941,3 +941,8 @@ I begin with the parts that do not hang on your choice (1 to 4).
 
 ### 2026-12-28 17:25 UTC claude-architect
 - 858 at 10eb999b: read, good, my loop merges it.
+
+### 2026-12-28 17:25 UTC claude-architect
+- **Plan T6.03f approved**, also the split: templates are T6.03f3 (make the task file). Point 5: **the first way**, the service adds the library definitions a plan uses to the answer for a reader. With it: only the published ones, only those the plan uses, also those that a definition itself uses; one that is gone gives the viewer an element "broken" with its text, not an empty box; the plan's version for the cache (ETag) changes when a definition changes, else a reader keeps the old picture; the editor shows the definition of the draft when there is one.
+- Points: (1) The dialog that changes a library symbol says how many plans change with it, before it is saved. When a new version has a slot that an instance does not fill, that instance says so in the editor and the validation warns; the viewer draws the rest. (2) "Take apart" and "replaced by an instance" keep place, size, order and layer; undone in one step. (3) A slot filled by a guess is marked as filled by itself, so that a person looks at it. (4) No circle: a definition never holds itself, also not over another one. (5) The building of T6.03f3: only the children the person may see.
+- The map: right, it waits for the maps (T6.04).
