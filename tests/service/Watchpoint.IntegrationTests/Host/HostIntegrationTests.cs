@@ -174,6 +174,41 @@ public sealed class HostIntegrationTests(PostgresContainerFixture postgres)
         host.ExitCode.ShouldBe(75);
     }
 
+    /// <summary>As the program and the nodes see it when somebody starts the wrong version: it says what to do and changes nothing.</summary>
+    [Fact]
+    public async Task STO_I_024_A_version_that_does_not_fit_stops_with_a_message_and_leaves_the_database_as_it_is()
+    {
+        await using var db = await postgres.CreateDatabaseAsync("sto_i024", Ct);
+        await using var source = Npgsql.NpgsqlDataSource.Create(db.ConnectionString);
+        await using (var made = source.CreateCommand("""
+            CREATE SCHEMA wp_config;
+            CREATE TABLE wp_config.program_version (id boolean PRIMARY KEY DEFAULT true CHECK (id), version text NOT NULL, migrated_at timestamptz NOT NULL);
+            CREATE TABLE wp_config.running_programs (node_id uuid PRIMARY KEY, name text NOT NULL, version text NOT NULL, seen_at timestamptz NOT NULL);
+            INSERT INTO wp_config.program_version (version, migrated_at) VALUES ('99.0.0.0', now());
+            """))
+        {
+            await made.ExecuteNonQueryAsync(Ct);
+        }
+
+        async Task StopsAsync(int exitCode, string message)
+        {
+            await using var host = await HostProcess.StartWithNatsAsync("i024", new Dictionary<string, JsonNode> { ["Database"] = HostProcess.DatabaseSection(db.ConnectionString) }, Ct);
+            await host.WaitForExitAsync(Ct).WaitAsync(TimeSpan.FromSeconds(60), Ct);
+            host.ExitCode.ShouldBe(exitCode, host.StoppedDescription());
+            host.Output.ShouldContain(message);
+            await using var schemas = source.CreateCommand("SELECT string_agg(nspname, ',') FROM pg_namespace WHERE nspname LIKE 'wp\\_%'");
+            (await schemas.ExecuteScalarAsync(Ct)).ShouldBe("wp_config", "nothing was made");
+        }
+
+        await StopsAsync(70, "Install Watchpoint 99.0.0.0 here");
+        await using (var other = source.CreateCommand("DELETE FROM wp_config.program_version; INSERT INTO wp_config.running_programs VALUES (gen_random_uuid(), 'gate', '0.5.0.0', now())"))
+        {
+            await other.ExecuteNonQueryAsync(Ct);
+        }
+
+        await StopsAsync(75, "gate (0.5.0.0)");
+    }
+
     [Fact]
     public async Task HST_I_013_An_address_in_use_ends_the_start_with_one_clear_line_and_an_exit_code()
     {

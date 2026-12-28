@@ -74,7 +74,7 @@ afterEach(() => {
 });
 
 describe('the idle lock', () => {
-  it('UIO-U-152 the windows of one person count one idle time, lock together and open together', async () => {
+  it('UIO-U-153 the windows of one person count one idle time, lock together and open together', async () => {
     const user = userEvent.setup();
     const shared = sharedStore();
     const first = await open({ platform: { idle: shared.store } });
@@ -107,7 +107,7 @@ describe('the idle lock', () => {
     expect(shared.state().locked).toBe(false);
   });
 
-  it('UIO-U-153 a page that is loaded again starts locked when it was locked, or when nobody was here for the idle time', async () => {
+  it('UIO-U-154 a page that is loaded again starts locked when it was locked, or when nobody was here for the idle time', async () => {
     const now = Date.now();
     for (const [kept, locked] of [
       [{ last: now - 1_000, locked: true }, true],
@@ -131,7 +131,7 @@ describe('the idle lock', () => {
     }
   });
 
-  it('UIO-U-154 nothing is shown before it is known whether the session is locked', async () => {
+  it('UIO-U-155 nothing is shown before it is known whether the session is locked', async () => {
     let answer: (state: IdleState) => void = () => undefined;
     const shared = sharedStore();
     const h = await open({
@@ -145,7 +145,7 @@ describe('the idle lock', () => {
     expect(shown(h.container)).toBe(false);
   });
 
-  it('UIO-U-155 after the sleep the clock decides, and the first touch does nothing but lock', async () => {
+  it('UIO-U-156 after the sleep the clock decides, and the first touch does nothing but lock', async () => {
     const h = await open();
     await waitFor(() => {
       expect(shown(h.container)).toBe(true);
@@ -160,7 +160,7 @@ describe('the idle lock', () => {
     document.removeEventListener('pointerdown', pressed);
   });
 
-  it('UIO-U-156 the desktop shows an empty screen from the sleep until the clock was looked at', async () => {
+  it('UIO-U-157 the desktop shows an empty screen from the sleep until the clock was looked at', async () => {
     const shared = sharedStore();
     const h = await open({ platform: { idle: shared.store } });
     await waitFor(() => {
@@ -187,7 +187,7 @@ describe('the idle lock', () => {
     expect(shown(h.container)).toBe(false);
   });
 
-  it('UIO-U-157 a new idle time counts from the next refresh on', async () => {
+  it('UIO-U-158 a new idle time counts from the next refresh on', async () => {
     let seconds = 600;
     const h = await open({
       idleLockMs: 600_000,
@@ -206,7 +206,7 @@ describe('the idle lock', () => {
     expect(lock()).not.toBeNull();
   });
 
-  it('UIO-U-158 a node that does not answer leaves the screen locked and says why', async () => {
+  it('UIO-U-159 a node that does not answer leaves the screen locked and says why', async () => {
     const user = userEvent.setup();
     let status = 503;
     const h = await open({
@@ -229,7 +229,7 @@ describe('the idle lock', () => {
     expect(shown(h.container)).toBe(false);
   });
 
-  it('UIO-U-159 who has no password here can only sign out, and a new sign-in opens the screen', async () => {
+  it('UIO-U-160 who has no password here can only sign out, and a new sign-in opens the screen', async () => {
     const user = userEvent.setup();
     const h = await open({
       routes: {
@@ -249,7 +249,7 @@ describe('the idle lock', () => {
     expect((JSON.parse(h.storage.get(idleKey) ?? '') as IdleState).locked).toBe(false);
   });
 
-  it('UIO-U-160 the tabs of a browser share it through the storage; an older window cannot lock over a later input', async () => {
+  it('UIO-U-161 the tabs of a browser share it through the storage; an older window cannot lock over a later input', async () => {
     const storage = memoryStorage();
     const one = storageIdleStore(storage);
     const heard: IdleState[] = [];

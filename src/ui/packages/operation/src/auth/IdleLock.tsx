@@ -2,7 +2,6 @@ import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { type FormEvent, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from 'react-router';
 import { useOperation } from '../app/context.tsx';
 import { useErrorText } from '../shared/errors.ts';
 import { coverPage } from './covered.ts';
@@ -36,7 +35,6 @@ function Unlock(props: { cover: HTMLElement; onUnlocked(): void }) {
   const { cover } = props;
   const t = useT('app');
   const { auth } = useOperation();
-  const navigate = useNavigate();
   const session = useSession();
   const errorText = useErrorText();
   const [password, setPassword] = useState('');
@@ -71,11 +69,9 @@ function Unlock(props: { cover: HTMLElement; onUnlocked(): void }) {
     }
     setBusy(false);
   };
+  // The guard leads to the sign-in page, which gives the same person this page back.
   const signOut = () => {
-    void auth
-      .signOut()
-      .catch(() => undefined)
-      .finally(() => void navigate('/sign-in', { replace: true }));
+    void auth.signOut().catch(() => undefined);
   };
 
   return (

@@ -10,7 +10,7 @@ namespace Watchpoint.Storage.Postgres.History;
 /// partitions otherwise. Bulk writes use binary COPY into a temporary table and one <c>INSERT … SELECT … ON CONFLICT</c>
 /// per batch, in one transaction.
 /// </summary>
-internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IHistoryStore, IHistoryPrivacyStore, IHistoryArchiveStore
+internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source, DatabaseGate gate) : IHistoryStore, IHistoryPrivacyStore, IHistoryArchiveStore
 {
     private const string EventColumns =
         "time, id, seq, kind, category, severity, source_time, entity_id, entity_kind, server_id, location_id, location_ids, type_id, tag_keys, " +
@@ -47,6 +47,7 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IH
         await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, "SELECT pg_advisory_xact_lock(hashtext('wp_history_schema'))", ct).ConfigureAwait(false);
+        var newer = await gate.IsNewerAsync(ct).ConfigureAwait(false);
 
         var timescale = false;
         await using (var probe = new NpgsqlCommand("SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'timescaledb')", connection, transaction))
@@ -57,13 +58,21 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IH
         var script = PostgresProvider.EmbeddedSql("history-schema.sql")
             .Replace("/*PARTITION*/", timescale ? string.Empty : "PARTITION BY RANGE (time)", StringComparison.Ordinal);
         var existing = await ExistingTablesAsync(connection, transaction, ct).ConfigureAwait(false);
-        await ExecuteAsync(connection, transaction, script, ct).ConfigureAwait(false);
+        if (newer)
+        {
+            await PostgresTables.RequireAsync(connection, PostgresTables.Of(script), ct).ConfigureAwait(false);
+        }
+        else
+        {
+            await ExecuteAsync(connection, transaction, script, ct).ConfigureAwait(false);
+        }
 
+        // The partitions of the coming months are room for data, not the shape of the tables: an older program makes them too.
         foreach (var table in _tables)
         {
             if (timescale)
             {
-                if (!existing.Contains(table))
+                if (!newer && !existing.Contains(table))
                 {
                     await ExecuteAsync(
                         connection,

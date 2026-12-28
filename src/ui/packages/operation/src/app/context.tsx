@@ -14,7 +14,7 @@ export interface OperationServices {
   extensions: readonly OperationExtension[];
   /** Live connection status; the host passes `liveStatus.set` as the live client's `onStatus`. */
   liveStatus: LiveStatusFeed;
-  /** Terminal live-stream reasons (`sessionRevoked`, `maintenance`) forwarded by the app's live client. */
+  /** Terminal live-stream reasons (`sessionRevoked`, `networkNotAllowed`, `maintenance` …) forwarded by the app's live client. */
   sessionEvents?: SessionEvents;
   /** `panel`: a secondary window (undocked panel) shows its route without the shell's chrome. Default `full`. */
   layout?: 'full' | 'panel';

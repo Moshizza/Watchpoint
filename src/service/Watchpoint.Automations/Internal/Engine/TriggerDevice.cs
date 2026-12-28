@@ -13,7 +13,7 @@ namespace Watchpoint.Automations.Internal.Engine;
 /// <param name="states">Their states; every node has those of all partitions.</param>
 internal sealed class TriggerDevice(IRegistryReader registry, ITypeCatalog types, IStateReader states)
 {
-    /// <summary>The device of a run.</summary>
+    /// <summary>The device of a run, also without a state yet: then with what the registry knows.</summary>
     /// <param name="trigger">The values of <c>trigger</c>.</param>
     /// <param name="now">The time.</param>
     /// <returns>The device; <see langword="null"/> when the trigger has none, or it is gone: then nothing about it is true.</returns>
@@ -22,8 +22,7 @@ internal sealed class TriggerDevice(IRegistryReader registry, ITypeCatalog types
         ArgumentNullException.ThrowIfNull(trigger);
         return trigger.TryGetValue("device", out var text) && text.Kind == WpValueKind.String && Guid.TryParse(text.AsString(), out var id)
             && registry.GetDevice(DeviceId.From(id)).TryGetValue(out var device, out _) && types.Get(device.Type).TryGetValue(out var type, out _)
-            && states.Get(id).TryGetValue(out var state, out _)
-                ? new DeviceObject(state, device, type, registry, now)
+                ? new DeviceObject(states.Get(id).TryGetValue(out var state, out _) ? state : null, device, type, registry, now)
                 : null;
     }
 }

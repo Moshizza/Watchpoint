@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Secrets.Contracts;
 
@@ -30,7 +31,8 @@ internal static class SystemEndpoints
 
     private static IResult Info(SystemInfo info, IServiceProvider services, TimeProvider time) => Results.Json(new SystemInfoDto(
         "Watchpoint", info.Version, ApiVersion, LiveProtocol, services.GetService<ISiteNameProvider>()?.GetSiteName(),
-        info.NodeId, info.NodeName, info.Environment, info.Features, SupportedCultures.All, time.GetUtcNow(), info.DesktopSignInPort), ApiJson.Options);
+        info.NodeId, info.NodeName, info.Environment, info.Features, SupportedCultures.All, time.GetUtcNow(), info.DesktopSignInPort,
+        services.GetService<WebAccess>()?.Options.SsoOnly is true ? true : null), ApiJson.Options);
 
     private static IResult Ca(IServiceProvider services)
     {
@@ -68,7 +70,8 @@ internal static class SystemEndpoints
 
     internal sealed record SystemInfoDto(string Product, string Version, string ApiVersion, int LiveProtocol, string? SiteName, Guid NodeId,
         string NodeName, string Environment, IReadOnlyList<string> Features, IReadOnlyList<string> SupportedCultures, DateTimeOffset Time,
-        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? DesktopSignInPort = null);
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? DesktopSignInPort = null,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] bool? WebSsoOnly = null);
 
     internal sealed record CaDto(string Pem, string FingerprintSha256);
 

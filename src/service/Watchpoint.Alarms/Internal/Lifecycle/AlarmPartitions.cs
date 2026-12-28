@@ -105,11 +105,22 @@ internal sealed class RuntimeSink(AlarmRuntime runtime) : IAlarmRequestSink
     public void Written(PartitionContext context, LogRecord record) => runtime.Written(context.Partition, record.Envelope);
 
     /// <inheritdoc />
-    public void Following(int partition) => runtime.TakeBack(partition);
+    public void Following(int partition)
+    {
+        runtime.TakeBack(partition);
+        runtime.Complete(partition);
+    }
 
     /// <inheritdoc />
     public void FollowedTick(PartitionContext context) => runtime.Partition(context.Partition).Forget(context.Now - AlarmRuntime.ClosedCache);
 
     /// <inheritdoc />
-    public void Recovered() => runtime.OnRecovered();
+    public void Recovered(IReadOnlyCollection<int> partitions)
+    {
+        runtime.OnRecovered();
+        foreach (var partition in partitions)
+        {
+            runtime.Complete(partition);
+        }
+    }
 }

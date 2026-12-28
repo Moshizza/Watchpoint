@@ -42,6 +42,8 @@ export interface RunningNode {
   stop(): Promise<number | null>;
   /** Crash (SIGKILL). */
   kill(): Promise<void>;
+  /** Merges settings into the node's configuration file; they hold from the next start. */
+  configure(settings: Record<string, unknown>): Promise<void>;
   /** Starts the node again on the same database, data folder and NATS store (restart scenarios). */
   start(): Promise<void>;
   /** Error/Critical log entries not matched by the common allow-list nor by `allowed`. */
@@ -178,6 +180,11 @@ class NodeProcess implements RunningNode {
   private async logTail(lines: number): Promise<string> {
     const text = await readFile(this.logFile, 'utf8').catch(() => '');
     return text.split('\n').slice(-lines).join('\n');
+  }
+
+  async configure(settings: Record<string, unknown>): Promise<void> {
+    const known = JSON.parse(await readFile(this.configFile, 'utf8')) as Record<string, unknown>;
+    await writeFile(this.configFile, JSON.stringify(merge(known, settings), null, 2));
   }
 
   async stop(): Promise<number | null> {

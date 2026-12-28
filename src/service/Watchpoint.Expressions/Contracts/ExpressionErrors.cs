@@ -32,6 +32,12 @@ public static class ExpressionErrors
     /// <summary>Member is not common to all device types in the rule and is not guarded by <c>has(...)</c>.</summary>
     public const string MemberNotCommon = "expr.member.not_common";
 
+    /// <summary>A member of <c>device</c> or a function that is not known where the expression runs (<see cref="ExpressionEnvironment.Unavailable"/>).</summary>
+    public const string MemberUnavailable = "expr.member.unavailable";
+
+    /// <summary><c>has(...)</c> asks for a capability, property or attribute that none of the device types has: it would always be false.</summary>
+    public const string HasUnknown = "expr.has.unknown";
+
     /// <summary>An attribute that none of the device types declares.</summary>
     public const string AttributeUnknown = "expr.attribute.unknown";
 

@@ -25,9 +25,11 @@ bundle analysis test WEB-U-001).
 
 ```
 src/ui/apps/web/
-├── index.html, vite.config.ts (manualChunks per route, no config packages), public/ (icons, manifest.webmanifest)
+├── index.html, vite.config.ts (one chunk), operationOnly.ts (no config packages in the bundle), public/ (icon, manifest.webmanifest)
 └── src/
-    ├── main.tsx                 bootstraps OperationApp with WebPlatform
+    ├── main.tsx, bootstrap.tsx  OperationApp with WebPlatform, browser history under /app/web
+    ├── extensions.ts            operation screens of this client
+    ├── askWhileDown.ts          asks the node why the live stream is down
     ├── platform/WebPlatform.ts  OperationPlatform implementation (§4)
     ├── auth/CookieTokenStore.ts refresh via HttpOnly cookie, access token in memory
     ├── notifications/BrowserNotifications.ts, SoundUnlock.ts
@@ -47,6 +49,18 @@ src/ui/apps/web/
 | `showOsNotification` | Notifications API after explicit user opt-in (button in user menu; never prompted automatically); click focuses the tab and navigates to the route |
 | `playSound` | Web Audio; sounds are **unlocked** by the first user gesture after sign-in (banner "Click to enable alarm sounds" until unlocked); visibility-hidden tabs keep playing |
 | `storage` | `localStorage` namespaced per user id (preferences only, never tokens) |
+
+**Tabs.** The tabs of a browser share the cookie, so they are one client: the same `clientInstanceId` (`localStorage`), and one
+refresh at a time (`navigator.locks`). The browser gives the lock back when a tab dies; without the API, or after 5 s, a tab
+refreshes all the same and the node sorts it out (IDN §6.3). When another person signed in in another tab, the page loads again.
+
+**External providers** (IDN §9): a button for each on the sign-in page; the sign-in comes back to `/app/web/auth/callback`.
+
+**When the node ends it**: `signedInElsewhere` → sign-in page with one sentence. `networkNotAllowed`, or the same code on any
+request → one sentence and *Try again*, which goes on with the session. It stays while the network is refused, and says so when the node
+does not answer; when there is no session any more, also after a reload, the sign-in form is there. A lost live stream does not say why, so the page asks
+the node every 10 s while it is down. A tab beyond the four live connections of a session (API §8.7) says that it has no
+connection and tries every 5 s.
 
 The service side of the session is IDN §6.3 (cookies, rotation, CSRF check, tabs, sign-out). The
 cookies need `https`; browsers make an exception for `localhost` (development).
@@ -74,25 +88,49 @@ cookies need `https`; browsers make an exception for `localhost` (development).
   events) and resumed with resync on visibility; the alarm subscription stays active.
 - Live client's slow-consumer handling: the hub coalesces for slow connections (API §8); the
   client shows "Connection is slow — some updates are grouped".
-- History queries from the web client use the API's lower priority class (API sets
-  `X-Watchpoint-Client: web` → query budget and statement timeout 15 s instead of 30 s; API
-  change in T6.08).
+- A history query of a web session has 15 s instead of 30 s (`History:WebQueryTimeout`, HIS §13). The
+  kind is that of the session's token; nothing the request says about itself counts.
 
 ## 7. Node-side settings (T6.08)
 
 | Key | Default | Effect |
 |---|---|---|
-| `Web:Enabled` | true | `/app/web/` served; false → 404 and web sign-in refused (`identity.client_kind.disabled`) |
-| `Web:AllowedNetworks` | [] (all) | CIDRs allowed for web sessions (checked at sign-in and on every request with `ck=web`) |
-| `Web:SsoOnly` | false | Web sign-in only through OIDC providers |
-| `Web:MaxSessionsPerUser` | 3 | |
-| `Web:PublicUrl` | null | Used for deep links in notifications (NOT §6.2) when the site is behind a reverse proxy |
+| `Web:Enabled` | true | `/app/web/` served; false → 404, and web sign-in, refresh and every request refused (`identity.client_kind.disabled`) |
+| `Web:AllowedNetworks` | [] (all) | CIDRs allowed for web sessions, checked at sign-in, at refresh and on every request with `ck=web` (`identity.web.network_not_allowed`) |
+| `Web:SsoOnly` | false | Web sign-in only through OIDC providers; a password is refused before it is looked at (`identity.web.sso_only`), `/system/info` says `webSsoOnly` |
+| `Web:MaxSessionsPerUser` | 3 (1–100) | One web session more ends the oldest one of that person |
+| `Web:PublicUrl` | null | The address people open, `https://host[:port]` without a path (`http` for the own machine only). The links of notifications lead to `<url>/app/web` unless `Notifications:PublicWebUrl` names another address (NOT §13) |
+| `Web:Hsts` | false | HSTS for `Web:PublicUrl`, which must be `https` |
+
+The kind of a client is what the client says it is. So `Web:AllowedNetworks` rules the web client and does not replace the site's firewall: who must
+not reach a node at all is kept away by the network.
+
+A wrong value or an unknown key stops the start, as in IDN §7.1.
+
+- **One address** in front of the nodes is the rule for the web client: the cookie of a session belongs to
+  one host name. A site that gives each node its own address works too, but whoever changes to another
+  node signs in again. The nodes need not know the address in front, except by `Web:PublicUrl`.
+- **Networks**: a refused request changes nothing about the session, which goes on when the person is back and
+  ends when it would have ended; its live connections are closed with `networkNotAllowed`. The address is that of
+  the connection; one that a proxy or load balancer forwards counts only when the request comes from a
+  proxy named in `Http:TrustedProxies` (API §4 row 1, the one place for every client). The files under `/app/web/`
+  are the same for everybody and are not covered.
+- **Sessions per person**: the oldest web session is revoked (`signedInElsewhere`), with an audit entry
+  `identity.sessionRevoked` that names both sessions, and the page is told `signedInElsewhere`. Of two sign-ins at the same moment on two
+  nodes one session too many may stay, until the next sign-in.
+- `/` leads to `/app/web/` when the web client is there (Development: `/app/desktop/`). A path under
+  `/app/web/` without a file extension, outside `assets/`, is a page of the app and is answered with `index.html`.
 
 Seats: concurrent web sessions limited by licence (LIC, M7) through `ISessionAdmission`.
 
 CSP for `/app/web/` as DSK §5 plus `connect-src 'self' wss://<host>` and the video signalling
-paths (same origin), `media-src 'self' blob:`; no inline scripts; `Strict-Transport-Security:
-max-age=31536000` when served over HTTPS (always, except Development).
+paths (same origin), `media-src 'self' blob:`; no inline scripts. No answer carries
+`Access-Control-Allow-Origin`: no other origin may read one.
+
+**HSTS** (`Strict-Transport-Security: max-age=31536000`) only when `Web:Hsts` is on, and only for a request to the host of
+`Web:PublicUrl`: a browser that has seen it no longer lets anybody pass a certificate warning, for a year. On a
+site with a certificate of its own that not every browser knows, it would lock people out. Switch it
+on when every browser trusts the certificate of the public address; the proxy in front must hand on the `Host`.
 
 ## 8. Tests
 
@@ -114,8 +152,8 @@ max-age=31536000` when served over HTTPS (always, except Development).
 | WEB-U-014 | `Web:AllowedNetworks` enforced at sign-in and per request |
 | WEB-U-015 | `Web:SsoOnly` hides local sign-in and refuses password sign-in for web |
 | WEB-U-016 | Max sessions per user |
-| WEB-U-017 | CSP and HSTS headers on `/app/web/` |
-| WEB-U-018 | Web history queries use lower budget (statement timeout 15 s) |
+| WEB-U-017 | CSP on `/app/web/`; HSTS only when switched on, and only for the host of `Web:PublicUrl` |
+| WEB-U-018 | Web history queries use lower budget (statement timeout 15 s), decided by the kind of the session |
 | WEB-U-019 | Deep links with `Web:PublicUrl` |
 | WEB-U-020 | Cross-browser smoke (Playwright: Chromium, Firefox, WebKit): sign-in, alarm ack, synoptic open, video tile (Chromium/Firefox) |
 

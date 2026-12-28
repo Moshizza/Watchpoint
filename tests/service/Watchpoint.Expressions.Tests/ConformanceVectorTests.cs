@@ -300,6 +300,7 @@ public class ConformanceVectorTests
             Variables = variables,
             KnownCalendars = calendars,
             Functions = functions,
+            Unavailable = (root["unavailable"]?.AsArray() ?? []).Select(u => (string)u!).ToHashSet(StringComparer.Ordinal),
             AttributesUnchecked = attributesUnchecked || ((bool?)root["attributesUnchecked"] ?? false),
         };
     }

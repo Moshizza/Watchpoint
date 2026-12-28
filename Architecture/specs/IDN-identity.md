@@ -240,7 +240,7 @@ public abstract record SignInOutcome
 public sealed record TokenPair(string AccessToken, DateTimeOffset AccessExpiresAt, string RefreshToken, DateTimeOffset RefreshExpiresAt, SessionId Session);
 ```
 
-Sign-in algorithm:
+Sign-in algorithm (a web client the node does not let in, WEB §7, is refused after step 1, whatever the password; also at every refresh):
 
 1. Rate limit per remote IP (`Identity:SignInRatePerIp`, default 20 per minute) and per login
    (10 per minute) → `common.rate_limited`. The limiter's memory is bounded: logins longer than 64
@@ -353,6 +353,8 @@ Sign-in algorithm:
   refusal by an `ISessionAdmission` hook (maintenance, seats) is temporary: nothing is rotated or
   revoked and the same token works once the hook allows. Reuse is detected in step 1, before any
   hook is called.
+- **Clients**: only an answer that says no ends the session. Without an answer (also none within 30 s), or after 408, 429, 5xx or
+  `identity.refresh.superseded`, the client keeps the session and its stored token, and tries again (UIC §5, §6; T1.20f).
 - Binding: refresh requires the same `ClientInstanceId` and client kind as the session; a browser
   request (`BrowserOrigin`) can only refresh a Web session (`identity.refresh.invalid`, nothing
   rotated or revoked).
@@ -622,7 +624,7 @@ Flow (authorization code + PKCE S256, `state` and `nonce`; API §7.2):
    from the CSPRNG (32 bytes, base64url); the state (10 min, single use, kept hashed in node memory, at most 10 000
    pending) holds the verifier, nonce, client context and redirect → `302` to the authorization endpoint (its own query
    is kept). `redirect` must be exactly: desktop `http://127.0.0.1:<1–65535>/callback` (RFC 8252 loopback, Electron main
-   process; not `localhost`, not `[::1]`), web `/auth/callback` (same origin as the node), mobile
+   process; not `localhost`, not `[::1]`), web `/app/web/auth/callback` (same origin as the node; a page of the web client), mobile
    `watchpoint://auth/callback`; API clients cannot use OIDC.
 2. `GET /api/v1/auth/oidc/callback?code=&state=` → the state is taken (gone even on failure); IdP `error` →
    `identity.oidc.provider_error`; the code is redeemed at the token endpoint (verifier, redirect URI, client id; 10 s,
@@ -719,11 +721,11 @@ Keycloak) — no SAML code in Watchpoint.
 
 ## 12. Client kind binding and session admission (part 2, T3.08)
 
-- `ck` claim is set from the sign-in `clientKind`. A request made by a **browser** carries an
-  `Origin`; the API puts it in `ClientContext.BrowserOrigin`, and a browser can only be the Web
-  client: `clientKind` desktop, mobile or api with an origin → `identity.signin.client_not_allowed`,
-  and a browser cannot refresh a non-web session (`identity.refresh.invalid`). So the cookie path
-  (web refresh token, §6.3) never carries a desktop session.
+- `ck` claim is set from the sign-in `clientKind`. The API does not derive the kind from an `Origin` header: the
+  page of the desktop client comes from the node too, and its requests carry one (`ClientContext.BrowserOrigin` stays
+  empty). What holds: every request needs the access token, in the `Authorization` header or, for the live
+  hub, in its first request; a cookie proves nothing except at the refresh of a web session (§6.3), so the cookie path
+  never carries a desktop session; and no answer allows another origin to read it (WEB §7).
 - The desktop client additionally proves its kind with the **workstation certificate** (issued at
   enrolment by SEC CA, M3): sign-in requests with `clientKind=desktop` from a workstation-enrolled
   client present the certificate (mTLS on a dedicated endpoint `/api/v1/auth/desktop/sign-in`), which
@@ -818,6 +820,9 @@ public interface IWorkstationService
 | `identity.token.invalid` / `expired` / `revoked` | Unauthenticated | No detail; `invalid` also for a bad or used change token |
 | `identity.refresh.invalid` / `reused` | Unauthenticated | `reused` revokes the session |
 | `identity.refresh.superseded` | Conflict | Web client only: another tab renewed the session at most 10 s ago; nothing is revoked, the client comes again with the new cookie (§6.3) |
+| `identity.client_kind.disabled` | Forbidden | `Web:Enabled` is off (WEB §7) |
+| `identity.web.network_not_allowed` | Forbidden | Not from this network (`Web:AllowedNetworks`); the session stays |
+| `identity.web.sso_only` | Forbidden | The web client has no password sign-in here (`Web:SsoOnly`) |
 | `identity.csrf.invalid` | Forbidden | Web client only: the refresh does not prove that it comes from the page itself (§6.3) |
 | `identity.sessions.unconfirmed` | Unavailable | This node could not read the revoked sessions for 60 s (§6.2); only the operation side can be read |
 | `identity.user.not_found` | NotFound | |

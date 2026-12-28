@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { FullConfig } from '@playwright/test';
 import { startStack } from './infra.ts';
-import { desktopShell, desktopUiDist, repoRoot, stageDir, stageDll, uiRootDir, workDir } from './paths.ts';
+import { desktopShell, desktopUiDist, repoRoot, stageDir, stageDll, uiRootDir, webDist, workDir } from './paths.ts';
 
 const run = promisify(execFile);
 
@@ -35,6 +35,7 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   const desktop = config.projects.some((project) => project.name === 'desktop');
   // The UI contract tests (tests/ui/contract) open the desktop UI bundle in a browser: the bundle, not the shell.
   const desktopUi = desktop || config.projects.some((project) => project.name === 'contract');
+  const web = config.projects.some((project) => project.name === 'web');
   await mkdir(workDir, { recursive: true });
   const stack = startStack();
 
@@ -44,6 +45,9 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
     }
     if (desktopUi) {
       await step('build desktop UI', ...pnpm(['--filter', '@watchpoint/desktop-ui', 'run', 'build']));
+    }
+    if (web) {
+      await step('build web client', ...pnpm(['--filter', '@watchpoint/web', 'run', 'build']));
     }
     if (desktop) {
       await step('build desktop shell', ...pnpm(['--filter', '@watchpoint/desktop', 'run', 'build']));
@@ -58,5 +62,6 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
   await rm(uiRootDir, { recursive: true, force: true });
   await mkdir(uiRootDir, { recursive: true });
   await symlink(desktopUiDist, join(uiRootDir, 'desktop'), 'dir');
+  await symlink(webDist, join(uiRootDir, 'web'), 'dir');
   await stack;
 }

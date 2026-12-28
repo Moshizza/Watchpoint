@@ -1,24 +1,44 @@
 import { ApiError, type SignInResult } from '@watchpoint/api-client';
+import { useApiQuery } from '@watchpoint/api-client/react';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { Eye, EyeOff } from 'lucide-react';
-import { type FormEvent, useCallback, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { type FormEvent, useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { useOperation } from '../app/context.tsx';
 import { useErrorText } from '../shared/errors.ts';
 import { useSiteInfo } from '../shared/queries.ts';
 import { idleStoreOf } from './idle.ts';
 import { type ActiveMaintenance, MaintenanceMessage } from './MaintenanceMessage.tsx';
+import { NetworkMessage, mayGoOn } from './NetworkMessage.tsx';
 import { SignInStep, type PendingSignIn } from './SignInStep.tsx';
 import { buttonClass, inputClass } from './styles.ts';
 
 const cultures = ['en', 'fr', 'ar'] as const;
 interface LocationState {
   from?: string;
+  /** Whose page `from` was, when somebody was signed in. */
+  of?: string;
   reason?: string;
 }
 
-/** `/sign-in` (spec UIO §4.1): login and password, language, the steps that may follow, maintenance message. */
-export function SignInPage() {
+/** Why the last session ended, where the page has a sentence for it. */
+const closings = ['sessionRevoked', 'signedInElsewhere'];
+
+/** What a provider's sign-in came back with. The address is anybody's to write: only the shape of a code is shown. */
+function refusalOf(code: string): ApiError {
+  return new ApiError({
+    status: 401,
+    code: /^identity\.[a-z_]+\.[a-z_]+$/.test(code) ? code : 'identity.oidc.provider_error',
+    args: {},
+    fieldErrors: [],
+  });
+}
+
+/**
+ * `/sign-in` (spec UIO §4.1): login and password, the external providers (web), language, the steps that may follow,
+ * maintenance message. `returned`: the page a provider's sign-in comes back to.
+ */
+export function SignInPage(props: { returned?: boolean }) {
   const t = useT('app');
   const { culture, setCulture } = useCulture();
   const { auth, platform } = useOperation();
@@ -29,11 +49,25 @@ export function SignInPage() {
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
   const [reveal, setReveal] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>();
+  const { returned = false } = props;
+  const [search] = useSearchParams();
+  const exchangeCode = returned ? search.get('exchangeCode') : null;
+  const [busy, setBusy] = useState(exchangeCode !== null);
+  const [error, setError] = useState<unknown>(() =>
+    returned && exchangeCode === null ? refusalOf(search.get('error') ?? '') : undefined,
+  );
   const [step, setStep] = useState<PendingSignIn>();
 
   const [over, setOver] = useState(false);
+  // Loaded again later, with the reason still in the browser's history: without a session the form is the way back.
+  const [kept] = useState(() => auth.session !== undefined || mayGoOn(auth.refreshError));
+  const external = platform.externalSignIn;
+  const providers = useApiQuery<{ id: string; name: string }[]>('/api/v1/auth/oidc/providers', undefined, {
+    enabled: external !== undefined,
+  });
+  // The node refuses a password here; until it has answered, the form is not offered either.
+  const ssoOnly = platform.kind === 'web' && site.data?.webSsoOnly === true;
+  const asked = platform.kind !== 'web' || !site.isPending;
 
   /** Back to the form: the password is asked again. */
   const restart = useCallback(() => {
@@ -51,13 +85,33 @@ export function SignInPage() {
       return;
     }
     const userId = result.session.user?.id ?? 'anonymous';
+    const asked = state.of === undefined || state.of === userId ? state.from : undefined;
+    const from = asked ?? (returned ? external?.from() : undefined);
     const last = platform.storage.get(`wp.${userId}.lastRoute`);
     // Who has just given the password is here: a lock of an earlier session of theirs is over.
     void idleStoreOf(platform)
       .open(userId, Date.now())
       .catch(() => undefined);
-    void navigate(state.from ?? (last ? (JSON.parse(last) as string) : '/explore'), { replace: true });
+    void navigate(from ?? (last ? (JSON.parse(last) as string) : '/explore'), { replace: true });
   };
+
+  // Once, also when React runs the effect twice: the code works a single time.
+  const exchanged = useRef(false);
+  const signedIn = useEffectEvent(done);
+  useEffect(() => {
+    if (exchangeCode === null || exchanged.current) {
+      return;
+    }
+    exchanged.current = true;
+    auth
+      .exchangeExternal(exchangeCode)
+      .then((result) => {
+        signedIn(result);
+      }, setError)
+      .finally(() => {
+        setBusy(false);
+      });
+  }, [exchangeCode, auth]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -74,12 +128,12 @@ export function SignInPage() {
   };
 
   // Nobody may be at the workstation when the maintenance ends: the form comes back without the password.
-  const { from } = state;
+  const { from, of } = state;
   const toForm = useCallback(() => {
     setError(undefined);
     setPassword('');
-    void navigate('/sign-in', { replace: true, state: { from } });
-  }, [navigate, from]);
+    void navigate('/sign-in', { replace: true, state: { from, of } });
+  }, [navigate, from, of]);
 
   const changeLanguage = (next: string) => {
     platform.storage.set('wp.language', next);
@@ -90,6 +144,17 @@ export function SignInPage() {
   if (refused !== undefined || state.reason === 'maintenance') {
     return (
       <MaintenanceMessage known={refused?.args as ActiveMaintenance | undefined} onOver={toForm} onSignIn={toForm} />
+    );
+  }
+
+  if (state.reason === 'networkNotAllowed' && kept) {
+    return (
+      <NetworkMessage
+        onBack={() => {
+          void navigate(from ?? '/explore', { replace: true });
+        }}
+        onOver={toForm}
+      />
     );
   }
 
@@ -121,9 +186,9 @@ export function SignInPage() {
           </select>
         </label>
 
-        {state.reason === 'sessionRevoked' && (
+        {state.reason !== undefined && closings.includes(state.reason) && (
           <p role="status" className="rounded-md bg-wp-state-warning-bg p-2 text-sm text-wp-state-warning-fg">
-            {t('signIn.sessionRevoked')}
+            {t(`signIn.${state.reason}`)}
           </p>
         )}
 
@@ -136,63 +201,79 @@ export function SignInPage() {
         {step ? (
           <SignInStep step={step} onDone={done} onOver={stepOver} onCancel={restart} />
         ) : (
-          <form
-            className="space-y-3"
-            onSubmit={(event) => {
-              void submit(event);
-            }}
-          >
-            <label className="block space-y-1 text-sm">
-              <span>{t('signIn.login')}</span>
-              <input
-                className={inputClass}
-                value={login}
-                autoComplete="username"
-                required
-                onChange={(event) => {
-                  setLogin(event.target.value);
+          <>
+            {ssoOnly || !asked ? null : (
+              <form
+                className="space-y-3"
+                onSubmit={(event) => {
+                  void submit(event);
                 }}
-              />
-            </label>
-            <div className="space-y-1 text-sm">
-              <label htmlFor="signin-password">{t('signIn.password')}</label>
-              <div className="flex gap-2">
-                <input
-                  id="signin-password"
-                  className={inputClass}
-                  type={reveal ? 'text' : 'password'}
-                  value={password}
-                  autoComplete="current-password"
-                  required
-                  onChange={(event) => {
-                    setPassword(event.target.value);
-                  }}
-                />
-                <button
-                  type="button"
-                  aria-label={t(reveal ? 'signIn.hidePassword' : 'signIn.showPassword')}
-                  className="rounded-md border border-wp-border px-2"
-                  onClick={() => {
-                    setReveal(!reveal);
-                  }}
-                >
-                  {reveal ? (
-                    <EyeOff className="h-4 w-4" aria-hidden="true" />
-                  ) : (
-                    <Eye className="h-4 w-4" aria-hidden="true" />
-                  )}
+              >
+                <label className="block space-y-1 text-sm">
+                  <span>{t('signIn.login')}</span>
+                  <input
+                    className={inputClass}
+                    value={login}
+                    autoComplete="username"
+                    required
+                    onChange={(event) => {
+                      setLogin(event.target.value);
+                    }}
+                  />
+                </label>
+                <div className="space-y-1 text-sm">
+                  <label htmlFor="signin-password">{t('signIn.password')}</label>
+                  <div className="flex gap-2">
+                    <input
+                      id="signin-password"
+                      className={inputClass}
+                      type={reveal ? 'text' : 'password'}
+                      value={password}
+                      autoComplete="current-password"
+                      required
+                      onChange={(event) => {
+                        setPassword(event.target.value);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      aria-label={t(reveal ? 'signIn.hidePassword' : 'signIn.showPassword')}
+                      className="rounded-md border border-wp-border px-2"
+                      onClick={() => {
+                        setReveal(!reveal);
+                      }}
+                    >
+                      {reveal ? (
+                        <EyeOff className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <Eye className="h-4 w-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+                <button type="submit" className={buttonClass} disabled={busy}>
+                  {t('signIn.submit')}
                 </button>
-              </div>
-            </div>
+              </form>
+            )}
             {text && (
               <p role="alert" className="text-sm text-wp-state-alarm-fg">
                 {text.title}
               </p>
             )}
-            <button type="submit" className={buttonClass} disabled={busy}>
-              {t('signIn.submit')}
-            </button>
-          </form>
+            {(external === undefined ? [] : (providers.data ?? [])).map((provider) => (
+              <button
+                key={provider.id}
+                type="button"
+                className={buttonClass}
+                disabled={busy}
+                onClick={() => external?.start(provider.id, of === undefined ? from : undefined)}
+              >
+                {t('signIn.external', { name: provider.name })}
+              </button>
+            ))}
+            {ssoOnly && providers.data?.length === 0 ? <p role="status">{t('signIn.noProvider')}</p> : null}
+          </>
         )}
       </div>
     </main>

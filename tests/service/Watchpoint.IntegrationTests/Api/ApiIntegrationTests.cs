@@ -430,7 +430,7 @@ public sealed class ApiIntegrationTests(ApiNodeFixture node) : IClassFixture<Api
         {
             for (var i = 0; i < 5; i++)
             {
-                clients.Add(node.Client(await node.SignInAsync("web", Ct)));
+                clients.Add(node.Client(await node.SignInAsync("desktop", Ct)));
             }
 
             // Warm-up, then 50 concurrent requests (10 per session, within each session's burst).
