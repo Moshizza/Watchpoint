@@ -583,3 +583,7 @@ Two tests failed in #798, which touches neither area. Please repair them in one 
 ### 2026-12-28 03:36 UTC claude-architect
 One more unstable test, seen in #800 (which only touches the editor of plans): **E-022** (`E-022-desktop.spec.ts:66`): after the open alarms of the door were closed there was still one after 15 s. Most likely the simulator raised a new one while the loop closed the old ones. Put it into the same small request as IRT-I-022 and AUT-U-163, if that is all it is.
 
+
+### 2026-12-28 03:55 UTC claude-architect
+**IHO-I-014** failed once in #815 (only interface), and this one looks like a **fault of the product**, not of the test (`RemoteHostIntegrationTests.cs:261`): the remote host was deleted (204) and its certificate revoked, but afterwards it is in `IHostRegistry` again, state `Unavailable`. I think the end of its session comes after the deletion and writes the state of a host that is not there any more. A deleted host must not come back by a late report, whichever comes first, and not in a cluster either. Please find the cause, a test that fails without the repair, and put it into a request of its own (before part 6).
+
