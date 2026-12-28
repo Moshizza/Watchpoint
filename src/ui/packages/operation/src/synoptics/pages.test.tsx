@@ -199,6 +199,30 @@ describe('plan pages', () => {
     height.mockRestore();
   });
 
+  it.each([
+    ['ar', 'rtl'],
+    ['en', 'ltr'],
+  ] as const)(
+    'SYN-U-249 the texts of a plan are written in the direction of the language (%s)',
+    async (culture, to) => {
+      const app = await renderOperation({
+        routes,
+        signedIn: true,
+        culture,
+        initialEntries: ['/synoptics/p1'],
+        extensions: [synopticsExtension],
+      });
+      await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+      act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+      await waitFor(() => expect(Konva.stages.at(-1)?.find('Text').length).toBeGreaterThan(0));
+      const texts = Konva.stages.at(-1)?.find('Text') ?? [];
+      expect(new Set(texts.map((text) => text.getAttr('direction') as string))).toEqual(new Set([to]));
+      // The plan itself is not mirrored.
+      expect(screen.getByRole('application').getAttribute('dir')).toBe('ltr');
+      app.unmount();
+    },
+  );
+
   it('SYN-U-156 offers the plans in the navigator, as a screen and not as a journal', async () => {
     const app = await open('/explore', {
       'GET /api/v1/me/permissions': () => ({ permissions: ['operate.devices.view'] }),
@@ -557,6 +581,91 @@ describe('following new critical alarms', () => {
 });
 
 describe('widgets on a plan', () => {
+  it('SYN-U-278 gives no way to what is hidden: not in the list, the search, as a widget or by a link', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const visibleWhen = { state: ['alarm'] };
+    const clock = (id: string, more: object = {}) => ({ id, layer: 'l', type: 'widget', widget: 'clock', ...more });
+    const app = await open('/synoptics/p1?focus=d1', {
+      'GET /api/v1/site': () => ({ id: 's', name: { default: 'Main' }, defaultTimezone: 'UTC', version: 1 }),
+      'GET /api/v1/synoptics/{id}': () => ({
+        version: 1,
+        document: {
+          ...document('Hidden'),
+          elements: [
+            { id: 'e', type: 'device', layer: 'l', device: 'd1', label: { en: 'Front door' } },
+            { id: 'g', type: 'group', layer: 'l', children: ['e', 'c1'], visibleWhen },
+            { id: 'open', type: 'text', layer: 'l', text: { en: 'Always here' } },
+            clock('c1'),
+            clock('c2', { visibleWhen }),
+            clock('c3'),
+          ],
+        },
+      }),
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    const list = await screen.findByRole('navigation', { name: 'On this plan' });
+    expect(await within(list).findByText('Always here')).toBeDefined();
+    expect(within(list).queryByText('Front door')).toBeNull();
+    // One of the three clocks: neither the one in the group nor the one its own rule hides.
+    expect(await screen.findAllByRole('region', { name: 'Clock' })).toHaveLength(1);
+    expect(await screen.findByText('The device is not on this plan.')).toBeDefined();
+    fireEvent.keyDown(list, { key: 'f', ctrlKey: true });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search this plan' }), { target: { value: 'front' } });
+    expect(screen.getByText('Nothing found')).toBeDefined();
+    width.mockRestore();
+    height.mockRestore();
+    app.unmount();
+  });
+
+  it('SYN-U-287 shows a widget only in the zoom range of its layer, of itself and of the group around it', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const clock = (name: string, more: object = {}) => ({
+      id: name,
+      layer: 'l',
+      type: 'widget',
+      widget: 'clock',
+      label: { en: name },
+      ...more,
+    });
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/site': () => ({ id: 's', name: { default: 'Main' }, defaultTimezone: 'UTC', version: 1 }),
+      'GET /api/v1/synoptics/{id}': () => ({
+        version: 1,
+        document: {
+          ...document('Ranges'),
+          layers: [
+            { id: 'l', name: {} },
+            { id: 'far', name: {}, maxZoom: 7 },
+          ],
+          elements: [
+            clock('Always'),
+            clock('Own', { maxZoom: 7 }),
+            clock('Near', { minZoom: 7 }),
+            clock('Layer', { layer: 'far' }),
+            clock('Grouped'),
+            { id: 'g', type: 'group', layer: 'l', children: ['Grouped'], maxZoom: 7 },
+          ],
+        },
+      }),
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    const names = ['Always', 'Own', 'Near', 'Layer', 'Grouped'];
+    const shown = () => names.filter((name) => screen.queryByRole('region', { name }) !== null);
+    // The plan of 100 by 100 fills 600 pixels: six times.
+    await waitFor(() => expect(shown()).toEqual(['Always', 'Own', 'Layer', 'Grouped']));
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(shown()).toEqual(['Always', 'Near']);
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
+    expect(shown()).toEqual(['Always', 'Own', 'Layer', 'Grouped']);
+    width.mockRestore();
+    height.mockRestore();
+    app.unmount();
+  });
+
   it('SYN-U-049 draws clock, counters and a video tile as text over the plan', async () => {
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
     const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);

@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { formatDateTime } from '@watchpoint/i18n';
 import { describe, expect, it, vi } from 'vitest';
@@ -277,5 +277,49 @@ describe('session events', () => {
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Session locked' })).toBeNull();
     });
+  });
+
+  it('UIO-U-150 a locked screen shows nothing of the page, and no key reaches it', async () => {
+    const user = userEvent.setup();
+    const keys = vi.fn();
+    const exitFullscreen = vi.fn(() => Promise.resolve());
+    Object.assign(document, { fullscreenElement: document.body, exitFullscreen });
+    const h = await renderOperation({
+      signedIn: true,
+      idleLockMs: 300,
+      initialEntries: ['/explore'],
+      routes: { 'GET /api/v1/locations': () => ({ items: [], nextCursor: null }) },
+    });
+    const open = document.createElement('div');
+    open.style.display = 'flex';
+    document.body.append(open);
+    document.addEventListener('keydown', keys);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Session locked' }, { timeout: 2_000 });
+    const later = document.createElement('div');
+    document.body.append(later);
+    await waitFor(() => {
+      expect(later.style.display).toBe('none');
+    });
+    // Not beside the page but in place of it, and not transparent.
+    const shown = [...document.body.children].filter((e) => getComputedStyle(e).display !== 'none');
+    expect(shown).toEqual([dialog.parentElement]);
+    expect(h.container.contains(dialog)).toBe(false);
+    expect(dialog.className).not.toMatch(/bg-wp-bg\//);
+    expect(exitFullscreen).toHaveBeenCalled();
+    expect(document.activeElement).toBe(screen.getByLabelText('Password'));
+
+    fireEvent.keyDown(document.body, { key: 'k', ctrlKey: true });
+    await user.type(screen.getByLabelText('Password'), 'secret{Enter}');
+    expect(keys).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Session locked' })).toBeNull();
+    });
+    expect([h.container.style.display, open.style.display, later.style.display]).toEqual(['', 'flex', '']);
+    document.removeEventListener('keydown', keys);
+    open.remove();
+    later.remove();
+    Reflect.deleteProperty(document, 'fullscreenElement');
+    Reflect.deleteProperty(document, 'exitFullscreen');
   });
 });

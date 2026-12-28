@@ -1,6 +1,6 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useApiClient, useApiQuery } from '@watchpoint/api-client/react';
-import { useCulture, useT } from '@watchpoint/i18n';
+import { isRtl, useCulture, useT } from '@watchpoint/i18n';
 import {
   DeviceStateProvider,
   createDeviceStateManager,
@@ -194,6 +194,7 @@ function PlanView({ plan }: { plan: Plan }) {
             unavailable: t('synoptics.unavailable'),
             broken: t('synoptics.broken'),
           },
+          leaveOutHidden: true,
         },
         (element, cause) => {
           console.warn(`synoptics: element ${element} of plan ${plan.id} cannot be drawn`, cause);
@@ -415,7 +416,8 @@ function PlanView({ plan }: { plan: Plan }) {
       onView: () => {
         onView.current();
       },
-      rtl: getComputedStyle(element).direction === 'rtl',
+      // Of the language, not of the element: the drawing itself is never mirrored.
+      rtl: isRtl(culture),
       colour: themeColour(element),
       onBroken: (broken, cause) => {
         console.warn(`synoptics: element ${broken} cannot be drawn`, cause);
@@ -594,6 +596,7 @@ function PlanView({ plan }: { plan: Plan }) {
           />
           <Widgets
             items={items}
+            looks={looks}
             trends={stale ? new Map() : trends}
             ranges={ranges}
             stage={stage}

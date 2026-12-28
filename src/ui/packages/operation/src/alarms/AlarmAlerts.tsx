@@ -12,6 +12,7 @@ import {
 import { useOperation } from '../app/context.tsx';
 import { usePermissions } from '../permissions/permissions.ts';
 import type { SoundHandle } from '../platform.ts';
+import { useLocked } from '../shared/locked.ts';
 import { usePreferences } from '../shared/preferences.ts';
 import { useLiveStatus } from '../shell/useLiveStatus.ts';
 import { useAlarms } from './AlarmsContext.tsx';
@@ -183,10 +184,18 @@ export function AlarmAlerts(props: { children: ReactNode }) {
     return () => clearTimeout(timer);
   }, [muted, mutedUntil, now]);
 
-  // New alarms: one sound for the most urgent band, one pop-up for the most urgent alarm at or above the threshold.
-  const latest = useRef({ audible, leader, platform, open, text, preferences });
+  const locked = useLocked();
+  const lockedTitle = text.t('alarms.popup.locked');
   useEffect(() => {
-    latest.current = { audible, leader, platform, open, text, preferences };
+    if (locked) {
+      flash.current?.change(lockedTitle);
+    }
+  }, [locked, lockedTitle]);
+
+  // New alarms: one sound for the most urgent band, one pop-up for the most urgent alarm at or above the threshold.
+  const latest = useRef({ audible, leader, platform, open, text, preferences, locked });
+  useEffect(() => {
+    latest.current = { audible, leader, platform, open, text, preferences, locked };
   });
   useEffect(() => {
     if (!live.ready) {
@@ -226,12 +235,15 @@ export function AlarmAlerts(props: { children: ReactNode }) {
         current.open(alarm.id);
         return;
       }
-      const title = words.t('alarms.popup.notification', { band: words.band(alarm.band), title: words.title(alarm) });
+      // Who reads the notification or the title of a locked screen is not known.
+      const title = current.locked
+        ? words.t('alarms.popup.locked')
+        : words.t('alarms.popup.notification', { band: words.band(alarm.band), title: words.title(alarm) });
       if (hidden) {
         flash.current?.start(title);
       }
       if (hidden && host.showOsNotification !== undefined && mayNotify(host, current.preferences)) {
-        host.showOsNotification(title, words.state(alarm.state), `/alarms/${alarm.id}`);
+        host.showOsNotification(title, current.locked ? '' : words.state(alarm.state), `/alarms/${alarm.id}`);
       } else {
         current.open(alarm.id);
       }
