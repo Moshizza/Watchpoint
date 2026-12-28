@@ -69,7 +69,7 @@ describe('auth provider', () => {
     });
   });
 
-  it('UIC-U-083 the idle time comes with every token, a restored session is told from a new one, and the unlock leaves the session as it is', async () => {
+  it('UIC-U-084 the idle time comes with every token, a restored session is told from a new one, and the unlock leaves the session as it is', async () => {
     const answers: Record<string, unknown> = {
       '/api/v1/auth/refresh': { ...tokens(2), idleLock: { seconds: 900, password: true } },
       '/api/v1/auth/sign-in': tokens(3),
@@ -357,5 +357,23 @@ describe('auth provider', () => {
     expect(results).toEqual([false, false]);
     expect(api.request).toHaveBeenCalledTimes(1);
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('UIC-U-080 the start of the app', () => {
+  it('UIC-U-080 asks once when there is nothing to wait for', async () => {
+    const good = setup('desktop', { '/api/v1/auth/refresh': tokens(1) }, 'stored');
+    expect(await Promise.all([good.auth.resume(), good.auth.resume()])).toEqual([true, true]);
+    expect(await good.auth.resume()).toBe(true);
+    expect(good.calls).toHaveLength(1);
+
+    const away = setup('desktop', { '/api/v1/auth/refresh': new NetworkError('away') }, 'stored');
+    expect(await away.auth.resume()).toBe(false);
+    expect(await away.auth.resume()).toBe(false);
+    expect(away.calls).toHaveLength(1);
+
+    const none = setup('desktop', {}, undefined);
+    expect(await none.auth.resume()).toBe(false);
+    expect(none.calls).toHaveLength(0);
   });
 });

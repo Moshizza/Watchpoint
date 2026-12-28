@@ -250,7 +250,11 @@ internal sealed partial class IdentityRules
 
         var policy = user.SessionPolicy!;
         Minimum(save, "/sessionPolicy/maxConcurrentSessions", policy.MaxConcurrentSessions, 0);
-        Minimum(save, "/sessionPolicy/idleLockMinutes", policy.IdleLock.TotalMinutes, 1);
+        if (policy.IdleLock != TimeSpan.Zero)
+        {
+            Minimum(save, "/sessionPolicy/idleLockMinutes", policy.IdleLock.TotalMinutes, 1);
+        }
+
         Minimum(save, "/sessionPolicy/maxSessionLengthMinutes", policy.MaxSessionLength.TotalMinutes, 1);
 
         var state = _after[save.Id];

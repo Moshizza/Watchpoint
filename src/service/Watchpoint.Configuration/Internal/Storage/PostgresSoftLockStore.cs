@@ -6,7 +6,7 @@ namespace Watchpoint.Configuration.Internal.Storage;
 
 /// <summary>
 /// Soft locks in <c>wp_config.locks</c> (spec CFG §9, §11), shared by the nodes of the site. One row per object (unique
-/// <c>type, object_id</c>); a change replaces the row only if it is still the one the caller saw.
+/// <c>type, object_id</c>); a change updates the row only if it still holds the lock the caller saw.
 /// </summary>
 internal sealed class PostgresSoftLockStore(IDbContextFactory<ConfigDbContext> factory) : ISoftLockStore
 {
@@ -30,16 +30,13 @@ internal sealed class PostgresSoftLockStore(IDbContextFactory<ConfigDbContext> f
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         if (replaces is { } previous)
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-            if (await db.Locks.Where(l => l.Id == previous).ExecuteDeleteAsync(ct).ConfigureAwait(false) == 0)
-            {
-                return false;
-            }
-
-            db.Locks.Add(Row(softLock));
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
-            await transaction.CommitAsync(ct).ConfigureAwait(false);
-            return true;
+            // The row stays the same one: a release at the same moment waits for this change and still finds the lock. With a deleted and
+            // a new row it would find nothing, and the lock would stay until it runs out.
+            return await db.Locks.Where(l => l.Id == previous)
+                .ExecuteUpdateAsync(
+                    set => set.SetProperty(l => l.Id, softLock.Id).SetProperty(l => l.UserId, softLock.User.Value)
+                        .SetProperty(l => l.AcquiredAt, softLock.AcquiredAt).SetProperty(l => l.ExpiresAt, softLock.ExpiresAt),
+                    ct).ConfigureAwait(false) > 0;
         }
 
         try

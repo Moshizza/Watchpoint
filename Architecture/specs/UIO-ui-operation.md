@@ -114,6 +114,7 @@ Layout per [desktop client §3.1](../../docs/clients/desktop-client.md#31-main-w
 | User menu | Language, theme (dark/light/high contrast), time display (user vs site time zone), about (versions), sign out |
 | Connection banner | From `LiveClient` status and REST failures: red banner "Connection to the server lost — reconnecting… Last update 10:41:05"; all live values show a stale marker while disconnected |
 | Session events | `Closing(sessionRevoked)`, `Closing(signedInElsewhere)` → sign-in page with message; `Closing(networkNotAllowed)` → WEB §4; idle lock → §4.2.1 |
+| Start | Goes on with the session of before, if there is one; the page says that it is connecting while the node is asked, up to 12 s when another request renewed the session a moment ago (IDN §6.3), and only then the sign-in form comes (T1.20g) |
 | Next person | When the session ends or its person changes, what was read is dropped: answers of the node, device states, lists; the page of the one before is not opened. The same person goes on with the page, and the unlock keeps everything (T6.08) |
 | Preferences | Panel sizes, last route, favourites stored through `platform.storage` per user id |
 
@@ -126,8 +127,10 @@ A locked session ends with `MaxSessionLength`, a sign-out or a revocation, and t
 
 - **Time**: `SessionPolicy.IdleLock` of the person, from the node with every new token (`idleLock.seconds`, IDN §7); a change counts from the next refresh on,
   so within the life of an access token.
-- **Input** is a key, a button of the mouse, a touch or the wheel in any window of Watchpoint. An alarm, a window that comes to the front or a
-  mouse that only moves is none.
+- **Never**: an administrator can say so for an account, on purpose (`idleLockMinutes: 0`, `idleLock.seconds: null`), for a display nobody touches. Such a client
+  has no lock at all, also none from before. The kiosk mode of the shell (DSK §12) changes nothing: the account decides.
+- **Input** is a key, a button of the mouse, a touch, the wheel, or a pointer that moves (its place on the screen is another one) in any window of Watchpoint;
+  it is written at most once a second. An alarm, or a window that comes to the front, is none.
 - **One for all**: the windows of a person on a desktop, and the tabs of a browser, count one time, lock together and open together
   (`OperationPlatform.idle`: the shell, DSK §9; without it `platform.storage` with the `storage` event).
 - **It survives**: `{ last, locked }`, nothing secret, is kept outside the page and read before anything is shown. A page that is loaded again, a new
@@ -138,13 +141,12 @@ A locked session ends with `MaxSessionLength`, a sign-out or a revocation, and t
 - **Sleep**: the desktop shows an empty screen from the moment the system says that it goes to sleep until the clock was looked at after it. A browser
   is not told: there the last picture can be seen for the moment until the page runs again, up to a second.
 - **While locked nothing of the page is on the screen**: everything else in the document is taken off it (also dialogs, menus and what is added
-  meanwhile), full screen ends, video players end (VID §8), no key reaches the page, and an OS notification says that there is an alarm, not
-  which. The page goes on underneath: alarms sound, and afterwards everything is as it was.
+  meanwhile), full screen ends, video players end (VID §8), no key reaches the page, and an OS notification and the flashing title of a tab (§9) say
+  that there is an alarm, not which. The page goes on underneath: alarms sound, and afterwards everything is as it was.
 - **Unlock**: the password, and the code of the authenticator application when the person needs a second factor; `POST /auth/unlock` (IDN §10). The session
   goes on, none is added. A node that does not answer, or whose database is down (IDN §6.2), leaves the screen locked, and it says why. *Sign out* is always
   there, for another person and for who has only a recovery code; the same person gets the page back after the sign-in.
-- **External provider**: who has no password here (`idleLock.password: false`) can only sign out and sign in again.
-- A **wall display** nobody touches locks as well: its account needs a long idle time.
+- **External provider**: who has no password here (`idleLock.password: false`) can only sign out and sign in again, until T1.23c.
 
 ## 5. Device explorer (part 1)
 
@@ -311,7 +313,9 @@ package): the hosting app adds it to `OperationApp`'s extensions.
   window shows the muted indicator, permission or not.
 - **Pop-ups.** Threshold = preference `alarms.popupBand` (default `high`); one pop-up per batch, for the most urgent
   new alarm. Desktop: `bringToFront()` + details opened. Web: a hidden tab gets `showOsNotification("{band} alarm:
-  {title}", state, "/alarms/{id}")`; a visible tab opens the details.
+  {title}", state, "/alarms/{id}")` when the person wants notifications (WEB §4), otherwise the details wait in the tab;
+  its title flashes with the same text until it is seen. A visible tab opens the details. Alarms are drawn at the latest
+  250 ms after they arrive: a hidden tab has no animation frames.
 - **Autoplay.** On web, nothing plays until the first `pointerdown`/`keydown`; the banner button also unlocks.
 - **Controls (T2.13b).** While the sounds play, "Mute 5 min" is in the top bar (icon only on a narrow window). While
   they are muted or blocked, a warning strip across the window, under the top bar, holds the state and its buttons: it
@@ -320,9 +324,11 @@ package): the hosting app adds it to `OperationApp`'s extensions.
   `OperationExtension.banner`.
 - **Sound leader.** When the platform provides `soundLeadership` (desktop: the shell's main process, most recently
   focused visible window, DSK §9.1), it decides. Otherwise windows elect over
-  `platform.windowChannel("watchpoint.alarm-sound")` (default `BroadcastChannel`): `hello`/`alive` messages carry the
-  window's start time, the oldest leads, heartbeats every 2 s, a window silent for 3 heartbeats is dropped, `bye` on
-  close. Only the leader plays sounds and pops up.
+  `platform.windowChannel("watchpoint.alarm-sound")` (default `BroadcastChannel`). The best rank leads, of those the
+  oldest window: first a window that gets the alarms (live and with a snapshot), then one that may play sounds, then one
+  that is visible. Each window sends `ping` every 2 s and the others answer `alive`; one that left three without an answer
+  is dropped. A browser slows down the timers of a hidden tab, not its answers, so a hidden tab is not lost. `bye` when the
+  page goes. Only the leader plays sounds and pops up. A mute counts in all windows at once.
 - **Tones.** `createWebAudioSounds()` (exported): synthesised square-wave patterns per band (critical two-tone loop,
   high three beeps, medium two, low one, info silent) until site sound files exist.
 - **Host hooks (T2.17).** `OperationApp` props `layout: 'panel'` (a secondary window: its route only, without top

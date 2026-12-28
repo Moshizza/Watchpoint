@@ -25,8 +25,11 @@ internal sealed class FileStoreStatus
     /// <summary>Why this node takes no copies of the other nodes' files.</summary>
     public string? CopyProblem { get; set; }
 
-    /// <summary>The files this node lacks because they are larger than what can be on the way between the nodes.</summary>
-    public long CopiesTooLarge { get; set; }
+    /// <summary>The files that at most one node of the cluster has, though every node is to have them.</summary>
+    public long CopiesAlone { get; set; }
+
+    /// <summary>The files that are on one node only because of their size: the others get them when somebody reads them there.</summary>
+    public long CopiesLeftOut { get; set; }
 
     /// <summary>What <c>Files:AdoptStore</c> must say to accept the directory as it is.</summary>
     public string? AdoptValue { get; set; }

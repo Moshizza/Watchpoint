@@ -13,6 +13,7 @@ namespace Watchpoint.Files.Internal.Blobs;
 /// </summary>
 internal sealed partial class LocalBlobStore(string root, IDiskSpace disk, long minFreeBytes)
 {
+    private const string Damaged = ".damaged";
     private const int BufferSize = 81920;
     private const long RecheckBytes = 8 * 1024 * 1024;
 
@@ -116,13 +117,30 @@ internal sealed partial class LocalBlobStore(string root, IDiskSpace disk, long 
             return;
         }
 
+        // A damaged copy that was set aside is of no use any more.
+        Delete(new System.IO.FileInfo(path + Damaged));
         FlushDirectories(folder);
     }
 
-    /// <summary>Removes a blob; the bytes freed.</summary>
-    public long Delete(string sha256)
+    /// <summary>Takes damaged content out of the way, so that nobody reads it, and keeps it for whoever looks into it.</summary>
+    public void SetAside(string sha256)
     {
-        var file = new System.IO.FileInfo(PathOf(sha256));
+        var path = PathOf(sha256);
+        if (File.Exists(path))
+        {
+            File.Move(path, path + Damaged, overwrite: true);
+        }
+    }
+
+    /// <summary>Whether content of this hash was found damaged here and a good copy has not come yet.</summary>
+    public bool IsSetAside(string sha256) => File.Exists(PathOf(sha256) + Damaged);
+
+    /// <summary>Removes a blob, also a damaged one; the bytes freed.</summary>
+    public long Delete(string sha256) =>
+        Delete(new System.IO.FileInfo(PathOf(sha256))) + Delete(new System.IO.FileInfo(PathOf(sha256) + Damaged));
+
+    private static long Delete(System.IO.FileInfo file)
+    {
         if (!file.Exists)
         {
             return 0;
@@ -133,8 +151,13 @@ internal sealed partial class LocalBlobStore(string root, IDiskSpace disk, long 
         return length;
     }
 
-    /// <summary>Every blob on the disk with the time it was written.</summary>
-    public IEnumerable<(string Sha256, DateTimeOffset Written)> Enumerate()
+    /// <summary>Every blob on the disk, also a damaged one that was set aside.</summary>
+    public IEnumerable<string> Enumerate() => Enumerate("*");
+
+    /// <summary>The blobs that were set aside.</summary>
+    public IEnumerable<string> EnumerateSetAside() => Enumerate("*" + Damaged);
+
+    private IEnumerable<string> Enumerate(string pattern)
     {
         var folder = Path.Combine(root, "blobs");
         if (!Directory.Exists(folder))
@@ -142,12 +165,13 @@ internal sealed partial class LocalBlobStore(string root, IDiskSpace disk, long 
             yield break;
         }
 
-        foreach (var path in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        foreach (var path in Directory.EnumerateFiles(folder, pattern, SearchOption.AllDirectories))
         {
             var name = Path.GetFileName(path);
+            name = name.EndsWith(Damaged, StringComparison.Ordinal) ? name[..^Damaged.Length] : name;
             if (name.Length == 64 && name.All(char.IsAsciiHexDigitLower))
             {
-                yield return (name, new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero));
+                yield return name;
             }
         }
     }
@@ -222,6 +246,76 @@ internal sealed partial class LocalBlobStore(string root, IDiskSpace disk, long 
         }
     }
 
+    /// <summary>
+    /// Writes a piece of content that comes in pieces, behind the <paramref name="offset"/> bytes that are there already; what is behind them, from a piece
+    /// that came only half, is written over. The pieces survive a restart.
+    /// </summary>
+    /// <returns>The bytes written; <see langword="null"/> when what should be before the piece is not there.</returns>
+    public async Task<Result<long?>> AppendPieceAsync(string sha256, long offset, Stream content, long length, CancellationToken ct)
+    {
+        Directory.CreateDirectory(Pieces);
+        if (!HasRoomFor(length))
+        {
+            return Error.Unavailable(FileErrors.DiskFull);
+        }
+
+        var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
+        try
+        {
+            var file = new FileStream(PiecesOf(sha256), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None, BufferSize, useAsync: true);
+            await using (file.ConfigureAwait(false))
+            {
+                if (file.Length < offset)
+                {
+                    return (long?)null;
+                }
+
+                file.SetLength(offset);
+                file.Position = offset;
+                long written = 0;
+                int read;
+                while (written <= length && (read = await content.ReadAsync(buffer.AsMemory(0, BufferSize), ct).ConfigureAwait(false)) > 0)
+                {
+                    await file.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                    written += read;
+                }
+
+                await file.FlushAsync(ct).ConfigureAwait(false);
+                file.Flush(flushToDisk: true);
+                return written;
+            }
+        }
+        catch (IOException ex) when (IsDiskFull(ex))
+        {
+            return Error.Unavailable(FileErrors.DiskFull);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    /// <summary>All pieces are there: hashes them together. The file is removed unless it is committed.</summary>
+    public async Task<TempBlob> JoinPiecesAsync(string sha256, CancellationToken ct)
+    {
+        var file = new FileStream(PiecesOf(sha256), FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, useAsync: true);
+        await using (file.ConfigureAwait(false))
+        {
+            return new TempBlob(PiecesOf(sha256), file.Length, Convert.ToHexStringLower(await SHA256.HashDataAsync(file, ct).ConfigureAwait(false)));
+        }
+    }
+
+    /// <summary>The contents of which some pieces are here.</summary>
+    public IReadOnlyList<string> EnumeratePieces() => Directory.Exists(Pieces) ? [.. Directory.GetFiles(Pieces).Select(f => Path.GetFileName(f))] : [];
+
+    public void DeletePieces(string sha256)
+    {
+        if (File.Exists(PiecesOf(sha256)))
+        {
+            File.Delete(PiecesOf(sha256));
+        }
+    }
+
     public bool Exists(string sha256) => File.Exists(PathOf(sha256));
 
     public FileStream? TryOpen(string sha256)
@@ -254,6 +348,10 @@ internal sealed partial class LocalBlobStore(string root, IDiskSpace disk, long 
     }
 
     private string Tmp => Path.Combine(root, "tmp");
+
+    private string Pieces => Path.Combine(root, "pieces");
+
+    private string PiecesOf(string sha256) => Path.Combine(Pieces, Path.GetFileName(PathOf(sha256)));
 
     private string PathOf(string sha256) => sha256.Length == 64 && sha256.All(char.IsAsciiHexDigitLower)
         ? Path.Combine(root, "blobs", sha256[..2], sha256[2..4], sha256)

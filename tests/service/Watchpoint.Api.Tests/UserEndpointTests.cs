@@ -106,7 +106,7 @@ public sealed class UserEndpointTests
         patched.Headers.ETag!.Tag.ShouldBe("\"8\"");
 
         var badPatch = await ProblemTests.ProblemOf(await admin.SendAsync(Patch(Fakes.Alice.Value,
-            """{"login":"renamed","displayName":"","timeZone":"Mars/Olympus","validFrom":"2027-01-02T00:00:00Z","validUntil":"2027-01-01T00:00:00Z","sessionPolicy":{"maxConcurrentSessions":-1,"idleLockMinutes":0,"maxSessionLengthMinutes":5},"enabled":"yes"}""",
+            """{"login":"renamed","displayName":"","timeZone":"Mars/Olympus","validFrom":"2027-01-02T00:00:00Z","validUntil":"2027-01-01T00:00:00Z","sessionPolicy":{"maxConcurrentSessions":-1,"idleLockMinutes":-1,"maxSessionLengthMinutes":5},"enabled":"yes"}""",
             7), Ct), HttpStatusCode.BadRequest, "common.validation.failed");
         Paths(badPatch).ShouldBe(
             ["/displayName", "/enabled", "/login", "/sessionPolicy/idleLockMinutes", "/sessionPolicy/maxConcurrentSessions", "/timeZone", "/validUntil"], ignoreOrder: true);

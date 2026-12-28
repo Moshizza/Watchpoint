@@ -360,10 +360,10 @@ internal static class AuthEndpoints
         }
     }
 
-    /// <summary>A client locks its screen after <paramref name="Seconds"/> without input; without a <paramref name="Password"/> here the person can only sign out.</summary>
-    internal sealed record IdleLockDto(int Seconds, bool Password)
+    /// <summary>A client locks its screen after <paramref name="Seconds"/> without input, never when it is <see langword="null"/>; without a <paramref name="Password"/> here the person can only sign out.</summary>
+    internal sealed record IdleLockDto(int? Seconds, bool Password)
     {
-        public static IdleLockDto Of(User user) => new((int)user.SessionPolicy.IdleLock.TotalSeconds, user.AuthSource is AuthSource.Local or AuthSource.Directory);
+        public static IdleLockDto Of(User user) => new(user.SessionPolicy.IdleLock == TimeSpan.Zero ? null : (int)user.SessionPolicy.IdleLock.TotalSeconds, user.AuthSource is AuthSource.Local or AuthSource.Directory);
     }
 
     /// <summary>A node clients can reconnect to.</summary>

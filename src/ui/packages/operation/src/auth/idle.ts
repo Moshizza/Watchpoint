@@ -8,7 +8,7 @@ const checkMs = 1_000;
 const futureMs = 5_000;
 /** The computer said that it goes to sleep and did not: the screen comes back after this many checks. */
 const awakeChecks = 10;
-const inputs = ['pointerdown', 'keydown', 'wheel'] as const;
+const inputs = ['pointerdown', 'pointermove', 'keydown', 'wheel'] as const;
 
 const stateKey = (userKey: string) => `wp.${userKey}.idle`;
 
@@ -66,8 +66,8 @@ export const idleStoreOf = (platform: OperationPlatform): IdleStore =>
   platform.idle ?? storageIdleStore(platform.storage);
 
 /** Whether nobody was here for longer than the person's idle time. The clock says so, never a timer: timers stand still in the sleep. */
-export function expired(state: IdleState, idleSeconds: number | undefined, now: number): boolean {
-  return idleSeconds !== undefined && (now - state.last >= idleSeconds * 1_000 || state.last - now > futureMs);
+export function expired(state: IdleState, idleSeconds: number | null | undefined, now: number): boolean {
+  return typeof idleSeconds === 'number' && (now - state.last >= idleSeconds * 1_000 || state.last - now > futureMs);
 }
 
 export type IdleView = 'unknown' | 'open' | 'locked' | 'asleep';
@@ -130,7 +130,7 @@ export function useIdle(): { view: IdleView; open(): void } {
       }
       // Nothing is known of the time before this page: open only for who has just signed in here.
       const now = Date.now();
-      if (auth.session?.restored === true && auth.session.idleLock !== undefined) {
+      if (auth.session?.restored === true && typeof auth.session.idleLock?.seconds === 'number') {
         take({ last: now, locked: true });
         void store.lock(user, now).catch(() => undefined);
       } else {
@@ -141,7 +141,17 @@ export function useIdle(): { view: IdleView; open(): void } {
     const unsubscribe = store.subscribe(user, take);
     void start();
 
+    let pointer: string | undefined;
+    /** Browsers also tell of a move when the page moved under a pointer that lies still, and when a window comes under it. */
+    const movedReally = (event: MouseEvent) => {
+      const before = pointer;
+      pointer = `${event.screenX},${event.screenY}`;
+      return before !== undefined && before !== pointer;
+    };
     const onInput = (event: Event) => {
+      if (event.type === 'pointermove' && !movedReally(event as MouseEvent)) {
+        return;
+      }
       if (check()) {
         // The first touch after the idle time comes from nobody knows whom: it does nothing but lock.
         event.stopImmediatePropagation();
@@ -205,7 +215,15 @@ export function useIdle(): { view: IdleView; open(): void } {
   const [open] = useState(() => () => {
     opened.current();
   });
+  // An account that never locks has no lock, also not one from before that was set.
+  const never = session?.idleLock?.seconds === null;
   const view =
-    known === undefined || known.user !== user ? 'unknown' : known.locked ? 'locked' : asleep ? 'asleep' : 'open';
+    known === undefined || known.user !== user
+      ? 'unknown'
+      : known.locked && !never
+        ? 'locked'
+        : asleep
+          ? 'asleep'
+          : 'open';
   return { view, open };
 }

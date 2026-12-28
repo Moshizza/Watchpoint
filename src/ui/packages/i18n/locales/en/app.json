@@ -16,6 +16,8 @@
     "connecting": "Connecting",
     "reconnecting": "Reconnecting",
     "disconnected": "Disconnected",
+    "tooMany": "This session has live data in as many tabs as it may. Close another one to see live data here.",
+    "slow": "The connection is slow. Some updates are grouped.",
     "lastUpdateAt": "Last update at {time}"
   },
   "nav": {
@@ -82,6 +84,7 @@
         "signInFailed": "Sign-in failed",
         "signedOut": "Signed out",
         "sessionRevoked": "Session revoked",
+        "refreshRepeated": "Session renewal repeated",
         "accountLocked": "Account locked",
         "accountUnlocked": "Account unlocked",
         "passwordChanged": "Password changed",
@@ -929,6 +932,16 @@
     "tabs": "Tabs",
     "closeTab": "Close tab",
     "newTab": "New tab",
+    "split": {
+      "label": "Panels side by side",
+      "1": "One panel",
+      "2": "Two panels",
+      "4": "Four panels"
+    },
+    "toggleNavigator": "Open or close the navigator",
+    "toggleContext": "Open or close the selection details",
+    "smallScreen": "This screen is small for Watchpoint. A tablet or a computer shows more at once.",
+    "closeNotice": "Close the notice",
     "navigator": "Navigator",
     "context": "Selection details",
     "live": {
@@ -1411,6 +1424,11 @@
       "unmute": "Unmute",
       "enable": "Click to enable alarm sounds"
     },
+    "notify": {
+      "label": "Browser notifications for alarms while this tab is hidden",
+      "blocked": "The browser blocks notifications from this site. Allow them in the browser's settings for the site.",
+      "unsupported": "This browser shows no notifications here."
+    },
     "popup": {
       "notification": "{band} alarm: {title}",
       "locked": "There is a new alarm. Unlock Watchpoint to see it."
@@ -1462,7 +1480,8 @@
       "health": "System health",
       "reportTemplates": "Report templates",
       "licence": "Licence",
-      "notifications": "Notifications"
+      "notifications": "Notifications",
+      "synoptics": "Plans"
     },
     "groups": {
       "integrations": "Integrations",
@@ -1476,7 +1495,8 @@
       "history": "Drafts and history",
       "workstations": "Workstations",
       "system": "System",
-      "reports": "Reports"
+      "reports": "Reports",
+      "synoptics": "Plans"
     },
     "home": {
       "title": "Configuration",
@@ -1584,8 +1604,96 @@
       "entries": "Changes",
       "rollback": "Roll back"
     },
+    "synoptics": {
+      "type": "Plan",
+      "new": "New plan",
+      "create": "Create",
+      "copy": "Copy",
+      "copyOf": "Copy {name}",
+      "copyTitle": "Copy a plan",
+      "copyName": "{name} (copy)",
+      "deleteOf": "Delete {name}",
+      "deleteTitle": "Delete the plan?",
+      "deleteText": "{name} is gone when the draft is published. Until then you can keep it.",
+      "export": "Export with files ({count})",
+      "choose": "Choose",
+      "chooseOne": "Choose {name}",
+      "loading": "Loading the plans…",
+      "none": "There is no plan yet.",
+      "name": "Name",
+      "kind": "Kind",
+      "location": "Location",
+      "noLocation": "Whole site",
+      "width": "Width",
+      "height": "Height",
+      "kinds": {
+        "plan": "Plan",
+        "map": "Map",
+        "diagram": "Diagram",
+        "dashboard": "Dashboard"
+      },
+      "nameIn": {
+        "en": "Name in English",
+        "fr": "Name in French",
+        "ar": "Name in Arabic"
+      },
+      "tools": "Tools of the plan",
+      "undo": "Undo",
+      "redo": "Redo",
+      "remove": "Remove",
+      "moveView": "Move the view",
+      "zoomIn": "Zoom in",
+      "zoomOut": "Zoom out",
+      "fit": "Whole plan",
+      "settings": "Plan settings",
+      "apply": "Apply",
+      "drawing": "Drawing of {name}. The arrow keys move what is selected.",
+      "side": "Elements and their place",
+      "elements": "Elements ({count})",
+      "selected": "{count, plural, =0 {Nothing selected} one {# element selected} other {# elements selected}}",
+      "geometry": "Place and size",
+      "x": "X",
+      "y": "Y",
+      "rotation": "Rotation (degrees)",
+      "types": {
+        "device": "Device",
+        "zone": "Zone",
+        "cameraCone": "Camera view",
+        "link": "Link",
+        "commandButton": "Command button",
+        "automationButton": "Automation button",
+        "value": "Value",
+        "gauge": "Gauge",
+        "bar": "Bar",
+        "sparkline": "Trend",
+        "widget": "Widget",
+        "shape": "Shape",
+        "text": "Text",
+        "image": "Image",
+        "icon": "Icon",
+        "group": "Group",
+        "smartSymbolInstance": "Smart symbol"
+      },
+      "save": {
+        "saved": "Saved in the draft",
+        "unsaved": "Not saved yet",
+        "saving": "Saving…",
+        "failed": "Not saved. It is tried again.",
+        "conflict": "Not saved"
+      },
+      "conflict": "Somebody else changed this plan. Your changes are not saved.",
+      "keepAsCopy": "Keep mine as a copy",
+      "takeTheirs": "Take the other version",
+      "draftGone": "The draft is closed and your last changes are not saved. Choose or create a draft to keep them.",
+      "waitsForLock": "Your last changes are kept here and saved when the plan is free again.",
+      "mapLater": "Maps cannot be edited yet.",
+      "leaveText": "Your last changes could not be saved. They are lost if you leave."
+    },
     "locks": {
       "heldBy": "Being edited by {user} since {since}: read only.",
+      "elsewhere": "Read only: this object is open in another window of yours.",
+      "goOn": "Go on here",
+      "missing": "Read only: this object could not be reserved for you. It is tried again.",
       "takeOver": "Take over",
       "takeOverTitle": "Take over the lock?",
       "takeOverText": "The other user’s lock is broken; they are told why.",
@@ -2410,6 +2518,8 @@
         "maxSessions": "Concurrent sessions",
         "maxSessionsHint": "0 means no limit.",
         "idleLock": "Idle lock (minutes)",
+        "idleLockNever": "Never lock the screen",
+        "idleLockNeverHint": "For displays nobody touches: whoever stands in front of one can use it. Give such an account only what the display needs.",
         "maxLength": "Longest session (minutes)",
         "passwordAdminOnly": "Only an administrator sets another user's password."
       },
@@ -3957,6 +4067,10 @@
       "fileStore": "File store",
       "fileIntegrity": "File integrity",
       "fileCopies": "File copies on {node}",
+      "filesAlone": "Files on one node only",
+      "filesLarge": "Large files",
+      "filesUnknown": "Files the database does not know",
+      "filesPurges": "Deleted files on {node}",
       "gateway": "Video gateway {name}",
       "historyAggregates": "History aggregates",
       "historyAggregatesNode": "History aggregates on {node}",
@@ -4027,8 +4141,12 @@
       "fileStoreNotThisDatabase": "The file directory does not belong to this database: nothing is collected or checked. Check the database connection and that the disk is mounted; the log names the setting that accepts it.",
       "fileSweepHeld": "Many stored files are unknown to the database and are kept. Check the database; the log names the setting that removes them.",
       "fileCopiesDiskFull": "This node takes no more copies of the site's files: the free space on its disk is at the reserve. Free or add disk space.",
-      "fileCopiesTooLarge": "Files too large to be sent between the nodes: {count}. They stay on the node that has them. Give the event log servers more disk space or raise Cluster:FileTransportBytes.",
       "fileCopiesUnreachable": "The nodes have not been able to send each other files for some minutes: new files are on one node only. Check the event log servers and their disk space.",
+      "filesAlone": "{count, plural, one {# file is} other {# files are}} on one node only: lost if that node is lost. The other nodes copy them when the node that has them runs and there is disk space.",
+      "filesLarge": "{count, plural, one {# file larger than 1 GB is} other {# files larger than 1 GB are}} on one node only: another node gets such a file when somebody reads it there. Include the file directory of every node in the backup.",
+      "filesUnknown": "{count, plural, one {# content on the disks belongs} other {# contents on the disks belong}} to no file in the database: removed from {until} on. After restoring an older backup of the database, restore what is missing before then.",
+      "filesPurgesWait": "{count, plural, one {# deleted file is} other {# deleted files are}} still on the disk of {node}: removed when it runs again.",
+      "filesPurgesRemoved": "{node} was removed, but its disk still has {count, plural, one {# deleted file} other {# deleted files}}. Erase that disk, then acknowledge the removal of the node.",
       "pdfNotStarted": "The browser that makes PDF documents does not start; the log says why. There is no PDF on this node.",
       "pdfSandbox": "The browser that makes PDF documents cannot use its sandbox on this node, so it is not used: there is no PDF. Allow unprivileged user namespaces for the service account.",
       "recordsAsideLost": "{count, plural, one {# record waits} other {# records wait}} for devices this node does not know yet, and older values were given up. Check the database.",

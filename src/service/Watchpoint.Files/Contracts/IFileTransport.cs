@@ -14,6 +14,11 @@ public interface IFileTransport
     /// <summary>Gets the nodes that run and keep files, this one included.</summary>
     IReadOnlySet<NodeId> Nodes { get; }
 
+    /// <summary>
+    /// Gets all nodes of the cluster, also those that do not run now, without the removed ones; without this node as long as that is not known.
+    /// </summary>
+    IReadOnlySet<NodeId> Members { get; }
+
     /// <summary>What is on the way now.</summary>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The content, or <see langword="null"/> while the nodes cannot reach each other.</returns>
@@ -47,5 +52,5 @@ public interface IFileTransport
 /// <summary>What is on the way between the nodes.</summary>
 /// <param name="Capacity">The most bytes that can be on the way at once.</param>
 /// <param name="Used">The bytes taken now, also by what is half sent.</param>
-/// <param name="Hashes">The hash of each content.</param>
+/// <param name="Hashes">The name each content was sent with: its hash, and for a piece of it a point and a number.</param>
 public sealed record FilesUnderway(long Capacity, long Used, IReadOnlySet<string> Hashes);

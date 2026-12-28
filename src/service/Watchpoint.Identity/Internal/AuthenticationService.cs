@@ -705,9 +705,15 @@ internal sealed class AuthenticationService : IAuthenticationService
             return rotateError;
         }
 
-        var (newToken, newExpiresAt, rotatedSession) = tuple;
+        var (newToken, newExpiresAt, rotatedSession, repeated) = tuple;
         var (accessToken, accessExpiresAt) = _tokenService.IssueAccessToken(rotatedSession, admitted!);
         _sessionRegistry.Touch(rotatedSession.Id);
+
+        if (repeated)
+        {
+            await _auditor.RecordAsync("identity.refreshRepeated", IdentityAuditOutcome.Success, admitted!.Id, admitted.Id, IdentityAuditSeverity.Normal, ct, null,
+                ("clientKind", client.Kind.ToString()), ("sessionId", rotatedSession.Id.ToString()), ("remoteIp", client.RemoteIp?.ToString())).ConfigureAwait(false);
+        }
 
         return new TokenPair(accessToken, accessExpiresAt, newToken, newExpiresAt, rotatedSession.Id, rotatedSession.ClientKind);
     }

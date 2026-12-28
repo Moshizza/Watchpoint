@@ -82,7 +82,11 @@ export function LicenceBanner({ code, placement }: { code: string | undefined; p
         className="group flex min-w-0 flex-1 items-center gap-2 px-2 py-0.5 text-start"
       >
         <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-        <span className="min-w-0 truncate group-focus:whitespace-normal">{text}</span>
+        <span
+          className={`min-w-0 truncate group-focus:whitespace-normal ${placement === 'top' ? 'max-md:sr-only' : ''}`}
+        >
+          {text}
+        </span>
       </button>
     </div>
   );

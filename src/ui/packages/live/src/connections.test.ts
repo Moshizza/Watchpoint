@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLiveClient } from './client.ts';
 import type { ConnectionRequest, HubConnectionLike } from './connection.ts';
 import { createSessionLive, restartMs } from './keepLive.ts';
-import { FakeHub } from './testing.ts';
+import { FakeHub, stubAuth } from './testing.ts';
 
 /** A hub that is open from the end of `start` to `stop`, and asks for the token when it connects, as SignalR does. */
 class CountedHub extends FakeHub {
@@ -285,5 +285,108 @@ describe('UIC-U-079 the node does not answer a refresh', () => {
     await vi.advanceTimersByTimeAsync(31_000);
     expect(live.status).toBe('connected');
     expect(await auth.getAccessToken()).toBe('token-2');
+  });
+});
+
+describe('UIC-U-081 paused topics', () => {
+  const handlers = () => ({ onSnapshot: vi.fn(), onDelta: vi.fn(), onResync: vi.fn(), onError: vi.fn() });
+  const topics = (hub: CountedHub | undefined) =>
+    (hub?.calls('Subscribe') ?? []).map(([request]) => (request as { Topic: string }).Topic);
+
+  it('UIC-U-081 nothing of them arrives until they go on with a fresh snapshot; the others are left alone', async () => {
+    const { hubs, live, refresh, settle } = desktop();
+    await refresh();
+    const [alarms, devices] = [handlers(), handlers()];
+    live.subscribe('alarms', {}, alarms);
+    live.subscribe('devices', { ids: ['d'] }, devices);
+    await settle();
+    const hub = hubs[0];
+    hub?.snapshot('s2', 5, [['old']]);
+    hub?.delta('s2', 6, [['old']]);
+
+    live.pause(['devices', 'events']);
+    live.pause(['devices', 'events']);
+    expect(hub?.calls('Unsubscribe')).toEqual([['s2']]);
+    expect(devices.onResync.mock.calls).toEqual([['paused']]);
+    expect(alarms.onResync).not.toHaveBeenCalled();
+    hub?.delta('s2', 7, [['late']]);
+    hub?.snapshot('s2', 8, [['late']]);
+    hub?.delta('s1', 9, [['alarm']]);
+    expect(devices.onDelta).toHaveBeenCalledTimes(1);
+    expect(devices.onSnapshot).toHaveBeenCalledTimes(1);
+    expect(alarms.onDelta).toHaveBeenCalledTimes(1);
+
+    // Opened, changed or closed in the meantime, and after a reconnect: still nothing is asked.
+    const events = handlers();
+    const opened = live.subscribe('events', { a: 1 }, events);
+    const closed = live.subscribe('events', {}, handlers());
+    await opened.update({ a: 2 });
+    await closed.close();
+    hub?.dropAndReconnect();
+    await settle();
+    expect(topics(hub)).toEqual(['alarms', 'devices', 'alarms']);
+
+    live.resume();
+    await settle();
+    expect(hub?.calls('Subscribe').slice(3)).toMatchObject([
+      [{ ClientSubscriptionId: 's2', Topic: 'devices', ResumeFrom: null }],
+      [{ ClientSubscriptionId: 's3', Topic: 'events', ResumeFrom: null, Filter: '{"a":2}' }],
+    ]);
+    hub?.snapshot('s2', 20, [['new']]);
+    expect(devices.onSnapshot).toHaveBeenLastCalledWith([['new']], 20, true);
+    expect([devices, events, alarms].some((h) => h.onError.mock.calls.length > 0)).toBe(false);
+  });
+
+  it('UIC-U-081 a subscription whose answer comes after the pause is not taken for open', async () => {
+    const { hubs, live, refresh, settle } = desktop();
+    await refresh();
+    const hub = hubs[0];
+    let answer: (value: unknown) => void = () => undefined;
+    hub?.answers.set('Subscribe', () => new Promise((resolve) => (answer = resolve)));
+    const devices = handlers();
+    const subscription = live.subscribe('devices', {}, devices);
+    live.pause(['devices']);
+    expect(hub?.calls('Unsubscribe')).toHaveLength(1);
+    answer({ SubscriptionId: 's1', Resumed: false, Sequence: 1, Error: null });
+    await settle();
+    await subscription.close();
+    expect(hub?.calls('Unsubscribe')).toHaveLength(1);
+  });
+});
+
+describe('UIC-U-082 the session has the most live connections it may have', () => {
+  it('UIC-U-082 is told apart from a node that is away, and the client goes on trying', async () => {
+    const auth = stubAuth();
+    const listeners: ((session: unknown) => void)[] = [];
+    auth.subscribe = (listener) => {
+      listeners.push(listener as (session: unknown) => void);
+      return () => undefined;
+    };
+    const refusals = [
+      new Error('Failed to fetch'),
+      new Error("Failed to complete negotiation with the server: Error: : Status code '409'"),
+    ];
+    const told: string[] = [];
+    const { live } = createSessionLive({
+      url: 'https://wp.test/hub/v1?v=1',
+      auth,
+      onStatus: (status) => told.push(status),
+      onTooMany: () => told.push('too many'),
+      createConnection: () => {
+        const hub = new FakeHub();
+        const refusal = refusals.shift();
+        hub.start = () => (refusal === undefined ? Promise.resolve() : Promise.reject(refusal));
+        return hub;
+      },
+    });
+    listeners.forEach((listener) => {
+      listener(auth.session);
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(told).toEqual(['connecting', 'disconnected']);
+    await vi.advanceTimersByTimeAsync(restartMs);
+    expect(told.at(-1)).toBe('too many');
+    await vi.advanceTimersByTimeAsync(restartMs);
+    expect(live.status).toBe('connected');
   });
 });

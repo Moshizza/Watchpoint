@@ -28,9 +28,37 @@ internal static class FilesLocks
 
     /// <summary>The node has this content, and its hash was right. Under <see cref="LockBlobAsync"/>.</summary>
     public static Task HaveBlobAsync(this FilesDbContext db, Guid node, string sha256, DateTimeOffset now, CancellationToken ct) =>
-        SetBlobAsync(db, node, sha256, now, null, ct);
+        db.Blobs.Where(b => b.Node == node && b.Sha256 == sha256).ExecuteUpdateAsync(
+            s => s.SetProperty(b => b.StoredAt, now).SetProperty(b => b.WantedAt, (DateTimeOffset?)null)
+                .SetProperty(b => b.PurgeAt, (DateTimeOffset?)null).SetProperty(b => b.UnknownSince, (DateTimeOffset?)null)
+                .SetProperty(b => b.WantedPiece, 0).SetProperty(b => b.CameWrong, false), ct);
 
-    /// <summary>The node does not have this content and does not ask for it.</summary>
+    /// <summary>The content is off the disk of the node, and nothing is left to do with it. Under <see cref="LockBlobAsync"/>.</summary>
+    public static Task RemovedBlobAsync(this FilesDbContext db, Guid node, string sha256, CancellationToken ct) =>
+        db.Blobs.Where(b => b.Node == node && b.Sha256 == sha256).ExecuteUpdateAsync(
+            s => s.SetProperty(b => b.StoredAt, (DateTimeOffset?)null).SetProperty(b => b.WantedAt, (DateTimeOffset?)null)
+                .SetProperty(b => b.PurgeAt, (DateTimeOffset?)null).SetProperty(b => b.UnknownSince, (DateTimeOffset?)null)
+                .SetProperty(b => b.WantedPiece, 0).SetProperty(b => b.CameWrong, false), ct);
+
+    /// <summary>
+    /// Orders every node that has or had this content to remove it from <paramref name="due"/> on; <paramref name="stored"/> stored a file with it. One node
+    /// after the other in one order, so that two that do this never wait for each other. An order given earlier stays.
+    /// </summary>
+    public static async Task OrderPurgeAsync(this FilesDbContext db, Guid stored, string sha256, DateTimeOffset due, CancellationToken ct)
+    {
+        // By node, as the key begins with it.
+        var all = await db.Stores.Select(s => s.Node).ToListAsync(ct).ConfigureAwait(false);
+        var nodes = await db.Blobs.Where(b => all.Contains(b.Node) && b.Sha256 == sha256 && (b.StoredAt != null || b.WantedAt != null || b.UnknownSince != null))
+            .Select(b => b.Node).ToListAsync(ct).ConfigureAwait(false);
+        foreach (var node in nodes.Append(stored).Distinct().Order())
+        {
+            await db.LockBlobAsync(node, sha256, ct).ConfigureAwait(false);
+            await db.Blobs.Where(b => b.Node == node && b.Sha256 == sha256 && (b.PurgeAt == null || b.PurgeAt > due))
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.PurgeAt, due), ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The node does not have this content and does not ask for it; an order to remove it stays.</summary>
     public static Task ForgetBlobAsync(this FilesDbContext db, Guid node, string sha256, CancellationToken ct) =>
         SetBlobAsync(db, node, sha256, null, null, ct);
 

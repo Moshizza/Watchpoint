@@ -40,7 +40,7 @@ packages/configuration/src/
 ├── app/ConfigurationApp.tsx          route tree under /config, permission gating; createConfigurationExtension({ objectTypes, routes })
 ├── shell/                            ConfigNavigator (sections by permission), SideSwitch, ConfigBanner (maintenance, licence)
 ├── drafts/                           DraftProvider, DraftBar (+ ConfigFooter, ConfigNotices), DraftPicker, DraftMark, DiffView, PublishDialog, ApprovalPanel, ConflictResolver, pages (drafts, versions)
-├── forms/                            ObjectEditor (+ FieldProblems), useDraftObject + useObjectSave (draft entry or quick edit), useSoftLock, useLeaveGuard, validation (JSON Schema)
+├── forms/                            ObjectEditor (+ FieldProblems), useDraftObject + useObjectSave (draft entry or quick edit), useSoftLock (+ lockOrder, LockBanner), useLeaveGuard, validation (JSON Schema)
 ├── validation/                       ValidationPanel, ProblemItem, FixButton
 ├── integrations/  (T3.11)            ConnectionsList, PackagesCatalogue, PackageDetails, InstallPackageDialog, ConnectionWizard, ConnectionTest, DiscoveryReview, ConnectionDetails, ConnectionEditor, Diagnostics, StateTimeline, SettingsForm (+ settings.ts: parameter schema → form), live.ts (`connections` and `jobs` topics)
 ├── registry/      (T3.12)            DevicesGrid, DeviceEditor, LocationsEditor, TagsEditor, LinksEditor, BulkEditDialog, ImportExportDialog
@@ -48,6 +48,7 @@ packages/configuration/src/
 ├── notifications/ (T5.05b)           NotificationsPage, ChannelEditor, ChannelForms (one form per kind), channelFields, channels.ts (API, usual limits)
 ├── users/         (T3.14)            UsersGrid, UserEditor, GroupsEditor, RightsEditor, GrantDialog, EffectiveRightsInspector, RightsCopyWizard, CompareUsers, DriftBadge, BeyondGiver
 ├── system/        (T3.14)            SessionsGrid, MaintenanceDialog, MaintenanceBanner, AuditViewer, WorkstationsPage
+├── synoptics/     (T6.03)            the editor of plans (SYN §9)
 └── shared/                           ConfigPage, Dialog, usePermission, routes.ts, configApi.ts (REST calls, DTOs), objectTypes.ts (ConfigObjectType), problems.ts (pointers, JSON Patch)
 ```
 
@@ -66,6 +67,7 @@ packages/configuration/src/
 | Locations and tags | `/config/locations`, `/config/tags` | `config.registry.view` |
 | Alarms | `/config/alarm-rules`, `/config/procedures` | `config.alarms.view` |
 | Notifications (T5.05b) | `/config/notifications` | `config.notifications.view` |
+| Plans (T6.03) | `/config/synoptics` | `config.synoptics.view` |
 | Calendars | `/config/calendars` | `config.calendars.edit` |
 | Users and rights | `/config/users`, `/config/groups`, `/config/directories`, `/config/rights-copy` | `config.users.view` / `config.rights.view` |
 | Sessions | `/config/sessions` | `admin.sessions.view` |
@@ -104,7 +106,8 @@ packages/configuration/src/
 Bottom bar while a draft is active: name, entry count, problem counts (errors/warnings), buttons
 **Diff**, **Validate**, **Publish…**, **Discard**. Live updates through topic `drafts` (CFG §6.1)
 (changes by collaborators, validation finished, publish result); a draft published or discarded elsewhere leaves
-quick-edit mode. The bar is the configuration side's `footer` (a slot of `ShellSideExtension`), under the tab content,
+quick-edit mode. An editor that saves by itself (SYN §9.1) registers how (`savesBy`): Publish, Validate, Discard and another draft wait for
+it (`settle`); all but Discard do not begin when it fails. The bar is the configuration side's `footer` (a slot of `ShellSideExtension`), under the tab content,
 with the notices and the Problems panel above it.
 
 ### 5.3 Diff view
@@ -151,9 +154,18 @@ detail (diff), **Roll back** (creates a draft with inverse entries, CFG §7.3) �
 
 On opening an editor for a lockable type, the UI acquires a soft lock (CFG §9) and renews it
 every 60 s; if another user holds it, the editor opens read-only with "being edited by X since
-…" (the name, `userName` of the answer), and holders of `config.locks.break` see "take over". Lock released on close. A read-only
+…" (the name, `userName` of the answer), and holders of `config.locks.break` see "take over". A read-only
 editor asks every 5 s whether the lock is free; then it takes it, reads the object again and becomes editable. An
-editor whose lock is gone at a renewal (expired, taken over) asks for a new one and is read-only when somebody else holds it.
+editor whose lock is gone at a renewal (expired, taken over) asks for a new one and is read-only until it has it.
+
+- **Only with a confirmed lock** can the object be changed. When the lock cannot be taken for another reason, the editor is read-only, says
+  why and asks again after 5 s (60 s without the right). A renewal without an answer is made again after 5 s.
+- **Released on close.** A release that fails is tried again for about two minutes, and once more when the window is closed. Closing the
+  window releases with a request that outlives the page (`keepalive`), as far as the system lets it out; else the lock expires (CFG §9).
+- **One order.** Taking, renewing and releasing the lock of an object go one after the other in a window.
+- **Two windows of one person** (CFG §9). The window that took the lock last has it. The other one finds out at its next renewal: it is
+  read-only with "open in another window of yours" and *Go on here*, which takes the lock and reads the object again. It never takes it
+  back by itself.
 Unsaved text stays in the form. When the object read again is another than the one the form started from, the editor says what
 changed and asks (*Reload and keep my changes*, *Reload*); until then nothing can be saved, because it would undo the other change.
 
@@ -163,7 +175,8 @@ changed and asks (*Reload and keep my changes*, *Reload*); until then nothing ca
   schema `x-wp-ui.groups`, `SchemaForm` (UIC) for schema-driven parts, custom components for
   typed parts (pickers, CEL editor). Read-only until the document is loaded: what is typed before would be saved as the whole
   object. Unsaved changes guard on navigation: the shell's `TabsApi.setLeaveGuard` holds
-  navigate, back/forward, another tab or side and closing the active tab until the user confirms leaving.
+  navigate, back/forward, another tab or side and closing the active tab until the user confirms leaving. While a save is under way,
+  leaving waits for it and asks only when something is unsaved after it.
   An object deleted in the active draft shows no form: that it goes when the draft is published, what stands in the way, and *Keep it* (the entry leaves the draft).
 - Client-side validation against the same JSON Schemas, interpreted by the editor's own validator (the page's
   Content-Security-Policy, DSK §8, allows no generated code, which rules out compiling validators such as Ajv) (from SCM `schemas/` build

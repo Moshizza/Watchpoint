@@ -82,7 +82,7 @@ public sealed record User(UserId Id, string Login, string DisplayName, string? E
     SessionPolicy SessionPolicy, MfaPolicy Mfa, DateTimeOffset? PasswordChangedAt, bool MustChangePassword,
     DateTimeOffset? LastSignInAt, string? Notes, long Version);
 
-public sealed record SessionPolicy(int MaxConcurrentSessions /* 0 = unlimited */, TimeSpan IdleLock /* client-side lock */,
+public sealed record SessionPolicy(int MaxConcurrentSessions /* 0 = unlimited */, TimeSpan IdleLock /* client-side lock; zero = never */,
     TimeSpan MaxSessionLength);
 public enum MfaPolicy { Inherit, Required, NotRequired }
 ```
@@ -341,12 +341,23 @@ Sign-in algorithm (a web client the node does not let in, WEB §7, is refused af
   absolute `SessionPolicy.MaxSessionLength` (default 7 days desktop/mobile, 12 h web).
 - **Rotation**: each refresh returns a new refresh token and invalidates the previous one. Reuse
   of an already-rotated token → the **whole session is revoked** (theft detection), audit
-  `refreshTokenReuse` (warning, log 2713).
+  `refreshTokenReuse` (warning, log 2713), except in the two cases below.
 - Rotation is **atomic**: of several concurrent refreshes with the same token exactly one
-  rotates; the others are a reuse. In one process a per-token gate serialises them; between nodes
-  `rotated_at` is an optimistic concurrency token (`UPDATE … WHERE rotated_at IS NULL`), a lost
-  race is a reuse.
-- Every answer with tokens has `idleLock { seconds, password }`: when the client locks its screen (`SessionPolicy.IdleLock`), and whether the person has a password
+  rotates. In one process a per-token gate serialises them; between nodes `rotated_at` is an
+  optimistic concurrency token, also of the successor that ends (next item).
+- **The same moment** (T1.20g): another refresh of the same `ClientInstanceId` and kind with that token, at most 10 s after
+  its rotation while the successor is unused, or a race lost between nodes, → 409 `identity.refresh.superseded`: no token is
+  given and nothing is revoked.
+- A client that **starts** in that moment (a desktop opened again, a page loaded again) asks again every 2 s for 12 s and says
+  that it is connecting; the sign-in form comes only after that (UIO §4.2).
+- **A lost answer** (T1.20g): the node rotated the token and the client did not get the new one. After those 10 s the token of
+  before is taken again, for every client kind, only when all of this holds: its direct successor is the newest token of the
+  session and was never used; same `ClientInstanceId` and kind; the session is alive, and the user and admission checks pass as
+  at any refresh; the token of before has not passed its own end. In one transaction the unused successor ends and a new one is
+  given; audit `identity.refreshRepeated` (Normal). Everything else is a reuse, also the successor that ended when it is
+  presented later. The state is in the database (a token and its successor are read in one
+  statement), so every node answers the same.
+- Every answer with tokens has `idleLock { seconds, password }`: when the client locks its screen (`SessionPolicy.IdleLock`; `seconds: null` = never), and whether the person has a password
   at this site (local or directory account). The node does not enforce the lock; an open client goes on refreshing while nobody is there (UIO §4.2.1).
 - A refresh token never expires after the end of its session.
 - **Order of a refresh**: (1) the token is validated and claimed (reuse, expiry, session, binding);
@@ -375,9 +386,9 @@ Sign-in algorithm (a web client the node does not let in, WEB §7, is refused af
   - Both cookies are replaced by each refresh, and deleted by the sign-out and by a refresh
     refused with 401. Any other failure leaves them.
   - **Tabs** of a browser share the cookie. The token a web session rotated at most 10 s ago, sent
-    again by the same `ClientInstanceId`, → 409 `identity.refresh.superseded`: it gives no token and
-    revokes nothing, and the client comes again with the new cookie. After that, or from another
-    client instance, it is a reuse. A race between two nodes is answered the same way.
+    again by the same `ClientInstanceId`, → 409 `identity.refresh.superseded`, also when its
+    successor was used by then: it gives no token and revokes nothing, and the client comes again
+    with the new cookie. From another client instance it is a reuse.
 
 ```csharp
 public sealed record Session(SessionId Id, UserId UserId, ClientKind ClientKind, string ClientInstanceId,
@@ -523,7 +534,7 @@ the creation fails (e.g. the password of the variable does not meet the policy) 
 | `POST /api/v1/identity-providers`, `PUT …/{id}` (If-Match), `DELETE …/{id}` | `config.users.edit` and administrator | Body `{ name, kind, enabled, order, provisioning, mappings, ldap \| oidc, secret? }`; on PUT `secret` omitted keeps it (for the same target, §8.1), `""` removes it; delete also removes the account links |
 | `POST /api/v1/identity-providers/test` | `config.users.edit` and administrator | Body `{ id?, provider, login? }` with `provider` as above → `{ passed, servers: [{ address, steps: [{ step, outcome, reason? }] }], person? }` (§8.1); 10 a minute for each user, else `common.rate_limited` |
 
-User JSON (T3.14): `{ id, login, displayName, email, phone, language, timeZone, kind (person | template), enabled, administrator, authSource (local | directory | oidc | none), externalProvider, validFrom, validUntil, allowedClients (sorted), allowedWorkstations, sessionPolicy { maxConcurrentSessions, idleLockMinutes, maxSessionLengthMinutes }, mfa (inherit | required | notRequired), mfaEnrolled (detail only, else null), mustChangePassword, passwordChangedAt, lastSignInAt, notes, version }`. The sign-in and `me` answers keep their shorter user object. User JSON never contains password hashes, TOTP secrets or recovery codes.
+User JSON (T3.14): `{ id, login, displayName, email, phone, language, timeZone, kind (person | template), enabled, administrator, authSource (local | directory | oidc | none), externalProvider, validFrom, validUntil, allowedClients (sorted), allowedWorkstations, sessionPolicy { maxConcurrentSessions, idleLockMinutes (0 = never, else 1 or more), maxSessionLengthMinutes }, mfa (inherit | required | notRequired), mfaEnrolled (detail only, else null), mustChangePassword, passwordChangedAt, lastSignInAt, notes, version }`. The sign-in and `me` answers keep their shorter user object. User JSON never contains password hashes, TOTP secrets or recovery codes.
 
 ### 7.3 Data (`wp_identity` schema)
 
@@ -828,7 +839,7 @@ public interface IWorkstationService
 | `identity.settings.invalid` / `unknown_key` | Validation | Start-up only (§7.1) |
 | `identity.token.invalid` / `expired` / `revoked` | Unauthenticated | No detail; `invalid` also for a bad or used change token |
 | `identity.refresh.invalid` / `reused` | Unauthenticated | `reused` revokes the session |
-| `identity.refresh.superseded` | Conflict | Web client only: another tab renewed the session at most 10 s ago; nothing is revoked, the client comes again with the new cookie (§6.3) |
+| `identity.refresh.superseded` | Conflict | Another request of the same client, on the web another tab, renewed the session a moment ago; nothing is revoked, the client comes again (§6.3) |
 | `identity.client_kind.disabled` | Forbidden | `Web:Enabled` is off (WEB §7) |
 | `identity.web.network_not_allowed` | Forbidden | Not from this network (`Web:AllowedNetworks`); the session stays |
 | `identity.web.sso_only` | Forbidden | The web client has no password sign-in here (`Web:SsoOnly`) |
@@ -900,7 +911,7 @@ the vault; JWT algorithm pinned; LDAP filter escaping (RFC 4515) and DN escaping
 
 Audit records (`IIdentityAuditSink`): `identity.signedIn`, `signInFailed` (known users only),
 `accountLocked`, `accountUnlocked`, `mfaEnrolled`, `mfaVerifyFailed`, `mfaReset`,
-`recoveryCodesRegenerated`, `stepUp`, `unlock`, `sessionRevoked`, `breakGlassUsed`, `breakGlassAccountChanged`,
+`recoveryCodesRegenerated`, `stepUp`, `unlock`, `sessionRevoked`, `refreshRepeated`, `breakGlassUsed`, `breakGlassAccountChanged`,
 `providerChanged` (Sensitive; `action` created / updated / deleted), `providerTested` (Sensitive; the servers, never the login). Sign-ins record `method` (e.g. `directory`,
 `oidc`, `mfa:totp`).
 System events (`ISystemEventSink`): `identity.accountLocked`, `identity.breakGlassUsed`.
@@ -942,7 +953,7 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | IDN-U-025 | U | Revoked session rejected immediately via revocation set |
 | IDN-U-026 | U | Signing key rotation: new key signs, old key validates for 1 day, then rejected |
 | IDN-U-027 | U | Refresh rotation returns new token; old token invalid |
-| IDN-U-028 | U | Refresh reuse revokes the whole session |
+| IDN-U-028 | U | Refresh reuse, after the successor was used, revokes the whole session |
 | IDN-U-029 | U | Refresh binding to client instance and kind |
 | IDN-U-030 | U | Sliding idle and absolute session lifetimes |
 | IDN-I-001 | I | Users persisted; unique login_norm enforced by DB |
@@ -958,7 +969,7 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | IDN-U-105 | U | Token algorithm pinned: `none`, HS256 with the public key, foreign key, missing `kid`, ES384, missing `exp`, tampered payload refused without detail |
 | IDN-U-106 | U | Signing keys stored in bootstrap secrets and loaded by another ring (restart, other node); unknown `kid` reloads; store failure fails closed |
 | IDN-U-107 | U | Explicit rotation: new key signs at once, previous key validates 1 day then is refused |
-| IDN-U-108 | U | Concurrent refresh with one token: exactly one rotation, the others `reused`, session revoked; `rotated_at` concurrency token; token stored hashed |
+| IDN-U-108 | U | Concurrent refresh with one token: exactly one rotation, the others `superseded`, the session goes on; `rotated_at` concurrency token; token stored hashed |
 | IDN-U-109 | U | Revocation set and active sessions loaded from the database after a restart; `RevokeWhereAsync` reaches earlier sessions |
 | IDN-U-110 | U | Revocation not lost under concurrent `Touch`; concurrent/double revoke published once, first reason kept |
 | IDN-U-111 | U | Change token: random 32 bytes, one live token per user, single use, kept on refused password, expiry, refused when the account was disabled meanwhile |
@@ -970,7 +981,7 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | IDN-U-117 | U | Access token `exp` ≤ session end; unknown or missing `ck` refused |
 | IDN-U-118 | U | Active login stays unique when an older deleted user had the same login |
 | IDN-U-119 | U | Refresh for a disabled, deleted or expired user is refused and revokes the session; nothing rotated |
-| IDN-U-120 | U | Refresh refused by an admission hook leaves the token usable; it refreshes once the hook allows, then the old token is a reuse |
+| IDN-U-120 | U | Refresh refused by an admission hook leaves the token usable; it refreshes once the hook allows, and after the new token was used the old one is a reuse |
 | IDN-U-121 | U | Concurrent refresh with checks: one winner, checks run once; a reused token never reaches the checks |
 | IDN-U-122 | U | `password_history` keeps the last 5 hashes only (reset and own change); policy unchanged |
 | IDN-U-123 | U | Sign-in succeeds when the user row is changed during it (`LastSignInAt` write is best effort) |

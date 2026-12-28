@@ -4,10 +4,11 @@ import { ArrowLeft, ArrowRight, Plus, X } from 'lucide-react';
 import { deviceTitle } from '../shared/names.ts';
 import { useDevice, useLocations } from '../shared/queries.ts';
 import { useOperation } from '../app/context.tsx';
+import { SplitButtons } from './Panels.tsx';
 import { useTabs } from './tabs.tsx';
 
 /** Human title of a tab: the device or location name, else the section. */
-function TabTitle(props: { path: string }) {
+export function TabTitle(props: { path: string }) {
   const t = useT('app');
   const { culture } = useCulture();
   const { extensions } = useOperation();
@@ -104,6 +105,7 @@ export function TabBar() {
       >
         <Plus size={16} />
       </button>
+      <SplitButtons />
     </div>
   );
 }

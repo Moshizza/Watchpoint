@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Spec id | SYN |
-| Projects | `src/service/Watchpoint.Synoptics` (service), `src/ui/packages/synoptics` (`@watchpoint/synoptics`: model, renderer, viewer, editor), `schemas/synoptic.schema.json` |
+| Projects | `src/service/Watchpoint.Synoptics` (service), `src/ui/packages/operation/src/synoptics` (viewer), `src/ui/packages/configuration/src/synoptics` (editor), `schemas/synoptic.schema.json` |
 | Milestone | M6 |
 | Tasks | T6.01 (§4–§6), T6.02 (§7–§8), T6.03 (§9–§11), T6.04 (§12) |
 | Event id range | 3360–3399 (shared block with Video 3300–3399; VID uses 3300–3359) |
@@ -28,7 +28,7 @@ Rule from the design: a document can never crash a client, run code, or show com
 | Uses | Used by |
 |---|---|
 | Service: K, CFG (object type `synoptics.document`, publish/rollback), FIL (backgrounds, images, symbols), REG (devices, locations, geometry), MOD (types, default symbols), RGT (`config.synoptics.*`, visibility), EXP (expression check), SkiaSharp (MIT, tiling), netDxf (DXF → SVG, task T6.01b) | UIO (synoptic panels, alarm "show on plan"), WEB, VID (camera cones open video), DSK (multi-monitor) |
-| UI: `@watchpoint/api-client`, `live`, `model`, `i18n`, `ui`, `cel` (TS evaluator), Konva 10 (MIT), MapLibre GL JS 4 (BSD-3), pmtiles (BSD-3), pdf.js (Apache-2.0, editor import), zundo/immer (MIT, undo) | |
+| UI: `@watchpoint/api-client`, `live`, `model`, `i18n`, `ui`, `cel` (TS evaluator), Konva 10 (MIT), MapLibre GL JS 4 (BSD-3), pmtiles (BSD-3), pdf.js (Apache-2.0, editor import) | |
 
 ## 3. Layout
 
@@ -45,12 +45,10 @@ Watchpoint.Synoptics/
 │   ├── Maps/PmTilesEndpoint.cs (range requests), MapStyles.cs
 │   └── Storage/ (SynopticStore: wp_synoptics.documents, written by the applier)
 ├── SynopticsModule.cs, SynopticsLog.cs
-packages/synoptics/src/
-├── model/        types generated from schema, migrations (TS, same as server), selectors
-├── render/       Stage, BackgroundLayer (tiles), ZoneLayer, SymbolLayer, AnnotationLayer, element renderers, LodController, AppearanceEngine, ErrorBoundaryPerElement
-├── viewer/       SynopticViewer, ViewportSubscriptions, AlarmFocus, NavigationHistory, PlanSearch, DevicePopover
-├── editor/       SynopticEditor, tools (select, pan, draw shapes/zones, text), panels (layers, devices, properties, symbols, validation), import wizard, smart symbols, simulation, undo store
-└── map/          MapSynoptic (MapLibre), MapLayers (device markers, zones as GeoJSON), offline style
+packages/operation/src/synoptics/      the viewer: document.ts (reading), migrations.ts, drawList.ts (what is drawn, without Konva), itemNodes.ts,
+│                                       stage.ts, stageLooks.ts (states), tileLayer.ts, live and page parts; kit.ts is what the editor draws with
+packages/configuration/src/synoptics/  the editor, desktop only: document.ts, history.ts (undo), commands.ts, picking.ts (no React, no Konva),
+│                                       saver.ts, planStore.ts, session.ts (saving), editorStage.ts, EditorCanvas, PlanEditor, PlansConfigPage
 ```
 
 ## 4. Document model (T6.01)
@@ -313,14 +311,26 @@ are workspaces. Until then a tile says that video is not available and such a li
 
 ### 9.1 Canvas and tools
 
-- Desktop configuration side, route `/config/synoptics/{id}`; edits go to the active CFG draft
-  (soft lock while open, UIF §5.8).
+- Desktop configuration side: the list `/config/synoptics` (published plans the caller may open, §5.2, so it needs
+  `operate.devices.view` beside `config.synoptics.view`, and the plans of the active draft; new, copy, delete, export with files) and the
+  editor `/config/synoptics/{id}`; edits go to the active CFG draft (soft lock while open, UIF §5.8). Without an active draft the plan is
+  shown as the caller may see it and cannot be changed: the whole document is given only through a draft, and there is no quick edit.
 - Tools: select (marquee, shift-add), pan, rectangle/ellipse/polygon/polyline/line/arrow, zone
   polygon (snap to background lines optional), text, image, link, widget placement.
 - Rulers, grid (size per document), snapping to grid and to other elements' edges/centres with
   alignment guides; align/distribute commands; z-order; group/ungroup; lock; copy/paste across
   documents (bindings kept), duplicate with offset.
-- Undo/redo (zundo, unlimited in session), autosave of the draft entry every 10 s when changed.
+- The document in the editor is the JSON as read (migrated), never changed in place: a command is a function from one document to the
+  next, and fields the editor does not know stay. Undo/redo keeps the difference of each step (unlimited in session).
+- Elements in a group are selected and moved as the group. A frame selects what lies wholly in it. What is moved is on a layer of its
+  own and the document changes once, when the pointer is let go. The editor shows every element at every zoom, also one a rule hides.
+- Saving into the draft 10 s after the first unsaved change, one write at a time; a write that fails is said and tried again (after 5, 15,
+  then every 30 s). Leaving the editor, publishing, validating and changing the draft save first; leaving asks when that fails.
+- A write carries the draft version the plan was **read** with. When the draft moved on, the plan is read again: with content of this
+  editor the write is repeated on the new version, with any other nothing is written and the person chooses between the other version and
+  keeping their own as a copy. Without a confirmed lock, or without a draft, nothing is changed or
+  written, and unsaved work stays in the editor.
+- A problem of the draft (`/elements/{n}/…`) selects its element, by the document as it was last saved.
 
 ### 9.2 Panels
 

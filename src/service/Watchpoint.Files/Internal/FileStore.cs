@@ -20,6 +20,9 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
     IFileReplicator replicator, IEnumerable<IFileValidator> validators, IFileScanner scanner, IAuditSink audit, FilesSettings settings,
     FileStoreStatus status, TimeProvider time, ILogger<FileStore> logger, FileCopies? copies = null) : IFileStore, IFileReferences, IFileStatistics
 {
+    /// <summary>A node that runs removes deleted content within the hour.</summary>
+    private static readonly TimeSpan _purgesAllowed = TimeSpan.FromHours(2);
+
     private const int MaxNameLength = 255;
     private const int MaxMetadataEntries = 20;
     private const int MaxMetadataLength = 1024;
@@ -157,7 +160,7 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
         return Result.Success();
     }
 
-    public FileCopyState? Copies => copies is null ? null : new FileCopyState(status.CopyProblem, status.CopiesTooLarge);
+    public FileCopyState? Copies => copies is null ? null : new FileCopyState(status.CopyProblem);
 
     public async Task<FilesStatistics> SampleAsync(CancellationToken ct)
     {
@@ -166,9 +169,19 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
             .GroupBy(f => f.Category).Select(g => new { g.Key, Bytes = g.Sum(f => f.Size) }).ToDictionaryAsync(g => g.Key, g => g.Bytes, ct)
             .ConfigureAwait(false);
         var issues = await db.Files.CountAsync(f => f.IntegrityFailed && f.State != (short)FileState.Deleted, ct).ConfigureAwait(false);
+        var unknown = await db.Blobs.Where(b => b.UnknownSince != null).GroupBy(_ => 1)
+            .Select(g => new { Contents = g.LongCount(), First = g.Min(b => b.UnknownSince) }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        var late = time.GetUtcNow() - _purgesAllowed;
+        var open = await db.Blobs.Where(b => b.PurgeAt < late).GroupBy(b => b.Node)
+            .Select(g => new { Node = g.Key, Contents = g.LongCount() }).ToListAsync(ct).ConfigureAwait(false);
         return new FilesStatistics([.. ((FileCategories)categories).All().Select(c => new FileUsage(c.Code, used.GetValueOrDefault(c.Code), QuotaOf(c)))], issues + status.Missing.Count, status.Problem)
         {
             CopiesMissing = copies is null ? null : await copies.CountMissingAsync(ct).ConfigureAwait(false),
+            CopiesAlone = copies is null ? null : status.CopiesAlone,
+            CopiesLeftOut = status.CopiesLeftOut,
+            Unknown = unknown?.Contents ?? 0,
+            UnknownUntil = unknown?.First + FileGarbageCollector.PurgeAfter,
+            OpenPurges = [.. open.Select(o => new OpenPurges(NodeId.From(o.Node), o.Contents)).OrderBy(o => o.Node.Value)],
         };
     }
 

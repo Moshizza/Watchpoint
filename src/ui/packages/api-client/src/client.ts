@@ -31,6 +31,8 @@ export interface RequestInitLite {
   anonymous?: boolean;
   /** Gives the request up; it then fails like one without an answer. */
   signal?: AbortSignal;
+  /** The request goes on when the page is closed: for a last word, at most 64 KB. */
+  keepalive?: boolean;
 }
 
 /** The answer of {@link ApiClient.send}: a 2xx status with its body and headers (failures throw `ApiError`). */
@@ -207,6 +209,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         headers,
         ...(body === undefined ? {} : { body }),
         ...(init.signal === undefined ? {} : { signal: init.signal }),
+        ...(init.keepalive === true ? { keepalive: true } : {}),
       }),
     );
   };
@@ -286,6 +289,7 @@ export function createApiWithAuth(options: ApiWithAuthOptions): { api: ApiClient
   const lazyAuth: AuthProvider = {
     getAccessToken: () => holder.auth?.getAccessToken() ?? Promise.resolve(undefined),
     refresh: () => holder.auth?.refresh() ?? Promise.resolve(false),
+    resume: () => holder.auth?.resume() ?? Promise.resolve(false),
     signIn: (login, password) => requireAuth(holder).signIn(login, password),
     verifyMfa: (token, method, code) => requireAuth(holder).verifyMfa(token, method, code),
     beginMfaEnrolment: (token) => requireAuth(holder).beginMfaEnrolment(token),

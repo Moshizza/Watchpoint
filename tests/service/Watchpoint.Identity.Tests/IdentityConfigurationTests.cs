@@ -181,9 +181,11 @@ public sealed class IdentityConfigurationTests : IDisposable
         (await FieldsAsync(Update(guard, u => u with { AuthSource = AuthSource.Directory }))).ShouldBe(["/externalProvider:common.value.required"]);
         (await FieldsAsync(Update(guard, u => u with { AuthSource = AuthSource.Oidc, ExternalProvider = Guid.NewGuid().ToString() }))).ShouldBe(["/externalProvider:identity.provider.not_found"]);
         var now = _h.Clock.GetUtcNow();
-        (await FieldsAsync(Update(guard, u => u with { TimeZone = "Mars/Base", ValidFrom = now, ValidUntil = now.AddDays(-1), SessionPolicy = new SessionPolicy(-1, TimeSpan.Zero, TimeSpan.Zero) })))
+        (await FieldsAsync(Update(guard, u => u with { TimeZone = "Mars/Base", ValidFrom = now, ValidUntil = now.AddDays(-1), SessionPolicy = new SessionPolicy(-1, TimeSpan.FromSeconds(30), TimeSpan.Zero) })))
             .ShouldBe(["/timeZone:common.value.not_allowed", "/validUntil:common.value.out_of_range", "/sessionPolicy/maxConcurrentSessions:common.value.out_of_range",
                 "/sessionPolicy/idleLockMinutes:common.value.out_of_range", "/sessionPolicy/maxSessionLengthMinutes:common.value.out_of_range"]);
+        // Zero is said on purpose: the screen of this account never locks.
+        (await FieldsAsync(Update(guard, u => u with { SessionPolicy = SessionPolicy.Default with { IdleLock = TimeSpan.Zero } }))).ShouldBeEmpty();
 
         // A template never signs in (U2): its authentication is none, whatever the document says.
         var template = UserId.New();

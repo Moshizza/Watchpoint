@@ -45,7 +45,7 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<ICalendarHealthSource>(sp => new CalendarSource(sp.GetService<ICalendarFaults>()));
         services.AddSingleton<INotificationHealthSource>(sp => new NotificationSource(sp.GetService<INotificationStatistics>(), sp.GetService<Watchpoint.Notifications.Contracts.Rosters.IRosterStatus>(), sp.GetService<INotificationQuotaStatus>(), sp.GetService<IModemStatus>()));
         services.AddSingleton<IAlarmNotifierHealthSource>(sp => new AlarmNotifierSource(() => sp.GetService<Watchpoint.Alarms.Contracts.IAlarmNotifierStatus>()));
-        services.AddSingleton<IFilesHealthSource>(sp => new FilesSource(sp.GetRequiredService<IFileStatistics>()));
+        services.AddSingleton<IFilesHealthSource>(sp => new FilesSource(sp.GetRequiredService<IFileStatistics>(), sp.GetService<IClusterMembership>(), sp.GetService<IClusterNodesStatus>()));
         services.AddSingleton<IPdfHealthSource>(sp => new PdfSource(sp));
         services.AddSingleton<IVideoHealthSource>(sp => new VideoSource(node.Node.Id, sp.GetService<Watchpoint.Video.Contracts.IVideoGateways>()));
         services.AddSingleton<ILicenceHealthSource>(sp => new LicenceSource(sp.GetRequiredService<ILicenceGate>()));
@@ -136,15 +136,31 @@ public sealed class HealthModule : IWatchpointModule
     }
 
     /// <summary>The licence state and quota usage (spec LIC) as the licence collector reads them.</summary>
-    internal sealed class FilesSource(IFileStatistics files) : IFilesHealthSource
+    internal sealed class FilesSource(IFileStatistics files, IClusterMembership? membership = null, IClusterNodesStatus? cluster = null) : IFilesHealthSource
     {
-        public FileCopiesSample? Copies => files.Copies is { } copies ? new FileCopiesSample(copies.Problem, copies.TooLarge) : null;
+        public FileCopiesSample? Copies => files.Copies is { } copies ? new FileCopiesSample(copies.Problem) : null;
 
         public async ValueTask<FilesSample> SampleAsync(CancellationToken ct)
         {
             var statistics = await files.SampleAsync(ct).ConfigureAwait(false);
             return new FilesSample([.. statistics.Categories.Select(c => new FileCategorySample(c.Category, c.UsedBytes, c.QuotaBytes))],
-                statistics.IntegrityIssues, statistics.CopiesMissing ?? 0, statistics.Problem);
+                statistics.IntegrityIssues, statistics.CopiesMissing ?? 0, statistics.Problem)
+            {
+                CopiesAlone = statistics.CopiesAlone,
+                CopiesLeftOut = statistics.CopiesLeftOut,
+                Unknown = statistics.Unknown,
+                UnknownUntil = statistics.UnknownUntil,
+                OpenPurges = [.. statistics.OpenPurges.Select(NodeOf).OfType<OpenPurgesSample>()],
+            };
+        }
+
+        /// <summary>A removed node is said until its removal is acknowledged: that also means that somebody looks after its disk.</summary>
+        private OpenPurgesSample? NodeOf(OpenPurges open)
+        {
+            var id = open.Node.Value;
+            return cluster?.Unacknowledged.FirstOrDefault(n => n.Id == id) is { } removed ? new OpenPurgesSample(id, removed.Name, open.Contents, true)
+                : membership?.Members.FirstOrDefault(m => m.Id == open.Node && m.State != NodeState.Left) is { } member ? new OpenPurgesSample(id, member.Name, open.Contents, false)
+                : null;
         }
     }
 

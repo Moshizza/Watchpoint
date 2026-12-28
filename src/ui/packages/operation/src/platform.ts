@@ -1,5 +1,7 @@
 import type { PlatformTokenStore } from '@watchpoint/api-client';
 
+export type NotificationAnswer = 'default' | 'granted' | 'denied' | 'unsupported';
+
 export interface SoundHandle {
   stop(): void;
 }
@@ -54,6 +56,13 @@ export interface OperationPlatform {
   /** Desktop only. */
   bringToFront?(): void;
   showOsNotification?(title: string, body: string, route?: string): void;
+  /** Web only: the browser asks the person before it shows notifications. Omitted: they are always shown. */
+  notifications?: {
+    /** `unsupported`: this browser has none. */
+    permission(): NotificationAnswer;
+    /** Shows the browser's question; only after a click on the button for it. */
+    ask(): Promise<NotificationAnswer>;
+  };
   playSound(soundId: string, loop: boolean): SoundHandle;
   /**
    * The channel the windows use to elect the one that plays alarm sounds (desktop: IPC). Omitted: a

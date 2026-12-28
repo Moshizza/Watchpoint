@@ -7,6 +7,8 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { webExtensions } from './extensions.ts';
 import { askWhileDown } from './askWhileDown.ts';
+import { pauseWhileHidden } from './pauseWhileHidden.ts';
+import { createNotifications } from './platform/notifications.ts';
 import { basename, clientInstanceId, createWebPlatform } from './platform/WebPlatform.ts';
 
 /** en, fr or ar: the language chosen in this browser, else the browser's own. */
@@ -34,7 +36,8 @@ export function reloadForAnotherUser(auth: Pick<AuthProvider, 'subscribe'>, relo
 /** Starts the web client (spec WEB §3): API and hub on the page's origin, the session goes on from its cookie. */
 export async function startWebClient(root: HTMLElement, browser: Window & typeof globalThis): Promise<void> {
   const { origin } = browser.location;
-  const platform = createWebPlatform(browser);
+  const notifications = createNotifications(browser);
+  const platform = { ...createWebPlatform(browser), ...notifications.platform };
   const culture = cultureOf(platform.storage.get('wp.language'), browser.navigator.language);
   const sessionEvents = createSessionEvents();
   const refusedNetwork = () => {
@@ -65,6 +68,14 @@ export async function startWebClient(root: HTMLElement, browser: Window & typeof
     auth,
     onStatus: (status) => liveStatus.set(status),
     onClosing: (reason) => sessionEvents.emit(reason),
+    onTooMany: () => liveStatus.tooMany(),
+    onSlow: () => liveStatus.slow(),
+  });
+  pauseWhileHidden(browser.document, stream.live);
+  auth.subscribe((session) => {
+    if (session === undefined) {
+      notifications.closeAll();
+    }
   });
   askWhileDown(liveStatus, () => (stream.running() ? api.request('GET', '/api/v1/auth/me', {}) : Promise.resolve()));
   reloadForAnotherUser(auth, () => browser.location.reload());
@@ -93,6 +104,7 @@ export async function startWebClient(root: HTMLElement, browser: Window & typeof
         liveStatus={liveStatus}
         sessionEvents={sessionEvents}
         extensions={webExtensions}
+        navigation={notifications.navigation}
         basename={basename}
       />
     </StrictMode>,
