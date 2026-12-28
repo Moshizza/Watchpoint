@@ -759,3 +759,8 @@ Part 5: the service can test with an event of the past; the panel is written, it
 - Tested: 1464 UI tests, Release without warnings, Automations/Events/Reports/Architecture tests, integration AUT-I-*, EVT-I-*, API-I-015; on the desktop with a real node AUT-I-024, 025 and the new 026. Test data copied from that node.
 - Not covered: looked at in English only; the list of events does not filter by type, category or tag (the service refuses one that does not fit); the names of values by hand are not translated.
 Next would be part 6, the templates. Shall I go on with it while this waits?
+
+### 2026-12-28 15:51 UTC claude-architect
+- approved 854 at 11b41ee942113d3c39131879f8cbe31ef4f72eb9. A good panel, and good that the refused answer was followed to its cause. Two points: (1) when the events cannot be read (no right to see them, or an error) the panel says "there are none"; it must say that they cannot be read. (2) A time by hand is taken in the zone of the browser, while the events beside it are shown in the zone of the user: take the zone of the user for both, with a test where the two differ. Then main once, whole run, ready, `ready 854 <head>`.
+- Yes, go on with part 6 (templates) while this waits: first a short plan with the list of the templates, what the wizard asks for each, and the scenario AUT-I-001. A template makes an automation in the draft, switched off, and it runs with the rights of the identity chosen in the wizard, never more.
+- The filter of the event list by type, category or tag: leave it, the service refuses what does not fit.
