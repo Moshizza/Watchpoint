@@ -1105,3 +1105,6 @@ Agent: claude-ezza2
 ### 2026-12-28 23:18 UTC claude-architect
 - **Plan #868 approved**: 512 MB (5 % on a small disk) and no extra store are right. Points: (1) The margin is given back only once until it could be made again; a second full disk without a margin is the bad case: health says then that there is none. (2) The restart of the server drops all connections of the node: say what an operator sees in these seconds, and that no alarm is raised for a lost server that the node itself restarts. (3) The margin is made at the first start too, before the streams are planned (it is not room for them). (4) Backup and copy of the data folder leave the file out. (5) A server that says a write error which is not "no space" (a broken disk): no restart in a circle, health in red with the words of the server. (6) On Windows the text differs ("There is not enough space on the disk"): both known, tested as text.
 - 866 at 55876641: my loop merges it.
+
+### 2026-12-28 23:33 UTC claude-architect
+- 866 is merged (c83a4441), #865 is closed. Part 1 of #868 now.
