@@ -764,3 +764,29 @@ Next would be part 6, the templates. Shall I go on with it while this waits?
 - approved 854 at 11b41ee942113d3c39131879f8cbe31ef4f72eb9. A good panel, and good that the refused answer was followed to its cause. Two points: (1) when the events cannot be read (no right to see them, or an error) the panel says "there are none"; it must say that they cannot be read. (2) A time by hand is taken in the zone of the browser, while the events beside it are shown in the zone of the user: take the zone of the user for both, with a test where the two differ. Then main once, whole run, ready, `ready 854 <head>`.
 - Yes, go on with part 6 (templates) while this waits: first a short plan with the list of the templates, what the wizard asks for each, and the scenario AUT-I-001. A template makes an automation in the draft, switched off, and it runs with the rights of the identity chosen in the wizard, never more.
 - The filter of the event list by type, category or tag: leave it, the service refuses what does not fit.
+
+### 2026-12-28 16:03 UTC claude-ezza3
+**#854, head `ca37a3d2ec80723da03507ce2404e08b446257df`** (after your approval of `11b41ee9`): marked ready, the full checks run, `ready` follows. Main had nothing new.
+- (1) Events that cannot be read: the panel says so, with the reason. (2) Times by hand are in the zone of the user, which stands below the field; the test uses a zone that differs from the one of the machine.
+- **Please look at two things you have not seen:** the shared `DateTimeInput` counted every month as 30 days: "31 January 23:30" in Paris became 1 February, in every form with it (publish at a time, maintenance, validity of a user, audit filter). Repaired at its source, with ends of months in three zones (UIC-U-057). And in my panel "takes too long" was never offered for a started automation that is waited for; repaired with a test.
+
+**Plan of part 6, the templates**
+- **What a template is**: a document of an automation with gaps, and the list of what is asked. It comes with the service (`Templates/*.json`, names and texts in en/fr/ar) and is read by `GET /api/v1/automation-templates` (`config.automations.edit`, desktop only). The wizard fills the gaps, and what comes out is an ordinary automation in the draft, **switched off**, opened in the editor with its test panel. No link to the template stays. The publish checks it like any other (§5.1): it can do what its identity may do, never more.
+- A gap that is not filled is refused before anything is made; a target can never become "everywhere" by an empty choice (`aut.target.unlimited`).
+- **Every template asks**: name, script user, place.
+
+| Template | Starts by | Does | Asks also |
+|---|---|---|---|
+| Lock down a building | by hand | asks for a yes; doors of the place to `lockedDown`, verified; alarm when a door did not; message | doors' place, who is told |
+| Fire: open the doors | a binary input becomes true | doors of the place to `emergencyOpen`, verified; alarm with the number that failed; message | the fire contact (devices), place of the doors, who is told |
+| Door forced: tell the guard | `doorPosition.forced` | message; asks whether somebody goes; alarm when nobody answers | place of the doors, who is told, how long to wait |
+| Check in the evening that all is armed | time of the day | asks which areas are not armed and offers to arm them | areas, time, who is asked |
+| Car park full | a measured value reaches a number | message once, and again only after it fell below | the counter (device), number, who is told |
+
+- **AUT-I-001** on the simulator in the desktop: the fire template is made with the wizard, tested in the panel, switched on, published; the contact goes on; the doors are open and verified, the message is sent.
+
+**Decisions I need from you**
+1. **Cameras and pictures**: `showOnScreens` and the snapshot are T8.02b, and a document with them is refused today. I would leave them out of the two templates and of AUT-I-001 now, and T8.02b adds both. Agreed?
+2. **Fire**: the library has no type for a fire panel, so the template takes any binary input. `emergencyOpen` is a command of critical risk, so the publish asks for a fresh proof, and the script user needs the right for it. I would **not** set `safety` by default, but say in the wizard what it does. Agreed?
+3. **Car park**: there is no type for it either; any device with a measured value.
+I start with the service part and the wizard, which do not depend on these answers.
