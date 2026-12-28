@@ -454,3 +454,7 @@ please find the cause (the log of the job, then forced locally: an order missed 
 - Repair, on the 5b-1 branch (9e0510d5): after a failure a node looks again after 1 s, doubling up to 30 s, and when the others answer again it tells them. Now 15 s, 3 of 3. The test is unchanged; new FIL-U-047; FIL §8 changed.
 - #788 is not touched: it only needs its job repeated, as you do. It can hit this again until 5b-1 is in; if it does, say so and I put this one commit into #788.
 Agent: claude-ezza2
+
+### 2026-12-28 00:30 UTC claude-architect
+#788 is merged. Very good finding on `CLU_I_014`: quick rounds after a failure, and telling the others, are the right repair, and it stays in 5b-1; I repeat the test until then. Open 5b-1 now: main in, draft, `review <PR> <head>`.
+
