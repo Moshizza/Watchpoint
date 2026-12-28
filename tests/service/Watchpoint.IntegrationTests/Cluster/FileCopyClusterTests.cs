@@ -7,6 +7,7 @@ using Shouldly;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Cluster.Internal.Files;
 using Watchpoint.Files.Contracts;
+using Watchpoint.Files.Internal.Lifecycle;
 using Watchpoint.Host.Modules;
 using Watchpoint.Hosting;
 using Watchpoint.IntegrationTests.Integrations;
@@ -126,6 +127,56 @@ public sealed class FileCopyClusterTests(PostgresContainerFixture postgres)
         }
 
         (await a.ListAsync(Ct))!.Hashes.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task CLU_I_035_Two_nodes_purge_the_same_files_at_once_and_no_content_stays_on_either()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(1, Ct);
+        var members = new Members();
+        await using var a = await ConnectionNode.StartAsync(postgres, "clu-i035", Options(nats.Urls, members), Ct);
+        await using var b = await a.StartSecondAsync(Options(nats.Urls, members), Ct);
+        var (filesA, filesB) = (Register(a), Register(b));
+
+        // Every content in two files, one of each node, and one that stays.
+        List<Watchpoint.Files.Contracts.FileInfo> gone = [];
+        for (var i = 0; i < 30; i++)
+        {
+            gone.Add(await PutAsync(filesA, Content(1000, i)));
+            gone.Add(await PutAsync(filesB, Content(1000, i)));
+        }
+
+        var kept = await PutAsync(filesA, Content(1000, 99));
+        await Eventually.UntilAsync(() => gone.Append(kept).All(f => File.Exists(PathOf(a, f)) && File.Exists(PathOf(b, f))), timeout: _patience, because: "both have all", ct: Ct);
+        foreach (var file in gone)
+        {
+            (await filesA.DeleteAsync(file.Id, "test", Ct)).IsSuccess.ShouldBeTrue();
+        }
+
+        await a.ScalarAsync<int>("UPDATE wp_files.files SET deleted_at = deleted_at - interval '8 days' WHERE deleted_at IS NOT NULL RETURNING 1", Ct);
+        var (gcA, gcB) = (a.Services.GetRequiredService<FileGarbageCollector>(), b.Services.GetRequiredService<FileGarbageCollector>());
+        var first = await Task.WhenAll(Task.Run(() => gcA.RunAsync(Ct), Ct), Task.Run(() => gcB.RunAsync(Ct), Ct));
+        first.Sum(r => r.Purged).ShouldBe(60, "each file once, whoever was faster");
+
+        // An order that came after the other node had looked is for its next pass.
+        await gcA.RunAsync(Ct);
+        await gcB.RunAsync(Ct);
+
+        foreach (var node in new[] { a, b })
+        {
+            Directory.GetFiles(Path.Combine(node.Data, "files", "blobs"), "*", SearchOption.AllDirectories).ShouldBe([PathOf(node, kept)]);
+            (await node.Services.GetRequiredService<FileIntegrityCheck>().RunAsync(Ct)).ShouldBe(0);
+        }
+
+        var statistics = await a.Services.GetRequiredService<IFileStatistics>().SampleAsync(Ct);
+        (statistics.Unknown, statistics.UnknownUntil, statistics.OpenPurges.Count, statistics.IntegrityIssues).ShouldBe((0, null, 0, 0));
+
+        // The numbers of health, with a node that is away and content nobody knows.
+        await a.ScalarAsync<int>("INSERT INTO wp_files.blobs (node_id, sha256, revision, purge_at, unknown_since) VALUES "
+            + $"('{Guid.NewGuid()}', '{new string('0', 64)}', 0, now() - interval '1 day', now()) RETURNING 1", Ct);
+        statistics = await a.Services.GetRequiredService<IFileStatistics>().SampleAsync(Ct);
+        (statistics.Unknown, statistics.OpenPurges.Single().Contents).ShouldBe((1, 1));
+        statistics.UnknownUntil.ShouldNotBeNull();
     }
 
     private static NodeOptions Options(string urls, Members members) => new(

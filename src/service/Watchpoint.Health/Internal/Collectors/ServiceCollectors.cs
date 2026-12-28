@@ -154,6 +154,27 @@ internal sealed class FilesCollector(IFilesHealthSource? source) : IHealthCollec
 
         readings.Add(new("files.integrity", Category, Texts.Item("fileIntegrity"),
             [new MetricReading(FilesIntegrityIssues, s.IntegrityIssues, null), new MetricReading(FilesReplicationBacklog, s.ReplicationBacklog, null)], HelpKey: "health.files.integrity"));
+        if (s.CopiesAlone is { } alone)
+        {
+            readings.Add(new("files.alone", Category, Texts.Item("filesAlone"), [], alone > 0 ? HealthStatus.Warning : HealthStatus.Ok,
+                alone > 0 ? Texts.Says("filesAlone", ("count", alone)) : null, "health.files.integrity"));
+        }
+
+        if (s.CopiesLeftOut > 0)
+        {
+            readings.Add(new("files.large", Category, Texts.Item("filesLarge"), [], HealthStatus.Ok, Texts.Says("filesLarge", ("count", s.CopiesLeftOut)), "health.files.integrity"));
+        }
+
+        if (s.Unknown > 0)
+        {
+            readings.Add(new("files.unknown", Category, Texts.Item("filesUnknown"), [], HealthStatus.Warning,
+                Texts.Says("filesUnknown", ("count", s.Unknown), ("until", s.UnknownUntil)), "health.files.integrity"));
+        }
+
+        // A node that is away removes them when it is back; a removed one never does.
+        readings.AddRange(s.OpenPurges.Select(p => new HealthReading($"files.purges.{p.Id:N}", Category, Texts.Item("filesPurges", ("node", p.Node)), [],
+            p.Removed ? HealthStatus.Warning : HealthStatus.Ok, Texts.Says(p.Removed ? "filesPurgesRemoved" : "filesPurgesWait", ("node", p.Node), ("count", p.Files)),
+            "health.files.integrity")));
         return readings;
     }
 }

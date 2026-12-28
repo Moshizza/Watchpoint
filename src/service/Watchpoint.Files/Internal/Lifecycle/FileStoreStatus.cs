@@ -28,6 +28,12 @@ internal sealed class FileStoreStatus
     /// <summary>The files this node lacks because they are larger than what can be on the way between the nodes.</summary>
     public long CopiesTooLarge { get; set; }
 
+    /// <summary>The files that at most one node of the cluster has, though every node is to have them.</summary>
+    public long CopiesAlone { get; set; }
+
+    /// <summary>The files that stay on one node because of their size.</summary>
+    public long CopiesLeftOut { get; set; }
+
     /// <summary>What <c>Files:AdoptStore</c> must say to accept the directory as it is.</summary>
     public string? AdoptValue { get; set; }
 

@@ -8,7 +8,8 @@ namespace Watchpoint.Files.Internal.Lifecycle;
 
 /// <summary>
 /// Retention and collection (spec FIL §7). It runs on every node at any time: each removal locks its file or blob row, the
-/// same rows that a reference or an upload locks, and looks again under the lock.
+/// same rows that a reference or an upload locks, and looks again under the lock. Content goes on every node that has it, by orders in the database
+/// (<c>blobs.purge_at</c>).
 /// </summary>
 internal sealed class FileGarbageCollector(IDbContextFactory<FilesDbContext> factory, LocalBlobStore blobs, FilesSettings settings,
     StoreIdentity identity, FileStoreStatus status, TimeProvider time, ILogger<FileGarbageCollector> logger)
@@ -29,11 +30,12 @@ internal sealed class FileGarbageCollector(IDbContextFactory<FilesDbContext> fac
         }
 
         var deleted = await SoftDeleteAsync(ct).ConfigureAwait(false);
-        var (purged, freed) = await PurgeAsync(ct).ConfigureAwait(false);
+        var purged = await PurgeAsync(ct).ConfigureAwait(false);
+        var freed = await CarryOutOrdersAsync(ct).ConfigureAwait(false);
         await RemoveUploadsAsync(ct).ConfigureAwait(false);
-        var (orphans, orphanBytes) = await SweepOrphansAsync(ct).ConfigureAwait(false);
-        var report = new GcReport(deleted, purged + orphans, freed + orphanBytes);
-        if (report is not { Deleted: 0, Purged: 0 })
+        var (unknown, unknownBytes) = await SweepUnknownAsync(ct).ConfigureAwait(false);
+        var report = new GcReport(deleted, purged + unknown, freed + unknownBytes);
+        if (report != new GcReport(0, 0, 0))
         {
             FilesLog.Collected(logger, report.Deleted, report.Purged, report.FreedBytes);
         }
@@ -63,20 +65,18 @@ internal sealed class FileGarbageCollector(IDbContextFactory<FilesDbContext> fac
         return deleted;
     }
 
-    private async Task<(int Count, long Bytes)> PurgeAsync(CancellationToken ct)
+    private async Task<int> PurgeAsync(CancellationToken ct)
     {
         var count = 0;
-        long bytes = 0;
-        (int Taken, int Count, long Bytes) batch;
+        (int Taken, int Count) batch;
         do
         {
             batch = await PurgeBatchAsync(ct).ConfigureAwait(false);
             count += batch.Count;
-            bytes += batch.Bytes;
         }
         while (batch.Taken >= BatchSize && batch.Count > 0);
 
-        return (count, bytes);
+        return count;
     }
 
     private async Task<(int Taken, int Deleted)> SoftDeleteBatchAsync(CancellationToken ct)
@@ -106,33 +106,101 @@ internal sealed class FileGarbageCollector(IDbContextFactory<FilesDbContext> fac
         return (due.Count, deleted);
     }
 
-    // Each node purges what it stored: only it has the content.
-    private async Task<(int Taken, int Count, long Bytes)> PurgeBatchAsync(CancellationToken ct)
+    // Any node purges any file, also of a node that is gone; the content goes by an order to each node that has it.
+    private async Task<(int Taken, int Count)> PurgeBatchAsync(CancellationToken ct)
     {
-        var before = time.GetUtcNow() - PurgeAfter;
-        var node = settings.Node.Value;
+        var now = time.GetUtcNow();
+        var before = now - PurgeAfter;
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var due = await db.Files.Where(f => f.State == (short)FileState.Deleted && f.Node == node && f.DeletedAt < before)
-            .Select(f => new { f.Id, f.Sha256 }).Take(BatchSize).ToListAsync(ct).ConfigureAwait(false);
+        var due = await db.Files.Where(f => f.State == (short)FileState.Deleted && f.DeletedAt < before)
+            .Select(f => new { f.Id, f.Sha256, f.Node }).Take(BatchSize).ToListAsync(ct).ConfigureAwait(false);
         var count = 0;
-        long bytes = 0;
         foreach (var file in due)
         {
             await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-            await db.LockBlobAsync(node, file.Sha256, ct).ConfigureAwait(false);
-            await db.References.Where(r => r.FileId == file.Id).ExecuteDeleteAsync(ct).ConfigureAwait(false);
-            count += await db.Files.Where(f => f.Id == file.Id && f.State == (short)FileState.Deleted)
-                .ExecuteDeleteAsync(ct).ConfigureAwait(false);
-            if (!await db.Files.AnyAsync(f => f.Sha256 == file.Sha256 && f.State != (short)FileState.Deleted, ct).ConfigureAwait(false))
+
+            // None when another node was faster.
+            var removed = await db.Files.Where(f => f.Id == file.Id && f.State == (short)FileState.Deleted).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+            if (removed > 0)
             {
-                bytes += blobs.Delete(file.Sha256);
-                await db.ForgetBlobAsync(node, file.Sha256, ct).ConfigureAwait(false);
+                await db.References.Where(r => r.FileId == file.Id).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+                if (!await InUse(db, file.Sha256).AnyAsync(ct).ConfigureAwait(false))
+                {
+                    await db.OrderPurgeAsync(file.Node, file.Sha256, now, ct).ConfigureAwait(false);
+                }
             }
 
             await transaction.CommitAsync(ct).ConfigureAwait(false);
+            count += removed;
         }
 
-        return (due.Count, count, bytes);
+        return (due.Count, count);
+    }
+
+    // The orders to this node, also those from while it was away. Content that a file has again meanwhile stays.
+    private async Task<long> CarryOutOrdersAsync(CancellationToken ct)
+    {
+        var node = settings.Node.Value;
+        var now = time.GetUtcNow();
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        long bytes = 0;
+        List<string> stay = [];
+        List<string> orders;
+        do
+        {
+            orders = await db.Blobs.Where(b => b.Node == node && b.PurgeAt <= now && !stay.Contains(b.Sha256))
+                .OrderBy(b => b.Sha256).Select(b => b.Sha256).Take(BatchSize).ToListAsync(ct).ConfigureAwait(false);
+            foreach (var sha256 in orders)
+            {
+                if (await RemoveAsync(db, sha256, InUse(db, sha256), ct).ConfigureAwait(false) is { } freed)
+                {
+                    bytes += freed;
+                }
+                else
+                {
+                    stay.Add(sha256);
+                }
+            }
+        }
+        while (orders.Count >= BatchSize);
+
+        return bytes;
+    }
+
+    private static IQueryable<FileRecord> InUse(FilesDbContext db, string sha256) =>
+        db.Files.Where(f => f.Sha256 == sha256 && f.State != (short)FileState.Deleted);
+
+    /// <summary>Removes content from the disk under the lock of its blob, unless <paramref name="users"/> has a file.</summary>
+    /// <returns>The bytes freed; <see langword="null"/> when it stays.</returns>
+    private async Task<long?> RemoveAsync(FilesDbContext db, string sha256, IQueryable<FileRecord> users, CancellationToken ct)
+    {
+        var node = settings.Node.Value;
+        await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await db.LockBlobAsync(node, sha256, ct).ConfigureAwait(false);
+        long? bytes = null;
+        if (await users.AnyAsync(ct).ConfigureAwait(false))
+        {
+            await db.Blobs.Where(b => b.Node == node && b.Sha256 == sha256).ExecuteUpdateAsync(
+                s => s.SetProperty(b => b.PurgeAt, (DateTimeOffset?)null).SetProperty(b => b.UnknownSince, (DateTimeOffset?)null), ct).ConfigureAwait(false);
+        }
+        else
+        {
+            try
+            {
+                bytes = blobs.Delete(sha256);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Windows does not remove a file that is being read: the next pass does. One file does not hold up the others.
+                FilesLog.NotRemoved(logger, sha256, ex.Message);
+                return null;
+            }
+
+            await db.RemovedBlobAsync(node, sha256, ct).ConfigureAwait(false);
+        }
+
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        return bytes;
     }
 
     // Upload sessions that expired, and assembled files that lost their session.
@@ -151,31 +219,45 @@ internal sealed class FileGarbageCollector(IDbContextFactory<FilesDbContext> fac
         }
     }
 
-    // What a crash left between the rename and the row. Old only, and checked again under the blob's lock.
-    private async Task<(int Count, long Bytes)> SweepOrphansAsync(CancellationToken ct)
+    // Content that no file knows, not even a deleted one: a crash left it between the rename and the row, or the database is older than the disk. Never
+    // removed at once: seven days from the day it was first found, whatever its own age, and looked at again under the lock.
+    private async Task<(int Count, long Bytes)> SweepUnknownAsync(CancellationToken ct)
     {
-        // As long as a purge waits: a database restored from yesterday's backup still finds what is newer.
-        var before = time.GetUtcNow() - PurgeAfter;
+        var node = settings.Node.Value;
+        var now = time.GetUtcNow();
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var count = 0;
-        long bytes = 0;
+        var since = await db.Blobs.Where(b => b.Node == node && b.UnknownSince != null)
+            .ToDictionaryAsync(b => b.Sha256, b => b.UnknownSince!.Value, StringComparer.Ordinal, ct).ConfigureAwait(false);
+
         // Asked in groups: most blobs have a row, and there may be very many.
         var total = 0;
-        List<string> orphans = [];
+        HashSet<string> unknown = new(StringComparer.Ordinal);
         foreach (var group in blobs.Enumerate().Chunk(500))
         {
             total += group.Length;
-            var old = group.Where(b => b.Written < before).Select(b => b.Sha256).ToArray();
-            var known = await db.Files.Where(f => old.Contains(f.Sha256)).Select(f => f.Sha256).Distinct().ToListAsync(ct).ConfigureAwait(false);
-            orphans.AddRange(old.Except(known));
+            var known = await db.Files.Where(f => group.Contains(f.Sha256)).Select(f => f.Sha256).Distinct().ToListAsync(ct).ConfigureAwait(false);
+
+            // What has an order goes by it, also when it could not be removed yet.
+            var ordered = await db.Blobs.Where(b => b.Node == node && b.PurgeAt != null && group.Contains(b.Sha256)).Select(b => b.Sha256).ToListAsync(ct).ConfigureAwait(false);
+            unknown.UnionWith(group.Except(known, StringComparer.Ordinal).Except(ordered, StringComparer.Ordinal));
         }
 
+        // Known again, or not on the disk any more.
+        foreach (var group in since.Keys.Where(s => !unknown.Contains(s)).Chunk(500))
+        {
+            await db.Blobs.Where(b => b.Node == node && group.Contains(b.Sha256))
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.UnknownSince, (DateTimeOffset?)null), ct).ConfigureAwait(false);
+        }
+
+        await NoteUnknownAsync(db, [.. unknown.Where(s => !since.ContainsKey(s))], now, ct).ConfigureAwait(false);
+        var due = unknown.Where(s => since.TryGetValue(s, out var found) && found <= now - PurgeAfter).ToList();
+
         // So many at once is more likely a mistake than what crashes leave: an operator looks first.
-        if (orphans.Count > LargeSweep && orphans.Count * 10 > total && !settings.AllowLargeSweep)
+        if (due.Count > LargeSweep && due.Count * 10 > total && !settings.AllowLargeSweep)
         {
             if (status.Problem != FileStoreStatus.SweepHeld)
             {
-                FilesLog.SweepHeld(logger, orphans.Count, total);
+                FilesLog.SweepHeld(logger, due.Count, total);
             }
 
             status.Problem = FileStoreStatus.SweepHeld;
@@ -187,21 +269,42 @@ internal sealed class FileGarbageCollector(IDbContextFactory<FilesDbContext> fac
             status.Problem = null;
         }
 
-        foreach (var sha256 in orphans)
+        var count = 0;
+        long bytes = 0;
+        foreach (var sha256 in due)
         {
+            if (await RemoveAsync(db, sha256, db.Files.Where(f => f.Sha256 == sha256), ct).ConfigureAwait(false) is { } freed)
+            {
+                count++;
+                bytes += freed;
+            }
+        }
+
+        return (count, bytes);
+    }
+
+    private async Task NoteUnknownAsync(FilesDbContext db, List<string> found, DateTimeOffset now, CancellationToken ct)
+    {
+        var node = settings.Node.Value;
+        var noted = 0;
+        foreach (var sha256 in found)
+        {
+            // An upload holds the lock from the rename to the row: after it the file is there.
             await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-            await db.LockBlobAsync(settings.Node.Value, sha256, ct).ConfigureAwait(false);
+            await db.LockBlobAsync(node, sha256, ct).ConfigureAwait(false);
             if (!await db.Files.AnyAsync(f => f.Sha256 == sha256, ct).ConfigureAwait(false))
             {
-                bytes += blobs.Delete(sha256);
-                await db.ForgetBlobAsync(settings.Node.Value, sha256, ct).ConfigureAwait(false);
-                count++;
+                noted += await db.Blobs.Where(b => b.Node == node && b.Sha256 == sha256)
+                    .ExecuteUpdateAsync(s => s.SetProperty(b => b.UnknownSince, now), ct).ConfigureAwait(false);
             }
 
             await transaction.CommitAsync(ct).ConfigureAwait(false);
         }
 
-        return (count, bytes);
+        if (noted > 0)
+        {
+            FilesLog.UnknownFound(logger, noted, now + PurgeAfter);
+        }
     }
 }
 
