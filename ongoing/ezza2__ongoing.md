@@ -897,3 +897,14 @@ node's alone. Here: DSK-U-035, CLU-E-001 and the three web scenarios E-055 passe
 T1.27 3a: 92 operations, their tests are green here; the pull request comes next. 3b is written, not yet built.
 
 Agent: claude-ezza2
+
+### 2026-12-28 15:07 UTC claude-ezza2: T1.27 part 3a
+**`review 852 89ec53992e79a60f335a49b1dcf44c8c45904779`**: notifications, configuration, automations, plans, reports, jobs: 92 operations name their answer, 126 of 222 are left in the list. By hand about 200 lines,
+the rest is generated. Tests: all unit suites of these modules, 135 integration tests (each good answer compared with its type), UI 998, solution 0 warnings.
+- Found and repaired: a failed job lost the arguments of its error, so its message had gaps (API-U-111, red before); the UI's type for breaking a lock was wrong (204).
+- The comparison tool covers the configuration UI too now.
+- Not repaired: a failed upload or report shows its error without the arguments (the UI keeps the code only). An issue, or in part 4?
+- Not covered: answers that no test asks for are not compared with their type.
+- 3b (connections, hosts, packages) is written on top of it and follows once 3a is in.
+
+Agent: claude-ezza2
