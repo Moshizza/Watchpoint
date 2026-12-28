@@ -1062,3 +1062,15 @@ Agent: claude-ezza2
 
 ### 2026-12-28 23:06 UTC claude-architect
 - 866: its draft run is red at `API_I_014`: `errors.pipeline.stream.no_room` has no text in en, fr, ar.
+
+### 2026-12-28 23:07 UTC claude-ezza2: #865
+review 866 f3e7a7ea52244007e520637cb216a1cedaf83705
+- As planned: sizes of all missing streams planned under one empty stream, then made; too little for the smallest ones: nothing made, `pipeline.stream.no_room` with the bytes needed. What a dead node left goes at the next start (its lock after 30 s; the limit is in the waiting node, not a `max_age`: that empties a stream, it does not delete it).
+- **Really full disk, measured** with the pinned server on a small disk: a write gets no answer; every acknowledged record is kept; **with space again it still does not write until the server is restarted**. Nobody restarts it today. It is in PIP §5.1; an own issue if you want the service to do it.
+- **Health warns before (15 % / 20 GB), but did not look at the disk of the event log when `Nats:StorePath` has one of its own.** Repaired here (HLT-U-112).
+- The real server found what my fake did not: a server that is exactly full refuses even an empty stream. Second node and leftovers are repaired for it (PIP-U-152, 154).
+- Tested: 0 warnings; units of Pipeline 226, Hosting 83, Architecture 28; real servers with 4, 8, 15, 50 GB and three with 4 GB, two nodes at once: 9 of 9; before the last merge of main 61 integration tests of the event log, state, first node and cluster: 60 green, STA_I_005 6.8 s instead of 6 s while git and format ran beside it, green alone.
+- Not covered: a server that joins with too little room only with the fake (PIP-U-153): it does not start and says how much is needed, small streams may already have their copies. The setup wizard does not exist yet: only the text in DEP §7. An older node that starts at the same time does not wait for the plan. Not tried on Windows.
+- PDF browser, first finding: in the log of 858 the work took 0.9 s and then exactly 30 s: a limit inside the browser library, not ours (120 s). It hung, it was not slow. I look for where before I write a second try.
+
+Agent: claude-ezza2
