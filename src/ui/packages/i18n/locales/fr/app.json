@@ -905,7 +905,9 @@
   "lock": {
     "title": "Session verrouillée",
     "body": "Saisissez le mot de passe de {login} pour continuer.",
-    "unlock": "Déverrouiller"
+    "unlock": "Déverrouiller",
+    "wrong": "Le mot de passe n’a pas été accepté.",
+    "noPassword": "{login} se connecte par un autre fournisseur : déconnectez-vous, puis reconnectez-vous pour continuer."
   },
   "language": {
     "en": "English",

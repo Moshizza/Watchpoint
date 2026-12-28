@@ -24,6 +24,16 @@ export interface SessionInfo {
   readonly clientKind: ClientDescriptor['kind'];
   /** Expiry of the current access token (epoch milliseconds). */
   readonly accessExpiresAt: number;
+  /** The session goes on from an earlier page or start of the application: nobody has just given a password here. */
+  readonly restored: boolean;
+  /** When the client locks its screen, as the node says with every new token (spec UIO §4.2). */
+  readonly idleLock?: IdleLockPolicy;
+}
+
+/** The person's idle time. Without a password at this site (external provider) a locked screen offers the sign-out only. */
+export interface IdleLockPolicy {
+  readonly seconds: number;
+  readonly password: boolean;
 }
 
 /** Outcome of a sign-in step: either a session or the next step the user must complete. */
@@ -57,6 +67,11 @@ export interface AuthProvider {
   ): Promise<{ result: SignInResult; recoveryCodes: readonly string[] }>;
   /** Completes a sign-in that answered `changePassword`. */
   changePassword(changeToken: string, newPassword: string): Promise<SignInResult>;
+  /**
+   * The person of the session is at its locked screen: `totp` when the code of the second factor is still missing. The session goes on
+   * as it is; nothing but the screen is opened with it (spec IDN §10).
+   */
+  unlock(password: string, totp?: string): Promise<'unlocked' | 'totp'>;
   signOut(): Promise<void>;
   readonly session: SessionInfo | undefined;
   subscribe(listener: (session: SessionInfo | undefined) => void): () => void;
@@ -93,6 +108,7 @@ interface TokensBody {
   refreshToken: string | null;
   sessionId: string;
   user?: SessionUser | null;
+  idleLock?: IdleLockPolicy | null;
 }
 
 interface OutcomeBody {
@@ -148,17 +164,20 @@ export function createAuthProvider(
     publish(undefined);
   };
 
-  const accept = async (tokens: TokensBody): Promise<SessionInfo> => {
+  const accept = async (tokens: TokensBody, restoredNow = false): Promise<SessionInfo> => {
     accessToken = tokens.accessToken;
     refreshToken = tokens.refreshToken ?? undefined;
     if (persists) {
       await store.saveRefreshToken(refreshToken);
     }
+    const idleLock = tokens.idleLock ?? session?.idleLock;
     const next: SessionInfo = {
       sessionId: tokens.sessionId,
       user: tokens.user ?? session?.user,
       clientKind: client.kind,
       accessExpiresAt: Date.parse(tokens.accessExpiresAt),
+      restored: restoredNow,
+      ...(idleLock === undefined ? {} : { idleLock }),
     };
     publish(next);
     return next;
@@ -212,7 +231,7 @@ export function createAuthProvider(
       return false;
     }
     try {
-      await accept(await requestRefresh());
+      await accept(await requestRefresh(), session?.restored ?? true);
       return true;
     } catch (error) {
       // 5xx: the node cannot check the session now (e.g. database down, spec IDN §6.2). The session is not over: the
@@ -295,6 +314,12 @@ export function createAuthProvider(
           anonymous: true,
         })) as OutcomeBody,
       );
+    },
+    async unlock(password, totp) {
+      const answer = (await api.request('POST', '/api/v1/auth/unlock', { body: { password, totp: totp ?? null } })) as {
+        unlocked: boolean;
+      };
+      return answer.unlocked ? 'unlocked' : 'totp';
     },
     async signOut() {
       try {

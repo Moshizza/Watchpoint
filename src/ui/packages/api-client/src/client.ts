@@ -276,6 +276,7 @@ export function createApiWithAuth(options: ApiWithAuthOptions): { api: ApiClient
     beginMfaEnrolment: (token) => requireAuth(holder).beginMfaEnrolment(token),
     completeMfaEnrolment: (token, code) => requireAuth(holder).completeMfaEnrolment(token, code),
     changePassword: (token, password) => requireAuth(holder).changePassword(token, password),
+    unlock: (password, totp) => requireAuth(holder).unlock(password, totp),
     signOut: () => requireAuth(holder).signOut(),
     get session() {
       return holder.auth?.session;

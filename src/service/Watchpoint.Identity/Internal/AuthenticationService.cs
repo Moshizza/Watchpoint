@@ -520,10 +520,12 @@ internal sealed class AuthenticationService : IAuthenticationService
             {
                 method = "password";
                 var (locked, _) = await _lockoutService.CheckLockoutAsync(user.Id, ct).ConfigureAwait(false);
-                await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-                var entity = await db.Users.FindAsync([user.Id], ct).ConfigureAwait(false);
-                var ok = !locked && entity?.PasswordHash is { } hash && Argon2PasswordHasher.TryNormalize(request.Password, out _) &&
-                    (await _hasher.VerifyPasswordAsync(request.Password, hash, ct).ConfigureAwait(false)).Verified;
+                if (!(await IsPasswordAsync(user, request.Password, ct).ConfigureAwait(false)).TryGetValue(out var right, out var unanswered))
+                {
+                    return unanswered;
+                }
+
+                var ok = !locked && right;
                 if (!ok)
                 {
                     // A stolen session must not allow unlimited guesses of the password.
@@ -558,6 +560,94 @@ internal sealed class AuthenticationService : IAuthenticationService
         var token = _pending.Issue(PendingKind.StepUp, user.Id, client, now, StepUpLifetime, session);
         await _auditor.RecordAsync("identity.stepUp", IdentityAuditOutcome.Success, user.Id, user.Id, IdentityAuditSeverity.Normal, ct, null, ("method", method), ("sessionId", session.ToString())).ConfigureAwait(false);
         return new StepUpProof(token, now + StepUpLifetime);
+    }
+
+    public async Task<Result<UnlockOutcome>> UnlockAsync(SessionId session, UnlockRequest request, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!(await _sessionRegistry.GetAsync(session, ct).ConfigureAwait(false)).TryGetValue(out var current, out _) ||
+            current.RevokedAt is not null || _sessionRegistry.IsRevoked(session) || current.ExpiresAt <= _clock.GetUtcNow() ||
+            !_userDirectory.Get(current.UserId).TryGetValue(out var user, out _) || !user.Enabled)
+        {
+            return IdentityErrors.StepUpInvalid();
+        }
+
+        // As often as at the sign-in. The address does not count: a session has one login, and a control room shares its address.
+        if (!_rateLimiter.TryAcquire(null, user.Login))
+        {
+            return IdentityErrors.RateLimited();
+        }
+
+        try
+        {
+            var (locked, until) = await _lockoutService.CheckLockoutAsync(user.Id, ct).ConfigureAwait(false);
+            if (!(await IsPasswordAsync(user, request.Password, ct).ConfigureAwait(false)).TryGetValue(out var right, out var unanswered))
+            {
+                return unanswered;
+            }
+
+            if (!right)
+            {
+                return await RefuseAsync("password").ConfigureAwait(false);
+            }
+
+            // Revealed only to someone who knows the password, as at a sign-in (§6.1 step 3).
+            if (locked)
+            {
+                return IdentityErrors.Locked(until ?? _clock.GetUtcNow().AddMinutes(15));
+            }
+
+            var second = await _mfa.IsRequiredAsync(user, ct).ConfigureAwait(false) && (await _mfa.GetStatusAsync(user.Id, ct).ConfigureAwait(false)).HasMethod;
+            if (second)
+            {
+                if (request.Totp is null)
+                {
+                    return UnlockOutcome.SecondFactorRequired;
+                }
+
+                var verified = await _mfa.VerifyAsync(user.Id, MfaMethod.Totp, request.Totp, null, ct).ConfigureAwait(false);
+                if (!verified.IsSuccess)
+                {
+                    return verified.Error.Code.Value == "common.rate_limited" ? verified.Error : await RefuseAsync("totp").ConfigureAwait(false);
+                }
+            }
+
+            await _auditor.RecordAsync("identity.unlock", IdentityAuditOutcome.Success, user.Id, user.Id, IdentityAuditSeverity.Normal, ct, null,
+                ("method", second ? "password+totp" : "password"), ("sessionId", session.ToString())).ConfigureAwait(false);
+            return UnlockOutcome.Unlocked;
+        }
+        catch (HashPoolBusyException)
+        {
+            return IdentityErrors.RateLimited();
+        }
+
+        // Whoever finds a locked screen gets no more guesses than at the sign-in.
+        async Task<Error> RefuseAsync(string method)
+        {
+            await _lockoutService.RecordFailureAsync(user.Id, ct).ConfigureAwait(false);
+            await _auditor.RecordAsync("identity.unlock", IdentityAuditOutcome.Failure, user.Id, user.Id, IdentityAuditSeverity.Normal, ct, null,
+                ("method", method), ("sessionId", session.ToString())).ConfigureAwait(false);
+            return IdentityErrors.StepUpInvalid();
+        }
+    }
+
+    /// <summary>Whether this is the password of a user who is signed in; the error says that nobody can tell now.</summary>
+    private async Task<Result<bool>> IsPasswordAsync(User user, string password, CancellationToken ct)
+    {
+        if (user.AuthSource == AuthSource.Directory && _directory is not null)
+        {
+            // The directory has the password (§8). That it does not answer is no wrong password.
+            var asked = await _directory.AuthenticateAsync(user, user.Login, password, ct).ConfigureAwait(false);
+            return asked is not { } answer ? false
+                : answer.TryGetValue(out _, out var error) ? true
+                : error.Code.Value == "identity.signin.invalid_credentials" ? false
+                : error;
+        }
+
+        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var entity = await db.Users.FindAsync([user.Id], ct).ConfigureAwait(false);
+        return entity?.PasswordHash is { } hash && Argon2PasswordHasher.TryNormalize(password, out _) &&
+            (await _hasher.VerifyPasswordAsync(password, hash, ct).ConfigureAwait(false)).Verified;
     }
 
     public async Task<Result<WebAuthnCeremony>> BeginStepUpWebAuthnAsync(SessionId session, CancellationToken ct)

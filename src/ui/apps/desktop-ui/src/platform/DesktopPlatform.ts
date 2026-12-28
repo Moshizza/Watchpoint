@@ -1,5 +1,6 @@
 import {
   createWebAudioSounds,
+  type IdleStore,
   type OperationPlatform,
   type SoundHandle,
   type SoundLeadership,
@@ -54,12 +55,33 @@ export function createDesktopPlatform(options: {
     },
     playSound: options.playSound ?? createWebAudioSounds(),
     soundLeadership: shellSoundLeadership(bridge),
+    // An older shell does not keep it: then the storage of the page, which its windows share.
+    ...(bridge.idle === undefined ? {} : { idle: shellIdleStore(bridge.idle) }),
     storage: {
       get: (key) => storage.getItem(key),
       set: (key, value) => {
         storage.setItem(key, value);
       },
     },
+  };
+}
+
+/** The idle lock that the shell keeps for all windows (DSK §9). */
+export function shellIdleStore(idle: NonNullable<WatchpointDesktopBridge['idle']>): IdleStore {
+  return {
+    load: (userKey) => idle.load(userKey),
+    input: (userKey, at) => {
+      idle.input(userKey, at).catch(() => undefined);
+    },
+    lock: (userKey, last) => idle.lock(userKey, last),
+    open: (userKey, at) => idle.open(userKey, at),
+    subscribe: (userKey, listener) =>
+      idle.onChange((changed, state) => {
+        if (changed === userKey) {
+          listener(state);
+        }
+      }),
+    onPower: (listener) => idle.onPower(listener),
   };
 }
 

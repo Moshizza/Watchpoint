@@ -26,7 +26,6 @@ export function OperationApp(props: OperationAppProps) {
     extensions = [],
     liveStatus: suppliedStatus,
     sessionEvents,
-    idleLockMs,
     layout,
     navigation,
     initialEntries,
@@ -42,11 +41,10 @@ export function OperationApp(props: OperationAppProps) {
       extensions,
       liveStatus,
       ...(sessionEvents ? { sessionEvents } : {}),
-      ...(idleLockMs === undefined ? {} : { idleLockMs }),
       ...(layout === undefined ? {} : { layout }),
       ...(navigation === undefined ? {} : { navigation }),
     }),
-    [platform, api, auth, live, extensions, liveStatus, sessionEvents, idleLockMs, layout, navigation],
+    [platform, api, auth, live, extensions, liveStatus, sessionEvents, layout, navigation],
   );
   const client = useMemo(
     () => queryClient ?? new QueryClient({ defaultOptions: { queries: { retry: false } } }),

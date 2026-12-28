@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router';
 import { useOperation } from '../app/context.tsx';
 import { LockedContext } from '../shared/locked.ts';
+import { useIdle } from './idle.ts';
 import { IdleLock } from './IdleLock.tsx';
 import { useSession } from './useSession.ts';
 
@@ -16,7 +17,7 @@ export function SessionGuard(props: { children: ReactNode }) {
   const navigate = useNavigate();
   const [restored, setRestored] = useState(false);
   const [endedBy, setEndedBy] = useState<string>();
-  const [locked, setLocked] = useState(false);
+  const { view, open } = useIdle();
 
   useEffect(() => {
     if (session !== undefined || restored) {
@@ -49,10 +50,13 @@ export function SessionGuard(props: { children: ReactNode }) {
       <Navigate to="/sign-in" replace state={{ from: location.pathname + location.search, reason: endedBy }} />
     );
   }
+  if (view === 'unknown') {
+    return null; // A page that starts locked shows nothing before it knows.
+  }
   return (
-    <LockedContext.Provider value={locked}>
+    <LockedContext.Provider value={view !== 'open'}>
       {props.children}
-      <IdleLock locked={locked} onLocked={setLocked} />
+      {view !== 'open' && <IdleLock view={view} onUnlocked={open} />}
     </LockedContext.Provider>
   );
 }

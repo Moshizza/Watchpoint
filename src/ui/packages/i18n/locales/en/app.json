@@ -905,7 +905,9 @@
   "lock": {
     "title": "Session locked",
     "body": "Enter the password of {login} to continue.",
-    "unlock": "Unlock"
+    "unlock": "Unlock",
+    "wrong": "The password was not accepted.",
+    "noPassword": "{login} signs in through another provider: sign out, and sign in again to continue."
   },
   "language": {
     "en": "English",
