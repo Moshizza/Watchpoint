@@ -69,7 +69,7 @@ internal sealed class SeriesUser(params DeviceId[] devices) : ICurrentUser, IVis
 
     public SessionId SessionId => default;
 
-    public ClientKind ClientKind => default;
+    public ClientKind ClientKind { get; init; }
 
     public bool IsAdministrator => false;
 

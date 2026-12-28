@@ -41,7 +41,8 @@ public static class IdentityServiceCollectionExtensions
                 .UseBootstrapAdminOptions(settings.BootstrapAdmin)
                 .UseMfaOptions(settings.Mfa)
                 .UseWebAuthnOptions(settings.WebAuthn)
-                .UseClientBindingOptions(settings.ClientBinding);
+                .UseClientBindingOptions(settings.ClientBinding)
+                .UseWebClientOptions(settings.Web);
             configure?.Invoke(b);
         });
     }
@@ -121,6 +122,7 @@ public static class IdentityServiceCollectionExtensions
         services.AddSingleton(builder.MfaOptions ?? new MfaOptions());
         services.AddSingleton(builder.WebAuthnOptions ?? new WebAuthnOptions());
         services.AddSingleton(builder.ClientBindingOptions ?? new ClientBindingOptions());
+        services.AddSingleton(new WebAccess(builder.WebClientOptions ?? new WebClientOptions()));
         services.AddSingleton<WebAuthnService>();
         services.AddSingleton<MfaService>();
         services.AddSingleton<IMfaService>(sp => sp.GetRequiredService<MfaService>());
@@ -167,6 +169,7 @@ public sealed class IdentityOptionsBuilder
     internal MfaOptions? MfaOptions { get; private set; }
     internal WebAuthnOptions? WebAuthnOptions { get; private set; }
     internal ClientBindingOptions? ClientBindingOptions { get; private set; }
+    internal WebClientOptions? WebClientOptions { get; private set; }
 
     /// <summary>Configures Argon2id parameters.</summary>
     public IdentityOptionsBuilder UseArgon2Parameters(Argon2Parameters parameters)
@@ -235,6 +238,13 @@ public sealed class IdentityOptionsBuilder
     public IdentityOptionsBuilder UseClientBindingOptions(ClientBindingOptions options)
     {
         ClientBindingOptions = options;
+        return this;
+    }
+
+    /// <summary>Configures the web client.</summary>
+    public IdentityOptionsBuilder UseWebClientOptions(WebClientOptions options)
+    {
+        WebClientOptions = options;
         return this;
     }
 }

@@ -159,6 +159,20 @@ public sealed partial class ApiContractTests(PostgresContainerFixture postgres)
     }
 
     [Fact]
+    public async Task X_API_IDN_C_004_The_settings_of_the_web_client_reach_the_node()
+    {
+        await using var node = await StartAsync(nameof(X_API_IDN_C_004_The_settings_of_the_web_client_reach_the_node),
+            new Dictionary<string, string?> { ["Web:AllowedNetworks:0"] = "192.0.2.0/24" });
+        using var client = node.Http();
+        var refused = await client.PostAsJsonAsync("api/v1/auth/sign-in",
+            new { login = ContractNode.AdminLogin, password = ContractNode.AdminPassword, clientKind = "web", clientInstanceId = "contract" }, Ct);
+        await ProblemAsync(refused, HttpStatusCode.Forbidden, "identity.web.network_not_allowed", "sign-in");
+
+        using var admin = await node.AdminAsync(Ct);
+        (await admin.GetAsync("api/v1/devices?limit=1", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    [Fact]
     public async Task X_API_REG_C_001_Every_registry_error_maps_to_its_documented_status_and_is_translated()
     {
         await using var node = await StartAsync(nameof(X_API_REG_C_001_Every_registry_error_maps_to_its_documented_status_and_is_translated));

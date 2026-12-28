@@ -32,6 +32,8 @@ internal sealed class FakeHistoryStore : IHistoryStore
 
     public List<HistoryPropertyRow> LastRows { get; } = [];
 
+    public List<TimeSpan> EventTimeouts { get; } = [];
+
     public List<HistoryPolicyOverrideRow> Overrides { get; } = [];
 
     public int WriteAttempts { get; private set; }
@@ -99,6 +101,7 @@ internal sealed class FakeHistoryStore : IHistoryStore
     public Task<IReadOnlyList<HistoryEventRow>> QueryEventsAsync(HistoryEventFilter filter, int limit, TimeSpan timeout, CancellationToken ct)
     {
         EventFilters.Add(filter);
+        EventTimeouts.Add(timeout);
         return Task.FromResult(EventQuery?.Invoke(filter, limit) ?? []);
     }
 

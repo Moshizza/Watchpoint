@@ -11,7 +11,7 @@ public sealed record OidcProviderInfo(Guid Id, string Name);
 /// <param name="ProviderId">The provider.</param>
 /// <param name="Client">The client that will exchange the code (kind and instance id are bound to the state).</param>
 /// <param name="Redirect">
-/// Where the node sends the browser back: desktop <c>http://127.0.0.1:&lt;port&gt;/callback</c>, web <c>/auth/callback</c>,
+/// Where the node sends the browser back: desktop <c>http://127.0.0.1:&lt;port&gt;/callback</c>, web <c>/app/web/auth/callback</c>,
 /// mobile <c>watchpoint://auth/callback</c>.
 /// </param>
 /// <param name="CallbackUrl">The node's own callback URL given to the IdP, when the provider does not configure one.</param>

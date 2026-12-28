@@ -29,6 +29,32 @@ const device = (value: string | null, quality = 'good') =>
     properties: value === null ? {} : { 'measurement.value': { value: { k: 'dec', v: value }, quality } },
   } as unknown as DeviceState);
 
+/** `tests/expressions/devices/members.json`; `plan`: what a plan gives when that is not `result`. */
+interface DeviceVectors {
+  types: Record<
+    string,
+    {
+      lineage: string[];
+      capabilities: string[];
+      properties: Record<string, { valueType: string; enumValues?: string[] }>;
+      attributes?: unknown;
+    }
+  >;
+  devices: Record<
+    string,
+    {
+      type: string;
+      state: {
+        properties: Record<string, { value: unknown; quality: string; receivedSecondsAgo: number }>;
+        serverUnavailable?: boolean;
+        connectivity?: string;
+        faults?: string[];
+      } | null;
+    }
+  >;
+  vectors: { id: string; device: string; source: string; result: boolean; plan?: 'refused' | 'undecided' }[];
+}
+
 describe('expressions of a plan', () => {
   const evaluate = createEvaluator();
   const run = (source: string, of: ReturnType<typeof device> | undefined) =>
@@ -63,25 +89,21 @@ describe('expressions of a plan', () => {
   it('SYN-U-194 gives what the shared device vectors say, as rules and flows of the service do', () => {
     const file = JSON.parse(
       readFileSync(
-        join(dirname(fileURLToPath(import.meta.url)), '../../../../../../tests/expressions/devices/capabilities.json'),
+        join(dirname(fileURLToPath(import.meta.url)), '../../../../../../tests/expressions/devices/members.json'),
         'utf8',
       ),
-    ) as {
-      types: Record<
-        string,
-        { capabilities: string[]; properties: Record<string, { valueType: string; enumValues?: string[] }> }
-      >;
-      values: Record<string, Record<string, unknown>>;
-      vectors: { id: string; type: string; source: string; result: boolean; refusedAlone?: true }[];
-    };
+    ) as DeviceVectors;
+    const now = Date.UTC(2026, 0, 15, 9);
     const got = file.vectors.map((v) => {
-      const of = file.types[v.type];
+      const { type: id, state } = file.devices[v.device] ?? { type: '', state: null };
+      const of = file.types[id];
       if (of === undefined) {
-        throw new Error(v.type);
+        throw new Error(v.device);
       }
       const definition: TypeDefinition = {
         ...type,
-        ref: { id: v.type, version: '1.0.0' },
+        ref: { id, version: '1.0.0' },
+        lineage: of.lineage.map((t) => ({ id: t, version: '1.0.0' })),
         capabilities: Object.fromEntries(of.capabilities.map((c) => [c, {}])),
         properties: Object.fromEntries(
           Object.entries(of.properties).map(([path, p]) => [
@@ -89,26 +111,37 @@ describe('expressions of a plan', () => {
             { valueType: p.valueType, enumValues: (p.enumValues ?? []).map((code) => ({ code })) },
           ]),
         ),
+        attributes: of.attributes,
       };
       const properties = Object.fromEntries(
-        Object.entries(file.values[v.type] ?? {}).map(([path, value]) => [path, { value, quality: 'good' }]),
+        Object.entries(state?.properties ?? {}).map(([path, p]) => [
+          path,
+          {
+            value: p.value,
+            quality: p.quality,
+            receivedTime: new Date(now - p.receivedSecondsAgo * 1000).toISOString(),
+          },
+        ]),
       );
-      const state = { ...device(null), typeId: v.type, properties };
-      let result: boolean | undefined | string;
+      const view =
+        state === null
+          ? undefined
+          : toView({
+              ...device(null),
+              displayName: 'Main',
+              typeId: id,
+              serverUnavailable: state.serverUnavailable ?? false,
+              health: { connectivity: state.connectivity ?? 'online', faults: state.faults ?? [] },
+              properties,
+            } as unknown as DeviceState);
       try {
-        result = evaluate({
-          device: toView(state as unknown as DeviceState),
-          type: definition,
-          now: 0,
-          siteTimeZone: 'UTC',
-        })(v.source);
+        const result = evaluate({ device: view, type: definition, now, siteTimeZone: 'UTC' })(v.source);
+        return [v.id, result ?? 'undecided'];
       } catch {
-        result = 'refused';
+        return [v.id, 'refused'];
       }
-      return [v.id, result];
     });
-    // A plan compiles for the type of the one device: a property this type does not have is an error there (EXP §4.5).
-    expect(got).toEqual(file.vectors.map((v) => [v.id, v.refusedAlone === true ? 'refused' : v.result]));
+    expect(got).toEqual(file.vectors.map((v) => [v.id, v.plan ?? v.result]));
   });
 
   it('SYN-U-188 goes on with a stored expression that takes an attribute for a text, and takes its real type too', () => {

@@ -85,7 +85,7 @@ The client declares what it wants; the server filters with the user's rights:
 
 ## 5. Security of the API
 
-- TLS 1.2+ only (1.3 preferred); HSTS for the web client.
+- TLS 1.2+ only (1.3 preferred); HSTS for the web client when the site switches it on.
 - Access tokens are short-lived JWTs signed by the node (keys rotated, shared in the
   cluster); refresh tokens rotated and bound to the client instance.
 - Rate limiting on sign-in, per session and per API key.

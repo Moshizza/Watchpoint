@@ -6,7 +6,7 @@ const jsonReport: ReporterDescription[] = resultFile ? [['json', { outputFile: r
 
 /**
  * End-to-end scenarios (Architecture/tests/e2e-scenarios.md §1). One node, fixed ports: scenarios run one at a
- * time. Projects: "desktop" (Electron shell, on Xvfb in CI), "api" (API-level only); "web" comes in M6.
+ * time. Projects: "desktop" (Electron shell, on Xvfb in CI), "web" (Chromium), "api" (API-level only).
  */
 export default defineConfig({
   testDir: './scenarios',
@@ -21,6 +21,7 @@ export default defineConfig({
   use: { trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   projects: [
     { name: 'desktop', testMatch: /-desktop\.spec\.ts$/ },
+    { name: 'web', testMatch: /-web\.spec\.ts$/ },
     { name: 'api', testMatch: /-api\.spec\.ts$/ },
   ],
 });

@@ -570,6 +570,19 @@ internal sealed class LiveConnection : IAsyncDisposable
         }
     }
 
+    // Ended on another node. The reason is a courtesy: without it the connection closes all the same.
+    private async Task<string?> EndReasonAsync()
+    {
+        try
+        {
+            return (await _deps.Sessions.GetAsync(User.SessionId, _stop.Token).ConfigureAwait(false)).TryGetValue(out var session, out _) ? session.RevokedReason : null;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException && !_stop.IsCancellationRequested)
+        {
+            return null;
+        }
+    }
+
     private async Task WatchLoopAsync()
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), _deps.Time);
@@ -585,7 +598,7 @@ internal sealed class LiveConnection : IAsyncDisposable
 
                 if (_deps.Sessions.IsRevoked(User.SessionId))
                 {
-                    Close("sessionRevoked");
+                    Close(LiveClosings.Of(await EndReasonAsync().ConfigureAwait(false)));
                 }
                 else if (_deps.Time.GetUtcNow() >= expires + _deps.Options.TokenExpiryGrace)
                 {

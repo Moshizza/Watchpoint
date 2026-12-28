@@ -193,7 +193,7 @@ public sealed class StateStoreAndFactoryTests : IDisposable
 
         _provider.CapabilitiesFor(new DatabaseInfo("17.2", null, ["plpgsql"], 1)).TimeSeriesExtension.ShouldBeFalse();
         _logs.WithEventId(1203).ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Warning);
-        var postgres = new PostgresProvider(new PostgresDataSources(new DevelopmentPasswordProvider()), new TestClock());
+        var postgres = new PostgresProvider(new PostgresDataSources(new DevelopmentPasswordProvider()), new TestClock(), new DatabaseGate());
         postgres.CapabilitiesFor(new DatabaseInfo("17.2", null, ["plpgsql"], 1)).TimeSeriesExtension.ShouldBeFalse();
         postgres.CapabilitiesFor(new DatabaseInfo("17.2", null, ["timescaledb"], 1)).TimeSeriesExtension.ShouldBeTrue();
     }

@@ -115,15 +115,18 @@ Behaviour:
 
 - Uses `HubConnectionBuilder` with MessagePack protocol, automatic reconnect policy (0, 2, 5,
   10, 30 s then every 30 s), `accessTokenFactory` from `AuthProvider`.
-- Renews the token on the hub (`RenewToken`) at 80 % of its lifetime.
+- Renews the token on the hub (`RenewToken`) at 80 % of its lifetime; a refresh that did not work is tried again after 2, 5, 10, 30 s, then
+  every 30 s, while the session lasts (T1.20f).
 - One connection for a session (T1.20e): `start()` for the same session gives a refreshed token to the connection there is
   (`RenewToken`), so an app may call it on every change of the session. Another session replaces the connection and closes
   the one before. After a first connect that failed, `start()` makes a new one.
+- `createSessionLive` runs the live client for an app: started with the session, stopped with it, and a first connection that
+  failed is tried again every 5 s; until then the status is `disconnected`.
 - On reconnect, re-subscribes every active subscription with `ResumeFrom = lastSequence`.
 - Ignores deltas with sequence ≤ the last snapshot; one ≤ the last applied delta was overtaken, so the client subscribes
   again for a fresh snapshot, with a back-off (API §8.4, T1.25d). Applies snapshot chunks in order; on `Resync`,
   clears local state and waits for the new snapshot.
-- `Closing` reasons: `sessionRevoked`/`maintenance` → stop reconnecting and notify the app
+- `Closing` reasons: `sessionRevoked`/`signedInElsewhere`/`networkNotAllowed`/`maintenance` → stop reconnecting and notify the app
   (sign-out or maintenance screen); `tokenExpired` → refresh then reconnect; `overloaded`/
   `shutdown` → reconnect with back-off.
 
