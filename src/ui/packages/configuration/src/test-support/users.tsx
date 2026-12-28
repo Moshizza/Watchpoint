@@ -127,6 +127,15 @@ export async function renderUsers(options: UsersOptions = {}) {
         totals: { beyondGiver: count('beyondGiver'), giverGone: count('giverGone'), service: count('service') },
       };
     },
+    'POST /api/v1/users': ({ body }) => {
+      const sent = body as Pick<UserRecord, 'login' | 'displayName' | 'kind'>;
+      if (users.some((u) => u.login === sent.login)) {
+        return problem(409, 'identity.user.login_taken', { args: { login: sent.login } });
+      }
+      const created = user('new-1', sent.displayName, sent);
+      users.push(created);
+      return created;
+    },
     'PATCH /api/v1/users/{id}': ({ params, request, body }) => {
       ifMatch.push(request.headers.get('If-Match'));
       const index = users.findIndex((u) => u.id === params['id']);

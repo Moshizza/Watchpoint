@@ -12,6 +12,17 @@ namespace Watchpoint.Automations.Internal.Engine;
 /// <param name="Error">Why it did not run or did not succeed.</param>
 internal sealed record EndedRun(AutomationRunId Run, AutomationId Automation, IReadOnlyList<AutomationId> Chain, DateTimeOffset At, bool Ran = true, string? Error = null);
 
+/// <summary>Where a run is: at most one of them is set.</summary>
+/// <param name="Open">It runs.</param>
+/// <param name="Queued">It waits for another run.</param>
+/// <param name="Asked">It was asked for, and nobody decided about it yet.</param>
+/// <param name="Ended">It ended a short while ago, or did not run.</param>
+internal sealed record RunPlace(RunState? Open, RunStart? Queued, RunStart? Asked, EndedRun? Ended)
+{
+    /// <summary>Gets whether the run is not known.</summary>
+    public bool IsNowhere => Open is null && Queued is null && Asked is null && Ended is null;
+}
+
 /// <summary>What the engine keeps in the database (spec AUT §7.1): runs that wait longer than the log keeps records go on from here.</summary>
 /// <param name="Generation">Which <c>WP_AUT</c> the position is in (PIP §5.6).</param>
 /// <param name="Position">The last record applied.</param>
@@ -201,14 +212,14 @@ internal sealed class RunStore
         }
     }
 
-    /// <summary>How a run ended, or why a start did not run.</summary>
+    /// <summary>Where a run is, read at one moment: with one question after the other it could move on in between and seem to be nowhere.</summary>
     /// <param name="run">The run.</param>
-    /// <returns>The end; <see langword="null"/>: it has not ended, or was a longer while ago.</returns>
-    public EndedRun? EndOf(AutomationRunId run)
+    /// <returns>The place; none: it is not known, or ended a longer while ago.</returns>
+    public RunPlace PlaceOf(AutomationRunId run)
     {
         lock (_gate)
         {
-            return _ended.GetValueOrDefault(run);
+            return new RunPlace(_open.GetValueOrDefault(run), _queued.Find(q => q.Run == run), _asked.Find(a => a.Run == run), _ended.GetValueOrDefault(run));
         }
     }
 

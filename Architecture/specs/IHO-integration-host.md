@@ -356,6 +356,8 @@ public interface IHostRegistry           // Watchpoint.Integrations.Contracts
   queue: observers must not block). The registry stores a host the first time it reports; its timeline events are
   appended to `host_events` as they come and kept 30 days (purged daily). The registry is loaded by a startup task
   (`IHostRegistryStartup`, phase Catalogue) before connections start.
+  A report is stored in one go with respect to changes and deletions of hosts on this node: one that comes late does not bring a
+  deleted host back and does not undo a change. A deletion on another node is taken over within 2 s (§9).
 - **Ids**: an isolated host's id is stable: UUIDv5 of the machine name and the group key (§6.1), so its name, enabled
   flag and timeline survive node restarts. Isolated hosts of other machines (other cluster nodes) are not listed.
 - **Disable**: a disabled isolated host is stopped and is not started again; its connections are `Faulted` with

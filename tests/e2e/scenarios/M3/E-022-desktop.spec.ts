@@ -52,6 +52,9 @@ test('E-022 draft, plain-language validation, publish, rollback', async () => {
     (await admin.get<Rule[]>('/api/v1/alarm-rules')).find((candidate) => candidate.key === 'std.ac.door.forced')!;
   /** Plays the timeline of Simulator A again and returns the alarm its forced door raises (at +5 s). */
   const nextAlarm = async () => {
+    // Every play raises one alarm, and it stays open until somebody acknowledges it. The one of the play before comes first: the simulator plays
+    // since the node started, and on a fast way through the test its door is not forced yet.
+    await expect.poll(async () => (await admin.alarms(door.id)).length, { timeout: 15_000 }).toBe(1);
     // An open alarm of the same door would only count one more (ALM §7.2): it ends first, with the door at +25 s.
     for (const open of await admin.alarms(door.id)) {
       const state = async () => (await admin.alarm(open.id)).alarm.state;
@@ -85,8 +88,12 @@ test('E-022 draft, plain-language validation, publish, rollback', async () => {
   // The code editor is loaded when it is first shown: a click before that reaches nothing.
   await condition.locator('.monaco-editor').first().click();
   await expect(condition.locator('.monaco-editor.focused')).toHaveCount(1);
-  await page.keyboard.insertText('device.doorPosition.positin == "forced"');
   const problems = condition.getByTestId('cel-problems');
+  // The node says which attributes a door has: one that is mistyped is told from one that is there.
+  await page.keyboard.insertText('device.attributes.heldOpenAftr == null');
+  await expect(problems).toContainText(/Known attributes: \W*heldOpenAfter/);
+  await page.keyboard.press('Control+A');
+  await page.keyboard.insertText('device.doorPosition.positin == "forced"');
   await expect(problems).toContainText(/There is no property \W*doorPosition\.positin\W* here\./);
   await expect(problems).toContainText(/Did you mean \W*doorPosition\.position\W*\?/);
 

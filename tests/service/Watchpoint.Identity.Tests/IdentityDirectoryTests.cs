@@ -75,6 +75,26 @@ public sealed class IdentityDirectoryTests : IDisposable
     }
 
     [Fact]
+    public async Task IDN_U_202_A_person_of_a_directory_unlocks_and_steps_up_with_the_password_of_the_directory()
+    {
+        _dir.AddUser("jdoe", "Directory-Pass-1", "John Doe");
+        await ProviderAsync();
+        var auth = _h.CreateAuthService();
+        var session = (await auth.SignInLocalAsync(new SignInRequest("jdoe", "Directory-Pass-1", _desktop), Ct)).Value.ShouldBeOfType<SignInOutcome.Signed>().Tokens.Session;
+
+        (await auth.UnlockAsync(session, new UnlockRequest("Directory-Pass-1"), Ct)).Value.ShouldBe(UnlockOutcome.Unlocked);
+        (await auth.StepUpAsync(session, new StepUpRequest("Directory-Pass-1"), Ct)).IsSuccess.ShouldBeTrue();
+        (await auth.UnlockAsync(session, new UnlockRequest("Directory-Pass-2"), Ct)).Error.Code.Value.ShouldBe("identity.stepup.invalid");
+        (await auth.StepUpAsync(session, new StepUpRequest("Directory-Pass-2"), Ct)).Error.Code.Value.ShouldBe("identity.stepup.invalid");
+
+        // A directory that does not answer is said, and is no wrong password.
+        _h.Ldap.Servers.Clear();
+        var before = _h.Audit.Of("identity.unlock").Count();
+        (await auth.UnlockAsync(session, new UnlockRequest("Directory-Pass-1"), Ct)).Error.Code.Value.ShouldBe("identity.directory.unavailable");
+        _h.Audit.Of("identity.unlock").Count().ShouldBe(before);
+    }
+
+    [Fact]
     public async Task IDN_U_031_Injected_login_matches_nobody_at_sign_in()
     {
         _dir.AddUser("jdoe", "Directory-Pass-1", "John Doe");
