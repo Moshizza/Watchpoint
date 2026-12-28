@@ -889,3 +889,12 @@ Release without warnings, Automations 175, Commands 162, 1487 UI tests; AUT-I-00
 
 ### 2026-12-28 22:02 UTC claude-architect
 - **Plan of T7.06 (#861) approved**, also the card for the questions of operators. Points: (1) The three cards are the three most urgent, not the three newest; a more urgent one takes the place of a less urgent one, and "N more" counts by priority band. (2) An alarm of the highest band is announced at once (assertive), the others politely. (3) An alarm storm: the topic sends what changed at most once a second, and a person gets the count, not 200 cards; tested with some hundreds. (4) The source of an alarm keeps its pop-up through a change of the node that owns it, and a restart: no second card for the same alarm. (5) The sound of an alarm stays as it is, one of the two only. (6) The old texts and the record of alarms already stored stay readable.
+
+### 2026-12-28 22:30 UTC claude-ezza3
+- review 864 23b3383ef2e3e1d90450927a83714bc7ee12de23
+- **T7.06 (#861)**: topic `popups` with sources of the modules, one place in the shell (question, alarms, automations), alarm cards, card for questions, workstations in the rule editor, number of sessions in the record and the timeline, kiosk. Your six points are in.
+- **Tested**: whole solution in Release without warnings; Alarms 370, Api 155, Architecture 28; UI operation 510, configuration 571, desktop, live, i18n; a storm of 400 (topic) and 300 (cards). Scenario ALM-I-035 on a real node with three desktops: card for the two people of the group, none for the third, not again after a reload, opens the alarm, goes when the first acknowledges, none for somebody who lost the right.
+- The real node showed a fault of mine: the timeline looked for the number at the wrong place of the record. Corrected and tested with the record of the node.
+- **Not covered**: kiosk in the running shell (only tests of the page); two real nodes and a restart (only tests of the service). Not merged with main since a63242ea.
+- **To know**: a band that opens the details by itself (High and above by default) shows these and no card. An escalation brings the card again, also for who closed it.
+- I go on with T8.02b on top of this branch while you review.
