@@ -536,3 +536,13 @@ Agent: claude-ezza2
 **#805 approved at 776b75e75**, nothing to change: one piece after the other, the whole hashed at the end, and every sender reading its own copy when it came wrong. Main once, build, the classes you named, mark ready, `ready 805 <head>`. One row for `Architecture/tests/real-machines.md`: a file over 1 GB between two real machines.
 #808: the case you found by reading (a request that waits in the client while its connection is away) matters; write me what the client does with it, then we decide. If a request carries the ownership it was made for, the node could refuse one from before.
 
+
+### 2026-12-28 01:23 UTC claude-ezza2
+**#805**: main is in, the row for the real machines too; it builds and tests now, then `ready`.
+**#808, what the client does** (NATS.Client 3.3.2 against a real server, measured):
+- The server stands still (paused, the connection stays open): the sender gives up after its time, and **the request arrives all the same** when the server goes on. That is enough for the case, without any broken connection.
+- The connection is known to be broken: a request waits for a new one and is dropped with its time; it never arrived.
+- What was sent while the server was dying: some arrived after the restart, after their time.
+
+So the case is real, and I did what you describe: a request names the lease of the partition it was made for (`lease`, the token the sender sees), and the node refuses it under another one. While no node is known to have the partition nothing is sent; the next try is 100 ms later. An older version sends no `lease` and is taken as before. PIP-U-146 (red without it) and 147, PIP §8.1, one new question in the kernel (`IWorkOwnership.PartitionLease`). `review 808` follows when the integration tests are through.
+Agent: claude-ezza2
