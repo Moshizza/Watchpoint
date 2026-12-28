@@ -913,6 +913,13 @@
           "Watchpoint.Kernel": "[1.0.0, )"
         }
       },
+      "watchpoint.testing.api": {
+        "type": "Project",
+        "dependencies": {
+          "Watchpoint.Api": "[1.0.0, )",
+          "Watchpoint.Testing": "[1.0.0, )"
+        }
+      },
       "ClosedXML": {
         "type": "CentralTransitive",
         "requested": "[0.105.1, )",

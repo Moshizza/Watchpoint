@@ -59,10 +59,13 @@ public static class AutomationEndpoints
         var automations = endpoints.MapGroup("/api/v1/automations").WithTags("Automations");
         automations.MapGet("/", List).RequirePermission(AutomationPermissions.View).OperationRead().WithName("Automations_List").WithSummary("The published automations the caller may see");
         automations.MapGet("/documents", ListDocumentsAsync).RequirePermission(AutomationPermissions.ConfigView).ConfigurationEndpoint().WithName("Automations_ListDocuments")
-            .WithSummary("The published documents the caller may see in the configuration");
-        automations.MapGet("/documents/{id:guid}", GetDocumentAsync).RequirePermission(AutomationPermissions.ConfigView).ConfigurationEndpoint().WithName("Automations_GetDocument").WithSummary("A published document");
+            .WithSummary("The published documents the caller may see in the configuration")
+            .Produces<IReadOnlyList<DocumentDto>>();
+        automations.MapGet("/documents/{id:guid}", GetDocumentAsync).RequirePermission(AutomationPermissions.ConfigView).ConfigurationEndpoint().WithName("Automations_GetDocument").WithSummary("A published document")
+            .Produces<DocumentDto>();
         automations.MapGet("/identities", ListIdentities).RequirePermission(AutomationPermissions.ConfigEdit).ConfigurationEndpoint().WithName("Automations_ListIdentities")
-            .WithSummary("The script users an automation can act as");
+            .WithSummary("The script users an automation can act as")
+            .Produces<IReadOnlyList<IdentityDto>>();
         automations.MapPost("/{id:guid}/start", StartAsync).RequirePermission(AutomationPermissions.Run).WithName("Automations_Start").WithSummary("Start an automation by hand");
         automations.MapPost("/{id:guid}/hook-secret", MakeHookSecretAsync).RequirePermission(AutomationPermissions.ConfigEdit).ConfigurationEndpoint().WithName("Automations_MakeHookSecret")
             .WithSummary("Make the secret of a webhook, shown once; an older one counts no more");

@@ -43,7 +43,9 @@ tests/service/
 │   ├── Async/TestTimeouts.cs
 │   ├── Async/TimingLimits.cs             strict vs shared-CI limits for wall-clock tests
 │   ├── Net/TestPorts.cs                  free ports for servers that need one beforehand
-│   └── Json/JsonAssert.cs                semantic JSON comparison
+│   ├── Json/JsonAssert.cs                semantic JSON comparison
+│   └── Json/JsonShape.cs                 a JSON text against the type that is said to describe it
+├── Watchpoint.Testing.Api/               the answers of the endpoints against the types they name (API §5.7)
 ├── Watchpoint.Testing.Containers/
 │   ├── PostgresContainerFixture.cs
 │   ├── PostgresDatabase.cs               per-test-class database

@@ -41,7 +41,7 @@ internal static class AuthEndpoints
         auth.MapPost("/step-up/webauthn/options", BeginStepUpWebAuthnAsync).RequireAuthentication().WithName("Auth_BeginStepUpWebAuthn")
             .WithSummary("WebAuthn assertion options for a step-up");
 
-        auth.MapPost("/unlock", UnlockAsync).RequireAuthentication().WithName("Auth_Unlock").WithSummary("The person of the session is at its locked screen: gives no token");
+        auth.MapPost("/unlock", UnlockAsync).RequireAuthentication().WithName("Auth_Unlock").WithSummary("The person of the session is at its locked screen: gives no token").Produces<UnlockedDto>();
 
         var sessions = endpoints.MapGroup("/api/v1/sessions").WithTags("Sessions");
         sessions.MapGet("/", ListSessionsAsync).RequireAuthentication().WithName("Sessions_ListSessions").WithSummary("Active sessions (own; others with admin.sessions.view)");
@@ -51,6 +51,11 @@ internal static class AuthEndpoints
         UserEndpoints.Map(endpoints);
         ExternalSignInEndpoints.Map(endpoints);
     }
+
+    /// <summary>The answer of <c>unlock</c>.</summary>
+    /// <param name="Unlocked">Whether the screen may open.</param>
+    /// <param name="Next">What is still needed: <c>totp</c>, or null.</param>
+    internal sealed record UnlockedDto(bool Unlocked, string? Next);
 
     internal sealed record SignInBody(string? Login, string? Password, string? ClientKind, string? ClientInstanceId, string? WorkstationId, string? Side = null,
         string? WorkstationName = null);
@@ -240,7 +245,7 @@ internal static class AuthEndpoints
 
         var outcome = await authentication.UnlockAsync(http.CurrentUser().SessionId, new UnlockRequest(body.Password, string.IsNullOrEmpty(body.Totp) ? null : body.Totp), http.RequestAborted)
             .ConfigureAwait(false);
-        return HttpResults.From(outcome, o => ApiResults.Ok(new { unlocked = o == UnlockOutcome.Unlocked, next = o == UnlockOutcome.SecondFactorRequired ? "totp" : null }));
+        return HttpResults.From(outcome, o => ApiResults.Ok(new UnlockedDto(o == UnlockOutcome.Unlocked, o == UnlockOutcome.SecondFactorRequired ? "totp" : null)));
     }
 
     private static async Task<IResult> BeginStepUpWebAuthnAsync(HttpContext http, [FromServices] IAuthenticationService authentication)

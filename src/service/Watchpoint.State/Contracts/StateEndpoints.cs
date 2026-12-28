@@ -30,11 +30,11 @@ public static class StateEndpoints
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         var g = endpoints.MapGroup("/api/v1").WithTags("States").RequirePermission(RegistryEndpoints.ViewPermission);
-        g.MapGet("/devices/{id:guid}/state", GetAsync).OperationRead().WithName("States_GetDeviceState").WithSummary("Device state (STA §7.1)");
-        g.MapPost("/states/batch", BatchAsync).OperationRead().WithName("States_GetStates").WithSummary("States of up to 1,000 devices");
-        g.MapGet("/states", QueryAsync).WithPaging().OperationRead().WithName("States_QueryStates")
+        g.MapGet("/devices/{id:guid}/state", GetAsync).OperationRead().Produces<DeviceStateDto>().WithName("States_GetDeviceState").WithSummary("Device state (STA §7.1)");
+        g.MapPost("/states/batch", BatchAsync).OperationRead().Produces<PageDto<DeviceStateDto>>().WithName("States_GetStates").WithSummary("States of up to 1,000 devices");
+        g.MapGet("/states", QueryAsync).WithPaging().OperationRead().Produces<PageDto<DeviceStateDto>>().WithName("States_QueryStates")
             .WithSummary("Paged states: REG device filters, state=alarm,fault, where=path:value");
-        g.MapPost("/aggregates", AggregatesAsync).OperationRead().WithName("States_GetAggregates").WithSummary("Counts by overall state for up to 500 scopes");
+        g.MapPost("/aggregates", AggregatesAsync).OperationRead().Produces<AggregatesDto>().WithName("States_GetAggregates").WithSummary("Counts by overall state for up to 500 scopes");
         return endpoints;
     }
 
@@ -163,10 +163,12 @@ public static class StateEndpoints
         var counts = aggregates.GetMany(await ScopeAsync(http).ConfigureAwait(false), scopes);
         var items = scopes.Select(s => new AggregateDto(new ScopeDto(Camel(s.Kind.ToString()), s.Id), counts.TryGetValue(s, out var c) ? c.Total : 0,
             counts.TryGetValue(s, out var byState) ? byState.ByState.ToDictionary(b => Camel(b.Key.ToString()), b => b.Value) : [])).ToList();
-        return ApiResults.Ok(new { items });
+        return ApiResults.Ok(new AggregatesDto(items));
     }
 
     internal sealed record ScopeDto(string Kind, Guid Id);
+
+    internal sealed record AggregatesDto(IReadOnlyList<AggregateDto> Items);
 
     internal sealed record AggregateDto(ScopeDto Scope, int Total, IReadOnlyDictionary<string, int> ByState);
 
