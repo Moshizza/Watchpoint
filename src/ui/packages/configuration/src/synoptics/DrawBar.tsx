@@ -13,6 +13,7 @@ import {
   MousePointer2,
   MoveUpRight,
   Pentagon,
+  Ruler,
   Smile,
   Square,
   Type,
@@ -39,12 +40,18 @@ const icons: Readonly<Record<Tool, LucideIcon>> = {
   camera: Cctv,
   command: SquarePower,
   automation: Workflow,
+  scale: Ruler,
 };
 
 /** The tools that draw. */
-export function DrawBar(props: { tool: Tool | undefined; disabled: boolean; onTool(tool: Tool | undefined): void }) {
+export function DrawBar(props: {
+  tool: Tool | undefined;
+  /** Whether a tool can be used now. */
+  usable(tool: Tool): boolean;
+  onTool(tool: Tool | undefined): void;
+}) {
   const t = useT('app');
-  const { tool, disabled, onTool } = props;
+  const { tool, usable, onTool } = props;
   const button = (of: Tool | undefined) => {
     const Icon = of === undefined ? MousePointer2 : icons[of];
     const label = t(`config.synoptics.draw.tool.${of ?? 'select'}`);
@@ -56,7 +63,7 @@ export function DrawBar(props: { tool: Tool | undefined; disabled: boolean; onTo
         aria-label={label}
         title={label}
         aria-pressed={tool === of}
-        disabled={disabled && of !== undefined}
+        disabled={of !== undefined && !usable(of)}
         onClick={() => {
           onTool(of);
         }}

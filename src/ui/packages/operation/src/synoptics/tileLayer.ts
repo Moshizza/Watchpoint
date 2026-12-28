@@ -39,11 +39,13 @@ export function createTileLayer(layer: Konva.Layer, pictures: PictureNodes) {
           height: tile.height * sy,
         });
         node.opacity(from.opacity);
-        tiles.set(key, node);
         layer.add(node);
         if (tile.z === 0) {
-          node.moveToBottom();
+          // Under the finer ones only: what the layer has below them, as the sheet of the editor, stays there.
+          const lowest = Math.min(node.zIndex(), ...[...tiles.values()].map((other) => other.zIndex()));
+          node.zIndex(lowest);
         }
+        tiles.set(key, node);
       }
     }
     layer.batchDraw();

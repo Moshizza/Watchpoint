@@ -11,8 +11,8 @@ import type { NewElement } from './drawing.ts';
 import { symbolsKey, useSymbols } from './planApi.ts';
 
 /** What the category `synoptic.plan` takes as a picture (spec FIL §6): the server looks into the file and cleans an SVG. */
-const kinds = ['image/png', 'image/jpeg', 'image/svg+xml'];
-const largest = 50 * 1024 * 1024;
+export const pictureKinds = ['image/png', 'image/jpeg', 'image/svg+xml'];
+export const largestPicture = 50 * 1024 * 1024;
 /** What `synoptic.symbol` takes: a symbol is small and has sharp edges. */
 const symbolKinds = ['image/png', 'image/svg+xml'];
 const largestSymbol = 1024 * 1024;
@@ -29,6 +29,46 @@ async function fitted(element: NewElement, file: Blob): Promise<NewElement> {
     // Its size cannot be told here: it is pulled into shape on the plan.
     return element;
   }
+}
+
+/** What a symbol of the site looks like. It is shown as a picture only: nothing in an SVG runs. */
+function SymbolPreview({ file }: { file: string }) {
+  const t = useT('app');
+  const { api } = useOperation();
+  const [url, setUrl] = useState<string>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let made: string | undefined;
+    let gone = false;
+    api.download('GET', filePath(file)).then(
+      ({ blob }) => {
+        if (!gone) {
+          made = URL.createObjectURL(blob);
+          setUrl(made);
+        }
+      },
+      () => {
+        setFailed(true);
+      },
+    );
+    return () => {
+      gone = true;
+      if (made !== undefined) {
+        URL.revokeObjectURL(made);
+      }
+    };
+  }, [api, file]);
+  return (
+    <span className="flex h-24 items-center justify-center rounded border border-wp-border p-2">
+      {url === undefined ? (
+        failed ? (
+          <span role="status">{t('config.synoptics.symbols.noPreview')}</span>
+        ) : null
+      ) : (
+        <img src={url} alt={t('config.synoptics.symbols.preview')} className="max-h-full max-w-full object-contain" />
+      )}
+    </span>
+  );
 }
 
 /** Asks for the picture of a new image, and sends it to the files of the server. */
@@ -60,8 +100,8 @@ export function ImageDialog({ element, disabled, changing, onAdd, onClose }: Add
   );
   const wrong =
     file !== undefined &&
-    (!(keep ? symbolKinds : kinds).includes(file.type) ||
-      file.size > (keep ? largestSymbol : largest) ||
+    (!(keep ? symbolKinds : pictureKinds).includes(file.type) ||
+      file.size > (keep ? largestSymbol : largestPicture) ||
       file.size === 0);
 
   /** Puts a picture on the plan: one that is sent, or one the site has. */
@@ -135,12 +175,18 @@ export function ImageDialog({ element, disabled, changing, onAdd, onClose }: Add
             }}
           >
             <option value="">{t('config.synoptics.symbols.none')}</option>
-            {library.data.site.map((one) => (
-              <option key={one.file} value={one.file}>
-                {one.name}
-              </option>
-            ))}
+            {library.data.site.map((one, at, all) => {
+              const same = (other: typeof one) => other.name === one.name;
+              // Two of one name have a number, and the picture below says which is which.
+              const number = all.filter(same).length > 1 ? all.slice(0, at).filter(same).length + 1 : undefined;
+              return (
+                <option key={one.file} value={one.file}>
+                  {number === undefined ? one.name : t('config.synoptics.symbols.numbered', { name: one.name, number })}
+                </option>
+              );
+            })}
           </select>
+          {known === '' ? null : <SymbolPreview key={known} file={known} />}
         </label>
       )}
       {library.isError ? <p role="status">{t('config.synoptics.symbols.notRead')}</p> : null}
@@ -148,7 +194,7 @@ export function ImageDialog({ element, disabled, changing, onAdd, onClose }: Add
       <input
         id={field}
         type="file"
-        accept={kinds.join()}
+        accept={pictureKinds.join()}
         className={fieldClass}
         disabled={part !== undefined || known !== ''}
         onChange={(event) => {

@@ -21,6 +21,8 @@ export const tools = [
   'camera',
   'command',
   'automation',
+  // Makes no element: its two points are asked for the way between them.
+  'scale',
 ] as const;
 export type Tool = (typeof tools)[number];
 
@@ -41,6 +43,7 @@ const ways: Readonly<Record<Tool, Way>> = {
   arrow: 'line',
   // From the camera to where it looks.
   camera: 'line',
+  scale: 'line',
   polyline: 'corners',
   polygon: 'corners',
   zone: 'corners',
@@ -124,7 +127,7 @@ export function elementOf(tool: Tool, points: readonly At[], unit: number): NewE
   const corners = distinct(points).map((p) => [place(p.x - x), place(p.y - y)]);
   return tool === 'zone'
     ? { type: 'zone', ...at, points: corners }
-    : { type: 'shape', shape: tool, ...at, points: corners, strokeWidth };
+    : { type: 'shape', shape: tool === 'scale' ? 'line' : tool, ...at, points: corners, strokeWidth };
 }
 
 /** The points of an element of the usual size around a place: for a tool that is used by key, or with a click. */
