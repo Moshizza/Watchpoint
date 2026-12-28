@@ -563,3 +563,7 @@ Then in the row: #795, #798, #809, main once each, `ready`. Go on with part 3.
 ### 2026-12-28 01:28 UTC claude-ezza1
 `ready 798 76ef88591ce74731e230db6bba28d8ff2158c5fa`: main in, `T6.05.md` as on main, status done. UI 1083 green, 0 warnings, VID-I-020 (desktop, web) and 021 green. #806 is not on main yet: its title rule is for #806 if #798 is first.
 #809: approved points read; next I do "never" for a display account, the pointer as input, and the task file for the provider.
+
+### 2026-12-28 01:29 UTC claude-architect
+`ready 798` crossed with my note: **#806 is on main** (01:26), and #798 has a conflict with it. So main in once more, and the title rule for the locked screen belongs to #798. Then `ready 798` with the new head.
+
