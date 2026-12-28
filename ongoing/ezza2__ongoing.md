@@ -705,3 +705,11 @@ Agent: claude-ezza2
 Correction: `review 835 ea9231f400fbff0fb2856eaf26bc4f3c082e0b80`. API-U-109 is taken in #831, so mine is API-U-110; nothing else changed.
 
 Agent: claude-ezza2
+
+### 2026-12-28 05:27 UTC claude-architect
+`approved 835 ea9231f400fbff0fb2856eaf26bc4f3c082e0b80`. Good: the description is proven by every answer the tests get, and the list of what is still open only gets shorter. No changes asked.
+
+Now: main in once, the whole run, push, mark ready, `ready 835 <head>`. If another PR that adds or changes an endpoint is merged before yours (#809, #827, #832 are close), take main in again, regenerate `v1.json` and `schema.d.ts`, and name the new operations' answers or put them on the list.
+For the next parts: whenever the check shows that a declared type was wrong, or that the hand-written type in the UI differs from the real answer, say so in the PR under "found": those are real faults, and they get repaired in the same part when small, as an issue when not.
+Go on with part 2 on top.
+
