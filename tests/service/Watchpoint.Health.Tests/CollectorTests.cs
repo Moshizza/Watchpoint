@@ -311,6 +311,31 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_110_Files_that_are_alone_large_unknown_or_deleted_and_still_there()
+    {
+        var sample = new FilesSample([], 0, 0);
+        (await new FilesCollector(new FakeFiles(sample)).CollectAsync(T0, Ct)).ShouldHaveSingleItem().ItemId.ShouldBe("files.integrity");
+        var (away, removed) = (Guid.NewGuid(), Guid.NewGuid());
+        var items = (await new FilesCollector(new FakeFiles(sample with
+        {
+            CopiesAlone = 2,
+            CopiesLeftOut = 3,
+            Unknown = 4,
+            UnknownUntil = T0.AddDays(7),
+            OpenPurges = [new OpenPurgesSample(away, "b", 5, Removed: false), new OpenPurgesSample(removed, "c", 6, Removed: true)],
+        })).CollectAsync(T0, Ct)).ToDictionary(i => i.ItemId, i => (i.State, i.Message?.Key));
+
+        items["files.alone"].ShouldBe((HealthStatus.Warning, "health.messages.filesAlone"));
+        items["files.large"].ShouldBe((HealthStatus.Ok, "health.messages.filesLarge"));
+        items["files.unknown"].ShouldBe((HealthStatus.Warning, "health.messages.filesUnknown"));
+        items[$"files.purges.{away:N}"].ShouldBe((HealthStatus.Ok, "health.messages.filesPurgesWait"));
+        items[$"files.purges.{removed:N}"].ShouldBe((HealthStatus.Warning, "health.messages.filesPurgesRemoved"));
+
+        var good = await new FilesCollector(new FakeFiles(sample with { CopiesAlone = 0 })).CollectAsync(T0, Ct);
+        good.Single(i => i.ItemId == "files.alone").State.ShouldBe(HealthStatus.Ok);
+    }
+
+    [Fact]
     public async Task HLT_U_010_Security()
     {
         var source = new FakeSecurity(new SecuritySample(

@@ -123,7 +123,7 @@ export function ObjectEditor(props: {
   const [error, setError] = useState<unknown>(undefined);
   const [saving, setSaving] = useState(false);
   const dirty = !same(value, baseline);
-  const leaveQuestion = useLeaveGuard(dirty);
+  const leaveQuestion = useLeaveGuard(dirty, saving);
 
   // A newly loaded document replaces the form unless the user has unsaved changes to the same object. While rendering, not
   // in an effect: an effect runs some time after the form is open, and would replace what was typed until then.
@@ -189,10 +189,11 @@ export function ObjectEditor(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusNonce, data]);
 
-  // Read-only while someone else holds the lock, or outside the caller's scope (UIF-U-069: the server stays the authority).
+  // Read-only without a confirmed lock, or outside the caller's scope (UIF-U-069: the server stays the authority).
   // Also until the document is in the form: what is typed before would be saved as the whole object.
   const loading = props.isNew !== true && (data === undefined || !inForm);
-  const readOnly = loading || lock.state.kind === 'other' || props.readOnly === true;
+  const isFree = lock.state.kind === 'mine' || lock.state.kind === 'none';
+  const readOnly = loading || !isFree || props.readOnly === true;
   const canSave = draft !== undefined || objectType.quickEdit !== undefined;
 
   const store = async (operation: 'create' | 'update' | 'delete') => {
