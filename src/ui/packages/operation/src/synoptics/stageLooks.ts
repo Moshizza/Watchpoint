@@ -20,6 +20,19 @@ interface Deps {
   readonly isShown: (item: DrawItem, look: LiveLook | undefined) => boolean;
 }
 
+/**
+ * What is not in order is told by a sign at the symbol, as in the lists beside the plan: the forms of the symbols
+ * and the icons of the rules do not tell alarm from fault. What is not known has its dashed ring.
+ */
+const signs: Partial<Record<LiveLook['state'], string>> = {
+  alarm: 'circle-alert',
+  fault: 'triangle-alert',
+  warning: 'info',
+  maintenance: 'wrench',
+  disabled: 'ban',
+  offline: 'power-off',
+};
+
 /** What the live data adds to the drawing of the items. */
 export function createStageLooks({ options, pictures, elements, drawn, isShown }: Deps) {
   const direction = options.rtl ? 'rtl' : 'ltr';
@@ -51,7 +64,7 @@ export function createStageLooks({ options, pictures, elements, drawn, isShown }
     const colour = options.stateColour?.(look.state) ?? options.colour('muted');
     const painted = (value: string | undefined) => (value === 'state' ? colour : value);
     const added: Konva.Node[] = [];
-    let release: (() => void) | undefined;
+    const releases: (() => void)[] = [];
     const restores: (() => void)[] = [];
     const still = look.blink && options.reducedMotion === true;
     const symbol = item.shapes.find((s) => s.draw === 'symbol');
@@ -70,6 +83,20 @@ export function createStageLooks({ options, pictures, elements, drawn, isShown }
           ...(look.state === 'unknown' ? { dash: [4, 3] } : {}),
         }),
       );
+      const current = pictures.drawing();
+      const picture = (path: string, x: number, y: number, size: number, then?: () => void) => {
+        const held = pictures.hold(path, true);
+        releases.push(held.release);
+        const image = new Konva.Image({ x, y, width: size, height: size, image: undefined });
+        void held.image.then((found) => {
+          if (current() && found !== undefined && image.getParent() !== null) {
+            image.image(found);
+            then?.();
+            elements.batchDraw();
+          }
+        });
+        added.push(image);
+      };
       // The icon of a rule goes before the symbol; one that is not known does not take it away.
       const path = isIcon(look.icon)
         ? iconPath(look.icon, colour)
@@ -77,24 +104,19 @@ export function createStageLooks({ options, pictures, elements, drawn, isShown }
           ? undefined
           : symbolPath(look.symbol, look.state);
       if (path !== undefined) {
-        const picture = pictures.hold(path, true);
-        release = picture.release;
-        const image = new Konva.Image({
-          x: -half,
-          y: -half,
-          width: symbol.size,
-          height: symbol.size,
-          image: undefined,
+        picture(path, -half, -half, symbol.size, () => {
+          placeholder.forEach((child) => child.visible(false));
         });
-        const current = pictures.drawing();
-        void picture.image.then((found) => {
-          if (current() && found !== undefined && image.getParent() !== null) {
-            image.image(found);
-            placeholder.forEach((child) => child.visible(false));
-            elements.batchDraw();
-          }
-        });
-        added.push(image);
+      }
+      const sign = signs[look.state];
+      if (sign !== undefined) {
+        // On the ring, opposite to the badge of a rule.
+        const size = Math.max(12, symbol.size * 0.4);
+        const at = -(half + 3) * Math.SQRT1_2;
+        const [corner, side] = [at - size / 2 - 1, size + 2];
+        const fill = options.colour('surface');
+        added.push(new Konva.Rect({ x: corner, y: corner, width: side, height: side, cornerRadius: side / 2, fill }));
+        picture(iconPath(sign, colour), at - size / 2, at - size / 2, size);
       }
     } else if (item.type === 'zone' && item.shapes[0]?.draw === 'line') {
       const points = item.shapes[0].points.flat();
@@ -214,6 +236,11 @@ export function createStageLooks({ options, pictures, elements, drawn, isShown }
     const restore = () => {
       restores.forEach((undo) => {
         undo();
+      });
+    };
+    const release = () => {
+      releases.forEach((free) => {
+        free();
       });
     };
     return { added, release, restore };

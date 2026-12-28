@@ -333,10 +333,65 @@ describe('plan stage', () => {
     asked.length = 0;
     stage.apply(new Map([['e2', { ...look, icon: 'door-open' }]]));
     // In the colour of the state, which its ring has too.
-    expect(asked).toEqual(['icon:door-open/#000000']);
-    stage.apply(new Map([['e2', { ...look, icon: 'no-such-icon' }]]));
-    expect(asked.at(-1)).toBe('/api/v1/symbols/ac.door/alarm.svg');
+    const sign = 'icon:circle-alert/#000000';
+    expect(asked).toEqual(['icon:door-open/#000000', sign]);
     await Promise.resolve();
+    // Of the symbol nothing is left under it: the icon and the sign of the state.
+    const seen = () => {
+      const images = stage.konva.findOne<Konva.Group>('#e2')?.find<Konva.Image>('Image') ?? [];
+      return images.filter((image) => image.visible()).length;
+    };
+    expect(seen()).toBe(2);
+    stage.apply(new Map());
+    expect(seen()).toBe(1);
+    asked.length = 0;
+    stage.apply(new Map([['e2', { ...look, icon: 'no-such-icon' }]]));
+    expect(asked).toEqual(['/api/v1/symbols/ac.door/alarm.svg', sign]);
+    await Promise.resolve();
+    stage.destroy();
+  });
+
+  it('SYN-U-366 marks what is not in order by a sign, not by its colour alone, for a symbol and for the icon of a rule', () => {
+    const asked: string[] = [];
+    const pictures: Pictures = {
+      hold: (path) => {
+        asked.push(path);
+        return { image: Promise.resolve(undefined), release: () => undefined };
+      },
+      close: () => undefined,
+    };
+    const { stage } = setup(undefined, undefined, false, pictures);
+    stage.show(scene(items([{ type: 'device', device: 'd', symbol: 'ac.door', size: 40 }])));
+    const signs = (state: LiveLook['state'], icon?: string) => {
+      stage.apply(new Map());
+      asked.length = 0;
+      const look: LiveLook = {
+        state,
+        icon,
+        fill: undefined,
+        stroke: undefined,
+        badge: undefined,
+        blink: false,
+        visible: true,
+        symbol: 'ac.door',
+        text: undefined,
+        noReading: false,
+      };
+      stage.apply(new Map([['e0', look]]));
+      return asked.slice(1).map((path) => path.split('/')[0]);
+    };
+    const dashed = () => stage.konva.findOne<Konva.Group>('#e0')?.find<Konva.Circle>('Circle').at(-1)?.dash();
+    const troubled = ['alarm', 'fault', 'warning', 'maintenance', 'disabled', 'offline'] as const;
+    for (const icon of [undefined, 'door-open']) {
+      // Each one its own.
+      expect(troubled.map((state) => signs(state, icon))).toEqual(
+        ['circle-alert', 'triangle-alert', 'info', 'wrench', 'ban', 'power-off'].map((name) => [`icon:${name}`]),
+      );
+      expect(dashed()).toBeUndefined();
+      expect([...signs('normal', icon), ...signs('normalActive', icon)]).toEqual([]);
+      expect(signs('unknown', icon)).toEqual([]);
+      expect(dashed()).toEqual([4, 3]);
+    }
     stage.destroy();
   });
 

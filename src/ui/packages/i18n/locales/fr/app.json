@@ -2052,6 +2052,7 @@
         "info": "Information",
         "triangle-alert": "Avertissement",
         "octagon-alert": "Danger",
+        "circle-alert": "Alarme",
         "circle-check": "En ordre",
         "circle-x": "Pas en ordre",
         "ban": "Interdit",
@@ -2061,6 +2062,7 @@
         "eye-off": "Non vu",
         "wrench": "Maintenance",
         "power": "Interrupteur",
+        "power-off": "Arrêté",
         "heart-pulse": "Premiers secours",
         "package": "Colis",
         "footprints": "Mouvement"

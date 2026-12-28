@@ -2052,6 +2052,7 @@
         "info": "معلومات",
         "triangle-alert": "تحذير",
         "octagon-alert": "خطر",
+        "circle-alert": "إنذار",
         "circle-check": "سليم",
         "circle-x": "غير سليم",
         "ban": "ممنوع",
@@ -2061,6 +2062,7 @@
         "eye-off": "غير مرئي",
         "wrench": "صيانة",
         "power": "مفتاح تشغيل",
+        "power-off": "مطفأ",
         "heart-pulse": "إسعافات أولية",
         "package": "طرد",
         "footprints": "حركة"

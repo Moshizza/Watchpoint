@@ -131,16 +131,14 @@ export function createItemNodes(options: StageOptions, pictures: PictureNodes) {
         unknown.forEach((part: Konva.Shape) => {
           part.setAttr('placeholder', true);
         });
-        return shape.symbol === undefined
-          ? unknown
-          : [
-              ...unknown,
-              pictures.node(
-                symbolPath(shape.symbol, 'unknown'),
-                { x: -half, y: -half, width: shape.size, height: shape.size },
-                true,
-              ),
-            ];
+        if (shape.symbol === undefined) {
+          return unknown;
+        }
+        const at = { x: -half, y: -half, width: shape.size, height: shape.size };
+        const picture = pictures.node(symbolPath(shape.symbol, 'unknown'), at, true);
+        // It goes too once the live data has its own: the icon of a rule does not cover it.
+        picture.setAttr('placeholder', true);
+        return [...unknown, picture];
       }
       case 'icon':
         return [
