@@ -292,12 +292,7 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
       )}
       {liveStale || detail.outdated ? <StaleNote /> : null}
       <Summary alarm={alarm} resolvedAt={resolvedAt} />
-      {alarm.device === null ? null : (
-        <>
-          <DeviceContext deviceId={alarm.device} moment={{ at: alarm.raisedAt, zone: siteZone }} />
-          <DeviceActions deviceId={alarm.device} />
-        </>
-      )}
+      {alarm.device === null ? null : <DeviceActions deviceId={alarm.device} />}
       {open ? (
         <div role="toolbar" aria-label={t('alarms.columns.actions')} className="flex flex-wrap gap-1">
           {isUnacknowledged(alarm)
@@ -323,6 +318,10 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
           {t('alarms.refused.actions', { actions: new Intl.ListFormat(culture).format(refused) })}
         </p>
       ) : null}
+      {/* Under the actions: pictures must not push them away. */}
+      {alarm.device === null ? null : (
+        <DeviceContext deviceId={alarm.device} moment={{ at: alarm.raisedAt, zone: siteZone }} />
+      )}
       {procedure === null ? null : (
         <>
           {open && may?.acknowledge === false ? (

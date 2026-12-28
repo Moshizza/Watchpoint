@@ -34,7 +34,7 @@ const routes: NonNullable<HarnessOptions['routes']> = {
   }),
   'GET /api/v1/devices/{id}': ({ params }) => row(params['id'] ?? ''),
   'GET /api/v1/devices/{id}/links': () => ({
-    items: views.map((camera) => ({ kind: 'cameraViews', fromId: camera, toId: 'd1' })),
+    items: views.map((camera) => ({ kind: 'cameraViews', from: camera, to: 'd1' })),
     nextCursor: null,
   }),
   'GET /api/v1/types/{id}/versions/{version}': ({ params }) => ({

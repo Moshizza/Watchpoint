@@ -34,9 +34,9 @@ const routes: NonNullable<HarnessOptions['routes']> = {
     items:
       params['id'] === 'd1'
         ? [
-            { kind: 'cameraViews', fromId: 'c2', toId: 'd1' },
-            { kind: 'cameraViews', fromId: 'c3', toId: 'd1' },
-            { kind: 'controls', fromId: 'c1', toId: 'd1' },
+            { kind: 'cameraViews', from: 'c2', to: 'd1' },
+            { kind: 'cameraViews', from: 'c3', to: 'd1' },
+            { kind: 'controls', from: 'c1', to: 'd1' },
           ]
         : [],
     nextCursor: null,
