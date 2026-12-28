@@ -5,6 +5,13 @@ import type { RouteObject } from 'react-router';
  * How later parts of the operation UI (alarms, events, commands: UIO §7–§11) plug into the shell without editing it:
  * routes inside the shell, a bottom panel, extra tabs of the device page.
  */
+/** A moment that matters for a device. */
+export interface Moment {
+  at: string;
+  /** The time zone it is shown in; the one of the screen when it is absent. */
+  zone?: string | undefined;
+}
+
 export interface OperationExtension {
   /** Unique id, e.g. `alarms`. */
   id: string;
@@ -18,6 +25,8 @@ export interface OperationExtension {
   screens?: JournalLink[];
   /** Links a device offers where it is shown: its page, its card, the details of its alarm. */
   deviceActions?: (deviceId: string) => ReactNode;
+  /** What is shown of a device on its card and in the details of its alarm; `moment` is when that alarm was raised. */
+  deviceContext?: (deviceId: string, moment?: Moment) => ReactNode;
   /** Extra tabs of the device page (`Commands`, `Events`, `Alarms`). */
   deviceTabs?: DeviceTabExtension[];
   /**

@@ -4654,6 +4654,17 @@
       "full": "Plein écran",
       "leaveFull": "Quitter le plein écran",
       "clear": "Retirer de la case"
+    },
+    "recordingAt": "Enregistrement, {time}",
+    "recorded": "Enregistrement de {camera}",
+    "linked": {
+      "title": "Caméras",
+      "from": "Dès 10 s avant l’alarme",
+      "fromOf": "Dès 10 s avant l’alarme : {camera}",
+      "live": "Retour au direct",
+      "liveOf": "Retour au direct : {camera}",
+      "all": "Afficher les {count, number} caméras",
+      "error": "Les caméras liées n’ont pas pu être lues : {reason}"
     }
   }
 }
