@@ -85,8 +85,12 @@ test('E-022 draft, plain-language validation, publish, rollback', async () => {
   // The code editor is loaded when it is first shown: a click before that reaches nothing.
   await condition.locator('.monaco-editor').first().click();
   await expect(condition.locator('.monaco-editor.focused')).toHaveCount(1);
-  await page.keyboard.insertText('device.doorPosition.positin == "forced"');
   const problems = condition.getByTestId('cel-problems');
+  // The node says which attributes a door has: one that is mistyped is told from one that is there.
+  await page.keyboard.insertText('device.attributes.heldOpenAftr == null');
+  await expect(problems).toContainText(/Known attributes: \W*heldOpenAfter/);
+  await page.keyboard.press('Control+A');
+  await page.keyboard.insertText('device.doorPosition.positin == "forced"');
   await expect(problems).toContainText(/There is no property \W*doorPosition\.positin\W* here\./);
   await expect(problems).toContainText(/Did you mean \W*doorPosition\.position\W*\?/);
 

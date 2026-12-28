@@ -1167,6 +1167,7 @@
     },
     "target": {
       "empty": "Aucun équipement ne correspond à ce choix pour le moment.",
+      "unlimited": "Choisissez au moins un équipement, un emplacement, un type, une catégorie ou une étiquette. Pour tout le site, choisissez l'emplacement le plus haut.",
       "not_published": "Cet équipement n'est pas encore publié. Publiez-le d'abord, puis l'automatisation."
     },
     "identity": {

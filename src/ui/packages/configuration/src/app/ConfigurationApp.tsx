@@ -9,6 +9,9 @@ import { AlarmRuleEditor } from '../alarms/AlarmRuleEditor.tsx';
 import { AlarmRulesPage } from '../alarms/AlarmRulesList.tsx';
 import { alarmObjectTypes } from '../alarms/alarmTypes.ts';
 import { ProcedureEditor, ProceduresPage } from '../alarms/ProcedureEditor.tsx';
+import { AutomationEditor } from '../automations/AutomationEditor.tsx';
+import { AutomationsPage } from '../automations/AutomationsList.tsx';
+import { automationObjectType } from '../automations/automationTypes.ts';
 import { ConfigPage } from '../shared/ConfigPage.tsx';
 import type { ConfigObjectType } from '../shared/objectTypes.ts';
 import { configRoot, configSections, isConfigEditPermission, sectionOf } from '../shared/routes.ts';
@@ -94,6 +97,8 @@ const builtSections: RouteObject[] = [
   { path: 'config/alarm-rules/:id', element: <AlarmRuleEditor /> },
   { path: 'config/procedures', element: <ProceduresPage /> },
   { path: 'config/procedures/:id', element: <ProcedureEditor /> },
+  { path: 'config/automations', element: <AutomationsPage /> },
+  { path: 'config/automations/:id', element: <AutomationEditor /> },
   { path: 'config/notifications', element: <NotificationsPage /> },
   { path: 'config/notifications/channels/:id', element: <ChannelEditorPage /> },
   { path: 'config/notifications/contacts/:id', element: <ContactEditor /> },
@@ -126,6 +131,7 @@ const built = new Set([
   'integrations',
   'alarmRules',
   'procedures',
+  'automations',
   'notifications',
   'reportTemplates',
   'synoptics',
@@ -178,6 +184,7 @@ export function createConfigurationExtension(options: ConfigurationOptions = {})
     ...registryObjectTypes,
     connectionObjectType,
     ...alarmObjectTypes,
+    automationObjectType,
     channelObjectType,
     rosterObjectType,
     contactObjectType,
