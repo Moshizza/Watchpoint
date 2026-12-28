@@ -414,6 +414,150 @@ describe('clicks on a plan', () => {
     expect(screen.queryByRole('dialog', { name: 'Element details' })).toBeNull();
     app.unmount();
   });
+
+  const automation = (more: object = {}) => ({
+    id: 'a1',
+    name: { default: 'Night mode', translations: {} },
+    enabled: true,
+    canRun: true,
+    trigger: 'manual',
+    mayStart: true,
+    needsStepUp: false,
+    ...more,
+  });
+  const openAutomation = async (routes: Record<string, Handler>) => {
+    const button = {
+      id: 'n',
+      type: 'automationButton',
+      layer: 'l',
+      automation: 'a1',
+      text: { en: 'Night' },
+      parameters: { level: 2 },
+    };
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/synoptics/{id}': () => ({ version: 1, document: { ...document('Desk'), elements: [button] } }),
+      ...routes,
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    const press = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Night' }));
+      return within(await screen.findByRole('dialog', { name: 'Element details' }));
+    };
+    return { app, press };
+  };
+
+  it('SYN-U-338 an automation button asks first, and presses that follow each other start one run', async () => {
+    const bodies: { parameters: unknown; clientKey: string }[] = [];
+    let answer: () => unknown = () => problem(503, 'common.unavailable');
+    const { app, press } = await openAutomation({
+      'GET /api/v1/automations': () => [automation()],
+      'POST /api/v1/automations/{id}/start': async ({ request }) => {
+        bodies.push((await request.json()) as (typeof bodies)[number]);
+        return answer() as object;
+      },
+      'GET /api/v1/automation-runs/{id}': () => ({ run: { status: 'running', error: null } }),
+    });
+    let card = await press();
+    expect((await card.findByRole('heading')).textContent?.replaceAll(/[\u2068\u2069]/g, '')).toBe('Start Night mode?');
+    expect(bodies).toEqual([]);
+    // No answer: asked again it is the same start.
+    const start = () => card.getByRole('button', { name: 'Start' });
+    fireEvent.click(start());
+    fireEvent.click(start());
+    expect(await card.findByRole('alert')).toBeDefined();
+    answer = () => ({ run: 'run-1' });
+    fireEvent.click(start());
+    expect(await card.findByText('Started.')).toBeDefined();
+    expect(card.queryByRole('button', { name: 'Start' })).toBeNull();
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]?.parameters).toEqual({ level: 2 });
+    expect(bodies[1]?.clientKey).toBe(bodies[0]?.clientKey);
+    // Pressed on the plan once more it is another one, and is asked about again.
+    card = await press();
+    fireEvent.click(await card.findByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(bodies).toHaveLength(3));
+    expect(bodies[2]?.clientKey).not.toBe(bodies[0]?.clientKey);
+    app.unmount();
+  });
+
+  it.each([
+    ['skipped', 'aut.start.running', /was running already/],
+    ['skipped', 'aut.identity.missing_rights', /may not do this/],
+    ['queued', null, /waits for its turn/],
+    ['failed', 'aut.step.command_failed', /did not finish/],
+    ['succeeded', null, /^Started\.$/],
+  ])('SYN-U-340 what became of the start is said: %s, %s', async (status, error, words) => {
+    // Its log is written a moment after the answer.
+    let reads = 0;
+    const { app, press } = await openAutomation({
+      'GET /api/v1/automations': () => [automation()],
+      'POST /api/v1/automations/{id}/start': () => ({ run: 'run-1' }),
+      'GET /api/v1/automation-runs/{id}': () => {
+        reads += 1;
+        return reads === 1 ? problem(404, 'aut.run.not_found') : { run: { status, error } };
+      },
+    });
+    const card = await press();
+    const start = await card.findByRole('button', { name: 'Start' });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fireEvent.click(start);
+      expect(await card.findByText(/Waiting for the answer/)).toBeDefined();
+      expect(card.queryByText(/Started/)).toBeNull();
+      await waitFor(() => expect(reads).toBe(1));
+      await act(() => vi.advanceTimersByTimeAsync(1500));
+      expect(await card.findByText(words)).toBeDefined();
+      expect(card.queryByText(/[{}]/)).toBeNull();
+      const before = reads;
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+      // What waits is looked at again; the rest is known.
+      expect(reads > before).toBe(status === 'queued');
+    } finally {
+      vi.useRealTimers();
+    }
+    app.unmount();
+  });
+
+  it.each([
+    ['switched off', () => [automation({ enabled: false, mayStart: false })], /switched off/],
+    ['gone, or not seen', () => [], /not there/],
+    ['started by something else only', () => [automation({ trigger: 'schedule', mayStart: false })], /by hand/],
+    ['not fit to run', () => [automation({ canRun: false, mayStart: false })], /cannot run/],
+    ['not for this person', () => [automation({ mayStart: false })], /may not start/],
+    ['not even to be listed', () => problem(403, 'common.forbidden'), /may not start/],
+  ])('SYN-U-339 an automation that is %s cannot be started, and the card says why', async (_, list, why) => {
+    const { app, press } = await openAutomation({ 'GET /api/v1/automations': list });
+    const card = await press();
+    expect(await card.findByText(why)).toBeDefined();
+    expect(card.queryByRole('button', { name: 'Start' })).toBeNull();
+    app.unmount();
+  });
+
+  it('SYN-U-341 an automation that needs a proof starts only with a fresh one, and not when that is cancelled', async () => {
+    const bodies: unknown[] = [];
+    const { app, press } = await openAutomation({
+      'GET /api/v1/automations': () => [automation({ needsStepUp: true })],
+      'POST /api/v1/auth/step-up': () => ({ stepUpToken: 'proof', expiresAt: '2026-12-09T10:00:00Z' }),
+      'POST /api/v1/automations/{id}/start': async ({ request }) => {
+        bodies.push(await request.json());
+        return { run: 'run-1' };
+      },
+      'GET /api/v1/automation-runs/{id}': () => ({ run: { status: 'running', error: null } }),
+    });
+    const card = await press();
+    fireEvent.click(await card.findByRole('button', { name: 'Start' }));
+    await screen.findByTestId('step-up-secret');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByTestId('step-up-secret')).toBeNull());
+    expect(bodies).toEqual([]);
+    fireEvent.click(await card.findByRole('button', { name: 'Start' }));
+    fireEvent.change(await screen.findByTestId('step-up-secret'), { target: { value: 'secret' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    expect(await card.findByText('Started.')).toBeDefined();
+    expect(bodies).toEqual([expect.objectContaining({ stepUpToken: 'proof' })]);
+    app.unmount();
+  });
 });
 
 describe('keyboard and search', () => {

@@ -18,6 +18,7 @@ export const configPermissions = {
   integrationsView: 'config.integrations.view',
   registryView: 'config.registry.view',
   alarmsView: 'config.alarms.view',
+  automationsView: 'config.automations.view',
   notificationsView: 'config.notifications.view',
   notificationsEdit: 'config.notifications.edit',
   calendarsEdit: 'config.calendars.edit',
@@ -72,6 +73,12 @@ export const configSections: readonly ConfigSection[] = [
   { id: 'synoptics', group: 'synoptics', path: '/config/synoptics', visible: holds(configPermissions.synopticsView) },
   { id: 'alarmRules', group: 'alarms', path: '/config/alarm-rules', visible: holds(configPermissions.alarmsView) },
   { id: 'procedures', group: 'alarms', path: '/config/procedures', visible: holds(configPermissions.alarmsView) },
+  {
+    id: 'automations',
+    group: 'automations',
+    path: '/config/automations',
+    visible: holds(configPermissions.automationsView),
+  },
   {
     id: 'notifications',
     group: 'alarms',
