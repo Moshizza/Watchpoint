@@ -15,6 +15,7 @@ using Watchpoint.Automations.Internal.Trial;
 using Watchpoint.Automations.Internal.Storage;
 using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Events.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -69,7 +70,7 @@ public static class AutomationEndpoints
         automations.MapPost("/{id:guid}/start", StartAsync).RequirePermission(AutomationPermissions.Run).Produces<StartedDto>(StatusCodes.Status202Accepted).WithName("Automations_Start").WithSummary("Start an automation by hand");
         automations.MapPost("/{id:guid}/hook-secret", MakeHookSecretAsync).RequirePermission(AutomationPermissions.ConfigEdit).ConfigurationEndpoint().Produces<HookSecretDto>().WithName("Automations_MakeHookSecret")
             .WithSummary("Make the secret of a webhook, shown once; an older one counts no more");
-        automations.MapPost("/{id:guid}/test", Test).RequirePermission(AutomationPermissions.ConfigEdit).ConfigurationEndpoint().Heavy().Produces<TestDto>().WithName("Automations_Test")
+        automations.MapPost("/{id:guid}/test", TestAsync).RequirePermission(AutomationPermissions.ConfigEdit).ConfigurationEndpoint().Heavy().Produces<TestDto>().WithName("Automations_Test")
             .WithSummary("Go through an automation, published or not, without doing anything");
         automations.MapPost("/hooks/{id:guid}", TakeHookAsync).AllowAnonymous().WithMetadata(new RequestSizeLimitAttribute(AutomationHooks.MaxBody)).Produces(StatusCodes.Status202Accepted).WithName("Automations_Hook")
             .WithSummary("Start an automation from another system (signature validated)");
@@ -283,7 +284,8 @@ public static class AutomationEndpoints
     /// <param name="Document">The document to go through; without it the published one.</param>
     /// <param name="Trigger">The values of <c>trigger</c>: <c>device</c>, and what the trigger gives (<c>payload</c>, <c>parameters</c>, …).</param>
     /// <param name="Steps">What steps give, by step; the others do what they should.</param>
-    internal sealed record TestBody(JsonElement? Document, JsonElement? Trigger, IReadOnlyDictionary<string, TestStepBody>? Steps);
+    /// <param name="SampleRecordId">An event of the past that the caller may see, instead of <paramref name="Trigger"/>.</param>
+    internal sealed record TestBody(JsonElement? Document, JsonElement? Trigger, IReadOnlyDictionary<string, TestStepBody>? Steps, Guid? SampleRecordId = null);
 
     /// <summary>What a step gives in a dry run.</summary>
     /// <param name="Outcome"><c>succeeded</c>, <c>failed</c> or <c>timedOut</c>.</param>
@@ -377,12 +379,21 @@ public static class AutomationEndpoints
     /// <summary>A device a command would go to; without a name when the identity may not see it, or it does not exist.</summary>
     internal sealed record TestDeviceDto(Guid Id, string? Name, bool Refuses);
 
-    private static IResult Test(Guid id, TestBody? body, HttpContext http, [FromServices] DryRuns runs, CancellationToken ct) => HttpResults.From(
-        runs.Test(AutomationId.From(id), new TrialRequest(body?.Document is { ValueKind: not JsonValueKind.Null } document ? document : null, body?.Trigger,
-            (body?.Steps ?? new Dictionary<string, TestStepBody>()).ToDictionary(s => s.Key, s => new TrialAnswer(s.Value.Outcome, s.Value.Answer), StringComparer.Ordinal)),
-            http.CurrentUser().UserId, ct),
-        tested => ApiResults.Ok(new TestDto([.. tested.Problems.Select(p => new TestProblemDto(p.Severity == ProblemSeverity.Error ? "error" : "warning", p.Code, p.Args, p.Path))],
-            tested.Trial is { } trial ? ToDto(trial) : null)));
+    private static async Task<IResult> TestAsync(Guid id, TestBody? body, HttpContext http, [FromServices] DryRuns runs, [FromServices] IEventReader events, CancellationToken ct)
+    {
+        JournalEvent? sample = null;
+        if (body?.SampleRecordId is { } record && !(await events.FindAsync(http.CurrentUser(), record, ct).ConfigureAwait(false)).TryGetValue(out sample, out var error))
+        {
+            return HttpResults.Problem(error);
+        }
+
+        return HttpResults.From(
+            runs.Test(AutomationId.From(id), new TrialRequest(body?.Document is { ValueKind: not JsonValueKind.Null } document ? document : null, body?.Trigger,
+                (body?.Steps ?? new Dictionary<string, TestStepBody>()).ToDictionary(s => s.Key, s => new TrialAnswer(s.Value.Outcome, s.Value.Answer), StringComparer.Ordinal), sample),
+                http.CurrentUser().UserId, ct),
+            tested => ApiResults.Ok(new TestDto([.. tested.Problems.Select(p => new TestProblemDto(p.Severity == ProblemSeverity.Error ? "error" : "warning", p.Code, p.Args, p.Path))],
+                tested.Trial is { } trial ? ToDto(trial) : null)));
+    }
 
     private static TestRunDto ToDto(Trial trial) => new(Enum.Parse<RunStage>(trial.Status.ToString()), trial.Error, trial.Message, trial.StartedAt, trial.EndedAt,
         [.. trial.Steps.Select(s => new TestStepDto(s.Number, s.Id, s.StartedAt, s.EndedAt, s.Branch, s.Error, s.Cause, s.Values.ToDictionary(v => v.Key, v => FlowContext.TextOf(v.Value)),

@@ -4440,7 +4440,8 @@
         "trigger": "Ce qui la démarre",
         "variables": "Variables",
         "steps": "Étapes",
-        "running": "Exécution"
+        "running": "Exécution",
+        "test": "Essayer"
       },
       "general": {
         "enabled": "Activée",
@@ -4810,6 +4811,71 @@
         },
         "loose": "Rien ne mène à cette étape",
         "looseSteps": "Une exécution a un seul début, mais rien ne mène à ces étapes :"
+      },
+      "test": {
+        "text": "Un essai parcourt l’automatisation telle qu’elle est ici, même avant l’enregistrement. Il ne fait rien : aucune commande, alarme ou message n’est envoyé, et les attentes ne prennent pas de temps.",
+        "real": "Pour la voir avec de vrais appareils : faites-la agir sur un appareil de test dans un brouillon, publiez-la et démarrez-la à la main.",
+        "start": "La démarrer avec",
+        "byHand": "Des valeurs que je donne",
+        "noEvents": "Ces {days} derniers jours, aucun événement que vous pouvez voir n’aurait pu la démarrer.",
+        "events": "Événements des {days} derniers jours qui auraient pu la démarrer.",
+        "device": "Appareil qui la démarre",
+        "empty": "Vide",
+        "true": "Oui",
+        "false": "Non",
+        "whatIf": "Et si une étape donne autre chose ?",
+        "answerText": "Réponse à {step}",
+        "run": "Essayer",
+        "clear": "Retirer le résultat",
+        "outcomes": {
+          "succeeded": "Fonctionne",
+          "failed": "Échoue",
+          "timedOut": "Prend trop de temps",
+          "nobody": "Personne ne répond",
+          "asNow": "Selon l’état actuel des appareils",
+          "met": "Devient vrai à temps",
+          "text": "Quelqu’un répond…"
+        },
+        "answers": {
+          "yes": "Quelqu’un répond oui",
+          "no": "Quelqu’un répond non",
+          "option": "Quelqu’un répond « {option} »"
+        },
+        "outdated": "L’automatisation a été modifiée après cet essai.",
+        "cannotRun": "Elle ne peut pas s’exécuter ainsi :",
+        "warnings": "Elle peut s’exécuter, mais regardez ceci :",
+        "ended": "{status} après {after}",
+        "message": "Message : {text}",
+        "steps": "Ce que l’essai a fait",
+        "after": "après {time}",
+        "unfinished": "non terminée",
+        "more": "{count, plural, one {# étape de plus} other {# étapes de plus}}",
+        "failureAlarm": "Elle aurait déclenché une alarme à cause de son échec : {text}",
+        "effects": {
+          "command": "Enverrait {command} à {count, plural, =0 {aucun appareil} one {# appareil : {devices}} other {# appareils : {devices}}}.",
+          "refused": "{count, plural, one {# appareil la refuserait} other {# appareils la refuseraient}} : {devices}.",
+          "raiseAlarm": "Déclencherait l’alarme « {text} ».",
+          "message": "Enverrait le message « {text} ».",
+          "question": "Demanderait « {text} ».",
+          "startAutomation": "Démarrerait « {name} ».",
+          "priority": "Changerait la priorité de l’alarme.",
+          "comment": "Écrirait un commentaire à l’alarme.",
+          "close": "Fermerait l’alarme."
+        },
+        "assumed": {
+          "title": "Ce que l’essai a supposé",
+          "step": "Ces étapes donnent le résultat habituel, et personne ne répond aux questions : {steps}",
+          "triggerValue": "Ces valeurs étaient vides : {names}",
+          "triggerCondition": "La condition du démarrage est vraie.",
+          "calendar": "Ces calendriers n’existent pas, ils ne sont donc jamais actifs : {names}",
+          "deviceState": "Les appareils restent comme ils sont maintenant."
+        },
+        "marks": {
+          "done": "Essai : étape {number}, terminée{times, plural, one {} other {, # fois}}",
+          "failed": "Essai : étape {number}, échouée{times, plural, one {} other {, # fois}}",
+          "unfinished": "Essai : étape {number}, non terminée{times, plural, one {} other {, # fois}}"
+        },
+        "eventsUnread": "Les événements passés ne peuvent pas être lus : {reason}"
       }
     }
   },

@@ -133,6 +133,8 @@ export interface ScopeModel {
   events: string[];
   /** The fields an event of the types carries. */
   payloadOf(event: string): string[];
+  /** What a field of an event is, as the first type declares it. */
+  fieldOf(event: string, field: string): Record<string, unknown> | undefined;
 }
 
 /**
@@ -165,18 +167,17 @@ export function useScopeModel(scope: RuleScope): ScopeModel {
           definition.lineage.map((ref) => ref.id),
         ),
       );
+    const fieldsOf = (event: string) =>
+      inside.map((definition) => {
+        const declared = definition.events[event] as
+          { payload?: { properties?: Record<string, Record<string, unknown>> } } | undefined;
+        return declared?.payload?.properties ?? {};
+      });
     return {
       types: inside.map(typeInfoOf),
       events: [...new Set(inside.flatMap((definition) => Object.keys(definition.events)))].sort(),
-      payloadOf: (event) => [
-        ...new Set(
-          inside.flatMap((definition) => {
-            const declared = definition.events[event] as
-              { payload?: { properties?: Record<string, unknown> } } | undefined;
-            return Object.keys(declared?.payload?.properties ?? {});
-          }),
-        ),
-      ],
+      payloadOf: (event) => [...new Set(fieldsOf(event).flatMap((fields) => Object.keys(fields)))],
+      fieldOf: (event, field) => fieldsOf(event).find((fields) => fields[field] !== undefined)?.[field],
     };
     // `key` stands for the loaded definitions and the scope's filters.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -131,7 +131,7 @@ export function BatchPage() {
     refetchInterval: (q) => (q.state.data !== undefined && open(q.state.data) ? batchPollMs : false),
   });
   const batch = query.data;
-  const shown = useShown(batch?.changes);
+  const shown = useShown(batch?.changes ?? undefined);
   const act = async (action: () => Promise<unknown>) => {
     setError(undefined);
     try {

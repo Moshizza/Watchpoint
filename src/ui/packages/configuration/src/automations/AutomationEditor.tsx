@@ -1,7 +1,7 @@
 import { useT } from '@watchpoint/i18n';
 import { useTabs } from '@watchpoint/operation';
 import { Trash2 } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router';
 import type { RuleScope } from '../alarms/alarmApi.ts';
 import { AlarmField, DurationField, EditorSection } from '../alarms/alarmFields.tsx';
@@ -37,7 +37,9 @@ import {
 import { useAutomationModel, useIdentities } from './queries.ts';
 import { PlaceholderText } from './PlaceholderText.tsx';
 import { StepsSection } from './StepsSection.tsx';
-import { useHistory } from './useHistory.ts';
+import { TestPanel, type Tested } from './TestPanel.tsx';
+import { marksOf } from './trial.ts';
+import { same, useHistory } from './useHistory.ts';
 import { CommandResultForm, MaintenanceForm, ScheduleForm, WebhookSecret } from './TriggerParts.tsx';
 
 const has = (list: readonly string[], word: string) => list.includes(word);
@@ -522,13 +524,21 @@ function RunningForm(props: { parts: EditorParts }) {
   );
 }
 
-function AutomationForm(props: { parts: EditorParts; isNew: boolean }) {
+function AutomationForm(props: { id: string; parts: EditorParts; isNew: boolean }) {
   const t = useT('app');
   const history = useHistory(props.parts.value, props.parts.setValue);
   // Every change of this form can be undone.
   const parts: EditorParts = { ...props.parts, setValue: history.change };
   const document = parts.value;
   const { env } = useAutomationModel(document);
+  const mayTest = usePermission('config.automations.edit').allowed;
+  const [tested, setTested] = useState<Tested | undefined>(undefined);
+  // A save gives the same document back as another object.
+  const outdated = tested !== undefined && !same(tested.document, document);
+  const marks = useMemo(
+    () => (outdated || tested?.answer.run == null ? undefined : marksOf(tested.answer.run)),
+    [outdated, tested],
+  );
 
   // A new automation starts from a complete document that the user fills in.
   const empty = Object.keys(document).length === 0;
@@ -603,6 +613,7 @@ function AutomationForm(props: { parts: EditorParts; isNew: boolean }) {
         <FieldProblems messages={[...parts.messagesAt('/nodes'), ...parts.messagesUnder('/edges')]} />
         <StepsSection
           history={history}
+          marks={marks}
           flow={document}
           pointer=""
           parts={parts}
@@ -616,6 +627,11 @@ function AutomationForm(props: { parts: EditorParts; isNew: boolean }) {
       <EditorSection title={t('config.automations.sections.running')} testId="automation-running">
         <RunningForm parts={parts} />
       </EditorSection>
+      {mayTest ? (
+        <EditorSection title={t('config.automations.sections.test')} testId="automation-test">
+          <TestPanel id={props.id} document={document} tested={tested} outdated={outdated} onTested={setTested} />
+        </EditorSection>
+      ) : null}
     </div>
   );
 }
@@ -638,7 +654,7 @@ export function AutomationEditor() {
       isNew={isNew}
       readOnly={!canEdit}
     >
-      {(parts) => <AutomationForm parts={parts} isNew={isNew} />}
+      {(parts) => <AutomationForm id={id} parts={parts} isNew={isNew} />}
     </ObjectEditor>
   );
 }

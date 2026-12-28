@@ -227,8 +227,11 @@ describe('the runs of automations', () => {
     fireEvent.click(send);
     expect(await within(inbox).findByRole('alert')).toBeDefined();
     refuse = false;
+    const before = Date.now();
     fireEvent.click(send);
     expect(await screen.findByText('No automation asks you anything now.')).toBeDefined();
+    // Read at once, not a second after the refusal.
+    expect(Date.now() - before).toBeLessThan(800);
     expect(screen.queryByText(/question/, { selector: 'a' })).toBeNull();
     expect(sent).toEqual([
       ['1', 'yes'],

@@ -22,16 +22,19 @@ const tasksPath = '/api/v1/automation-tasks';
 /** The rows of the runs follow the log by up to a second, so what changed is read at once and until this many seconds after. */
 const readAgain = 2;
 
-/** Reads these again after a change, at most once a second however many changes come. */
-function useReadAfterChange(paths: readonly string[]): () => void {
+/**
+ * Reads these again after a change, at most once a second however many changes the live topics tell. What a person did
+ * (`own`) is read at once, also in that second: an answer that was refused and then taken would otherwise stay on the page.
+ */
+function useReadAfterChange(paths: readonly string[], own = false): () => void {
   const client = useQueryClient();
   const pending = useRef<{ left: number; timer?: ReturnType<typeof setTimeout> | undefined }>({ left: 0 });
   const key = paths.join(' ');
   useEffect(() => {
-    const own = pending.current;
+    const at = pending.current;
     return () => {
-      clearTimeout(own.timer);
-      own.timer = undefined;
+      clearTimeout(at.timer);
+      at.timer = undefined;
     };
   }, []);
   return useCallback(() => {
@@ -51,11 +54,14 @@ function useReadAfterChange(paths: readonly string[]): () => void {
       }, 1000);
     };
     pending.current.left = readAgain;
-    if (pending.current.timer === undefined) {
+    const waiting = pending.current.timer !== undefined;
+    if (own || !waiting) {
       read();
+    }
+    if (!waiting) {
       wait();
     }
-  }, [client, key]);
+  }, [client, key, own]);
 }
 
 export function useAutomations(enabled = true) {
@@ -134,7 +140,7 @@ export function useRun(id: string, live: LiveRuns) {
 }
 
 export function useRunControl(action: 'pause' | 'resume' | 'cancel') {
-  const changed = useReadAfterChange([runsPath, runPath]);
+  const changed = useReadAfterChange([runsPath, runPath], true);
   return useApiMutation<undefined>('POST', `${runPath}/${action}`, { onSettled: changed });
 }
 
@@ -153,7 +159,7 @@ export function useTasks(enabled: boolean) {
 }
 
 export function useAnswer() {
-  const changed = useReadAfterChange([tasksPath, runsPath, runPath]);
+  const changed = useReadAfterChange([tasksPath, runsPath, runPath], true);
   return useApiMutation<undefined>('POST', `${tasksPath}/{run}/{number}/answer`, { onSettled: changed });
 }
 

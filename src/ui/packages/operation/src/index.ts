@@ -40,3 +40,4 @@ export {
 } from './reports/model.ts';
 export { useTypesText } from './shared/names.ts';
 export { typeInfoOf, type TypeDefinition } from './shared/typeInfo.ts';
+export { useReason } from './automations/hooks.ts';

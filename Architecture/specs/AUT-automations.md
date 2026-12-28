@@ -434,7 +434,7 @@ The steps go through `IAutomationEffects` (the host connects it to ALM and NOT) 
 
 ## 8. Dry run (T8.01)
 
-`POST /api/v1/automations/{id}/test { document?, trigger?, steps? }` goes through a document that need not be published, or else the published automation, and says what
+`POST /api/v1/automations/{id}/test { document?, trigger? | sampleRecordId?, steps? }` goes through a document that need not be published, or else the published automation, and says what
 it would do.
 
 - **It cannot do anything.** What a run does next is decided by a function of its state and values (`RunLogic`); sending is outside of it. The dry run (`DryRun`) drives the
@@ -454,11 +454,13 @@ it would do.
   device it may not see is refused like one that does not exist.
 - **With real devices**: a draft whose target is a test device, published and started by hand. Then the log, the recovery and all rules of a run are there, which a test beside them would
   not have.
-- An event of the past as the trigger comes with the editor (T8.02), which has the list to choose from.
+- **An event of the past** as the start (`sampleRecordId`, T8.02), instead of `trigger`: the journal is read with the rights of the caller, and one they may not see is not found
+  (`events.not_found`). It must fit the start (its kind, its devices). It gives the time, kind, severity and fields it gave then; the device is looked up as it is now. A field with
+  personal data that the caller or the identity may not see stays empty, and the answer says so (`assumed`).
 
 ## 9. Editor (T8.02)
 
-**What stands** (parts 1, 2 and 4: the list and the editor, with the steps as a list or as a drawing). The end of this section is the goal of the later parts.
+**What stands** (parts 1, 2, 4 and 5: the list and the editor, with the steps as a list or as a drawing, and the test panel). The end of this section is the goal of the later parts.
 
 - `/config/automations`: every automation whose whole place the caller may see, with its state, what starts it, its place, and a mark when it cannot run; those only in the
   draft too. New and duplicated automations are **switched off**: a copy would otherwise do everything twice.
@@ -470,6 +472,10 @@ it would do.
 - **Times**: most schedules are a time of the day on some weekdays, chosen without cron; every other cron is written as such. The sun takes the coordinates of the place, else of the
   nearest place around it, else of the site, and keeps them. A calendar is given by its key until calendars have an API.
 - **Placeholders**: after `{{` the names known at that step are offered (§4.1): what the start gives, the variables, and the results of steps that may have run before it.
+- **Test panel** (§8), for who has `config.automations.edit`: it tests what stands in the editor, also before it is saved. The start is an event of the last 7 days (the newest 50
+  that fit its kinds, places and devices, and that the caller may see), or values by hand: the device, the parameters, and of the other values of `trigger` those the automation uses. For each step that
+  gets an answer from outside it can say another one. The result has the problems, the end, the steps with time, way, error and effect in words, and what was supposed. The list and
+  the drawing mark the steps and ways of the test. After a change of the automation the result says that it is old, and the marks go. The panel says how to try it with a real device.
 - **Webhook**: the editor shows the address and makes the secret (§6) of the **published** automation, after a proof; it is shown once and is never in the document.
 - **A way or a step with steps in it** is not lost by accident: a value of a `switch` or a way of a `parallel` is taken out only when it is empty, a step that holds others after a question.
 - **Steps as a list** (`flow.ts`): `edges` are read as a list, the ways of a decision indented below it, and each way says where it goes on when that is not the next step. A change
@@ -622,7 +628,6 @@ written under its id.
 | AUT-U-057 | Maintenance pause of non-safety automations |
 | AUT-U-058 | Dry run: side effects captured, own clock, trace → AUT-U-172…175 |
 | AUT-U-060 | Limits maxDuration/maxSteps enforced |
-| AUT-U-071…075 | Editor test panel: samples, dry-run, trace highlighting |
 | AUT-U-076…078 | Templates gallery and wizard instantiation |
 | AUT-I-001 | Fire evacuation template on simulator campus: doors opened and verified, cameras shown on wall workstation (Notice), notification sent → with the templates and `showOnScreens` |
 | AUT-I-002 | Kill the node during a run waiting 30 s → after restart the run resumes at the wait, no duplicate commands → AUT-I-011 (a run that waits for its command), AUT-U-128 (a wait) |
