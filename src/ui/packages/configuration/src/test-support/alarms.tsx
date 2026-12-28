@@ -282,7 +282,11 @@ export interface FakeMonaco {
   markers: Map<CelModel, CelMarker[]>;
 }
 
-/** A Monaco stand-in for jsdom: records what the CEL language registers and the markers set. */
+/**
+ * Monaco for tests without a browser. It keeps what it is given and shows none of it: no suggestions, hovers, colours or
+ * markers, no keys, and a text that is set all at once. Whether the real one shows them says only a real page: E-022 types
+ * an expression key by key and takes a suggestion.
+ */
 export function fakeMonaco(): FakeMonaco {
   const fake: Omit<FakeMonaco, 'load' | 'runtime'> = {
     editors: [],

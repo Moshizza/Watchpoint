@@ -47,7 +47,8 @@ export const loadMonaco: MonacoLoader = () => {
   loading ??= Promise.all([
     import('monaco-editor/editor/editor.api'),
     import('monaco-editor/editor/editor.worker?worker'),
-    import('monaco-editor/features/suggest/register'),
+    // `features/suggest/register` has the inline ones only, not the list.
+    import('monaco-editor/editor/contrib/suggest/browser/suggestController'),
     import('monaco-editor/features/hover/register'),
     import('monaco-editor/features/bracketMatching/register'),
   ]).then(([monaco, worker]) => {
