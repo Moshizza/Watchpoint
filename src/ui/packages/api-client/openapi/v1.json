@@ -1388,7 +1388,14 @@
         "operationId": "Events_Types",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDtoOfEventTypeInfo"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -1426,7 +1433,17 @@
         "operationId": "AlarmTemplates_List",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AlarmTemplateDto"
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -1482,7 +1499,17 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AvailableDto"
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -1520,7 +1547,14 @@
         "operationId": "History_Commands",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDtoOfHistoryCommandDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -3102,7 +3136,14 @@
         "operationId": "Audit_Query",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDtoOfEntryDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -3192,7 +3233,14 @@
         "operationId": "Audit_GetVerification",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDtoOfVerificationReport"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -3250,8 +3298,15 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -3307,7 +3362,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -3352,7 +3414,14 @@
         "operationId": "Events_Query",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDtoOfEventDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -3408,7 +3477,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -3468,8 +3544,15 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteAddedDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -3529,8 +3612,15 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -3646,8 +3736,15 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -3707,8 +3804,15 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -3824,8 +3928,15 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -3869,8 +3980,15 @@
         "summary": "Count what the next purge removes (job)",
         "operationId": "Privacy_PreviewPurge",
         "responses": {
-          "200": {
-            "description": "OK"
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -3915,7 +4033,17 @@
         "operationId": "Alarms_List",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AlarmDto"
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -3960,7 +4088,14 @@
         "operationId": "Alarms_Counters",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlarmCounters"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -4016,7 +4151,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetailDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -4077,7 +4219,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcknowledgedDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -4133,8 +4282,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -4206,8 +4355,8 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -4279,8 +4428,8 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -4336,8 +4485,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -4409,8 +4558,8 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -4466,8 +4615,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -4539,8 +4688,8 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -4620,8 +4769,8 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -4667,7 +4816,14 @@
         "operationId": "History_Alarms",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDtoOfHistoryAlarmDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -4723,7 +4879,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryAlarmDetailDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -4768,7 +4931,17 @@
         "operationId": "AlarmRules_List",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AlarmRule"
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -4826,8 +4999,15 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlarmRule"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -4873,7 +5053,17 @@
         "operationId": "AlarmRules_Problems",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AlarmRuleFault"
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -4929,7 +5119,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlarmRule"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -4999,7 +5196,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlarmRule"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -5053,8 +5257,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -5116,7 +5320,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlarmRuleValidation"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -5178,7 +5389,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScopePreview"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -5240,7 +5458,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConditionTest"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -5286,7 +5511,17 @@
         "operationId": "AlarmOverrides_List",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RuleOverride"
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -5344,8 +5579,15 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleOverride"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -5418,7 +5660,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleOverride"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -5472,8 +5721,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -5519,7 +5768,17 @@
         "operationId": "Procedures_List",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Procedure"
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -5577,8 +5836,15 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Procedure"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -5635,7 +5901,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Procedure"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -5705,7 +5978,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Procedure"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -5759,8 +6039,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -5806,7 +6086,14 @@
         "operationId": "AlarmSettings_Get",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -5865,7 +6152,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -8282,8 +8576,15 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -8319,7 +8620,14 @@
         "operationId": "Commands_List",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDtoOfCommandDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -8368,7 +8676,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommandDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -8416,8 +8731,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -8466,8 +8781,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -8532,8 +8847,8 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -8583,7 +8898,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -8647,8 +8969,15 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptedDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -21369,6 +21698,31 @@
   },
   "components": {
     "schemas": {
+      "AcceptedDto": {
+        "required": [
+          "id",
+          "isGroup",
+          "state",
+          "targetCount"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "isGroup": {
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CommandState"
+          },
+          "targetCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "AcknowledgeBody": {
         "required": [
           "ids"
@@ -21384,6 +21738,47 @@
               "type": "string",
               "format": "uuid"
             }
+          }
+        }
+      },
+      "AcknowledgedDto": {
+        "required": [
+          "results"
+        ],
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcknowledgedItemDto"
+            }
+          }
+        }
+      },
+      "AcknowledgedItemDto": {
+        "required": [
+          "id",
+          "ok",
+          "error"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RefusedDto"
+              }
+            ]
           }
         }
       },
@@ -21412,6 +21807,17 @@
             "format": "int32"
           }
         }
+      },
+      "ActorKind": {
+        "enum": [
+          "user",
+          "script",
+          "automation",
+          "integration",
+          "system",
+          "federation",
+          "alarmAction"
+        ]
       },
       "AddDiscoveredBody": {
         "required": [
@@ -21577,6 +21983,36 @@
           }
         }
       },
+      "AlarmCounters": {
+        "required": [
+          "active",
+          "unacknowledged",
+          "mine",
+          "byBand"
+        ],
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unacknowledged": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "mine": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "byBand": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        }
+      },
       "AlarmDisplay": {
         "type": "object",
         "properties": {
@@ -21612,6 +22048,202 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "AlarmDto": {
+        "required": [
+          "id",
+          "ruleId",
+          "ruleKey",
+          "device",
+          "state",
+          "priority",
+          "band",
+          "titleKey",
+          "titleArgs",
+          "raisedAt",
+          "lastOccurrenceAt",
+          "count",
+          "conditionActive",
+          "acknowledgedAt",
+          "acknowledgedBy",
+          "ownerUser",
+          "ownerGroup",
+          "shelvedUntil",
+          "procedureId",
+          "escalationLevel"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ruleId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ruleKey": {
+            "type": "string"
+          },
+          "device": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "band": {
+            "type": "string"
+          },
+          "titleKey": {
+            "type": "string"
+          },
+          "titleArgs": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "raisedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastOccurrenceAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "conditionActive": {
+            "type": "boolean"
+          },
+          "acknowledgedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "acknowledgedBy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "ownerUser": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "ownerGroup": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "shelvedUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "procedureId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "escalationLevel": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "removed": {
+            "type": "boolean",
+            "default": false
+          },
+          "louderSound": {
+            "type": "boolean",
+            "default": false
+          },
+          "acknowledgedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerUserName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ownerGroupName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "mayAcknowledge": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "AlarmId": {
+        "type": "string",
+        "description": "Identifier of a alarm (prefix `alm`).",
+        "format": "uuid"
+      },
+      "AlarmRights": {
+        "required": [
+          "acknowledge",
+          "comment",
+          "transfer",
+          "shelve",
+          "maxShelveSeconds",
+          "close",
+          "closeWithoutReport"
+        ],
+        "type": "object",
+        "properties": {
+          "acknowledge": {
+            "type": "boolean"
+          },
+          "comment": {
+            "type": "boolean"
+          },
+          "transfer": {
+            "type": "boolean"
+          },
+          "shelve": {
+            "type": "boolean"
+          },
+          "maxShelveSeconds": {
+            "type": "number",
+            "format": "double"
+          },
+          "close": {
+            "type": "boolean"
+          },
+          "closeWithoutReport": {
+            "type": "boolean"
           }
         }
       },
@@ -21730,10 +22362,110 @@
           }
         }
       },
+      "AlarmRuleFault": {
+        "required": [
+          "rule",
+          "problems"
+        ],
+        "type": "object",
+        "properties": {
+          "rule": {
+            "$ref": "#/components/schemas/AlarmRuleId"
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlarmRuleProblem"
+            }
+          }
+        }
+      },
       "AlarmRuleId": {
         "type": "string",
         "description": "Identifier of a alarm rule (prefix `arule`).",
         "format": "uuid"
+      },
+      "AlarmRuleProblem": {
+        "required": [
+          "code",
+          "path",
+          "args"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "args": {
+            "type": "object"
+          }
+        }
+      },
+      "AlarmRuleValidation": {
+        "required": [
+          "valid",
+          "problems"
+        ],
+        "type": "object",
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlarmRuleProblem"
+            }
+          }
+        }
+      },
+      "AlarmState": {
+        "enum": [
+          "active",
+          "acknowledged",
+          "activeResolved",
+          "resolved",
+          "shelved",
+          "closed"
+        ]
+      },
+      "AlarmTemplateDto": {
+        "required": [
+          "key",
+          "template",
+          "ruleId",
+          "installed",
+          "changed",
+          "dismissed"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "template": {
+            "$ref": "#/components/schemas/AlarmRule"
+          },
+          "ruleId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "installed": {
+            "type": "boolean"
+          },
+          "changed": {
+            "type": "boolean"
+          },
+          "dismissed": {
+            "type": "boolean"
+          }
+        }
       },
       "AnswerBody": {
         "required": [
@@ -21772,6 +22504,216 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "ApprovalDto": {
+        "required": [
+          "approvedBy",
+          "approvedByName",
+          "approvedAt",
+          "requestExpiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "approvedBy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "approvedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "approvedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "requestExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ArgumentRequirement": {
+        "required": [
+          "argument",
+          "value",
+          "effectiveRisk",
+          "requiresReason",
+          "requiresStepUp",
+          "requiresApproval"
+        ],
+        "type": "object",
+        "properties": {
+          "argument": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "effectiveRisk": {
+            "$ref": "#/components/schemas/Risk"
+          },
+          "requiresReason": {
+            "type": "boolean"
+          },
+          "requiresStepUp": {
+            "type": "boolean"
+          },
+          "requiresApproval": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AuditActor": {
+        "required": [
+          "kind",
+          "id",
+          "displayName",
+          "client",
+          "workstation",
+          "ipAddress",
+          "via"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ActorKind"
+          },
+          "id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "client": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AuditClientKind"
+              }
+            ]
+          },
+          "workstation": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ipAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "via": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AuditClientKind": {
+        "enum": [
+          "desktop",
+          "web",
+          "mobile",
+          "api",
+          null
+        ]
+      },
+      "AuditObjectRef": {
+        "required": [
+          "type",
+          "id"
+        ],
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "id": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "deleted": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AutomationId": {
+        "type": "string",
+        "description": "Identifier of a automation (prefix `auto`).",
+        "format": "uuid"
+      },
+      "AutomationRunId": {
+        "type": "string",
+        "description": "Identifier of a automation run (prefix `run`).",
+        "format": "uuid"
+      },
+      "AvailableDto": {
+        "required": [
+          "command",
+          "parameters",
+          "effectiveRisk",
+          "requiresReason",
+          "requiresStepUp",
+          "requiresApproval",
+          "batchable",
+          "byArgument"
+        ],
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "effectiveRisk": {
+            "$ref": "#/components/schemas/Risk"
+          },
+          "requiresReason": {
+            "type": "boolean"
+          },
+          "requiresStepUp": {
+            "type": "boolean"
+          },
+          "requiresApproval": {
+            "type": "boolean"
+          },
+          "batchable": {
+            "type": "boolean"
+          },
+          "byArgument": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArgumentRequirement"
+            }
           }
         }
       },
@@ -22151,6 +23093,15 @@
           null
         ]
       },
+      "ClientKind": {
+        "enum": [
+          "desktop",
+          "web",
+          "mobile",
+          "api"
+        ],
+        "description": "Client software kind (spec IDN §4, §6.1)."
+      },
       "CloseBody": {
         "required": [
           "report"
@@ -22252,6 +23203,405 @@
           }
         }
       },
+      "CommandDto": {
+        "required": [
+          "id",
+          "clientCommandId",
+          "groupId",
+          "deviceId",
+          "command",
+          "arguments",
+          "issuer",
+          "reason",
+          "effectiveRisk",
+          "priority",
+          "timeout",
+          "notBefore",
+          "expiresAt",
+          "approval",
+          "state",
+          "requestedAt",
+          "queuedAt",
+          "dispatchedAt",
+          "completedAt",
+          "verifiedAt",
+          "attempt",
+          "failure",
+          "issuerUserName"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientCommandId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "groupId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "deviceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "command": {
+            "type": "string"
+          },
+          "arguments": {
+            "type": "object",
+            "additionalProperties": {
+              "required": [
+                "k"
+              ],
+              "type": "object",
+              "properties": {
+                "k": {
+                  "enum": [
+                    "null",
+                    "bool",
+                    "int",
+                    "dec",
+                    "enum",
+                    "str",
+                    "ts",
+                    "dur",
+                    "geo",
+                    "list",
+                    "obj"
+                  ],
+                  "type": "string"
+                },
+                "v": { }
+              }
+            }
+          },
+          "issuer": {
+            "$ref": "#/components/schemas/CommandIssuer"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "effectiveRisk": {
+            "$ref": "#/components/schemas/Risk"
+          },
+          "priority": {
+            "$ref": "#/components/schemas/CommandPriority"
+          },
+          "timeout": {
+            "type": "string",
+            "format": "duration"
+          },
+          "notBefore": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approval": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ApprovalDto"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/CommandState"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "queuedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "dispatchedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "verifiedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "attempt": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FailureDto"
+              }
+            ]
+          },
+          "issuerUserName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "CommandGroupCounters": {
+        "required": [
+          "total",
+          "succeeded",
+          "failed",
+          "timedOut",
+          "verified",
+          "unverified",
+          "rejected",
+          "pending"
+        ],
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "succeeded": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "timedOut": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "verified": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unverified": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "rejected": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CommandIssuer": {
+        "required": [
+          "type"
+        ],
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/CommandIssuerUser"
+          },
+          {
+            "$ref": "#/components/schemas/CommandIssuerAutomation"
+          },
+          {
+            "$ref": "#/components/schemas/CommandIssuerScript"
+          },
+          {
+            "$ref": "#/components/schemas/CommandIssuerAlarmAction"
+          },
+          {
+            "$ref": "#/components/schemas/CommandIssuerFederation"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "user": "#/components/schemas/CommandIssuerUser",
+            "automation": "#/components/schemas/CommandIssuerAutomation",
+            "script": "#/components/schemas/CommandIssuerScript",
+            "alarmAction": "#/components/schemas/CommandIssuerAlarmAction",
+            "federation": "#/components/schemas/CommandIssuerFederation"
+          }
+        }
+      },
+      "CommandIssuerAlarmAction": {
+        "required": [
+          "alarmId",
+          "ruleId",
+          "identityId"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "alarmAction"
+            ],
+            "type": "string"
+          },
+          "alarmId": {
+            "$ref": "#/components/schemas/AlarmId"
+          },
+          "ruleId": {
+            "$ref": "#/components/schemas/AlarmRuleId"
+          },
+          "identityId": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "identity": {
+            "$ref": "#/components/schemas/UserId"
+          }
+        }
+      },
+      "CommandIssuerAutomation": {
+        "required": [
+          "automationId",
+          "runId",
+          "identityId"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "automation"
+            ],
+            "type": "string"
+          },
+          "automationId": {
+            "$ref": "#/components/schemas/AutomationId"
+          },
+          "runId": {
+            "$ref": "#/components/schemas/AutomationRunId"
+          },
+          "identityId": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "lifeSafety": {
+            "type": "boolean",
+            "default": false
+          },
+          "identity": {
+            "$ref": "#/components/schemas/UserId"
+          }
+        }
+      },
+      "CommandIssuerFederation": {
+        "required": [
+          "linkId",
+          "remoteUser",
+          "identityId"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "federation"
+            ],
+            "type": "string"
+          },
+          "linkId": {
+            "$ref": "#/components/schemas/FederationLinkId"
+          },
+          "remoteUser": {
+            "type": "string"
+          },
+          "identityId": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "identity": {
+            "$ref": "#/components/schemas/UserId"
+          }
+        }
+      },
+      "CommandIssuerScript": {
+        "required": [
+          "scriptId",
+          "identityId"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "script"
+            ],
+            "type": "string"
+          },
+          "scriptId": {
+            "$ref": "#/components/schemas/ScriptId"
+          },
+          "identityId": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "identity": {
+            "$ref": "#/components/schemas/UserId"
+          }
+        }
+      },
+      "CommandIssuerUser": {
+        "required": [
+          "userId",
+          "sessionId",
+          "clientKind",
+          "workstationId"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "user"
+            ],
+            "type": "string"
+          },
+          "userId": {
+            "$ref": "#/components/schemas/UserId"
+          },
+          "sessionId": {
+            "$ref": "#/components/schemas/SessionId"
+          },
+          "clientKind": {
+            "$ref": "#/components/schemas/ClientKind"
+          },
+          "workstationId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "identity": {
+            "$ref": "#/components/schemas/UserId"
+          }
+        }
+      },
       "CommandPath": {
         "type": "string"
       },
@@ -22262,6 +23612,22 @@
           "normal",
           "background",
           null
+        ]
+      },
+      "CommandState": {
+        "enum": [
+          "requested",
+          "rejected",
+          "awaitingApproval",
+          "queued",
+          "dispatched",
+          "succeeded",
+          "failed",
+          "timedOut",
+          "expired",
+          "cancelled",
+          "verified",
+          "unverified"
         ]
       },
       "CommentBody": {
@@ -22285,6 +23651,67 @@
             "items": {
               "type": "string",
               "format": "uuid"
+            }
+          }
+        }
+      },
+      "ConditionDiagnostic": {
+        "required": [
+          "severity",
+          "code",
+          "start",
+          "length",
+          "args"
+        ],
+        "type": "object",
+        "properties": {
+          "severity": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "length": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "args": {
+            "type": "object"
+          }
+        }
+      },
+      "ConditionTest": {
+        "required": [
+          "value",
+          "type",
+          "diagnostics"
+        ],
+        "type": "object",
+        "properties": {
+          "value": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/WpValue"
+              }
+            ]
+          },
+          "type": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "diagnostics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConditionDiagnostic"
             }
           }
         }
@@ -22799,6 +24226,47 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "DetailDto": {
+        "required": [
+          "alarm",
+          "rights",
+          "timeline"
+        ],
+        "type": "object",
+        "properties": {
+          "alarm": {
+            "$ref": "#/components/schemas/AlarmDto"
+          },
+          "rights": {
+            "$ref": "#/components/schemas/AlarmRights"
+          },
+          "timeline": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimelineDto"
+            }
+          },
+          "procedure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProcedureDto"
+              }
+            ]
+          },
+          "procedureAnswers": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ProcedureAnswer"
+            }
           }
         }
       },
@@ -23705,6 +25173,90 @@
           }
         }
       },
+      "EntryDto": {
+        "required": [
+          "id",
+          "chainId",
+          "sequence",
+          "occurredAt",
+          "recordedAt",
+          "action",
+          "actionLabel",
+          "outcome",
+          "severity",
+          "actor",
+          "objects",
+          "reason",
+          "details",
+          "correlationId"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "chainId": {
+            "type": "string"
+          },
+          "sequence": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recordedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "action": {
+            "type": "string"
+          },
+          "actionLabel": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "actor": {
+            "$ref": "#/components/schemas/AuditActor"
+          },
+          "objects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditObjectRef"
+            }
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "details": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonElement"
+              }
+            ]
+          },
+          "correlationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "EntryOperation": {
         "enum": [
           "create",
@@ -23830,8 +25382,147 @@
           }
         }
       },
+      "EventDto": {
+        "required": [
+          "id",
+          "sequence",
+          "kind",
+          "category",
+          "severity",
+          "sourceTime",
+          "receivedTime",
+          "source",
+          "origin",
+          "originId",
+          "payload",
+          "title",
+          "masked",
+          "personalDataFields"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sequence": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "sourceTime": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "receivedTime": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SourceDto"
+              }
+            ]
+          },
+          "origin": {
+            "type": "string"
+          },
+          "originId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": {
+              "required": [
+                "k"
+              ],
+              "type": "object",
+              "properties": {
+                "k": {
+                  "enum": [
+                    "null",
+                    "bool",
+                    "int",
+                    "dec",
+                    "enum",
+                    "str",
+                    "ts",
+                    "dur",
+                    "geo",
+                    "list",
+                    "obj"
+                  ],
+                  "type": "string"
+                },
+                "v": { }
+              }
+            }
+          },
+          "title": {
+            "$ref": "#/components/schemas/TitleDto"
+          },
+          "masked": {
+            "type": "boolean"
+          },
+          "personalDataFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "EventPath": {
         "type": "string"
+      },
+      "EventTypeInfo": {
+        "required": [
+          "kind",
+          "source",
+          "severity",
+          "titleKey",
+          "typeId"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "titleKey": {
+            "type": "string"
+          },
+          "typeId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
       },
       "ExchangeBody": {
         "required": [
@@ -24090,6 +25781,58 @@
           }
         }
       },
+      "FailureCategory": {
+        "enum": [
+          "unreachable",
+          "authenticationFailed",
+          "incompatibleVersion",
+          "vendorLicenceMissing",
+          "tlsError",
+          "invalidSettings",
+          "deviceOffline",
+          "connectionDown",
+          "refusedBySystem",
+          "invalidState",
+          "notSupported",
+          "timeout",
+          "conflict",
+          "internalError"
+        ]
+      },
+      "FailureDto": {
+        "required": [
+          "category",
+          "messageKey",
+          "args",
+          "vendorCode"
+        ],
+        "type": "object",
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/FailureCategory"
+          },
+          "messageKey": {
+            "type": "string"
+          },
+          "args": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "vendorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "FederationLinkId": {
+        "type": "string",
+        "description": "Identifier of a federation link (prefix `fed`).",
+        "format": "uuid"
+      },
       "FileDto": {
         "required": [
           "id",
@@ -24329,6 +26072,89 @@
           "resetMfa"
         ]
       },
+      "GroupChildDto": {
+        "required": [
+          "deviceId",
+          "commandId",
+          "state"
+        ],
+        "type": "object",
+        "properties": {
+          "deviceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "commandId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CommandState"
+          }
+        }
+      },
+      "GroupDto": {
+        "required": [
+          "id",
+          "command",
+          "issuer",
+          "requestedAt",
+          "counters",
+          "children",
+          "retryOf",
+          "completedAt",
+          "issuerUserName"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "command": {
+            "type": "string"
+          },
+          "issuer": {
+            "$ref": "#/components/schemas/CommandIssuer"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "counters": {
+            "$ref": "#/components/schemas/CommandGroupCounters"
+          },
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupChildDto"
+            }
+          },
+          "retryOf": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "completedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "issuerUserName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "HealthStateDto": {
         "required": [
           "connectivity",
@@ -24367,6 +26193,348 @@
               "string"
             ],
             "format": "date-time"
+          }
+        }
+      },
+      "HistoryAlarmDetailDto": {
+        "required": [
+          "alarm",
+          "timeline"
+        ],
+        "type": "object",
+        "properties": {
+          "alarm": {
+            "$ref": "#/components/schemas/HistoryAlarmDto"
+          },
+          "timeline": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimelineDto"
+            }
+          }
+        }
+      },
+      "HistoryAlarmDto": {
+        "required": [
+          "id",
+          "raisedAt",
+          "ruleId",
+          "ruleKey",
+          "ruleName",
+          "device",
+          "sourceName",
+          "locationId",
+          "state",
+          "priority",
+          "band",
+          "initialPriority",
+          "count",
+          "lastOccurrenceAt",
+          "acknowledgedAt",
+          "acknowledgedBy",
+          "acknowledgedByName",
+          "resolvedAt",
+          "closedAt",
+          "closedBy",
+          "closedByName",
+          "report",
+          "escalationLevel",
+          "falseAlarm"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "raisedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "ruleId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ruleKey": {
+            "type": "string"
+          },
+          "ruleName": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedName"
+              }
+            ]
+          },
+          "device": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "sourceName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AlarmState"
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "band": {
+            "type": "string"
+          },
+          "initialPriority": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lastOccurrenceAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "acknowledgedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "acknowledgedBy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "acknowledgedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "resolvedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "closedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "closedBy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "closedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "report": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "escalationLevel": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "falseAlarm": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
+      },
+      "HistoryCommandDto": {
+        "required": [
+          "id",
+          "groupId",
+          "deviceId",
+          "deviceName",
+          "command",
+          "arguments",
+          "issuer",
+          "reason",
+          "effectiveRisk",
+          "priority",
+          "state",
+          "requestedAt",
+          "queuedAt",
+          "dispatchedAt",
+          "completedAt",
+          "verifiedAt",
+          "attempt",
+          "approvedBy",
+          "approvedByName",
+          "failure",
+          "rejection",
+          "issuerUserName"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "groupId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "deviceId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "deviceName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "command": {
+            "type": "string"
+          },
+          "arguments": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "issuer": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "effectiveRisk": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Risk"
+              }
+            ]
+          },
+          "priority": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CommandPriority"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/CommandState"
+          },
+          "requestedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "queuedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "dispatchedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "completedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "verifiedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "attempt": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "approvedBy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "approvedByName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/FailureDto"
+              }
+            ]
+          },
+          "rejection": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RejectionDto"
+              }
+            ]
+          },
+          "issuerUserName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -24576,6 +26744,90 @@
             }
           }
         }
+      },
+      "JobDto": {
+        "required": [
+          "jobId",
+          "kind",
+          "status",
+          "progress",
+          "progressMessageKey",
+          "result",
+          "error",
+          "startedAt",
+          "finishedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "progress": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "progressMessageKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "result": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonElement"
+              }
+            ]
+          },
+          "error": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JobErrorDto"
+              }
+            ]
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        },
+        "description": "JSON shape of a job (spec API §5.6)."
+      },
+      "JobErrorDto": {
+        "required": [
+          "code",
+          "messageKey"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "messageKey": {
+            "type": "string"
+          }
+        },
+        "description": "The error of a failed job."
       },
       "JoinAnswerDto": {
         "required": [
@@ -25351,6 +27603,11 @@
           }
         }
       },
+      "LocationId": {
+        "type": "string",
+        "description": "Identifier of a location (prefix `loc`).",
+        "format": "uuid"
+      },
       "LocationKind": {
         "enum": [
           "site",
@@ -25557,6 +27814,18 @@
           },
           "helpKey": {
             "type": "string"
+          }
+        }
+      },
+      "NoteAddedDto": {
+        "required": [
+          "id"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -25785,6 +28054,30 @@
           "disabled"
         ]
       },
+      "PageDtoOfCommandDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CommandDto"
+            },
+            "description": "The items."
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The cursor of the next page, `null` on the last page."
+          }
+        },
+        "description": "A page of items (README §6.1)."
+      },
       "PageDtoOfCustomFieldDefinition": {
         "required": [
           "items",
@@ -25905,6 +28198,126 @@
         },
         "description": "A page of items (README §6.1)."
       },
+      "PageDtoOfEntryDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntryDto"
+            },
+            "description": "The items."
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The cursor of the next page, `null` on the last page."
+          }
+        },
+        "description": "A page of items (README §6.1)."
+      },
+      "PageDtoOfEventDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventDto"
+            },
+            "description": "The items."
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The cursor of the next page, `null` on the last page."
+          }
+        },
+        "description": "A page of items (README §6.1)."
+      },
+      "PageDtoOfEventTypeInfo": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventTypeInfo"
+            },
+            "description": "The items."
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The cursor of the next page, `null` on the last page."
+          }
+        },
+        "description": "A page of items (README §6.1)."
+      },
+      "PageDtoOfHistoryAlarmDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryAlarmDto"
+            },
+            "description": "The items."
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The cursor of the next page, `null` on the last page."
+          }
+        },
+        "description": "A page of items (README §6.1)."
+      },
+      "PageDtoOfHistoryCommandDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryCommandDto"
+            },
+            "description": "The items."
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The cursor of the next page, `null` on the last page."
+          }
+        },
+        "description": "A page of items (README §6.1)."
+      },
       "PageDtoOfLocationDto": {
         "required": [
           "items",
@@ -26012,6 +28425,30 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/TypeSummaryDto"
+            },
+            "description": "The items."
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The cursor of the next page, `null` on the last page."
+          }
+        },
+        "description": "A page of items (README §6.1)."
+      },
+      "PageDtoOfVerificationReport": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VerificationReport"
             },
             "description": "The items."
           },
@@ -26193,6 +28630,49 @@
           }
         }
       },
+      "ProcedureAnswer": {
+        "required": [
+          "value"
+        ],
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "falseAlarm": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "ProcedureDto": {
+        "required": [
+          "id",
+          "name",
+          "steps",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "$ref": "#/components/schemas/LocalizedName"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProcedureStepDto"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "ProcedureId": {
         "type": [
           "null",
@@ -26222,6 +28702,50 @@
             "type": "boolean"
           },
           "parameters": { },
+          "branches": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Branch"
+            }
+          }
+        }
+      },
+      "ProcedureStepDto": {
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "mandatory",
+          "parameters",
+          "branches"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "$ref": "#/components/schemas/LocalizedName"
+          },
+          "mandatory": {
+            "type": "boolean"
+          },
+          "parameters": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonElement"
+              }
+            ]
+          },
           "branches": {
             "type": [
               "null",
@@ -26835,6 +29359,39 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "RefusedDto": {
+        "required": [
+          "code",
+          "args"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "args": {
+            "type": "object"
+          }
+        }
+      },
+      "RejectionDto": {
+        "required": [
+          "code",
+          "args"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "args": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         }
       },
@@ -28021,6 +30578,53 @@
           }
         }
       },
+      "ScopePreview": {
+        "required": [
+          "count",
+          "sample"
+        ],
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sample": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScopePreviewDevice"
+            }
+          }
+        }
+      },
+      "ScopePreviewDevice": {
+        "required": [
+          "id",
+          "name",
+          "type",
+          "location"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/DeviceId"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "location": {
+            "$ref": "#/components/schemas/LocationId"
+          }
+        }
+      },
+      "ScriptId": {
+        "type": "string",
+        "description": "Identifier of a script (prefix `scr`).",
+        "format": "uuid"
+      },
       "SemVersion": {
         "type": "string"
       },
@@ -28289,6 +30893,11 @@
             "format": "int64"
           }
         }
+      },
+      "SessionId": {
+        "type": "string",
+        "description": "Identifier of a session (prefix `ses`).",
+        "format": "uuid"
       },
       "SettingsDto": {
         "required": [
@@ -28597,6 +31206,66 @@
           "none"
         ],
         "default": "startTls"
+      },
+      "SourceDto": {
+        "required": [
+          "entityId",
+          "isServer",
+          "displayName",
+          "typeId",
+          "locationId",
+          "locationNames",
+          "serverId",
+          "tagKeys"
+        ],
+        "type": "object",
+        "properties": {
+          "entityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "isServer": {
+            "type": "boolean"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "typeId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "locationId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "locationNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "serverId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "tagKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       },
       "StartBody": {
         "required": [
@@ -29321,6 +31990,88 @@
           }
         }
       },
+      "TimelineDto": {
+        "required": [
+          "time",
+          "recordId",
+          "kind",
+          "actorUser",
+          "actorUserName",
+          "actorSession",
+          "clientKind",
+          "actorWorkstationName",
+          "actorWorkstationVerified",
+          "body"
+        ],
+        "type": "object",
+        "properties": {
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recordId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "actorUser": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "actorUserName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "actorSession": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "clientKind": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int16"
+          },
+          "actorWorkstationName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "actorWorkstationVerified": {
+            "type": "boolean"
+          },
+          "body": {
+            "$ref": "#/components/schemas/JsonElement"
+          }
+        }
+      },
+      "TitleDto": {
+        "required": [
+          "key",
+          "args"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "args": {
+            "type": "object"
+          }
+        }
+      },
       "TlsSettings": {
         "type": "object",
         "properties": {
@@ -29727,10 +32478,8 @@
         }
       },
       "UserId": {
-        "type": [
-          "null",
-          "string"
-        ],
+        "type": "string",
+        "description": "Identifier of a user (prefix `usr`).",
         "format": "uuid"
       },
       "UserNotificationSettings": {
@@ -29789,6 +32538,77 @@
               "integer"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "VerificationIssue": {
+        "required": [
+          "kind",
+          "sequence",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/VerificationIssueKind"
+          },
+          "sequence": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "VerificationIssueKind": {
+        "enum": [
+          "hashMismatch",
+          "sequenceGap",
+          "checkpointMismatch",
+          "checkpointSignatureInvalid",
+          "missingAfterCheckpoint"
+        ]
+      },
+      "VerificationReport": {
+        "required": [
+          "chainId",
+          "from",
+          "to",
+          "recordsChecked",
+          "valid",
+          "issues",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "chainId": {
+            "type": "string"
+          },
+          "from": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "to": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "recordsChecked": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "valid": {
+            "type": "boolean"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VerificationIssue"
+            }
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },

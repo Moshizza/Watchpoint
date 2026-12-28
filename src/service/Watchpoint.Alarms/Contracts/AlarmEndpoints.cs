@@ -186,7 +186,7 @@ public static class AlarmEndpoints
 
         endpoints.MapGet("/api/v1/alarm-rule-templates", async (IEnumerable<IAlarmRuleTemplateSource> sources, AlarmRuleService s, TemplateStates states, HttpContext h) =>
                 Results.Json(Templates(sources, s, await states.GetAsync(h.RequestAborted).ConfigureAwait(false)), ApiJson.Options))
-            .RequirePermission(AlarmPermissions.ConfigView).WithTags("Alarm rules").Produces<IReadOnlyList<TemplateDto>>().WithName("AlarmTemplates_List").WithSummary("Rule templates with their installed, dismissed and changed-since-installation flags");
+            .RequirePermission(AlarmPermissions.ConfigView).WithTags("Alarm rules").Produces<IReadOnlyList<AlarmTemplateDto>>().WithName("AlarmTemplates_List").WithSummary("Rule templates with their installed, dismissed and changed-since-installation flags");
 
         var settings = endpoints.MapGroup("/api/v1/alarm-settings").WithTags("Alarm rules");
         settings.MapGet("/", (PriorityBands bands) => HttpResults.Versioned(new SettingsDto([.. bands.Bands]), bands.Version))
@@ -228,7 +228,7 @@ public static class AlarmEndpoints
     /// <param name="Installed">A site rule exists.</param>
     /// <param name="Changed">The template changed since its site rule was created (the rule is not modified).</param>
     /// <param name="Dismissed">A user deleted the site rule: the template is not installed again.</param>
-    internal sealed record TemplateDto(string Key, AlarmRule Template, Guid? RuleId, bool Installed, bool Changed, bool Dismissed);
+    internal sealed record AlarmTemplateDto(string Key, AlarmRule Template, Guid? RuleId, bool Installed, bool Changed, bool Dismissed);
 
     /// <summary>A timeline entry of the history, with the names of the actor and of the session's workstation as they are now, or what the client called
     /// its workstation then, not verified.</summary>
@@ -249,13 +249,13 @@ public static class AlarmEndpoints
     internal sealed record DetailDto(AlarmDto Alarm, AlarmRights Rights, IReadOnlyList<TimelineDto> Timeline, Internal.Procedures.ProcedureDto? Procedure = null,
         IReadOnlyDictionary<string, ProcedureAnswer>? ProcedureAnswers = null);
 
-    private static IReadOnlyList<TemplateDto> Templates(IEnumerable<IAlarmRuleTemplateSource> sources, AlarmRuleService rules, IReadOnlyDictionary<string, TemplateState> states)
+    private static IReadOnlyList<AlarmTemplateDto> Templates(IEnumerable<IAlarmRuleTemplateSource> sources, AlarmRuleService rules, IReadOnlyDictionary<string, TemplateState> states)
     {
         var installed = rules.List();
         return [.. sources.SelectMany(s => s.Templates).Select(t =>
         {
             var rule = installed.FirstOrDefault(r => r.TemplateKey == t.Key);
-            return new TemplateDto(t.Key, t, rule?.Id.Value, rule is not null, rule is not null && TemplateStates.Changed(states, t),
+            return new AlarmTemplateDto(t.Key, t, rule?.Id.Value, rule is not null, rule is not null && TemplateStates.Changed(states, t),
                 states.GetValueOrDefault(t.Key)?.Dismissed == true);
         })];
     }

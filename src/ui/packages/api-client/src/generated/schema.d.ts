@@ -5270,8 +5270,25 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AcceptedDto: {
+            /** Format: uuid */
+            id: string;
+            isGroup: boolean;
+            state: components["schemas"]["CommandState"];
+            /** Format: int32 */
+            targetCount: number;
+        };
         AcknowledgeBody: {
             ids: null | string[];
+        };
+        AcknowledgedDto: {
+            results: components["schemas"]["AcknowledgedItemDto"][];
+        };
+        AcknowledgedItemDto: {
+            /** Format: uuid */
+            id: string;
+            ok: boolean;
+            error: null | components["schemas"]["RefusedDto"];
         };
         AcknowledgeRemovalBody: {
             reason: null | string;
@@ -5280,6 +5297,8 @@ export interface components {
             /** Format: int32 */
             generation: number;
         };
+        /** @enum {unknown} */
+        ActorKind: "user" | "script" | "automation" | "integration" | "system" | "federation" | "alarmAction";
         AddDiscoveredBody: {
             /** Format: uuid */
             connectionId: string;
@@ -5321,12 +5340,85 @@ export interface components {
             userGroups: unknown[];
             workstations: unknown[];
         };
+        AlarmCounters: {
+            /** Format: int32 */
+            active: number;
+            /** Format: int32 */
+            unacknowledged: number;
+            /** Format: int32 */
+            mine: number;
+            byBand: {
+                [key: string]: number;
+            };
+        };
         AlarmDisplay: {
             sound?: null | string;
             popup?: null | boolean;
             color?: null | string;
             titleKey?: null | string;
             titleArgs?: null | string[];
+        };
+        AlarmDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            ruleId: string;
+            ruleKey: string;
+            /** Format: uuid */
+            device: null | string;
+            state: string;
+            /** Format: int32 */
+            priority: number;
+            band: string;
+            titleKey: string;
+            titleArgs: {
+                [key: string]: string;
+            };
+            /** Format: date-time */
+            raisedAt: string;
+            /** Format: date-time */
+            lastOccurrenceAt: string;
+            /** Format: int32 */
+            count: number;
+            conditionActive: boolean;
+            /** Format: date-time */
+            acknowledgedAt: null | string;
+            /** Format: uuid */
+            acknowledgedBy: null | string;
+            /** Format: uuid */
+            ownerUser: null | string;
+            /** Format: uuid */
+            ownerGroup: null | string;
+            /** Format: date-time */
+            shelvedUntil: null | string;
+            /** Format: uuid */
+            procedureId: null | string;
+            /** Format: int32 */
+            escalationLevel: number;
+            /** @default false */
+            removed: boolean;
+            /** @default false */
+            louderSound: boolean;
+            acknowledgedByName?: null | string;
+            ownerUserName?: null | string;
+            ownerGroupName?: null | string;
+            /** @default false */
+            mayAcknowledge: boolean;
+        };
+        /**
+         * Format: uuid
+         * @description Identifier of a alarm (prefix `alm`).
+         */
+        AlarmId: string;
+        AlarmRights: {
+            acknowledge: boolean;
+            comment: boolean;
+            transfer: boolean;
+            shelve: boolean;
+            /** Format: double */
+            maxShelveSeconds: number;
+            close: boolean;
+            closeWithoutReport: boolean;
         };
         AlarmRule: {
             id: components["schemas"]["AlarmRuleId"];
@@ -5357,11 +5449,35 @@ export interface components {
             /** Format: int64 */
             version?: number;
         };
+        AlarmRuleFault: {
+            rule: components["schemas"]["AlarmRuleId"];
+            problems: components["schemas"]["AlarmRuleProblem"][];
+        };
         /**
          * Format: uuid
          * @description Identifier of a alarm rule (prefix `arule`).
          */
         AlarmRuleId: string;
+        AlarmRuleProblem: {
+            code: string;
+            path: string;
+            args: Record<string, never>;
+        };
+        AlarmRuleValidation: {
+            valid: boolean;
+            problems: components["schemas"]["AlarmRuleProblem"][];
+        };
+        /** @enum {unknown} */
+        AlarmState: "active" | "acknowledged" | "activeResolved" | "resolved" | "shelved" | "closed";
+        AlarmTemplateDto: {
+            key: string;
+            template: components["schemas"]["AlarmRule"];
+            /** Format: uuid */
+            ruleId: null | string;
+            installed: boolean;
+            changed: boolean;
+            dismissed: boolean;
+        };
         AnswerBody: {
             value: null | string;
             falseAlarm: null | boolean;
@@ -5370,6 +5486,62 @@ export interface components {
             /** Format: uuid */
             previewId: string;
             reason: null | string;
+        };
+        ApprovalDto: {
+            /** Format: uuid */
+            approvedBy: null | string;
+            approvedByName: null | string;
+            /** Format: date-time */
+            approvedAt: null | string;
+            /** Format: date-time */
+            requestExpiresAt: string;
+        };
+        ArgumentRequirement: {
+            argument: string;
+            value: string;
+            effectiveRisk: components["schemas"]["Risk"];
+            requiresReason: boolean;
+            requiresStepUp: boolean;
+            requiresApproval: boolean;
+        };
+        AuditActor: {
+            kind: components["schemas"]["ActorKind"];
+            /** Format: uuid */
+            id: null | string;
+            displayName: string;
+            client: null | components["schemas"]["AuditClientKind"];
+            workstation: null | string;
+            ipAddress: null | string;
+            via: null | string;
+        };
+        /** @enum {unknown} */
+        AuditClientKind: "desktop" | "web" | "mobile" | "api" | null;
+        AuditObjectRef: {
+            type: string;
+            /** Format: uuid */
+            id: null | string;
+            label?: null | string;
+            deleted?: boolean;
+        };
+        /**
+         * Format: uuid
+         * @description Identifier of a automation (prefix `auto`).
+         */
+        AutomationId: string;
+        /**
+         * Format: uuid
+         * @description Identifier of a automation run (prefix `run`).
+         */
+        AutomationRunId: string;
+        AvailableDto: {
+            command: string;
+            parameters: components["schemas"]["JsonElement"];
+            effectiveRisk: components["schemas"]["Risk"];
+            requiresReason: boolean;
+            requiresStepUp: boolean;
+            requiresApproval: boolean;
+            batchable: boolean;
+            byArgument: components["schemas"]["ArgumentRequirement"][];
         };
         BackgroundRequest: {
             /** Format: uuid */
@@ -5469,6 +5641,11 @@ export interface components {
         };
         /** @enum {unknown} */
         ChannelKind: "email" | "sms" | "webhook" | "push" | null;
+        /**
+         * @description Client software kind (spec IDN §4, §6.1).
+         * @enum {unknown}
+         */
+        ClientKind: "desktop" | "web" | "mobile" | "api";
         CloseBody: {
             report: null | string;
         };
@@ -5496,12 +5673,132 @@ export interface components {
             batchable: boolean;
             expectedEffect: null | components["schemas"]["ExpectedEffect"];
         };
+        CommandDto: {
+            /** Format: uuid */
+            id: string;
+            clientCommandId: null | string;
+            /** Format: uuid */
+            groupId: null | string;
+            /** Format: uuid */
+            deviceId: string;
+            command: string;
+            arguments: {
+                [key: string]: {
+                    /** @enum {string} */
+                    k: "null" | "bool" | "int" | "dec" | "enum" | "str" | "ts" | "dur" | "geo" | "list" | "obj";
+                    v?: unknown;
+                };
+            };
+            issuer: components["schemas"]["CommandIssuer"];
+            reason: null | string;
+            effectiveRisk: components["schemas"]["Risk"];
+            priority: components["schemas"]["CommandPriority"];
+            /** Format: duration */
+            timeout: string;
+            /** Format: date-time */
+            notBefore: null | string;
+            /** Format: date-time */
+            expiresAt: string;
+            approval: null | components["schemas"]["ApprovalDto"];
+            state: components["schemas"]["CommandState"];
+            /** Format: date-time */
+            requestedAt: string;
+            /** Format: date-time */
+            queuedAt: null | string;
+            /** Format: date-time */
+            dispatchedAt: null | string;
+            /** Format: date-time */
+            completedAt: null | string;
+            /** Format: date-time */
+            verifiedAt: null | string;
+            /** Format: int32 */
+            attempt: number;
+            failure: null | components["schemas"]["FailureDto"];
+            issuerUserName: null | string;
+        };
+        CommandGroupCounters: {
+            /** Format: int32 */
+            total: number;
+            /** Format: int32 */
+            succeeded: number;
+            /** Format: int32 */
+            failed: number;
+            /** Format: int32 */
+            timedOut: number;
+            /** Format: int32 */
+            verified: number;
+            /** Format: int32 */
+            unverified: number;
+            /** Format: int32 */
+            rejected: number;
+            /** Format: int32 */
+            pending: number;
+        };
+        CommandIssuer: components["schemas"]["CommandIssuerUser"] | components["schemas"]["CommandIssuerAutomation"] | components["schemas"]["CommandIssuerScript"] | components["schemas"]["CommandIssuerAlarmAction"] | components["schemas"]["CommandIssuerFederation"];
+        CommandIssuerAlarmAction: {
+            /** @enum {string} */
+            type?: "alarmAction";
+            alarmId: components["schemas"]["AlarmId"];
+            ruleId: components["schemas"]["AlarmRuleId"];
+            identityId: components["schemas"]["UserId"];
+            identity?: components["schemas"]["UserId"];
+        };
+        CommandIssuerAutomation: {
+            /** @enum {string} */
+            type?: "automation";
+            automationId: components["schemas"]["AutomationId"];
+            runId: components["schemas"]["AutomationRunId"];
+            identityId: components["schemas"]["UserId"];
+            /** @default false */
+            lifeSafety: boolean;
+            identity?: components["schemas"]["UserId"];
+        };
+        CommandIssuerFederation: {
+            /** @enum {string} */
+            type?: "federation";
+            linkId: components["schemas"]["FederationLinkId"];
+            remoteUser: string;
+            identityId: components["schemas"]["UserId"];
+            identity?: components["schemas"]["UserId"];
+        };
+        CommandIssuerScript: {
+            /** @enum {string} */
+            type?: "script";
+            scriptId: components["schemas"]["ScriptId"];
+            identityId: components["schemas"]["UserId"];
+            identity?: components["schemas"]["UserId"];
+        };
+        CommandIssuerUser: {
+            /** @enum {string} */
+            type?: "user";
+            userId: components["schemas"]["UserId"];
+            sessionId: components["schemas"]["SessionId"];
+            clientKind: components["schemas"]["ClientKind"];
+            workstationId: null | string;
+            identity?: components["schemas"]["UserId"];
+        };
         CommandPath: string;
         /** @enum {unknown} */
         CommandPriority: "critical" | "high" | "normal" | "background" | null;
+        /** @enum {unknown} */
+        CommandState: "requested" | "rejected" | "awaitingApproval" | "queued" | "dispatched" | "succeeded" | "failed" | "timedOut" | "expired" | "cancelled" | "verified" | "unverified";
         CommentBody: {
             text: null | string;
             attachments: null | string[];
+        };
+        ConditionDiagnostic: {
+            severity: string;
+            code: string;
+            /** Format: int32 */
+            start: number;
+            /** Format: int32 */
+            length: number;
+            args: Record<string, never>;
+        };
+        ConditionTest: {
+            value: null | components["schemas"]["WpValue"];
+            type: null | string;
+            diagnostics: components["schemas"]["ConditionDiagnostic"][];
         };
         /**
          * @description Connectivity of a device or server (shared by MOD, PIP, STA and the integration contract).
@@ -5619,6 +5916,15 @@ export interface components {
             kind: string;
             peerCategory?: null | components["schemas"]["Category"];
             peerType?: null | string;
+        };
+        DetailDto: {
+            alarm: components["schemas"]["AlarmDto"];
+            rights: components["schemas"]["AlarmRights"];
+            timeline: components["schemas"]["TimelineDto"][];
+            procedure?: null | components["schemas"]["ProcedureDto"];
+            procedureAnswers?: null | {
+                [key: string]: components["schemas"]["ProcedureAnswer"];
+            };
         };
         DeviceDto: {
             /** Format: uuid */
@@ -5855,6 +6161,27 @@ export interface components {
             baseVersion: null | number;
             content: null | components["schemas"]["JsonElement"];
         };
+        EntryDto: {
+            /** Format: int64 */
+            id: number;
+            chainId: string;
+            /** Format: int64 */
+            sequence: number;
+            /** Format: date-time */
+            occurredAt: string;
+            /** Format: date-time */
+            recordedAt: string;
+            action: string;
+            actionLabel: string;
+            outcome: string;
+            severity: string;
+            actor: components["schemas"]["AuditActor"];
+            objects: components["schemas"]["AuditObjectRef"][];
+            reason: null | string;
+            details: null | components["schemas"]["JsonElement"];
+            /** Format: uuid */
+            correlationId: null | string;
+        };
         /** @enum {unknown} */
         EntryOperation: "create" | "update" | "delete" | null;
         EnumValueDefinition: {
@@ -5885,7 +6212,41 @@ export interface components {
             payload: components["schemas"]["ParameterSchema"];
             personalDataFields: string[];
         };
+        EventDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            sequence: number;
+            kind: string;
+            category: string;
+            severity: string;
+            /** Format: date-time */
+            sourceTime: null | string;
+            /** Format: date-time */
+            receivedTime: string;
+            source: null | components["schemas"]["SourceDto"];
+            origin: string;
+            /** Format: uuid */
+            originId: null | string;
+            payload: {
+                [key: string]: {
+                    /** @enum {string} */
+                    k: "null" | "bool" | "int" | "dec" | "enum" | "str" | "ts" | "dur" | "geo" | "list" | "obj";
+                    v?: unknown;
+                };
+            };
+            title: components["schemas"]["TitleDto"];
+            masked: boolean;
+            personalDataFields: string[];
+        };
         EventPath: string;
+        EventTypeInfo: {
+            kind: string;
+            source: string;
+            severity: string;
+            titleKey: string;
+            typeId: null | string;
+        };
         ExchangeBody: {
             exchangeCode: null | string;
             clientKind: null | string;
@@ -5940,6 +6301,21 @@ export interface components {
             expectedEnd: string;
             reason: null | string;
         };
+        /** @enum {unknown} */
+        FailureCategory: "unreachable" | "authenticationFailed" | "incompatibleVersion" | "vendorLicenceMissing" | "tlsError" | "invalidSettings" | "deviceOffline" | "connectionDown" | "refusedBySystem" | "invalidState" | "notSupported" | "timeout" | "conflict" | "internalError";
+        FailureDto: {
+            category: components["schemas"]["FailureCategory"];
+            messageKey: string;
+            args: {
+                [key: string]: string;
+            };
+            vendorCode: null | string;
+        };
+        /**
+         * Format: uuid
+         * @description Identifier of a federation link (prefix `fed`).
+         */
+        FederationLinkId: string;
         FileDto: {
             /** Format: uuid */
             id: string;
@@ -5997,6 +6373,28 @@ export interface components {
         };
         /** @enum {unknown} */
         GroupBulkAction: "disable" | "extendValidity" | "signOut" | "forcePasswordChange" | "resetMfa";
+        GroupChildDto: {
+            /** Format: uuid */
+            deviceId: string;
+            /** Format: uuid */
+            commandId: null | string;
+            state: components["schemas"]["CommandState"];
+        };
+        GroupDto: {
+            /** Format: uuid */
+            id: string;
+            command: string;
+            issuer: components["schemas"]["CommandIssuer"];
+            /** Format: date-time */
+            requestedAt: string;
+            counters: components["schemas"]["CommandGroupCounters"];
+            children: components["schemas"]["GroupChildDto"][];
+            /** Format: uuid */
+            retryOf: null | string;
+            /** Format: date-time */
+            completedAt: null | string;
+            issuerUserName: null | string;
+        };
         HealthStateDto: {
             connectivity: components["schemas"]["Connectivity"];
             faults: string[];
@@ -6005,6 +6403,85 @@ export interface components {
             lastContact: null | string;
             /** Format: date-time */
             since: null | string;
+        };
+        HistoryAlarmDetailDto: {
+            alarm: components["schemas"]["HistoryAlarmDto"];
+            timeline: components["schemas"]["TimelineDto"][];
+        };
+        HistoryAlarmDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date-time */
+            raisedAt: string;
+            /** Format: uuid */
+            ruleId: string;
+            ruleKey: string;
+            ruleName: null | components["schemas"]["LocalizedName"];
+            /** Format: uuid */
+            device: null | string;
+            sourceName: null | string;
+            /** Format: uuid */
+            locationId: null | string;
+            state: components["schemas"]["AlarmState"];
+            /** Format: int32 */
+            priority: number;
+            band: string;
+            /** Format: int32 */
+            initialPriority: number;
+            /** Format: int32 */
+            count: number;
+            /** Format: date-time */
+            lastOccurrenceAt: string;
+            /** Format: date-time */
+            acknowledgedAt: null | string;
+            /** Format: uuid */
+            acknowledgedBy: null | string;
+            acknowledgedByName: null | string;
+            /** Format: date-time */
+            resolvedAt: null | string;
+            /** Format: date-time */
+            closedAt: null | string;
+            /** Format: uuid */
+            closedBy: null | string;
+            closedByName: null | string;
+            report: null | string;
+            /** Format: int32 */
+            escalationLevel: number;
+            falseAlarm: null | boolean;
+        };
+        HistoryCommandDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            groupId: null | string;
+            /** Format: uuid */
+            deviceId: string;
+            deviceName: null | string;
+            command: string;
+            arguments: components["schemas"]["JsonElement"];
+            issuer: components["schemas"]["JsonElement"];
+            reason: null | string;
+            effectiveRisk: null | components["schemas"]["Risk"];
+            priority: null | components["schemas"]["CommandPriority"];
+            state: components["schemas"]["CommandState"];
+            /** Format: date-time */
+            requestedAt: string;
+            /** Format: date-time */
+            queuedAt: null | string;
+            /** Format: date-time */
+            dispatchedAt: null | string;
+            /** Format: date-time */
+            completedAt: null | string;
+            /** Format: date-time */
+            verifiedAt: null | string;
+            /** Format: int32 */
+            attempt: number;
+            /** Format: uuid */
+            approvedBy: null | string;
+            approvedByName: null | string;
+            failure: null | components["schemas"]["FailureDto"];
+            rejection: null | components["schemas"]["RejectionDto"];
+            issuerUserName: null | string;
         };
         HistoryPolicy: {
             mode: string;
@@ -6049,6 +6526,27 @@ export interface components {
             /** Format: uuid */
             locationId: null | string;
             tags: null | string[];
+        };
+        /** @description JSON shape of a job (spec API §5.6). */
+        JobDto: {
+            /** Format: uuid */
+            jobId: string;
+            kind: string;
+            status: string;
+            /** Format: int32 */
+            progress: number;
+            progressMessageKey: null | string;
+            result: null | components["schemas"]["JsonElement"];
+            error: null | components["schemas"]["JobErrorDto"];
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            finishedAt: null | string;
+        };
+        /** @description The error of a failed job. */
+        JobErrorDto: {
+            code: string;
+            messageKey: string;
         };
         JoinAnswerDto: {
             /** Format: byte */
@@ -6292,6 +6790,11 @@ export interface components {
             };
             coordinates?: null | components["schemas"]["GeoPoint"];
         };
+        /**
+         * Format: uuid
+         * @description Identifier of a location (prefix `loc`).
+         */
+        LocationId: string;
         /** @enum {unknown} */
         LocationKind: "site" | "building" | "floor" | "zone" | "room" | "outdoor";
         LocationWithAncestorsDto: {
@@ -6350,6 +6853,10 @@ export interface components {
             outOfMajority: boolean;
             knowsSecrets: boolean;
             helpKey: string;
+        };
+        NoteAddedDto: {
+            /** Format: uuid */
+            id: string;
         };
         NoteBody: {
             text: null | string;
@@ -6429,6 +6936,13 @@ export interface components {
         /** @enum {unknown} */
         OverallState: "unknown" | "normal" | "normalActive" | "warning" | "offline" | "fault" | "alarm" | "maintenance" | "disabled";
         /** @description A page of items (README §6.1). */
+        PageDtoOfCommandDto: {
+            /** @description The items. */
+            items: components["schemas"]["CommandDto"][];
+            /** @description The cursor of the next page, `null` on the last page. */
+            nextCursor: null | string;
+        };
+        /** @description A page of items (README §6.1). */
         PageDtoOfCustomFieldDefinition: {
             /** @description The items. */
             items: components["schemas"]["CustomFieldDefinition"][];
@@ -6464,6 +6978,41 @@ export interface components {
             nextCursor: null | string;
         };
         /** @description A page of items (README §6.1). */
+        PageDtoOfEntryDto: {
+            /** @description The items. */
+            items: components["schemas"]["EntryDto"][];
+            /** @description The cursor of the next page, `null` on the last page. */
+            nextCursor: null | string;
+        };
+        /** @description A page of items (README §6.1). */
+        PageDtoOfEventDto: {
+            /** @description The items. */
+            items: components["schemas"]["EventDto"][];
+            /** @description The cursor of the next page, `null` on the last page. */
+            nextCursor: null | string;
+        };
+        /** @description A page of items (README §6.1). */
+        PageDtoOfEventTypeInfo: {
+            /** @description The items. */
+            items: components["schemas"]["EventTypeInfo"][];
+            /** @description The cursor of the next page, `null` on the last page. */
+            nextCursor: null | string;
+        };
+        /** @description A page of items (README §6.1). */
+        PageDtoOfHistoryAlarmDto: {
+            /** @description The items. */
+            items: components["schemas"]["HistoryAlarmDto"][];
+            /** @description The cursor of the next page, `null` on the last page. */
+            nextCursor: null | string;
+        };
+        /** @description A page of items (README §6.1). */
+        PageDtoOfHistoryCommandDto: {
+            /** @description The items. */
+            items: components["schemas"]["HistoryCommandDto"][];
+            /** @description The cursor of the next page, `null` on the last page. */
+            nextCursor: null | string;
+        };
+        /** @description A page of items (README §6.1). */
         PageDtoOfLocationDto: {
             /** @description The items. */
             items: components["schemas"]["LocationDto"][];
@@ -6495,6 +7044,13 @@ export interface components {
         PageDtoOfTypeSummaryDto: {
             /** @description The items. */
             items: components["schemas"]["TypeSummaryDto"][];
+            /** @description The cursor of the next page, `null` on the last page. */
+            nextCursor: null | string;
+        };
+        /** @description A page of items (README §6.1). */
+        PageDtoOfVerificationReport: {
+            /** @description The items. */
+            items: components["schemas"]["VerificationReport"][];
             /** @description The cursor of the next page, `null` on the last page. */
             nextCursor: null | string;
         };
@@ -6539,6 +7095,19 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
+        ProcedureAnswer: {
+            value: string;
+            /** @default false */
+            falseAlarm: boolean;
+        };
+        ProcedureDto: {
+            /** Format: uuid */
+            id: string;
+            name: components["schemas"]["LocalizedName"];
+            steps: components["schemas"]["ProcedureStepDto"][];
+            /** Format: int64 */
+            version: number;
+        };
         /** Format: uuid */
         ProcedureId: null | string;
         ProcedureStep: {
@@ -6548,6 +7117,14 @@ export interface components {
             mandatory: boolean;
             parameters?: unknown;
             branches?: null | components["schemas"]["Branch"][];
+        };
+        ProcedureStepDto: {
+            id: string;
+            kind: string;
+            label: components["schemas"]["LocalizedName"];
+            mandatory: boolean;
+            parameters: null | components["schemas"]["JsonElement"];
+            branches: null | components["schemas"]["Branch"][];
         };
         /** @enum {unknown} */
         ProcedureStepKind: "instruction" | "checklist" | "question" | "input" | "call" | "action" | "wait";
@@ -6682,6 +7259,16 @@ export interface components {
             clientInstanceId: null | string;
             workstationId: null | string;
             side?: null | string;
+        };
+        RefusedDto: {
+            code: string;
+            args: Record<string, never>;
+        };
+        RejectionDto: {
+            code: string;
+            args: {
+                [key: string]: string;
+            };
         };
         /**
          * @default counter
@@ -6940,6 +7527,22 @@ export interface components {
             /** Format: uuid */
             to: string;
         };
+        ScopePreview: {
+            /** Format: int32 */
+            count: number;
+            sample: components["schemas"]["ScopePreviewDevice"][];
+        };
+        ScopePreviewDevice: {
+            id: components["schemas"]["DeviceId"];
+            name: string;
+            type: string;
+            location: components["schemas"]["LocationId"];
+        };
+        /**
+         * Format: uuid
+         * @description Identifier of a script (prefix `scr`).
+         */
+        ScriptId: string;
         SemVersion: string;
         SequenceStep: {
             kinds: string[];
@@ -7010,6 +7613,11 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
+        /**
+         * Format: uuid
+         * @description Identifier of a session (prefix `ses`).
+         */
+        SessionId: string;
         SettingsDto: {
             bands: components["schemas"]["PriorityBand"][];
         };
@@ -7092,6 +7700,19 @@ export interface components {
          * @enum {unknown}
          */
         SmtpSecurity: "startTls" | "sslOnConnect" | "none";
+        SourceDto: {
+            /** Format: uuid */
+            entityId: string;
+            isServer: boolean;
+            displayName: null | string;
+            typeId: null | string;
+            /** Format: uuid */
+            locationId: null | string;
+            locationNames: string[];
+            /** Format: uuid */
+            serverId: null | string;
+            tagKeys: string[];
+        };
         StartBody: {
             scope: null | components["schemas"]["ScopeBody"];
             reason: null | string;
@@ -7257,6 +7878,27 @@ export interface components {
         ThresholdsBody: {
             rules: null | components["schemas"]["ThresholdDto"][];
         };
+        TimelineDto: {
+            /** Format: date-time */
+            time: string;
+            /** Format: uuid */
+            recordId: string;
+            kind: string;
+            /** Format: uuid */
+            actorUser: null | string;
+            actorUserName: null | string;
+            /** Format: uuid */
+            actorSession: null | string;
+            /** Format: int16 */
+            clientKind: null | number;
+            actorWorkstationName: null | string;
+            actorWorkstationVerified: boolean;
+            body: components["schemas"]["JsonElement"];
+        };
+        TitleDto: {
+            key: string;
+            args: Record<string, never>;
+        };
         TlsSettings: {
             /** @default system */
             mode: string;
@@ -7374,8 +8016,11 @@ export interface components {
             /** Format: int32 */
             remoteHosts: null | number;
         };
-        /** Format: uuid */
-        UserId: null | string;
+        /**
+         * Format: uuid
+         * @description Identifier of a user (prefix `usr`).
+         */
+        UserId: string;
         UserNotificationSettings: {
             quietCalendar?: null | string;
             deliverLater?: null | boolean;
@@ -7389,6 +8034,27 @@ export interface components {
             from: null | number;
             /** Format: int64 */
             to: null | number;
+        };
+        VerificationIssue: {
+            kind: components["schemas"]["VerificationIssueKind"];
+            /** Format: int64 */
+            sequence: number;
+            message: string;
+        };
+        /** @enum {unknown} */
+        VerificationIssueKind: "hashMismatch" | "sequenceGap" | "checkpointMismatch" | "checkpointSignatureInvalid" | "missingAfterCheckpoint";
+        VerificationReport: {
+            chainId: string;
+            /** Format: int64 */
+            from: number;
+            /** Format: int64 */
+            to: number;
+            /** Format: int64 */
+            recordsChecked: number;
+            valid: boolean;
+            issues: components["schemas"]["VerificationIssue"][];
+            /** Format: date-time */
+            at: string;
         };
         WebAddressesDto: {
             items: string[];
@@ -8810,7 +9476,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PageDtoOfEventTypeInfo"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -8864,7 +9532,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AlarmTemplateDto"][];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -8929,7 +9599,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AvailableDto"][];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -8983,7 +9655,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PageDtoOfHistoryCommandDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -10713,7 +11387,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PageDtoOfEntryDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -10839,7 +11515,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PageDtoOfVerificationReport"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -10901,12 +11579,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["JobDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -10971,7 +11651,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["EntryDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -11034,7 +11716,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PageDtoOfEventDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -11099,7 +11783,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["EventDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -11161,12 +11847,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["NoteAddedDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -11228,12 +11916,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["JobDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -11360,12 +12050,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["JobDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -11427,12 +12119,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["JobDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -11559,12 +12253,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["JobDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -11622,12 +12318,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["JobDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -11690,7 +12388,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AlarmDto"][];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -11753,7 +12453,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AlarmCounters"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -11818,7 +12520,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["DetailDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -11885,7 +12589,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AcknowledgedDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -11945,8 +12651,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12014,8 +12720,8 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12083,8 +12789,8 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12148,8 +12854,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12217,8 +12923,8 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12282,8 +12988,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12351,8 +13057,8 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12421,8 +13127,8 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12489,7 +13195,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PageDtoOfHistoryAlarmDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -12554,7 +13262,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["HistoryAlarmDetailDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -12617,7 +13327,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AlarmRule"][];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -12679,12 +13391,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AlarmRule"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -12747,7 +13461,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AlarmRuleFault"][];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -12812,7 +13528,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AlarmRule"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -12872,8 +13590,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12946,7 +13664,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AlarmRule"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -13013,7 +13733,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AlarmRuleValidation"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -13080,7 +13802,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ScopePreview"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -13147,7 +13871,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ConditionTest"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -13210,7 +13936,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["RuleOverride"][];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -13272,12 +14000,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["RuleOverride"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -13337,8 +14067,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13411,7 +14141,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["RuleOverride"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -13474,7 +14206,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Procedure"][];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -13536,12 +14270,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Procedure"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -13606,7 +14342,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Procedure"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -13666,8 +14404,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13740,7 +14478,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["Procedure"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -13803,7 +14543,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["SettingsDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -13870,7 +14612,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["SettingsDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -16680,7 +17424,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PageDtoOfCommandDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -16733,12 +17479,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AcceptedDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -16794,7 +17542,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["CommandDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -16845,8 +17595,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16901,8 +17651,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -16961,8 +17711,8 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -17022,7 +17772,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["GroupDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -17077,12 +17829,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["AcceptedDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
