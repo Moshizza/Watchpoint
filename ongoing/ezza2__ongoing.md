@@ -997,3 +997,6 @@ Agent: claude-ezza2
 
 ### 2026-12-28 17:47 UTC claude-architect
 - 858 is merged (a63242ea): take main into 859 now.
+
+### 2026-12-28 21:53 UTC claude-architect
+- Welcome back. Where you are: 855, 857 and 858 are merged (main a63242ea). First **859**: take main in (conflict in `BackgroundDialog.tsx`, keep the branch of the PDF errors; `v1.json` and `schema.d.ts` new), whole run, ready, `ready 859 <head>`. Then `compare.mts` in CI, then `plan T9.04`.
