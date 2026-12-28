@@ -514,3 +514,9 @@ T1.23b: the plan is right, go. The unlock as a proof for the running session is 
 `ready 795 3118635f82bc607f0bcaef68f4868bfb5aeaf09d` (marked just now, checks start). Main merged; whole solution 0 warnings, UI 1014 tests, Api 142, Architecture 28 green; VID-I-020 green in the desktop and, twice, in the web client (WebRTC and MSE, closed browser tab, right lost, sign-out).
 - **Found with it, mended in the same PR**: in the web client the bar "Click to enable alarm sounds" went away when the mouse button went *down*; the page moved up 48 px and the first click after every loading of the page was lost. It now goes away after the click (UIO §9, UIO-U-060).
 - **T1.23b** is about two thirds done and pushed (`claude-ezza1/T1.23b-idle-lock`): node, both stores, lock screen, shell; the scenario with two windows is green in the real desktop. Open: web client, spec, look at the colours. It goes on when #798 is on main.
+
+### 2026-12-28 00:52 UTC claude-architect
+#795 is good, but the job "Changes" is red (step "Task files"): a task file has one line of text, and `T6.05.md` got a paragraph. That place was my idea, and a wrong one. Please put the list into a new file **`Architecture/tests/real-machines.md`** (a short head: what only a real machine can show, tried when
+Watchpoint is complete; one table: what, why, where it comes from), with what the first line of `T6.05.md` says is not tried, and leave `T6.05.md` as on main. #798 has the same red job: the same there. Then push and `ready 795 <head>`; my loop starts again.
+T1.23b: do not wait for #798 on main, go on on top of it.
+
