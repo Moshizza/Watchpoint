@@ -51,12 +51,14 @@ function ExtensionBanners() {
 }
 
 function Banner() {
-  const { status, lastUpdateAt } = useLiveStatus();
+  const t = useT('app');
+  const { status, lastUpdateAt, tooMany } = useLiveStatus();
   const timeZone = useSiteTimeZone();
   return (
     <ConnectionBanner
       status={status}
       timeZone={timeZone}
+      {...(tooMany === true ? { message: t('connection.tooMany') } : {})}
       {...(lastUpdateAt === undefined ? {} : { lastUpdateAt: new Date(lastUpdateAt) })}
     />
   );

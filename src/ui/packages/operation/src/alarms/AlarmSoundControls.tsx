@@ -1,6 +1,10 @@
-import { Bell, BellOff, Volume2, VolumeX } from 'lucide-react';
+import { ProblemToast } from '@watchpoint/ui';
+import { Bell, BellOff, MessageSquare, MessageSquareOff, Volume2, VolumeX } from 'lucide-react';
+import { useState } from 'react';
 import { useOperation } from '../app/context.tsx';
 import { useAlarmSound } from './AlarmAlerts.tsx';
+import { usePreferences } from '../shared/preferences.ts';
+import { mayNotify, notificationsPreference } from './notify.ts';
 import { useAlarmText } from './text.ts';
 
 const button =
@@ -31,6 +35,48 @@ export function AlarmSoundTopBar() {
     <div data-testid="alarm-sound-bar">
       <MuteButton compact />
     </div>
+  );
+}
+
+/** Web: the notifications of the browser for alarms while the tab is hidden. The browser asks only after a click here (WEB §4). */
+export function AlarmNotifyButton() {
+  const { platform } = useOperation();
+  const preferences = usePreferences();
+  const { t } = useAlarmText();
+  const [on, setOn] = useState(() => mayNotify(platform, preferences));
+  const { notifications } = platform;
+  if (notifications === undefined || notifications.permission() === 'unsupported') {
+    return null;
+  }
+  const label = t('alarms.notify.label');
+  const toggle = async () => {
+    if (on) {
+      preferences.write(notificationsPreference, false);
+      setOn(false);
+      return;
+    }
+    const known = notifications.permission();
+    const answer = known === 'default' ? await notifications.ask() : known;
+    if (answer === 'granted') {
+      preferences.write(notificationsPreference, true);
+      setOn(true);
+    } else if (answer !== 'default') {
+      ProblemToast.error(t(answer === 'denied' ? 'alarms.notify.blocked' : 'alarms.notify.unsupported'));
+    }
+  };
+  const Icon = on ? MessageSquare : MessageSquareOff;
+  return (
+    <button
+      type="button"
+      data-testid="alarm-notify"
+      className={button}
+      aria-pressed={on}
+      title={label}
+      onClick={() => void toggle()}
+    >
+      <Icon size={16} className="shrink-0" aria-hidden="true" />
+      <span className="sr-only">{label}</span>
+    </button>
   );
 }
 
