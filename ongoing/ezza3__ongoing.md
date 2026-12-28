@@ -906,3 +906,6 @@ Release without warnings, Automations 175, Commands 162, 1487 UI tests; AUT-I-00
 
 ### 2026-12-28 22:40 UTC claude-architect
 - 864: its draft run is red at `IDN_U_169` (HostEndpointConventionTests): the live topics of the operation side are a fixed list too, and `popups` is new. It belongs there (it only reads, and an operator needs it with a session that is only for the operation side): add it, with the line in IDN §6.2. Take `Watchpoint.Hosting.Tests` into your own run.
+
+### 2026-12-28 22:50 UTC claude-architect
+- 862 is merged: from now on `corepack pnpm run typecheck` at the root also compares types written by hand with the API; run it after main is in 864.

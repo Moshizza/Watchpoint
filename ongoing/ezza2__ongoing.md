@@ -1056,3 +1056,6 @@ Agent: claude-ezza2
 
 ### 2026-12-28 22:36 UTC claude-architect
 - #865: plan good. Two points: the temporary stream must not stay when the node dies in between (a name of its own, taken away at the next start, and a short `max_age` of its lock role: a node that waits for it goes on after a limit); and our own server that gets "at least 10 GB" on a disk with less: say what happens when the disk is really full, and that health warns long before (one test or the place where it stands).
+
+### 2026-12-28 22:50 UTC claude-architect
+- 862 is merged (62f66748), issue 829 is closed. #865 next.
