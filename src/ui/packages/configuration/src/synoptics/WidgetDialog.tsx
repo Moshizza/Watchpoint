@@ -4,10 +4,11 @@ import { useState } from 'react';
 import { fieldClass, LocationSelect } from '../registry/fields.tsx';
 import { AddDialog, type AddProps } from './AddDialog.tsx';
 import { AddressField, useAddresses } from './AddressField.tsx';
+import { DeviceField } from './DeviceField.tsx';
 import { isWritten, LanguageFields, written } from './LanguageFields.tsx';
+import { linesOf, SeriesFields, type Line } from './SeriesFields.tsx';
 
-/** Chart and video tile are not here: they need devices, which come from the panel of devices. */
-const kinds = ['clock', 'alarmList', 'eventList', 'stateCounters', 'text', 'webPage'] as const;
+const kinds = ['clock', 'alarmList', 'eventList', 'stateCounters', 'text', 'webPage', 'chart', 'videoTile'] as const;
 type Kind = (typeof kinds)[number];
 
 /** Asks which widget a new one is, and for what that one cannot be without. */
@@ -23,6 +24,8 @@ export function WidgetDialog({ element, disabled, changing, onAdd, onClose }: Ad
   const [text, setText] = useState<Text>((element.text as Text | undefined) ?? {});
   const [address, setAddress] = useState(str(before['url']) ?? '');
   const mayBeShown = useAddresses('page');
+  const [camera, setCamera] = useState(str(element.device));
+  const [series, setSeries] = useState<readonly Line[]>(() => linesOf(before['series']));
   const url = address.trim();
   /** What it holds; `undefined` while something is missing. */
   const needs = (): object | undefined => {
@@ -38,6 +41,10 @@ export function WidgetDialog({ element, disabled, changing, onAdd, onClose }: Ad
         return location === undefined ? undefined : { location };
       case 'text':
         return isWritten(text) ? { text: written(text) } : undefined;
+      case 'chart':
+        return series.length > 0 ? { series } : undefined;
+      case 'videoTile':
+        return camera === undefined ? undefined : { device: camera };
       case 'webPage':
         return mayBeShown(url) === true ? { url } : undefined;
     }
@@ -95,6 +102,8 @@ export function WidgetDialog({ element, disabled, changing, onAdd, onClose }: Ad
           onChange={setText}
         />
       ) : null}
+      {kind === 'chart' ? <SeriesFields series={series} onChange={setSeries} /> : null}
+      {kind === 'videoTile' ? <DeviceField camera value={camera} onChange={setCamera} /> : null}
       {kind === 'webPage' ? <AddressField value={address} allowed={mayBeShown(url)} onChange={setAddress} /> : null}
     </AddDialog>
   );
