@@ -91,7 +91,9 @@ export function ScaleDialog(props: {
         {place('x2')}
         {place('y2')}
       </div>
-      {known === undefined ? <p role="alert">{t('config.synoptics.scale.onePoint')}</p> : null}
+      {known === undefined && written.what === 'distance' ? (
+        <p role="alert">{t('config.synoptics.scale.onePoint')}</p>
+      ) : null}
       {field(t('config.synoptics.scale.perUnit'), perUnit, (text) => {
         setWritten({ what: 'scale', text });
       })}

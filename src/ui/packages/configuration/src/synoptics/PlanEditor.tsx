@@ -9,7 +9,7 @@ import { AidFields } from './AidFields.tsx';
 import { ArrangeBar } from './ArrangeBar.tsx';
 import { BackgroundDialog } from './BackgroundDialog.tsx';
 import { freeLayer } from './clipboard.ts';
-import { moveBy, remove, setBackground, setPlan, setScale } from './commands.ts';
+import { moveBy, remove, setPlan, setScale } from './commands.ts';
 import { changeable, rootIds, type PlanDocument, type PlanElement } from './document.ts';
 import { CornerFields } from './CornerFields.tsx';
 import { DevicesPanel } from './DevicesPanel.tsx';
@@ -424,8 +424,8 @@ export function PlanEditor(props: {
         <BackgroundDialog
           document={document}
           disabled={readOnly}
-          onApply={(to, size) => {
-            act('background', setBackground(to, size));
+          onApply={(command) => {
+            act('background', command);
             setBackgroundOpen(false);
           }}
           onClose={() => {

@@ -2,21 +2,28 @@ import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { useOperation } from '@watchpoint/operation';
 import { num, pictureSize } from '@watchpoint/operation/synoptics';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { fieldClass } from '../registry/fields.tsx';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass } from '../shared/Dialog.tsx';
 import { jobResult } from '../shared/jobs.ts';
 import { uploadFile } from '../shared/uploadFile.ts';
 import { AddDialog } from './AddDialog.tsx';
-import { largest, tidy, type PlanBackground } from './commands.ts';
+import {
+  largest,
+  sameShape,
+  scaleUnder,
+  setBackground,
+  setPicture,
+  tidy,
+  type PlanBackground,
+  type Size,
+} from './commands.ts';
 import type { PlanDocument } from './document.ts';
+import type { Command } from './history.ts';
 import { largestPicture, pictureKinds } from './ImageDialog.tsx';
+import { boxesOf } from './picking.ts';
 
-interface Size {
-  readonly width: number;
-  readonly height: number;
-}
 /** What the job answers (spec SYN §6); an SVG has no size there. */
 interface Made extends Partial<{ [K in keyof Size]: number | null }> {
   readonly file: string;
@@ -42,7 +49,7 @@ export function BackgroundDialog(props: {
   document: PlanDocument;
   /** The plan cannot be changed now: what was sent stays here. */
   disabled: boolean;
-  onApply(background: PlanBackground | undefined, size?: Size): void;
+  onApply(command: Command): void;
   onClose(): void;
 }) {
   const t = useT('app');
@@ -69,6 +76,11 @@ export function BackgroundDialog(props: {
   const wrong =
     file !== undefined && (!pictureKinds.includes(file.type) || file.size > largestPicture || file.size === 0);
 
+  const choose = (picture: File | undefined) => {
+    setFile(picture);
+    setReady(undefined);
+    setError(undefined);
+  };
   const prepare = async (picture: File) => {
     const stop = new AbortController();
     going.current = stop;
@@ -131,11 +143,19 @@ export function BackgroundDialog(props: {
 
   const seen = opacity === 100 ? {} : { opacity: opacity / 100 };
   const size = ready?.size;
-  // Two pictures of one plan differ by a pixel or two.
-  const stretched =
-    size !== undefined &&
-    Math.abs((size.width / size.height) * (canvas.height / canvas.width) - 1) > 0.01 &&
-    !asPicture;
+  const stretched = size !== undefined && !asPicture && !sameShape(size, canvas);
+  /** The elements that would not lie wholly on a plan of the size of the picture. */
+  const outside = useMemo(
+    () =>
+      size === undefined
+        ? 0
+        : [...boxesOf(props.document).values()].filter(
+            (box) => box.left < 0 || box.top < 0 || box.right > size.width || box.bottom > size.height,
+          ).length,
+    [props.document, size],
+  );
+  const scaled = num(canvas['scaleMetersPerUnit'], 0) > 0;
+  const scale = scaleUnder(props.document, size, asPicture);
   // The error of a job says no numbers, which its text would need.
   const fromJob =
     error instanceof ApiError &&
@@ -149,33 +169,45 @@ export function BackgroundDialog(props: {
         file === undefined || ready !== undefined ? 'config.synoptics.apply' : 'config.synoptics.background.send',
       )}
       ready={work === undefined && (kept || ready !== undefined || (file !== undefined && !wrong))}
-      // Sending changes nothing in the plan.
       disabled={props.disabled}
       onClose={props.onClose}
       onSubmit={() => {
         if (ready !== undefined) {
           const { made } = ready;
-          props.onApply({ file: made.file, kind: made.kind, ...seen }, asPicture ? size : undefined);
+          props.onApply(setPicture({ file: made.file, kind: made.kind, ...seen }, size, asPicture));
         } else if (file !== undefined) {
           void prepare(file);
         } else if (kept) {
-          props.onApply({ file: now.file, kind: now.kind, ...seen });
+          props.onApply(setBackground({ file: now.file, kind: now.kind, ...seen }));
         }
       }}
     >
-      <label htmlFor={field}>{t('config.synoptics.background.file')}</label>
-      <input
-        id={field}
-        type="file"
-        accept={pictureKinds.join()}
-        className={fieldClass}
-        disabled={work !== undefined}
-        onChange={(event) => {
-          setFile(event.target.files?.[0]);
-          setReady(undefined);
-          setError(undefined);
+      <div
+        role="presentation"
+        className="flex flex-col gap-2 rounded border border-dashed border-wp-border p-3"
+        onDragOver={(event) => {
+          event.preventDefault();
         }}
-      />
+        onDrop={(event) => {
+          event.preventDefault();
+          if (work === undefined && event.dataTransfer.files.length > 0) {
+            choose(event.dataTransfer.files[0]);
+          }
+        }}
+      >
+        <label htmlFor={field}>{t('config.synoptics.background.file')}</label>
+        <input
+          id={field}
+          type="file"
+          accept={pictureKinds.join()}
+          className={fieldClass}
+          disabled={work !== undefined}
+          onChange={(event) => {
+            choose(event.target.files?.[0]);
+          }}
+        />
+        {file === undefined ? null : <bdi data-testid="background-file">{file.name}</bdi>}
+      </div>
       {wrong ? <p role="alert">{t('config.synoptics.draw.noPicture')}</p> : null}
       {error === undefined ? null : fromJob ? (
         <p role="alert" className="text-wp-state-alarm-fg">
@@ -209,12 +241,18 @@ export function BackgroundDialog(props: {
               })}
             </label>
           ))}
-          {asPicture && elements.length > 0 ? <p>{t('config.synoptics.background.elementsStay')}</p> : null}
+          {asPicture && elements.length > 0 ? (
+            <p role="status">{t('config.synoptics.background.outside', { count: outside })}</p>
+          ) : null}
           {stretched ? <p role="status">{t('config.synoptics.background.stretched')}</p> : null}
         </fieldset>
       )}
-      {ready !== undefined && canvas['scaleMetersPerUnit'] !== undefined ? (
-        <p>{t('config.synoptics.background.checkScale')}</p>
+      {ready !== undefined && scaled ? (
+        <p role="status">
+          {scale === undefined
+            ? t('config.synoptics.background.scaleGoes')
+            : t('config.synoptics.background.scaleStays', { scale: String(scale) })}
+        </p>
       ) : null}
       <label className="flex flex-col gap-1">
         {t('config.synoptics.background.opacity', { percent: opacity / 100 })}
@@ -235,7 +273,7 @@ export function BackgroundDialog(props: {
           className={`${buttonClass} self-start`}
           disabled={props.disabled}
           onClick={() => {
-            props.onApply(undefined);
+            props.onApply(setBackground(undefined));
           }}
         >
           {t('config.synoptics.background.remove')}

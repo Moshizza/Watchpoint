@@ -2094,11 +2094,12 @@
         "size": "Size of the plan",
         "asPicture": "As large as the picture: {width, number} × {height, number}",
         "asPlan": "As it is: {width, number} × {height, number}",
-        "elementsStay": "The elements stay where they are and may no longer fit the picture.",
         "stretched": "The picture has other proportions and is stretched to the plan.",
-        "checkScale": "This plan has a scale. Check that it is right for the new picture.",
         "opacity": "Strength: {percent, number, percent}",
-        "remove": "Take the background away"
+        "remove": "Take the background away",
+        "outside": "{count, plural, =0 {All elements stay where they are and lie on the plan.} one {# element would not lie wholly on the plan. It stays where it is.} other {# elements would not lie wholly on the plan. They stay where they are.}}",
+        "scaleStays": "The scale of the plan is then {scale} m for one unit. That is right when the new picture shows the same area; else set it again.",
+        "scaleGoes": "The picture has other proportions: the scale of the plan is taken away. Set it again afterwards."
       },
       "scale": {
         "title": "Scale of the plan",

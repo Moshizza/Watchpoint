@@ -399,7 +399,7 @@ are workspaces. Until then a tile says that video is not available and such a li
   with neither device nor state is offered no condition, for its answer would never change. The icon of a rule stands in place of the symbol of a device, in the colour of its state, and is offered for devices only; one that is written elsewhere, or that the viewer does not have, stays and is not drawn.
 - **Symbols**: a device has the symbol of its type or another one of the library (types and packages), chosen in its dialog. The symbols of the site are files (`synoptic.symbol`, PNG or
   SVG up to 1 MB, checked and cleaned by the server): they are put on a plan as pictures, for only an element that names the file keeps it from being cleared away, and they have no states.
-  The dialog of a picture offers those there are and keeps a new one for every plan when asked to. **Icons** (`IconField.tsx`): one tool, and the icon of a rule, offer those the viewer has.
+  The dialog of a picture offers those there are, shows the chosen one, numbers those of one name, and keeps a new one for every plan when asked to. **Icons** (`IconField.tsx`): one tool, and the icon of a rule, offer those the viewer has.
 - **Validation**: problems from the draft (server) and immediate client checks, click to select
   element.
 
@@ -408,6 +408,18 @@ are workspaces. Until then a tile says that video is not available and such a li
 Background import: drop file → kind detection → PDF: page picker + DPI (pdf.js preview) → DXF:
 layer picker → scale (two points + known distance, or `scaleMetersPerUnit`) → processing job
 progress → background set.
+
+**A picture or an SVG** (T6.03e, `BackgroundDialog.tsx`). PNG, JPEG or SVG up to 50 MB, chosen or dropped; another type or a larger file is refused before it is sent. It is sent as
+`synoptic.plan`, then prepared by the job of §6, both with their progress. A second try does not send it again; closing the dialog cancels the upload or the job. What was sent or made
+and is on no plan has no reference, so the GC of FIL §7 removes it (`Files:UnreferencedGrace`, 24 h). When the plan cannot be changed meanwhile, the result waits in the dialog.
+- **Size.** The plan becomes as large as the picture, first choice for a plan without elements, or keeps its size, first choice for one with elements; a picture of other proportions
+  is then stretched, which is said. Elements stay where they are; how many would not lie wholly on the plan is said, none is removed. Background, size and scale are one step for undo.
+- **Scale.** With the same proportions (to a pixel) it is calculated for the new size, or stays, and the dialog names it: it is right when the picture shows the same area. With other
+  proportions none is right, and it is taken out of the plan, which the dialog says before. A new strength of the picture, or taking it away, leaves the scale.
+- A picture is only drawn as an image; an SVG is never markup of the page.
+
+**The scale by two points** (`ScaleDialog.tsx`) is a tool of the drawing that makes no element and needs no free layer: a line from point to point, or Enter for one in the middle, then the distance in
+metres. Both points can be written, so it works by key, and so can the metres of one unit. One point twice, and a distance that is not above 0, are refused.
 
 ## 10. Smart symbols and templates (T6.03)
 
@@ -527,7 +539,10 @@ parts: `synoptics.map.tiles_missing`. Backgrounds: `synoptics.background.unsuppo
 | SYN-U-066…070 | Copy/paste across documents keeps bindings; duplicate; undo/redo; autosave to draft; soft lock read-only mode |
 | SYN-U-071…078 | Layers panel; devices panel placed ticks and unplaced filter; drag-and-drop creates bound device elements; multi-drag row; auto-place grid; CSV positions import; place from geo |
 | SYN-U-079…085 | Properties forms single/multi selection; appearance rules builder; CEL editor live result; symbols panel; site symbol upload sanitised |
-| SYN-U-086…090 | Import wizard: PDF page/DPI via pdf.js, DXF layers, scale by two points, job progress, errors |
+| SYN-U-086, SYN-U-087 | Import wizard: PDF page/DPI via pdf.js, DXF layers |
+| SYN-U-088 | The scale comes from two points and their distance, or is written; one point twice and a distance not above 0 are refused |
+| SYN-U-089 | A picture is sent and prepared with progress; size, scale and what lies outside are said; one step for undo; closing stops the job |
+| SYN-U-090 | A background that is refused: before it is sent, by the request with its numbers, by the job; a second try does not send it again |
 | SYN-U-091…095 | Smart symbols: create from selection, parameters, auto-fill from device links, form for remaining slots, library sharing |
 | SYN-U-096…098 | Templates: blank, dashboard, building overview generated from REG children |
 | SYN-U-099…100 | Simulation mode: overrides and scenarios; nothing sent to server |
