@@ -168,13 +168,21 @@ export function iconSource(path: string): string | undefined {
   flushSync(() => {
     root.render(createElement(icon, { size: 192, color }));
   });
+  const svg = host.firstElementChild;
+  if (under !== undefined) {
+    if (full !== undefined) {
+      const circle = svg?.querySelector('circle');
+      circle?.setAttribute('fill', checked(colour));
+      circle?.setAttribute('stroke', checked(colour));
+    }
+    const disc = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    for (const [name, value] of Object.entries({ cx: '12', cy: '12', r: '14', fill: checked(under), stroke: 'none' })) {
+      disc.setAttribute(name, value);
+    }
+    svg?.setAttribute('viewBox', '-2 -2 28 28');
+    svg?.prepend(disc);
+  }
   const source = host.innerHTML;
   root.unmount();
-  if (under === undefined) {
-    return source;
-  }
-  const filled = checked(colour);
-  return (full === undefined ? source : source.replace('<circle ', `<circle fill="${filled}" stroke="${filled}" `))
-    .replace('viewBox="0 0 24 24"', 'viewBox="-2 -2 28 28"')
-    .replace('>', `><circle cx="12" cy="12" r="14" fill="${checked(under)}" stroke="none"/>`);
+  return source;
 }
