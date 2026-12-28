@@ -434,7 +434,7 @@ Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.vie
 | VID-U-059 | Mobile client kind: live only |
 | VID-U-060 | Performance: 16 tiles live in desktop (Electron) with sub-streams — CPU budget (benchmark) |
 | VID-I-001 | go2rtc real binary + RTSP test server (`mediamtx` container, MIT) → WebRTC in headless Chromium (Playwright) shows frames |
-| VID-I-002 | H.265 source: WebRTC or MSE fallback per platform matrix: with the trial on real machines ([T6.05](../tasks/T6.05.md)); what the player does without a codec is VID-U-037 |
+| VID-I-002 | H.265 source: WebRTC or MSE fallback per platform matrix: with the [trial on real machines](../tests/real-machines.md); what the player does without a codec is VID-U-037 |
 | VID-I-003 | Ticket replay and expiry through real proxy |
 | VID-I-004 | Gateway crash: streams re-registered, players reconnect |
 | VID-I-005 | PTZ against an ONVIF PTZ simulator (C-RTSP test fixtures): with that connector (T6.07) |
