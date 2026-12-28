@@ -82,6 +82,7 @@
         "signInFailed": "Échec de connexion",
         "signedOut": "Déconnexion",
         "sessionRevoked": "Session révoquée",
+        "refreshRepeated": "Renouvellement de session répété",
         "accountLocked": "Compte verrouillé",
         "accountUnlocked": "Compte déverrouillé",
         "passwordChanged": "Mot de passe modifié",
