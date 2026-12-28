@@ -22,16 +22,16 @@ import {
   type RunningNode,
 } from '../../harness/index.ts';
 
-const listed = 'https://localhost:5443/page';
-const untrusted = 'https://localhost:5444/page';
+const listed = 'https://localhost:5453/page';
+const untrusted = 'https://localhost:5454/page';
 
 /** What the listed page tries, and tells its own server about. */
 const page = `<!doctype html><title>listed</title><p id="shown">The listed page</p><script>
   const tried = [];
   const attempt = (name, what) => { try { tried.push(name + ':' + what()); } catch { tried.push(name + ':refused'); } };
   attempt('bridge', () => typeof window.watchpointDesktop + ',' + typeof window.watchpointShell);
-  attempt('window', () => String(window.open('https://127.0.0.1:5443/popup')));
-  attempt('top', () => { window.top.location = 'https://127.0.0.1:5443/top'; return 'asked'; });
+  attempt('window', () => String(window.open('https://127.0.0.1:5453/popup')));
+  attempt('top', () => { window.top.location = 'https://127.0.0.1:5453/top'; return 'asked'; });
   navigator.geolocation.getCurrentPosition(
     () => fetch('report?place=granted'),
     () => fetch('report?place=refused'),
@@ -70,7 +70,7 @@ async function serve(port: number, tls: { key: Buffer; cert: Buffer }) {
   const server = createServer(tls, (request, response) => {
     asked.push(`${String(port)} ${request.headers.host ?? ''}${request.url ?? ''}`);
     if (request.url === '/page/redirect') {
-      response.writeHead(302, { Location: 'https://127.0.0.1:5443/elsewhere' }).end();
+      response.writeHead(302, { Location: 'https://127.0.0.1:5453/elsewhere' }).end();
       return;
     }
     response.writeHead(200, { 'Content-Type': 'text/html' }).end(request.url === '/page/ok' ? page : '<p>other</p>');
@@ -82,8 +82,8 @@ async function serve(port: number, tls: { key: Buffer; cert: Buffer }) {
 test.beforeEach(async () => {
   folder = mkdtempSync(join(tmpdir(), 'wp-web-'));
   const trusted = certificate('trusted');
-  await serve(5443, trusted);
-  await serve(5444, certificate('unknown'));
+  await serve(5453, trusted);
+  await serve(5454, certificate('unknown'));
   const key = new X509Certificate(trusted.cert).publicKey.export({ type: 'spki', format: 'der' });
   node = await startNode({ seed: 'm1-basic.json', settings: { Synoptics: { AllowedUrls: [listed, untrusted] } } });
   desktop = await launchDesktop({
@@ -196,7 +196,7 @@ test('SYN-E-002 web page widgets in the shell', async () => {
   // (5) The redirect was followed by nothing: its target is not listed.
   await expect.poll(() => asked.some((a) => a.endsWith('/page/redirect'))).toBe(true);
   await shell.waitForTimeout(1_500);
-  expect(asked.filter((a) => a.startsWith('5444'))).toEqual([]);
+  expect(asked.filter((a) => a.startsWith('5454'))).toEqual([]);
   expect(asked.filter((a) => a.includes('127.0.0.1'))).toEqual([]);
   expect(shell.url()).toBe(address);
   const asks = () => app.evaluate(() => (globalThis as { asks?: string[] }).asks ?? []);
