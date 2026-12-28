@@ -63,7 +63,7 @@ internal static partial class Signalling
     /// <returns>The offer.</returns>
     public static string? CleanOffer(string offer)
     {
-        if (!Credentials().IsMatch(offer) || !Password().IsMatch(offer) || !offer.Contains("a=fingerprint:", StringComparison.Ordinal) || !OnlyReceives(offer))
+        if (!Lines().IsMatch(offer) || !Credentials().IsMatch(offer) || !Password().IsMatch(offer) || !offer.Contains("a=fingerprint:", StringComparison.Ordinal) || !OnlyReceives(offer))
         {
             return null;
         }
@@ -107,6 +107,10 @@ internal static partial class Signalling
 
     [GeneratedRegex(@"^a=ice-pwd:[^\r\n]+", RegexOptions.Multiline | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Password();
+
+    // Read in one strict way: letter=text up to CR LF or LF, no other control character anywhere. So the gateway reads the same lines as the node.
+    [GeneratedRegex(@"\A([a-z]=[^\p{Cc}]*\r?\n)+\z", RegexOptions.CultureInvariant | RegexOptions.NonBacktracking, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex Lines();
 
     [GeneratedRegex(@"^m=", RegexOptions.Multiline | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Media();

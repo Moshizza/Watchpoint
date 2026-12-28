@@ -68,6 +68,28 @@ public sealed class ViewerTests
     }
 
     [Fact]
+    public void VID_U_136_An_offer_is_read_line_by_line_in_one_strict_way()
+    {
+        Signalling.CleanOffer(VideoHarness.Offer).ShouldNotBeNull();
+        Signalling.CleanOffer(VideoHarness.Offer.Replace("\r\n", "\n", StringComparison.Ordinal)).ShouldNotBeNull().ShouldNotContain("192.0.2.7");
+
+        // A control character other than the end of a line, wherever it stands.
+        foreach (var sign in new[] { "\r", "\0", "\t", "\v", "\f", "\u001b", "\u007f", "\u0085" })
+        {
+            Signalling.CleanOffer(VideoHarness.Offer.Replace("a=recvonly", $"a=recvonly{sign}a=x", StringComparison.Ordinal)).ShouldBeNull($"U+{(int)sign[0]:X4}");
+            Signalling.CleanOffer(VideoHarness.Offer.Replace("s:sha", $"s:{sign}sha", StringComparison.Ordinal).Replace("t:sha", $"t:{sign}sha", StringComparison.Ordinal)).ShouldBeNull($"U+{(int)sign[0]:X4}");
+        }
+
+        // A line of another form.
+        foreach (var line in new[] { "", " a=x", "a", "a x", "=x", "1=x", "A=x", "ab=x", "a =x" })
+        {
+            Signalling.CleanOffer(VideoHarness.Offer.Replace("a=recvonly\r\n", $"a=recvonly\r\n{line}\r\n", StringComparison.Ordinal)).ShouldBeNull(line);
+        }
+
+        Signalling.CleanOffer(VideoHarness.Offer.TrimEnd()).ShouldBeNull("its last line has no end");
+    }
+
+    [Fact]
     public async Task VID_U_010_Without_WebRTC_the_media_come_through_the_connection()
     {
         await using var node = await VideoHarness.StartAsync();
