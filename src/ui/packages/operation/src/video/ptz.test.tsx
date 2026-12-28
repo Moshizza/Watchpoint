@@ -285,6 +285,30 @@ describe('VID-U-053 who has the camera', () => {
 });
 
 describe('VID-U-137 a connection that ends', () => {
+  it('VID-U-137 the zoom slider that was held then is back in the middle, and works at the next press', async () => {
+    await moving();
+    const slider = () => within(tile(1)).getByRole<HTMLInputElement>('slider', { name: 'Zoom' });
+    fireEvent.pointerDown(slider(), { pointerId: 1 });
+    fireEvent.change(slider(), { target: { value: '0.5' } });
+    act(() => {
+      socket().end();
+    });
+    expect(slider().value).toBe('0');
+    await waitFor(
+      () => {
+        expect(sockets()).toHaveLength(2);
+      },
+      { timeout: 2_000 },
+    );
+    await answers(2);
+    expect(slider().value).toBe('0');
+    fireEvent.pointerDown(slider(), { pointerId: 1 });
+    fireEvent.change(slider(), { target: { value: '0.3' } });
+    await waitFor(() => {
+      expect(said()[0]).toMatchObject({ action: 'move', zoom: 0.3 });
+    });
+  });
+
   it('VID-U-137 comes back by itself, but does not go on moving; without the right only the person asks again', async () => {
     const { user } = await moving();
     fireEvent.pointerDown(button('Left'), { button: 0, pointerId: 1 });
@@ -302,6 +326,13 @@ describe('VID-U-137 a connection that ends', () => {
     await answers(2);
     await pause(500);
     expect(said()).toEqual([]);
+
+    // The browser did not tell the button, disabled meanwhile, that the hand let go: the next press counts all the same.
+    fireEvent.pointerDown(button('Left'), { button: 0, pointerId: 1 });
+    await waitFor(() => {
+      expect(said()[0]).toMatchObject({ action: 'move', pan: -0.5 });
+    });
+    fireEvent.pointerUp(button('Left'), { pointerId: 1 });
 
     act(() => {
       socket().end('rightLost');

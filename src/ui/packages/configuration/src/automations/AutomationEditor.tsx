@@ -17,7 +17,7 @@ import { buttonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import {
   automationObjectType,
-  editableTriggers,
+  deviceTriggers,
   newAutomation,
   triggerKinds,
   valueTypes,
@@ -35,7 +35,9 @@ import {
   type Members,
 } from './parts.tsx';
 import { useAutomationModel, useIdentities } from './queries.ts';
+import { PlaceholderText } from './PlaceholderText.tsx';
 import { StepsEditor } from './StepsEditor.tsx';
+import { CommandResultForm, MaintenanceForm, ScheduleForm, WebhookSecret } from './TriggerParts.tsx';
 
 const has = (list: readonly string[], word: string) => list.includes(word);
 
@@ -196,6 +198,7 @@ function TriggerForm(props: { parts: EditorParts; document: AutomationDocument }
     change(withMember(trigger, name, value));
   };
   const scope = isMembers(trigger['scope']) ? (trigger['scope'] as RuleScope) : {};
+  const part = { parts, document, trigger, change, set };
   return (
     <>
       <ChoicePart
@@ -203,9 +206,7 @@ function TriggerForm(props: { parts: EditorParts; document: AutomationDocument }
         pointer="/trigger/kind"
         parts={parts}
         value={kind}
-        options={triggerKinds
-          .filter((candidate) => has(editableTriggers, candidate) || candidate === kind)
-          .map((value) => ({ value, label: t(`config.automations.trigger.kinds.${value}`) }))}
+        options={triggerKinds.map((value) => ({ value, label: t(`config.automations.trigger.kinds.${value}`) }))}
         onChange={(next) => {
           change(newTrigger(next, scope));
         }}
@@ -270,14 +271,17 @@ function TriggerForm(props: { parts: EditorParts; document: AutomationDocument }
           </div>
         </>
       ) : null}
-      {has(['event', 'property', 'alarm'], kind) ? (
+      {kind === 'commandResult' ? <CommandResultForm {...part} /> : null}
+      {kind === 'schedule' ? <ScheduleForm {...part} /> : null}
+      {kind === 'maintenance' ? <MaintenanceForm {...part} /> : null}
+      {deviceTriggers.includes(kind) ? (
         <>
           <ScopeBuilder
             devicesOnly
             value={scope}
             onChange={(next) => {
-              // Without a scope an alarm trigger also takes alarms of the system, which have no device.
-              set('scope', kind === 'alarm' && Object.keys(next).length === 0 ? undefined : next);
+              // These two need no scope: an alarm trigger then also takes alarms of the system, which have no device.
+              set('scope', has(['alarm', 'commandResult'], kind) && Object.keys(next).length === 0 ? undefined : next);
             }}
           />
           <FieldProblems messages={parts.messagesUnder('/trigger/scope')} />
@@ -301,9 +305,9 @@ function TriggerForm(props: { parts: EditorParts; document: AutomationDocument }
           <FieldProblems messages={parts.messagesUnder('/trigger/condition')} />
         </>
       ) : null}
-      {kind === 'manual' || kind === 'called' ? (
+      {has(['manual', 'called', 'webhook'], kind) ? (
         <NamedRows
-          title={t('config.automations.trigger.parameters')}
+          title={t(`config.automations.trigger.${kind === 'webhook' ? 'fields' : 'parameters'}`)}
           pointer="/trigger/parameters"
           parts={parts}
           rows={rowsOf(trigger['parameters'])}
@@ -328,7 +332,8 @@ function TriggerForm(props: { parts: EditorParts; document: AutomationDocument }
           )}
         </NamedRows>
       ) : null}
-      {has(editableTriggers, kind) ? (
+      {kind === 'webhook' ? <WebhookSecret /> : null}
+      {has(triggerKinds, kind) ? (
         <FieldProblems messages={parts.messagesAt('/trigger')} />
       ) : (
         <>
@@ -349,6 +354,12 @@ export function newTrigger(kind: string, scope: RuleScope): Members {
       return { kind, scope, condition: '' };
     case 'alarm':
       return { kind, transitions: ['raised'], ...(Object.keys(scope).length === 0 ? {} : { scope }) };
+    case 'commandResult':
+      return { kind, commands: [], outcomes: ['succeeded'], ...(Object.keys(scope).length === 0 ? {} : { scope }) };
+    case 'schedule':
+      return { kind, when: 'cron', cron: '0 8 * * *' };
+    case 'maintenance':
+      return { kind, changes: ['started'] };
     default:
       return { kind };
   }
@@ -431,7 +442,8 @@ function RunningForm(props: { parts: EditorParts }) {
           }}
         />
       ) : null}
-      <TextPart
+      <PlaceholderText
+        document={parts.value}
         label={t('config.automations.running.key')}
         pointer="/concurrency/key"
         parts={parts}

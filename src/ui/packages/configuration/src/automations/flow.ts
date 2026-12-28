@@ -322,17 +322,19 @@ export function insertStep(flow: FlowDocument, place: Place, index: number, step
   return withList(flow, list, [...stepsOf(flow), step]);
 }
 
-/** The steps that go when one is taken out: itself and those of its ways. */
+/** The steps that go when one is taken out: itself, those of its ways, and those they hold. */
 export function stepsUnder(flow: FlowDocument, id: string): string[] {
   const list = listFlow(flow);
   const found =
     list === undefined ? undefined : [...blocksOf(list)].flatMap(({ block }) => block.steps).find((s) => s.id === id);
-  return found === undefined
-    ? [id]
-    : [
-        id,
-        ...found.ways.flatMap((way) => [...blocksOf(way.block)].flatMap(({ block }) => block.steps.map((s) => s.id))),
-      ];
+  const here = [
+    id,
+    ...(found?.ways ?? []).flatMap((way) =>
+      [...blocksOf(way.block)].flatMap(({ block }) => block.steps.map((s) => s.id)),
+    ),
+  ];
+  const steps = stepsOf(flow);
+  return here.flatMap((step) => [step, ...idsIn(steps.find((candidate) => candidate.id === step))]);
 }
 
 /** Takes a step out, with the steps of its ways: what led to it goes on with what came after it. */
@@ -429,25 +431,95 @@ export function changeStep(flow: FlowDocument, id: string, step: StepNode): Flow
   };
 }
 
+/**
+ * Another content for a step whose outcomes may be others now, as the cases of a `switch`: a new outcome goes on with what
+ * comes below, and one that is gone goes with its way. The outcomes that stay keep theirs.
+ */
+export function changeOutcomes(flow: FlowDocument, id: string, step: StepNode): FlowDocument | undefined {
+  const before = stepsOf(flow).find((candidate) => candidate.id === id);
+  const changed = changeStep(flow, id, step);
+  const branches = branchesOf(step);
+  const had = before === undefined ? [] : branchesOf(before);
+  if (branches.length === had.length && branches.every((branch, at) => branch === had[at])) {
+    return changed;
+  }
+  const shown = listFlow(flow);
+  if (shown === undefined) {
+    // Not a list: only the edges of what is gone go.
+    const gone = new Set(had.filter((branch) => !branches.includes(branch)));
+    return Array.isArray(flow['edges'])
+      ? {
+          ...changed,
+          edges: (flow['edges'] as unknown[]).filter(
+            (edge) => !isRecord(edge) || edge['from'] !== id || !gone.has(edge['branch'] as string),
+          ),
+        }
+      : changed;
+  }
+  const list = clone(shown);
+  const listed = [...blocksOf(list)].flatMap(({ block }) => block.steps).find((candidate) => candidate.id === id);
+  if (listed === undefined) {
+    return undefined;
+  }
+  const lost = new Set(
+    listed.ways
+      .filter((way) => !branches.includes(way.branch))
+      .flatMap((way) => [...blocksOf(way.block)].flatMap(({ block }) => block.steps.map((s) => s.id))),
+  );
+  listed.ways = branches.map(
+    (branch) => listed.ways.find((way) => way.branch === branch) ?? { branch, block: { steps: [], exit: 'next' } },
+  );
+  return withList(
+    changed,
+    list,
+    stepsOf(changed).filter((candidate) => !lost.has(candidate.id)),
+  );
+}
+
+/** The flows a step holds: its `body`, or its `branches` (AUT §4). */
+export const flowsIn = (step: unknown): FlowDocument[] =>
+  !isRecord(step)
+    ? []
+    : [step['body'], ...(Array.isArray(step['branches']) ? (step['branches'] as unknown[]) : [])].filter(isRecord);
+
+/** The ids of the steps a step holds, at every level. */
+export const idsIn = (step: unknown): string[] => flowsIn(step).flatMap((flow) => [...idsOf(flow)]);
+
 /** Every step id of the document, also of the steps others hold: an id is used once (AUT §4). */
 export function idsOf(value: unknown): Set<string> {
-  const ids = new Set<string>();
-  const read = (flow: unknown) => {
-    for (const node of isRecord(flow) && Array.isArray(flow['nodes']) ? (flow['nodes'] as unknown[]) : []) {
-      if (!isRecord(node)) {
-        continue;
-      }
-      if (typeof node['id'] === 'string') {
-        ids.add(node['id']);
-      }
-      read(node['body']);
-      for (const branch of Array.isArray(node['branches']) ? (node['branches'] as unknown[]) : []) {
-        read(branch);
+  const nodes = isRecord(value) && Array.isArray(value['nodes']) ? (value['nodes'] as unknown[]) : [];
+  return new Set(
+    nodes.filter(isRecord).flatMap((node) => [...(typeof node['id'] === 'string' ? [node['id']] : []), ...idsIn(node)]),
+  );
+}
+
+/** Every step of the document, also those others hold. */
+export const allSteps = (flow: FlowDocument): StepNode[] =>
+  stepsOf(flow).flatMap((step) => [step, ...flowsIn(step).flatMap(allSteps)]);
+
+/** The steps that may have run before a step (AUT §5): those that lead to it, with what they hold, and those before its holder. */
+export function stepsBefore(flow: FlowDocument, id: string): StepNode[] {
+  const steps = stepsOf(flow);
+  const home = steps.find((step) => step.id === id || idsIn(step).includes(id));
+  if (home === undefined) {
+    return [];
+  }
+  const edges = edgesOf(flow) ?? [];
+  const found = new Set<string>();
+  const open = [home.id];
+  for (let at = open.pop(); at !== undefined; at = open.pop()) {
+    for (const edge of edges) {
+      if (edge.to === at && !found.has(edge.from)) {
+        found.add(edge.from);
+        open.push(edge.from);
       }
     }
-  };
-  read(value);
-  return ids;
+  }
+  const outside = steps
+    .filter((step) => found.has(step.id) && step.id !== home.id)
+    .flatMap((step) => [step, ...flowsIn(step).flatMap(allSteps)]);
+  const inside = home.id === id ? [] : flowsIn(home).filter((held) => idsOf(held).has(id));
+  return [...outside, ...inside.flatMap((held) => stepsBefore(held, id))];
 }
 
 /** A free id for a new step: `command`, then `command2`… */

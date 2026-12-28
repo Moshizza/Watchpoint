@@ -51,6 +51,8 @@ function Hold(props: {
 }) {
   const held = useRef(false);
   const begin = (fast: boolean) => {
+    // The end of the last press may have been lost: a button that is disabled meanwhile does not hear of it.
+    props.onHold(undefined);
     held.current = true;
     props.onHold(fast);
   };
@@ -289,6 +291,13 @@ export function PtzControls(props: {
     setZoom(value);
     ptz.current?.move({ ...nothing, zoom: value });
   };
+  if (!ready && zoom !== 0) {
+    setZoom(0); // Nothing is held over a cut.
+  }
+  /** A new press begins in the middle, also when the end of the last one was lost with the connection. */
+  const grasp = () => {
+    slide(0);
+  };
   const springBack = () => {
     if (zoom !== 0) {
       slide(0);
@@ -381,6 +390,12 @@ export function PtzControls(props: {
                 className="w-20"
                 onChange={(event) => {
                   slide(Number(event.target.value));
+                }}
+                onPointerDown={grasp}
+                onKeyDown={(event) => {
+                  if (!event.repeat) {
+                    grasp();
+                  }
                 }}
                 onPointerUp={springBack}
                 onPointerCancel={springBack}

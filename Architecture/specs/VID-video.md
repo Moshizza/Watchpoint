@@ -289,7 +289,7 @@ In the live tiles of the wall, for `video.ptz` and a camera that can move (`capa
   - **Keys** of the tile: arrows (Shift: fast), `+` `-`, digits 1–9 for the positions. When the tile or the window loses the keys, the camera stops.
   - Left is left in every language.
 - **What is held is said again** every 0.4 s, as the camera stops 1 s after the last word, and a change after 0.1 s at the earliest. After a refusal or a cut it does not go on by itself: the
-  hand has to let go first.
+  hand has to let go first; a new press of a button or of the slider counts as that.
 - **Who has the camera** is written in the tile: "Controlled by S. Benali, 12 s", by the clock of the node. A refusal says who. Whoever ends moving lets go of the camera.
 - **A connection that ends** comes back by itself after 1, 2, 4 … 30 s for the same reasons as a stream (§8); without the right only with a button.
 - **Joystick** (Gamepad API, desktop and Chromium-based browsers) for the **tile that was used last**, which has a frame while a joystick is there. Read 20 times a second, only in the window the
