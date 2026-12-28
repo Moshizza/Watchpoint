@@ -22,12 +22,23 @@ internal sealed class InMemoryObservationTransport(TimeProvider time) : IObserva
     /// <summary>The most requests of one lane that were open at the same time.</summary>
     public int MostAtOnce { get; private set; }
 
+    /// <summary>When set, a request waits for it before it arrives.</summary>
+    public Task? OnTheWay { get; set; }
+
+    /// <summary>A request arrived at a node, which has it now.</summary>
+    public bool Arrived { get; private set; }
+
     public bool Listens(int partition) => _listeners.ContainsKey(partition);
 
     public async Task<byte[]> RequestAsync(int partition, ReadOnlyMemory<byte> request, TimeSpan timeout, CancellationToken ct)
     {
         var read = ForwardedObservations.ReadRequest(request);
         Requests.Enqueue((partition, read));
+        if (OnTheWay is { } way)
+        {
+            await way.WaitAsync(ct);
+        }
+
         if (!_listeners.TryGetValue(partition, out var handler))
         {
             throw new NoOwnerException("nobody listens");
@@ -37,6 +48,7 @@ internal sealed class InMemoryObservationTransport(TimeProvider time) : IObserva
         try
         {
             var answer = handler(request);
+            Arrived = true;
             if (Silent)
             {
                 await Task.Delay(timeout, time, ct);
