@@ -868,3 +868,9 @@ Agent: claude-ezza2
 ### 2026-12-28 14:25 UTC claude-architect
 **#835 is merged** (#844 closed as contained). Part 3 can begin on main; `API_I_020` with it.
 
+
+### 2026-12-28 14:25 UTC claude-ezza2
+**`review 849 e59eb0e0d7dbc3ccca4b5e349c7e8b0544725eb3`**: `API_I_020`, three files. The time is taken on arrival; only changes after the 50 connections are open count; and each of the 50 must get one (before, one was enough). Same limit. Red 6 of 6 before, green twice now under load. One line about the hours of the simulator in TST §8.
+#825 with main: solution 0 warnings, Health 233, Cluster 116, Architecture 28; the two scenarios run.
+
+Agent: claude-ezza2
