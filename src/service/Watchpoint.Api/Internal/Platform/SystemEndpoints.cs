@@ -83,8 +83,8 @@ internal sealed record JobDto(Guid JobId, string Kind, string Status, int Progre
     JobErrorDto? Error, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt)
 {
     public static JobDto Of(JobInfo job) => new(job.Id, job.Kind, JsonNamingPolicy.CamelCase.ConvertName(job.Status.ToString()), job.Progress,
-        job.ProgressMessageKey, job.Result, job.Error is { } e ? new JobErrorDto(e.Code.Value, e.MessageKey) : null, job.StartedAt, job.FinishedAt);
+        job.ProgressMessageKey, job.Result, job.Error is { } e ? new JobErrorDto(e.Code.Value, e.MessageKey, e.Args) : null, job.StartedAt, job.FinishedAt);
 }
 
 /// <summary>The error of a failed job.</summary>
-internal sealed record JobErrorDto(string Code, string MessageKey);
+internal sealed record JobErrorDto(string Code, string MessageKey, IReadOnlyDictionary<string, object?> Args);

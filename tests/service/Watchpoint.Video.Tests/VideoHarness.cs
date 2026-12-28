@@ -30,7 +30,7 @@ namespace Watchpoint.Video.Tests;
 /// <summary>The video of a node on stand-ins: go2rtc, the connector, rights, sessions and the audit log.</summary>
 internal sealed class VideoHarness : IAsyncDisposable
 {
-    public const string Offer = "v=0\r\na=fingerprint:sha-256 AA:BB\r\na=ice-ufrag:abcd\r\na=ice-pwd:0123456789012345678901\r\na=recvonly\r\na=candidate:1 1 udp 1 192.0.2.7 5000 typ host\r\na=end-of-candidates\r\n";
+    public const string Offer = "v=0\r\na=fingerprint:sha-256 AA:BB\r\na=ice-ufrag:abcd\r\na=ice-pwd:0123456789012345678901\r\nm=video 9 UDP/TLS/RTP/SAVPF 102\r\na=recvonly\r\na=candidate:1 1 udp 1 192.0.2.7 5000 typ host\r\na=end-of-candidates\r\n";
 
     private readonly ILoggerFactory _loggers;
 

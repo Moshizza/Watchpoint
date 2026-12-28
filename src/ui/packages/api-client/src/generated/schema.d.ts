@@ -6941,6 +6941,7 @@ export interface components {
         JobErrorDto: {
             code: string;
             messageKey: string;
+            args: Record<string, never>;
         };
         JoinAnswerDto: {
             /** Format: byte */

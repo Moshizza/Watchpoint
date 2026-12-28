@@ -28995,7 +28995,8 @@
       "JobErrorDto": {
         "required": [
           "code",
-          "messageKey"
+          "messageKey",
+          "args"
         ],
         "type": "object",
         "properties": {
@@ -29004,6 +29005,9 @@
           },
           "messageKey": {
             "type": "string"
+          },
+          "args": {
+            "type": "object"
           }
         },
         "description": "The error of a failed job."

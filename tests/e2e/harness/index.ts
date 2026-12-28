@@ -28,7 +28,7 @@ export {
   type Tone,
 } from './m2.ts';
 export { m3Password, newDraft, openConfiguration, openSection, prepareM3, publishDraft } from './m3.ts';
-export { launchChromium, signInOnWeb } from './web.ts';
+export { launchChromium, launchWebBrowser, signInOnWeb } from './web.ts';
 export { launchDesktop, type Desktop } from './desktop.ts';
 export { locationAggregate, openDevice, openLocation, scrollTo, showDevice } from './explorer.ts';
 export { untranslatedKeys } from './i18n.ts';

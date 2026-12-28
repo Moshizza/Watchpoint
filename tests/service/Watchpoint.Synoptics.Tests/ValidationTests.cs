@@ -80,6 +80,22 @@ public sealed class ValidationTests : IDisposable
     };
 
     [Fact]
+    public async Task SYN_U_367_An_image_may_be_a_symbol_of_the_site_and_a_background_may_not()
+    {
+        var symbol = _h.Files.Add("synoptic.symbol", "image/svg+xml");
+        var plan = Plan(Element("image", 1, ("file", symbol.ToString())));
+        (await _h.ProblemsAsync(plan)).ShouldBeEmpty();
+        // Used as both at once, only the background is wrong.
+        var both = (JsonObject)plan.DeepClone();
+        both["canvas"]!["background"] = new JsonObject { ["file"] = symbol.ToString(), ["kind"] = "svg" };
+        (await _h.ProblemsAsync(both)).ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            p => p.Code.ShouldBe(SynopticErrors.FileMissing), p => p.Path.ShouldBe("/canvas/background/file"));
+
+        await _h.ApplyAsync(1, Entry(plan));
+        _h.Files.References.Where(r => r.Key.Type == "document").SelectMany(r => r.Value).ShouldHaveSingleItem().File.Value.ShouldBe(symbol);
+    }
+
+    [Fact]
     public async Task SYN_U_002_A_missing_target_is_an_error_when_new_and_a_warning_when_published_already()
     {
         var gone = TestIds.Device(99).Value.ToString();

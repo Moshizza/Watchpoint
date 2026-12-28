@@ -495,10 +495,19 @@ it would do.
 
 ## 10. Runs panel (T8.02)
 
-Operation side *Automations* (permission `automations.view`): running and recent runs (filters
-automation, status, time), run detail (timeline of steps with outcomes, variables, operator
-tasks, link to trigger record/alarm), controls pause/resume/cancel (`automations.control`),
-manual start buttons for `manual` automations (`automations.run`), operator tasks inbox.
+Operation side *Automations*, in the desktop and in the web client (`/automations`, a run: `/automations/runs/{id}`):
+
+- **Questions** (`automations.answer`): those for the caller, with their answers (§7.4). How many wait stands in the top bar on every page; without a
+  question nothing stands there. Who has only this right sees only the questions.
+- **Start by hand** (`automations.run`): the `manual` automations the caller may start, with a field for each parameter. What is not set is not sent.
+  One opened form is one start, however often it is pressed (§6).
+- **Runs** (`automations.view`): the runs and the starts that did not run, the newest first, by automation, status and time. A run has its steps with
+  how each ended, the way it took and how many devices did it, and links to the device, the alarm and the run that started it. Variables are not
+  shown: they can hold what a request sent, and the history leaves them out for that reason (§7.6).
+- **Pause, go on, end** (`automations.control`) in the run; an end is asked about first.
+
+The page follows two live topics (API §8.5): `automationRuns` says how the open runs stand, sooner than the rows of §7.6, which follow the log by up to a
+second; `automationTasks` says that a question came or went. How a run ended is only in its row, so the lists are read again after a change.
 
 Permissions added to RGT: `automations.view` (Locations), `automations.run` (Locations),
 `automations.control` (Locations), `automations.answer` (None),
@@ -529,7 +538,6 @@ Health (HLT §5): `configuration.automations` is an error when an automation tha
 | `POST /api/v1/automation-runs/{runId}/cancel` | `automations.control` | §7.6 |
 | `POST /api/v1/automation-runs/{runId}/pause|resume` | `automations.control` | §7.5 |
 | `GET /api/v1/automation-tasks` / `POST /api/v1/automation-tasks/{runId}/{number}/answer` | `automations.answer` | The open questions for the caller; the answer (§7.4) |
-| `GET /api/v1/automation-tasks?mine=true` / `POST …/{taskId}/answer` | `automations.answer` | Operator tasks |
 | `POST /api/v1/automations/{id}/hook-secret` | `config.automations.edit` + `automations.run` + proof | Makes the secret of a webhook: `path`, `secret` (§6) |
 | `POST /api/v1/automations/hooks/{id}` | signature | Webhook trigger (§6) |
 | `GET /api/v1/automation-templates` | `config.automations.edit` | Templates |
@@ -606,7 +614,6 @@ written under its id.
 | AUT-U-060 | Limits maxDuration/maxSteps enforced |
 | AUT-U-071…075 | Editor test panel: samples, dry-run, trace highlighting |
 | AUT-U-076…078 | Templates gallery and wizard instantiation |
-| AUT-U-079…085 | Runs panel: list filters, run detail timeline, controls permissions, manual start form, tasks inbox, live updates, RTL |
 | AUT-I-001 | Fire evacuation template on simulator campus: doors opened and verified, cameras shown on wall workstation (Notice), notification sent → with the templates and `showOnScreens` |
 | AUT-I-002 | Kill the node during a run waiting 30 s → after restart the run resumes at the wait, no duplicate commands → AUT-I-011 (a run that waits for its command), AUT-U-128 (a wait) |
 | AUT-I-003 | Crash between command stepStarted and stepCompleted → resumes with CMD outcome, no duplicate → AUT-U-046…048, 112, 134 |
@@ -621,4 +628,4 @@ written under its id.
 | Task | Sections | Tests |
 |---|---|---|
 | T8.01 | §4–§8, §11 | AUT-U-001…AUT-U-060, AUT-I-002…AUT-I-008 |
-| T8.02 | §9–§10 | AUT-U-061…AUT-U-085, AUT-I-001 |
+| T8.02 | §9–§10 | AUT-U-071…AUT-U-078, AUT-I-001 |

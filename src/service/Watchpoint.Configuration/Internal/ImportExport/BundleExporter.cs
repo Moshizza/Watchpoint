@@ -100,6 +100,7 @@ internal sealed class BundleExporter(IConfigObjectTypeRegistry types, IConfigura
     private async Task<Result<IReadOnlyList<BundleFile>>> FilesAsync(IReadOnlyList<BundleObject> objects, CancellationToken ct)
     {
         Dictionary<Guid, BundleFile> found = [];
+        HashSet<ConfigFileUse> asked = [];
         if (files is null)
         {
             return found.Values.ToList();
@@ -109,15 +110,15 @@ internal sealed class BundleExporter(IConfigObjectTypeRegistry types, IConfigura
         {
             foreach (var use in types.Find(obj.Type)!.GetFiles(obj.Content))
             {
-                if (found.TryGetValue(use.File, out var known) && (!known.Missing || known.Category == use.Category))
+                if (!asked.Add(use) || (found.TryGetValue(use.File, out var known) && !known.Missing))
                 {
                     continue;
                 }
 
                 var id = FileId.From(use.File);
-                if (!(await files.GetInfoAsync(id, ct).ConfigureAwait(false)).TryGetValue(out var info, out _) || info.State != FileState.Available || info.Category.Code != use.Category)
+                if (!(await files.GetInfoAsync(id, ct).ConfigureAwait(false)).TryGetValue(out var info, out _) || info.State != FileState.Available || !use.Takes(info.Category.Code))
                 {
-                    found[use.File] = new BundleFile(use.File, string.Empty, string.Empty, use.Category, 0, string.Empty, Missing: true);
+                    found[use.File] = new BundleFile(use.File, string.Empty, string.Empty, use.Categories[0], 0, string.Empty, Missing: true);
                     continue;
                 }
 
