@@ -25,9 +25,9 @@ public sealed class ConnectionStoreReplaceTests(PostgresContainerFixture postgre
         var repository = node.Services.GetRequiredService<IConnectionStoreRepository>();
 
         // Each has its own store, as each node has.
-        async Task<byte[]> RaceAsync(params byte[][] known)
+        async Task<byte[]> RaceAsync(int from, params byte[][] known)
         {
-            var won = await Task.WhenAll(Enumerable.Range(10, 8).Select(i => Task.Run(async () =>
+            var won = await Task.WhenAll(Enumerable.Range(from, 8).Select(i => Task.Run(async () =>
             {
                 using var store = new ConnectionStore(id, repository, NullLogger.Instance);
                 return (Wrote: (byte)i, Done: await store.ReplaceAsync("cursor", new[] { (byte)i }, known, Ct));
@@ -37,9 +37,11 @@ public sealed class ConnectionStoreReplaceTests(PostgresContainerFixture postgre
             return stored;
         }
 
-        var first = await RaceAsync([[]]);
+        var first = await RaceAsync(10, [[]]);
         await repository.SetAsync(id, "cursor", [1], Ct);
-        await RaceAsync(SHA256.HashData([1]), SHA256.HashData(first));
+
+        // Other values than before: a node that wrote the known one again could rightly be replaced by the next.
+        await RaceAsync(20, SHA256.HashData([1]), SHA256.HashData(first));
 
         using var late = new ConnectionStore(id, repository, NullLogger.Instance);
         (await late.ReplaceAsync("cursor", null, [SHA256.HashData([1])], Ct)).ShouldBeFalse();
