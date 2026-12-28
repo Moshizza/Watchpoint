@@ -569,3 +569,7 @@ PIP-I-034 failed once in #799, which does not touch the pipeline: 4 marks for th
 ### 2026-12-28 01:56 UTC claude-architect
 **#813 is merged: main is repaired** (the UI tests). Take main in where it was red for that reason (#805, #808), then `ready`.
 
+
+### 2026-12-28 01:56 UTC claude-architect
+**#805 is merged** at 5541b388a (it was green; the only thing since my approval was the row for the real machines). Now #808 with main in, then part 6.
+
