@@ -88,11 +88,11 @@ function ValueField(props: {
           maxLength={200}
           aria-invalid={wrong}
           aria-describedby={`${id}-why`}
-          // A list that is written stays one: its values are parted by semicolons.
-          value={draft.values.join('; ')}
+          // Several values are parted by semicolons; they stand as they are typed and are trimmed when the rule is made.
+          value={draft.values.join(';')}
           onChange={(event) => {
             const { value } = event.target;
-            onValues(draft.operator === 'in' ? value.split(';').map((one) => one.trim()) : [value]);
+            onValues(draft.operator === 'in' ? value.split(';') : [value]);
           }}
         />
       )}

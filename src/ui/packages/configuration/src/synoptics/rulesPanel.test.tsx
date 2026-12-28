@@ -148,6 +148,22 @@ describe('the rules beside the drawing', () => {
     app.unmount();
   });
 
+  it('SYN-U-337 several values are written as they are typed, spaces in them too, and trimmed when the rule is made', async () => {
+    const when = { property: 'info.text', in: ['Hall', 'Yard'] };
+    const { app, saved } = await open({ type: 'device', device: 'd1', appearance: [{ when, badge: 'x' }] });
+    await start('Change rule 1…');
+    const field = () => dialog().getByLabelText<HTMLInputElement>('Value');
+    expect(field().value).toBe('Hall; Yard');
+    // Key by key: what stands there is what was typed.
+    for (const text of ['Hall ', 'Hall n', 'Hall north;', 'Hall north; ', 'Hall north; Yard', 'Hall north; Yard; ']) {
+      pick('Value', text);
+      expect(field().value).toBe(text);
+    }
+    done();
+    expect((await saved())?.['appearance']).toEqual([{ when: { ...when, in: ['Hall north', 'Yard'] }, badge: 'x' }]);
+    app.unmount();
+  });
+
   it('SYN-U-334 sets when an element is shown, and offers nothing where nothing could change', async () => {
     const { app, saved } = await open({
       type: 'zone',

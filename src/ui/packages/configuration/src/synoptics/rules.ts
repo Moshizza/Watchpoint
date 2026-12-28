@@ -68,8 +68,9 @@ export function draftOf(rule: unknown, properties: Properties): RuleDraft {
   const property = str(said['property']);
   const written = operators.find((one) => said[one] !== undefined) ?? 'equals';
   const value = said[written];
-  const operator =
-    written === 'equals' && property !== undefined && properties.get(property)?.valueType === 'enum' ? 'in' : written;
+  /** Codes are ticked; what is written by hand has a space after each semicolon. */
+  const isCode = property !== undefined && properties.get(property)?.valueType === 'enum';
+  const operator = written === 'equals' && isCode ? 'in' : written;
   const does = Object.fromEntries(effects.flatMap((key) => (rest[key] === undefined ? [] : [[key, rest[key]]])));
   return {
     condition: {
@@ -79,7 +80,10 @@ export function draftOf(rule: unknown, properties: Properties): RuleDraft {
         : ['alarm'],
       property: property ?? [...properties.keys()][0] ?? '',
       operator,
-      values: value === undefined ? [] : (Array.isArray(value) ? value : [value]).map(String),
+      values:
+        value === undefined
+          ? []
+          : (Array.isArray(value) ? value : [value]).map((one, i) => `${i === 0 || isCode ? '' : ' '}${String(one)}`),
       expression: str(said['expression']) ?? '',
     },
     does,
@@ -111,7 +115,9 @@ export function conditionOf(draft: ConditionDraft, properties: Properties): Writ
       return draft.expression.trim() === '' ? undefined : { expression: draft.expression };
     case 'property': {
       const info = properties.get(draft.property);
-      const values = draft.values.map((text) => typed(text, info, draft.operator));
+      const texts =
+        draft.operator === 'in' ? draft.values.map((text) => text.trim()).filter((text) => text !== '') : draft.values;
+      const values = texts.map((text) => typed(text, info, draft.operator));
       if (draft.property === '' || values.length === 0 || values.includes(undefined)) {
         return undefined;
       }
