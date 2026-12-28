@@ -6,13 +6,18 @@ import { useDrafts } from '../drafts/DraftProvider.tsx';
 import type { ConfigObjectType, LiveDocument } from '../shared/objectTypes.ts';
 import { planType, readPlanIn, type PlanRead } from './planStore.ts';
 
-/** The symbols of the library (spec SYN §6): those of the types and packages, by name. */
+/** The symbols there are (spec SYN §6): of the types of devices, by name, and those the site keeps as files. */
+export interface SymbolLibrary {
+  readonly types: readonly string[];
+  readonly site: readonly { readonly file: string; readonly name: string; readonly contentType: string }[];
+}
+export const symbolsKey = ['config', 'synoptics', 'symbols'];
 export function useSymbols() {
   const { api } = useOperation();
   return useQuery({
-    queryKey: ['config', 'synoptics', 'symbols'],
+    queryKey: symbolsKey,
     retry: false,
-    queryFn: async () => (await api.send<{ types: readonly string[] }>('GET', '/api/v1/synoptics/symbols')).body,
+    queryFn: async () => (await api.send<SymbolLibrary>('GET', '/api/v1/synoptics/symbols')).body,
   });
 }
 

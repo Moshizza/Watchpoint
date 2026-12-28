@@ -75,7 +75,7 @@ Measurements and reasons: [ADR-004](../decisions/ADR-004-media-gateway-go2rtc.md
   the kinds of address after a redirect are those of the module that follows it (HTTP or RTSP).
 - Clients never talk to go2rtc directly. The node has **one endpoint**, `GET /video/v1/ws?ticket=`: it validates the ticket and connects to go2rtc
   `/api/ws?src=<stream>` over the socket (WebRTC signalling, and MSE as fallback). It reads the messages: one `webrtc/offer` of a client that only receives and one
-  `mse` go through; everything else ends the connection. The addresses of the client (`webrtc/candidate`, and those in the offer) are left out: go2rtc would send
+  `mse` go through; everything else ends the connection. The direction at each medium counts (`recvonly`), not the one for the whole session, where Firefox always writes `sendrecv`. An offer is read line by line in one strict way: `letter=text` up to CR LF or LF; one with any other control character, or a line of another form, is refused as a whole. The addresses of the client (`webrtc/candidate`, and those in the offer) are left out: go2rtc would send
   to each of them, whoever it belongs to, and the client calls first anyway. An error of go2rtc reaches the client as `video.codec.unsupported` or
   `video.source.failed`, never with its text. There is no WHEP endpoint: without a connection the node could not end the stream.
   Media itself flows by WebRTC (UDP 8555 / TCP 8555) directly between client and go2rtc.

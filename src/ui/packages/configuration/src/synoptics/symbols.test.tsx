@@ -1,24 +1,29 @@
 import 'vitest-canvas-mock';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { problem } from '@watchpoint/operation/testing';
+import { problem, type Handler } from '@watchpoint/operation/testing';
 import axe from 'axe-core';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cameraType } from '../test-support/alarms.tsx';
 import { planContent, planServer, renderPlans } from '../test-support/plans.tsx';
 import { device } from '../test-support/registry.tsx';
 
 const library = {
   types: ['ac.door', 'acme.turnstile'],
-  site: [],
+  site: [{ file: 'f-logo', name: 'logo.svg', contentType: 'image/svg+xml' }],
   smart: [],
 };
-const open = async (elements: object[] = [], symbols: object | Response = library) => {
+const open = async (
+  elements: object[] = [],
+  more: Record<string, Handler> = {},
+  symbols: object | Response = library,
+) => {
   const server = planServer({ p1: planContent('p1', elements) });
   server.library = symbols;
   const app = await renderPlans(server, '/config/synoptics/p1', {
     routes: {
       'GET /api/v1/devices/{id}': () => device('d1', 'Door 1'),
       'GET /api/v1/types/{id}/versions/{version}': () => cameraType,
+      ...more,
     },
   });
   await waitFor(() => expect(screen.getByTestId('plan-editor').dataset['editable']).toBe('true'));
@@ -48,6 +53,10 @@ const change = async (id: string) => {
   fireEvent.click(within(screen.getByTestId('properties')).getByRole('button', { name: 'Change…' }));
 };
 const press = (name: string) => fireEvent.click(dialog().getByRole('button', { name }));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('symbols and icons', () => {
   it('SYN-U-084 gives a device another symbol of the library, or that of its type again; one that is gone stays', async () => {
@@ -114,15 +123,64 @@ describe('symbols and icons', () => {
     app.unmount();
   });
 
-  it('SYN-U-364 without the library a device keeps its symbol', async () => {
+  it('SYN-U-085 puts a symbol of the site as a picture, and keeps one that is sent for every plan', async () => {
+    // One that can be drawn, for the plan shows it.
+    const bitmap = () =>
+      Object.assign(document.createElement('canvas'), { width: 100, height: 100, close: () => undefined });
+    vi.stubGlobal('createImageBitmap', () => Promise.resolve(bitmap()));
+    const sent: { category?: string }[] = [];
+    const { app, saved } = await open([], {
+      'GET /api/v1/files/{id}/content': () => new Response('png', { headers: { 'Content-Type': 'image/png' } }),
+      'POST /api/v1/files/uploads': ({ body }) => {
+        sent.push(body as { category?: string });
+        return { uploadId: 'u1', chunkSize: 1024 };
+      },
+      'PUT /api/v1/files/uploads/{id}': () => new Response(null, { status: 204 }),
+      'POST /api/v1/files/uploads/{id}/complete': () => ({ id: 'f-new' }),
+    });
+    put('Image');
+    const known = await dialog().findByLabelText<HTMLSelectElement>('Symbol of the site');
+    expect([...known.options].map((o) => o.textContent)).toEqual(['None', 'logo.svg']);
+    fireEvent.change(known, { target: { value: 'f-logo' } });
+    press('Add');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    put('Image');
+    const field = dialog().getByLabelText(/^Picture/);
+    const keep = dialog().getByLabelText('Keep it as a symbol of the site, for every plan');
+    fireEvent.click(keep);
+    // It is no library for ever, which is said where it is chosen.
+    expect(document.getElementById(keep.getAttribute('aria-describedby') ?? '')?.textContent).toMatch(
+      /as long as a plan/,
+    );
+    // A symbol is smaller than a picture of a plan may be, and no photograph.
+    fireEvent.change(field, { target: { files: [new File(['x'], 'photo.jpg', { type: 'image/jpeg' })] } });
+    expect(dialog().getByRole('alert').textContent).toMatch(/at most 1 MB/);
+    expect(dialog().getByRole('button', { name: 'Add' })).toHaveProperty('disabled', true);
+    fireEvent.change(field, { target: { files: [new File(['x'], 'pump.png', { type: 'image/png' })] } });
+    press('Add');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent).toEqual([expect.objectContaining({ name: 'pump.png', category: 'synoptic.symbol' })]);
+    expect(await saved()).toEqual([
+      expect.objectContaining({ type: 'image', file: 'f-logo', w: 80, h: 80 }),
+      expect.objectContaining({ type: 'image', file: 'f-new', w: 80, h: 80 }),
+    ]);
+    app.unmount();
+  });
+
+  it('SYN-U-364 without the library a device keeps its symbol, and a picture can still be sent', async () => {
     const { app } = await open(
       [{ type: 'device', device: 'd1', symbol: 'ac.door' }],
+      {},
       problem(503, 'common.unavailable'),
     );
     await change('e0');
     expect(await dialog().findByText(/symbols could not be read/)).toBeDefined();
     expect(dialog().getByLabelText('Symbol')).toHaveProperty('value', 'ac.door');
     press('Apply');
+    put('Image');
+    expect(await dialog().findByText(/symbols could not be read/)).toBeDefined();
+    expect(dialog().getByLabelText(/^Picture/)).toBeDefined();
+    press('Cancel');
     app.unmount();
   });
 });

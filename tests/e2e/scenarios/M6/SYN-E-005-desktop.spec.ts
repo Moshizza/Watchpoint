@@ -143,6 +143,20 @@ test('SYN-E-005 buttons and data of devices are made in the editor and used on t
   const icon = await put(page, 'Icon');
   await icon.dialog.getByTitle('Fire', { exact: true }).click();
   await icon.add();
+  // A symbol that is sent for every plan, and put a second time as one the site has.
+  const sent = await put(page, 'Image');
+  await sent.dialog.getByLabel('Keep it as a symbol of the site, for every plan').check();
+  await sent.dialog.getByLabel(/^Picture/).setInputFiles({
+    name: 'pump.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><script>alert(1)</script><circle cx="20" cy="20" r="18"/></svg>',
+    ),
+  });
+  await sent.add();
+  const known = await put(page, 'Image');
+  await known.dialog.getByRole('combobox', { name: 'Symbol of the site' }).selectOption({ label: 'pump.svg' });
+  await known.add();
   await page.getByRole('listbox', { name: /^Elements/ }).selectOption({ label: 'Device · Door 0001' });
   await page.getByTestId('properties').getByRole('button', { name: 'Change…' }).click();
   const dialog = page.getByTestId('add-dialog');
@@ -156,8 +170,15 @@ test('SYN-E-005 buttons and data of devices are made in the editor and used on t
   await page.getByTestId('side-switch').getByRole('radio', { name: 'Operation' }).click();
   await page.getByRole('button', { name: 'Synoptics' }).click();
   const symbol = page.waitForResponse((r) => r.url().includes('/api/v1/symbols/ac.reader/'));
+  const picture = page.waitForResponse(
+    (r) => r.request().method() === 'GET' && /\/api\/v1\/files\/[^/]+\/content/.test(r.url()),
+  );
   await page.getByRole('link', { name: 'Desk' }).click();
   expect((await symbol).status()).toBe(200);
+  expect((await picture).status()).toBe(200);
+  const drawing = await (await admin.raw('GET', new URL((await picture).url()).pathname)).text();
+  expect(drawing).toContain('<circle');
+  expect(drawing).not.toContain('alert');
   const list = page.getByRole('navigation', { name: 'On this plan' });
   await expect(list.getByRole('listitem').filter({ hasText: sensor })).toContainText(/\d/, {
     timeout: 30_000,

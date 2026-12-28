@@ -33,7 +33,7 @@ internal sealed class DraftFiles(IConfigObjectTypeRegistry types, IFileStore? st
             foreach (var use in uses)
             {
                 // A file that is not there, or of another kind, is not referenced: validation names it.
-                if ((await store.GetInfoAsync(FileId.From(use.File), ct).ConfigureAwait(false)).TryGetValue(out var info, out _) && info.Category.Code == use.Category)
+                if ((await store.GetInfoAsync(FileId.From(use.File), ct).ConfigureAwait(false)).TryGetValue(out var info, out _) && use.Takes(info.Category.Code))
                 {
                     wanted.Add(new FileRef(info.Id, OwnerModule, EntityType, draft.Id.Value, use.Role));
                 }
