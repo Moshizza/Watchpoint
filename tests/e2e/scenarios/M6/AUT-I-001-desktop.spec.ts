@@ -90,14 +90,20 @@ test('AUT-I-001 a fire opens the doors and tells the guard, a lockdown afterward
   };
   const choose = async (list: string, name: string) => {
     await form.getByTestId(list).getByRole('searchbox').fill(name);
-    await form.getByTestId(list).getByRole('button', { name: new RegExp(name) }).click();
+    await form
+      .getByTestId(list)
+      .getByRole('button', { name: new RegExp(name) })
+      .click();
   };
 
   // The fire template says what it is not, and names the rights its user lacks before anything is made.
   await begin('Fire');
   await expect(form).toContainText('does not replace the wired release');
   await form.getByRole('textbox', { name: /^Fire contacts/ }).fill('Zone 001-01');
-  await form.getByRole('button', { name: /Zone 001-01/ }).first().click();
+  await form
+    .getByRole('button', { name: /Zone 001-01/ })
+    .first()
+    .click();
   await choose('ask-people', guard.name);
   await expect(form.getByRole('button', { name: 'Check' })).toBeDisabled();
   await form.getByRole('radio', { name: 'Yes' }).check();
@@ -120,7 +126,10 @@ test('AUT-I-001 a fire opens the doors and tells the guard, a lockdown afterward
   await expect(enabled).not.toBeChecked();
   const panel = page.getByTestId('automation-test');
   await panel.getByRole('textbox', { name: 'Device that starts it' }).fill('Zone 001-01');
-  await panel.getByRole('button', { name: /Zone 001-01/ }).first().click();
+  await panel
+    .getByRole('button', { name: /Zone 001-01/ })
+    .first()
+    .click();
   await panel.getByRole('button', { name: 'Test', exact: true }).click();
   await expect(page.getByTestId('test-result')).toContainText(/Would send .*Door 0001/);
   await switchOn(page);

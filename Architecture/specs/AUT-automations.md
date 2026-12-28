@@ -460,7 +460,7 @@ it would do.
 
 ## 9. Editor (T8.02)
 
-**What stands** (parts 1, 2, 4 and 5: the list and the editor, with the steps as a list or as a drawing, and the test panel). The end of this section is the goal of the later parts.
+**What stands** (parts 1, 2, 4, 5 and 6: the list and the editor, with the steps as a list or as a drawing, the test panel, and the templates of §9.1). The end of this section is the goal of the later parts.
 
 - `/config/automations`: every automation whose whole place the caller may see, with its state, what starts it, its place, and a mark when it cannot run; those only in the
   draft too. New and duplicated automations are **switched off**: a copy would otherwise do everything twice.
@@ -502,12 +502,27 @@ it would do.
 
 Still to come:
 
-- Test panel: choose a trigger sample (recent matching records list, or form), run dry-run,
-  step-by-step trace highlighted on the canvas.
-- Templates gallery: "Lockdown building", "Fire alarm: unlock doors and show cameras", "Door
-  forced: snapshot + notify guard", "Night arming check", "Parking full" — instantiated with a
-  wizard asking for the template's parameters (locations, groups).
-- Versions/publish via CFG (draft bar), identity picker (Script users) with rights summary.
+- Templates: showing cameras (`showOnScreens`) and a snapshot come with T8.02b, into the fire and the forced-door template.
+- The identity picker with a summary of the rights of the script user.
+
+### 9.1 Templates (T8.02, part 6)
+
+`GET /api/v1/automation-templates` gives five automations with gaps: lock down a building, fire opens the doors, door forced, evening arming, car park full. "From a template" on the
+page of the automations asks what a template needs, checks the automation as it would be switched on (§8, the same check as the publish) and puts it into the draft, **switched off**.
+From there it is an automation like any other. It runs with the rights of the script user chosen in the wizard, never more; a right that user lacks is named before anything is made.
+
+- **Questions** (`asks`): a place, devices with one of some capabilities, people, who may answer, a time of day, a duration, a number, yes or no. The pickers offer what the caller may see.
+  A question without a `default` has to be answered: an empty answer never becomes a target that means everything.
+- **Gaps** in the document: a text that is only `${name}` is the answer as it is, within a longer text its characters; `{ "$text": … }` is a text in the language of whoever makes the
+  automation. `{ "$kinds": { of, conditions } }` is the condition for the capability the chosen devices have; when they have several, each condition stands behind `has(device.…)`. A
+  condition that names a capability none of them has would be refused (EXP §4).
+- **Fire**: contacts are binary inputs or zones. It opens all doors of the place at once and asks nobody; the message goes out beside the commands, and a door that fails stops neither the
+  others nor the message, but raises an alarm with the count. Whether it is a safety automation (§7.5) is **asked** and never assumed. The template says that it does not replace the wired
+  release by the fire panel, and that a contact whose connection is lost is not a fire: that needs an alarm rule.
+- **Fire and lockdown at the same doors**: the last command counts. No automation holds a door against another one, and `safety` does not either. Both templates say so.
+- The commands of the templates wait for `completed`, not for `verified`: `doorMode.setMode` declares no expected effect.
+- **Evening arming** asks somebody whether the building is empty, arms, and raises an alarm when an area did not arm. An expression cannot read the state of a device that did not start the run,
+  so it cannot look first which areas are armed.
 
 ## 10. Runs panel (T8.02)
 
@@ -628,8 +643,6 @@ written under its id.
 | AUT-U-057 | Maintenance pause of non-safety automations |
 | AUT-U-058 | Dry run: side effects captured, own clock, trace → AUT-U-172…175 |
 | AUT-U-060 | Limits maxDuration/maxSteps enforced |
-| AUT-U-076…078 | Templates gallery and wizard instantiation |
-| AUT-I-001 | Fire evacuation template on simulator campus: doors opened and verified, cameras shown on wall workstation (Notice), notification sent → with the templates and `showOnScreens` |
 | AUT-I-002 | Kill the node during a run waiting 30 s → after restart the run resumes at the wait, no duplicate commands → AUT-I-011 (a run that waits for its command), AUT-U-128 (a wait) |
 | AUT-I-003 | Crash between command stepStarted and stepCompleted → resumes with CMD outcome, no duplicate → AUT-U-046…048, 112, 134 |
 | AUT-I-004 | Operator task answered from web client; timeout default path → AUT-I-016, AUT-U-147 |
