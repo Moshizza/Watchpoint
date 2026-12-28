@@ -66,8 +66,14 @@ const player = (page: Page) =>
 /** Ten more pictures than now, over the way that is expected. */
 async function showsPictures(page: Page, transport: 'webrtc' | 'mse'): Promise<void> {
   await expect
-    .poll(() => player(page), { message: 'the player shows pictures', timeout: 20_000 })
-    .toMatchObject({ state: 'playing', transport });
+    .poll(
+      async () => {
+        const now = await player(page);
+        return now.state === 'playing' ? now.transport : JSON.stringify(now);
+      },
+      { message: 'the player shows pictures', timeout: 20_000 },
+    )
+    .toBe(transport);
   const before = await pictures(page);
   await expect.poll(() => pictures(page), { message: 'pictures go on' }).toBeGreaterThan(before + 10);
   expect(await picture(page).evaluate((video: HTMLVideoElement) => video.videoWidth)).toBe(320);
