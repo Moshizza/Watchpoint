@@ -358,6 +358,71 @@ public sealed class ForwardedObservationTests : IAsyncDisposable
         node.Records().Skip(2).Select(r => r.Envelope.Id).ShouldBe(batch.Select(o => o.Id));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PIP_U_144_A_request_that_arrives_after_its_lane_went_on_changes_nothing(bool afterTheAnswersAreForgotten)
+    {
+        await StartAsync();
+        var way = new TaskCompletionSource();
+        _a.Transport.OnTheWay = way.Task;
+        var first = _a.IngestAsync(_a.PositionOf(_a.Door, "forced"));
+        await Eventually.UntilAsync(() => !_a.Transport.Requests.IsEmpty, ct: Ct);
+
+        // The partition comes to the node that sent it: that one goes on by itself.
+        await GainAsync(_a, _ownsA, 3);
+        (await DoneAsync(first)).Accepted.ShouldBe(1);
+        (await DoneAsync(_a.IngestAsync(_a.PositionOf(_a.Door, "closed")))).Accepted.ShouldBe(1);
+        _a.Log.Broker.ForgetIds();
+        if (afterTheAnswersAreForgotten)
+        {
+            // Looked through when a partition comes or goes.
+            _a.Time.Advance(TimeSpan.FromMinutes(11));
+            var q = (_p + 1) % Partitioning.PartitionCount;
+            _ownsA.Gain(q, 4);
+            await _a.Router.OwnershipChangesApplied();
+            await Eventually.UntilAsync(() => _a.Transport.Listens(q), ct: Ct);
+        }
+
+        way.SetResult();
+        await Eventually.UntilAsync(() => _a.Transport.Answer is not null, ct: Ct);
+
+        ForwardedObservations.ReadAnswer(await _a.Transport.Answer!).Here.ShouldBeFalse("refused");
+        Positions().ShouldBe(["forced", "closed"]);
+    }
+
+    [Fact]
+    public async Task PIP_U_145_A_request_that_waited_at_a_node_while_the_partition_left_and_came_back_changes_nothing()
+    {
+        await StartAsync();
+        await GainAsync(_b, _ownsB, 3);
+        var node = new TaskCompletionSource();
+        _a.Transport.AtTheNode = node.Task;
+        var first = _a.IngestAsync(_a.PositionOf(_a.Door, "forced"));
+        await Eventually.UntilAsync(() => _a.Transport.MostAtOnce == 1, ct: Ct);
+
+        // B stands still with the request; the lane goes on at A, and then the partition is at B again.
+        _ownsB.Lose(_p);
+        await _b.Router.OwnershipChangesApplied();
+        await GainAsync(_a, _ownsA, 5);
+        (await DoneAsync(first)).Accepted.ShouldBe(1);
+        (await DoneAsync(_a.IngestAsync(_a.PositionOf(_a.Door, "closed")))).Accepted.ShouldBe(1);
+        _ownsA.Lose(_p);
+        await _a.Router.OwnershipChangesApplied();
+        await GainAsync(_b, _ownsB, 7);
+        _b.Router.RunningWorker(_p).ShouldNotBeNull();
+        _a.Log.Broker.ForgetIds();
+
+        _a.Transport.AtTheNode = null;
+        node.SetResult();
+        await Eventually.UntilAsync(() => _a.Transport.Answer is not null, ct: Ct);
+
+        ForwardedObservations.ReadAnswer(await _a.Transport.Answer!).Here.ShouldBeFalse("refused");
+        Positions().ShouldBe(["forced", "closed"]);
+        (await DoneAsync(_a.IngestAsync(_a.PositionOf(_a.Door, "open")))).Accepted.ShouldBe(1);
+        Positions().ShouldBe(["forced", "closed", "open"]);
+    }
+
     private Task<IngestResult> DoneAsync(Task<IngestResult> call) => _a.PumpAsync(call, TimeSpan.FromMilliseconds(100));
 
     /// <summary>Lets the time pass, one step per look, until the condition holds: a request that came too early is sent again.</summary>

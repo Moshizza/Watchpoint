@@ -359,7 +359,7 @@ public sealed class ClusterFencingTests
         await harness.Router.OwnershipChangesApplied();
         await IngestHarness.UntilAsync(() => harness.Transport.Listens(q), "this node listens");
         way.SetResult();
-        await IngestHarness.UntilAsync(() => harness.Transport.Arrived, "the request is here");
+        await IngestHarness.UntilAsync(() => harness.Transport.Answer is not null, "the request is here");
         busy.SetResult();
         await work;
 

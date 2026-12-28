@@ -25,8 +25,11 @@ internal sealed class InMemoryObservationTransport(TimeProvider time) : IObserva
     /// <summary>When set, a request waits for it before it arrives.</summary>
     public Task? OnTheWay { get; set; }
 
-    /// <summary>A request arrived at a node, which has it now.</summary>
-    public bool Arrived { get; private set; }
+    /// <summary>When set, a request that reached the listener of a node waits for it there.</summary>
+    public Task? AtTheNode { get; set; }
+
+    /// <summary>The answer of a node to the last request that arrived.</summary>
+    public Task<byte[]>? Answer { get; private set; }
 
     public bool Listens(int partition) => _listeners.ContainsKey(partition);
 
@@ -47,8 +50,13 @@ internal sealed class InMemoryObservationTransport(TimeProvider time) : IObserva
         Count(read.Lane, 1);
         try
         {
+            if (AtTheNode is { } node)
+            {
+                await node;
+            }
+
             var answer = handler(request);
-            Arrived = true;
+            Answer = answer;
             if (Silent)
             {
                 await Task.Delay(timeout, time, ct);

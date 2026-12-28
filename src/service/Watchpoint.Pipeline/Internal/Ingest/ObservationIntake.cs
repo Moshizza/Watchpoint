@@ -35,17 +35,95 @@ internal sealed class ObservationIntake : IAsyncDisposable
     }
 
     /// <summary>
-    /// Has the partition's worker process observations of a connection. Returns <see langword="null"/> when the partition does not run
-    /// here: the observations reached no worker.
+    /// Has the worker of a partition that runs here process observations of a connection of this node. Returns <see langword="null"/> when they reached
+    /// no worker. It is an attempt like one that comes as a request: the request itself can arrive here too when the partition came here meanwhile.
     /// </summary>
     /// <param name="partition">The partition.</param>
+    /// <param name="lane">The lane that delivers them.</param>
+    /// <param name="number">The number of the attempt in the lane.</param>
     /// <param name="connection">The connection that reported them.</param>
     /// <param name="token">The lease token under which their node ran the connection.</param>
     /// <param name="after">Set when an earlier attempt may have been processed: its records are after this sequence.</param>
     /// <param name="items">The observations, in order.</param>
-    public async Task<DeliveryResult?> DeliverAsync(int partition, ConnectionId connection, ulong? token, long? after, IReadOnlyList<IngestItem> items)
+    public Task<DeliveryResult?> DeliverAsync(int partition, Guid lane, long number, ConnectionId connection, ulong? token, long? after, IReadOnlyList<IngestItem> items) =>
+        _router.RunningWorker(partition) is { } worker
+            ? AttemptAsync(worker, lane, number, () => ProcessAsync(worker, connection, token, after, items))
+            : Task.FromResult<DeliveryResult?>(null);
+
+    public ValueTask DisposeAsync() => _listeners.DisposeAsync();
+
+    /// <summary>Handles a request of a node, sent while <paramref name="worker"/> ran the partition.</summary>
+    internal async Task<byte[]> HandleAsync(PartitionWorker worker, ReadOnlyMemory<byte> message)
     {
-        if (_router.RunningWorker(partition) is not { } worker || !_ownership.OwnsPartition(partition))
+        ForwardedRequest request;
+        List<IngestItem> items;
+        try
+        {
+            request = ForwardedObservations.ReadRequest(message);
+            items = ForwardedObservations.Items(request, worker.Partition, new ObservationDelivery(request.Items.Count));
+        }
+        catch (Exception ex) when (ex is JsonException or FormatException or ArgumentException)
+        {
+            PipelineLog.ForwardedAnswerFailed(_logger, ex);
+            return ForwardedObservations.WriteAnswer(new ForwardedAnswer(false, 0, [], []));
+        }
+
+        var result = await AttemptAsync(worker, request.Lane, request.Number,
+            () => ProcessAsync(worker, ConnectionId.From(request.Connection), request.Token, request.After, items)).ConfigureAwait(false);
+        return ForwardedObservations.WriteAnswer(result is null
+            ? new ForwardedAnswer(false, 0, [], [])
+            : new ForwardedAnswer(
+                true, result.Sequence, result.Outcomes, [.. result.Errors.Select(e => new ForwardedError(e.Key, e.Value.Kind, e.Value.Code.Value, e.Value.DeveloperDetail))]));
+    }
+
+    /// <summary>
+    /// The one place where an attempt is processed, whichever way it came: the same number again gets the answer of the first. An older one is refused: the
+    /// lane went on, and its values would come after newer ones.
+    /// </summary>
+    private async Task<DeliveryResult?> AttemptAsync(PartitionWorker worker, Guid lane, long number, Func<Task<DeliveryResult?>> process)
+    {
+        var key = (worker.Partition, lane);
+        while (true)
+        {
+            var known = _attempts.GetValueOrDefault(key);
+            if (known is not null && known.Number > number)
+            {
+                return null;
+            }
+
+            if (known is not null && known.Number == number && known.Answer is { } first)
+            {
+                return await first.Task.ConfigureAwait(false);
+            }
+
+            var answer = new TaskCompletionSource<DeliveryResult?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var attempt = new Attempt(number, worker, _time.GetTimestamp(), answer);
+            if (!(known is null ? _attempts.TryAdd(key, attempt) : _attempts.TryUpdate(key, attempt, known)))
+            {
+                continue;
+            }
+
+            try
+            {
+                answer.SetResult(await process().ConfigureAwait(false));
+            }
+#pragma warning disable CA1031 // Whoever waits for this answer gets the failure and asks again.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                // The number stays: only this attempt may be tried again.
+                _attempts.TryUpdate(key, attempt with { Answer = null }, attempt);
+                answer.SetException(ex);
+            }
+
+            return await answer.Task.ConfigureAwait(false);
+        }
+    }
+
+    private async Task<DeliveryResult?> ProcessAsync(PartitionWorker worker, ConnectionId connection, ulong? token, long? after, IReadOnlyList<IngestItem> items)
+    {
+        // Also when the partition was lost and came back since: another node may have gone on with the lane.
+        if (_router.RunningWorker(worker.Partition) != worker || !_ownership.OwnsPartition(worker.Partition))
         {
             return null;
         }
@@ -86,85 +164,35 @@ internal sealed class ObservationIntake : IAsyncDisposable
         return delivery.Close(worker.Sequence);
     }
 
-    public ValueTask DisposeAsync() => _listeners.DisposeAsync();
-
-    /// <summary>Handles a request of another node; the same attempt again gets the answer of the first.</summary>
-    internal async Task<byte[]> HandleAsync(int partition, ReadOnlyMemory<byte> message)
-    {
-        ForwardedRequest request;
-        List<IngestItem> items;
-        try
-        {
-            request = ForwardedObservations.ReadRequest(message);
-            items = ForwardedObservations.Items(request, partition, new ObservationDelivery(request.Items.Count));
-        }
-        catch (Exception ex) when (ex is JsonException or FormatException or ArgumentException)
-        {
-            PipelineLog.ForwardedAnswerFailed(_logger, ex);
-            return ForwardedObservations.WriteAnswer(new ForwardedAnswer(false, 0, [], []));
-        }
-
-        var key = (partition, request.Lane);
-        Attempt attempt;
-        while (true)
-        {
-            var known = _attempts.GetValueOrDefault(key);
-            if (known is not null && known.Number >= request.Number)
-            {
-                // The sender did not get the answer in time. Of an older one it does not wait for the answer any more.
-                attempt = known;
-                break;
-            }
-
-            attempt = new Attempt(request.Number, _time.GetTimestamp());
-            if (known is null ? _attempts.TryAdd(key, attempt) : _attempts.TryUpdate(key, attempt, known))
-            {
-                _ = RunAsync(partition, request, items, attempt);
-                break;
-            }
-        }
-
-        return await attempt.Answer.Task.ConfigureAwait(false);
-    }
-
-    private async Task RunAsync(int partition, ForwardedRequest request, List<IngestItem> items, Attempt attempt)
-    {
-        try
-        {
-            var result = await DeliverAsync(partition, ConnectionId.From(request.Connection), request.Token, request.After, items).ConfigureAwait(false);
-            attempt.Answer.SetResult(ForwardedObservations.WriteAnswer(result is null
-                ? new ForwardedAnswer(false, 0, [], [])
-                : new ForwardedAnswer(
-                    true, result.Sequence, result.Outcomes, [.. result.Errors.Select(e => new ForwardedError(e.Key, e.Value.Kind, e.Value.Code.Value, e.Value.DeveloperDetail))])));
-        }
-#pragma warning disable CA1031 // The sender waits for this answer: it gets the failure and asks again.
-        catch (Exception ex)
-#pragma warning restore CA1031
-        {
-            _attempts.TryRemove(new KeyValuePair<(int, Guid), Attempt>((partition, request.Lane), attempt));
-            attempt.Answer.SetException(ex);
-        }
-    }
-
-    /// <summary>Forgets the answers nobody waits for any more.</summary>
+    /// <summary>
+    /// Forgets the answers nobody waits for any more, and the numbers of partitions that run here no longer or anew: a request of before does not reach the
+    /// new worker.
+    /// </summary>
     private void Tidy()
     {
         var now = _time.GetTimestamp();
         foreach (var (key, attempt) in _attempts)
         {
-            if (attempt.Answer.Task.IsCompleted && _time.GetElapsedTime(attempt.Started, now) > _remembered)
+            if (attempt.Answer is { Task.IsCompleted: false } || _time.GetElapsedTime(attempt.Started, now) <= _remembered)
+            {
+                continue;
+            }
+
+            if (_router.RunningWorker(key.Partition) != attempt.Worker)
             {
                 _attempts.TryRemove(new KeyValuePair<(int, Guid), Attempt>(key, attempt));
+            }
+            else if (attempt.Answer is not null)
+            {
+                _attempts.TryUpdate(key, attempt with { Answer = null }, attempt);
             }
         }
     }
 
-    private sealed class Attempt(long number, long started)
-    {
-        public long Number { get; } = number;
-
-        public long Started { get; } = started;
-
-        public TaskCompletionSource<byte[]> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    }
+    /// <summary>The last attempt of a lane.</summary>
+    /// <param name="Number">Its number: kept as long as the partition runs here without a break.</param>
+    /// <param name="Worker">The worker it was for.</param>
+    /// <param name="Started">When it began.</param>
+    /// <param name="Answer">Its answer; <see langword="null"/> when it failed or is forgotten.</param>
+    private sealed record Attempt(long Number, PartitionWorker Worker, long Started, TaskCompletionSource<DeliveryResult?>? Answer);
 }

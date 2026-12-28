@@ -955,12 +955,15 @@ partition (drain) does the same. A single node has none of this: `IngestService`
   that was not taken, no later one of the same delivery is taken. Meanwhile the callers wait: the bounds and the counting of the
   connection's sink (IRT) apply as on a single node, so a loss is always counted and shown on the connection. Logs 1671, 1672.
 - **An attempt whose result is not known** (no answer within 5 s, a node killed between the write and its answer). The same attempt
-  number at the same owner joins the running attempt or gets its answer again (kept 10 min). For another owner the number says
+  number at the same owner joins the running attempt or gets its answer again (kept 10 min; after that the ids in the log decide). For another owner the number says
   nothing: **the ids in the log decide**. The request then carries `after`, a sequence of the log known before the first attempt; the
   owner's worker reads its partition after it. An id found there was accepted; a value before the last id found was unchanged. So
   this does not depend on the duplicate window of JetStream (2 min).
 - **The partition comes here while a request waits for its former owner** (T9.03): the sender gives the request up at once instead of waiting 5 s, and
-  delivers to its own worker. The result of the attempt is not known, so the ids in the log decide as above.
+  delivers to its own worker, with the same number. The request can arrive at this node too: whichever of the two is second gets the answer of the first.
+- **A request that arrives late is refused, never applied**: its values would come after newer ones. The owner knows the last number of each lane as long as
+  the partition runs there without a break, whatever way the attempt came, and refuses a lower one. A request belongs to the worker that ran when it reached
+  the node: once the partition was lost, it is refused, also when the partition is back. The sender of a late request waits for it no more, so nothing is lost.
 - **The connection moved.** A request carries the lease token under which the observation was read. A property or health value with an
   older token than the present one is rejected (`pipeline.observation.superseded`): the new node read the present values itself. An
   event is recorded all the same, never lost. The connector saves its cursor after its events are recorded, so an event recorded

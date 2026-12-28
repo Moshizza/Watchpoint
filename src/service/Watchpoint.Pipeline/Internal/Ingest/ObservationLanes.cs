@@ -325,7 +325,7 @@ internal sealed class ObservationLanes : IAsyncDisposable
     {
         if (_ownership.OwnsPartition(lane.Partition))
         {
-            return await _intake.DeliverAsync(lane.Partition, lane.Connection, items[0].Token, after, items).WaitAsync(_stop.Token).ConfigureAwait(false);
+            return await _intake.DeliverAsync(lane.Partition, lane.Id, number, lane.Connection, items[0].Token, after, items).WaitAsync(_stop.Token).ConfigureAwait(false);
         }
 
         var request = ForwardedObservations.WriteRequest(lane.Id, number, lane.Connection, items[0].Token, after, bodies);
