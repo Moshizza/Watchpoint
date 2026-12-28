@@ -57,6 +57,11 @@ export interface AuthProvider {
   ): Promise<{ result: SignInResult; recoveryCodes: readonly string[] }>;
   /** Completes a sign-in that answered `changePassword`. */
   changePassword(changeToken: string, newPassword: string): Promise<SignInResult>;
+  /**
+   * For the start of the app: goes on with the session of before, if there is one. When the node says that another request
+   * renewed it a moment ago, it is asked again until that moment is over (spec IDN §6.3): the session is alive.
+   */
+  resume(): Promise<boolean>;
   /** Signs in with the one-time code an external provider's sign-in came back with (spec IDN §9). */
   exchangeExternal(exchangeCode: string): Promise<SignInResult>;
   /** `ended`: the node has ended the session already; only this client forgets it, and asks the node nothing. */
@@ -114,6 +119,9 @@ const refreshMarginMs = 60_000;
 /** Another tab renewed the shared cookie at the same moment: the new one is there after its answer. */
 const otherTabMs = 250;
 const superseded = 'identity.refresh.superseded';
+/** The node answers `superseded` for 10 s; a start asks again every 2 s, and a little longer than that. */
+export const resumeEveryMs = 2_000;
+export const resumeTries = 6;
 /** A refresh without an answer for this long is given up: every request with an old token waits for it. */
 export const refreshLimitMs = 30_000;
 
@@ -146,6 +154,7 @@ export function createAuthProvider(
   let refreshToken: string | undefined;
   let session: SessionInfo | undefined;
   let refreshing: Promise<boolean> | undefined;
+  let resuming: Promise<boolean> | undefined;
   let restored = false;
   let refreshError: unknown;
 
@@ -229,6 +238,8 @@ export function createAuthProvider(
     }
   };
 
+  const mayRefresh = () => (persists ? refreshToken !== undefined : store.csrfToken?.() !== undefined);
+
   const doRefresh = async (): Promise<boolean> => {
     refreshError = undefined;
     if (!restored) {
@@ -237,7 +248,7 @@ export function createAuthProvider(
         refreshToken = await store.loadRefreshToken();
       }
     }
-    if (persists ? refreshToken === undefined : store.csrfToken?.() === undefined) {
+    if (!mayRefresh()) {
       return false;
     }
     const limit = new AbortController();
@@ -267,6 +278,20 @@ export function createAuthProvider(
     return refreshing;
   };
 
+  const doResume = async (): Promise<boolean> => {
+    if (session === undefined && !restored) {
+      await refresh();
+    }
+    for (let i = 0; i < resumeTries && session === undefined && mayRefresh(); i++) {
+      if (!(refreshError instanceof ApiError) || refreshError.code !== superseded) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, resumeEveryMs));
+      await refresh();
+    }
+    return session !== undefined;
+  };
+
   return {
     async getAccessToken() {
       if (accessToken === undefined && !restored) {
@@ -281,6 +306,12 @@ export function createAuthProvider(
       return accessToken;
     },
     refresh,
+    resume() {
+      resuming ??= doResume().finally(() => {
+        resuming = undefined;
+      });
+      return resuming;
+    },
     async signIn(login, password) {
       restored = true;
       if (options.signInWithCertificate !== undefined) {

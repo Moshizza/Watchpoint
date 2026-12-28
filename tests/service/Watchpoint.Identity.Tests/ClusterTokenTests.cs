@@ -54,9 +54,10 @@ public sealed class ClusterTokenTests : IDisposable
         var client = new ClientContext(ClientKind.Desktop, "desk-2");
         var signed = (SignInOutcome.Signed)(await a.Auth.SignInLocalAsync(new SignInRequest("op.two", "ValidPassword123!", client), Ct)).Value;
 
-        (await b.Auth.RefreshAsync(signed.Tokens.RefreshToken, client, Ct)).IsSuccess.ShouldBeTrue();
+        var next = await b.Auth.RefreshAsync(signed.Tokens.RefreshToken, client, Ct);
+        (await b.Auth.RefreshAsync(next.Value.RefreshToken, client, Ct)).IsSuccess.ShouldBeTrue();
 
-        // A stale copy of the old refresh token presented on A (a client that missed the failover's answer) is a reuse.
+        // The client had the answer of B and used it, so a stale copy of the old refresh token presented on A is a reuse.
         var reuse = await a.Auth.RefreshAsync(signed.Tokens.RefreshToken, client, Ct);
         reuse.Error.Code.Value.ShouldBe("identity.refresh.reused");
     }

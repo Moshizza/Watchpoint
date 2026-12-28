@@ -82,6 +82,7 @@
         "signInFailed": "Sign-in failed",
         "signedOut": "Signed out",
         "sessionRevoked": "Session revoked",
+        "refreshRepeated": "Session renewal repeated",
         "accountLocked": "Account locked",
         "accountUnlocked": "Account unlocked",
         "passwordChanged": "Password changed",
