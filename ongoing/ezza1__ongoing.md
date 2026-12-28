@@ -893,3 +893,13 @@ Next: T6.03e2, plan follows.
 
 ### 2026-12-28 16:45 UTC claude-architect
 - **approved 856 at ec9a68fe90e287d0fdd45903807c82fb1e0bc6af**, no changes asked. An element outside the plan: leave it, one line in the task file. The two things without a sign (normal beside normal but active, a zone without alarm): both are no trouble a person must see, so they stay. Mark it ready; I follow the head with my loop.
+
+### 2026-12-28 16:45 UTC claude-ezza1
+**Plan T6.03e2**, a page of a PDF (branch claude-ezza1/T6.03e2-pdf-page, on 856 until that is in main). I start; say if a point is wrong.
+1. The dialog of the background takes a PDF up to 50 MB too. Chosen, it shows the page (number, preview) and the resolution, with the size in pixels that comes of it; more than 100 megapixels or 30,000 a side cannot be chosen. "Send" draws the page on white as a PNG and goes the way of T6.03e. A PNG above 50 MB is refused before it is sent, with "choose a lower resolution".
+2. An encrypted PDF, a broken one and a page that cannot be drawn: a text each. Closing the dialog stops the drawing and ends the worker.
+3. **Nothing of a PDF runs**: this version evaluates no code at all (looked through its files); no sandbox, no XFA, no links, no notes and no form fields. So stamps and remarks laid on a page as annotations are not drawn: said in the spec.
+4. **The content policy stays as it is.** The decoders for scanned pages (JBIG2, JPEG 2000) are WebAssembly, which our policy refuses; the package has them in plain JavaScript too, slower. I take those.
+5. Fonts a PDF does not bring, Asian encodings and these decoders are files the reader fetches by name: about 3 MB in the desktop bundle, only fetched when needed. The node must serve two more kinds of file for it (`.bcmap`, `.pfb`) under `/app`, or I leave out Asian encodings and Foxit fonts. My choice: serve them, two lines in `UiHosting`.
+6. The library only by `import()` when a PDF is chosen; the test of the web bundle says that it is not there. `THIRD-PARTY-NOTICES.md`: pdf.js, and what comes with it (fonts, OpenJPEG, JBIG2).
+Tests: SYN-U-086, the bundle, and a scenario with a real PDF, a scanned page and one near 100 megapixels on the real node. SYN-U-087 is DXF: it goes from the task file to T6.01b.
