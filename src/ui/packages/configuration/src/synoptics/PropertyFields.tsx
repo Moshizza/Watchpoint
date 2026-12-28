@@ -17,56 +17,76 @@ interface FieldProps<Kind extends Field['kind']> {
   readonly label: string;
   readonly shared: Shared;
   readonly disabled: boolean;
-  onSet(value: unknown): void;
+  /** Sets it; the reason when it does not fit. */
+  onSet(value: unknown): string | undefined;
 }
 
-/** A line that is taken when it is left or Enter is pressed; what makes no sense is not taken, and what is there stays. */
+/** What was written: a value, or why it is none. */
+type Read = { readonly value: unknown } | { readonly refused: string };
+
+/**
+ * A line that is taken when it is left or Enter is pressed. What is refused stays there to be put right, and the reason is
+ * said beside it; the plan stays as it is. Escape brings back what is on the plan.
+ */
 function Line(props: {
   shown: string;
   mixed: boolean;
   disabled: boolean;
   id: string;
-  /** `null`: not this. */
-  read(text: string): unknown;
-  onSet(value: unknown): void;
+  read(text: string): Read;
+  onSet: FieldProps<Field['kind']>['onSet'];
 }) {
   const t = useT('app');
   const [typed, setTyped] = useState<string>();
+  const [refused, setRefused] = useState<string>();
   const take = () => {
-    setTyped(undefined);
     // Only what was changed: a value that differs between the elements is not made the same by looking at it.
-    if (typed !== undefined && typed !== props.shown) {
-      const value = typed.trim() === '' ? undefined : props.read(typed);
-      if (value !== null) {
-        props.onSet(value);
-      }
+    if (typed === undefined || typed === props.shown) {
+      setTyped(undefined);
+      setRefused(undefined);
+      return;
+    }
+    const read = typed.trim() === '' ? { value: undefined } : props.read(typed);
+    const why = 'refused' in read ? read.refused : props.onSet(read.value);
+    setRefused(why);
+    if (why === undefined) {
+      setTyped(undefined);
     }
   };
   return (
-    <input
-      id={props.id}
-      dir="ltr"
-      className={`${fieldClass} w-full min-w-0`}
-      disabled={props.disabled}
-      placeholder={props.mixed ? t('config.synoptics.properties.mixed') : ''}
-      value={typed ?? props.shown}
-      onChange={(event) => {
-        setTyped(event.target.value);
-      }}
-      onBlur={take}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter') {
-          take();
-        } else if (event.key === 'Escape') {
-          setTyped(undefined);
-        }
-      }}
-    />
+    <div className="flex min-w-0 flex-1 flex-col">
+      <input
+        id={props.id}
+        dir="ltr"
+        className={`${fieldClass} w-full min-w-0`}
+        disabled={props.disabled}
+        placeholder={props.mixed ? t('config.synoptics.properties.mixed') : ''}
+        value={typed ?? props.shown}
+        aria-invalid={refused !== undefined}
+        aria-describedby={`${props.id}-why`}
+        onChange={(event) => {
+          setTyped(event.target.value);
+        }}
+        onBlur={take}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            take();
+          } else if (event.key === 'Escape') {
+            setTyped(undefined);
+            setRefused(undefined);
+          }
+        }}
+      />
+      <span id={`${props.id}-why`} role="status" className="text-wp-state-alarm-fg">
+        {refused}
+      </span>
+    </div>
   );
 }
 
 function NumberLine({ field, label, shared, disabled, onSet }: FieldProps<'number'>) {
   const id = useId();
+  const t = useT('app');
   const factor = field.percent === true ? 100 : 1;
   return (
     <>
@@ -79,8 +99,13 @@ function NumberLine({ field, label, shared, disabled, onSet }: FieldProps<'numbe
         read={(text) => {
           const value = numberFrom(text);
           return value === undefined || value / factor < field.min || value / factor > field.max
-            ? null
-            : value / factor;
+            ? {
+                refused: t('config.synoptics.properties.refused.number', {
+                  min: field.min * factor,
+                  max: field.max * factor,
+                }),
+              }
+            : { value: value / factor };
         }}
         onSet={onSet}
       />
@@ -101,7 +126,12 @@ function ColourLine({ label, shared, disabled, onSet }: FieldProps<'colour'>) {
           shown={value}
           mixed={shared.mixed}
           disabled={disabled}
-          read={(text) => colourOf(text) ?? null}
+          read={(text) => {
+            const colour = colourOf(text);
+            return colour === undefined
+              ? { refused: t('config.synoptics.properties.refused.colour') }
+              : { value: colour };
+          }}
           onSet={onSet}
         />
         <input
@@ -244,12 +274,16 @@ export function PropertyFields(props: {
   }
   const ids = elements.map((e) => e.id);
   /** A zoom range that holds no zoom would hide the element for good. */
-  const sensible = (field: Field, value: unknown) =>
-    (field.key !== 'minZoom' && field.key !== 'maxZoom') ||
-    elements.every((e) => {
+  const whyNot = (field: Field, value: unknown): string | undefined => {
+    if (field.key !== 'minZoom' && field.key !== 'maxZoom') {
+      return undefined;
+    }
+    const fits = elements.every((e) => {
       const [min, max] = field.key === 'minZoom' ? [value, e.maxZoom] : [e.minZoom, value];
       return num(min, 0) < num(max, Infinity);
     });
+    return fits ? undefined : t(`config.synoptics.properties.refused.${others.length > 0 ? 'oneOfThem' : field.key}`);
+  };
   return (
     <fieldset className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 text-sm" data-testid="properties">
       <legend className="mb-1 font-medium">{t('config.synoptics.properties.title')}</legend>
@@ -273,12 +307,14 @@ export function PropertyFields(props: {
           shared={valueOf(elements, field)}
           disabled={readOnly}
           onSet={(value) => {
-            if (sensible(field, value)) {
+            const why = whyNot(field, value);
+            if (why === undefined) {
               // Choosing a colour tells every colour on the way, and a name is written language by language: one step.
               const merge =
                 field.kind === 'colour' || field.kind === 'words' ? { merge: `${field.key} ${ids.join()}` } : undefined;
               onChange('property', setField(ids, field, value), merge);
             }
+            return why;
           }}
         />
       ))}
