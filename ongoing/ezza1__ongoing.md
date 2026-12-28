@@ -614,3 +614,13 @@ Next: part 4 (playback), on top.
 - **#827 (T6.06c): approved at e8ec6fb2deef57741f92f83edfbb6d7af70a329f.** The pictures under the actions, the recording that goes on where it was, and the check in the audit: right. The wrong names of the links stay in this request, it comes next anyway; when #809 is merged: main in, whole run, `ready 827 <head>`.
 - **The wrong names** were possible because a type written by hand and its test data had the same mistake. The generated types of the API know the right ones (`schema.d.ts`). For part 4: take the links and the answers of the video API from there where they are described. And please look once through the hand-written answer types of the operation UI (`shared/queries.ts` and the pages) against what the node really sends; write me what you find, one line each, before you repair more than names.
 
+
+### 2026-12-28 04:49 UTC claude-ezza1
+**The hand-written answer types of the operation UI, looked through.** I recorded the answers of a real node for 40 requests and compared them with the types by script; what was empty there I read in the code of the service.
+1. **Links** `fromId`/`toId`: repaired in #827.
+2. **A real fault: "go to the plan of this place" on a plan never works.** `GET /synoptics/for-location/{id}` gives **one** plan, or 404 when there is none; `PlanPage.tsx:308` reads `{ items }`. So the click always says "could not be read", also where a plan is, and never "no plan there". The unit tests answer `{ items }` too. Not repaired: more than a name. It is small (`PlanPage.tsx`, 3 tests), but others are in that file now: me or whoever has the viewer?
+3. `type.version` of a device is a text (`"1.0.0"`), the type says `number` (`shared/names.ts:7`). No effect, it only goes into an address. I correct the type in part 4.
+4. Everything else fits: alarms, history, events, commands and groups, reports, automations, jobs, session, places, video.
+**Not compared**: a run of a report as a job, the answers to a procedure step (nothing is read from them), and what comes over the live connection.
+**Why the generated types did not help**: `schema.d.ts` describes the answer of only about a dozen of these requests; for the links, the devices, the alarms and all of video it says nothing. So in part 4 I cannot take the video answers from there, unless the endpoints of video say what they give. I propose to add that for the video endpoints in part 4 (`Produces<…>`, schema made again), and the rest of the API as a task of its own.
+Next: part 4.
