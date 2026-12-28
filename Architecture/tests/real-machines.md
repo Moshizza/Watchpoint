@@ -19,4 +19,4 @@ Who finds something of this kind in a task adds a row here.
 | A real joystick: its axes and buttons, on Windows, Linux and macOS, also taken out and put in again | The numbers of its axes and buttons are its maker's; here a test gives them | VID §9, T6.06e |
 | A real camera that moves: how soon it starts and stops, click in the picture and rectangle | The simulator turns at once, without weight, and its lens has no distortion | VID §9, T6.06e |
 | 16 real cameras live in the desktop on a workstation: pictures per second, processor and graphics card | The simulator sends 5 small pictures a second, and there is no graphics card here | VID §8, T6.06f |
-| An export of several GB saved in the browser and in the desktop | The file goes through the memory of the page; the simulator makes files of some KB | VID §10, T6.06f |
+| An export of several GB saved in the browser and in the desktop | The simulator makes files of some KB; how long several GB take, and a full disk, only show there | VID §10, FIL §6.6, T6.06g |

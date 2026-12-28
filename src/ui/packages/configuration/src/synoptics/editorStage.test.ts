@@ -458,4 +458,15 @@ describe('the drawing in the editor', () => {
     expect(before).toBeGreaterThan(0);
     expect(onScreen()).toBeCloseTo(before);
   });
+
+  it('SYN-U-371 the whole picture of a tiled background lies on the sheet of the plan, under its finer tiles', () => {
+    const pyramid = { width: 1600, height: 1200, tileSize: 512, levels: 3 };
+    const { stage } = setup([], { background: { kind: 'tiles', file: 'f', pyramid, opacity: 1 } });
+    const layer = stage.konva.getLayers()[0] as Konva.Layer;
+    const [sheet, whole, ...finer] = layer.getChildren();
+    expect(sheet?.getClassName()).toBe('Rect');
+    expect(whole?.size()).toEqual({ width: 800, height: 600 });
+    expect(finer.length).toBeGreaterThan(0);
+    expect(finer.every((node) => node.width() < 800)).toBe(true);
+  });
 });

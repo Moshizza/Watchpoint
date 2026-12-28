@@ -6,10 +6,14 @@ using Watchpoint.Automations.Contracts;
 using Watchpoint.Automations.Internal.Control;
 using Watchpoint.Automations.Internal.Engine;
 using Watchpoint.Automations.Internal.Trial;
+using Watchpoint.Events.Contracts;
 using Watchpoint.Expressions.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Text;
+using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
+using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.State.Contracts;
@@ -230,5 +234,48 @@ public sealed class TrialTests : IAsyncLifetime
         var published = Test(null, trigger).Trial.ShouldNotBeNull();
         published.Status.ShouldBe(RunStatus.Succeeded);
         Assumed(published).ShouldContain("Calendar gone");
+    }
+
+    [Fact]
+    public void AUT_U_205_An_event_of_the_past_gives_what_it_gave_but_no_personal_data_that_somebody_may_not_see()
+    {
+        var at = new DateTimeOffset(2026, 3, 1, 8, 30, 0, TimeSpan.Zero);
+        const string kind = "accessEvents.granted";
+        var personal = H.PersonalFields("ac.door", kind);
+        var field = personal[0];
+        var document = H.Document(d =>
+        {
+            d["trigger"]!["events"] = new JsonArray(kind);
+            d["nodes"] = new JsonArray(new JsonObject
+            {
+                ["id"] = "end", ["type"] = "end", ["message"] = "{{trigger.deviceName}}, {{trigger.event}}, {{trigger.severity}}, {{trigger.time}}, {{trigger.payload." + field + "}}",
+            });
+            (d["edges"], d["variables"]) = (new JsonArray(), new JsonArray());
+        });
+        JournalEvent Past(DeviceId device, string of = kind, bool masked = false) => new(Guid.CreateVersion7(), 1, of, History.Contracts.EventCategory.Device, Severity.Normal, null, at,
+            new EventSource(device.Value, false, "Then", "ac.door", null, [], null, []), new RecordOrigin(RecordOriginType.Connection, device.Value),
+            new Dictionary<string, WpValue> { [field] = WpValue.String(masked ? "•••" : "Jane Doe") }, Message.Of("events.any"), new RecordCorrelation(), personal) { Masked = masked };
+        Kernel.Results.Result<TrialResult> Asked(JournalEvent sample, string? trigger = null, JsonObject? of = null) => _node.DryRuns(_s).Test(_id,
+            new TrialRequest(Harness.Element(of ?? document), trigger is null ? null : JsonDocument.Parse(trigger).RootElement.Clone(), new Dictionary<string, TrialAnswer>(), sample), _alice, Harness.Ct);
+
+        var seen = Asked(Past(H.DoorA1)).Value.Trial.ShouldNotBeNull();
+        seen.Message.ShouldNotBeNull().ShouldEndWith($", {kind}, normal, 2026-03-01T08:30:00.0000000+00:00, Jane Doe");
+        seen.Message.ShouldNotStartWith("Then", Case.Sensitive, "the device is the one of now");
+        Assumed(seen).ShouldBeEmpty();
+
+        // The tester does not see it: the event came masked, and the mask is no value.
+        var masked = Asked(Past(H.DoorA1, masked: true)).Value.Trial.ShouldNotBeNull();
+        masked.Message.ShouldNotBeNull().ShouldEndWith("08:30:00.0000000+00:00, ");
+        Assumed(masked).ShouldBe([$"TriggerValue payload.{field}"]);
+
+        List<string> Wrong(JournalEvent sample, string? trigger = null, JsonObject? of = null) => [.. Asked(sample, trigger, of).Error.FieldErrors.Select(e => $"{e.Code.Value} {e.Path}")];
+        Wrong(Past(H.DoorB)).ShouldBe(["common.value.invalid_format /sampleRecordId"], "a door that does not start it");
+        Wrong(Past(H.DoorA1, "doorPosition.forced")).ShouldBe(["common.value.invalid_format /sampleRecordId"], "another event");
+        Wrong(Past(H.DoorA1), "{}").ShouldBe(["common.value.not_allowed /trigger"]);
+        Wrong(Past(H.DoorA1), null, Flow("""{"id":"e","type":"end"}""")).ShouldBe(["common.value.invalid_format /sampleRecordId"], "started by hand");
+
+        // The tester sees it, the identity would not have got it.
+        H.Rights.Denied.Add((H.Robot, "operate.personalData.view", H.DoorA1));
+        Asked(Past(H.DoorA1)).Value.Trial.ShouldNotBeNull().Message.ShouldNotBeNull().ShouldEndWith("08:30:00.0000000+00:00, ");
     }
 }

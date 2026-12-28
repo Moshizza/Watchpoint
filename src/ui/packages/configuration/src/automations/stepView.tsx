@@ -1,5 +1,5 @@
 import type { ExpressionEnvironment } from '@watchpoint/expressions';
-import { useT } from '@watchpoint/i18n';
+import { useCulture, useT } from '@watchpoint/i18n';
 import { useId, useState } from 'react';
 import { useExpressionText } from '../alarms/queries.ts';
 import { durationText } from '../alarms/summary.ts';
@@ -13,6 +13,7 @@ import { heldFlows, knownTypes, type FlowDocument, type StepNode } from './flow.
 import { isMembers, textOf } from './parts.tsx';
 import { useListedAutomations } from './queries.ts';
 import { commandText, shownFields } from './stepForms.tsx';
+import type { StepMark, StepMarks } from './trial.ts';
 
 /** What the list of the steps and their drawing work on. */
 export interface FlowProps {
@@ -22,6 +23,8 @@ export interface FlowProps {
   parts: EditorParts;
   document: AutomationDocument;
   env: ExpressionEnvironment;
+  /** What the last test did at the steps. */
+  marks?: StepMarks | undefined;
   onChange(flow: FlowDocument): void;
 }
 
@@ -37,6 +40,7 @@ export function useStepType() {
 export function useStepSummary() {
   const text = useExpressionText();
   const nameText = useNameText();
+  const { culture } = useCulture();
   const { list } = useListedAutomations();
   return (step: StepNode): string => {
     switch (step.type) {
@@ -48,7 +52,7 @@ export function useStepSummary() {
       case 'switch':
         return textOf(step['value']);
       case 'wait':
-        return durationText(textOf(step['duration']));
+        return durationText(textOf(step['duration']), culture);
       case 'setVariable':
         return textOf(step['variable']) === '' ? '' : `${textOf(step['variable'])} = ${textOf(step['value'])}`;
       case 'raiseAlarm':
@@ -151,4 +155,27 @@ export function problemsAt(parts: EditorParts, step: StepNode, at: string, isOpe
     .filter(([path]) => !claimed.some((field) => path === `${at}/${field}` || path.startsWith(`${at}/${field}/`)))
     .filter(([path]) => !held.some((one) => path.startsWith(`${at}/${one.path}/nodes/`)))
     .map(([, message]) => message);
+}
+
+/** What the last test did at a step: when it was its turn, and how it ended. */
+export function TestMark(props: { mark: StepMark | undefined }) {
+  const t = useT('app');
+  const { mark } = props;
+  if (mark === undefined) {
+    return null;
+  }
+  const { number, times, state } = mark;
+  const said = t(`config.automations.test.marks.${state}`, { number, times });
+  return (
+    <span
+      role="img"
+      aria-label={said}
+      title={said}
+      className={`shrink-0 rounded border px-1 text-xs ${
+        state === 'failed' ? 'border-wp-state-alarm-fg text-wp-state-alarm-fg' : 'border-wp-accent text-wp-text'
+      }`}
+    >
+      {number} {state === 'failed' ? '✗' : state === 'done' ? '✓' : '…'}
+    </span>
+  );
 }

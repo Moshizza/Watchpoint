@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useT } from '@watchpoint/i18n';
+import { useCulture, useT } from '@watchpoint/i18n';
 import { TabLink, useTabs } from '@watchpoint/operation';
 import { useMemo, useState } from 'react';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
@@ -56,6 +56,7 @@ export function filterRules(
  */
 export function AlarmRulesPage() {
   const t = useT('app');
+  const { culture } = useCulture();
   const tTypes = useT('types');
   const exprText = useExpressionText();
   const text = useNameText();
@@ -195,7 +196,7 @@ export function AlarmRulesPage() {
                     </p>
                   ))}
               </td>
-              <td data-testid="rule-trigger">{triggerSummary(rule.trigger, env, exprText, t)}</td>
+              <td data-testid="rule-trigger">{triggerSummary(rule.trigger, env, exprText, t, culture)}</td>
               <td data-testid="rule-scope">
                 {scopeSummary(
                   rule.scope,

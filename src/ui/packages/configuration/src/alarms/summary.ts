@@ -6,15 +6,16 @@ import {
   type ExpressionEnvironment,
   type TFunction,
 } from '@watchpoint/expressions';
+import { formatDuration as inWords } from '@watchpoint/i18n';
 import type { RuleScope, RuleTrigger } from './alarmApi.ts';
 
-/** A wire duration (`PT10S`) as the expression language writes it (`10s`); the text itself when it does not parse. */
-export function durationText(iso: string | null | undefined): string {
+/** A wire duration (`PT10S`) as a person writes it (`10 s`); the text itself when it does not parse. */
+export function durationText(iso: string | null | undefined, culture: string): string {
   if (iso === null || iso === undefined || iso === '') {
     return '';
   }
   const ticks = parseXmlDuration(iso);
-  return ticks === undefined ? iso : formatDuration(ticks);
+  return ticks === undefined ? iso : inWords(formatDuration(ticks), culture);
 }
 
 /** The translated name of an event kind (`doorPosition.forced` → "Forced"), the kind itself without a text. */
@@ -46,6 +47,7 @@ export function triggerSummary(
   env: ExpressionEnvironment,
   t: TFunction,
   app: (key: string, args?: Record<string, unknown>) => string,
+  culture: string,
 ): string {
   const kinds = (list: readonly string[]) => list.map((kind) => eventKindText(t, kind)).join(', ');
   switch (trigger.type) {
@@ -62,12 +64,12 @@ export function triggerSummary(
       return app('config.alarms.summary.count', {
         count: trigger.count,
         kinds: kinds(trigger.kinds),
-        within: durationText(trigger.within),
+        within: durationText(trigger.within, culture),
       });
     case 'sequence':
       return app('config.alarms.summary.sequence', {
         steps: trigger.steps.length,
-        within: durationText(trigger.within),
+        within: durationText(trigger.within, culture),
       });
   }
 }

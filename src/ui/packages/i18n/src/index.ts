@@ -456,14 +456,14 @@ export function formatNumber(
 }
 
 export function formatDuration(iso: string, culture: string): string {
-  const regex = /P(?:([0-9]+)D)?(?:T(?:([0-9]+)H)?(?:([0-9]+)M)?(?:([0-9]+)S)?)?/;
+  const regex = /P(?:([0-9]+)D)?(?:T(?:([0-9]+)H)?(?:([0-9]+)M)?(?:([0-9]+(?:\.[0-9]+)?)S)?)?/;
   const matches = regex.exec(iso);
   if (!matches) return iso;
 
   const days = parseInt(matches[1] ?? '0', 10);
   const hours = parseInt(matches[2] ?? '0', 10);
   const minutes = parseInt(matches[3] ?? '0', 10);
-  const seconds = parseInt(matches[4] ?? '0', 10);
+  const seconds = Number(matches[4] ?? '0');
 
   const parts: string[] = [];
 

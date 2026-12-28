@@ -208,6 +208,70 @@ export function setPlan(to: PlanSettings): Command {
   };
 }
 
+/** What `canvas.background` holds. */
+export interface PlanBackground {
+  readonly file: string;
+  readonly kind: 'tiles' | 'svg' | 'image';
+  readonly opacity?: number;
+}
+
+export interface Size {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Whether two pictures have the same proportions, but for the pixel lost by rounding. */
+export const sameShape = (a: Size, b: Size) => Math.abs((a.width * b.height) / b.width - a.height) <= 1;
+
+/**
+ * The scale of a plan under another picture, when that shows the same area. With other proportions no scale is right any
+ * more: neither for a plan of the new size nor for a picture that is stretched.
+ */
+export function scaleUnder(document: PlanDocument, picture: Size | undefined, asPicture: boolean): number | undefined {
+  const { canvas } = document;
+  const now = num(canvas['scaleMetersPerUnit'], 0);
+  if (now <= 0 || picture === undefined || !sameShape(picture, canvas)) {
+    return undefined;
+  }
+  return asPicture ? Number(((now * canvas.width) / picture.width).toPrecision(6)) : now;
+}
+
+/** Another picture under the plan, whose size the plan takes or not. The elements stay where they are. */
+export const setPicture =
+  (background: PlanBackground, picture: Size | undefined, asPicture: boolean): Command =>
+  (document) => {
+    const canvas: Record<string, unknown> & PlanDocument['canvas'] = {
+      ...document.canvas,
+      ...(asPicture ? picture : undefined),
+      background,
+    };
+    const scale = scaleUnder(document, picture, asPicture);
+    if (scale === undefined) {
+      delete canvas['scaleMetersPerUnit'];
+    } else {
+      canvas['scaleMetersPerUnit'] = scale;
+    }
+    return { ...document, canvas };
+  };
+
+/** The background as it is with something else said of it, or none. */
+export const setBackground =
+  (background: PlanBackground | undefined): Command =>
+  (document) => {
+    const canvas: Record<string, unknown> & PlanDocument['canvas'] = { ...document.canvas };
+    if (background === undefined) {
+      delete canvas['background'];
+    } else {
+      canvas['background'] = background;
+    }
+    return { ...document, canvas };
+  };
+
+/** How many metres one unit of the plan is. */
+export const setScale =
+  (metersPerUnit: number): Command =>
+  (document) => ({ ...document, canvas: { ...document.canvas, scaleMetersPerUnit: metersPerUnit } });
+
 /** The name of a copy, in every language the original has. */
 export function copyName(name: Text, copied: (name: string) => string): Text {
   return Object.fromEntries(

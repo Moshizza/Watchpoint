@@ -6,6 +6,7 @@ using Watchpoint.Automations.Internal.Engine;
 using Watchpoint.Automations.Internal.Trial;
 using Watchpoint.Automations.Internal.Triggers;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Events.Contracts;
 using Watchpoint.Expressions.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -19,7 +20,8 @@ namespace Watchpoint.Automations.Internal.Control;
 /// <param name="Document">The document; <see langword="null"/>: the published one.</param>
 /// <param name="Trigger">The values of <c>trigger</c>.</param>
 /// <param name="Answers">What steps give, by step.</param>
-internal sealed record TrialRequest(JsonElement? Document, JsonElement? Trigger, IReadOnlyDictionary<string, TrialAnswer> Answers);
+/// <param name="Sample">An event of the past as the tester sees it, instead of <paramref name="Trigger"/>.</param>
+internal sealed record TrialRequest(JsonElement? Document, JsonElement? Trigger, IReadOnlyDictionary<string, TrialAnswer> Answers, JournalEvent? Sample = null);
 
 /// <summary>What a tester gets.</summary>
 /// <param name="Problems">What is wrong with the automation; with an error it does not run.</param>
@@ -86,7 +88,7 @@ internal sealed class DryRuns(AutomationCatalog catalog, FlowCompiler compiler, 
 
         List<FieldError> errors = [];
         List<TrialAssumption> assumed = [];
-        var values = Trigger(compiled.Automation, request.Trigger, errors);
+        var values = request.Sample is { } sample ? Sampled(compiled.Automation, sample, request.Trigger, errors) : Trigger(compiled.Automation, request.Trigger, errors);
         Check(compiled.Automation, request.Answers, errors);
         if (errors.Count > 0)
         {
@@ -149,7 +151,15 @@ internal sealed class DryRuns(AutomationCatalog catalog, FlowCompiler compiler, 
         {
             // Its name, type and place are those of the device.
             members = members.Where(m => m.Key is not ("deviceName" or "type" or "location")).ToDictionary(m => m.Key, m => m.Value);
-            Device(automation, body.TryGetValue("device", out var device) ? device : null, scope, values, errors);
+            if (body.TryGetValue("device", out var device))
+            {
+                Device(automation, device.ValueKind == JsonValueKind.String && Guid.TryParse(device.GetString(), out var id) ? id : null, scope, "/trigger/device", values, errors);
+            }
+            else if (scope is not null)
+            {
+                // An alarm can come from the system; everything else comes from a device.
+                errors.Add(CommonErrors.RequiredAt("/trigger/device"));
+            }
         }
 
         foreach (var name in body.Keys.Where(n => !members.ContainsKey(n)))
@@ -182,24 +192,41 @@ internal sealed class DryRuns(AutomationCatalog catalog, FlowCompiler compiler, 
         return values;
     }
 
-    private void Device(Automation automation, JsonElement? given, DeviceSelector? scope, Dictionary<string, WpValue> values, List<FieldError> errors)
+    /// <summary>The values an event of the past gives. What the tester does not see, and personal data the identity may not see, stays empty (spec AUT §8).</summary>
+    private Dictionary<string, WpValue> Sampled(Automation automation, JournalEvent sample, JsonElement? given, List<FieldError> errors)
     {
-        if (given is not { } text)
+        const string at = "/sampleRecordId";
+        Dictionary<string, WpValue> values = new(StringComparer.Ordinal) { ["time"] = WpValue.Timestamp(sample.ReceivedTime.ToUniversalTime()) };
+        if (given is { ValueKind: not (JsonValueKind.Null or JsonValueKind.Undefined) })
         {
-            // An alarm can come from the system; everything else comes from a device.
-            if (scope is not null)
-            {
-                errors.Add(CommonErrors.RequiredAt("/trigger/device"));
-            }
-
-            return;
+            errors.Add(CommonErrors.NotAllowedAt("/trigger", []));
         }
 
+        if (automation.Trigger is not Trigger.Event trigger || sample.Source is not { IsServer: false } source || !trigger.Kinds.Any(k => k.Value == sample.Kind))
+        {
+            errors.Add(CommonErrors.InvalidFormatAt(at, "event"));
+            return values;
+        }
+
+        Device(automation, source.EntityId, FlowCompiler.ScopeOf(trigger), at, values, errors);
+        values["event"] = WpValue.String(sample.Kind);
+        values["severity"] = WpValue.String(JsonNamingPolicy.CamelCase.ConvertName(sample.Severity.ToString()));
+        var personal = !sample.Masked && (sample.PersonalDataFields.Count == 0 || identities.MaySeePersonalData(automation.Identity, DeviceId.From(source.EntityId)));
+        foreach (var (name, value) in sample.Payload.Where(p => personal || !sample.PersonalDataFields.Contains(p.Key)))
+        {
+            values["payload." + name] = value;
+        }
+
+        return values;
+    }
+
+    private void Device(Automation automation, Guid? given, DeviceSelector? scope, string path, Dictionary<string, WpValue> values, List<FieldError> errors)
+    {
         // One that is not there, that does not start this automation or that its identity may not see: the same answer.
-        if (text.ValueKind != JsonValueKind.String || !Guid.TryParse(text.GetString(), out var id) || site.Find(DeviceId.From(id)) is not { } device
+        if (given is not { } id || site.Find(DeviceId.From(id)) is not { } device
             || (scope is not null && site.Devices(scope.Widest()).All(d => d.Id != device.Id)) || identities.RefusalToStart(automation, device.Id) is not null)
         {
-            errors.Add(CommonErrors.InvalidFormatAt("/trigger/device", "device"));
+            errors.Add(CommonErrors.InvalidFormatAt(path, "device"));
             return;
         }
 

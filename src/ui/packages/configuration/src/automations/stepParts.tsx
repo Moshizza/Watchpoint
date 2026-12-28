@@ -1,5 +1,5 @@
 import type { ExpressionEnvironment } from '@watchpoint/expressions';
-import { useT } from '@watchpoint/i18n';
+import { useCulture, useT } from '@watchpoint/i18n';
 import { useState } from 'react';
 import { DurationField, isoSeconds } from '../alarms/alarmFields.tsx';
 import { durationText } from '../alarms/summary.ts';
@@ -141,13 +141,14 @@ function ValueInput(props: {
   onChange(value: unknown): void;
 }) {
   const t = useT('app');
+  const { culture } = useCulture();
   const { field, value, asText, pointer, form, onChange } = props;
   const { schema } = field;
   const type = textOf(schema['type']);
   const choices = Array.isArray(schema['enum']) ? (schema['enum'] as unknown[]) : undefined;
   const label = field.required ? `${field.title} *` : field.title;
   const [least, most] = [schema['minimum'], schema['maximum']];
-  const shown = (limit: unknown) => (type === 'duration' ? durationText(textOf(limit)) : String(limit));
+  const shown = (limit: unknown) => (type === 'duration' ? durationText(textOf(limit), culture) : String(limit));
   const hint =
     least !== undefined && most !== undefined
       ? { hint: t('config.automations.steps.between', { min: shown(least), max: shown(most) }) }

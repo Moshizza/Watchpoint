@@ -1713,7 +1713,8 @@
           "camera": "Vue de caméra",
           "command": "Bouton de commande",
           "automation": "Bouton d’automatisation",
-          "icon": "Icône"
+          "icon": "Icône",
+          "scale": "Échelle par deux points"
         },
         "how": {
           "box": "Faites glisser d’un coin à l’autre, ou appuyez sur Entrée pour en placer un au milieu. Maj : côtés égaux. Échap : arrêter.",
@@ -2078,7 +2079,39 @@
         "keep": "La conserver comme symbole du site, pour tous les plans",
         "keepHint": "Un symbole est conservé tant qu’un plan l’utilise.",
         "notRead": "Les symboles n’ont pas pu être lus.",
-        "noSymbol": "Un symbole est une image PNG ou SVG d’au plus 1 Mo."
+        "noSymbol": "Un symbole est une image PNG ou SVG d’au plus 1 Mo.",
+        "numbered": "{name} ({number})",
+        "preview": "Aspect de ce symbole",
+        "noPreview": "Le symbole n'a pas pu être affiché."
+      },
+      "background": {
+        "button": "Fond…",
+        "title": "Fond du plan",
+        "file": "Image (PNG, JPEG ou SVG, 50 Mo au plus) : choisissez-la ou déposez-la ici",
+        "send": "Envoyer",
+        "preparing": "Le serveur prépare l'image",
+        "notMade": "L'image n'a pas pu être préparée. Elle est endommagée ou trop grande.",
+        "size": "Taille du plan",
+        "asPicture": "Celle de l'image : {width, number} × {height, number}",
+        "asPlan": "Inchangée : {width, number} × {height, number}",
+        "stretched": "L'image a d'autres proportions : elle est étirée à la taille du plan.",
+        "opacity": "Intensité : {percent, number, percent}",
+        "remove": "Retirer le fond",
+        "outside": "{count, plural, =0 {Tous les éléments restent où ils sont et se trouvent sur le plan.} one {# élément ne serait pas entièrement sur le plan. Il reste où il est.} other {# éléments ne seraient pas entièrement sur le plan. Ils restent où ils sont.}}",
+        "scaleStays": "L'échelle du plan est alors de {scale} m pour une unité. C'est juste si la nouvelle image montre la même zone ; sinon, définissez-la à nouveau.",
+        "scaleGoes": "L'image a d'autres proportions : l'échelle du plan est retirée. Définissez-la à nouveau ensuite."
+      },
+      "scale": {
+        "title": "Échelle du plan",
+        "distance": "Distance entre les deux points, en mètres",
+        "x1": "Premier point X",
+        "y1": "Premier point Y",
+        "x2": "Second point X",
+        "y2": "Second point Y",
+        "perUnit": "Mètres pour une unité du plan",
+        "now": "Jusqu'ici, une unité vaut {scale} m.",
+        "onePoint": "Il faut deux points différents pour une distance.",
+        "wrong": "Écrivez un nombre supérieur à 0."
       }
     },
     "locks": {
@@ -4408,7 +4441,8 @@
         "trigger": "Ce qui la démarre",
         "variables": "Variables",
         "steps": "Étapes",
-        "running": "Exécution"
+        "running": "Exécution",
+        "test": "Essayer"
       },
       "general": {
         "enabled": "Activée",
@@ -4778,6 +4812,71 @@
         },
         "loose": "Rien ne mène à cette étape",
         "looseSteps": "Une exécution a un seul début, mais rien ne mène à ces étapes :"
+      },
+      "test": {
+        "text": "Un essai parcourt l’automatisation telle qu’elle est ici, même avant l’enregistrement. Il ne fait rien : aucune commande, alarme ou message n’est envoyé, et les attentes ne prennent pas de temps.",
+        "real": "Pour la voir avec de vrais appareils : faites-la agir sur un appareil de test dans un brouillon, publiez-la et démarrez-la à la main.",
+        "start": "La démarrer avec",
+        "byHand": "Des valeurs que je donne",
+        "noEvents": "Ces {days} derniers jours, aucun événement que vous pouvez voir n’aurait pu la démarrer.",
+        "events": "Événements des {days} derniers jours qui auraient pu la démarrer.",
+        "device": "Appareil qui la démarre",
+        "empty": "Vide",
+        "true": "Oui",
+        "false": "Non",
+        "whatIf": "Et si une étape donne autre chose ?",
+        "answerText": "Réponse à {step}",
+        "run": "Essayer",
+        "clear": "Retirer le résultat",
+        "outcomes": {
+          "succeeded": "Fonctionne",
+          "failed": "Échoue",
+          "timedOut": "Prend trop de temps",
+          "nobody": "Personne ne répond",
+          "asNow": "Selon l’état actuel des appareils",
+          "met": "Devient vrai à temps",
+          "text": "Quelqu’un répond…"
+        },
+        "answers": {
+          "yes": "Quelqu’un répond oui",
+          "no": "Quelqu’un répond non",
+          "option": "Quelqu’un répond « {option} »"
+        },
+        "outdated": "L’automatisation a été modifiée après cet essai.",
+        "cannotRun": "Elle ne peut pas s’exécuter ainsi :",
+        "warnings": "Elle peut s’exécuter, mais regardez ceci :",
+        "ended": "{status} après {after}",
+        "message": "Message : {text}",
+        "steps": "Ce que l’essai a fait",
+        "after": "après {time}",
+        "unfinished": "non terminée",
+        "more": "{count, plural, one {# étape de plus} other {# étapes de plus}}",
+        "failureAlarm": "Elle aurait déclenché une alarme à cause de son échec : {text}",
+        "effects": {
+          "command": "Enverrait {command} à {count, plural, =0 {aucun appareil} one {# appareil : {devices}} other {# appareils : {devices}}}.",
+          "refused": "{count, plural, one {# appareil la refuserait} other {# appareils la refuseraient}} : {devices}.",
+          "raiseAlarm": "Déclencherait l’alarme « {text} ».",
+          "message": "Enverrait le message « {text} ».",
+          "question": "Demanderait « {text} ».",
+          "startAutomation": "Démarrerait « {name} ».",
+          "priority": "Changerait la priorité de l’alarme.",
+          "comment": "Écrirait un commentaire à l’alarme.",
+          "close": "Fermerait l’alarme."
+        },
+        "assumed": {
+          "title": "Ce que l’essai a supposé",
+          "step": "Ces étapes donnent le résultat habituel, et personne ne répond aux questions : {steps}",
+          "triggerValue": "Ces valeurs étaient vides : {names}",
+          "triggerCondition": "La condition du démarrage est vraie.",
+          "calendar": "Ces calendriers n’existent pas, ils ne sont donc jamais actifs : {names}",
+          "deviceState": "Les appareils restent comme ils sont maintenant."
+        },
+        "marks": {
+          "done": "Essai : étape {number}, terminée{times, plural, one {} other {, # fois}}",
+          "failed": "Essai : étape {number}, échouée{times, plural, one {} other {, # fois}}",
+          "unfinished": "Essai : étape {number}, non terminée{times, plural, one {} other {, # fois}}"
+        },
+        "eventsUnread": "Les événements passés ne peuvent pas être lus : {reason}"
       }
     }
   },

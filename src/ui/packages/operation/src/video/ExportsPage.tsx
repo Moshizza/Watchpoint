@@ -14,7 +14,7 @@ import { StaleNote } from '../shared/StaleNote.tsx';
 import type { CameraExport } from './api.ts';
 import { AskDialog } from './AskDialog.tsx';
 import { approvalsPath, decodeExport, exportsPath, formatName, isOpen, type ExportLiveItem } from './exports.ts';
-import { fetchFile, saveBlob } from './saveFile.ts';
+import { saveFile } from './saveFile.ts';
 
 const shown = 50;
 
@@ -66,7 +66,7 @@ function ExportRow(props: {
   const { culture } = useCulture();
   const timeZone = useSiteTimeZone();
   const errorText = useErrorText();
-  const api = useApiClient() as unknown as Pick<ApiClient, 'download'>;
+  const api = useApiClient() as unknown as Pick<ApiClient, 'request'>;
   const reads = useDeviceReads(item.cameras);
   const [rejecting, setRejecting] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -87,7 +87,7 @@ function ExportRow(props: {
     setSaving(true);
     setFailure(undefined);
     try {
-      saveBlob(await fetchFile(api, id), item.fileName ?? id);
+      await saveFile(api, id, item.fileName ?? id);
     } catch (error) {
       setFailure(error);
     } finally {

@@ -34,6 +34,7 @@ export { launchDesktop, type Desktop } from './desktop.ts';
 export { locationAggregate, openDevice, openLocation, scrollTo, showDevice } from './explorer.ts';
 export { untranslatedKeys } from './i18n.ts';
 export { lastPropertyValues, readEventLog, type LogRecord } from './log.ts';
+export { cuttingProxy, type CuttingProxy } from './cutting.ts';
 export { directory, directoryServer, leaveDirectoryGroup } from './ldap.ts';
 export { clearMail, mailServer, mailTo, testMailChannel, type Mail } from './mail.ts';
 export { mediaPrograms, videoSettings } from './media.ts';

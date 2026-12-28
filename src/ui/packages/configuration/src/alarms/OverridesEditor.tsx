@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useT } from '@watchpoint/i18n';
+import { useCulture, useT } from '@watchpoint/i18n';
 import { useState } from 'react';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
@@ -182,6 +182,7 @@ function OverrideRow(props: {
   onEdit(document: OverrideDocument, baseVersion: number | undefined): void;
 }) {
   const t = useT('app');
+  const { culture } = useCulture();
   const text = useNameText();
   const paths = useLocationPaths();
   const tagNames = new Map((useTagRecords().data ?? []).map((tag) => [tag.id, text(tag.name)]));
@@ -214,8 +215,8 @@ function OverrideRow(props: {
           : t(enabled ? 'config.alarms.overrides.on' : 'config.alarms.overrides.off')}
       </td>
       <td>{document.priority ?? inherit}</td>
-      <td>{document.startDelay == null ? inherit : durationText(document.startDelay)}</td>
-      <td>{document.endDelay == null ? inherit : durationText(document.endDelay)}</td>
+      <td>{document.startDelay == null ? inherit : durationText(document.startDelay, culture)}</td>
+      <td>{document.endDelay == null ? inherit : durationText(document.endDelay, culture)}</td>
       <td>
         {document.procedure == null
           ? inherit
