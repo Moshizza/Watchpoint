@@ -132,4 +132,14 @@ test('ALM-I-035 an alarm comes up for the group of the rule, opens from its card
   await first.getByTestId('details-acknowledge').click();
   await expect(card(second)).toHaveCount(0, { timeout: 15_000 });
   await expect(card(other)).toHaveCount(0);
+
+  // Step 5: the second guard, still in the group, may no longer see alarms → the next one comes up for the first only.
+  await admin.grant(people[1]!.login, ['operate.devices.view']);
+  await play([{ at: 'PT1S', device: 'door-0006', set: { 'doorPosition.position': 'heldOpen' } }]);
+  await expect(card(first).filter({ hasText: 'Door 0006' })).toHaveCount(1, { timeout: 30_000 });
+  const third = async () => (await admin.alarms()).find((a) => a.raisedAt > alarm!.raisedAt && a.state === 'active')!;
+  const executed = async () =>
+    (await admin.alarm((await third()).id)).timeline.find((e) => e.kind === 'alarm.actionExecuted')?.body;
+  await expect.poll(executed, { timeout: 15_000 }).toMatchObject({ detail: { kind: 'popup', sessions: 1 } });
+  await expect(card(second)).toHaveCount(0);
 });
