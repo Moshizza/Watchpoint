@@ -88,6 +88,7 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
             {
                 if (durable.ConnectionOf(item.InstanceId) is not { } connection)
                 {
+                    durable.Refused?.Invoke(item.InstanceId);
                     return;
                 }
 
@@ -570,5 +571,6 @@ internal sealed record HeldItem(string Instance, (string Server, string? Device)
 /// <param name="ConnectionOf">The connection of an instance of this session (<see langword="null"/>: unknown, the report is dropped).</param>
 /// <param name="InstanceOf">The current instance of a connection, if it has one in this session.</param>
 /// <param name="ServedConnections">The connections that have an instance now.</param>
+/// <param name="Refused">Told when a report of an instance without a connection is dropped.</param>
 internal sealed record ObservationDurability(ObservationBuffer Buffer, Func<string, string?> ConnectionOf, Func<string, string?> InstanceOf,
-    Func<IReadOnlyCollection<string>> ServedConnections);
+    Func<IReadOnlyCollection<string>> ServedConnections, Action<string>? Refused = null);
