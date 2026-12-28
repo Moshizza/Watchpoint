@@ -183,6 +183,11 @@ internal sealed partial class UserDirectory : IUserDirectory, IUserNames
             effectiveMfa = MfaPolicy.NotRequired;
         }
 
+        if (effectiveKind == UserKind.Script && effectiveAdministrator)
+        {
+            return IdentityErrors.ScriptAdministrator();
+        }
+
         // U5: Only administrators can create administrators
         if (effectiveAdministrator)
         {
@@ -322,6 +327,11 @@ internal sealed partial class UserDirectory : IUserDirectory, IUserNames
         if (PrivilegeRules.ChangeNeedsAdministrator(before, after, self) && !await ActorIsAdministratorAsync(db, id, "identity.userUpdated", ctx, ct).ConfigureAwait(false))
         {
             return IdentityErrors.AdminRequired();
+        }
+
+        if (PrivilegeRules.IsScriptAdministrator(after))
+        {
+            return IdentityErrors.ScriptAdministrator();
         }
 
         // Break-glass (spec IDN §11): the account keeps its kind, administrator flag, local authentication and MFA

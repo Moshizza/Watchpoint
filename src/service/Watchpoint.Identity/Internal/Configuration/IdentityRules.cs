@@ -229,6 +229,11 @@ internal sealed partial class IdentityRules
             Field(save, "/kind", CommonErrorCodes.ValueNotAllowed);
         }
 
+        if (PrivilegeRules.IsScriptAdministrator(_after[save.Id].Privileges))
+        {
+            Field(save, "/administrator", ErrorCode.FromTrusted(IdentityErrors.ScriptAdministratorCode));
+        }
+
         Length(save, "/displayName", user.DisplayName, 128);
         if (user.DisplayName.Length == 0)
         {

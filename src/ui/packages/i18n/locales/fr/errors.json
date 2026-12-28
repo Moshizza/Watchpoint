@@ -479,6 +479,7 @@
       "self_change_forbidden": "Vous ne pouvez pas modifier vos propres réglages administrateur, activé ou type.",
       "external_account": "Ce compte se connecte via un annuaire ou un fournisseur : il n’a pas de mot de passe Watchpoint.",
       "no_password": "Un administrateur doit définir un mot de passe pour {login} : d’ici là, ce compte ne peut pas se connecter.",
+      "script_administrator": "Un utilisateur de script ne peut pas être administrateur : donnez-lui les droits dont il a besoin.",
       "login_invalid": "Un identifiant comporte de 2 à 64 lettres, chiffres ou caractères . _ @ -"
     },
     "webauthn": {

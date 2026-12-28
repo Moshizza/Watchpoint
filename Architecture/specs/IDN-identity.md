@@ -101,6 +101,7 @@ Rules:
 | U8 | Changing, deleting or setting the password of an **administrator** or a **break-glass** account needs an enabled administrator as acting user (else `identity.user.admin_required`, audited `Denied`); a change without acting user is the system. In `UserDirectory`, so every caller (API, CFG, rights copy, group bulk actions) is held to it; the rights copy of a non-administrator always leaves administrators out (RGT §8) |
 | U9 | Setting **another** user's password, and changing another user's `AuthSource`, `ExternalId` or `ExternalProvider`, needs an enabled administrator too (same error and audit): these take over an account and its rights. Creating a user with a password stays `config.users.edit`; one's own password (`auth/change-password`, change token) is unaffected; giving the same values again is no change |
 | U10 | **Restoring** a deleted account (the same id, by a published configuration, §4.1) needs an enabled administrator, whoever it was: the rights stored for its id come back with it |
+| U11 | A `Script` user is never an administrator (`identity.user.script_administrator` at `/administrator`), whoever asks and by whichever way: it acts with nobody signing in, so with the rights it was given and no more |
 
 ```csharp
 public interface IUserDirectory
@@ -844,6 +845,7 @@ public interface IWorkstationService
 | `identity.provider.users_affected` | Unprocessable | Warning of a publish that disables or deletes a provider (§4.1): args `count` |
 | `identity.user.self_change_forbidden` | Forbidden | U4 |
 | `identity.user.admin_required` | Forbidden | U5 |
+| `identity.user.script_administrator` | Validation | U11 |
 | `identity.password.too_short` / `too_long` / `invalid_characters` / `too_simple` / `contains_login` / `breached` / `reused` / `incorrect` | Validation | field errors |
 | `identity.directory.unavailable` | Unavailable | No LDAP server of the provider answered (§8) |
 | `identity.oidc.state_invalid` / `token_invalid` / `provider_error` | Unauthenticated | No detail (§9) |

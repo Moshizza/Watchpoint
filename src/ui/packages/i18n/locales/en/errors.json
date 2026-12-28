@@ -479,6 +479,7 @@
       "self_change_forbidden": "You cannot change your own administrator, enabled or kind settings.",
       "external_account": "This account signs in through a directory or provider: it has no Watchpoint password.",
       "no_password": "An administrator must set a password for {login}: until then this account cannot sign in.",
+      "script_administrator": "A script user cannot be an administrator: give it the rights that it needs.",
       "login_invalid": "A login name has 2 to 64 letters, digits or the characters . _ @ -"
     },
     "webauthn": {

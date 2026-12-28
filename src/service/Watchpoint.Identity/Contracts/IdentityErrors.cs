@@ -98,6 +98,13 @@ public static class IdentityErrors
     public static Error AdminRequired() =>
         Error.Create(ErrorKind.Forbidden, "identity.user.admin_required");
 
+    /// <summary>The code of <see cref="ScriptAdministrator"/>.</summary>
+    public const string ScriptAdministratorCode = "identity.user.script_administrator";
+
+    /// <summary>Validation: a script user is never an administrator (U11).</summary>
+    public static Error ScriptAdministrator() =>
+        Error.Validation("common.validation.failed", [FieldError.Create("/administrator", ErrorCode.FromTrusted(ScriptAdministratorCode))]);
+
     /// <summary>Validation: Password is too short.</summary>
     public static Error PasswordTooShort(int minLength) =>
         Error.Validation("common.validation.failed", [FieldError.Create("/password", ErrorCode.FromTrusted("identity.password.too_short"), ("min", minLength))]);
