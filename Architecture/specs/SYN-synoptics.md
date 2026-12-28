@@ -331,7 +331,8 @@ are workspaces. Until then a tile says that video is not available and such a li
   keeping their own as a copy. Without a confirmed lock, or without a draft, nothing is changed or
   written, and unsaved work stays in the editor.
 - **Drawing** (`drawing.ts`). Rectangle, ellipse and text from corner to corner, line and arrow from end to end; polyline, polygon and zone corner by corner,
-  ended by the last corner again, the first one of an area, or Enter. A click, or Enter with nothing begun, puts one of the usual size there or into the
+  ended by the last corner again (the same press, wherever that corner was led to), the first one of an area, or Enter. Until then undo takes the last corner
+  back, and nothing is done again. A click, or Enter with nothing begun, puts one of the usual size there or into the
   middle of what is seen: so every tool works by key. Lines and letters are as thick and large as they are seen at that zoom. Points go to the grid and the
   other elements as below; Shift makes sides equal or steps of 45 degrees. A new element is on the uppermost free layer and is selected; the tool is used once.
   A text asks for its words first. Zones do not snap to lines of the background.

@@ -324,6 +324,43 @@ describe('the drawing in the editor', () => {
     expect(s.drawings[1]).toMatchObject({ tool: 'polyline', points: [{ x: 10 }, { x: 50 }] });
   });
 
+  it.each([
+    // The last corner goes ten units on to the grid, or five to the side of another element, or level with the one before.
+    ['the grid', { aids: { snap: false, grid: 40 } }, [290, 210], { x: 280, y: 200 }, {}],
+    ['another element', { aids: { snap: true } }, [295, 215], { x: 300, y: 215 }, {}],
+    ['steps of 45 degrees', {}, [290, 60], { x: 290.8, y: 40 }, { shiftKey: true }],
+  ] as const)(
+    'SYN-U-289 a corner led to %s ends by a second click at the same place',
+    (_, more, [x, y], corner, keys) => {
+      const s = setup([rect(300, 400)], more);
+      s.stage.draw('polyline');
+      s.drag([40, 40], [40, 40]);
+      s.drag([x, y], [x, y], keys);
+      s.drag([x, y], [x, y], keys);
+      expect(s.drawings).toHaveLength(1);
+      expect(s.drawings[0]?.points).toHaveLength(2);
+      expect(s.drawings[0]?.points[1]?.x).toBeCloseTo(corner.x, 1);
+      expect(s.drawings[0]?.points[1]?.y).toBeCloseTo(corner.y, 1);
+    },
+  );
+
+  it('SYN-U-290 an area whose first corner was led to the grid is closed by a click where that one was made', () => {
+    const s = setup([], { aids: { snap: false, grid: 40 } });
+    const click = (x: number, y: number) => {
+      s.drag([x, y], [x, y]);
+    };
+    s.stage.draw('zone');
+    click(55, 55);
+    click(200, 40);
+    click(200, 200);
+    click(55, 55);
+    expect(s.drawings[0]?.points).toEqual([
+      { x: 40, y: 40 },
+      { x: 200, y: 40 },
+      { x: 200, y: 200 },
+    ]);
+  });
+
   it('SYN-U-285 by key: Enter ends or puts one into the middle, Backspace takes a corner back, Escape gives up', () => {
     const s = setup([]);
     const click = (x: number, y: number) => {

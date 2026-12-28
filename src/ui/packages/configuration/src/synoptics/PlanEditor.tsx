@@ -133,13 +133,21 @@ export function PlanEditor(props: {
   const removeSelected = () => {
     act('remove', remove(selection));
   };
+  /** While something is drawn the last step is its last corner: a step of the plan would drop it. */
+  const step = (way: 'undo' | 'redo') => {
+    if (stage?.isDrawing() !== true) {
+      session[way]();
+    } else if (way === 'undo') {
+      stage.back();
+    }
+  };
   const keys = (event: KeyboardEvent) => {
     const command = commandOf(event);
     const key = keyOf(event);
     const way = arrows[key];
     let done = true;
     if (command === 'undo' || command === 'redo') {
-      session[command]();
+      step(command);
     } else if (command === 'save') {
       void session.save();
     } else if (command === 'all') {
@@ -207,8 +215,8 @@ export function PlanEditor(props: {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2" data-testid="plan-editor" data-editable={!readOnly}>
       <div role="toolbar" aria-label={t('config.synoptics.tools')} className="flex flex-wrap items-center gap-1">
-        {control('undo', session.undo, readOnly || model.past === undefined)}
-        {control('redo', session.redo, readOnly || model.future === undefined)}
+        {control('undo', () => step('undo'), readOnly || model.past === undefined)}
+        {control('redo', () => step('redo'), readOnly || model.future === undefined)}
         {control('remove', removeSelected, locked)}
         {control(
           'moveView',

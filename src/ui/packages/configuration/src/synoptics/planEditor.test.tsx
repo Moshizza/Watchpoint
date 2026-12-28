@@ -349,6 +349,41 @@ describe('the editor of a plan', () => {
     app.unmount();
   });
 
+  it('SYN-U-291 undoing while corners are given takes the last one back, and changes nothing of the plan', async () => {
+    const app = await renderPlans(planServer(site()), '/config/synoptics/p1');
+    await nudge(2);
+    const undo = () => fireEvent.keyDown(drawing(), { key: 'z', code: 'KeyZ', ctrlKey: true });
+    const redo = () => fireEvent.keyDown(drawing(), { key: 'y', code: 'KeyY', ctrlKey: true });
+    const x = () => within(screen.getByTestId('geometry')).getByLabelText<HTMLInputElement>('X').value;
+    // One step to do again, which would take the place of what is drawn.
+    undo();
+    expect(x()).toBe('10');
+    drawing().setPointerCapture = () => undefined;
+    const click = (clientX: number, clientY: number) => {
+      for (const type of ['pointerdown', 'pointerup']) {
+        fireEvent(
+          drawing(),
+          Object.assign(new MouseEvent(type, { clientX, clientY, bubbles: true }), { pointerId: 1 }),
+        );
+      }
+    };
+    fireEvent.click(screen.getByRole('button', { name: 'Line with corners' }));
+    click(100, 100);
+    click(200, 100);
+    click(200, 200);
+    undo();
+    redo();
+    fireEvent.keyDown(drawing(), { key: 'Enter' });
+    const added = await chosen();
+    expect(added).toHaveLength(1);
+    // Two corners on one line: it has no height.
+    expect(within(screen.getByTestId('geometry')).queryByLabelText<HTMLInputElement>('Height')?.value ?? '0').toBe('0');
+    // With nothing begun it undoes as ever.
+    undo();
+    expect((await elements()).options).toHaveLength(2);
+    app.unmount();
+  });
+
   it('SYN-U-288 a text that was begun is kept while the lock is lost, not dropped by adding it', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

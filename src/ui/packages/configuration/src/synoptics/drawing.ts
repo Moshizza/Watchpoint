@@ -36,9 +36,10 @@ const letters = 16;
 /** So many pixels as units of the plan; whole ones, and never thinner than one. */
 const units = (pixels: number, unit: number) => Math.max(1, Math.round(pixels * unit));
 
-const same = (a: At | undefined, b: At | undefined) =>
+/** Whether two points are one, as they are stored. */
+export const samePlace = (a: At | undefined, b: At | undefined) =>
   a !== undefined && b !== undefined && tidy(a.x) === tidy(b.x) && tidy(a.y) === tidy(b.y);
-const distinct = (points: readonly At[]) => points.filter((p, i) => !same(p, points[i - 1]));
+const distinct = (points: readonly At[]) => points.filter((p, i) => !samePlace(p, points[i - 1]));
 
 const boundsOf = (points: readonly At[]) => {
   const [xs, ys] = [points.map((p) => p.x), points.map((p) => p.y)];

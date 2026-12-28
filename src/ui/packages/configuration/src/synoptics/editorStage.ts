@@ -18,7 +18,7 @@ import {
 import Konva from 'konva';
 import { centreOf, isUniform, moveBy, pull, rotateBy, scaleBy, type Handle } from './commands.ts';
 import { changeable, type PlanDocument } from './document.ts';
-import { elementOf, evenly, isClosed, isComplete, mostCorners, usual, wayOf, type Tool } from './drawing.ts';
+import { elementOf, evenly, isClosed, isComplete, mostCorners, samePlace, usual, wayOf, type Tool } from './drawing.ts';
 import type { Command } from './history.ts';
 import {
   drawnOf,
@@ -68,7 +68,14 @@ type Gesture =
   | { readonly kind: 'pan'; readonly from: At; readonly view: At }
   | { readonly kind: 'marquee'; readonly from: At; readonly add: readonly string[] }
   /** Dragged from its first point to the last one, or given corner by corner: then it stays while no button is down. */
-  | { readonly kind: 'draw'; readonly from: At; readonly tool: Tool; readonly points: readonly At[] }
+  | {
+      readonly kind: 'draw';
+      readonly from: At;
+      readonly tool: Tool;
+      readonly points: readonly At[];
+      /** Where the pointer was for the last corner. */
+      readonly pressed: At | undefined;
+    }
   | { readonly kind: 'move'; readonly from: At; readonly hit: string; readonly ids: readonly string[] }
   | { readonly kind: 'rotate'; readonly from: At; readonly centre: At; readonly ids: readonly string[] }
   | {
@@ -565,19 +572,25 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
   };
   const near = (a: At, b: At, pixels: number) => Math.hypot(a.x - b.x, a.y - b.y) <= reach(pixels);
 
-  /** One more corner; the last one again, or the first one of an area, ends. */
+  /**
+   * One more corner; the last one again, or the first one of an area, ends. A corner may lie away from where the pointer
+   * was pressed, on the grid or a line: the same press again is the same corner, and so is one that is led to it.
+   */
   const corner = (of: Extract<Gesture, { kind: 'draw' }>, at: At, keys: Keys) => {
-    const { points } = of;
+    const { points, pressed } = of;
+    const { x, y } = pointOf(at, keys);
     const [first, last] = [points[0], points.at(-1)];
-    const again = last !== undefined && near(last, at, reachOfElement);
-    const closes = isClosed(of.tool) && first !== undefined && near(first, at, reachOfHandle);
+    const again =
+      samePlace(last, { x, y }) || [last, pressed].some((p) => p !== undefined && near(p, at, reachOfElement));
+    const closes =
+      isClosed(of.tool) &&
+      (samePlace(first, { x, y }) || [first, of.from].some((p) => p !== undefined && near(p, at, reachOfHandle)));
     if ((again || closes) && isComplete(of.tool, points)) {
       drew(points);
       return;
     }
     if (!again && points.length < mostCorners) {
-      const { x, y } = pointOf(at, keys);
-      gesture = { ...of, points: [...points, { x, y }] };
+      gesture = { ...of, points: [...points, { x, y }], pressed: at };
     }
     if (gesture?.kind === 'draw') {
       sketch(gesture, gesture.points);
@@ -609,7 +622,7 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
       if (!scene.readOnly) {
         prepare([]);
         const { x, y } = pointOf(at, keysOf(event));
-        gesture = { kind: 'draw', from: at, tool, points: [{ x, y }] };
+        gesture = { kind: 'draw', from: at, tool, points: [{ x, y }], pressed: at };
         // Corners are shown at once: the pointer may be let go before it moves.
         moved = wayOf(tool) === 'corners';
       }
@@ -788,6 +801,8 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
         drew(usual(tool, { x: Math.round(x), y: Math.round(y) }, 1 / konva.scaleX()));
       }
     },
+    /** Whether something is drawn that is not in the plan yet. */
+    isDrawing: () => gesture?.kind === 'draw',
     /** Takes the last corner back; false when nothing is drawn. */
     back() {
       if (gesture?.kind !== 'draw') {
@@ -797,7 +812,7 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
       if (points.length === 0) {
         cancel();
       } else {
-        gesture = { ...gesture, points };
+        gesture = { ...gesture, points, pressed: undefined };
         sketch(gesture, points);
       }
       return true;
