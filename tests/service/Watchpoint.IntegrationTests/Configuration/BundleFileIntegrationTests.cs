@@ -80,6 +80,62 @@ public sealed partial class ModuleConfigIntegrationTests
     }
 
     [Fact]
+    [Trait("spec", "SYN")]
+    public async Task CFG_I_037_A_symbol_of_the_site_goes_with_its_plan_there_and_back()
+    {
+        await using var source = await StartAsync("cfg-i037a", [], services => services.AddSingleton<ISights, SeesAll>(), new FilesModule(), new SynopticsModule());
+        await using var target = await StartAsync("cfg-i037b", [], services => services.AddSingleton<ISights, SeesAll>(), new FilesModule(), new SynopticsModule());
+        using var there = new HttpClient { BaseAddress = source.BaseAddress }.WithToken(TestApi.UserToken(_alice, administrator: true));
+        using var here = new HttpClient { BaseAddress = target.BaseAddress }.WithToken(TestApi.UserToken(_alice, administrator: true));
+        const string Pump = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"5\" height=\"5\"><circle r=\"5\"/></svg>";
+        var symbol = (await source.Services.GetRequiredService<IFileStore>().PutAsync(
+            new NewFile("pump.svg", "image/svg+xml", "synoptic.symbol", _alice, null), new MemoryStream(Encoding.UTF8.GetBytes(Pump)), Ct)).Value.Id.Value;
+        var (plan, layer) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        await PublishAsync(source, ("synoptics.document", plan, EntryOperation.Create, $$$"""
+            {"schemaVersion":1,"id":"{{{plan}}}","kind":"plan","name":{"en":"Ground floor"},"canvas":{"width":10,"height":10},
+             "layers":[{"id":"{{{layer}}}","name":{"en":"Devices"}}],
+             "elements":[{"id":"{{{Guid.CreateVersion7()}}}","type":"image","layer":"{{{layer}}}","file":"{{{symbol}}}","x":0,"y":0,"w":5,"h":5}]}
+            """));
+        var zip = await ExportPlansAsync(there);
+
+        // What the bundle says is a symbol is taken with the checks of a symbol: its types, its size, its script taken out.
+        var large = Pump.Replace("<circle", $"<!--{new string('x', 1024 * 1024)}--><circle", StringComparison.Ordinal);
+        foreach (var (drawing, reason) in new[] { ("%PDF-1.4 no drawing", "type"), (large, "size") })
+        {
+            var bad = await UploadAsync(here, WithDrawing(zip, symbol, drawing));
+            using var refused = await here.PostAsJsonAsync("/api/v1/config/import", new { file = bad, mode = "otherSite" }, Ct);
+            refused.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+            var said = await refused.Content.ReadAsStringAsync(Ct);
+            said.ShouldContain(ConfigurationErrors.ImportFileRefused);
+            said.ShouldContain($"\"{reason}\"");
+        }
+
+        var scripted = Pump.Replace("<circle", "<script>alert(1)</script><circle onclick=\"alert(1)\"", StringComparison.Ordinal);
+        var report = await ImportAsync(here, await UploadAsync(here, WithDrawing(zip, symbol, scripted)), dryRun: false);
+        report.GetProperty("files").GetInt32().ShouldBe(1, report.ToString());
+        var draft = (await target.Services.GetRequiredService<IDraftService>().GetAsync(DraftId.From(report.GetProperty("draft").GetGuid()), _alice, Ct)).Value;
+        draft.Problems.ShouldBeEmpty();
+        (await TryPublishAsync(target, draft)).IsSuccess.ShouldBeTrue(target.Problems());
+        var symbols = await here.GetFromJsonAsync<JsonElement>("/api/v1/synoptics/symbols", Ct);
+        var site = symbols.GetProperty("site").EnumerateArray().ShouldHaveSingleItem().GetProperty("file").GetGuid();
+        draft.Entries.ShouldHaveSingleItem().Content!.Value.GetProperty("elements")[0].GetProperty("file").GetGuid().ShouldBe(site);
+        var clean = await here.GetStringAsync($"/api/v1/files/{site}/content", Ct);
+        clean.ShouldContain("circle");
+        clean.ShouldNotContain("alert");
+
+        // Back to where it came from: another plan, with the symbol that is there.
+        var back = await ImportAsync(there, await UploadAsync(there, await ExportPlansAsync(here)), dryRun: false);
+        (back.GetProperty("creates").GetInt32(), back.GetProperty("files").GetInt32()).ShouldBe((1, 0), back.ToString());
+    }
+
+    private static async Task<byte[]> ExportPlansAsync(HttpClient client)
+    {
+        using var exported = await client.PostAsJsonAsync("/api/v1/config/export", new { types = _plansOnly }, Ct);
+        exported.Content.Headers.ContentType!.MediaType.ShouldBe("application/zip", await exported.Content.ReadAsStringAsync(Ct));
+        return await exported.Content.ReadAsByteArrayAsync(Ct);
+    }
+
+    [Fact]
     public async Task CFG_I_035_A_draft_that_must_have_a_file_is_not_written_without_it()
     {
         await using var node = await StartAsync("cfg-i035", [], services => services.AddSingleton<ISights, SeesAll>(), new FilesModule(), new SynopticsModule());

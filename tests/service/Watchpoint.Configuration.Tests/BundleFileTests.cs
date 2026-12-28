@@ -332,6 +332,55 @@ public sealed class BundleFileTests
     }
 
     [Fact]
+    public async Task CFG_U_158_A_file_goes_with_the_category_it_has_when_the_use_takes_it()
+    {
+        var symbol = _source.Files.Add(_photo, "synoptic.symbol", name: "pump.png");
+        var picture = _source.Files.Add(_floor);
+        _plans.PutImages(1, "Ground", [symbol, picture]);
+
+        var bundle = await ExportAsync();
+        bundle.Files.ToDictionary(f => f.Id, f => (f.Category, f.Missing)).ShouldBe(
+            new Dictionary<Guid, (string, bool)> { [symbol] = ("synoptic.symbol", false), [picture] = ("synoptic.plan", false) }, ignoreOrder: true);
+        var zip = await ZipAsync(bundle);
+        var report = (await ImportAsync(zip)).ShouldBeSuccess();
+
+        report.Files.ShouldBe(2);
+        var here = Imported().ToDictionary(f => f.Info.Category.Code, f => f.Info.Id.Value);
+        here.Keys.ShouldBe(["synoptic.symbol", "synoptic.plan"], ignoreOrder: true);
+        (await _target.Drafts.GetAsync(report.Draft!.Value, Alice, Ct)).ShouldBeSuccess().Entries.ShouldHaveSingleItem().Content!.Value
+            .GetProperty("images").EnumerateArray().Select(f => f.GetGuid()).ShouldBe([here["synoptic.symbol"], here["synoptic.plan"]]);
+        (await ImportAsync(zip)).ShouldBeSuccess().Files.ShouldBe(0);
+
+        // Whoever may not bring symbols does not bring one as the picture of a plan.
+        _target.Files.Denied.Add("synoptic.symbol");
+        (await ImportAsync(zip)).ShouldFailWith(Kernel.Results.CommonErrorCodes.Forbidden.Value);
+    }
+
+    [Theory]
+    [InlineData("video.export", true)]
+    [InlineData("synoptic.symbol", false)]
+    public async Task CFG_U_158_A_file_of_another_category_neither_leaves_nor_comes(string category, bool image)
+    {
+        void Use(Guid file) => _plans.PutImages(1, "Ground", image ? [file] : [], image ? [] : [file]);
+        var kept = _source.Files.Add(_floor);
+        Use(kept);
+        var bundle = await ExportAsync();
+        var lying = Zip(bundle with { Files = [bundle.Files.Single() with { Category = category }] }, ("files/" + kept, _floor));
+
+        (await ImportAsync(lying)).ShouldFailWith(ConfigurationErrors.ImportFileRefused).Args["reason"].ShouldBe("category");
+
+        // Asked for twice, the first time as what it is not.
+        var other = _source.Files.Add(_photo, category);
+        Use(other);
+        (await ExportAsync()).Files.ShouldBeEmpty();
+        if (!image)
+        {
+            _plans.PutImages(1, "Ground", [other], other);
+            (await ExportAsync()).Files.ShouldHaveSingleItem().Missing.ShouldBeFalse();
+        }
+    }
+
+    [Fact]
     public async Task CFG_U_151_On_the_same_site_the_files_that_are_there_stay_and_a_lost_one_comes_back()
     {
         var floor = _source.Files.Add(_floor, by: Alice);
@@ -496,6 +545,10 @@ public sealed class BundleFileTests
         public void Put(long n, string name, params Guid[] files) =>
             _live[Id(n)] = new ConfigDocument(Ref(Plan, n), 1, JsonSerializer.SerializeToElement(new { name, files }));
 
+        /// <summary>A plan whose <c>images</c> may be pictures of a plan or symbols.</summary>
+        public void PutImages(long n, string name, Guid[] images, params Guid[] files) =>
+            _live[Id(n)] = new ConfigDocument(Ref(Plan, n), 1, JsonSerializer.SerializeToElement(new { name, files, images }));
+
         public PermissionCode PermissionFor(ConfigAccess access) => PermissionCode.FromTrusted(access == ConfigAccess.View ? "config.test.view" : "config.test.edit");
 
         public Task<ConfigDocument?> LoadAsync(Guid id, CancellationToken ct) => Task.FromResult(_live.GetValueOrDefault(id));
@@ -506,7 +559,11 @@ public sealed class BundleFileTests
 
         public IReadOnlyList<ConfigObjectRef> GetReferences(JsonElement content) => [];
 
-        public IReadOnlyList<ConfigFileUse> GetFiles(JsonElement content) => [.. content.GetProperty("files").EnumerateArray().Select(f => new ConfigFileUse(f.GetGuid(), "synoptic.plan"))];
+        public IReadOnlyList<ConfigFileUse> GetFiles(JsonElement content) =>
+        [
+            .. content.GetProperty("files").EnumerateArray().Select(f => new ConfigFileUse(f.GetGuid(), "synoptic.plan")),
+            .. content.TryGetProperty("images", out var images) ? images.EnumerateArray().Select(f => new ConfigFileUse(f.GetGuid(), ["synoptic.plan", "synoptic.symbol"], "image")) : [],
+        ];
     }
 
     private sealed class User(UserId id, params string[] permissions) : ICurrentUser
