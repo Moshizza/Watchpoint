@@ -268,7 +268,7 @@ export interface DiscoveredRecord {
   kind: string;
   serverNativeId: string;
   parentNativeId: string | null;
-  type: { id: string; version: string | number };
+  type: { id: string; version: string };
   vendorName: string;
   status: DiscoveredStatus;
 }
@@ -356,7 +356,7 @@ export function integrationsApi(api: ApiClient) {
     operate: (id: string, action: 'start' | 'stop' | 'restart') =>
       post<ConnectionRecord>(`${connectionPath(id)}/${action}`),
     events: async (id: string, from: string, to: string) =>
-      (await get<Items<ConnectionEventRecord>>(`${connectionPath(id)}/events?from=${part(from)}&to=${part(to)}`)).items,
+      (await get<{ items: ConnectionEventRecord[] }>(`${connectionPath(id)}/events?from=${part(from)}&to=${part(to)}`)).items,
     diagnostics: (id: string) => get<Diagnostics>(`${connectionPath(id)}/diagnostics`),
     runDiagnostic: (id: string, actionId: string, args: Record<string, unknown>, confirm: boolean) =>
       post<{ message: Message | null }>(`${connectionPath(id)}/diagnostics/${part(actionId)}`, {

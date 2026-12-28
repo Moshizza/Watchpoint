@@ -9,7 +9,7 @@ export type Weekday = (typeof weekdays)[number];
 
 /** A weekly shift; an end that is not after the start is on the next day (NOT §10). */
 export interface RosterShift {
-  days: Weekday[];
+  days?: Weekday[] | null;
   start: string;
   end: string;
 }
@@ -20,7 +20,7 @@ export interface RosterEntry {
   ranges?: RosterShift[] | null;
   from?: string | null;
   to?: string | null;
-  recipients: Recipient[];
+  recipients?: Recipient[] | null;
 }
 
 export interface RosterRecord {
