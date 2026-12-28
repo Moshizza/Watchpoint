@@ -1689,7 +1689,8 @@
         "group": "Group",
         "ungroup": "Take the group apart",
         "lock": "Lock",
-        "unlock": "Unlock"
+        "unlock": "Unlock",
+        "lost": "The group had a name or a condition of its own. Undo brings them back."
       }
     },
     "locks": {

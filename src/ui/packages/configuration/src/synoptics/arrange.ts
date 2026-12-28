@@ -1,5 +1,5 @@
 import { num, type Box } from '@watchpoint/operation/synoptics';
-import { centreOf, each, place, turned } from './commands.ts';
+import { centreOf, each, largest, place, turned } from './commands.ts';
 import {
   changeable,
   childrenOf,
@@ -162,7 +162,7 @@ function released(e: PlanElement, from: PlanElement): PlanElement {
     x: place(num(from.x, 0) + x),
     y: place(num(from.y, 0) + y),
     ...(rotation === num(e.rotation, 0) ? {} : { rotation: place(rotation) }),
-    ...(scale === 1 ? {} : { scale: num(e.scale, 1) * scale }),
+    ...(scale === 1 ? {} : { scale: Math.min(largest, num(e.scale, 1) * scale) }),
     ...(least === num(e.minZoom, 0) ? {} : { minZoom: least }),
     ...(most === num(e.maxZoom, Infinity) ? {} : { maxZoom: most }),
   };
@@ -189,6 +189,14 @@ export function ungroup(ids: readonly string[]): Command {
     );
     return { ...document, elements };
   };
+}
+
+/** Whether taking these groups apart loses something: a name, or a condition for showing them, is the group's alone. */
+export function lostWith(document: PlanDocument, ids: readonly string[]): boolean {
+  const free = changeable(document, ids);
+  return document.elements.some(
+    (e) => free.has(e.id) && e.type === 'group' && (e.label !== undefined || e.visibleWhen !== undefined),
+  );
 }
 
 /** The elements that groups are made of, to select them once the groups are taken apart. */

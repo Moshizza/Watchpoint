@@ -1,7 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Box } from '@watchpoint/operation/synoptics';
 import { describe, expect, it } from 'vitest';
 import { planContent } from '../test-support/plans.tsx';
-import { align, distribute, group, reorder, setLocked, ungroup } from './arrange.ts';
+import { align, distribute, group, lostWith, reorder, setLocked, ungroup } from './arrange.ts';
 import { clipboardOf, copyOf, pasteOf } from './clipboard.ts';
 import { openDocument, type PlanDocument } from './document.ts';
 import { boxesOf } from './picking.ts';
@@ -133,6 +135,45 @@ describe('groups and locks', () => {
     const all = [0, 1].map((i) => Math.min(...boxes.map((b) => b[i] ?? 0)));
     expect(all).toEqual(seen(start)['e1']?.slice(0, 2));
     expect(ungroup(['e0'])(apart)).toBe(apart);
+  });
+
+  it('SYN-U-273 what a group gives to its elements is allowed for every type of element', () => {
+    const { $defs } = JSON.parse(
+      readFileSync(join(import.meta.dirname, '../../../../../../schemas/synoptic.schema.json'), 'utf8'),
+    ) as {
+      $defs: Record<string, { properties: Record<string, unknown> }>;
+    };
+    const types = Object.keys($defs).filter((name) => name.startsWith('element-'));
+    const start = documentOf([
+      rect(1, 1, 5, 5, { minZoom: 0.1, scale: 90_000 }),
+      { type: 'group', x: 9, y: 9, rotation: 30, scale: 2, minZoom: 0.5, maxZoom: 4, children: ['e0'] },
+    ]);
+    const [part] = ungroup(['e1'])(start).elements;
+    const before = new Map(Object.entries(start.elements[0] ?? {}));
+    const given = Object.entries(part ?? {}).flatMap(([key, value]) => (value === before.get(key) ? [] : [key]));
+    expect(given.sort()).toEqual(['maxZoom', 'minZoom', 'rotation', 'scale', 'x', 'y']);
+    expect(types.length).toBeGreaterThan(10);
+    const refused = types.flatMap((type) => given.filter((key) => !(key in ($defs[type]?.properties ?? {}))));
+    expect(refused).toEqual([]);
+    // The largest scale a document may hold.
+    expect(($defs['element-shape']?.properties['scale'] as { maximum: number }).maximum).toBe(100_000);
+    expect(part?.scale).toBe(100_000);
+  });
+
+  it('SYN-U-274 knows what goes with a group and cannot be given to its elements', () => {
+    const start = documentOf([
+      rect(0, 0),
+      { type: 'group', children: ['e0'] },
+      rect(9, 9),
+      { type: 'group', children: ['e2'], visibleWhen: { expression: 'site.armed' } },
+      rect(20, 20),
+      { type: 'group', children: ['e4'], label: { en: 'Pumps' }, locked: true },
+    ]);
+    expect(lostWith(start, ['e0', 'e1'])).toBe(false);
+    expect(lostWith(start, ['e1', 'e3'])).toBe(true);
+    // A locked group is not taken apart.
+    expect(lostWith(start, ['e5'])).toBe(false);
+    expect(lostWith(setLocked(['e5'], false)(start), ['e5'])).toBe(true);
   });
 
   it('SYN-U-258 a locked element can be unlocked, and on a locked layer neither', () => {
