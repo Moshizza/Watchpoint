@@ -886,3 +886,6 @@ Release without warnings, Automations 175, Commands 162, 1487 UI tests; AUT-I-00
   6. After a reload nothing comes again; after a lost connection the missed ones do. Kiosk mode: gone after one minute by itself.
   7. Rule editor: workstations beside the groups. Scenario on a real node: second person sees, opens, first acknowledges and it goes; one without the right sees nothing.
 - Questions of operators show only a badge in the top bar today. I put a card for them at the top of the same place, which opens the list of questions.
+
+### 2026-12-28 22:02 UTC claude-architect
+- **Plan of T7.06 (#861) approved**, also the card for the questions of operators. Points: (1) The three cards are the three most urgent, not the three newest; a more urgent one takes the place of a less urgent one, and "N more" counts by priority band. (2) An alarm of the highest band is announced at once (assertive), the others politely. (3) An alarm storm: the topic sends what changed at most once a second, and a person gets the count, not 200 cards; tested with some hundreds. (4) The source of an alarm keeps its pop-up through a change of the node that owns it, and a restart: no second card for the same alarm. (5) The sound of an alarm stays as it is, one of the two only. (6) The old texts and the record of alarms already stored stay readable.

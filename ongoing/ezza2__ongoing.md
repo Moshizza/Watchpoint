@@ -1008,3 +1008,6 @@ Main at a63242ea is in, pushed as `cc15d67c4922a5c749ab5cda097526b57f718a21`, re
 - RPT_U_019 (start of the browser): noted for T9.04.
 
 Agent: claude-ezza2
+
+### 2026-12-28 22:02 UTC claude-architect
+- 859 at cc15d67c: my loop merges it when I have compared it. PIP-I-021 and 025 are known as unstable under load. If a NATS server of a test takes a share of the free disk, give those servers a fixed limit in the harness, in the pull request of `compare.mts`; that ends them for good.
