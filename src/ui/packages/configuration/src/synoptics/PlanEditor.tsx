@@ -1,5 +1,5 @@
 import { useCulture, useT } from '@watchpoint/i18n';
-import { drawList, pick, readPlan, type Text } from '@watchpoint/operation/synoptics';
+import { drawList, pick, readPlan } from '@watchpoint/operation/synoptics';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import type { Problem } from '../shared/configApi.ts';
@@ -11,8 +11,10 @@ import { freeLayer } from './clipboard.ts';
 import { moveBy, remove, setPlan } from './commands.ts';
 import { changeable, rootIds, type PlanDocument, type PlanElement } from './document.ts';
 import { CornerFields } from './CornerFields.tsx';
+import { DevicesPanel } from './DevicesPanel.tsx';
 import { DrawBar } from './DrawBar.tsx';
 import { add, elementOf, wayOf, type NewElement, type Tool } from './drawing.ts';
+import { ElementList } from './ElementList.tsx';
 import { EditorCanvas } from './EditorCanvas.tsx';
 import type { EditorStage } from './editorStage.ts';
 import { GeometryFields } from './GeometryFields.tsx';
@@ -20,10 +22,16 @@ import type { Command, PlanModel } from './history.ts';
 import { commandOf, keyOf } from './keys.ts';
 import { LayerSelect } from './LayerSelect.tsx';
 import { LayersPanel } from './LayersPanel.tsx';
-import { rootsOf } from './picking.ts';
+import { rootsOf, type At } from './picking.ts';
+import { around, arranged, putDevices, symbolSize } from './placing.ts';
+import { LimitFields } from './LimitFields.tsx';
 import { asksFor, NewDialog } from './NewDialog.tsx';
 import { PlanDialog } from './PlanDialog.tsx';
+import { replaceElement } from './properties.ts';
+import { PropertyFields } from './PropertyFields.tsx';
+import { RulesPanel } from './RulesPanel.tsx';
 import type { Session } from './session.ts';
+import { SideTabs } from './SideTabs.tsx';
 import { useAids } from './useAids.ts';
 import { useArrange } from './useArrange.ts';
 
@@ -66,7 +74,11 @@ export function PlanEditor(props: {
   const [drawing, setDrawing] = useState(false);
   /** What was drawn and is not complete by its place alone. */
   const [unfinished, setUnfinished] = useState<NewElement>();
+  /** What is changed in the dialog it was made in. */
+  const [edited, setEdited] = useState<PlanElement>();
   const name = pick(document.name, culture);
+  const scale = (document.canvas as Readonly<Record<string, unknown>>)['scaleMetersPerUnit'];
+  const metersPerUnit = typeof scale === 'number' && scale > 0 ? scale : undefined;
 
   const act = useCallback(
     (label: string, command: Command, options?: Parameters<Session['act']>[2]) => {
@@ -78,15 +90,6 @@ export function PlanEditor(props: {
     const byId = new Map(document.elements.map((e) => [e.id, e]));
     return rootIds(document).flatMap((id) => byId.get(id) ?? []);
   }, [document]);
-  /** What the list calls an element: its kind, and what is written on it. */
-  const titleOf = useCallback(
-    (element: PlanElement) => {
-      const written = pick((element.label ?? element.text) as Text | undefined, culture);
-      const kind = t(`config.synoptics.types.${element.type}`);
-      return written === '' ? kind : `${kind} · ${written}`;
-    },
-    [t, culture],
-  );
   const reveal = (element: string) => {
     const root = rootsOf(document).get(element);
     if (root !== undefined) {
@@ -126,6 +129,14 @@ export function PlanEditor(props: {
   const putNew = (element: NewElement) => {
     const id = crypto.randomUUID();
     act('draw', add(element, id), { select: [id] });
+  };
+  /** What is dragged from the list of devices. */
+  const dragged = useRef<readonly string[]>(undefined);
+  const putMany = (devices: readonly string[], from: At, as: 'row' | 'grid', unit: number) => {
+    const size = symbolSize(document, unit);
+    const at = arranged(devices.length, from, as, size, document.canvas);
+    const { command, ids } = putDevices(devices, at, size, () => crypto.randomUUID());
+    act('devices', command, { select: ids });
   };
   const onDraw = (used: Tool, points: Parameters<typeof elementOf>[1], unit: number) => {
     const element = elementOf(used, points, unit);
@@ -262,49 +273,73 @@ export function PlanEditor(props: {
             onChange={act}
             onDraw={onDraw}
             onDrawing={setDrawing}
+            mayDrop={() => dragged.current !== undefined && !noTools}
+            onDrop={(event) => {
+              if (stage !== undefined && dragged.current !== undefined) {
+                putMany(dragged.current, stage.dropped(event), 'row', stage.middle().unit);
+                // The row that was dragged may be gone from the list by now: then nobody tells that it was let go.
+                dragged.current = undefined;
+              }
+            }}
             onStage={setStage}
             onKey={keys}
           />
         </div>
-        <aside
-          className="flex w-72 shrink-0 flex-col gap-3 overflow-auto text-sm"
-          aria-label={t('config.synoptics.side')}
-        >
-          <label className="flex flex-col gap-1">
-            <span className="font-medium">{t('config.synoptics.elements', { count: roots.length })}</span>
-            <select
-              multiple
-              size={12}
-              className="rounded border border-wp-border bg-wp-surface p-1"
-              value={selection}
-              onChange={(event) => {
-                session.select([...event.target.options].flatMap((option) => (option.selected ? [option.value] : [])));
-              }}
-            >
-              {roots.map((element) => (
-                <option key={element.id} value={element.id}>
-                  {titleOf(element)}
-                </option>
-              ))}
-            </select>
-          </label>
+        <aside className="flex w-72 shrink-0 flex-col gap-3 text-sm" aria-label={t('config.synoptics.side')}>
           {/* Here, not over the drawing, which would move under the pointer when a tool is chosen. */}
           <p role="status">
             {tool === undefined
               ? t('config.synoptics.selected', { count: selection.length })
               : t(`config.synoptics.draw.how.${wayOf(tool)}`)}
           </p>
-          <div role="status">{arrange.lost ? <p>{t('config.synoptics.arrange.lost')}</p> : null}</div>
-          {single === undefined ? null : (
-            <>
-              <GeometryFields key={single.id} element={single} item={item} readOnly={locked} onChange={act} />
-              <CornerFields key={`${single.id} corners`} element={single} readOnly={locked} onChange={act} />
-            </>
-          )}
-          {selection.length === 0 ? null : (
-            <LayerSelect document={document} selection={selection} readOnly={locked} onChange={act} />
-          )}
-          <LayersPanel document={document} readOnly={readOnly} onChange={act} />
+          <SideTabs
+            elements={
+              <>
+                <ElementList elements={roots} selection={selection} onSelect={session.select} />
+                <div role="status">{arrange.lost ? <p>{t('config.synoptics.arrange.lost')}</p> : null}</div>
+                <PropertyFields
+                  elements={roots.filter((e) => selection.includes(e.id))}
+                  readOnly={locked}
+                  onChange={act}
+                  onEdit={setEdited}
+                />
+                {single === undefined ? null : (
+                  <>
+                    {single.type === 'gauge' || single.type === 'bar' ? (
+                      <LimitFields key={`${single.id} limits`} element={single} readOnly={locked} onChange={act} />
+                    ) : null}
+                    <RulesPanel key={`${single.id} rules`} element={single} readOnly={locked} onChange={act} />
+                    <GeometryFields key={single.id} element={single} item={item} readOnly={locked} onChange={act} />
+                    <CornerFields key={`${single.id} corners`} element={single} readOnly={locked} onChange={act} />
+                  </>
+                )}
+                {selection.length === 0 ? null : (
+                  <LayerSelect document={document} selection={selection} readOnly={locked} onChange={act} />
+                )}
+              </>
+            }
+            devices={
+              <DevicesPanel
+                document={document}
+                disabled={noTools}
+                symbolSize={() => symbolSize(document, stage?.middle().unit ?? 1)}
+                onPut={(devices, as) => {
+                  if (stage !== undefined) {
+                    const { at, unit } = stage.middle();
+                    putMany(devices, around(devices.length, at, as, symbolSize(document, unit)), as, unit);
+                  }
+                }}
+                onChange={(label, command, select) => {
+                  act(label, command, { select });
+                }}
+                onReveal={reveal}
+                onDrag={(devices) => {
+                  dragged.current = devices;
+                }}
+              />
+            }
+            layers={<LayersPanel document={document} readOnly={readOnly} onChange={act} />}
+          />
           {problems.length === 0 ? null : (
             <section aria-label={t('config.problems.title')} data-testid="plan-problems">
               <h2 className="font-medium">{t('config.problems.title')}</h2>
@@ -339,6 +374,7 @@ export function PlanEditor(props: {
         <NewDialog
           element={unfinished}
           plan={document.id}
+          metersPerUnit={metersPerUnit}
           disabled={noTools}
           onAdd={(element) => {
             putNew(element);
@@ -346,6 +382,22 @@ export function PlanEditor(props: {
           }}
           onClose={() => {
             setUnfinished(undefined);
+          }}
+        />
+      )}
+      {edited === undefined ? null : (
+        <NewDialog
+          element={edited}
+          plan={document.id}
+          metersPerUnit={metersPerUnit}
+          disabled={readOnly || changeable(document, [edited.id]).size === 0}
+          changing
+          onAdd={(element) => {
+            act('property', replaceElement(edited.id, element));
+            setEdited(undefined);
+          }}
+          onClose={() => {
+            setEdited(undefined);
           }}
         />
       )}

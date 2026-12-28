@@ -31,6 +31,13 @@ export interface WorkstationSignInAnswer {
   body?: unknown;
 }
 
+/** Since when nobody touched the person's windows, and whether they are locked (spec UIO §4.2). */
+export interface IdleState {
+  /** Time of the last input, epoch milliseconds. */
+  last: number;
+  locked: boolean;
+}
+
 export interface WatchpointDesktopBridge {
   getInfo(): Promise<DesktopInfo>;
   tokens: {
@@ -59,6 +66,16 @@ export interface WatchpointDesktopBridge {
     /** Leadership changes; returns the unsubscribe function. */
     onLeaderChange(listener: (leader: boolean) => void): () => void;
   };
+  /** The idle lock that all windows of a person share; it outlives the windows and the shell (spec DSK §9). Shells before it have none. */
+  idle?: {
+    load(userKey: string): Promise<IdleState | undefined>;
+    input(userKey: string, at: number): Promise<void>;
+    lock(userKey: string, last: number): Promise<IdleState>;
+    open(userKey: string, at: number): Promise<void>;
+    onChange(listener: (userKey: string, state: IdleState) => void): () => void;
+    /** The computer goes to sleep (`false`) and is awake again (`true`). */
+    onPower(listener: (awake: boolean) => void): () => void;
+  };
   /** Navigation requests from the shell (a notification was clicked); returns the unsubscribe function. */
   onNavigate(listener: (route: string) => void): () => void;
   /** Part 3 (spec DSK §11): enrolment of this workstation for the profile, and the certificate sign-in. */
@@ -82,6 +99,10 @@ export const channels = {
   windowsFront: 'wp:windows.front',
   notify: 'wp:notify',
   soundLeader: 'wp:sound.leader',
+  idleLoad: 'wp:idle.load',
+  idleInput: 'wp:idle.input',
+  idleLock: 'wp:idle.lock',
+  idleOpen: 'wp:idle.open',
   workstationStatus: 'wp:workstation.status',
   workstationEnroll: 'wp:workstation.enroll',
   workstationSignIn: 'wp:workstation.signIn',
@@ -110,6 +131,10 @@ export const events = {
   soundLeader: 'wp:event.soundLeader',
   /** `(route: string)`: navigate the operation UI (notification clicked). */
   navigate: 'wp:event.navigate',
+  /** `({ userKey, last, locked })`: what a window changed about the idle lock. */
+  idle: 'wp:event.idle',
+  /** `(awake: boolean)`. */
+  power: 'wp:event.power',
 } as const;
 
 export type Channel = (typeof channels)[keyof typeof channels];

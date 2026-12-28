@@ -344,6 +344,57 @@ public sealed class IdentityMfaTests : IDisposable
     }
 
     [Fact]
+    public async Task IDN_U_201_A_locked_screen_opens_for_the_person_of_the_session_only_and_the_answer_opens_nothing_else()
+    {
+        var user = await UserAsync("lock.user");
+        var auth = _harness.CreateAuthService();
+        var session = (await auth.SignInLocalAsync(new SignInRequest("lock.user", Password, _desktop), Ct)).Value.ShouldBeOfType<SignInOutcome.Signed>().Tokens.Session;
+
+        (await auth.UnlockAsync(session, new UnlockRequest("WrongPassword123!"), Ct)).Error.Code.Value.ShouldBe("identity.stepup.invalid");
+        (await _harness.LockoutService.GetStatusAsync(user.Id, Ct))!.RecentFailures.ShouldBe(1);
+        (await auth.UnlockAsync(session, new UnlockRequest(Password), Ct)).Value.ShouldBe(UnlockOutcome.Unlocked);
+        await using (var db = await _harness.DbFactory.CreateDbContextAsync(Ct))
+        {
+            db.Sessions.Count().ShouldBe(1, "the session goes on, none is added");
+        }
+
+        _harness.Audit.Of("identity.unlock").Count().ShouldBe(2);
+        _harness.Audit.Of("identity.stepUp").ShouldBeEmpty();
+
+        // The second factor as at a sign-in; the password alone says only that it is missing.
+        await EnrolTotpAsync(user.Id);
+        var version = _harness.UserDirectory.Get(user.Id).Value.Version;
+        (await _harness.UserDirectory.UpdateAsync(user.Id, new UserUpdate(Mfa: MfaPolicy.Required), version, _systemCtx, Ct)).IsSuccess.ShouldBeTrue();
+        (await auth.UnlockAsync(session, new UnlockRequest(Password), Ct)).Value.ShouldBe(UnlockOutcome.SecondFactorRequired);
+        (await auth.UnlockAsync(session, new UnlockRequest("WrongPassword123!", CodeNow(user.Id)), Ct)).IsSuccess.ShouldBeFalse();
+        (await auth.UnlockAsync(session, new UnlockRequest(Password, "000000"), Ct)).Error.Code.Value.ShouldBe("identity.stepup.invalid");
+        (await auth.UnlockAsync(session, new UnlockRequest(Password, CodeNow(user.Id)), Ct)).Value.ShouldBe(UnlockOutcome.Unlocked);
+
+        // As many guesses as at the sign-in, and as fast; that the account is locked is told only to who knows the password.
+        _harness.Clock.Advance(TimeSpan.FromMinutes(1));
+        for (var i = 0; i < 5; i++)
+        {
+            (await auth.UnlockAsync(session, new UnlockRequest("WrongPassword123!"), Ct)).Error.Code.Value.ShouldBe("identity.stepup.invalid");
+        }
+
+        (await auth.UnlockAsync(session, new UnlockRequest(Password, CodeNow(user.Id)), Ct)).Error.Code.Value.ShouldBe("identity.signin.locked");
+        var answers = new HashSet<string>();
+        for (var i = 0; i < 10; i++)
+        {
+            answers.Add((await auth.UnlockAsync(session, new UnlockRequest("WrongPassword123!"), Ct)).Error.Code.Value);
+        }
+
+        answers.ShouldContain("common.rate_limited");
+        _harness.Clock.Advance(TimeSpan.FromMinutes(1));
+        (await auth.SignInLocalAsync(new SignInRequest("lock.user", Password, _desktop), Ct)).Error.Code.Value.ShouldBe("identity.signin.locked");
+
+        // A session that has ended is not unlocked by any password.
+        _harness.Clock.Advance(TimeSpan.FromMinutes(16));
+        await auth.SignOutAsync(session, Ct);
+        (await auth.UnlockAsync(session, new UnlockRequest(Password, CodeNow(user.Id)), Ct)).Error.Code.Value.ShouldBe("identity.stepup.invalid");
+    }
+
+    [Fact]
     public async Task IDN_U_060_Step_up_proof_is_bound_to_the_session_and_lives_five_minutes()
     {
         var user = await UserAsync("stepup.user");

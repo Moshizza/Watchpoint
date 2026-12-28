@@ -27,7 +27,7 @@ async function fitted(element: NewElement, file: File): Promise<NewElement> {
 }
 
 /** Asks for the picture of a new image, and sends it to the files of the server. */
-export function ImageDialog({ element, disabled, onAdd, onClose }: AddProps) {
+export function ImageDialog({ element, disabled, changing, onAdd, onClose }: AddProps) {
   const t = useT('app');
   const { api } = useOperation();
   const field = useId();
@@ -79,7 +79,8 @@ export function ImageDialog({ element, disabled, onAdd, onClose }: AddProps) {
   };
   return (
     <AddDialog
-      title={t('config.synoptics.draw.newImage')}
+      title={t(changing === true ? 'config.synoptics.properties.changing' : 'config.synoptics.draw.newImage')}
+      confirm={changing === true ? t('config.synoptics.apply') : undefined}
       ready={file !== undefined && !wrong && part === undefined}
       disabled={disabled}
       onClose={onClose}

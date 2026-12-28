@@ -80,12 +80,12 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
 |---|---|
 | `device` | `device` (DeviceId), `symbol` (symbol id or null = type default), `size`, `showLabel`, `badges` (`alarms`, `maintenance`, `quality`), `appearance` overrides, `onClick` (`panel` default / `page` / `video`) |
 | `zone` | `points` (polygon), `location` (LocationId) or `devices` (list) for the aggregated state; fill opacity; `onClick` (`navigate` to the location's synoptic, `panel`) |
-| `cameraCone` | `device` (camera); geometry from REG (azimuth, fov, range) unless overridden; click → live video |
+| `cameraCone` | `device` (camera), `azimuth` (degrees, 0 is up on the plan, clockwise; without one it points to the right), `fov` (90), `range` (100, in units of the plan), turned with the element. The viewer draws what is written: the geometry of the registry is put in by the editor (T6.03d3). A click for live video comes with the video tiles |
 | `link` | `target`: `{ synoptic }`, `{ location }`, `{ workspace }`, `{ url }` (allow-listed); shape/icon/text |
 | `commandButton` | `device` or `group` (device selector), `command`, `arguments` (fixed), `confirm` text override; rights and confirmations follow CMD |
 | `automationButton` | `automation` (M8), `parameters` |
 | `value` | `device`, `property`, `format` (decimals, unit display), `prefix/suffix` |
-| `gauge` / `bar` / `sparkline` | `device`, `property`, `min`, `max`, thresholds; sparkline window (≤ 24 h, HIS series) |
+| `gauge` / `bar` / `sparkline` | `device`, `property`, `min` (0), `max` (100), `thresholds` (`value`, `colour`); sparkline window (≤ 24 h, HIS series). A gauge and a bar are filled as far as the reading is between the two, in the colour of the highest limit it has reached; beyond them full or empty, with the true number. Without a current reading, or for one that is no number, nothing is filled |
 | `widget` | `widget`: `alarmList` (filter), `eventList` (filter), `videoTile` (camera), `stateCounters` (scope), `chart` (series), `clock`, `text` (Markdown), `image`, `webPage` (allow-listed URL, sandboxed iframe) |
 | `shape` | `shape`: `line`, `polyline`, `rect`, `ellipse`, `polygon`, `arrow`; stroke, fill |
 | `text` | localized text, font size, weight, alignment (logical start/end) |
@@ -272,7 +272,7 @@ the sender or an editor of the whole site.
 | Click device | Device popover (UIO `DeviceSummaryCard` with commands); `onClick=page` opens device tab; `video` opens VID tile |
 | Double-click device | Device page |
 | Right-click / long-press / menu key | Context menu of a device, kept inside the drawing: acknowledge those of its alarms the caller may (else disabled with the reason), open in a new window (desktop), copy the link (§8); show video comes with the video pages |
-| Click zone / link | Navigate (push history). A zone or link of a location opens its first plan, else says there is none. A link to a web address opens outside (new window, no way back), only if listed |
+| Click zone / link | Navigate (push history). A zone or link of a location opens its plan, else that of the nearest place above (`for-location`); it says that there is none when no place has one or the plan found is the one that is open. A link to a web address opens outside (new window, no way back), only if listed |
 | Command button | A click opens a card with the same button as elsewhere (CMD confirmations, reason, four-eyes), only when the caller may run the command; `arguments` are not asked for, `confirm` is added to the confirmation, which still names the command and device. A `group` button lists its devices (types, place and below, one tag; at most 200) and commands the devices this person sees, and sends through the same panel as a selection, whose number is that number; several tags are refused until they have one meaning |
 | Automation button | A click opens a card that asks "Start <name>?"; `parameters` are not asked for. The node decides by the rights of who presses it, with a fresh proof where the automation needs one (AUT §6). One that is off, gone, not started by hand, not fit to run or not for this person cannot be started, and the card says which. One card is one start (one `clientKey`), however often it is pressed. The card then reads the run until it is decided, and says that it runs, waits, or was not started and why (AUT §7.2) |
 | Wheel / pinch | Zoom around pointer; keyboard `+`/`-`/`0` (fit), arrows pan |
@@ -339,6 +339,13 @@ are workspaces. Until then a tile says that video is not available and such a li
   back, and nothing is done again. A click, or Enter with nothing begun, puts one of the usual size there or into the
   middle of what is seen: so every tool works by key. Lines and letters are as thick and large as they are seen at that zoom. Points go to the grid and the
   other elements as below; Shift makes sides equal or steps of 45 degrees. A new element is on the uppermost free layer and is selected; the tool is used once.
+  **Device data** (T6.03d3, `DataDialog.tsx`): one tool for a device and one of its properties, shown as value, gauge, bar or trend. A gauge, a bar and a trend take numbers only, a trend
+  only one that is recorded; a new value gets the unit of its property as the text after it. Changed into another form, an element loses what the new one has not. The panel holds the ends
+  (the lower one below the upper one), up to 10 limits with their colours, decimals and the text around a value.
+  **Camera view** (`DeviceDialog.tsx`): drawn from the camera to where it looks. The angle of view the registry has goes into the plan by itself, its direction and range only when that is asked for:
+  up on a plan need not be north, and the range, in metres, needs a plan with a scale. What the registry has later does not reach the plan.
+  **Buttons and series** (T6.03d5): command button, automation button, and the widgets chart and video tile. A command button offers only the commands the type of the device has, an automation button
+  those that can be started by hand, and their forms say that whoever presses them needs the right.
   A text asks for its words first, a link for its plan, location or address, a widget for its kind and what that one cannot be without, an image for its
   picture (sent as `synoptic.plan`, put into the drawn box with its own proportions). While the plan cannot be changed the dialog keeps what was entered or sent. Addresses are checked against the list of the server before the draft is;
   when the list cannot be read only their form is. Chart and video tile come with the devices panel, links to a workspace with the workspaces. Zones do not snap to lines of the background.
@@ -365,13 +372,23 @@ are workspaces. Until then a tile says that video is not available and such a li
 
 - **Layers**: add, rename, reorder, visibility, lock, LOD range (said in per cent); the uppermost first. A layer is removed only when it is empty. What is
   selected is put on another layer by a choice beside it, a group with what is in it. A layer that is hidden is hidden in the editor too.
-- **Devices**: location tree and server tree (UIO components) with "placed" ticks; filter
-  "unplaced devices of this location"; drag onto canvas → `device` element with the type's
-  default symbol already bound; multi-drag places in a row; "auto-place" row/grid; CSV import
-  of positions (`nativeId|deviceId,x,y`); for maps, "place from geo-coordinates".
-- **Properties**: forms for the selection (multi-selection edits common fields); appearance
-  rules editor with condition builder (state list, property picker, operators) and optional CEL
-  editor (UIF CEL editor) with live result for the bound device.
+- **Form**: one part at a time beside the drawing (elements with what is selected, devices, layers), the last one kept for the person on the workstation
+  (`config.synoptics.side.<userId>`). What is selected and the problems are said above and below them, whichever part is open.
+- **Devices**: a list with name, location (with what is below it) and server as filters, at most 1,000 at a time (of those not on the plan, 1,000 that are not); a device that is on the plan is ticked and leads
+  to its symbol, "only those not on the plan" shows the others. No trees: several devices are chosen at once, which the tree of the explorer cannot. Dragged onto
+  the plan, or put into the middle by a button, a device becomes a `device` element with the symbol of its type, as large as the last symbol on the plan; several
+  stand in a row or a grid. Positions from a CSV file (`deviceId` or `nativeId`, x, y; a first line of names may be there; with a semicolon in its first line the file is parted by
+  semicolons alone and decimals may have a comma): every line that cannot be used is named,
+  a native id that several devices have is not guessed, a device that is on the plan is moved, one that is locked or in a group stays. A file of more than 20,000 lines, or one for more
+  than 20,000 devices, is not read in part.
+  For maps, "place from geo-coordinates" (T6.04).
+- **Properties** (`properties.ts`): what the selected elements have in common, one value set for all of them as one step; a value that differs is said and stays until
+  another is given. What is refused stays in its field with the reason, and the plan as it was. What is usual is not written. Text, target, picture and kind of widget are changed in the dialog that made the element. The list of elements
+  names each by what is written on it, else by its device or the kind of widget.
+- **Rules** (`rules.ts`), of one element: the rules in their order, the first one that holds first, and when the element is shown at all. A condition asks the state, a
+  property the type of the device has (compared as its values allow), or an expression in the CEL editor, checked for what a plan does not know (EXP §4.5). Beside
+  it stands whether it holds for the device now, by the judgement of the viewer (`holds`): "cannot be said" is not "no". A zone has a state only; an element
+  with neither device nor state is offered no condition, for its answer would never change. An icon of a rule is not offered while the viewer draws none; one that is written stays.
 - **Symbols**: standard library (per type and state), package symbols, site symbols (upload
   SVG → FIL `synoptic.symbol`, sanitised).
 - **Validation**: problems from the draft (server) and immediate client checks, click to select

@@ -16,7 +16,9 @@ function sessions() {
     },
     set: (sessionId: string | undefined, user = 'u1') => {
       const next: SessionInfo | undefined =
-        sessionId === undefined ? undefined : { sessionId, user: { id: user }, clientKind: 'web', accessExpiresAt: 0 };
+        sessionId === undefined
+          ? undefined
+          : { sessionId, user: { id: user }, clientKind: 'web', accessExpiresAt: 0, restored: true };
       listeners.forEach((listener) => {
         listener(next);
       });

@@ -24,6 +24,17 @@ export interface SessionInfo {
   readonly clientKind: ClientDescriptor['kind'];
   /** Expiry of the current access token (epoch milliseconds). */
   readonly accessExpiresAt: number;
+  /** The session goes on from an earlier page or start of the application: nobody has just given a password here. */
+  readonly restored: boolean;
+  /** When the client locks its screen, as the node says with every new token (spec UIO §4.2). */
+  readonly idleLock?: IdleLockPolicy;
+}
+
+/** The person's idle time. Without a password at this site (external provider) a locked screen offers the sign-out only. */
+export interface IdleLockPolicy {
+  /** `null`: never, for a display nobody touches. */
+  readonly seconds: number | null;
+  readonly password: boolean;
 }
 
 /** Outcome of a sign-in step: either a session or the next step the user must complete. */
@@ -57,6 +68,11 @@ export interface AuthProvider {
   ): Promise<{ result: SignInResult; recoveryCodes: readonly string[] }>;
   /** Completes a sign-in that answered `changePassword`. */
   changePassword(changeToken: string, newPassword: string): Promise<SignInResult>;
+  /**
+   * The person of the session is at its locked screen: `totp` when the code of the second factor is still missing. The session goes on
+   * as it is; nothing but the screen is opened with it (spec IDN §10).
+   */
+  unlock(password: string, totp?: string): Promise<'unlocked' | 'totp'>;
   /**
    * For the start of the app: goes on with the session of before, if there is one. When the node says that another request
    * renewed it a moment ago, it is asked again until that moment is over (spec IDN §6.3): the session is alive.
@@ -105,6 +121,7 @@ interface TokensBody {
   refreshToken: string | null;
   sessionId: string;
   user?: SessionUser | null;
+  idleLock?: IdleLockPolicy | null;
 }
 
 interface OutcomeBody {
@@ -183,17 +200,20 @@ export function createAuthProvider(
     publish(undefined);
   };
 
-  const accept = async (tokens: TokensBody): Promise<SessionInfo> => {
+  const accept = async (tokens: TokensBody, restoredNow = false): Promise<SessionInfo> => {
     accessToken = tokens.accessToken;
     refreshToken = tokens.refreshToken ?? undefined;
     if (persists) {
       await store.saveRefreshToken(refreshToken);
     }
+    const idleLock = tokens.idleLock ?? session?.idleLock;
     const next: SessionInfo = {
       sessionId: tokens.sessionId,
       user: tokens.user ?? session?.user,
       clientKind: client.kind,
       accessExpiresAt: Date.parse(tokens.accessExpiresAt),
+      restored: restoredNow,
+      ...(idleLock === undefined ? {} : { idleLock }),
     };
     publish(next);
     return next;
@@ -256,7 +276,7 @@ export function createAuthProvider(
       limit.abort();
     }, refreshLimitMs);
     try {
-      await accept(await requestRefresh(limit.signal));
+      await accept(await requestRefresh(limit.signal), session?.restored ?? true);
       return true;
     } catch (error) {
       refreshError = error;
@@ -359,6 +379,12 @@ export function createAuthProvider(
           anonymous: true,
         })) as OutcomeBody,
       );
+    },
+    async unlock(password, totp) {
+      const answer = (await api.request('POST', '/api/v1/auth/unlock', { body: { password, totp: totp ?? null } })) as {
+        unlocked: boolean;
+      };
+      return answer.unlocked ? 'unlocked' : 'totp';
     },
     async exchangeExternal(exchangeCode) {
       restored = true;

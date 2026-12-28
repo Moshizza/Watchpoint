@@ -228,6 +228,15 @@ export class WindowSet {
     });
   }
 
+  /** Tells every window of the client. */
+  broadcast(channel: string, value: unknown): void {
+    for (const entry of [this.main, ...this.others.values()]) {
+      if (entry !== undefined && !entry.window.isDestroyed()) {
+        entry.window.send(channel, value);
+      }
+    }
+  }
+
   /** Whether the sender's window plays the alarm sounds. */
   isSoundLeader(contentsId: number): boolean {
     const entry = this.entryOf(contentsId);
