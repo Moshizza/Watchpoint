@@ -170,10 +170,13 @@ test('SYN-E-005 buttons and data of devices are made in the editor and used on t
   await page.getByTestId('side-switch').getByRole('radio', { name: 'Operation' }).click();
   await page.getByRole('button', { name: 'Synoptics' }).click();
   const symbol = page.waitForResponse((r) => r.url().includes('/api/v1/symbols/ac.reader/'));
-  const picture = page.waitForResponse((r) => /\/api\/v1\/files\/[^/]+\/content/.test(r.url()));
+  const picture = page.waitForResponse(
+    (r) => r.request().method() === 'GET' && /\/api\/v1\/files\/[^/]+\/content/.test(r.url()),
+  );
   await page.getByRole('link', { name: 'Desk' }).click();
   expect((await symbol).status()).toBe(200);
-  const drawing = await (await picture).text();
+  expect((await picture).status()).toBe(200);
+  const drawing = await (await admin.raw('GET', new URL((await picture).url()).pathname)).text();
   expect(drawing).toContain('<circle');
   expect(drawing).not.toContain('alert');
   const list = page.getByRole('navigation', { name: 'On this plan' });
