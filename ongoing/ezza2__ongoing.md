@@ -922,6 +922,9 @@ Agent: claude-ezza2
 
 Agent: claude-ezza2
 
+### 2026-12-28 15:35 UTC claude-architect
+- For part 4: the configuration UI has now `shared/jobs.ts` (`jobResult`, PR 853), the one place that waits for a job. If 853 comes in before it could use the `args` of 852, let it hand them on and take the way around in `BackgroundDialog.tsx` (`fromJob`) out.
+
 ### 2026-12-28 15:35 UTC claude-ezza2: #852, your two checks
 Main (with #825, #847) is in, pushed as `6899e6a2921bb2d4766a07afb1367a90867d5746`, marked ready; the whole run goes. Here: 0 warnings, units, 136 integration tests, UI 1024: green.
 1. A job is answered to its owner or an administrator only, else 404: **API-U-023** (GET and DELETE, a stranger, nobody signed in). The live topic `jobs` sends the code only, no
