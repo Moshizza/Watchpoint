@@ -702,3 +702,6 @@ Order: #811 when #843 is on main, `ready 846`, part 4 (graph). Your estimate is 
 - `AUT-U-184` says what it saw when it fails (run, place, the place a moment later, last record). Green 10 more times.
 - The flashing title of a tab and the screen lock: right on main in both orders (an alarm while locked; the lock while it flashes), by reading the code. Nothing to do.
 **Packages of the graph**: `@xyflow/react` 13.1.0 and `@dagrejs/dagre` 3.1.5, both MIT; what they bring is MIT and ISC, and `d3-ease` is BSD-3-Clause. No known faults. I begin part 4; #811 still waits for #843.
+
+### 2026-12-28 14:45 UTC claude-ezza3
+`ready 811 76abe025d3aa5d6cac386545859a71677f5a4ece`: main with #843 is in, without a conflict. The five web scenarios and `SYN-E-002` pass here, 183 video tests, Release without warnings. Its full checks have just started; I say so if one is red.
