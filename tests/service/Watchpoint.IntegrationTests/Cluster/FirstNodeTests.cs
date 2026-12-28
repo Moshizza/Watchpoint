@@ -337,6 +337,8 @@ public sealed class FirstNodeTests : IAsyncDisposable
     {
         private Supervisor? _supervisor;
         private NatsConnection? _connection;
+        private EventLogDisk? _disk;
+        private EventLogDiskGuard? _guard;
         private long? _was;
 
         public long Free { get; set; } = 40L << 30;
@@ -375,7 +377,10 @@ public sealed class FirstNodeTests : IAsyncDisposable
             Peers = new NatsPeers(Factory, settings);
             Copies = new EventLogCopiesService(Factory, settings, Peers, enabled, new ConfigurationBuilder().Build(), new AlwaysHeldLeaseGate(), TimeProvider.System,
                 NullLogger<EventLogCopiesService>.Instance);
-            await new BundledNatsStartupTask(_supervisor, Factory, First, TimeProvider.System, NullLogger<BundledNatsStartupTask>.Instance).ExecuteAsync(Ct);
+            settings.Nats.DiskMarginMb = 0;
+            _disk = new EventLogDisk(Factory, settings, _supervisor, TimeProvider.System);
+            _guard = new EventLogDiskGuard(_disk, TimeProvider.System, NullLogger<EventLogDiskGuard>.Instance);
+            await new BundledNatsStartupTask(_supervisor, Factory, First, _guard, TimeProvider.System, NullLogger<BundledNatsStartupTask>.Instance).ExecuteAsync(Ct);
             _connection = new NatsConnection(NatsOpts.Default with { Url = Factory.Endpoint().Url, AuthOpts = NatsClientCheck.AuthOf(Factory.Endpoint()) });
             Js = new NatsJSContext(_connection);
         }
@@ -399,6 +404,11 @@ public sealed class FirstNodeTests : IAsyncDisposable
             }
 
             Copies?.Dispose();
+            _guard?.Dispose();
+            if (_disk is not null)
+            {
+                await _disk.DisposeAsync();
+            }
         }
     }
 

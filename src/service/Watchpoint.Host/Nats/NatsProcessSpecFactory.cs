@@ -304,6 +304,7 @@ public sealed partial class NatsProcessSpecFactory
             ClusterListen = routes.Count > 0 ? string.Create(CultureInfo.InvariantCulture, $"0.0.0.0:{_settings.Nats.ClusterPort}") : null,
             Routes = routes,
             Keys = member ? [.. ReadPeers().Select(p => p.Key)] : null,
+            HasSystemUser = true,
         });
     }
 
@@ -335,7 +336,7 @@ public sealed partial class NatsProcessSpecFactory
         config.Append("authorization {\n");
         config.Append(CultureInfo.InvariantCulture, $"  users: [ {{ user: \"{User}\", password: \"{Quote(token)}\" }} ]\n");
         config.Append("}\n");
-        if (plan.Keys is not null)
+        if (plan.Keys is not null || plan.HasSystemUser)
         {
             config.Append(CultureInfo.InvariantCulture, $"accounts {{ $SYS {{ users: [ {{ user: \"{SystemUser}\", password: \"{EnsureToken(SystemTokenPath)}\" }} ] }} }}\n");
         }
@@ -526,4 +527,7 @@ internal sealed record NatsServerPlan(string Name, int Port, string? Store, long
 
     /// <summary>Gets the keys of the servers it lets in; <see langword="null"/> without TLS.</summary>
     public IReadOnlyList<string>? Keys { get; init; }
+
+    /// <summary>Gets a value indicating whether the node asks the server how it is, also without TLS (<see cref="EventLogDisk"/>).</summary>
+    public bool HasSystemUser { get; init; }
 }
