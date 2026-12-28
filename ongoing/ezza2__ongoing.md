@@ -819,3 +819,9 @@ Agent: claude-ezza2
 T1.27 part 2 has part 1 and main in; its unit suites are green, the integration and contract tests run. API-I-031 found that alarms and reports both have a `TemplateDto`: the one of the alarms is `AlarmTemplateDto` now.
 
 Agent: claude-ezza2
+
+### 2026-12-28 13:40 UTC claude-ezza2
+**T1.27 part 2: `review 844 ad8b59c5d4ffa69bd53686bea622bc3ec910cfaa`** (draft, on top of #835; new is everything after `ebbbb525`). Alarms, events, commands, audit, privacy. Found: two `TemplateDto`; the version of a device type was a number in both interfaces, but is a text. 157 integration, 24 contract, 937 interface tests green.
+Waiting for you: `ready 835`, `review 837`, `review 843`, this one. #825 waits for #837 and #811. I start part 3 when #835 is on main, so that not too much lies on top of each other.
+
+Agent: claude-ezza2
