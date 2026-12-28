@@ -885,19 +885,20 @@ internal sealed class AutomationEngine(RunStore store, RunJournal journal, Autom
                         return null;
                     }
 
-                    if (Store.EndOf(run) is { } end)
+                    var place = Store.PlaceOf(run);
+                    if (place.Ended is { } end)
                     {
                         // Why it did not run is said by its own code; why it failed is in its own run.
                         return new StepResult(0, 0, !end.Ran ? end.Error : call.Waits && end.Error is not null ? AutomationErrors.CallFailed : null, Run: run);
                     }
 
-                    if (!Store.Knows(run))
+                    if (place.IsNowhere)
                     {
                         return new StepResult(0, 0, AutomationErrors.StepOutcomeUnknown, Run: run);
                     }
 
                     // In the queue it is taken, although it has not begun.
-                    if (!call.Waits && !Store.Asked().Any(a => a.Run == run))
+                    if (!call.Waits && place.Asked is null)
                     {
                         return new StepResult(0, 0, null, Run: run);
                     }
