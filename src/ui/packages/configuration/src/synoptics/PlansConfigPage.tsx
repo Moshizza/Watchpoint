@@ -6,19 +6,17 @@ import { useState } from 'react';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { saveFile } from '../registry/ImportExportDialog.tsx';
-import { useLocationPaths } from '../registry/queries.ts';
+import { useLocationPaths, useLocationRecords } from '../registry/queries.ts';
 import { registryApi } from '../registry/registryApi.ts';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
 import { copyName, setPlan, type PlanSettings } from './commands.ts';
-import { newDocument, openDocument, type PlanDocument } from './document.ts';
+import { openDocument, type PlanDocument } from './document.ts';
 import { PlanDialog } from './PlanDialog.tsx';
 import { planRoute, useDraftPlans, usePlans, type PlanSummary } from './planApi.ts';
 import { createPlan, deletePlan, planType, readPlanIn } from './planStore.ts';
-
-/** A new plan is as large as a common screen; it grows with its background. */
-const newSize = { width: 1_600, height: 1_000 };
+import { childrenOfPlace, planOf, sizeOf, type Template } from './templates.ts';
 
 /** `/config/synoptics`: the plans of the site and of the active draft (spec SYN §9.1). */
 export function PlansConfigPage() {
@@ -30,6 +28,7 @@ export function PlansConfigPage() {
   const published = usePlans();
   const drafted = useDraftPlans();
   const paths = useLocationPaths();
+  const locations = useLocationRecords().data;
   const canEdit = usePermission('config.synoptics.edit').allowed;
   const [making, setMaking] = useState<{ copy?: PlanSummary } | undefined>(undefined);
   const [deleting, setDeleting] = useState<PlanSummary | undefined>(undefined);
@@ -60,14 +59,18 @@ export function PlansConfigPage() {
   };
 
   /** Puts a new plan into the draft and opens it. */
-  const make = async (settings: PlanSettings, copy: PlanSummary | undefined) => {
+  const make = async (settings: PlanSettings, copy: PlanSummary | undefined, template: Template) => {
     if (draft === undefined) {
       return;
     }
     const id = crypto.randomUUID();
     let document: PlanDocument;
     if (copy === undefined) {
-      document = newDocument({ ...settings, id, layerName: { en: 'Plan', fr: 'Plan', ar: 'المخطط' } });
+      document = planOf(template, settings, {
+        id,
+        layerName: { en: 'Plan', fr: 'Plan', ar: 'المخطط' },
+        children: childrenOfPlace(locations ?? [], settings.location),
+      });
     } else {
       // The whole document is given through the draft only.
       const original = openDocument((await readPlanIn(api, draft.id, { type: planType, id: copy.id })).content);
@@ -206,15 +209,16 @@ export function PlansConfigPage() {
           confirm={t('config.synoptics.create')}
           initial={
             making.copy === undefined
-              ? { name: {}, location: undefined, ...newSize }
+              ? { name: {}, location: undefined, ...sizeOf('blank') }
               : {
                   name: copyName(making.copy.name, (name) => t('config.synoptics.copyName', { name })),
                   location: making.copy.location ?? undefined,
-                  ...newSize,
+                  ...sizeOf('blank'),
                 }
           }
           sized={making.copy === undefined}
-          onConfirm={(settings) => make(settings, making.copy)}
+          templated={making.copy === undefined}
+          onConfirm={(settings, template) => make(settings, making.copy, template)}
           onClose={() => {
             setMaking(undefined);
           }}
