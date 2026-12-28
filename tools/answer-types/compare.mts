@@ -1,12 +1,14 @@
 /**
- * Compares the answer types that the two UIs write by hand with what the node sends: with answers recorded from a node
- * (record.spec.ts beside this file), or, for an operation that was not recorded, with the generated types of the API.
+ * Compares the answer types that the two UIs write by hand with the generated types of the API, and fails when one says something
+ * else (API §5.7). It runs with `pnpm run typecheck`, so in CI too.
  *
- *   node tools/answer-types/compare.mts [answers.json]        (Node 24, after `pnpm install` in src/ui)
+ *   node tools/answer-types/compare.mts [--all] [answers.json]        (Node 24, after `pnpm install` in src/ui)
  *
- * One line for each request in the code, and under it what does not fit. "NOT SENT" is a name the node does not know. Not a check yet:
- * it finds requests by how they are written (useApiQuery, useApiMutation, `api.request(…) as T`, `get(…)).data as T`,
- * `api.send<T>(…)`, `call<T>(…)`, `get<T>(…)`).
+ * `--all` lists the requests that fit as well. With answers recorded from a node (record.spec.ts beside this file) it compares with
+ * those where there is one, and only reports. "NOT SENT" is a name the node does not know.
+ *
+ * It finds a request by how it is written: `useApiQuery<T>(…)`, `api.send<T>(…)`, `(…api.request(…)) as T`, and every other call with one
+ * type and a path of the API. New code needs no type of its own: it takes the generated one.
  */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -17,9 +19,29 @@ const ts = createRequire(`${ui}/package.json`)("typescript");
 const packages = `${ui}/packages`;
 const parts = ["operation", "configuration"];
 const schemaFile = `${ui}/packages/api-client/src/generated/schema.d.ts`;
-const recorded: Record<string, any> = process.argv[2]
-  ? JSON.parse(readFileSync(process.argv[2], "utf8"))
+const everything = process.argv.includes("--all");
+const file = process.argv.slice(2).find((a) => !a.startsWith("--"));
+const recorded: Record<string, any> = file
+  ? JSON.parse(readFileSync(file, "utf8"))
   : {};
+
+/** Differences that stay, each for its reason. The list only gets shorter: one that is not needed any more is an error. */
+const written =
+  "the server always sends it; the document only knows that a request may leave it out";
+const mayDiffer: Record<string, string> = {
+  "GET /api/v1/alarm-rules[].version": written,
+  "GET /api/v1/alarm-rules[].lifecycle.repeat": written,
+  "GET /api/v1/alarm-rules/{}.version": written,
+  "GET /api/v1/alarm-rules/{}.lifecycle.repeat": written,
+  "GET /api/v1/procedures[].id": "only a request to make one has no id",
+  "GET /api/v1/procedures/{}.id": "only a request to make one has no id",
+  "GET /api/v1/licensing/status.usage.unitsByClass": written,
+  "GET /api/v1/licensing/status.usage.unitsByCategory": written,
+  "GET /api/v1/types/{} no such operation":
+    "PlanPage puts `{id}/versions/{version}` together in a list; cameras.ts reads the same type",
+  "POST (a path that is not in the code here) no such operation":
+    "video/api.ts takes generated types; the path comes from who asks",
+};
 
 const configs = parts.map((part) =>
   ts.getParsedCommandLineOfConfigFile(
@@ -68,7 +90,9 @@ const operations = new Map<string, any>(
     .getProperties()
     .map((p: any) => [normal(p.name), p]),
 );
-function described(method: string, path: string): any {
+const noAnswer = "answers nothing";
+/** The good answers of an operation, or why there is none. */
+function described(method: string, path: string): any[] | string {
   const item = operations.get(path);
   const operation =
     item && property(checker.getTypeOfSymbol(item), method.toLowerCase());
@@ -76,16 +100,17 @@ function described(method: string, path: string): any {
     return "no such operation";
   }
   const responses = property(bare(operation), "responses");
+  const answers: any[] = [];
   for (const status of ["200", "201", "202"]) {
     const answer = property(responses, status);
     const json =
       answer &&
       property(bare(property(answer, "content") ?? answer), "application/json");
     if (json) {
-      return json;
+      answers.push(json);
     }
   }
-  return "the API does not say what it answers";
+  return answers.length === 0 ? noAnswer : answers;
 }
 
 /** What of the hand-written type `mine` is not so in the generated one. */
@@ -226,102 +251,194 @@ function compareValue(
 }
 
 // The requests in the code.
-function text(node: any): string | undefined {
-  if (node && ts.isTemplateExpression(node)) {
+
+/** The texts an expression can be; what is only known when it runs is `{}`. Nothing for what is not a text of the code. */
+function texts(node: any, depth = 0): string[] {
+  if (!node || depth > 5) {
+    return [];
+  }
+  if (ts.isTemplateExpression(node)) {
     return node.templateSpans.reduce(
-      (all: string, span: any) =>
-        all + (text(span.expression) ?? "{}") + span.literal.text,
-      node.head.text,
+      (all: string[], span: any) => {
+        const inner = texts(span.expression, depth + 1);
+        return all.flatMap((before) =>
+          (inner.length === 0 ? ["{}"] : inner).map(
+            (one) => before + one + span.literal.text,
+          ),
+        );
+      },
+      [node.head.text],
     );
   }
-  // `path(id)`, where `const path = (id) => `/api/v1/…``.
-  if (node && ts.isCallExpression(node)) {
-    const called = checker.getSymbolAtLocation(node.expression)
-      ?.valueDeclaration?.initializer;
-    return called && ts.isArrowFunction(called) ? text(called.body) : undefined;
+  if (ts.isConditionalExpression(node)) {
+    return [node.whenTrue, node.whenFalse].flatMap((n) => texts(n, depth + 1));
   }
-  const type = node && checker.getTypeAtLocation(node);
-  return type?.isStringLiteral() ? type.value : undefined;
+  const type = checker.getTypeAtLocation(node);
+  const kinds = type.isUnion() ? type.types : [type];
+  if (kinds.every((t: any) => t.isStringLiteral())) {
+    return kinds.map((t: any) => t.value);
+  }
+  // `path(id)`, where `const path = (id) => `/api/v1/…``, and `path`, where `const path = `/api/v1/…``.
+  const called = ts.isCallExpression(node);
+  const from = checker.getSymbolAtLocation(called ? node.expression : node)
+    ?.valueDeclaration?.initializer;
+  if (called) {
+    return from && ts.isArrowFunction(from) ? texts(from.body, depth + 1) : [];
+  }
+  return from && ts.isTemplateExpression(from) ? texts(from, depth + 1) : [];
 }
+
 function callIn(node: any, wanted: (called: string) => boolean): any {
   return ts.isCallExpression(node) && wanted(node.expression.getText())
     ? node
     : ts.forEachChild(node, (child: any) => callIn(child, wanted));
 }
-function requestOf(
-  node: any,
-): { type: any; method: string; path: string | undefined } | undefined {
-  if (ts.isCallExpression(node) && node.typeArguments) {
-    const called = node.expression.getText();
-    const [type] = node.typeArguments;
-    return called === "useApiQuery"
-      ? { type, method: "GET", path: text(node.arguments[0]) }
-      : called === "useApiMutation"
-        ? {
-            type,
-            method: text(node.arguments[0]) ?? "?",
-            path: text(node.arguments[1]),
-          }
-        : called === "call" || called.endsWith(".send")
-          ? {
-              type,
-              method: text(node.arguments[0]) ?? "?",
-              path: text(node.arguments[1]),
-            }
-          : called === "get"
-            ? { type, method: "GET", path: text(node.arguments[0]) }
-            : undefined;
+
+interface Request {
+  type: any;
+  /** `all<T>` gives the items of a paged list. */
+  items: boolean;
+  methods: string[];
+  paths: string[];
+}
+
+const verb = /^[A-Z]+$/;
+/** `f<T>(method, path)` or `f<T>(path)`: the method is in the name then, or it is a GET. */
+function asked(call: any, type: any): Request {
+  const called = call.expression.getText().split(".").at(-1).toLowerCase();
+  const first = texts(call.arguments[0]);
+  const withMethod = first.length > 0 && first.every((t) => verb.test(t));
+  return {
+    type,
+    items: called === "all",
+    methods: withMethod
+      ? first
+      : [
+          called === "upload"
+            ? "POST"
+            : (
+                /^(post|put|patch|delete)/.exec(called)?.[1] ?? "get"
+              ).toUpperCase(),
+        ],
+    paths: texts(call.arguments[withMethod ? 1 : 0]),
+  };
+}
+
+const helpers =
+  /^(useApiQuery|useApiMutation|call|send|get|post|put|patch|read|all)$|\.(send|request)$/;
+function requestOf(node: any): Request | undefined {
+  if (ts.isCallExpression(node) && node.typeArguments?.length === 1) {
+    const request = asked(node, node.typeArguments[0]);
+    return helpers.test(node.expression.getText()) ||
+      request.paths.some((p) => p.startsWith("/api/v1/"))
+      ? request
+      : undefined;
   }
   if (!ts.isAsExpression(node)) {
     return undefined;
   }
-  const request = callIn(node.expression, (called) =>
-    called.endsWith(".request"),
-  );
-  if (request) {
-    return {
-      type: node.type,
-      method: text(request.arguments[0]) ?? "?",
-      path: text(request.arguments[1]),
-    };
-  }
-  const get = callIn(node.expression, (called) => called === "get");
-  return (
-    get && { type: node.type, method: "GET", path: text(get.arguments[0]) }
-  );
+  const request =
+    callIn(node.expression, (called) => /\.(request|upload)$/.test(called)) ??
+    callIn(node.expression, (called) => called === "get");
+  return request && !request.typeArguments
+    ? asked(request, node.type)
+    : undefined;
 }
 
+let compared = 0;
+let wrong = 0;
+const needed = new Set<string>();
 for (const file of program.getSourceFiles()) {
   if (
     !parts.some((p) => file.fileName.startsWith(`${packages}/${p}/src`)) ||
-    file.fileName.includes("test")
+    /test/.test(file.fileName)
   ) {
     continue;
   }
+  const check = (
+    request: Request,
+    method: string,
+    path: string,
+    at: string,
+  ) => {
+    let type = checker.getTypeFromTypeNode(request.type);
+    type = type.symbol?.name === "Promise" ? element(type) : type;
+    const inside =
+      checker.isArrayType(type) || type.objectFlags & ts.ObjectFlags.Reference
+        ? checker.getTypeArguments(type)
+        : [];
+    if ([type, ...inside].some((t: any) => t.flags & TypeFlags.TypeParameter)) {
+      return; // The helper itself; who calls it says the type.
+    }
+    compared++;
+    const key = `${method} ${normal(path)}`;
+    const answer = recorded[key];
+    const out = new Set<string>();
+    if (answer !== undefined) {
+      compareValue(type, answer, "", out);
+    } else {
+      const theirs = described(method, normal(path));
+      const nothing = open(type) || !!(type.flags & TypeFlags.VoidLike);
+      if (typeof theirs !== "string") {
+        // One type for several answers (200 or 202) fits when it fits one of them in each place.
+        const each = theirs.map((answer) => {
+          const items = request.items && property(bare(answer), "items");
+          const found = new Set<string>();
+          compareTypes(type, items ? element(items) : answer, "", found);
+          return found;
+        });
+        for (const line of each[0]!) {
+          if (each.every((found) => found.has(line))) {
+            out.add(line);
+          }
+        }
+      } else if (theirs !== noAnswer || !nothing) {
+        out.add(` ${theirs}`);
+      }
+    }
+    const faults = [...out].filter((line) => {
+      const known = `${key}${line.split(": ")[0]}`;
+      if (known in mayDiffer) {
+        needed.add(known);
+        return false;
+      }
+      return true;
+    });
+    wrong += faults.length;
+    if (faults.length > 0 || everything) {
+      console.log(
+        `${at} ${key}${answer === undefined ? "" : " (recorded)"}${faults.length === 0 ? ": ok" : faults.map((line) => `\n    ${line}`).join("")}`,
+      );
+    }
+  };
   const visit = (node: any): void => {
     const request = requestOf(node);
     if (request) {
       const line = file.getLineAndCharacterOfPosition(node.getStart()).line + 1;
-      const where = `${file.fileName.slice(packages.length + 1).replace("/src", "")}:${line} ${request.method} ${request.path ?? "(the path is not in the code here)"}`;
-      let type = checker.getTypeFromTypeNode(request.type);
-      type = type.symbol?.name === "Promise" ? element(type) : type;
-      const path = normal(request.path ?? "");
-      const answer = recorded[`${request.method} ${path}`];
-      const out = new Set<string>();
-      const theirs =
-        answer === undefined ? described(request.method, path) : undefined;
-      if (answer !== undefined) {
-        compareValue(type, answer, "", out);
-      } else if (typeof theirs === "string") {
-        out.add(theirs);
-      } else {
-        compareTypes(type, theirs, "", out);
+      const at = `${file.fileName.slice(packages.length + 1)}:${line}`;
+      for (const method of request.methods) {
+        for (const path of request.paths.length === 0
+          ? ["(a path that is not in the code here)"]
+          : request.paths) {
+          check(request, method, path, at);
+        }
       }
-      console.log(
-        `${where}${answer === undefined ? "" : " (recorded)"}${out.size === 0 ? ": ok" : [...out].map((line) => `\n    ${line}`).join("")}`,
-      );
     }
     ts.forEachChild(node, visit);
   };
   visit(file);
+}
+
+const spare = file ? [] : Object.keys(mayDiffer).filter((k) => !needed.has(k));
+for (const known of spare) {
+  console.log(`${known}\n    fits now: take it out of mayDiffer`);
+}
+console.log(
+  `${compared} answer types written by hand compared, ${wrong} differences.`,
+);
+if (!file && (wrong > 0 || spare.length > 0 || compared < 200)) {
+  console.log(
+    "A type written by hand says something else than the API (API §5.7). Take the generated one: Schemas['…'] of @watchpoint/api-client.",
+  );
+  process.exitCode = 1;
 }

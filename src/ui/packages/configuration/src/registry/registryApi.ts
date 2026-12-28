@@ -39,8 +39,8 @@ export interface DeviceGeometry {
 /** `GET /locations` (REG `Location`). */
 /** Where a place is: both or none. */
 export interface Coordinates {
-  latitude: number;
-  longitude: number;
+  latitude?: number | null;
+  longitude?: number | null;
 }
 
 export interface SiteRecord {
@@ -64,7 +64,7 @@ export interface LocationRecord {
   /** The location's own; without: those of the nearest location around it, then the site's (REG §4). */
   coordinates?: Coordinates | null;
   /** By key; only in the configuration view. */
-  customFields?: Record<string, RegistryValue>;
+  customFields?: Record<string, RegistryValue> | null;
   sortOrder: number;
   version: number;
 }

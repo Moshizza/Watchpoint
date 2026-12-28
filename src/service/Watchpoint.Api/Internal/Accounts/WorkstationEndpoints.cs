@@ -25,16 +25,16 @@ internal static class WorkstationEndpoints
     public static void Map(IEndpointRouteBuilder endpoints)
     {
         var workstations = endpoints.MapGroup("/api/v1/workstations").WithTags("Workstations");
-        workstations.MapPost("/enrolment-codes", CreateCodeAsync).RequirePermission(Manage).WithName("Workstations_CreateEnrolmentCode")
+        workstations.MapPost("/enrolment-codes", CreateCodeAsync).RequirePermission(Manage).Produces<CodeDto>(StatusCodes.Status201Created).WithName("Workstations_CreateEnrolmentCode")
             .WithSummary("Create a one-time workstation enrolment code");
-        workstations.MapPost("/enroll", EnrollAsync).AllowAnonymous().WithName("Workstations_Enroll")
+        workstations.MapPost("/enroll", EnrollAsync).AllowAnonymous().Produces<EnrolledDto>(StatusCodes.Status201Created).WithName("Workstations_Enroll")
             .WithSummary("Enrol a workstation: one-time code and CSR → client certificate");
-        workstations.MapGet("/", ListAsync).RequirePermission(View).WithName("Workstations_ListWorkstations").WithSummary("Enrolled workstations");
-        workstations.MapPost("/{id:guid}/revoke", RevokeAsync).RequirePermission(Manage).WithName("Workstations_RevokeWorkstation")
+        workstations.MapGet("/", ListAsync).RequirePermission(View).Produces<IReadOnlyList<WorkstationDto>>().WithName("Workstations_ListWorkstations").WithSummary("Enrolled workstations");
+        workstations.MapPost("/{id:guid}/revoke", RevokeAsync).RequirePermission(Manage).Produces(StatusCodes.Status204NoContent).WithName("Workstations_RevokeWorkstation")
             .WithSummary("Revoke a workstation: its certificate is refused and its sessions are revoked");
-        workstations.MapPost("/kiosk-exit-check", KioskExitCheckAsync).AllowAnonymous().WithName("Workstations_KioskExitCheck")
+        workstations.MapPost("/kiosk-exit-check", KioskExitCheckAsync).AllowAnonymous().Produces(StatusCodes.Status204NoContent).WithName("Workstations_KioskExitCheck")
             .WithSummary("Check an administrator's credentials before leaving kiosk mode");
-        endpoints.MapPost(DesktopSignInPath, DesktopSignInAsync).AllowAnonymous().WithTags("Auth").WithName("Auth_DesktopSignIn")
+        endpoints.MapPost(DesktopSignInPath, DesktopSignInAsync).AllowAnonymous().WithTags("Auth").Produces<AuthEndpoints.SignInAnswer>().WithName("Auth_DesktopSignIn")
             .WithSummary("Sign in from an enrolled desktop workstation with its client certificate (mTLS listener only)");
     }
 

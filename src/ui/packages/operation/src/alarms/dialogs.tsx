@@ -1,3 +1,4 @@
+import type { Schemas } from '@watchpoint/api-client';
 import { useApiQuery } from '@watchpoint/api-client/react';
 import { ConfirmDialog } from '@watchpoint/ui';
 import { X } from 'lucide-react';
@@ -6,15 +7,10 @@ import type { Page } from '../shared/queries.ts';
 import { fileTypes, maxFileBytes, maxFiles, refusalOf } from './files.tsx';
 import { useAlarmText } from './text.ts';
 
-interface Named {
-  id: string;
-  login?: string;
-  displayName?: string | null;
-  name?: string | { default?: string } | null;
-}
+type User = Schemas['UserDto'];
+type Group = Schemas['UserGroupDto'];
 
-const nameOf = (item: Named) =>
-  item.displayName ?? (typeof item.name === 'string' ? item.name : item.name?.default) ?? item.login ?? item.id;
+const nameOf = (item: User | Group) => ('login' in item ? item.displayName : item.name);
 
 export interface TransferTarget {
   user?: string;
@@ -32,12 +28,12 @@ export function TransferDialog(props: {
   const [kind, setKind] = useState<'user' | 'group'>('user');
   const [target, setTarget] = useState('');
   const [message, setMessage] = useState('');
-  const users = useApiQuery<Page<Named>>(
+  const users = useApiQuery<Page<User>>(
     '/api/v1/users',
     { query: { limit: 500 } },
     { enabled: props.open, retry: false },
   );
-  const groups = useApiQuery<Page<Named>>('/api/v1/user-groups', undefined, { enabled: props.open, retry: false });
+  const groups = useApiQuery<Page<Group>>('/api/v1/user-groups', undefined, { enabled: props.open, retry: false });
   const options = (kind === 'user' ? users.data?.items : groups.data?.items) ?? [];
   return (
     <ConfirmDialog

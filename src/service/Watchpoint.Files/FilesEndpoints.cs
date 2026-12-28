@@ -65,7 +65,7 @@ public static class FilesEndpoints
             .WithMetadata(new RequestSizeLimitAttribute(UploadSessionService.ChunkSize))
             .WithName("Files_UploadChunk").Produces<UploadDto>();
         group.MapPost("uploads/{id:guid}/complete", CompleteAsync).RequireAuthentication()
-            .WithName("Files_CompleteUpload").Produces<FileDto>(StatusCodes.Status201Created);
+            .WithName("Files_CompleteUpload").Produces<FileDto>(StatusCodes.Status201Created).AnswersJob();
         group.MapGet("{id:guid}", GetAsync).RequireAuthentication().WithName("Files_Get").Produces<FileDto>();
 
         // Open to all: a signed address carries its own right, and the handler asks for sign-in when there is none.

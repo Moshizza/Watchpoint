@@ -348,6 +348,9 @@ below every dialog. It takes no focus and lets clicks through where it has no ca
 - **Alarms** (`alarms/AlarmPopups.tsx`; which ones: ALM §14). A card has the text, the priority band, the device and the time, *Open the alarm* and *Close*. At most three, the most
   urgent; the others are one line with their number by priority band, a link to the console and *Close all*. A card goes when anybody acknowledges the alarm, when it is closed, and
   when its details are open here: a band that opens the details by itself (§9) needs no card. The sound is that of the alarm (§9), a card has none.
+- **Several windows of one person.** What is closed or opened in one goes in the others (channel `watchpoint.popups`, `shared/windowChannel.ts`), also when it is not there yet. That is
+  for the tabs of a browser: on the desktop only the main window has the shell, its other windows show no card.
+- **In a small window** (1024 × 700) the cards lie over the side panel with the summary of a device; page, console and details of an alarm stay free.
 - **Read aloud** once for each alarm: the highest band at once (`role="alert"`), the others politely (`role="status"`); several together as the first and the number of the others.
 - **Questions.** The oldest question that waits, with the number of the others, as a link to the page where they are answered. It cannot be closed; it goes when they are answered or
   over, and on that page.

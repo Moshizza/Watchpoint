@@ -1,4 +1,5 @@
 import type { WindowChannel } from '../platform.ts';
+import { openWindowChannel } from '../shared/windowChannel.ts';
 
 /**
  * Which window of a client instance plays the alarm sounds (UIO §9): one leader among the open windows, chosen over a
@@ -136,8 +137,5 @@ const channelName = 'watchpoint.alarm-sound';
 
 /** The platform's window channel, else a `BroadcastChannel` where the runtime has one. */
 export function leaderChannel(platform: { windowChannel?(name: string): WindowChannel }): LeaderChannel | undefined {
-  if (platform.windowChannel !== undefined) {
-    return platform.windowChannel(channelName);
-  }
-  return typeof BroadcastChannel === 'function' ? new BroadcastChannel(channelName) : undefined;
+  return openWindowChannel(platform, channelName);
 }

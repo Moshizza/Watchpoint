@@ -329,6 +329,16 @@
               }
             }
           },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDto"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Problem details (RFC 9457)",
             "content": {
@@ -914,7 +924,14 @@
         "operationId": "Cluster_ListPublicNodes",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicNodesDto"
+                }
+              }
+            }
           },
           "400": {
             "description": "Problem details (RFC 9457)",
@@ -1711,7 +1728,14 @@
         "operationId": "Health_Get",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthSnapshot"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -1766,7 +1790,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInAnswer"
+                }
+              }
+            }
           },
           "400": {
             "description": "Problem details (RFC 9457)",
@@ -2849,7 +2880,14 @@
         "operationId": "Cluster_GetCluster",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClusterDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -2903,7 +2941,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDtoOfLeaseDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -9375,7 +9420,14 @@
         "operationId": "Rights_ListPermissions",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemsDtoOfPermissionDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -9413,7 +9465,14 @@
         "operationId": "Rights_MyPermissions",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyPermissionsDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -9462,7 +9521,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserGrantsDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -9519,7 +9585,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserGrantsDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -9604,7 +9677,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectiveRightDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -9652,7 +9732,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemsDtoOfDriftDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -9729,7 +9816,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BeyondGiverDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -9774,7 +9868,14 @@
         "operationId": "UserGroups_List",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDtoOfUserGroupDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -9825,8 +9926,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserGroupDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -9874,7 +9982,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserGroupDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -9937,7 +10052,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserGroupDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -9994,8 +10116,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -10053,7 +10175,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkResultDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -10101,7 +10230,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RightsCopyPreviewDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -10157,7 +10293,24 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -10236,7 +10389,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDtoOfOperationDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -10292,7 +10452,24 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationDto"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -10349,7 +10526,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RightsCopyPreviewDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -10415,7 +10599,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComparisonDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -14382,7 +14573,14 @@
         "operationId": "Maintenance_Status",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusDto"
+                }
+              }
+            }
           },
           "400": {
             "description": "Problem details (RFC 9457)",
@@ -14414,7 +14612,14 @@
         "operationId": "Maintenance_ListActive",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemsDtoOfPeriodDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -14459,8 +14664,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeriodDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -14516,7 +14728,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImpactDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -14583,7 +14802,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeriodDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -14652,7 +14878,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeriodDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -14718,7 +14951,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDtoOfPeriodDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -15785,7 +16025,14 @@
         "operationId": "Licensing_Licences",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemsDtoOfAcceptedLicenceDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -15841,7 +16088,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportedLicence"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -16141,8 +16395,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -16198,8 +16452,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -20090,7 +20344,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemHistoryDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -20135,7 +20396,14 @@
         "operationId": "Health_Recommendations",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemsDtoOfRecommendation"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -20180,7 +20448,14 @@
         "operationId": "Health_GetThresholds",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThresholdsDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -20233,7 +20508,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThresholdsDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -20310,8 +20592,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -20367,7 +20649,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BundlePreview"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -20422,8 +20711,15 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -20479,7 +20775,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BundleInfo"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -20580,7 +20883,14 @@
         "operationId": "System_GetInfo",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SystemInfoDto"
+                }
+              }
+            }
           },
           "400": {
             "description": "Problem details (RFC 9457)",
@@ -20612,7 +20922,14 @@
         "operationId": "System_GetCa",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaDto"
+                }
+              }
+            }
           },
           "400": {
             "description": "Problem details (RFC 9457)",
@@ -20644,7 +20961,17 @@
         "operationId": "System_ListNodes",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NodeDto"
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -20802,7 +21129,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInAnswer"
+                }
+              }
+            }
           },
           "400": {
             "description": "Problem details (RFC 9457)",
@@ -20844,7 +21178,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokensDto"
+                }
+              }
+            }
           },
           "400": {
             "description": "Problem details (RFC 9457)",
@@ -20875,8 +21216,8 @@
         "summary": "Revoke the current session",
         "operationId": "Auth_SignOut",
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -20924,7 +21265,17 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInAnswer"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
           },
           "400": {
             "description": "Problem details (RFC 9457)",
@@ -20956,7 +21307,14 @@
         "operationId": "Auth_GetMe",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -21004,7 +21362,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokensDto"
+                }
+              }
+            }
           },
           "400": {
             "description": "Problem details (RFC 9457)",
@@ -21046,7 +21411,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TotpEnrolmentDto"
+                }
+              }
+            }
           },
           "400": {
             "description": "Problem details (RFC 9457)",
@@ -21088,7 +21460,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TotpEnrolledDto"
+                }
+              }
+            }
           },
           "400": {
             "description": "Problem details (RFC 9457)",
@@ -21130,7 +21509,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepUpDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -21168,7 +21554,14 @@
         "operationId": "Auth_BeginStepUpWebAuthn",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebAuthnOptionsDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -21278,7 +21671,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDtoOfSessionDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -21333,8 +21733,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -21381,7 +21781,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDtoOfUserDetailDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -21433,8 +21840,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserDetailDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -21491,7 +21905,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserDetailDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -21555,7 +21976,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserDetailDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -21621,8 +22049,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -21679,7 +22107,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LockoutDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -21744,8 +22179,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -21801,8 +22236,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -21858,8 +22293,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -21905,7 +22340,17 @@
         "operationId": "Auth_ListOidcProviders",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OidcProviderInfo"
+                  }
+                }
+              }
+            }
           },
           "400": {
             "description": "Problem details (RFC 9457)",
@@ -22080,7 +22525,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInAnswer"
+                }
+              }
+            }
           },
           "400": {
             "description": "Problem details (RFC 9457)",
@@ -22112,7 +22564,14 @@
         "operationId": "IdentityProviders_List",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDtoOfIdentityProvider"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -22164,8 +22623,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityProvider"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -22222,7 +22688,14 @@
         ],
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityProvider"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -22286,7 +22759,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityProvider"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -22352,8 +22832,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -22409,7 +22889,14 @@
         },
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProviderTestResult"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -22470,8 +22957,15 @@
           }
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeDto"
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -22525,8 +23019,15 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrolledDto"
+                }
+              }
+            }
           },
           "400": {
             "description": "Problem details (RFC 9457)",
@@ -22558,7 +23059,17 @@
         "operationId": "Workstations_ListWorkstations",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WorkstationDto"
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -22613,8 +23124,8 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "401": {
             "description": "Problem details (RFC 9457)",
@@ -22668,8 +23179,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK"
+          "204": {
+            "description": "No Content"
           },
           "400": {
             "description": "Problem details (RFC 9457)",
@@ -22717,6 +23228,44 @@
           "targetCount": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "AcceptedLicenceDto": {
+        "required": [
+          "id",
+          "licenceId",
+          "version",
+          "importedAt",
+          "importedBy",
+          "current"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "licenceId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "importedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "importedBy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "current": {
+            "type": "boolean"
           }
         }
       },
@@ -24150,6 +24699,66 @@
           }
         }
       },
+      "BeyondGiverDto": {
+        "required": [
+          "items",
+          "nextCursor",
+          "totals"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BeyondGiverItemDto"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "totals": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        }
+      },
+      "BeyondGiverItemDto": {
+        "required": [
+          "user",
+          "giver",
+          "reason",
+          "grant"
+        ],
+        "type": "object",
+        "properties": {
+          "user": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "giver": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "grant": {
+            "$ref": "#/components/schemas/GrantDto"
+          }
+        }
+      },
       "BookmarkRequest": {
         "required": [
           "at",
@@ -24222,6 +24831,21 @@
           }
         }
       },
+      "BulkResultDto": {
+        "required": [
+          "failed"
+        ],
+        "type": "object",
+        "properties": {
+          "failed": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
       "BundleBody": {
         "required": [
           "include",
@@ -24250,6 +24874,105 @@
           "redactIps": {
             "type": "boolean",
             "default": false
+          }
+        }
+      },
+      "BundleEntry": {
+        "required": [
+          "path",
+          "bytes"
+        ],
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "BundleInfo": {
+        "required": [
+          "id",
+          "bytes",
+          "createdAt",
+          "expiresAt",
+          "createdBy",
+          "entries"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BundleEntry"
+            }
+          }
+        }
+      },
+      "BundlePreview": {
+        "required": [
+          "id",
+          "entries",
+          "totalBytes",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BundleEntry"
+            }
+          },
+          "totalBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CaDto": {
+        "required": [
+          "pem",
+          "fingerprintSha256"
+        ],
+        "type": "object",
+        "properties": {
+          "pem": {
+            "type": "string"
+          },
+          "fingerprintSha256": {
+            "type": "string"
           }
         }
       },
@@ -24542,6 +25265,25 @@
         ],
         "description": "Client software kind (spec IDN §4, §6.1)."
       },
+      "ClientNodeDto": {
+        "required": [
+          "url",
+          "roles"
+        ],
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "description": "A node clients can reconnect to."
+      },
       "CloseBody": {
         "required": [
           "report"
@@ -24553,6 +25295,61 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "ClusterDto": {
+        "required": [
+          "enabled",
+          "self",
+          "hasQuorum",
+          "state",
+          "members",
+          "leases",
+          "removed",
+          "pins"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "self": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "hasQuorum": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberDto"
+            }
+          },
+          "leases": {
+            "$ref": "#/components/schemas/LeaseSummaryDto"
+          },
+          "removed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RemovedNodeDto"
+            }
+          },
+          "pins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PinStatus"
+            }
           }
         }
       },
@@ -24575,6 +25372,22 @@
               "integer"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "CodeDto": {
+        "required": [
+          "code",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -25091,6 +25904,37 @@
             "items": {
               "type": "string",
               "format": "uuid"
+            }
+          }
+        }
+      },
+      "ComparisonDto": {
+        "required": [
+          "a",
+          "b",
+          "families",
+          "fields"
+        ],
+        "type": "object",
+        "properties": {
+          "a": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "b": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "families": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FamilyDto"
+            }
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldDiff"
             }
           }
         }
@@ -27217,6 +28061,70 @@
           }
         }
       },
+      "DrainDto": {
+        "required": [
+          "by",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DriftDto": {
+        "required": [
+          "user",
+          "status",
+          "template",
+          "lastOperation",
+          "manualAdditions",
+          "missingFromTemplate",
+          "changedFromTemplate"
+        ],
+        "type": "object",
+        "properties": {
+          "user": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "template": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "lastOperation": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "manualAdditions": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "missingFromTemplate": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "changedFromTemplate": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "DutyDayDto": {
         "required": [
           "date",
@@ -27286,6 +28194,35 @@
           },
           "usesFallback": {
             "type": "boolean"
+          }
+        }
+      },
+      "EffectiveRightDto": {
+        "required": [
+          "allowed",
+          "constraints",
+          "denialCode",
+          "explanation"
+        ],
+        "type": "object",
+        "properties": {
+          "allowed": {
+            "type": "boolean"
+          },
+          "constraints": {
+            "$ref": "#/components/schemas/ConstraintsDto"
+          },
+          "denialCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "explanation": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExplanationDto"
+            }
           }
         }
       },
@@ -27522,6 +28459,27 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "EnrolledDto": {
+        "required": [
+          "workstationId",
+          "certificatePem",
+          "notAfter"
+        ],
+        "type": "object",
+        "properties": {
+          "workstationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "certificatePem": {
+            "type": "string"
+          },
+          "notAfter": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -28122,6 +29080,25 @@
           }
         }
       },
+      "ExplanationDto": {
+        "required": [
+          "grant",
+          "matched",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "grant": {
+            "$ref": "#/components/schemas/GrantDto"
+          },
+          "matched": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "ExportApprovalListDto": {
         "required": [
           "items"
@@ -28556,10 +29533,73 @@
           }
         }
       },
+      "FamilyDto": {
+        "required": [
+          "family",
+          "permissions"
+        ],
+        "type": "object",
+        "properties": {
+          "family": {
+            "type": "string"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionComparisonDto"
+            }
+          }
+        }
+      },
       "FederationLinkId": {
         "type": "string",
         "description": "Identifier of a federation link (prefix `fed`).",
         "format": "uuid"
+      },
+      "FieldDiff": {
+        "required": [
+          "field",
+          "before",
+          "after"
+        ],
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "before": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "after": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "FieldWriteFailure": {
+        "required": [
+          "kind",
+          "id",
+          "code"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          }
+        }
       },
       "FileDto": {
         "required": [
@@ -28756,6 +29796,39 @@
           }
         }
       },
+      "GrantDiffDto": {
+        "required": [
+          "kind",
+          "before",
+          "after"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "before": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/GrantDto"
+              }
+            ]
+          },
+          "after": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/GrantDto"
+              }
+            ]
+          }
+        }
+      },
       "GrantDto": {
         "required": [
           "id",
@@ -28780,7 +29853,7 @@
             "type": "string"
           },
           "scope": {
-            "$ref": "#/components/schemas/ScopeDto"
+            "$ref": "#/components/schemas/GrantScopeDto"
           },
           "schedule": {
             "type": [
@@ -28817,6 +29890,95 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "GrantScopeDto": {
+        "required": [
+          "everything"
+        ],
+        "type": "object",
+        "properties": {
+          "everything": {
+            "type": "boolean"
+          },
+          "locations": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "servers": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "categories": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "types": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "tagsAny": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "tagsExclude": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "devices": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "sites": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },
@@ -28969,6 +30131,135 @@
           }
         }
       },
+      "HealthItem": {
+        "required": [
+          "id",
+          "category",
+          "label",
+          "status",
+          "metrics",
+          "message",
+          "helpKey",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "label": {
+            "$ref": "#/components/schemas/Message"
+          },
+          "status": {
+            "$ref": "#/components/schemas/HealthStatus"
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HealthMetric"
+            }
+          },
+          "message": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/Message"
+              }
+            ]
+          },
+          "helpKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "HealthMetric": {
+        "required": [
+          "name",
+          "value",
+          "unit",
+          "warning",
+          "error"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "number",
+            "format": "double"
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "warning": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "error": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "HealthSnapshot": {
+        "required": [
+          "at",
+          "overall",
+          "nodes",
+          "items",
+          "recommendations"
+        ],
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "overall": {
+            "$ref": "#/components/schemas/HealthStatus"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeHealth"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HealthItem"
+            }
+          },
+          "recommendations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Recommendation"
+            }
+          }
+        }
+      },
       "HealthStateDto": {
         "required": [
           "connectivity",
@@ -29009,6 +30300,14 @@
             "format": "date-time"
           }
         }
+      },
+      "HealthStatus": {
+        "enum": [
+          "ok",
+          "warning",
+          "error",
+          "unknown"
+        ]
       },
       "HistoryAlarmDetailDto": {
         "required": [
@@ -29349,6 +30648,42 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "HistoryPointDto": {
+        "required": [
+          "node",
+          "metric",
+          "at",
+          "min",
+          "avg",
+          "max"
+        ],
+        "type": "object",
+        "properties": {
+          "node": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "metric": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "min": {
+            "type": "number",
+            "format": "double"
+          },
+          "avg": {
+            "type": "number",
+            "format": "double"
+          },
+          "max": {
+            "type": "number",
+            "format": "double"
           }
         }
       },
@@ -29701,12 +31036,115 @@
           }
         }
       },
+      "IdentityProvider": {
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "enabled",
+          "order",
+          "provisioning",
+          "mappings",
+          "ldap",
+          "oidc",
+          "hasSecret",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The provider id.",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name (shown on the sign-in page for OIDC)."
+          },
+          "kind": {
+            "description": "The kind.",
+            "$ref": "#/components/schemas/IdentityProviderKind"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether sign-ins go through it."
+          },
+          "order": {
+            "type": "integer",
+            "description": "LDAP providers are tried in this order for unknown logins.",
+            "format": "int32"
+          },
+          "provisioning": {
+            "description": "The provisioning mode.",
+            "$ref": "#/components/schemas/ProvisioningMode"
+          },
+          "mappings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DirectoryGroupMapping"
+            },
+            "description": "Group mappings, in order."
+          },
+          "ldap": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "LDAP settings (kind IdentityProviderKind.Ldap).",
+                "$ref": "#/components/schemas/LdapProviderSettings"
+              }
+            ]
+          },
+          "oidc": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "OIDC settings (kind IdentityProviderKind.Oidc).",
+                "$ref": "#/components/schemas/OidcProviderSettings"
+              }
+            ]
+          },
+          "hasSecret": {
+            "type": "boolean",
+            "description": "Whether a secret (bind password, client secret) is stored in the vault; the value is never returned."
+          },
+          "version": {
+            "type": "integer",
+            "description": "Row version.",
+            "format": "int64"
+          }
+        },
+        "description": "An external identity provider (spec IDN §8, §9; table `identity_providers`)."
+      },
       "IdentityProviderKind": {
         "enum": [
           "ldap",
-          "oidc",
-          null
-        ]
+          "oidc"
+        ],
+        "description": "The kind of an external identity provider (spec IDN §8, §9)."
+      },
+      "IdleLockDto": {
+        "required": [
+          "seconds",
+          "password"
+        ],
+        "type": "object",
+        "properties": {
+          "seconds": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "password": {
+            "type": "boolean"
+          }
+        },
+        "description": "A client locks its screen after Seconds without input, never when it is `null`; without a Password here the person can only sign out."
       },
       "IgnoreBody": {
         "required": [
@@ -29750,6 +31188,69 @@
           }
         }
       },
+      "ImpactDto": {
+        "required": [
+          "operationSessionsToClose",
+          "usersLockedOut",
+          "usersKeepingAccess",
+          "devicesAffected",
+          "openAlarmsAffected",
+          "stillRunning",
+          "confirmationToken"
+        ],
+        "type": "object",
+        "properties": {
+          "operationSessionsToClose": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "usersLockedOut": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImpactedUserDto"
+            }
+          },
+          "usersKeepingAccess": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImpactedUserDto"
+            }
+          },
+          "devicesAffected": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "openAlarmsAffected": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "stillRunning": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "confirmationToken": {
+            "type": "string"
+          }
+        }
+      },
+      "ImpactedUserDto": {
+        "required": [
+          "userId",
+          "displayName"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": "string"
+          }
+        }
+      },
       "ImportAction": {
         "enum": [
           "create",
@@ -29790,6 +31291,26 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "ImportedLicence": {
+        "required": [
+          "licenceId",
+          "version",
+          "clockReset"
+        ],
+        "type": "object",
+        "properties": {
+          "licenceId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "clockReset": {
+            "type": "boolean"
           }
         }
       },
@@ -29940,6 +31461,45 @@
           }
         }
       },
+      "ItemHistoryDto": {
+        "required": [
+          "item",
+          "bucketMinutes",
+          "points"
+        ],
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "string"
+          },
+          "bucketMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HistoryPointDto"
+            }
+          }
+        }
+      },
+      "ItemsDtoOfAcceptedLicenceDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcceptedLicenceDto"
+            },
+            "description": "The items."
+          }
+        },
+        "description": "A whole list, without pages."
+      },
       "ItemsDtoOfChannelDto": {
         "required": [
           "items"
@@ -29982,6 +31542,22 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DraftSummaryDto"
+            },
+            "description": "The items."
+          }
+        },
+        "description": "A whole list, without pages."
+      },
+      "ItemsDtoOfDriftDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriftDto"
             },
             "description": "The items."
           }
@@ -30046,6 +31622,54 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/NotificationTemplateDto"
+            },
+            "description": "The items."
+          }
+        },
+        "description": "A whole list, without pages."
+      },
+      "ItemsDtoOfPeriodDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PeriodDto"
+            },
+            "description": "The items."
+          }
+        },
+        "description": "A whole list, without pages."
+      },
+      "ItemsDtoOfPermissionDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionDto"
+            },
+            "description": "The items."
+          }
+        },
+        "description": "A whole list, without pages."
+      },
+      "ItemsDtoOfRecommendation": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Recommendation"
             },
             "description": "The items."
           }
@@ -30461,6 +32085,56 @@
           "none"
         ],
         "description": "Transport security of an LDAP provider (spec IDN §8)."
+      },
+      "LeaseDto": {
+        "required": [
+          "key",
+          "owner",
+          "token",
+          "acquiredAt",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "token": {
+            "type": "integer",
+            "format": "uint64"
+          },
+          "acquiredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "LeaseSummaryDto": {
+        "required": [
+          "total",
+          "byNode"
+        ],
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "byNode": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeLeasesDto"
+            }
+          }
+        }
       },
       "LicenceClass": {
         "enum": [
@@ -31054,6 +32728,174 @@
           }
         }
       },
+      "LockoutDto": {
+        "required": [
+          "lockedUntil",
+          "recentFailures",
+          "lockCount24h"
+        ],
+        "type": "object",
+        "properties": {
+          "lockedUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "recentFailures": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lockCount24h": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "MaintenanceSummaryDto": {
+        "required": [
+          "active",
+          "startedBy",
+          "reason",
+          "expectedEnd"
+        ],
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "startedBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expectedEnd": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "MeDto": {
+        "required": [
+          "user",
+          "session",
+          "permissions",
+          "mfa",
+          "idleLock"
+        ],
+        "type": "object",
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/UserDto"
+          },
+          "session": {
+            "$ref": "#/components/schemas/SessionDto"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "mfa": {
+            "$ref": "#/components/schemas/MfaDto"
+          },
+          "idleLock": {
+            "$ref": "#/components/schemas/IdleLockDto"
+          }
+        }
+      },
+      "MemberDto": {
+        "required": [
+          "id",
+          "name",
+          "roles",
+          "state",
+          "version",
+          "endpoints",
+          "os",
+          "lastHeartbeat",
+          "load",
+          "drain"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "state": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "endpoints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "os": {
+            "type": "string"
+          },
+          "lastHeartbeat": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "load": {
+            "$ref": "#/components/schemas/NodeLoad"
+          },
+          "drain": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DrainDto"
+              }
+            ]
+          }
+        }
+      },
+      "Message": {
+        "required": [
+          "key",
+          "args"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Gets the translation key."
+          },
+          "args": {
+            "type": "object",
+            "description": "Gets the arguments (camelCase names)."
+          }
+        },
+        "description": "A translatable text produced by the system (events, notices): a translation key and arguments (spec K §8.1).\nArgument rules are those of errors (spec K §5.4): disallowed types throw ArgumentException."
+      },
       "MessageDto": {
         "required": [
           "key",
@@ -31126,6 +32968,27 @@
           "held",
           "summarised"
         ]
+      },
+      "MfaDto": {
+        "required": [
+          "totpEnrolled",
+          "webAuthnCredentials",
+          "recoveryCodesRemaining"
+        ],
+        "type": "object",
+        "properties": {
+          "totpEnrolled": {
+            "type": "boolean"
+          },
+          "webAuthnCredentials": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "recoveryCodesRemaining": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
       },
       "MfaVerifyBody": {
         "required": [
@@ -31233,6 +33096,43 @@
           }
         }
       },
+      "MyPermissionsDto": {
+        "required": [
+          "permissions"
+        ],
+        "type": "object",
+        "properties": {
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "NodeDto": {
+        "required": [
+          "id",
+          "name",
+          "urls"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "urls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "NodeFootprintDto": {
         "required": [
           "components",
@@ -31267,6 +33167,109 @@
           "matchedCount": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "NodeHealth": {
+        "required": [
+          "nodeId",
+          "name",
+          "roles",
+          "status",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "$ref": "#/components/schemas/HealthStatus"
+          },
+          "at": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "NodeLeasesDto": {
+        "required": [
+          "node",
+          "partitions",
+          "connections",
+          "singletons"
+        ],
+        "type": "object",
+        "properties": {
+          "node": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "partitions": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "connections": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "singletons": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "NodeLoad": {
+        "required": [
+          "cpu",
+          "memoryBytes",
+          "partitions",
+          "connections",
+          "devices",
+          "eventRate"
+        ],
+        "type": "object",
+        "properties": {
+          "cpu": {
+            "type": "number",
+            "format": "double"
+          },
+          "memoryBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "partitions": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "connections": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "devices": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "eventRate": {
+            "type": "number",
+            "format": "double"
+          },
+          "backlog": {
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -31629,6 +33632,25 @@
         },
         "description": "Claims read from an ID token (spec IDN §9)."
       },
+      "OidcProviderInfo": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The provider id.",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "Its display name."
+          }
+        },
+        "description": "An OIDC provider offered on the sign-in page."
+      },
       "OidcProviderSettings": {
         "required": [
           "issuer",
@@ -31756,6 +33778,87 @@
           },
           "reachable": {
             "type": "boolean"
+          }
+        }
+      },
+      "OperationDto": {
+        "required": [
+          "id",
+          "source",
+          "actor",
+          "at",
+          "configVersion",
+          "mode",
+          "reason",
+          "applied",
+          "undoneBy",
+          "undoOf",
+          "awaitingDraft",
+          "fieldFailures"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "actor": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "configVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "mode": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "applied": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TargetDto"
+            }
+          },
+          "undoneBy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "undoOf": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "awaitingDraft": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "fieldFailures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldWriteFailure"
+            }
           }
         }
       },
@@ -32345,6 +34448,54 @@
         },
         "description": "A page of items (README §6.1)."
       },
+      "PageDtoOfIdentityProvider": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IdentityProvider"
+            },
+            "description": "The items."
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The cursor of the next page, `null` on the last page."
+          }
+        },
+        "description": "A page of items (README §6.1)."
+      },
+      "PageDtoOfLeaseDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeaseDto"
+            },
+            "description": "The items."
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The cursor of the next page, `null` on the last page."
+          }
+        },
+        "description": "A page of items (README §6.1)."
+      },
       "PageDtoOfLocationDto": {
         "required": [
           "items",
@@ -32393,6 +34544,30 @@
         },
         "description": "A page of items (README §6.1)."
       },
+      "PageDtoOfOperationDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperationDto"
+            },
+            "description": "The items."
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The cursor of the next page, `null` on the last page."
+          }
+        },
+        "description": "A page of items (README §6.1)."
+      },
       "PageDtoOfPackageDto": {
         "required": [
           "items",
@@ -32404,6 +34579,30 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PackageDto"
+            },
+            "description": "The items."
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The cursor of the next page, `null` on the last page."
+          }
+        },
+        "description": "A page of items (README §6.1)."
+      },
+      "PageDtoOfPeriodDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PeriodDto"
             },
             "description": "The items."
           },
@@ -32537,6 +34736,30 @@
         },
         "description": "A page of items (README §6.1)."
       },
+      "PageDtoOfSessionDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionDto"
+            },
+            "description": "The items."
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The cursor of the next page, `null` on the last page."
+          }
+        },
+        "description": "A page of items (README §6.1)."
+      },
       "PageDtoOfTag": {
         "required": [
           "items",
@@ -32620,6 +34843,54 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/UpgradeBatchDto"
+            },
+            "description": "The items."
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The cursor of the next page, `null` on the last page."
+          }
+        },
+        "description": "A page of items (README §6.1)."
+      },
+      "PageDtoOfUserDetailDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserDetailDto"
+            },
+            "description": "The items."
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The cursor of the next page, `null` on the last page."
+          }
+        },
+        "description": "A page of items (README §6.1)."
+      },
+      "PageDtoOfUserGroupDto": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserGroupDto"
             },
             "description": "The items."
           },
@@ -32758,11 +35029,176 @@
           }
         }
       },
+      "PeriodDto": {
+        "required": [
+          "id",
+          "wholeSite",
+          "locations",
+          "reason",
+          "startedBy",
+          "startedAt",
+          "expectedEnd",
+          "autoEnd",
+          "notifications",
+          "pauseNonSafetyAutomations",
+          "notifyGroup",
+          "endedAt",
+          "endedBy",
+          "endReason",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "wholeSite": {
+            "type": "boolean"
+          },
+          "locations": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "reason": {
+            "type": "string"
+          },
+          "startedBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expectedEnd": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "autoEnd": {
+            "type": "boolean"
+          },
+          "notifications": {
+            "type": "string"
+          },
+          "pauseNonSafetyAutomations": {
+            "type": "boolean"
+          },
+          "notifyGroup": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "endedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "endedBy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "endReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "PeriodEdge": {
         "enum": [
           "start",
           "end"
         ]
+      },
+      "PermissionComparisonDto": {
+        "required": [
+          "permission",
+          "kind",
+          "a",
+          "b"
+        ],
+        "type": "object",
+        "properties": {
+          "permission": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "a": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrantDto"
+            }
+          },
+          "b": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrantDto"
+            }
+          }
+        }
+      },
+      "PermissionDto": {
+        "required": [
+          "code",
+          "family",
+          "module",
+          "labelKey",
+          "descriptionKey",
+          "scopeKind",
+          "constraints",
+          "sensitive"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "family": {
+            "type": "string"
+          },
+          "module": {
+            "type": "string"
+          },
+          "labelKey": {
+            "type": "string"
+          },
+          "descriptionKey": {
+            "type": "string"
+          },
+          "scopeKind": {
+            "type": "string"
+          },
+          "constraints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sensitive": {
+            "type": "boolean"
+          }
+        }
       },
       "PictureDto": {
         "required": [
@@ -32803,6 +35239,37 @@
               "string"
             ],
             "format": "date-time"
+          }
+        }
+      },
+      "PinStatus": {
+        "required": [
+          "connection",
+          "node",
+          "by",
+          "at",
+          "counts"
+        ],
+        "type": "object",
+        "properties": {
+          "connection": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "node": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "counts": {
+            "type": "boolean"
           }
         }
       },
@@ -33473,12 +35940,154 @@
           }
         }
       },
+      "ProviderTestOutcome": {
+        "enum": [
+          "passed",
+          "failed",
+          "notChecked"
+        ],
+        "description": "What a step of the test of a provider gave."
+      },
+      "ProviderTestPerson": {
+        "required": [
+          "displayName",
+          "email",
+          "phone",
+          "groups",
+          "groupCount",
+          "mappings"
+        ],
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The name."
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The e-mail address."
+          },
+          "phone": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The telephone number."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The groups, at most 100."
+          },
+          "groupCount": {
+            "type": "integer",
+            "description": "How many groups there are.",
+            "format": "int32"
+          },
+          "mappings": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "The positions of the mappings that match, from 0."
+          }
+        },
+        "description": "What the directory says about a person, as a sign-in would read it."
+      },
+      "ProviderTestResult": {
+        "required": [
+          "passed",
+          "servers",
+          "person"
+        ],
+        "type": "object",
+        "properties": {
+          "passed": {
+            "type": "boolean",
+            "description": "Whether no step of any server failed."
+          },
+          "servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProviderTestServer"
+            },
+            "description": "The servers, in the order of the settings; one for OpenID Connect."
+          },
+          "person": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The person looked for, when one was found.",
+                "$ref": "#/components/schemas/ProviderTestPerson"
+              }
+            ]
+          }
+        },
+        "description": "The result of a test."
+      },
+      "ProviderTestServer": {
+        "required": [
+          "address",
+          "steps"
+        ],
+        "type": "object",
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Its address."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProviderTestStep"
+            },
+            "description": "The steps, in order."
+          }
+        },
+        "description": "The steps on one server of a provider."
+      },
+      "ProviderTestStep": {
+        "required": [
+          "step",
+          "outcome"
+        ],
+        "type": "object",
+        "properties": {
+          "step": {
+            "type": "string",
+            "description": "`connect`, `account`, `users`, `person` (LDAP); `discovery`, `keys`, `client` (OpenID Connect)."
+          },
+          "outcome": {
+            "description": "What it gave.",
+            "$ref": "#/components/schemas/ProviderTestOutcome"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Why it failed: `unreachable`, `timeout`, `certificate`, `refused`, `credentials`, `baseUnknown`, `notFound`, `ambiguous`, `invalidAnswer`."
+          }
+        },
+        "description": "One step of the test (spec IDN §8.1)."
+      },
       "ProvisioningMode": {
         "enum": [
           "jit",
-          "existingOnly",
-          null
-        ]
+          "existingOnly"
+        ],
+        "description": "How an external user becomes a Watchpoint user (spec IDN §8)."
       },
       "PtzAction": {
         "enum": [
@@ -33608,6 +36217,38 @@
           },
           "wsUrl": {
             "type": "string"
+          }
+        }
+      },
+      "PublicNodeDto": {
+        "required": [
+          "url",
+          "roles"
+        ],
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PublicNodesDto": {
+        "required": [
+          "nodes"
+        ],
+        "type": "object",
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicNodeDto"
+            }
           }
         }
       },
@@ -33862,6 +36503,41 @@
           }
         }
       },
+      "Recommendation": {
+        "required": [
+          "rule",
+          "severity",
+          "action",
+          "evidence",
+          "helpKey",
+          "at"
+        ],
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/HealthStatus"
+          },
+          "action": {
+            "$ref": "#/components/schemas/Message"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HealthMetric"
+            }
+          },
+          "helpKey": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "ReconcileWarningDto": {
         "required": [
           "code",
@@ -34020,6 +36696,31 @@
             "additionalProperties": {
               "type": "string"
             }
+          }
+        }
+      },
+      "RemovedNodeDto": {
+        "required": [
+          "id",
+          "name",
+          "removedAt",
+          "acknowledged"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "removedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "acknowledged": {
+            "type": "boolean"
           }
         }
       },
@@ -34245,6 +36946,47 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "RightsCopyPreviewDto": {
+        "required": [
+          "previewId",
+          "targets",
+          "totalAdded",
+          "totalRemoved",
+          "totalChanged",
+          "warnings"
+        ],
+        "type": "object",
+        "properties": {
+          "previewId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "targets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TargetDto"
+            }
+          },
+          "totalAdded": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalRemoved": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalChanged": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WarningDto"
+            }
           }
         }
       },
@@ -35730,10 +38472,101 @@
           }
         }
       },
+      "SessionDto": {
+        "required": [
+          "id",
+          "userId",
+          "clientKind",
+          "clientInstanceId",
+          "workstationId",
+          "remoteIp",
+          "createdAt",
+          "lastActivityAt",
+          "expiresAt",
+          "side",
+          "workstationName",
+          "workstationVerified"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "clientKind": {
+            "type": "string"
+          },
+          "clientInstanceId": {
+            "type": "string"
+          },
+          "workstationId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "remoteIp": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastActivityAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "side": {
+            "type": "string"
+          },
+          "workstationName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "workstationVerified": {
+            "type": "boolean"
+          }
+        }
+      },
       "SessionId": {
         "type": "string",
         "description": "Identifier of a session (prefix `ses`).",
         "format": "uuid"
+      },
+      "SessionPolicyDto": {
+        "required": [
+          "maxConcurrentSessions",
+          "idleLockMinutes",
+          "maxSessionLengthMinutes"
+        ],
+        "type": "object",
+        "properties": {
+          "maxConcurrentSessions": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "idleLockMinutes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "maxSessionLengthMinutes": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
       },
       "SettingsDto": {
         "required": [
@@ -35781,6 +38614,152 @@
             ]
           }
         }
+      },
+      "SignInAnswer": {
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/SignInAnswerTokensDto"
+          },
+          {
+            "$ref": "#/components/schemas/SignInAnswerSecondFactorStepDto"
+          },
+          {
+            "$ref": "#/components/schemas/SignInAnswerChangePasswordStepDto"
+          },
+          {
+            "$ref": "#/components/schemas/SignInAnswerEnrolmentStepDto"
+          }
+        ],
+        "description": "What a sign-in answers: the tokens, or the `next` step of the person (spec IDN §7.1).",
+        "discriminator": {
+          "propertyName": "next",
+          "mapping": {
+            "mfa": "#/components/schemas/SignInAnswerSecondFactorStepDto",
+            "changePassword": "#/components/schemas/SignInAnswerChangePasswordStepDto",
+            "mfaEnrolment": "#/components/schemas/SignInAnswerEnrolmentStepDto"
+          }
+        }
+      },
+      "SignInAnswerChangePasswordStepDto": {
+        "required": [
+          "next",
+          "changeToken"
+        ],
+        "properties": {
+          "next": {
+            "enum": [
+              "changePassword"
+            ],
+            "type": "string"
+          },
+          "changeToken": {
+            "type": "string"
+          }
+        }
+      },
+      "SignInAnswerEnrolmentStepDto": {
+        "required": [
+          "next",
+          "enrolmentToken"
+        ],
+        "properties": {
+          "next": {
+            "enum": [
+              "mfaEnrolment"
+            ],
+            "type": "string"
+          },
+          "enrolmentToken": {
+            "type": "string"
+          }
+        }
+      },
+      "SignInAnswerSecondFactorStepDto": {
+        "required": [
+          "next",
+          "mfaToken",
+          "methods"
+        ],
+        "properties": {
+          "next": {
+            "enum": [
+              "mfa"
+            ],
+            "type": "string"
+          },
+          "mfaToken": {
+            "type": "string"
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "SignInAnswerTokensDto": {
+        "required": [
+          "accessToken",
+          "accessExpiresAt",
+          "refreshToken",
+          "refreshExpiresAt",
+          "sessionId",
+          "user",
+          "nodes",
+          "idleLock"
+        ],
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "accessExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "refreshToken": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "refreshExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sessionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UserDto"
+              }
+            ]
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClientNodeDto"
+            }
+          },
+          "idleLock": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IdleLockDto"
+              }
+            ]
+          }
+        },
+        "description": "A token pair, with the nodes the client reconnects to when its node is lost (CLU §10; empty on a single node). RefreshToken is\n`null` for the web client, which gets it in a cookie (WebSessionCookies). IdleLock: when\nthe client locks its screen (spec UIO §4.2)."
       },
       "SignInBody": {
         "required": [
@@ -35897,6 +38876,21 @@
             "type": "string"
           },
           "contentType": {
+            "type": "string"
+          }
+        }
+      },
+      "SkippedDto": {
+        "required": [
+          "grant",
+          "reasonCode"
+        ],
+        "type": "object",
+        "properties": {
+          "grant": {
+            "$ref": "#/components/schemas/GrantDto"
+          },
+          "reasonCode": {
             "type": "string"
           }
         }
@@ -36227,6 +39221,29 @@
           }
         }
       },
+      "StatusDto": {
+        "required": [
+          "maintenance",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "maintenance": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MaintenanceSummaryDto"
+              }
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "StepDto": {
         "required": [
           "number",
@@ -36323,6 +39340,22 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "StepUpDto": {
+        "required": [
+          "stepUpToken",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "stepUpToken": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -36558,6 +39591,82 @@
           }
         }
       },
+      "SystemInfoDto": {
+        "required": [
+          "product",
+          "version",
+          "apiVersion",
+          "liveProtocol",
+          "siteName",
+          "nodeId",
+          "nodeName",
+          "environment",
+          "features",
+          "supportedCultures",
+          "time"
+        ],
+        "type": "object",
+        "properties": {
+          "product": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "apiVersion": {
+            "type": "string"
+          },
+          "liveProtocol": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "siteName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nodeName": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "supportedCultures": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "desktopSignInPort": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "webSsoOnly": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        }
+      },
       "TableImportDto": {
         "required": [
           "rows",
@@ -36715,6 +39824,54 @@
                 "$ref": "#/components/schemas/JsonElement"
               }
             ]
+          }
+        }
+      },
+      "TargetDto": {
+        "required": [
+          "user",
+          "displayName",
+          "status",
+          "skipReason",
+          "grants",
+          "fields",
+          "skippedGrants"
+        ],
+        "type": "object",
+        "properties": {
+          "user": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "skipReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "grants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrantDiffDto"
+            }
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldDiff"
+            }
+          },
+          "skippedGrants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkippedDto"
+            }
           }
         }
       },
@@ -37576,6 +40733,27 @@
           }
         }
       },
+      "ThresholdsDto": {
+        "required": [
+          "rules",
+          "defaults"
+        ],
+        "type": "object",
+        "properties": {
+          "rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThresholdDto"
+            }
+          },
+          "defaults": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThresholdDto"
+            }
+          }
+        }
+      },
       "TimelineDto": {
         "required": [
           "recordings",
@@ -37637,6 +40815,102 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "TokensDto": {
+        "required": [
+          "accessToken",
+          "accessExpiresAt",
+          "refreshToken",
+          "refreshExpiresAt",
+          "sessionId",
+          "user",
+          "nodes",
+          "idleLock"
+        ],
+        "type": "object",
+        "properties": {
+          "accessToken": {
+            "type": "string"
+          },
+          "accessExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "refreshToken": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "refreshExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sessionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UserDto"
+              }
+            ]
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClientNodeDto"
+            }
+          },
+          "idleLock": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IdleLockDto"
+              }
+            ]
+          }
+        },
+        "description": "A token pair, with the nodes the client reconnects to when its node is lost (CLU §10; empty on a single node). RefreshToken is\n`null` for the web client, which gets it in a cookie (WebSessionCookies). IdleLock: when\nthe client locks its screen (spec UIO §4.2)."
+      },
+      "TotpEnrolledDto": {
+        "required": [
+          "tokens",
+          "recoveryCodes"
+        ],
+        "type": "object",
+        "properties": {
+          "tokens": {
+            "$ref": "#/components/schemas/TokensDto"
+          },
+          "recoveryCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "TotpEnrolmentDto": {
+        "required": [
+          "secret",
+          "otpAuthUri"
+        ],
+        "type": "object",
+        "properties": {
+          "secret": {
+            "type": "string"
+          },
+          "otpAuthUri": {
+            "type": "string"
           }
         }
       },
@@ -38260,6 +41534,290 @@
           }
         }
       },
+      "UserDetailDto": {
+        "required": [
+          "id",
+          "login",
+          "displayName",
+          "email",
+          "phone",
+          "language",
+          "timeZone",
+          "kind",
+          "enabled",
+          "administrator",
+          "authSource",
+          "externalProvider",
+          "validFrom",
+          "validUntil",
+          "allowedClients",
+          "allowedWorkstations",
+          "sessionPolicy",
+          "mfa",
+          "mfaEnrolled",
+          "mustChangePassword",
+          "passwordChangedAt",
+          "lastSignInAt",
+          "notes",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "login": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "phone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "language": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "administrator": {
+            "type": "boolean"
+          },
+          "authSource": {
+            "type": "string"
+          },
+          "externalProvider": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "validFrom": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "validUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "allowedClients": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "allowedWorkstations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sessionPolicy": {
+            "$ref": "#/components/schemas/SessionPolicyDto"
+          },
+          "mfa": {
+            "type": "string"
+          },
+          "mfaEnrolled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "mustChangePassword": {
+            "type": "boolean"
+          },
+          "passwordChangedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lastSignInAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "notes": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "description": "The user JSON of the administration endpoints (IDN §7.2): never a password hash, TOTP secret or recovery code."
+      },
+      "UserDto": {
+        "required": [
+          "id",
+          "login",
+          "displayName",
+          "email",
+          "phone",
+          "language",
+          "timeZone",
+          "kind",
+          "enabled",
+          "administrator",
+          "mustChangePassword",
+          "lastSignInAt",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "login": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "phone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "language": {
+            "type": "string"
+          },
+          "timeZone": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "administrator": {
+            "type": "boolean"
+          },
+          "mustChangePassword": {
+            "type": "boolean"
+          },
+          "lastSignInAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "description": "User JSON (IDN §7.2): never password hashes, TOTP secrets or recovery codes."
+      },
+      "UserGrantsDto": {
+        "required": [
+          "grants",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "grants": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GrantDto"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "UserGroupDto": {
+        "required": [
+          "id",
+          "name",
+          "description",
+          "members",
+          "managers",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "managers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "UserId": {
         "type": "string",
         "description": "Identifier of a user (prefix `usr`).",
@@ -38612,6 +42170,21 @@
           }
         }
       },
+      "WarningDto": {
+        "required": [
+          "code",
+          "args"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "args": {
+            "type": "object"
+          }
+        }
+      },
       "WebAddressesDto": {
         "required": [
           "items",
@@ -38630,6 +42203,22 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "WebAuthnOptionsDto": {
+        "required": [
+          "options",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "options": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -38686,6 +42275,70 @@
                 "$ref": "#/components/schemas/TlsSettings"
               }
             ]
+          }
+        }
+      },
+      "WorkstationDto": {
+        "required": [
+          "id",
+          "name",
+          "os",
+          "osVersion",
+          "shellVersion",
+          "enrolledAt",
+          "enrolledBy",
+          "lastSeenAt",
+          "certificateNotAfter",
+          "revokedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "os": {
+            "type": "string"
+          },
+          "osVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "shellVersion": {
+            "type": "string"
+          },
+          "enrolledAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "enrolledBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lastSeenAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "certificateNotAfter": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revokedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },

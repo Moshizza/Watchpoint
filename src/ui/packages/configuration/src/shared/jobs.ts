@@ -7,12 +7,12 @@ interface Job {
   /** In per cent. */
   progress?: number;
   result?: unknown;
-  error?: { code: string } | null;
+  error?: { code: string; args?: Record<string, unknown> } | null;
 }
 
 const pollMs = 1000;
 
-/** Waits until a job of the server ends and gives its result; `onProgress` gets how far it is, from 0 to 1. Its error has a code only. */
+/** Waits until a job of the server ends and gives its result; `onProgress` gets how far it is, from 0 to 1. A job that failed throws its error. */
 export async function jobResult(
   api: ApiClient,
   id: string,
@@ -27,7 +27,7 @@ export async function jobResult(
     }
     if (job.status !== 'running') {
       const code = job.error?.code ?? 'common.internal';
-      throw new ApiError({ status: 422, code, messageKey: `errors.${code}` });
+      throw new ApiError({ status: 422, code, messageKey: `errors.${code}`, args: job.error?.args ?? {} });
     }
     onProgress?.((job.progress ?? 0) / 100);
     await pause(pollMs, signal);

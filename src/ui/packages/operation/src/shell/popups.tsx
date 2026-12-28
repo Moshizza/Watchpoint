@@ -1,6 +1,9 @@
 import { useLiveSubscription } from '@watchpoint/live';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useOperation } from '../app/context.tsx';
+import { useSession } from '../auth/useSession.ts';
+import type { WindowChannel } from '../platform.ts';
+import { openWindowChannel } from '../shared/windowChannel.ts';
 
 /** What comes up on the screen of this person (topic `popups`, API §8.5); what it is about is in the data of its kind. */
 export interface Popup {
@@ -29,6 +32,20 @@ const keyOf = (popup: Popup) => `${subjectOf(popup)}/${popup.occasion}`;
 
 /** In kiosk mode nobody may be there to close anything (DSK §12). */
 export const kioskCloseMs = 60_000;
+
+const channelName = 'watchpoint.popups';
+
+/** What a window tells the others of the same client. */
+interface Closed {
+  user: string | undefined;
+  closed: string[];
+}
+
+const isClosed = (value: unknown): value is Closed =>
+  value !== null &&
+  typeof value === 'object' &&
+  Array.isArray((value as Closed).closed) &&
+  (value as Closed).closed.every((key) => typeof key === 'string');
 
 interface PopupsValue {
   readonly up: readonly Popup[];
@@ -99,8 +116,7 @@ export function PopupsProvider({ children }: { children: ReactNode }) {
     decodeDeltaItem: decodePopup,
   });
 
-  const close = useCallback((popups: readonly Popup[]) => {
-    const keys = new Set(popups.map(keyOf));
+  const drop = useCallback((keys: ReadonlySet<string>) => {
     for (const key of keys) {
       done.current.add(key);
     }
@@ -109,6 +125,36 @@ export function PopupsProvider({ children }: { children: ReactNode }) {
       return rest.length === previous.length ? previous : rest;
     });
   }, []);
+
+  // The other windows of the same person: what is closed in one is closed in all, also when it is not there yet.
+  const user = useSession()?.user?.id;
+  const windows = useRef<WindowChannel | undefined>(undefined);
+  useEffect(() => {
+    if (user === undefined || layout === 'panel') {
+      return;
+    }
+    const channel = openWindowChannel(platform, channelName);
+    const read = ({ data }: { data: unknown }) => {
+      if (isClosed(data) && data.user === user) {
+        drop(new Set(data.closed));
+      }
+    };
+    channel?.addEventListener('message', read);
+    windows.current = channel;
+    return () => {
+      windows.current = undefined;
+      channel?.removeEventListener('message', read);
+      channel?.close?.();
+    };
+  }, [platform, user, layout, drop]);
+  const close = useCallback(
+    (popups: readonly Popup[]) => {
+      const closed = popups.map(keyOf);
+      drop(new Set(closed));
+      windows.current?.postMessage({ user, closed } satisfies Closed);
+    },
+    [drop, user],
+  );
 
   const kiosk = platform.kiosk === true;
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
@@ -123,12 +169,12 @@ export function PopupsProvider({ children }: { children: ReactNode }) {
           key,
           setTimeout(() => {
             timers.current.delete(key);
-            close([popup]);
+            drop(new Set([key]));
           }, kioskCloseMs),
         );
       }
     }
-  }, [kiosk, up, close]);
+  }, [kiosk, up, drop]);
   useEffect(() => {
     const running = timers.current;
     return () => {

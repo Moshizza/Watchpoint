@@ -11,15 +11,15 @@ export interface LdapSettings {
   servers: string[];
   tls: (typeof tlsModes)[number];
   allowInsecure: boolean;
-  caCertificatePem: string | null;
-  certificatePin: string | null;
+  caCertificatePem?: string | null;
+  certificatePin?: string | null;
   bindDn: string;
   userSearchBase: string;
   userFilter: string;
-  groupMembership: (typeof membershipModes)[number];
-  groupSearchBase: string | null;
-  groupFilter: string | null;
-  attributes: LdapAttributes | null;
+  groupMembership?: (typeof membershipModes)[number];
+  groupSearchBase?: string | null;
+  groupFilter?: string | null;
+  attributes?: LdapAttributes | null;
 }
 
 export interface LdapAttributes {
@@ -34,11 +34,11 @@ export interface LdapAttributes {
 export interface OidcSettings {
   issuer: string;
   clientId: string;
-  scopes: string[] | null;
-  claims: { login: string[]; displayName: string; email: string; groups: string | null } | null;
+  scopes?: string[] | null;
+  claims?: { login: string[]; displayName: string; email: string; groups?: string | null } | null;
   confidentialClient: boolean;
   allowInsecureHttp: boolean;
-  callbackUrl: string | null;
+  callbackUrl?: string | null;
 }
 
 export interface GroupMapping {
@@ -69,7 +69,7 @@ export interface ProviderRecord extends ProviderFields {
 export interface ProviderTestStep {
   step: string;
   outcome: 'passed' | 'failed' | 'notChecked';
-  reason: string | null;
+  reason?: string | null;
 }
 
 /** `POST /identity-providers/test` (IDN §8.1). */
