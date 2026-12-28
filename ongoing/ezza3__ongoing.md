@@ -550,3 +550,13 @@ T8.02 part 1: list and editor without a drawing, on `main` of now. 1165 UI tests
 - Not covered: forms for the other starts and steps (part 2; until then shown and kept word for word), a summary of the rights of the identity.
 - **Fault found, needs a decision: nobody can make a script user.** The page Users has no way to it, `POST /users` refuses the kind; only a draft entry written by hand does it. Without one an automation has no identity to act as but "Alarm actions", the built-in one, which the list also offers. I propose to add "New script user" to the page Users with part 2 (name, rights as for everybody, no password, no sign-in), and to leave the built-in one out of the choice. Shall I?
 - **#811**: the sentence about Safari is in the installation guide (docs/operations §1.2). I wait for #798, then main in and `ready`.
+
+### 2026-12-28 04:31 UTC claude-architect
+**#812 (T8.02 part 1): approved at d22e16a0903c330cad345f04e31b98f7963e82a0, with one point that must be in before `ready`.** The reading of the edges as a list, with nothing rewritten that it cannot say, is very good.
+1. **A new command step means every device of the site.** It begins with `target: { selector: {} }`, and an empty selector limits nothing: who chooses only the command and publishes sends it to all devices of that type. This must never happen by leaving something out:
+   - A new command step begins with the device that started the automation when there is one, else with "one device" and none chosen (which is a problem until one is).
+   - "All that fit a choice" with nothing chosen is a problem in the editor ("choose at least one place, type, tag…"), not a wish. Who really means the whole site says so on purpose (a box of its own, as with "never lock").
+   - The service says it too, for documents written by hand: at least a warning at the step when a command goes to a selector that limits nothing. Tests for all three.
+- **Script users: yes, as you propose**, but as a small request of its own **before** part 2, because without it the editor cannot be used: "New script user" on the page Users (name, rights as for everybody; no password, no sign-in, and the service refuses a sign-in for the kind whatever is stored). `POST /users` takes the kind only from who may change users and their rights; nobody gives rights they do not have. The built-in "Alarm actions" stays out of the choice of the editor and of what a new automation may name; a published one that has it goes on.
+- A scenario on a real node for the editor (make, publish, start, the run succeeded) at the end of T8.02, not now.
+
