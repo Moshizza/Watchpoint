@@ -1,0 +1,225 @@
+{
+  "key": "fire-doors",
+  "name": {
+    "default": "Fire: open the doors",
+    "translations": {
+      "fr": "Incendie : ouvrir les portes",
+      "ar": "حريق: فتح الأبواب"
+    }
+  },
+  "description": {
+    "default": "When a fire contact closes, all doors of the place are opened at once, without a question. An alarm says how many doors did not open, and a message goes out at the same time.",
+    "translations": {
+      "fr": "Quand un contact incendie se ferme, toutes les portes du lieu s’ouvrent aussitôt, sans question. Une alarme indique combien de portes ne se sont pas ouvertes, et un message part en même temps.",
+      "ar": "عندما يُغلق تلامس الحريق تُفتح جميع أبواب المكان فورًا دون أي سؤال. ينبّه إنذار إلى عدد الأبواب التي لم تُفتح، وتُرسل رسالة في الوقت نفسه."
+    }
+  },
+  "notes": [
+    {
+      "default": "This does not replace the wired release of the doors by the fire panel. It comes on top of it.",
+      "translations": {
+        "fr": "Ceci ne remplace pas le déverrouillage câblé des portes par la centrale incendie. Cela s’y ajoute.",
+        "ar": "لا يحل هذا محل تحرير الأبواب السلكي من لوحة الحريق، بل يُضاف إليه."
+      }
+    },
+    {
+      "default": "A contact whose connection is lost is not a fire: the doors then stay as they are. Make an alarm rule for a contact that is offline.",
+      "translations": {
+        "fr": "Un contact dont la connexion est perdue n’est pas un incendie : les portes restent alors en l’état. Créez une règle d’alarme pour un contact hors ligne.",
+        "ar": "فقدان الاتصال بالتلامس ليس حريقًا: تبقى الأبواب كما هي. أنشئ قاعدة إنذار للتلامس غير المتصل."
+      }
+    },
+    {
+      "default": "A contact that is closed already when the automation is switched on does not start it: it has to open and close again.",
+      "translations": {
+        "fr": "Un contact déjà fermé quand l’automatisation est activée ne la démarre pas : il doit s’ouvrir puis se refermer.",
+        "ar": "التلامس المغلق أصلًا عند تشغيل الأتمتة لا يبدأها: يجب أن يُفتح ثم يُغلق من جديد."
+      }
+    },
+    {
+      "default": "The last command counts: a lockdown that is confirmed after a fire has opened the same doors closes them again, and a fire after a lockdown opens them.",
+      "translations": {
+        "fr": "La dernière commande compte : un verrouillage confirmé après qu’un incendie a ouvert les mêmes portes les referme, et un incendie après un verrouillage les ouvre.",
+        "ar": "الأمر الأخير هو المعتمد: إغلاق طارئ يؤكَّد بعد أن فتح الحريق الأبواب نفسها يغلقها من جديد، وحريق بعد إغلاق طارئ يفتحها."
+      }
+    }
+  ],
+  "asks": [
+    {
+      "name": "contacts",
+      "kind": "devices",
+      "capabilities": [
+        "binaryValue",
+        "zoneInput"
+      ],
+      "label": {
+        "default": "Fire contacts (inputs or zones)",
+        "translations": {
+          "fr": "Contacts incendie (entrées ou zones)",
+          "ar": "تلامسات الحريق (مداخل أو مناطق)"
+        }
+      }
+    },
+    {
+      "name": "location",
+      "kind": "location",
+      "label": {
+        "default": "Building or area whose doors are opened",
+        "translations": {
+          "fr": "Bâtiment ou zone dont les portes sont ouvertes",
+          "ar": "المبنى أو المنطقة التي تُفتح أبوابها"
+        }
+      }
+    },
+    {
+      "name": "people",
+      "kind": "people",
+      "label": {
+        "default": "Who gets the message",
+        "translations": {
+          "fr": "Qui reçoit le message",
+          "ar": "من يستلم الرسالة"
+        }
+      }
+    },
+    {
+      "name": "safety",
+      "kind": "yesNo",
+      "label": {
+        "default": "Does it protect lives?",
+        "translations": {
+          "fr": "Protège-t-elle des vies ?",
+          "ar": "هل تحمي الأرواح؟"
+        }
+      },
+      "hint": {
+        "default": "Yes: it goes on during maintenance and when many others run, and the script user needs the right to send critical commands. No: a maintenance period stops it.",
+        "translations": {
+          "fr": "Oui : elle continue pendant une maintenance et quand beaucoup d’autres s’exécutent, et l’utilisateur de script a besoin du droit d’envoyer des commandes critiques. Non : une période de maintenance l’arrête.",
+          "ar": "نعم: تستمر أثناء الصيانة وعند تشغيل أتمتات كثيرة، ويحتاج مستخدم البرنامج النصي إلى حق إرسال الأوامر الحرجة. لا: توقفها فترة الصيانة."
+        }
+      }
+    }
+  ],
+  "document": {
+    "identity": "${identity}",
+    "location": "${location}",
+    "trigger": {
+      "kind": "property",
+      "scope": {
+        "devices": "${contacts}"
+      },
+      "condition": {
+        "$kinds": {
+          "of": "contacts",
+          "conditions": {
+            "binaryValue": "device.binaryValue.value == true",
+            "zoneInput": "device.zoneInput.state == 'active'"
+          }
+        }
+      }
+    },
+    "concurrency": {
+      "policy": "queue"
+    },
+    "nodes": [
+      {
+        "id": "both",
+        "type": "parallel",
+        "join": "all",
+        "branches": [
+          {
+            "name": "doors",
+            "nodes": [
+              {
+                "id": "release",
+                "type": "command",
+                "target": {
+                  "selector": {
+                    "locationsSubtree": [
+                      "${location}"
+                    ],
+                    "types": [
+                      "ac.door"
+                    ]
+                  }
+                },
+                "command": "doorMode.setMode",
+                "arguments": {
+                  "mode": "emergencyOpen"
+                },
+                "await": "completed",
+                "timeout": "PT15S",
+                "onFailure": "continue"
+              },
+              {
+                "id": "incomplete",
+                "type": "if",
+                "condition": "steps.release.failed > 0 || steps.release.succeeded == 0"
+              },
+              {
+                "id": "closed",
+                "type": "raiseAlarm",
+                "text": {
+                  "$text": {
+                    "default": "Fire: not all doors are open. Opened: {{steps.release.succeeded}}, without confirmation: {{steps.release.failed}}",
+                    "translations": {
+                      "fr": "Incendie : toutes les portes ne sont pas ouvertes. Ouvertes : {{steps.release.succeeded}}, sans confirmation : {{steps.release.failed}}",
+                      "ar": "حريق: لم تُفتح جميع الأبواب. المفتوحة: {{steps.release.succeeded}}، دون تأكيد: {{steps.release.failed}}"
+                    }
+                  }
+                },
+                "priority": 50,
+                "onFailure": "continue"
+              }
+            ],
+            "edges": [
+              {
+                "from": "release",
+                "to": "incomplete"
+              },
+              {
+                "from": "incomplete",
+                "to": "closed",
+                "branch": "then"
+              }
+            ]
+          },
+          {
+            "name": "people",
+            "nodes": [
+              {
+                "id": "tell",
+                "type": "notify",
+                "recipients": "${people}",
+                "subject": {
+                  "$text": {
+                    "default": "Fire",
+                    "translations": {
+                      "fr": "Incendie",
+                      "ar": "حريق"
+                    }
+                  }
+                },
+                "text": {
+                  "$text": {
+                    "default": "{{trigger.deviceName}} reports a fire. The doors are being opened.",
+                    "translations": {
+                      "fr": "{{trigger.deviceName}} signale un incendie. Les portes s’ouvrent.",
+                      "ar": "{{trigger.deviceName}} يبلغ عن حريق. يجري فتح الأبواب."
+                    }
+                  }
+                },
+                "priority": "critical",
+                "onFailure": "continue"
+              }
+            ],
+            "edges": []
+          }
+        ]
+      }
+    ],
+    "edges": [],
+    "safety": "${safety}"
+  }
+}

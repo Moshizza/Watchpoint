@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Watchpoint.Automations.Contracts;
 using Watchpoint.Automations.Internal.Document;
+using Watchpoint.Commands.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -330,6 +331,15 @@ internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRight
             {
                 problems.Add(Fields.Error(AutomationErrors.IdentityMissingRights, step.Path, ("identity", identity), ("permission", permission.Value), ("count", 0), ("devices", Array.Empty<string>())));
             }
+        }
+
+        // The command service refuses a larger group as a whole: no device would do anything.
+        if (step.Target is CommandTarget.Several && devices.Count > CommandTargetSpec.MaxDevices)
+        {
+            problems.Add(Fields.Error(CommandErrors.GroupTooLargeCode, step.Path + "/target", ("max", CommandTargetSpec.MaxDevices), ("count", devices.Count)) with
+            {
+                Severity = certain ? ProblemSeverity.Error : ProblemSeverity.Warning,
+            });
         }
 
         // Which devices a placeholder gives is known in a run only: then a right on some of them can be enough.

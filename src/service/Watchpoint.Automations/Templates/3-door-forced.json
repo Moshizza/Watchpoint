@@ -1,0 +1,179 @@
+{
+  "key": "door-forced",
+  "name": {
+    "default": "Door forced: tell the guard",
+    "translations": {
+      "fr": "Porte forcée : prévenir le gardien",
+      "ar": "باب مخلوع: إبلاغ الحارس"
+    }
+  },
+  "description": {
+    "default": "When a door of the place is forced, a message goes out and somebody is asked to go there. When nobody says yes in time, an alarm is raised.",
+    "translations": {
+      "fr": "Quand une porte du lieu est forcée, un message part et on demande à quelqu’un d’y aller. Si personne ne dit oui à temps, une alarme est déclenchée.",
+      "ar": "عندما يُخلع باب في المكان تُرسل رسالة ويُطلب من شخص الذهاب إليه. وإذا لم يوافق أحد في الوقت المحدد يُطلق إنذار."
+    }
+  },
+  "notes": [],
+  "asks": [
+    {
+      "name": "location",
+      "kind": "location",
+      "label": {
+        "default": "Building or area whose doors are watched",
+        "translations": {
+          "fr": "Bâtiment ou zone dont les portes sont surveillées",
+          "ar": "المبنى أو المنطقة التي تُراقب أبوابها"
+        }
+      }
+    },
+    {
+      "name": "people",
+      "kind": "people",
+      "label": {
+        "default": "Who gets the message",
+        "translations": {
+          "fr": "Qui reçoit le message",
+          "ar": "من يستلم الرسالة"
+        }
+      }
+    },
+    {
+      "name": "guards",
+      "kind": "audience",
+      "label": {
+        "default": "Who is asked to go there",
+        "translations": {
+          "fr": "À qui on demande d’y aller",
+          "ar": "من يُطلب منه الذهاب"
+        }
+      }
+    },
+    {
+      "name": "patience",
+      "kind": "duration",
+      "default": "PT2M",
+      "min": "PT10S",
+      "max": "PT1H",
+      "label": {
+        "default": "How long to wait for an answer",
+        "translations": {
+          "fr": "Durée d’attente d’une réponse",
+          "ar": "مدة انتظار الإجابة"
+        }
+      }
+    }
+  ],
+  "document": {
+    "identity": "${identity}",
+    "location": "${location}",
+    "trigger": {
+      "kind": "event",
+      "events": [
+        "doorPosition.forced"
+      ],
+      "scope": {
+        "locationsSubtree": [
+          "${location}"
+        ],
+        "types": [
+          "ac.door"
+        ]
+      }
+    },
+    "concurrency": {
+      "policy": "skipIfRunning",
+      "key": "{{trigger.device}}"
+    },
+    "nodes": [
+      {
+        "id": "tell",
+        "type": "notify",
+        "recipients": "${people}",
+        "subject": {
+          "$text": {
+            "default": "Door forced",
+            "translations": {
+              "fr": "Porte forcée",
+              "ar": "باب مخلوع"
+            }
+          }
+        },
+        "text": {
+          "$text": {
+            "default": "{{trigger.deviceName}} was forced.",
+            "translations": {
+              "fr": "{{trigger.deviceName}} a été forcée.",
+              "ar": "تم خلع {{trigger.deviceName}}."
+            }
+          }
+        },
+        "priority": "high",
+        "onFailure": "continue"
+      },
+      {
+        "id": "go",
+        "type": "askOperator",
+        "audience": "${guards}",
+        "kind": "confirm",
+        "text": {
+          "default": "{{trigger.deviceName}} was forced. Do you go there?",
+          "translations": {
+            "fr": "{{trigger.deviceName}} a été forcée. Y allez-vous ?",
+            "ar": "تم خلع {{trigger.deviceName}}. هل ستذهب إلى هناك؟"
+          }
+        },
+        "timeout": "${patience}",
+        "default": "no"
+      },
+      {
+        "id": "goes",
+        "type": "if",
+        "condition": "steps.go.answer == 'yes'"
+      },
+      {
+        "id": "seen",
+        "type": "end",
+        "status": "succeeded"
+      },
+      {
+        "id": "nobody",
+        "type": "raiseAlarm",
+        "deviceId": "{{trigger.device}}",
+        "text": {
+          "$text": {
+            "default": "Nobody goes to the forced door {{trigger.deviceName}}",
+            "translations": {
+              "fr": "Personne ne va à la porte forcée {{trigger.deviceName}}",
+              "ar": "لا أحد يذهب إلى الباب المخلوع {{trigger.deviceName}}"
+            }
+          }
+        },
+        "priority": 100
+      }
+    ],
+    "edges": [
+      {
+        "from": "tell",
+        "to": "go"
+      },
+      {
+        "from": "go",
+        "to": "goes"
+      },
+      {
+        "from": "goes",
+        "to": "seen",
+        "branch": "then"
+      },
+      {
+        "from": "goes",
+        "to": "nobody",
+        "branch": "else"
+      }
+    ],
+    "limits": {
+      "maxDuration": "PT2H"
+    }
+  }
+}

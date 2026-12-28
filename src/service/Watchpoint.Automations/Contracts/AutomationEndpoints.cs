@@ -11,6 +11,7 @@ using Watchpoint.Automations.Internal.Control;
 using Watchpoint.Automations.Internal.Document;
 using Watchpoint.Automations.Internal.Engine;
 using Watchpoint.Automations.Internal.History;
+using Watchpoint.Automations.Internal.Templates;
 using Watchpoint.Automations.Internal.Trial;
 using Watchpoint.Automations.Internal.Storage;
 using Watchpoint.Automations.Internal.Triggers;
@@ -74,6 +75,8 @@ public static class AutomationEndpoints
             .WithSummary("Go through an automation, published or not, without doing anything");
         automations.MapPost("/hooks/{id:guid}", TakeHookAsync).AllowAnonymous().WithMetadata(new RequestSizeLimitAttribute(AutomationHooks.MaxBody)).Produces(StatusCodes.Status202Accepted).WithName("Automations_Hook")
             .WithSummary("Start an automation from another system (signature validated)");
+        endpoints.MapGet("/api/v1/automation-templates", () => ApiResults.Ok(AutomationTemplates.All)).RequirePermission(AutomationPermissions.ConfigEdit).ConfigurationEndpoint()
+            .Produces<IReadOnlyList<AutomationTemplate>>().WithTags("Automations").WithName("AutomationTemplates_List").WithSummary("The templates an automation can be made from");
         var runs = endpoints.MapGroup("/api/v1/automation-runs").WithTags("Automations");
         runs.MapGet("/", ListRunsAsync).RequirePermission(AutomationPermissions.View).WithPaging().OperationRead().Produces<PageDto<AutomationRunDto>>().WithName("AutomationRuns_List").WithSummary("Runs and starts that did not run, the newest first");
         runs.MapGet("/{id:guid}", GetRunAsync).RequirePermission(AutomationPermissions.View).OperationRead().Produces<RunDetailDto>().WithName("AutomationRuns_Get").WithSummary("A run with its steps");

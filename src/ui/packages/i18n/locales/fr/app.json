@@ -4877,6 +4877,30 @@
           "unfinished": "Essai : étape {number}, non terminée{times, plural, one {} other {, # fois}}"
         },
         "eventsUnread": "Les événements passés ne peuvent pas être lus : {reason}"
+      },
+      "templates": {
+        "open": "À partir d’un modèle",
+        "title": "Automatisations à partir d’un modèle",
+        "none": "Il n’y a pas de modèle.",
+        "choose": "Utiliser ce modèle",
+        "back": "Autres modèles",
+        "rights": "Elle est créée dans le brouillon, désactivée. Elle ne peut faire que ce que son utilisateur de script peut faire, quel que soit son auteur.",
+        "name": "Nom",
+        "identity": "Utilisateur de script",
+        "notes": "Bon à savoir",
+        "answer": "Veuillez choisir",
+        "missing": "Il manque encore : {names}",
+        "check": "Vérifier",
+        "again": "Changer les réponses",
+        "make": "Créer l’automatisation",
+        "checking": "Vérification…",
+        "good": "Rien ne s’y oppose. Activez-la dans l’éditeur après l’avoir essayée.",
+        "problems": "Elle peut être créée, mais pas activée et publiée ainsi :",
+        "warnings": "Regardez ceci avant de l’activer :",
+        "unchecked": "Elle n’a pas pu être vérifiée : {reason}",
+        "yes": "Oui",
+        "no": "Non",
+        "nobody": "Personne n’est choisi"
       }
     }
   },

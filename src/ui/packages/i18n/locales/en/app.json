@@ -4877,6 +4877,30 @@
           "unfinished": "Test: step {number}, not finished{times, plural, one {} other {, # times}}"
         },
         "eventsUnread": "The events of the past cannot be read: {reason}"
+      },
+      "templates": {
+        "open": "From a template",
+        "title": "Automations from a template",
+        "none": "There are no templates.",
+        "choose": "Use this template",
+        "back": "Other templates",
+        "rights": "It is made in the draft and switched off. It can do only what its script user may do, whoever makes it.",
+        "name": "Name",
+        "identity": "Script user",
+        "notes": "Good to know",
+        "answer": "Please choose",
+        "missing": "Still to answer: {names}",
+        "check": "Check",
+        "again": "Change the answers",
+        "make": "Make the automation",
+        "checking": "Is being checked…",
+        "good": "Nothing stands against it. Switch it on in the editor when you have tried it out.",
+        "problems": "It can be made, but not be switched on and published like this:",
+        "warnings": "Look at this before you switch it on:",
+        "unchecked": "It could not be checked: {reason}",
+        "yes": "Yes",
+        "no": "No",
+        "nobody": "Nobody chosen"
       }
     }
   },

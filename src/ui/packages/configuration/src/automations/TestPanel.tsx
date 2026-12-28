@@ -258,6 +258,26 @@ function Outcome(props: { run: TestRun; document: AutomationDocument }) {
   );
 }
 
+/** What the service finds wrong with an automation, each at its step. */
+export function ProblemList(props: { problems: TestAnswer['problems']; document: AutomationDocument }) {
+  const codeText = useCodeText();
+  const typeText = useStepType();
+  return (
+    <ul className="list-disc ps-5">
+      {props.problems.map((problem, at) => {
+        const step = /^\/nodes\/(\d+)/.exec(problem.path ?? '')?.[1];
+        const node = step === undefined ? undefined : (props.document['nodes'] as unknown[])[Number(step)];
+        return (
+          <li key={at}>
+            {isMembers(node) ? `${typeText(textOf(node['type']))} (${textOf(node['id'])}): ` : ''}
+            {codeText(problem.code, problem.args)}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /** An answer and the document it is about. */
 export interface Tested {
   document: AutomationDocument;
@@ -277,7 +297,6 @@ export function TestPanel(props: {
   const { culture } = useCulture();
   const timeZone = useUserTimeZone();
   const errorText = useErrorText();
-  const codeText = useCodeText();
   const eventTitle = useEventTitle();
   const typeText = useStepType();
   const { api } = useOperation();
@@ -502,18 +521,7 @@ export function TestPanel(props: {
                       : 'config.automations.test.warnings',
                   )}
                 </p>
-                <ul className="list-disc ps-5">
-                  {tested.answer.problems.map((problem, at) => {
-                    const step = /^\/nodes\/(\d+)/.exec(problem.path ?? '')?.[1];
-                    const node = step === undefined ? undefined : (tested.document['nodes'] as unknown[])[Number(step)];
-                    return (
-                      <li key={at}>
-                        {isMembers(node) ? `${typeText(textOf(node['type']))} (${textOf(node['id'])}): ` : ''}
-                        {codeText(problem.code, problem.args)}
-                      </li>
-                    );
-                  })}
-                </ul>
+                <ProblemList problems={tested.answer.problems} document={tested.document} />
               </>
             )}
             {tested.answer.run === null ? null : <Outcome run={tested.answer.run} document={tested.document} />}
