@@ -4613,5 +4613,24 @@
     "notInView": "hors de la vue",
     "alarms": "{count, plural, one {# alarme} other {# alarmes}}",
     "faults": "{count, plural, one {# défaut} other {# défauts}}"
+  },
+  "video": {
+    "title": "Vidéo",
+    "live": "Vidéo en direct de {camera}",
+    "connecting": "Connexion…",
+    "waiting": "Nouvelle tentative…",
+    "retry": "Réessayer",
+    "transport": {
+      "webrtc": "Direct",
+      "mse": "Direct, avec un léger retard"
+    },
+    "causes": {
+      "interrupted": "La vidéo a été interrompue.",
+      "still": "L’image s’est figée.",
+      "rightLost": "Vous n’avez plus le droit de regarder cette caméra.",
+      "signedOut": "Vous avez été déconnecté.",
+      "cameraGone": "Cette caméra a été supprimée ou est désactivée dans Watchpoint.",
+      "failed": "La vidéo ne peut pas être affichée."
+    }
   }
 }
