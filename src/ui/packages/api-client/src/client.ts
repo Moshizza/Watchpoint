@@ -29,6 +29,8 @@ export interface RequestInitLite {
   anonymous?: boolean;
   /** Gives the request up; it then fails like one without an answer. */
   signal?: AbortSignal;
+  /** The request goes on when the page is closed: for a last word, at most 64 KB. */
+  keepalive?: boolean;
 }
 
 /** The answer of {@link ApiClient.send}: a 2xx status with its body and headers (failures throw `ApiError`). */
@@ -201,6 +203,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         headers,
         ...(body === undefined ? {} : { body }),
         ...(init.signal === undefined ? {} : { signal: init.signal }),
+        ...(init.keepalive === true ? { keepalive: true } : {}),
       }),
     );
   };

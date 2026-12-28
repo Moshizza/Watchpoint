@@ -43,6 +43,16 @@ describe('api client', () => {
     },
   );
 
+  it('UIF-U-209 a request can outlive the page that made it, also when it is sent again after a refresh', async () => {
+    const transport = scriptedTransport(problem(401, 'identity.token.expired'), json({}), json({}));
+    const api = createApiClient({ baseUrl, auth: fakeAuth(), language: () => 'en', fetch: transport.fetch });
+
+    await api.send('DELETE', '/api/v1/config/locks/l1', { keepalive: true });
+    await api.send('DELETE', '/api/v1/config/locks/l1');
+
+    expect(transport.requests.map((r) => r.keepalive)).toEqual([true, true, false]);
+  });
+
   it('UIC-U-005 Authorization and Accept-Language headers are added', async () => {
     const transport = scriptedTransport(json({ items: [] }));
     const api = createApiClient({ baseUrl, auth: fakeAuth(), language: () => 'fr', fetch: transport.fetch });
