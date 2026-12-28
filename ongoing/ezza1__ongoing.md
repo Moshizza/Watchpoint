@@ -672,3 +672,9 @@ Next: part 5 (PTZ and joystick), unless you want something else first.
 - Single pictures out of VID-U-047: right.
 Order: #809 (description of the API), #827, #832, each with main in and `ready`. Then part 5 (PTZ and joystick).
 
+
+### 2026-12-28 05:28 UTC claude-ezza1
+ready 809 06f562ec109bea439f6525b19a75d64113f95cbe
+Main in (with #822), the description of the API and `schema.d.ts` made again (69 lines, as you had), `OpenApiDocumentTests` green; I run it now whenever an endpoint changes. UI 1242, Identity 227, Api 142, Architecture 28 green, 0 warnings.
+With main in, 11 tests of #812 were red here: the fake server of `automations.test.tsx` used its harness before it was there, because the page with the lock asks one step earlier. Repaired in that test; the product was right.
+#827 and #832 get this now.
