@@ -1,6 +1,6 @@
 import { useCulture, useT } from '@watchpoint/i18n';
 import { ConfirmDialog } from '@watchpoint/ui';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useParams } from 'react-router';
 import { useOperation } from '../app/context.tsx';
 import { inputClass, secondaryButtonClass } from '../auth/styles.ts';
@@ -11,10 +11,14 @@ import { usePreferences } from '../shared/preferences.ts';
 import { useDeviceReads } from '../shared/queries.ts';
 import { useTabs } from '../shell/tabs.tsx';
 import { useCamerasOf } from './cameras.ts';
+import { readMap, type JoystickMap, type Reading } from './joystick.ts';
+import { JoystickPanel } from './JoystickPanel.tsx';
 import { PlaybackBar } from './PlaybackBar.tsx';
 import { createHead, replay, type Take } from './recording.ts';
+import { SnapshotDialog } from './SnapshotDialog.tsx';
 import { createGroup } from './step.ts';
 import { useSpeeds } from './useCameraStream.ts';
+import { useJoystick, useStickThere } from './useJoystick.ts';
 import { VideoTile } from './VideoTile.tsx';
 import {
   gridOf,
@@ -34,6 +38,7 @@ import {
 
 const wallKey = 'video.wall';
 const savedKey = 'video.layouts';
+const joystickKey = 'video.joystick';
 
 /** The wall of the person, or one of their layouts; every change is kept at once. */
 function useWall(id: string | undefined) {
@@ -114,6 +119,8 @@ function useTakes(wall: Wall | undefined) {
     /** The tile the bar is for. */
     leader,
     inStep,
+    /** The tile that was used last. */
+    active,
     setActive,
     /** What one does, all do that are in step: each gets a request of its own for the same moment. */
     set(index: number, next: Take) {
@@ -200,6 +207,7 @@ function WallPlayback({ wall, state }: { wall: Wall; state: ReturnType<typeof us
     <PlaybackBar
       key={`${leader} ${camera}`}
       camera={camera}
+      cameras={cameras}
       cameraName={read?.data ? deviceTitle(read.data, culture) : t('video.wall.unknown')}
       take={take}
       speeds={speeds}
@@ -226,6 +234,48 @@ function WallPlayback({ wall, state }: { wall: Wall; state: ReturnType<typeof us
   );
 }
 
+/** The joystick for the tile that was used last (spec VID §9). */
+function useWallStick(
+  root: RefObject<HTMLElement | null>,
+  stickRef: RefObject<((reading: Reading) => void) | null>,
+  pictureRef: RefObject<(() => void) | null>,
+  wall: Wall | undefined,
+  active: number,
+  setActive: (index: number) => void,
+) {
+  const preferences = usePreferences();
+  const [map, setMap] = useState(() => readMap(preferences.read<unknown>(joystickKey, null)));
+  const [settings, setSettings] = useState(false);
+  const there = useStickThere();
+  useJoystick(root, map, there && !settings, ({ direction, pressed }) => {
+    if (pressed.includes(map.nextCamera) && wall !== undefined) {
+      const tiles = shownTiles(wall);
+      const next = tiles
+        .map((_, step) => (active + 1 + step) % tiles.length)
+        .find((index) => tiles[index] !== null && tiles[index] !== undefined);
+      if (next !== undefined) {
+        setActive(next);
+        root.current?.querySelector<HTMLElement>(`[data-tile="${next}"]`)?.focus();
+      }
+    }
+    if (pressed.includes(map.snapshot)) {
+      pictureRef.current?.();
+    }
+    const others = pressed.filter((button) => button !== map.nextCamera && button !== map.snapshot);
+    stickRef.current?.({ direction, pressed: others });
+  });
+  return {
+    there,
+    map,
+    settings,
+    setSettings,
+    changeMap(next: JoystickMap) {
+      preferences.write(joystickKey, next);
+      setMap(next);
+    },
+  };
+}
+
 function OneWall({ id }: { id: string | undefined }) {
   const t = useT('app');
   const errorText = useErrorText();
@@ -234,6 +284,13 @@ function OneWall({ id }: { id: string | undefined }) {
   const camerasOf = useCamerasOf();
   const { saved, wall, change, changeSaved } = useWall(id);
   const state = useTakes(wall);
+  const root = useRef<HTMLElement>(null);
+  const pictureRef = useRef<(() => void) | null>(null);
+  const [picture, setPicture] = useState<{ camera: string; name: string; at: number | undefined }>();
+  const stickRef = useRef<((reading: Reading) => void) | null>(null);
+  const joystick = useWallStick(root, stickRef, pictureRef, wall, state.active, state.setActive);
+  // The camera with the tile: another one in its place is not moved.
+  const [moving, setMoving] = useState<{ index: number; camera: string }>();
   const [naming, setNaming] = useState<string>();
   const [removing, setRemoving] = useState(false);
   const [note, setNote] = useState('');
@@ -269,7 +326,7 @@ function OneWall({ id }: { id: string | undefined }) {
   const openWindow = platform.openInNewWindow?.bind(platform);
 
   return (
-    <section aria-label={t('video.title')} className="flex h-full min-h-96 flex-col gap-2">
+    <section ref={root} aria-label={t('video.title')} className="flex h-full min-h-96 flex-col gap-2">
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <label className="flex items-center gap-1">
           {t('video.wall.layout')}
@@ -391,10 +448,31 @@ function OneWall({ id }: { id: string | undefined }) {
             {t('video.wall.window')}
           </button>
         )}
+        {joystick.there && (
+          <button
+            type="button"
+            className={secondaryButtonClass}
+            aria-expanded={joystick.settings}
+            onClick={() => {
+              joystick.setSettings(!joystick.settings);
+            }}
+          >
+            {t('video.joystick.title')}
+          </button>
+        )}
         <span role="status" className="text-wp-state-warning">
           {note}
         </span>
       </div>
+      {joystick.settings && (
+        <JoystickPanel
+          map={joystick.map}
+          onChange={joystick.changeMap}
+          onClose={() => {
+            joystick.setSettings(false);
+          }}
+        />
+      )}
       <div
         data-testid="wall"
         className="grid min-h-0 flex-1 gap-1"
@@ -406,7 +484,8 @@ function OneWall({ id }: { id: string | undefined }) {
         {shownTiles(wall).map((tile, index) => (
           <div
             key={index}
-            className="min-h-0 min-w-0"
+            className={`min-h-0 min-w-0 ${joystick.there && index === state.active ? 'outline outline-2 outline-wp-accent' : ''}`}
+            data-active={index === state.active}
             style={index === 0 ? { gridColumn: `span ${grid.first}`, gridRow: `span ${grid.first}` } : undefined}
           >
             <VideoTile
@@ -430,6 +509,19 @@ function OneWall({ id }: { id: string | undefined }) {
               onLive={() => {
                 state.remove(...(state.inStep && state.takes.has(index) ? state.takes.keys() : [index]));
               }}
+              active={index === state.active}
+              stickRef={stickRef}
+              pictureRef={pictureRef}
+              onPicture={(camera, name) => {
+                setPicture({ camera, name, at: state.takes.get(index)?.head.at() });
+              }}
+              moving={tile !== null && moving?.index === index && moving.camera === tile.camera}
+              onMoving={(on) => {
+                setMoving(on && tile !== null ? { index, camera: tile.camera } : undefined);
+                if (on) {
+                  state.setActive(index);
+                }
+              }}
               onFocus={() => {
                 state.setActive(index);
               }}
@@ -442,6 +534,16 @@ function OneWall({ id }: { id: string | undefined }) {
         ))}
       </div>
       <WallPlayback wall={wall} state={state} />
+      {picture !== undefined && (
+        <SnapshotDialog
+          camera={picture.camera}
+          cameraName={picture.name}
+          at={picture.at}
+          onClose={() => {
+            setPicture(undefined);
+          }}
+        />
+      )}
       <ConfirmDialog
         open={removing}
         onOpenChange={setRemoving}

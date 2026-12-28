@@ -5,6 +5,7 @@ import { deviceTitle } from '../shared/names.ts';
 import { useDevice } from '../shared/queries.ts';
 import { LinkedVideo } from './LinkedVideo.tsx';
 import { CameraPlayback } from './CameraPlayback.tsx';
+import { ExportsPage } from './ExportsPage.tsx';
 import { VideoWall } from './VideoWall.tsx';
 
 /** The device page "Video" tab of a camera. */
@@ -27,6 +28,7 @@ export const videoExtension: OperationExtension = {
   id: 'video',
   routes: [
     { path: 'video', element: <VideoWall key="own" /> },
+    { path: 'video/exports', element: <ExportsPage /> },
     { path: 'video/:id', element: <VideoWall /> },
   ],
   screens: [
@@ -36,8 +38,19 @@ export const videoExtension: OperationExtension = {
       path: '/video',
       permitted: (codes) => codes.includes(operationPermissions.videoLive),
     },
+    {
+      id: 'videoExports',
+      labelKey: 'video.export.list',
+      path: '/video/exports',
+      permitted: (codes) => codes.includes(operationPermissions.videoExport),
+    },
   ],
-  tabTitle: (path, t) => (path === '/video' || path.startsWith('/video/') ? t('video.title') : undefined),
+  tabTitle: (path, t) =>
+    path === '/video/exports'
+      ? t('video.export.list')
+      : path === '/video' || path.startsWith('/video/')
+        ? t('video.title')
+        : undefined,
   deviceContext: (deviceId, moment) => <LinkedVideo deviceId={deviceId} moment={moment} />,
   deviceTabs: [
     {

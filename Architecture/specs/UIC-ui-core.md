@@ -25,6 +25,7 @@ Not in scope: feature screens (UIO, UIF), Electron main process (DSK), mobile sc
 | `model` | none (types + pure functions); generated document types from `wptypes gen-ts` |
 | `i18n` | `i18next`, `react-i18next`, `i18next-icu`, `intl-messageformat` (BSD-3) |
 | `ui` | `react`, `react-dom`, Radix primitives, `tailwindcss` (v4), `class-variance-authority` (Apache-2), `lucide-react` (ISC), `@tanstack/react-table`, `@tanstack/react-virtual`, `@tanstack/react-query`, `react-hook-form`, `sonner` |
+| `configuration` | `@xyflow/react`, `@dagrejs/dagre` (both only with the drawing of an automation, AUT §9) |
 | `testing` | `vitest`, `@testing-library/react`, `@testing-library/user-event`, `msw`, `happy-dom` |
 
 ## 3. Workspace (T0.08)

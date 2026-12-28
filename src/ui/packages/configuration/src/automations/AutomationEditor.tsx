@@ -36,7 +36,8 @@ import {
 } from './parts.tsx';
 import { useAutomationModel, useIdentities } from './queries.ts';
 import { PlaceholderText } from './PlaceholderText.tsx';
-import { StepsEditor } from './StepsEditor.tsx';
+import { StepsSection } from './StepsSection.tsx';
+import { useHistory } from './useHistory.ts';
 import { CommandResultForm, MaintenanceForm, ScheduleForm, WebhookSecret } from './TriggerParts.tsx';
 
 const has = (list: readonly string[], word: string) => list.includes(word);
@@ -523,7 +524,9 @@ function RunningForm(props: { parts: EditorParts }) {
 
 function AutomationForm(props: { parts: EditorParts; isNew: boolean }) {
   const t = useT('app');
-  const { parts } = props;
+  const history = useHistory(props.parts.value, props.parts.setValue);
+  // Every change of this form can be undone.
+  const parts: EditorParts = { ...props.parts, setValue: history.change };
   const document = parts.value;
   const { env } = useAutomationModel(document);
 
@@ -531,7 +534,7 @@ function AutomationForm(props: { parts: EditorParts; isNew: boolean }) {
   const empty = Object.keys(document).length === 0;
   useEffect(() => {
     if (props.isNew && empty) {
-      parts.setValue(newAutomation());
+      props.parts.setValue(newAutomation());
     }
     // Only an empty new document is filled.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -598,7 +601,8 @@ function AutomationForm(props: { parts: EditorParts; isNew: boolean }) {
       </EditorSection>
       <EditorSection title={t('config.automations.sections.steps')} testId="automation-steps">
         <FieldProblems messages={[...parts.messagesAt('/nodes'), ...parts.messagesUnder('/edges')]} />
-        <StepsEditor
+        <StepsSection
+          history={history}
           flow={document}
           pointer=""
           parts={parts}
