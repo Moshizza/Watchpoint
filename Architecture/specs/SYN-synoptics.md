@@ -246,7 +246,7 @@ An image of a plan is a `synoptic.plan` or a `synoptic.symbol`, its background a
 - Blink via a single shared animation (opacity 1 ↔ 0.3 at 1 Hz, disabled with
   `prefers-reduced-motion`: replaced by a thick outline).
 - **State without colour**: the symbol of a device, and the icon a rule puts in its place, has a sign on its ring: alarm
-  (exclamation in a circle), fault (in a triangle), warning (i), maintenance (wrench), disabled (barred), offline (power
+  (exclamation in a circle, the only one that is filled), fault (in a triangle), warning (i), maintenance (wrench), disabled (barred), offline (power
   off); nothing when it is normal, a dashed ring when it is not known. Seen from afar a sign stays 16 pixels large on the
   screen, but never larger than its symbol. The list beside the plan says the state in words.
 - Unavailable devices (deleted, out of scope): out of scope → hidden; deleted → grey dashed

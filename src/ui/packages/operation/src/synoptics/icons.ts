@@ -138,8 +138,12 @@ const scheme = 'icon:';
 /** Names an icon in a colour as `createPictures` takes it. */
 export const iconPath = (name: string, colour: string) => `${scheme}${name}/${colour}`;
 
-/** The same on a disc of another colour, in one picture: many are drawn at once. */
-export const signPath = (name: string, colour: string, under: string) => `${iconPath(name, colour)}|${under}`;
+/**
+ * The same on a disc of another colour, in one picture: many are drawn at once. A full one, for an icon in a circle, has the
+ * circle filled with its colour, and what is in it in the other.
+ */
+export const signPath = (name: string, colour: string, under: string, full = false) =>
+  `${iconPath(name, colour)}|${under}${full ? '|full' : ''}`;
 
 export const isIconPath = (path: string) => path.startsWith(scheme);
 export const isSignPath = (path: string) => isIconPath(path) && path.includes('|');
@@ -155,9 +159,9 @@ export function iconSource(path: string): string | undefined {
     return undefined;
   }
   // What a plan has as a colour may be anything.
-  const [colour = '', under] = path.slice(end + 1).split('|');
+  const [colour = '', under, full] = path.slice(end + 1).split('|');
   const checked = (value: string) => (/^[#\w\s(),.%/-]+$/.test(value) ? value : '#888888');
-  const color = checked(colour);
+  const color = checked(full === undefined ? colour : (under ?? ''));
   // Larger than on the plan, so that it stays sharp when that is enlarged.
   const host = document.createElement('div');
   const root = createRoot(host);
@@ -166,9 +170,11 @@ export function iconSource(path: string): string | undefined {
   });
   const source = host.innerHTML;
   root.unmount();
-  return under === undefined
-    ? source
-    : source
-        .replace('viewBox="0 0 24 24"', 'viewBox="-2 -2 28 28"')
-        .replace('>', `><circle cx="12" cy="12" r="14" fill="${checked(under)}" stroke="none"/>`);
+  if (under === undefined) {
+    return source;
+  }
+  const filled = checked(colour);
+  return (full === undefined ? source : source.replace('<circle ', `<circle fill="${filled}" stroke="${filled}" `))
+    .replace('viewBox="0 0 24 24"', 'viewBox="-2 -2 28 28"')
+    .replace('>', `><circle cx="12" cy="12" r="14" fill="${checked(under)}" stroke="none"/>`);
 }

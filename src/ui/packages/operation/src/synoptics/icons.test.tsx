@@ -39,6 +39,16 @@ describe('the icons of plans', () => {
     expect(iconSource(signPath('ban', '#ff0000', '"><script>'))).not.toContain('<script');
   });
 
+  it('SYN-U-369 fills the sign of an alarm with its colour, and no other', () => {
+    const alarm = iconSource(signPath('circle-alert', '#ff0000', '#ffffff', true)) ?? '';
+    // The disc of the surface round it, the circle full of the colour, and what is in it in the colour of the surface.
+    expect(alarm).toContain('stroke="#ffffff"');
+    expect(alarm).toMatch(
+      /><circle [^>]*r="14" fill="#ffffff"[^>]*\/><circle fill="#ff0000" stroke="#ff0000" [^>]*r="10"/,
+    );
+    expect(iconSource(signPath('info', '#ff0000', '#ffffff'))).not.toContain('fill="#ff0000"');
+  });
+
   it('SYN-U-362 is a picture also when the plan asks for it while the page is being drawn', async () => {
     const shown: string[] = [];
     vi.stubGlobal(
