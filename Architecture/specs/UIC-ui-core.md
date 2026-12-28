@@ -98,6 +98,7 @@ export interface LiveClient {
   start(): Promise<void>;
   stop(): Promise<void>;
   subscribe<TItem, TDelta>(topic: string, filter: unknown, handlers: SubscriptionHandlers<TItem, TDelta>): LiveSubscription;
+  pause(topics: readonly string[]): void; resume(): void;
   status: LiveStatus;
   serverTimeOffsetMs: number;             // from Ping
   outOfOrderResyncs: number;              // diagnostics: fresh snapshots asked for after an out-of-order delta
@@ -121,7 +122,10 @@ Behaviour:
   (`RenewToken`), so an app may call it on every change of the session. Another session replaces the connection and closes
   the one before. After a first connect that failed, `start()` makes a new one.
 - `createSessionLive` runs the live client for an app: started with the session, stopped with it, and a first connection that
-  failed is tried again every 5 s; until then the status is `disconnected`.
+  failed is tried again every 5 s; until then the status is `disconnected`. `onTooMany` says that the session has the most live
+  connections it may have (409, API §8.7).
+- `pause(topics)` ends the subscriptions of these topics on the server until `resume()`, also those opened in the meantime:
+  `onResync('paused')`, then a fresh snapshot afterwards (WEB §6: a hidden tab).
 - On reconnect, re-subscribes every active subscription with `ResumeFrom = lastSequence`.
 - Ignores deltas with sequence ≤ the last snapshot; one ≤ the last applied delta was overtaken, so the client subscribes
   again for a fresh snapshot, with a back-off (API §8.4, T1.25d). Applies snapshot chunks in order; on `Resync`,
@@ -153,6 +157,7 @@ export function useAggregates(scopes: readonly AggregateScope[]): ReadonlyMap<st
 export interface AuthProvider {
   getAccessToken(): Promise<string | undefined>;           // refreshes if expiring within 60 s
   refresh(): Promise<boolean>;
+  resume(): Promise<boolean>;                              // the start of the app: goes on with the session of before
   signIn(login: string, password: string): Promise<SignInResult>;
   signOut(): Promise<void>;
   session: SessionInfo | undefined;                         // user, session id, client kind, expiry
@@ -183,7 +188,7 @@ export function createAuthProvider(api: ApiClient, store: PlatformTokenStore, cl
 
 ### 7.1 Implementation notes (T1.21)
 
-- **Auth** (§6) lives in `@watchpoint/api-client` (`createAuthProvider`, `createApiWithAuth` builds the client and the provider together, since each needs the other). It adds `verifyMfa`, `beginMfaEnrolment` with `completeMfaEnrolment`, and `changePassword` to finish the `mfa`, `mfaEnrolment` and `changePassword` sign-in outcomes. The refresh token is persisted through `PlatformTokenStore` for `desktop` and `mobile` clients only; the web client never has it: it refreshes with its cookie and the value of `csrfToken` in `X-Watchpoint-Csrf`, and once more after 250 ms when another tab was first (`identity.refresh.superseded`). A refresh answered 5xx (e.g. the node cannot reach the database, IDN §6.2) keeps the session: the access token still opens the operation side until it ends, and the refresh token works again afterwards; any other failure signs out.
+- **Auth** (§6) lives in `@watchpoint/api-client` (`createAuthProvider`, `createApiWithAuth` builds the client and the provider together, since each needs the other). It adds `verifyMfa`, `beginMfaEnrolment` with `completeMfaEnrolment`, and `changePassword` to finish the `mfa`, `mfaEnrolment` and `changePassword` sign-in outcomes. The refresh token is persisted through `PlatformTokenStore` for `desktop` and `mobile` clients only; the web client never has it: it refreshes with its cookie and the value of `csrfToken` in `X-Watchpoint-Csrf`, and once more after 250 ms when another tab was first (`identity.refresh.superseded`). Only an answer that says no signs out. No answer (also none within 30 s), 408, 429, 5xx (e.g. the node cannot reach the database, IDN §6.2) and `superseded` keep the session: the access token still opens the operation side until it ends, and the refresh is tried again. `resume()` is for the start of the app: after `superseded` it asks again every 2 s for 12 s (IDN §6.3).
 - **Generated API types** come from `scripts/gen-api.mjs` (`pnpm gen:api`): `src/generated/schema.d.ts` (openapi-typescript) and `src/generated/idempotent.ts` (operations marked `x-wp-idempotent`). The server marks the endpoints with `.Idempotent()` or `.Repeatable()` (API §5.5).
 - The OpenAPI document describes request bodies only (responses are "OK" without a schema), so the entity DTOs of `@watchpoint/model` (`Location`, `Device`, `Server`, `Tag`, `DeviceState`…) are written by hand after the registry and state contracts; the type documents come from `pnpm gen:types` (`wptypes gen-ts`) into `packages/model/src/generated/`.
 - **Live wire format**: hub messages are MessagePack maps with PascalCase names (`SubscriptionId`, `Chunk`, `ItemsMsgPack`…); the items inside `ItemsMsgPack` are positional arrays (`[Key(n)]` records) decoded by `@watchpoint/live` (`decode.ts`). `onClosing` in `LiveClientOptions` receives the terminal reasons (`sessionRevoked`, `maintenance`).

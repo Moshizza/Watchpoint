@@ -75,20 +75,29 @@ public sealed class ApiIntegrationTests(ApiNodeFixture node) : IClassFixture<Api
         var signed = JsonNode.Parse(await signIn.Content.ReadAsStringAsync(Ct))!;
         signed["idleLock"]!.ToJsonString().ShouldBe("""{"seconds":900,"password":true}""");
 
-        // The policy changes: the next refresh and /me say so.
-        using var patch = new HttpRequestMessage(HttpMethod.Patch, $"api/v1/users/{user["id"]}")
+        async Task PolicyAsync(int idleLockMinutes)
         {
-            Content = JsonContent.Create(new { sessionPolicy = new { maxConcurrentSessions = 1, idleLockMinutes = 2, maxSessionLengthMinutes = 600 } }),
-        };
-        patch.Headers.TryAddWithoutValidation("If-Match", $"\"{(await admin.GetFromJsonAsync<JsonObject>($"api/v1/users/{user["id"]}", Ct))!["version"]}\"");
-        using var patched = await admin.SendAsync(patch, Ct);
-        patched.IsSuccessStatusCode.ShouldBeTrue(await patched.Content.ReadAsStringAsync(Ct));
+            using var patch = new HttpRequestMessage(HttpMethod.Patch, $"api/v1/users/{user["id"]}")
+            {
+                Content = JsonContent.Create(new { sessionPolicy = new { maxConcurrentSessions = 1, idleLockMinutes, maxSessionLengthMinutes = 600 } }),
+            };
+            patch.Headers.TryAddWithoutValidation("If-Match", $"\"{(await admin.GetFromJsonAsync<JsonObject>($"api/v1/users/{user["id"]}", Ct))!["version"]}\"");
+            using var patched = await admin.SendAsync(patch, Ct);
+            patched.IsSuccessStatusCode.ShouldBeTrue(await patched.Content.ReadAsStringAsync(Ct));
+        }
+
+        // The policy changes: the next refresh and /me say so.
+        await PolicyAsync(2);
         using var refresh = await client.PostAsJsonAsync("api/v1/auth/refresh",
             new { refreshToken = signed["refreshToken"]!.GetValue<string>(), clientKind = "desktop", clientInstanceId = login }, Ct);
         var refreshed = JsonNode.Parse(await refresh.Content.ReadAsStringAsync(Ct))!;
         refreshed["idleLock"]!["seconds"]!.GetValue<int>().ShouldBe(120);
         using var me = node.Client(refreshed["accessToken"]!.GetValue<string>());
         JsonNode.Parse(await me.GetStringAsync("api/v1/auth/me", Ct))!["idleLock"]!["seconds"]!.GetValue<int>().ShouldBe(120);
+
+        // Never, for a display: said, not left out.
+        await PolicyAsync(0);
+        JsonNode.Parse(await me.GetStringAsync("api/v1/auth/me", Ct))!["idleLock"]!.ToJsonString().ShouldBe("""{"seconds":null,"password":true}""");
 
         // One session is the limit: a sign-in would be refused, the unlock is none.
         await ProblemAsync(await me.PostAsJsonAsync("api/v1/auth/unlock", new { password = "Wrong-Password-1!" }, Ct), HttpStatusCode.Forbidden, "identity.stepup.invalid");

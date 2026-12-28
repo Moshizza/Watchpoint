@@ -349,6 +349,40 @@ describe('user editor', () => {
     });
   });
 
+  it('UIF-U-215 "never lock the screen" is said on purpose, never by an empty field', async () => {
+    const sessionPolicy = { maxConcurrentSessions: 0, idleLockMinutes: 15, maxSessionLengthMinutes: 480 };
+    const h = await renderUsers({
+      users: [...usersData.filter((u) => u.id !== 'u2'), user('u2', 'Wall', { authSource: 'local', sessionPolicy })],
+      initialEntries: ['/config/users/u2?tab=security'],
+      routes: { 'GET /api/v1/users/{id}/lockout': () => ({ lockedUntil: null, recentFailures: 0, lockCount24h: 0 }) },
+    });
+    const saved = () =>
+      h.server.requests
+        .filter((r) => r.method === 'PATCH')
+        .map((r) => (r.body as { sessionPolicy: { idleLockMinutes: unknown } }).sessionPolicy.idleLockMinutes);
+    const user1 = userEvent.setup();
+    const tab = await screen.findByTestId('security-tab');
+    const minutes = within(tab).getByRole<HTMLInputElement>('spinbutton', { name: 'Idle lock (minutes)' });
+    const never = within(tab).getByRole<HTMLInputElement>('checkbox', { name: 'Never lock the screen' });
+    await user1.clear(minutes);
+    await user1.type(minutes, '0');
+    expect([minutes.value, never.checked]).toEqual(['', false]);
+    await user1.click(within(tab).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(saved()).toEqual([null]);
+    });
+
+    await user1.click(never);
+    expect([minutes.value, minutes.disabled]).toEqual(['', true]);
+    within(tab).getByText(/^For displays nobody touches/);
+    await user1.click(within(tab).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(saved()).toEqual([null, 0]);
+    });
+    await user1.click(within(tab).getByRole('checkbox', { name: 'Never lock the screen' }));
+    expect(minutes.value).toBe('15');
+  });
+
   it('UIF-U-094 directory users have no local password to reset', async () => {
     await renderUsers({
       users: [...usersData, user('d1', 'Dana Directory', { authSource: 'directory' })],

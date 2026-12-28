@@ -45,8 +45,9 @@ src/ui/apps/web/
 | `tokenStore` | Access token in memory only; refresh token in an **HttpOnly, Secure, SameSite=Strict cookie** `__Host-wp_rt` set when `clientKind=web` (`refreshToken` is `null` in every answer for web); refresh by `POST /api/v1/auth/refresh` with the cookie + header `X-Watchpoint-Csrf`, whose value the page reads from the cookie `__Host-wp_csrf` (IDN §6.3) |
 | `serverProfile()` | Same origin (`location.origin`) |
 | `openInNewWindow` | Not provided → UI shows "open in new tab" (`window.open` with `noopener`) for routes |
-| `bringToFront` | Not provided; Critical alarm → browser notification + title flashing |
-| `showOsNotification` | Notifications API after explicit user opt-in (button in user menu; never prompted automatically); click focuses the tab and navigates to the route |
+| `bringToFront` | Not provided; an alarm that would pop up (UIO §9) → browser notification + title flashing while the tab is hidden |
+| `showOsNotification` | Notifications API after explicit user opt-in (button beside the alarm sound in the top bar, kept per person as `alarms.browserNotifications`; the browser never asks by itself, and one that blocks them is said); click focuses the tab and navigates to the route. One notification for an alarm; all are taken back at the end of the session and of the page |
+| `notifications` | The browser's permission and its question; absent on the desktop, which needs none |
 | `playSound` | Web Audio; sounds are **unlocked** by the first user gesture after sign-in (banner "Click to enable alarm sounds" until unlocked); visibility-hidden tabs keep playing |
 | `storage` | `localStorage` namespaced per user id (preferences only, never tokens) |
 
@@ -60,8 +61,8 @@ They also have one idle lock (UIO §4.2.1), in `localStorage`.
 **When the node ends it**: `signedInElsewhere` → sign-in page with one sentence. `networkNotAllowed`, or the same code on any
 request → one sentence and *Try again*, which goes on with the session. It stays while the network is refused, and says so when the node
 does not answer; when there is no session any more, also after a reload, the sign-in form is there. A lost live stream does not say why, so the page asks
-the node every 10 s while it is down. A tab beyond the four live connections of a session (API §8.7) says that it has no
-connection and tries every 5 s.
+the node every 10 s while it is down. A tab beyond the four live connections of a session (API §8.7) says that
+another one must be closed first, and tries every 5 s.
 
 The service side of the session is IDN §6.3 (cookies, rotation, CSRF check, tabs, sign-out). The
 cookies need `https`; browsers make an exception for `localhost` (development).
@@ -86,9 +87,9 @@ cookies need `https`; browsers make an exception for `localhost` (development).
 - Lists virtualised and server-paged (UIC `DataGrid`); live subscriptions only for visible rows
   and viewports (UIC/SYN rules).
 - When the tab is hidden for > 60 s: non-alarm subscriptions paused (devices, aggregates,
-  events) and resumed with resync on visibility; the alarm subscription stays active.
+  events) and resumed with resync on visibility; the alarm subscription stays active (`pause`/`resume`, UIC §5).
 - Live client's slow-consumer handling: the hub coalesces for slow connections (API §8); the
-  client shows "Connection is slow — some updates are grouped".
+  client shows "Connection is slow — some updates are grouped" (not built yet).
 - A history query of a web session has 15 s instead of 30 s (`History:WebQueryTimeout`, HIS §13). The
   kind is that of the session's token; nothing the request says about itself counts.
 

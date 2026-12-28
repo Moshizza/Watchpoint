@@ -69,6 +69,7 @@ export type FakeServer = ReturnType<typeof fakeServer>;
 const auth: AuthProvider = {
   getAccessToken: () => Promise.resolve('token-1'),
   refresh: () => Promise.resolve(true),
+  resume: () => Promise.resolve(true),
   signIn: () => Promise.reject(new Error('not used')),
   verifyMfa: () => Promise.reject(new Error('not used')),
   beginMfaEnrolment: () => Promise.reject(new Error('not used')),

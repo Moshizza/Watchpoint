@@ -206,6 +206,64 @@ describe('the idle lock', () => {
     expect(lock()).not.toBeNull();
   });
 
+  it('UIO-U-164 an account that never locks has no lock, also not one from before, and gets one again', async () => {
+    let seconds: number | null = null;
+    const shared = sharedStore({ last: Date.now() - 90 * 24 * 60 * minute, locked: true });
+    const h = await open({
+      idleLockMs: null,
+      restored: true,
+      platform: { idle: shared.store },
+      routes: { 'POST /api/v1/auth/refresh': () => ({ ...tokens(), idleLock: { seconds, password: true } }) },
+    });
+    await waitFor(() => {
+      expect(shown(h.container)).toBe(true);
+    });
+    clockAt(Date.now() + 365 * 24 * 60 * minute);
+    act(() => void window.dispatchEvent(new Event('focus')));
+    fireEvent.pointerDown(h.container);
+    expect(lock()).toBeNull();
+    seconds = 60;
+    await act(() => h.auth.refresh());
+    expect(lock()).not.toBeNull();
+    h.unmount();
+
+    // Nothing kept from before: open too.
+    const other = await open({ idleLockMs: null, restored: true });
+    await waitFor(() => {
+      expect(shown(other.container)).toBe(true);
+    });
+    expect(lock()).toBeNull();
+  });
+
+  it('UIO-U-165 a pointer that moves is somebody, one that lies still is not', async () => {
+    const shared = sharedStore();
+    const h = await open({ platform: { idle: shared.store } });
+    await waitFor(() => {
+      expect(shown(h.container)).toBe(true);
+    });
+    const start = Date.now();
+    const move = (screenX: number) =>
+      fireEvent(h.container, new MouseEvent('pointermove', { bubbles: true, cancelable: true, screenX, screenY: 5 }));
+    clockAt(start + 30_000);
+    move(10);
+    move(10);
+    expect(shared.state().last).toBeLessThan(start + 30_000);
+    move(11);
+    expect(shared.state().last).toBe(start + 30_000);
+    // Written once a second at most.
+    clockAt(start + 30_500);
+    move(12);
+    expect(shared.state().last).toBe(start + 30_000);
+    clockAt(start + 31_000);
+    move(13);
+    expect(shared.state().last).toBe(start + 31_000);
+
+    clockAt(start + 31_000 + minute);
+    expect(move(14)).toBe(false);
+    expect(lock()).not.toBeNull();
+    expect(shared.state().last).toBe(start + 31_000);
+  });
+
   it('UIO-U-161 a node that does not answer leaves the screen locked and says why', async () => {
     const user = userEvent.setup();
     let status = 503;

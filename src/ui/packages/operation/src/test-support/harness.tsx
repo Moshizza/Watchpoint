@@ -88,7 +88,7 @@ export interface HarnessOptions {
   signedIn?: boolean;
   extensions?: OperationExtension[];
   /** The idle time that the node gives with the tokens; none: the screen never locks. */
-  idleLockMs?: number;
+  idleLockMs?: number | null;
   /** The page is loaded again: the session comes from the refresh token. */
   restored?: boolean;
   storage?: Record<string, string>;
@@ -113,7 +113,9 @@ export interface Harness extends RenderResult {
 export async function renderOperation(options: HarnessOptions = {}): Promise<Harness> {
   const withIdle = () => ({
     ...tokens(),
-    ...(options.idleLockMs === undefined ? {} : { idleLock: { seconds: options.idleLockMs / 1_000, password: true } }),
+    ...(options.idleLockMs === undefined
+      ? {}
+      : { idleLock: { seconds: options.idleLockMs === null ? null : options.idleLockMs / 1_000, password: true } }),
   });
   const server = fakeServer({
     'GET /api/v1/system/info': () => ({
@@ -151,7 +153,7 @@ export async function renderOperation(options: HarnessOptions = {}): Promise<Har
     fetch: server.fetch,
   });
   const auth = createAuthProvider(api, platform.tokenStore, {
-    kind: 'desktop',
+    kind: platform.kind,
     clientInstanceId: 'test',
     appVersion: '1',
   });

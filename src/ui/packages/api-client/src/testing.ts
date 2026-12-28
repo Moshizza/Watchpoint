@@ -39,6 +39,7 @@ export function fakeAuth(overrides: Partial<AuthProvider> = {}): AuthProvider & 
       return Promise.resolve(auth.token);
     },
     refresh: () => Promise.resolve(true),
+    resume: () => Promise.resolve(true),
     signIn: () => Promise.reject(new Error('not used')),
     verifyMfa: () => Promise.reject(new Error('not used')),
     beginMfaEnrolment: () => Promise.reject(new Error('not used')),

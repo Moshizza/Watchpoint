@@ -270,6 +270,25 @@ describe('alarm pop-ups', () => {
     ]);
   });
 
+  it('UIO-U-151 nor does the title of a hidden tab, also when the lock comes while it flashes', async () => {
+    document.title = 'Watchpoint';
+    const told = 'There is a new alarm. Unlock Watchpoint to see it.';
+    const titles = new Set<string>();
+    Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+    const h = await start({ platform: { kind: 'web' }, idleLockMs: 1_000 });
+    snapshot(h, []);
+    delta(h, alarm({ id: 'x', band: 'critical', titleKey: 'alarms.title', titleArgs: { name: 'Door forced' } }));
+    await waitFor(() => expect(document.title).toContain('Door forced'));
+    await screen.findByRole('dialog', { name: 'Session locked' }, { timeout: 4_000 });
+    expect(document.title).toBe(told);
+    delta(h, alarm({ id: 'y', band: 'critical', titleKey: 'alarms.title', titleArgs: { name: 'Gate forced' } }));
+    const watch = setInterval(() => titles.add(document.title), 20);
+    await waitFor(() => expect(titles).toEqual(new Set(['Watchpoint', told])), { timeout: 3_000 });
+    clearInterval(watch);
+    h.unmount();
+    expect(document.title).toBe('Watchpoint');
+  }, 12_000);
+
   it('UIO-U-060 web autoplay banner until first interaction', async () => {
     const sounds = soundSpy();
     const h = await start({ platform: { kind: 'web', playSound: sounds.playSound } });
@@ -420,5 +439,77 @@ describe('desktop shell hooks (DSK §9)', () => {
     expect(screen.queryByTestId('alarm-undock')).toBeNull();
     snapshot(h, [alarm({ id: 'q', priority: 150 })]);
     await waitFor(() => expect(within(frame).getAllByTestId('alarm-row')).toHaveLength(1));
+  });
+});
+
+describe('UIO-U-153 which window tells of the alarms', () => {
+  it('UIO-U-153 the fittest leads before the oldest, and a change is known at once', () => {
+    const bus = windowBus();
+    const ranks = { a: 4, b: 2 };
+    const a = createSoundLeader({ channel: bus(), id: 'a', now: () => 1, rank: () => ranks.a });
+    const b = createSoundLeader({ channel: bus(), id: 'b', now: () => 2, rank: () => ranks.b });
+    const leaders = () => [a.isLeader(), b.isLeader()];
+    expect(leaders()).toEqual([false, true]);
+    ranks.a = 0;
+    a.update();
+    expect(leaders()).toEqual([true, false]);
+    // The page goes away without the end of its components; back from the page cache it takes part again.
+    a.leave();
+    expect(b.isLeader()).toBe(true);
+    a.update();
+    expect(leaders()).toEqual([true, false]);
+    a.dispose();
+    b.dispose();
+  });
+
+  it('UIO-U-153 a hidden tab whose timers sleep stays known while it answers', () => {
+    vi.useFakeTimers();
+    try {
+      const bus = windowBus();
+      const sleeping = createSoundLeader({ channel: bus(), id: 'old', now: () => 1, heartbeatMs: 60_000 });
+      const awake = createSoundLeader({ channel: bus(), id: 'new', now: () => 2 });
+      const changed = vi.fn();
+      awake.subscribe(changed);
+      vi.advanceTimersByTime(59_000);
+      expect([sleeping.isLeader(), awake.isLeader()]).toEqual([true, false]);
+      expect(changed).not.toHaveBeenCalled();
+      sleeping.dispose();
+      expect(awake.isLeader()).toBe(true);
+      awake.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('UIO-U-153 a tab without live data leaves it to one that has it', async () => {
+    const shared = windowBus();
+    const other = createSoundLeader({ channel: shared(), id: 'other', rank: () => 3 });
+    const h = await start({ platform: { windowChannel: shared } });
+    expect(other.isLeader()).toBe(true);
+    snapshot(h, []);
+    await frame();
+    expect(other.isLeader()).toBe(false);
+    act(() => h.liveStatus.set('disconnected'));
+    expect(other.isLeader()).toBe(true);
+    other.dispose();
+  });
+});
+
+describe('UIO-U-154 mute in another window', () => {
+  it('UIO-U-154 silences the window that plays', async () => {
+    const sounds = soundSpy();
+    const h = await start({ platform: { playSound: sounds.playSound } });
+    snapshot(h, [alarm({ id: 'c', band: 'critical', priority: 5 })]);
+    await waitFor(() => expect(sounds.playing()).toEqual(['critical']));
+    const mute = (until: number) =>
+      act(() => {
+        h.storage.set('wp.user-1.alarms.mutedUntil', String(until));
+        window.dispatchEvent(new Event('storage'));
+      });
+    mute(Date.now() + 60_000);
+    expect(sounds.playing()).toEqual([]);
+    expect(screen.getByTestId('alarm-muted')).toBeTruthy();
+    mute(0);
+    expect(sounds.playing()).toEqual(['critical']);
   });
 });

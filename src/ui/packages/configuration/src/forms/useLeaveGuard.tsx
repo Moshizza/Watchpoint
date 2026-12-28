@@ -3,22 +3,42 @@ import { useTabs } from '@watchpoint/operation';
 import { ConfirmDialog } from '@watchpoint/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
-/** Leaving a page with unsaved changes asks first (UIF §6). The answer is the question, to show in the page. */
-export function useLeaveGuard(dirty: boolean): ReactNode {
+/**
+ * Leaving a page with unsaved changes asks first (UIF §6). While they are being saved (`saving`) it waits for that, and asks
+ * only when something is unsaved after it. The answer is the question, to show in the page.
+ */
+export function useLeaveGuard(dirty: boolean, saving = false): ReactNode {
   const t = useT('app');
   const { setLeaveGuard } = useTabs();
   const [leaving, setLeaving] = useState<(() => void) | undefined>(undefined);
   const dirtyRef = useRef(dirty);
+  const savingRef = useRef(saving);
+  /** Leaving that waits for the save. */
+  const waiting = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
     dirtyRef.current = dirty;
-  });
+    savingRef.current = saving;
+    const proceed = waiting.current;
+    if (!saving && proceed !== undefined) {
+      waiting.current = undefined;
+      if (dirty) {
+        setLeaving(() => proceed);
+      } else {
+        proceed();
+      }
+    }
+  }, [dirty, saving]);
   useEffect(
     () =>
       setLeaveGuard((proceed) => {
         if (!dirtyRef.current) {
           return true;
         }
-        setLeaving(() => proceed);
+        if (savingRef.current) {
+          waiting.current = proceed;
+        } else {
+          setLeaving(() => proceed);
+        }
         return false;
       }),
     [setLeaveGuard],

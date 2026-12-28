@@ -12,3 +12,4 @@ Who finds something of this kind in a task adds a row here.
 | WebRTC from a client in another network, and through a firewall that lets TCP 8555 through but not UDP | One machine has no network between client and node | VID §8, T6.06a |
 | How long the first picture of a real camera takes | Its key frames can be further apart than the 5 s after which the player changes to MSE | VID §8, T6.06a |
 | A camera with less than one picture in 5 s | The player would take it for one that stands still | VID §8, T6.06a |
+| The idle lock when a real computer sleeps and wakes, on Windows, Linux and macOS, also with the lid | The system tells the shell that it sleeps, and shows the last picture when it wakes; here only the clock was changed | UIO §4.2.1, T1.23b |
