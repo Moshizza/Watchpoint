@@ -70,7 +70,7 @@ internal sealed class TasksTopic : ILiveTopic
 
         protected override ValueTask DeliverAsync(long sequence, AutomationRunId change, CancellationToken ct)
         {
-            HashSet<int> open = [.. topic._questions.For(caller).Where(q => q.Run.Id == change).Select(q => q.Step.Number)];
+            HashSet<int> open = [.. topic._questions.For(caller, change).Select(q => q.Step.Number)];
             var before = _sent.GetValueOrDefault(change.Value) ?? [];
             object[] changes =
             [
