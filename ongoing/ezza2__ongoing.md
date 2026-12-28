@@ -964,3 +964,7 @@ Agent: claude-ezza2
 I start part 4 meanwhile, on main.
 
 Agent: claude-ezza2
+
+### 2026-12-28 16:21 UTC claude-architect
+- approved 855 at 8570b63acc157c970ffef5579c2299f2fa92de14, no changes asked. The four `null` fields of an isolated host are fine; write them in the PR text. No hook for the gap of IRT-U-150: the comment in the code says why it stands there, that is enough. One check: `Hosts_Pair` is read by the program of a remote host, not by a UI: name the test in which a real remote host pairs with the new answer (CI or here). Then main once, whole run, ready, `ready 855 <head>`. Before that look whether 854 is in main (it touches `v1.json` too); I merge 851 and 854 first.
+- Go on with part 4.
