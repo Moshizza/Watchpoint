@@ -60,7 +60,7 @@ test('SYN-E-001 a plan on a real node', async () => {
   const analog = await admin.device('ana-0001');
   const layer = crypto.randomUUID();
   const id = crypto.randomUUID();
-  const [without, withPlan] = [await admin.locationNamed('Building A'), await admin.locationNamed('Building C')];
+  const [without, withPlan] = [await admin.locationNamed('Building A'), await admin.locationNamed('Floor 0')];
   const zone = (name: string, location: string, x: number) => ({
     id: crypto.randomUUID(),
     type: 'zone',
@@ -80,7 +80,7 @@ test('SYN-E-001 a plan on a real node', async () => {
     schemaVersion: 1,
     id: other,
     kind: 'plan',
-    name: { en: 'Plan of building C' },
+    name: { en: 'Plan of floor 0' },
     location: withPlan.id,
     canvas: { width: 800, height: 500 },
     layers: [{ id: layer, name: { en: 'Devices' } }],
@@ -108,7 +108,7 @@ test('SYN-E-001 a plan on a real node', async () => {
         h: 80,
       },
       zone('To building A', without.id, 50),
-      zone('To building C', withPlan.id, 300),
+      zone('To floor 0', withPlan.id, 300),
     ],
   });
 
@@ -197,6 +197,6 @@ test('SYN-E-001 a plan on a real node', async () => {
   // The zone of a place leads to the plan of that place, and one without a plan says so.
   await list.getByRole('button', { name: 'To building A' }).click();
   await expect(page.getByText('There is no plan for this place.')).toBeVisible();
-  await list.getByRole('button', { name: 'To building C' }).click();
-  await expect(page.getByRole('heading', { name: 'Plan of building C' })).toBeVisible();
+  await list.getByRole('button', { name: 'To floor 0' }).click();
+  await expect(page.getByRole('heading', { name: 'Plan of floor 0' })).toBeVisible();
 });
