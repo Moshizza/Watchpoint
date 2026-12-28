@@ -407,6 +407,8 @@ internal sealed class NatsTestCluster : IAsyncDisposable
 
     private string ConfigPath(int node) => Path.Combine(_folder, Name(node) + ".conf");
 
+    private const long MaxFileStore = 15L << 30;
+
     private string Config(int node)
     {
         var store = Path.Combine(_folder, Name(node) + "-js").Replace('\\', '/');
@@ -414,7 +416,10 @@ internal sealed class NatsTestCluster : IAsyncDisposable
         sb.Append(CultureInfo.InvariantCulture, $"server_name: {Name(node)}\n");
         sb.Append(CultureInfo.InvariantCulture, $"listen: 127.0.0.1:{_clientPorts[node]}\n");
         sb.Append(CultureInfo.InvariantCulture, $"http: 127.0.0.1:{_monitorPorts[node]}\n");
-        sb.Append(CultureInfo.InvariantCulture, $"jetstream {{ store_dir: \"{store}\" }}\n");
+
+        // Without a limit a server takes a share of the free disk. Each stream reserves the largest half, quarter, … that fits, so with some
+        // amounts of free disk the first streams left nothing for the last one (PIP-I-021, PIP-I-025). 15 GB always leave room for all four.
+        sb.Append(CultureInfo.InvariantCulture, $"jetstream {{ store_dir: \"{store}\", max_file_store: {MaxFileStore} }}\n");
         if (Size > 1)
         {
             var routes = string.Join(", ", Enumerable.Range(0, Size)

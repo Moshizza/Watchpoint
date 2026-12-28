@@ -475,7 +475,7 @@ export function LocationEditor() {
           <CustomFieldsForm
             parts={parts}
             target="location"
-            live={list.find((location) => location.id === id)?.customFields}
+            live={list.find((location) => location.id === id)?.customFields ?? undefined}
             pending={pending}
             onPending={setPending}
           />

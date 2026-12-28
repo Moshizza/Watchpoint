@@ -8,15 +8,15 @@ import { placeholderNames } from './placeholders.ts';
 /** The dry run of an automation (`POST /automations/{id}/test`, AUT §8). */
 export interface TestEffect {
   kind: string;
-  command: string | null;
-  arguments: Record<string, unknown> | null;
-  deviceCount: number | null;
-  refusedCount: number | null;
-  devices: { id: string; name: string | null; refuses: boolean }[] | null;
-  change: string | null;
-  automationId: string | null;
-  subject: string | null;
-  text: string | null;
+  command?: string | null;
+  arguments?: Record<string, unknown> | null;
+  deviceCount?: number | null;
+  refusedCount?: number | null;
+  devices?: { id: string; name: string | null; refuses: boolean }[] | null;
+  change?: string | null;
+  automationId?: string | null;
+  subject?: string | null;
+  text?: string | null;
 }
 export interface TestStep {
   number: number;

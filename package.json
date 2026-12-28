@@ -13,6 +13,6 @@
     "build": "pnpm -r --filter=!@watchpoint/portal-ui --if-present run build",
     "test": "pnpm -r --filter=!@watchpoint/portal-ui --if-present run test",
     "lint": "pnpm -r --filter=!@watchpoint/portal-ui --if-present run lint",
-    "typecheck": "pnpm -r --filter=!@watchpoint/portal-ui --if-present run typecheck"
+    "typecheck": "pnpm -r --filter=!@watchpoint/portal-ui --if-present run typecheck && node tools/answer-types/compare.mts"
   }
 }

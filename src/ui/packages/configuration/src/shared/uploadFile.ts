@@ -5,7 +5,7 @@ import { jobResult } from './jobs.ts';
 interface UploadSession {
   uploadId: string;
   chunkSize: number;
-  fileId: string | null;
+  fileId?: string | null;
 }
 
 /**

@@ -329,6 +329,16 @@
               }
             }
           },
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobDto"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Problem details (RFC 9457)",
             "content": {
