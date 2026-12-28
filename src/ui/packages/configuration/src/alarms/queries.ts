@@ -126,6 +126,8 @@ export interface ScopeModel {
   types: DeviceTypeInfo[];
   /** Event kinds (`capability.event`) of the types, sorted. */
   events: string[];
+  /** The fields an event of the types carries. */
+  payloadOf(event: string): string[];
 }
 
 /**
@@ -161,6 +163,15 @@ export function useScopeModel(scope: RuleScope): ScopeModel {
     return {
       types: inside.map(typeInfoOf),
       events: [...new Set(inside.flatMap((definition) => Object.keys(definition.events)))].sort(),
+      payloadOf: (event) => [
+        ...new Set(
+          inside.flatMap((definition) => {
+            const declared = definition.events[event] as
+              { payload?: { properties?: Record<string, unknown> } } | undefined;
+            return Object.keys(declared?.payload?.properties ?? {});
+          }),
+        ),
+      ],
     };
     // `key` stands for the loaded definitions and the scope's filters.
     // eslint-disable-next-line react-hooks/exhaustive-deps

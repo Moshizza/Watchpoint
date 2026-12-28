@@ -59,10 +59,31 @@ const daily: AutomationRecord = {
 const lockType = {
   ...cameraType,
   commands: {
+    // As a node answers for `ac.door` (GET /types/ac.door/versions/{version}).
+    'openable.open': {
+      path: 'openable.open',
+      parameters: {
+        type: 'object',
+        properties: { duration: { type: 'duration', minimum: 'PT1S', maximum: 'PT60S', default: 'PT5S' } },
+      },
+      risk: 'sensitive',
+    },
+    'doorMode.setMode': {
+      path: 'doorMode.setMode',
+      parameters: {
+        type: 'object',
+        properties: {
+          mode: { type: 'string', enum: ['normal', 'unlocked', 'lockedDown', 'emergencyOpen', 'emergencyClose'] },
+          until: { type: 'timestamp' },
+        },
+        required: ['mode'],
+      },
+      risk: 'sensitive',
+    },
     'lock.unlock': {
       parameters: {
         type: 'object',
-        properties: { seconds: { type: 'integer' }, note: { type: 'string' } },
+        properties: { seconds: { type: 'integer', minimum: 1, maximum: 60 }, note: { type: 'string' } },
         required: ['seconds'],
       },
     },
@@ -261,12 +282,13 @@ describe('the editor of an automation', () => {
     expect(await saved(h, user)).toEqual({ ...night.document, enabled: false });
     h.unmount();
 
-    const other = await render({ initialEntries: ['/config/automations/a2'] });
+    const later = { ...daily, document: { ...daily.document, trigger: { kind: 'tide', high: ['spring'] } } };
+    const other = await render({ initialEntries: ['/config/automations/a2'], automations: [later] });
     const trigger = await screen.findByTestId('automation-trigger');
-    expect(within(trigger).getByTestId('kept').textContent).toContain('0 6 * * *');
+    expect(within(trigger).getByTestId('kept').textContent).toContain('"spring"');
     await openStep(user, 'done');
     await user.click(screen.getByRole('checkbox', { name: 'Switched on' }));
-    expect(await saved(other, user)).toEqual({ ...daily.document, enabled: true });
+    expect(await saved(other, user)).toEqual({ ...later.document, enabled: true });
   });
 
   it('AUT-U-067 the ways of a decision are shown with what follows, and a step goes where it is added', async () => {
@@ -422,8 +444,6 @@ describe('the editor of an automation', () => {
     await openStep(user, 'tell');
     const trigger = screen.getByTestId('automation-trigger');
     const kind = within(trigger).getByRole('combobox', { name: 'Started by' });
-    // Only the kinds with a form are offered.
-    expect(within(kind).queryByRole('option', { name: 'Time' })).toBeNull();
     // What an automation cannot have is not offered.
     expect(within(trigger).queryByText('System events')).toBeNull();
     expect(within(trigger).queryByText('Without the tags')).toBeNull();
@@ -501,5 +521,404 @@ describe('the editor of an automation', () => {
     await user.click(within(step).getAllByRole('button')[0] as HTMLElement);
     expect(plain(step.textContent)).toMatch(said);
     expect(plain(screen.getByTestId('step-dream').textContent)).not.toMatch(said);
+  });
+
+  it('AUT-U-189 times: of the day on some weekdays, by a calendar, by the sun where the place is, or as cron', async () => {
+    const h = await render({
+      initialEntries: ['/config/automations/a2'],
+      routes: {
+        'GET /api/v1/site': () => ({
+          id: 's',
+          name: n('Site'),
+          defaultTimezone: 'Africa/Casablanca',
+          coordinates: { latitude: 33.5, longitude: -7.6 },
+          version: 1,
+        }),
+      },
+    });
+    const user = userEvent.setup();
+    await openStep(user, 'done');
+    const trigger = screen.getByTestId('automation-trigger');
+    const when = within(trigger).getByRole('combobox', { name: 'When' }) as HTMLSelectElement;
+    expect(when.value).toBe('daily');
+    fireEvent.change(within(trigger).getByLabelText('Time'), { target: { value: '18:45' } });
+    await user.click(within(trigger).getByRole('checkbox', { name: 'Saturday' }));
+    await user.click(within(trigger).getByRole('checkbox', { name: 'Sunday' }));
+    expectNoUntranslatedText(trigger);
+    expect((await saved(h, user))['trigger']).toEqual({ kind: 'schedule', when: 'cron', cron: '45 18 * * 1,2,3,4,5' });
+
+    await user.selectOptions(when, 'cron');
+    fireEvent.change(within(trigger).getByRole('textbox', { name: 'Times as cron' }), {
+      target: { value: '*/10 8-17 1 * *' },
+    });
+    expect((await saved(h, user))['trigger']).toEqual({ kind: 'schedule', when: 'cron', cron: '*/10 8-17 1 * *' });
+
+    await user.selectOptions(when, 'calendar');
+    await user.type(within(trigger).getByRole('textbox', { name: 'Key of the calendar' }), 'nights');
+    await user.selectOptions(within(trigger).getByRole('combobox', { name: 'When a period' }), 'both');
+    expect((await saved(h, user))['trigger']).toEqual({
+      kind: 'schedule',
+      when: 'calendar',
+      calendar: 'nights',
+      edge: 'both',
+    });
+
+    await user.selectOptions(when, 'sun');
+    await user.selectOptions(within(trigger).getByRole('combobox', { name: 'Before or after' }), 'before');
+    await user.selectOptions(within(trigger).getAllByRole('combobox', { name: /unit/i })[0] as HTMLElement, 'minutes');
+    fireEvent.change(within(trigger).getByRole('spinbutton', { name: 'Time apart' }), { target: { value: '30' } });
+    expect((await saved(h, user))['trigger']).toEqual({
+      kind: 'schedule',
+      when: 'sun',
+      event: 'sunset',
+      offset: '-PT30M',
+      latitude: 33.5,
+      longitude: -7.6,
+    });
+    await user.selectOptions(within(trigger).getByRole('combobox', { name: 'Before or after' }), 'after');
+    expect(((await saved(h, user))['trigger'] as { offset: string }).offset).toBe('PT30M');
+  });
+
+  it('AUT-U-190 the end of a command and maintenance as what starts it', async () => {
+    const h = await render({ initialEntries: ['/config/automations/a1'] });
+    const user = userEvent.setup();
+    await openStep(user, 'tell');
+    const trigger = screen.getByTestId('automation-trigger');
+    const kind = within(trigger).getByRole('combobox', { name: 'Started by' });
+    await user.selectOptions(kind, 'commandResult');
+    await user.click(await within(trigger).findByRole('checkbox', { name: /lock\.unlock/ }));
+    await user.click(within(trigger).getByRole('checkbox', { name: 'succeeded' }));
+    await user.click(within(trigger).getByRole('checkbox', { name: 'got no answer in time' }));
+    expectNoUntranslatedText(trigger);
+    expect((await saved(h, user))['trigger']).toEqual({
+      kind: 'commandResult',
+      commands: ['lock.unlock'],
+      outcomes: ['timedOut'],
+      scope: { types: ['acme.camera'] },
+    });
+    await user.selectOptions(kind, 'maintenance');
+    await user.click(within(trigger).getByRole('checkbox', { name: 'ends' }));
+    expect((await saved(h, user))['trigger']).toEqual({ kind: 'maintenance', changes: ['started', 'ended'] });
+  });
+
+  it('AUT-U-191 the secret of a webhook: only of a published one, after a proof, and shown once', async () => {
+    const hook = { ...daily, document: { ...daily.document, trigger: { kind: 'webhook' } } };
+    const permissions = ['config.automations.view', 'config.automations.edit', 'automations.run'];
+    const proofs: unknown[] = [];
+    const h = await render({
+      initialEntries: ['/config/automations/a2'],
+      automations: [hook],
+      permissions,
+      routes: {
+        'POST /api/v1/auth/step-up': () => ({ stepUpToken: 'proof-1', expiresAt: '2030-01-01T00:00:00Z' }),
+        'POST /api/v1/automations/{id}/hook-secret': ({ body }) => {
+          proofs.push(body);
+          return { path: '/api/v1/automations/hooks/a2', secret: 'only-once' };
+        },
+      },
+    });
+    const user = userEvent.setup();
+    const panel = await screen.findByTestId('webhook-secret');
+    expect(panel.textContent).toContain('/api/v1/automations/hooks/a2');
+    await user.click(await within(panel).findByRole('button', { name: 'Make a new secret' }));
+    expect(proofs).toEqual([]);
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByLabelText('Password'), 'secret');
+    await user.click(within(dialog).getByRole('button', { name: 'Verify' }));
+    expect((await within(panel).findByRole('status')).textContent).toContain('only-once');
+    expect(proofs).toEqual([{ stepUpToken: 'proof-1' }]);
+    // It is no part of the document.
+    expect(h.stored).toEqual([]);
+    h.unmount();
+
+    // Not published with this start yet, and without the right to start it.
+    const first = await render({ initialEntries: ['/config/automations/a1'], permissions });
+    await openStep(user, 'tell');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Started by' }), 'webhook');
+    await waitFor(() => {
+      expect(screen.getByTestId('webhook-secret').textContent).toContain('once the automation is published');
+    });
+    expect(screen.queryByRole('button', { name: 'Make a new secret' })).toBeNull();
+    first.unmount();
+    await render({ initialEntries: ['/config/automations/a2'], automations: [hook] });
+    await waitFor(() => {
+      expect(screen.getByTestId('webhook-secret').textContent).toContain('you need the right');
+    });
+    expect(screen.queryByRole('button', { name: 'Make a new secret' })).toBeNull();
+  });
+
+  it('AUT-U-192 after {{ the names known at the step are offered, by keyboard and by mouse', async () => {
+    const h = await render({ initialEntries: ['/config/automations/a1'] });
+    const user = userEvent.setup();
+    const form = await openStep(user, 'tell');
+    const text = within(form).getByRole('textbox', { name: 'Text of the alarm' });
+    await user.clear(text);
+    await user.type(text, 'At {{{{dev');
+    const list = await within(form).findByRole('listbox');
+    expect(
+      within(list)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['trigger.deviceName', 'trigger.device']);
+    expect(text.getAttribute('aria-activedescendant')).toBe(within(list).getAllByRole('option')[0]?.id);
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect((text as HTMLInputElement).value).toBe('At {{trigger.device}}');
+    expect(within(form).queryByRole('listbox')).toBeNull();
+    await user.type(text, ' {{{{vars');
+    await user.click(await within(form).findByRole('option', { name: 'vars.count' }));
+    expect(nodesOf(await saved(h, user))[1]?.['text']).toBe('At {{trigger.device}} {{vars.count}}');
+    // Closed without a choice, what was typed stays.
+    await user.type(text, ' {{{{time');
+    await user.keyboard('{Escape}');
+    expect(within(form).queryByRole('listbox')).toBeNull();
+    expect((text as HTMLInputElement).value).toBe('At {{trigger.device}} {{vars.count}} {{time');
+  });
+
+  it('AUT-U-193 the alarm steps are about the alarm of the start, or one a step before raised', async () => {
+    const h = await render({ initialEntries: ['/config/automations/a1'] });
+    const user = userEvent.setup();
+    const place = 'Decide: yes or no (check): then';
+    await openStep(user, 'tell');
+    await addStep(user, place, 'comment');
+    let form = await openStep(user, 'comment');
+    const which = within(form).getByRole('combobox', { name: 'Which alarm' });
+    expect(within(which).queryByRole('option', { name: 'The alarm that started it' })).toBeNull();
+    await user.selectOptions(which, '{{steps.tell.alarm}}');
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Comment' }), { target: { value: 'Seen' } });
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Started by' }), 'alarm');
+    await addStep(user, place, 'closeAlarm');
+    form = await openStep(user, 'closeAlarm');
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Report' }), { target: { value: 'Nothing' } });
+    await addStep(user, place, 'updateAlarm');
+    form = await openStep(user, 'updateAlarm');
+    fireEvent.change(within(form).getByRole('spinbutton', { name: 'New priority' }), { target: { value: '900' } });
+    expectNoUntranslatedText(form);
+    expect(nodesOf(await saved(h, user)).slice(4)).toEqual([
+      { id: 'comment', type: 'comment', alarm: '{{steps.tell.alarm}}', text: 'Seen' },
+      { id: 'closeAlarm', type: 'closeAlarm', alarm: '{{trigger.alarm}}', report: 'Nothing' },
+      { id: 'updateAlarm', type: 'updateAlarm', alarm: '{{trigger.alarm}}', priority: 900 },
+    ]);
+    // On the other way no step raised one.
+    await addStep(user, 'Decide: yes or no (check): else', 'comment');
+    form = await openStep(user, 'comment2');
+    expect(within(form).queryByRole('option', { name: named('The alarm of the step tell') })).toBeNull();
+  });
+
+  it('AUT-U-194 a question: who is asked, its languages, its answers and the one that counts without an answer', async () => {
+    const h = await render({
+      initialEntries: ['/config/automations/a1'],
+      permissions: [
+        'config.registry.view',
+        'config.automations.view',
+        'config.automations.edit',
+        'admin.workstations.view',
+      ],
+      routes: {
+        'GET /api/v1/workstations': () => [
+          { id: 'w1', name: 'Gate', revokedAt: null },
+          { id: 'w2', name: 'Gone', revokedAt: '2026-01-01T00:00:00Z' },
+        ],
+      },
+    });
+    const user = userEvent.setup();
+    await openStep(user, 'tell');
+    await addStep(user, 'Decide: yes or no (check): then', 'askOperator');
+    const form = await openStep(user, 'askOperator');
+    await user.click(await within(form).findByRole('checkbox', { name: 'Gate' }));
+    expect(within(form).queryByRole('checkbox', { name: 'Gone' })).toBeNull();
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Question' }), { target: { value: 'Open?' } });
+    fireEvent.change(within(form).getByLabelText('French'), { target: { value: 'Ouvrir ?' } });
+    await user.selectOptions(within(form).getByRole('combobox', { name: 'When nobody answers in time' }), 'no');
+    expectNoUntranslatedText(form);
+    const asked = {
+      id: 'askOperator',
+      type: 'askOperator',
+      audience: { workstations: ['w1'] },
+      text: { default: 'Open?', translations: { fr: 'Ouvrir ?' } },
+      timeout: 'PT5M',
+    };
+    expect(nodesOf(await saved(h, user)).at(-1)).toEqual({ ...asked, kind: 'confirm', default: 'no' });
+
+    await user.selectOptions(within(form).getByRole('combobox', { name: 'Answer' }), 'choose');
+    await user.selectOptions(within(form).getByRole('combobox', { name: 'When nobody answers in time' }), 'option2');
+    const rows = () => within(form).getAllByTestId('question-option');
+    // The answer that counts follows its key, and goes with it.
+    fireEvent.change(within(rows()[1] as HTMLElement).getByRole('textbox', { name: 'Key' }), {
+      target: { value: 'later' },
+    });
+    let step = nodesOf(await saved(h, user)).at(-1);
+    expect(step).toEqual({
+      ...asked,
+      kind: 'choose',
+      options: [
+        { key: 'option1', label: { default: '' } },
+        { key: 'later', label: { default: '' } },
+      ],
+      default: 'later',
+    });
+    await user.click(within(form).getByRole('button', { name: named('Remove later') }));
+    step = nodesOf(await saved(h, user)).at(-1);
+    expect(step).toEqual({ ...asked, kind: 'choose', options: [{ key: 'option1', label: { default: '' } }] });
+  });
+
+  it('AUT-U-195 starts another automation that is started by others, with the values it asks for', async () => {
+    const lights: AutomationRecord = {
+      ...daily,
+      id: 'a3',
+      document: {
+        ...daily.document,
+        key: 'lights',
+        name: n('Lights'),
+        trigger: {
+          kind: 'called',
+          parameters: [
+            { name: 'level', type: 'int', required: true },
+            { name: 'why', type: 'string', required: false },
+          ],
+        },
+      },
+    };
+    const h = await render({ initialEntries: ['/config/automations/a1'], automations: [night, daily, lights] });
+    const user = userEvent.setup();
+    await openStep(user, 'tell');
+    await addStep(user, 'Decide: yes or no (check): then', 'startAutomation');
+    const form = await openStep(user, 'startAutomation');
+    const which = within(form).getByRole('combobox', { name: 'Automation' });
+    await within(which).findByRole('option', { name: 'Lights' });
+    expect(within(which).queryByRole('option', { name: 'Daily round' })).toBeNull();
+    await user.selectOptions(which, 'a3');
+    fireEvent.change(within(form).getByRole('spinbutton', { name: 'level *' }), { target: { value: '7' } });
+    fireEvent.change(within(form).getByRole('textbox', { name: 'why' }), { target: { value: '12' } });
+    await user.selectOptions(within(form).getByRole('combobox', { name: 'The step is done when' }), 'finished');
+    expectNoUntranslatedText(form);
+    const step = { id: 'startAutomation', type: 'startAutomation', automationId: 'a3', await: 'finished' };
+    expect(nodesOf(await saved(h, user)).at(-1)).toEqual({ ...step, parameters: { level: 7, why: '12' } });
+    await user.click(within(form).getByRole('checkbox', { name: 'Write the values as text, to use placeholders' }));
+    fireEvent.change(within(form).getByRole('textbox', { name: 'level *' }), { target: { value: '{{vars.count}}' } });
+    expect(nodesOf(await saved(h, user)).at(-1)).toEqual({
+      ...step,
+      parameters: { level: '{{vars.count}}', why: '12' },
+    });
+  });
+
+  it('AUT-U-196 a decision by a value has a way for each; one with steps is not taken out', async () => {
+    const h = await render({ initialEntries: ['/config/automations/a1'] });
+    const user = userEvent.setup();
+    const place = 'Decide: yes or no (check): then';
+    await openStep(user, 'tell');
+    await addStep(user, place, 'switch');
+    const form = await openStep(user, 'switch');
+    fireEvent.input(await within(form).findByRole('textbox', { name: 'The value that decides' }), {
+      target: { value: 'trigger.event' },
+    });
+    fireEvent.change(within(form).getByRole('textbox', { name: 'Value' }), { target: { value: 'red' } });
+    await user.click(within(form).getByRole('button', { name: 'Add a value' }));
+    const second = within(form).getAllByTestId('switch-case')[1] as HTMLElement;
+    await user.selectOptions(within(second).getByRole('combobox', { name: 'Type' }), 'number');
+    fireEvent.change(within(second).getByRole('spinbutton', { name: 'Value' }), { target: { value: '4' } });
+    await addStep(user, 'Decide by a value (switch): "red"', 'wait');
+    const content = await saved(h, user);
+    expect(nodesOf(content).at(-2)).toEqual({
+      id: 'switch',
+      type: 'switch',
+      value: 'trigger.event',
+      cases: [
+        { branch: 'case1', equals: 'red' },
+        { branch: 'case2', equals: 4 },
+      ],
+    });
+    expect(edgesOf(content)).toEqual(
+      expect.arrayContaining(['switch.case1>wait', 'wait>done', 'switch.case2>done', 'switch.default>done']),
+    );
+    expect((within(form).getByRole('button', { name: named('Remove red') }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(within(form).getByRole('button', { name: named('Remove 4') }));
+    expect(edgesOf(await saved(h, user))).not.toContain('switch.case2>done');
+  });
+
+  it('AUT-U-197 steps that hold others: made empty, filled inside, and removed only after a question', async () => {
+    const h = await render({ initialEntries: ['/config/automations/a1'] });
+    const user = userEvent.setup();
+    const place = 'Decide: yes or no (check): then';
+    await openStep(user, 'tell');
+    await addStep(user, place, 'parallel');
+    const form = await openStep(user, 'parallel');
+    await user.selectOptions(within(form).getByRole('combobox', { name: 'It goes on when' }), 'any');
+    const way = within(form).getByRole('region', { name: named('Several at the same time (parallel) way1') });
+    await user.click(within(way).getByRole('button', { name: named('Add a step: Steps') }));
+    expect((within(form).getByRole('button', { name: named('Remove way1') }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(within(form).getByRole('button', { name: named('Remove way2') }));
+    await addStep(user, place, 'repeat');
+    await addStep(user, place, 'try');
+    await addStep(user, place, 'waitUntil');
+    const until = await openStep(user, 'waitUntil');
+    fireEvent.input(await within(until).findByRole('textbox', { name: 'Condition' }), {
+      target: { value: 'vars.count == 1' },
+    });
+    const content = await saved(h, user);
+    expect(nodesOf(content).slice(4)).toEqual([
+      {
+        id: 'parallel',
+        type: 'parallel',
+        join: 'any',
+        branches: [
+          {
+            name: 'way1',
+            nodes: [
+              {
+                id: 'command',
+                type: 'command',
+                target: { deviceId: '{{trigger.device}}' },
+                command: '',
+                await: 'completed',
+              },
+            ],
+            edges: [],
+          },
+        ],
+      },
+      { id: 'repeat', type: 'repeat', count: 2, body: { nodes: [], edges: [] } },
+      { id: 'try', type: 'try', body: { nodes: [], edges: [] } },
+      { id: 'waitUntil', type: 'waitUntil', condition: 'vars.count == 1', timeout: 'PT1M' },
+    ]);
+    await user.click(screen.getByRole('button', { name: named('Remove: Several at the same time (parallel)') }));
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog)
+        .getAllByRole('listitem')
+        .map((item) => plain(item.textContent)),
+    ).toEqual(['Send a command (command)']);
+  });
+
+  it('AUT-U-198 the settings of a command: a choice, limits, one that may be left out, and what is not known', async () => {
+    const opens = structuredClone(night);
+    nodesOf(opens.document)[1] = {
+      id: 'tell',
+      type: 'command',
+      target: { deviceId: '{{trigger.device}}' },
+      command: 'doorMode.setMode',
+      arguments: { mode: 'unlocked', later: { kept: true } },
+    };
+    const h = await render({ initialEntries: ['/config/automations/a1'], automations: [opens] });
+    const user = userEvent.setup();
+    const form = await openStep(user, 'tell');
+    const field = async (name: string) => within(await within(form).findByTestId(`schema-field-${name}`));
+    const mode = (await field('mode')).getByRole('combobox') as HTMLSelectElement;
+    expect(mode.value).toBe('unlocked');
+    await user.selectOptions(mode, 'lockedDown');
+    expect(nodesOf(await saved(h, user))[1]?.['arguments']).toEqual({ mode: 'lockedDown', later: { kept: true } });
+    // Nothing chosen is shown as nothing chosen, never as the first of the list.
+    await user.selectOptions(mode, '');
+    expect(nodesOf(await saved(h, user))[1]?.['arguments']).toEqual({ later: { kept: true } });
+
+    await user.selectOptions(within(form).getByRole('combobox', { name: 'Command' }), 'openable.open');
+    const duration = await field('duration');
+    expect(nodesOf(await saved(h, user))[1]).not.toHaveProperty('arguments');
+    expect(plain(form.textContent)).toMatch(/From .*1.* to .*(60|1)/);
+    fireEvent.change(duration.getByRole('spinbutton'), { target: { value: '7' } });
+    expect(nodesOf(await saved(h, user))[1]?.['arguments']).toEqual({ duration: 'PT7S' });
+
+    await user.selectOptions(within(form).getByRole('combobox', { name: 'Command' }), 'lock.unlock');
+    const seconds = (await field('seconds')).getByRole('spinbutton') as HTMLInputElement;
+    expect([seconds.min, seconds.max]).toEqual(['1', '60']);
   });
 });

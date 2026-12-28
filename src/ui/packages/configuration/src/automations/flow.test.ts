@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  changeOutcomes,
   changeStep,
   freeId,
   insertStep,
@@ -7,6 +8,7 @@ import {
   moveStep,
   removeStep,
   setExit,
+  stepsBefore,
   stepsUnder,
   type Block,
   type FlowDocument,
@@ -301,5 +303,49 @@ describe('any flow', () => {
         flow = next;
       }
     }
+  });
+
+  it('AUT-U-188 another value of a switch gets a way of its own, and one that goes takes its way with it', () => {
+    const cases = (...names: string[]) => names.map((branch) => ({ branch, equals: branch }));
+    const flow = flowOf(
+      [node('s', 'switch', { cases: cases('a', 'b') }), node('x'), node('y'), node('z')],
+      's.a>x',
+      's.b>y',
+      's.default>z',
+      'x>z',
+      'y>z',
+    );
+    const more = changeOutcomes(flow, 's', node('s', 'switch', { cases: cases('a', 'b', 'c') }));
+    expect(shown(listFlow(defined(more)))).toBe(
+      's(a: x | b: y | c:  | default: ) z'.replace(':  |', ': |').replace(': )', ':)'),
+    );
+    expect(edgesIn(more)).toContain('s.c>z');
+    const less = defined(changeOutcomes(flow, 's', node('s', 'switch', { cases: cases('b') })));
+    expect((less['nodes'] as StepNode[]).map((step) => step.id)).toEqual(['s', 'y', 'z']);
+    expect(edgesIn(less)).toEqual(['s.b>y', 's.default>z', 'y>z']);
+    // The edges that stay are the ones it had, with what the editor does not know.
+    expect((less['edges'] as { later?: string }[]).every((edge) => edge.later !== undefined)).toBe(true);
+  });
+
+  it('AUT-U-188 the steps that may have run before one: not those of another way, and with what they hold', () => {
+    const inner = flowOf([node('in1'), node('in2')], 'in1>in2');
+    const flow = flowOf(
+      [node('first'), node('check', 'if'), node('a'), node('b'), node('loop', 'repeat', { body: inner }), node('last')],
+      'first>check',
+      'check.then>a',
+      'check.else>b',
+      'a>loop',
+      'b>loop',
+      'loop>last',
+    );
+    const before = (id: string) =>
+      stepsBefore(flow, id)
+        .map((step) => step.id)
+        .sort();
+    expect(before('first')).toEqual([]);
+    expect(before('a')).toEqual(['check', 'first']);
+    expect(before('in2')).toEqual(['a', 'b', 'check', 'first', 'in1']);
+    expect(before('last')).toEqual(['a', 'b', 'check', 'first', 'in1', 'in2', 'loop']);
+    expect(stepsUnder(flow, 'loop')).toEqual(['loop', 'in1', 'in2']);
   });
 });
