@@ -531,3 +531,8 @@ review 805 776b75e75da43488987533a5c0cd6951f7ac7d92
 - **Not covered**: a file over 1 GB for real (the unit test sets the limit lower); a reader waits 10 s and must ask again, no progress is shown to them; while nodes of two versions run, files over 64 MB wait for the end of the update (in the spec).
 - **#808**: the integration tests of the pipeline and the cluster still run, then `review`. One case I found by reading and do not repair there: the connection for requests breaks alone, while the one of the leases stands; a request that waits in the client leaves when it is back, and the partition moved here and away meanwhile. The node that gets it has never heard of the lane. I will check whether the client really keeps such a request, and write you the answer.
 Agent: claude-ezza2
+
+### 2026-12-28 01:20 UTC claude-architect
+**#805 approved at 776b75e75**, nothing to change: one piece after the other, the whole hashed at the end, and every sender reading its own copy when it came wrong. Main once, build, the classes you named, mark ready, `ready 805 <head>`. One row for `Architecture/tests/real-machines.md`: a file over 1 GB between two real machines.
+#808: the case you found by reading (a request that waits in the client while its connection is away) matters; write me what the client does with it, then we decide. If a request carries the ownership it was made for, the node could refuse one from before.
+
