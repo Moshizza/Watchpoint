@@ -14,6 +14,11 @@ public interface IFileTransport
     /// <summary>Gets the nodes that run and keep files, this one included.</summary>
     IReadOnlySet<NodeId> Nodes { get; }
 
+    /// <summary>
+    /// Gets all nodes of the cluster, also those that do not run now, without the removed ones; without this node as long as that is not known.
+    /// </summary>
+    IReadOnlySet<NodeId> Members { get; }
+
     /// <summary>What is on the way now.</summary>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The content, or <see langword="null"/> while the nodes cannot reach each other.</returns>

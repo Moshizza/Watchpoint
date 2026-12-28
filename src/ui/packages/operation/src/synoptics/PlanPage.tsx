@@ -37,6 +37,7 @@ import { Breadcrumbs } from './Breadcrumbs.tsx';
 import { FollowAlarms } from './FollowAlarms.tsx';
 import { mayOpen } from './widgets.ts';
 import { Widgets } from './Widgets.tsx';
+import { stateColour, themeColour } from './theme.ts';
 import { useTrends } from './trends.ts';
 import { place, trendsIn, wantedIn, type Wanted } from './visible.ts';
 
@@ -148,21 +149,6 @@ function useExpressions(items: readonly DrawItem[], devices: ReadonlyMap<string,
     },
     [evaluate, devices, definitions, now, siteTimeZone],
   );
-}
-
-/** The colour of a state: `normalActive` is `--wp-state-normal-active`. */
-function stateColour(element: Element) {
-  return (state: string) =>
-    getComputedStyle(element)
-      .getPropertyValue(`--wp-state-${state.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`)
-      .trim() || '#888';
-}
-
-/** The theme's colours, read from the page so that the canvas follows the theme. */
-function themeColour(element: Element) {
-  const variables = { text: '--wp-text', muted: '--wp-text-muted', accent: '--wp-accent', surface: '--wp-surface' };
-  return (role: keyof typeof variables) =>
-    getComputedStyle(element).getPropertyValue(variables[role]).trim() || (role === 'surface' ? '#fff' : '#666');
 }
 
 /**

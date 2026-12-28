@@ -225,7 +225,7 @@ Opened in the context panel or as a dialog/window (pop-up rules §9).
 | Critical | Loops until every critical alarm visible to the user is acknowledged; the loop restarts if a new critical arrives |
 | Mute | "Mute 5 min" button for users with permission `alarms.mute`; always shows a muted indicator |
 | Pop-up | When a new alarm with priority band ≥ user setting (default High) arrives: desktop → `platform.bringToFront()` + details opened; background tab/web → OS/browser notification (`platform.showOsNotification`) |
-| Browser autoplay | Web: sounds enabled after the first user interaction; banner "Click to enable alarm sounds" until then |
+| Browser autoplay | Web: sounds enabled after the first user interaction; banner "Click to enable alarm sounds" until then. It goes away when the click is complete, not when the button goes down: the page moves up with it, and the click would miss its target |
 | Multiple windows | Only one window per client instance plays sounds (leader election through `BroadcastChannel` on web, IPC on desktop) |
 
 ### 9.1 As built (T2.14)
