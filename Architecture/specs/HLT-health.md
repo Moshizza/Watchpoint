@@ -57,7 +57,7 @@ public sealed record HealthSnapshot(DateTimeOffset At, HealthStatus Overall, IRe
 
 | Collector | Items and metrics | Warning / Error (defaults, sustained 2 min unless noted) |
 |---|---|---|
-| Node resources | CPU %, memory working set, GC pause p99, thread pool queue, disk free per data volume, open handles | CPU 80/95 %; memory 80/90 % of limit; disk free 15/5 % (or 20/5 GB) immediate |
+| Node resources | CPU %, memory working set, GC pause p99, thread pool queue, disk free per data volume (data, logs, and `Nats:StorePath` when it is set), open handles | CPU 80/95 %; memory 80/90 % of limit; disk free 15/5 % (or 20/5 GB) immediate |
 | Clock | NTP offset vs peers (cluster) and vs `GET /api/v1/time` peers | 1 s / 2 s (CLU skew limit) |
 | Database | Reachable, latency p95, connections used/max, replication lag (HA), database size, longest transaction, table bloat estimate (weekly) | latency 50/200 ms; connections 80/95 %; lag 5/30 s |
 | History jobs | TimescaleDB policy jobs: one site item each for retention, compression and the aggregates, showing its worst job. The passes a node runs itself (HIS §8–§10, event 3211), the removal of personal data (HIS §12, event 3231) and the archive (HIS §11, event 3221; it says how many days wait and shows the size of the history, and it is a warning on a node without an archive while another has one): one item per node and kind. Consecutive failures, missed runs, hours since the last success, error code | failures 3/20; missed runs 2/4 |

@@ -23,6 +23,18 @@ internal sealed class LogNaming(string subjectPrefix, string streamPrefix)
         _ => throw new ArgumentOutOfRangeException(nameof(stream), stream, "Unknown stream."),
     };
 
+    /// <summary>The empty stream a node holds while it makes the missing streams, so that no other one does (<see cref="Nats.StreamProvisioner"/>).</summary>
+    public string SetupStream => streamPrefix + "WP_SETUP";
+
+    /// <summary>Tells whose <see cref="SetupStream"/> it is; nothing is published there.</summary>
+    public string SetupSubject(Guid holder) => string.Create(CultureInfo.InvariantCulture, $"{subjectPrefix}.setup.{holder:N}");
+
+    /// <summary>The empty stream that finds out how much room there is for all missing streams together.</summary>
+    public string RoomStream => streamPrefix + "WP_ROOM";
+
+    /// <summary>The subject of <see cref="RoomStream"/>; nothing is published there.</summary>
+    public string RoomSubject => subjectPrefix + ".room";
+
     /// <summary>The subject filter that captures everything of a stream, e.g. <c>wp.log.&gt;</c>.</summary>
     public string StreamSubjects(LogStream stream) => Root(stream) + ".>";
 

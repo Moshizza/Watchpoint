@@ -711,6 +711,19 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
     public ValueTask UpdateStreamAsync(StreamSettings settings, CancellationToken ct) =>
         ManageAsync(async context => await context.UpdateStreamAsync(ToConfig(settings), ct).ConfigureAwait(false));
 
+    public ValueTask DeleteStreamAsync(string name, CancellationToken ct) =>
+        ManageAsync(async context =>
+        {
+            try
+            {
+                await context.DeleteStreamAsync(name, ct).ConfigureAwait(false);
+            }
+            catch (NatsJSApiException ex) when (ex.Error.Code == 404)
+            {
+                // Somebody else did it.
+            }
+        });
+
     internal static StreamConfig ToConfig(StreamSettings settings) => new(settings.Name, [.. settings.Subjects])
     {
         Storage = settings.FileStorage ? StreamConfigStorage.File : StreamConfigStorage.Memory,

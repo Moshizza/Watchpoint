@@ -11,7 +11,8 @@ internal sealed class PipelineLogHealthCheck(ILogBroker broker, StreamProvisione
     {
         if (!provisioner.Ready)
         {
-            return Task.FromResult(HealthCheckResult.Unhealthy("The event log streams are not provisioned."));
+            const string Missing = "The event log streams are not provisioned.";
+            return Task.FromResult(HealthCheckResult.Unhealthy(provisioner.Problem is { } problem ? $"{Missing} {problem.Code}: {problem.DeveloperDetail}" : Missing));
         }
 
         return Task.FromResult(broker.IsConnected
