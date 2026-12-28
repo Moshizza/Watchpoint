@@ -35904,7 +35904,8 @@
       "SmartSymbolDto": {
         "required": [
           "id",
-          "name"
+          "name",
+          "plans"
         ],
         "type": "object",
         "properties": {
@@ -35914,6 +35915,10 @@
           },
           "name": {
             "type": "string"
+          },
+          "plans": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },

@@ -127,7 +127,7 @@ public static class SynopticsEndpoints
         var symbols = await Service<SymbolLibrary>(services).ListAsync(user.Language, user.UserId, Sight(http, services), http.RequestAborted).ConfigureAwait(false);
         return Results.Json(
             new SymbolsDto(symbols.Types, [.. symbols.Site.Select(s => new SiteSymbolDto(s.File, s.Name, s.ContentType))],
-                [.. symbols.Smart.Select(s => new SmartSymbolDto(s.Id, s.Name))]),
+                [.. symbols.Smart.Select(s => new SmartSymbolDto(s.Id, s.Name, s.Plans))]),
             ApiJson.Options);
     }
 
@@ -177,8 +177,8 @@ public static class SynopticsEndpoints
     /// <summary>A site symbol.</summary>
     internal sealed record SiteSymbolDto(Guid File, string Name, string ContentType);
 
-    /// <summary>A smart symbol.</summary>
-    internal sealed record SmartSymbolDto(Guid Id, string Name);
+    /// <summary>A smart symbol, and how many published plans use it, of those the caller may know of.</summary>
+    internal sealed record SmartSymbolDto(Guid Id, string Name, int Plans);
 
     /// <summary>A plan document.</summary>
     internal sealed record PlanDocumentDto(long Version, System.Text.Json.Nodes.JsonObject Document);

@@ -1261,7 +1261,10 @@
       "outside_location": "A device is outside the location of the plan.",
       "symbols_overlap": "Two device symbols cover each other.",
       "translation_missing": "A text has no translation ({language}).",
-      "symbol_too_small": "A symbol is too small to be seen at the default zoom."
+      "symbol_too_small": "A symbol is too small to be seen at the default zoom.",
+      "slot_empty": "A smart symbol on the plan has nothing for {slot}.",
+      "slot_empty_in_plans": "{plans, plural, one {# published plan has} other {# published plans have}} nothing for a slot of this smart symbol yet.",
+      "symbol_in_use": "{plans, plural, one {# published plan uses} other {# published plans use}} this smart symbol: it will be missing there."
     },
     "background": {
       "unsupported": "This file cannot be used as a background ({reason}, {type}).",

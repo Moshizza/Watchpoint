@@ -7,14 +7,15 @@ namespace Watchpoint.Synoptics.Internal.Reading;
 /// <summary>A site symbol: a drawing somebody uploaded.</summary>
 internal sealed record SiteSymbol(Guid File, string Name, string ContentType);
 
-/// <summary>A smart symbol of the site (§10).</summary>
-internal sealed record SmartSymbol(Guid Id, string Name);
+/// <summary>A smart symbol of the site (§10), and how many published plans use it, of those the caller may know of.</summary>
+internal sealed record SmartSymbol(Guid Id, string Name, int Plans);
 
 /// <summary>What an editor chooses symbols from (spec SYN §9.2).</summary>
 internal sealed record Symbols(IReadOnlyList<string> Types, IReadOnlyList<SiteSymbol> Site, IReadOnlyList<SmartSymbol> Smart);
 
 /// <summary>The symbols: those of the types (standard and packages), those the site uploaded, and its smart symbols.</summary>
-internal sealed class SymbolLibrary(ITypeResources resources, IFileStore files, IFileReferences references, PlanFileAccess access, SynopticDocuments documents)
+internal sealed class SymbolLibrary(ITypeResources resources, IFileStore files, IFileReferences references, PlanFileAccess access, SynopticDocuments documents, PlanIndex index,
+    PlanOpening opening)
 {
     public async Task<Symbols> ListAsync(string language, UserId user, ISight sight, CancellationToken ct)
     {
@@ -30,11 +31,15 @@ internal sealed class SymbolLibrary(ITypeResources resources, IFileStore files, 
         List<SmartSymbol> smart = [];
         if (sight.Browses())
         {
+            var every = sight.Configures(null, change: false);
+            var uses = (await index.AllAsync(ct).ConfigureAwait(false)).Values.Where(p => p.Summary.Symbols.Count > 0 && (every || opening.Opens(p.Summary, sight)))
+                .SelectMany(p => p.Summary.Symbols).CountBy(id => id).ToDictionary();
             await foreach (var symbol in documents.ListAsync(SynopticTypes.SmartSymbol, ct).ConfigureAwait(false))
             {
                 var name = Bindings.Object(symbol.Content, "name");
                 smart.Add(new SmartSymbol(symbol.Ref.Id,
-                    name is { } texts ? Bindings.Text(texts, language) ?? texts.EnumerateObject().Select(p => p.Value.GetString()).FirstOrDefault() ?? "" : ""));
+                    name is { } texts ? Bindings.Text(texts, language) ?? texts.EnumerateObject().Select(p => p.Value.GetString()).FirstOrDefault() ?? "" : "",
+                    uses.GetValueOrDefault(symbol.Ref.Id)));
             }
         }
 

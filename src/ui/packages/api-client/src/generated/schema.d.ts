@@ -8674,6 +8674,8 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            /** Format: int32 */
+            plans: number;
         };
         SmsSettings: {
             provider: string;
