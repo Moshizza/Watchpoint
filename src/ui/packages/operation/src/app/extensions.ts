@@ -1,10 +1,6 @@
 import type { ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
 
-/**
- * How later parts of the operation UI (alarms, events, commands: UIO §7–§11) plug into the shell without editing it:
- * routes inside the shell, a bottom panel, extra tabs of the device page.
- */
 /** A moment that matters for a device. */
 export interface Moment {
   at: string;
@@ -12,6 +8,10 @@ export interface Moment {
   zone?: string | undefined;
 }
 
+/**
+ * How later parts of the operation UI (alarms, events, commands: UIO §7–§11) plug into the shell without editing it:
+ * routes inside the shell, a bottom panel, extra tabs of the device page.
+ */
 export interface OperationExtension {
   /** Unique id, e.g. `alarms`. */
   id: string;
