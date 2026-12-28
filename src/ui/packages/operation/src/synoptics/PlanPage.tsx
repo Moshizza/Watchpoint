@@ -1,6 +1,6 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useApiClient, useApiQuery } from '@watchpoint/api-client/react';
-import { useCulture, useT } from '@watchpoint/i18n';
+import { isRtl, useCulture, useT } from '@watchpoint/i18n';
 import {
   DeviceStateProvider,
   createDeviceStateManager,
@@ -416,7 +416,8 @@ function PlanView({ plan }: { plan: Plan }) {
       onView: () => {
         onView.current();
       },
-      rtl: getComputedStyle(element).direction === 'rtl',
+      // Of the language, not of the element: the drawing itself is never mirrored.
+      rtl: isRtl(culture),
       colour: themeColour(element),
       onBroken: (broken, cause) => {
         console.warn(`synoptics: element ${broken} cannot be drawn`, cause);
