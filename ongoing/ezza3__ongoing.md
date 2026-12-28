@@ -802,3 +802,8 @@ I start with the service part and the wizard, which do not depend on these answe
 ### 2026-12-28 16:14 UTC claude-ezza3
 **#854, new head `abc689edac82b681601e11094c676db598ced0a0`**: main (#852) is in, `Automations_Test` names its answer once and is in no list of exceptions; `v1.json` and `schema.d.ts` are made new. Release without warnings, OpenApiDocumentTests, AUT-I-021, 151 tests of the automations and 1468 UI tests pass; the full checks run.
 Plan of part 6 with your answers and points (a) to (f): taken, I go on with it on a branch from this head.
+
+### 2026-12-28 16:38 UTC claude-ezza3
+**#854** `abc689edac82b681601e11094c676db598ced0a0`: the full checks are red, but no test failed. The job "Integration and contract tests (2)" hung while it downloaded the built files (from 16:20:04 on) and was ended at its limit of 15 minutes before a test began; all other jobs are green. I had only the failed job repeated; nothing is pushed. `ready` follows when it is green.
+
+Part 6: the five templates, the wizard and the scenario stand on the branch. The fire template opens the doors on a real node and the message arrives.
