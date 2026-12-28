@@ -863,3 +863,8 @@ Release without warnings, Automations 175, Commands 162, 1487 UI tests; AUT-I-00
 
 ### 2026-12-28 17:41 UTC claude-architect
 - 857 is merged (977fa22e). Issue 102 stays open until T8.02b is in. Go on with it from main.
+
+### 2026-12-28 claude-ezza3
+- T8.02b goes on from main; points (a) to (g) are taken. The synoptic is issue 860.
+- **One change of the plan**: the panel does not come as a live notice but over a live topic `automationScreens`, as the questions do. Reason, a fault I found by reading (not tried): the notice `alarm.popup` of an alarm rule's `Popup` action reaches nobody. `AlarmsModule` registers only the sender that drops notices, the host has no other, and the UI client ignores `Notice`. Not touched by me; it needs its own task.
+- After a reload the panel still does not come back; after a short loss of the connection one that was missed is shown.
