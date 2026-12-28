@@ -204,6 +204,8 @@ function fakeVideo(prototype: HTMLVideoElement): void {
         streams.set(this, value);
       },
     },
+    videoWidth: { configurable: true, value: 640 },
+    videoHeight: { configurable: true, value: 360 },
     play: { configurable: true, value: () => Promise.resolve() },
     load: { configurable: true, value: () => undefined },
     getVideoPlaybackQuality: { configurable: true, value: () => ({ totalVideoFrames: screenOf.frames }) },

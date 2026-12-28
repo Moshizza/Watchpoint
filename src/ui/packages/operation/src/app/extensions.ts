@@ -4,8 +4,6 @@ import type { RouteObject } from 'react-router';
 /** A moment that matters for a device. */
 export interface Moment {
   at: string;
-  /** The time zone it is shown in; the one of the screen when it is absent. */
-  zone?: string | undefined;
 }
 
 /**

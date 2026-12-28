@@ -127,7 +127,7 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
   const { id, raisedAt, onClose } = props;
   const { t, errorText, culture } = useAlarmText();
   const text = useProcedureText();
-  const { live, me, siteZone } = useAlarms();
+  const { live, me } = useAlarms();
   const detail = useAlarmDetail(id, raisedAt);
   const liveStale = useLiveStale();
   const invalidate = useInvalidateAlarm();
@@ -319,9 +319,7 @@ export function AlarmDetails(props: { id: string; raisedAt?: string | undefined;
         </p>
       ) : null}
       {/* Under the actions: pictures must not push them away. */}
-      {alarm.device === null ? null : (
-        <DeviceContext deviceId={alarm.device} moment={{ at: alarm.raisedAt, zone: siteZone }} />
-      )}
+      {alarm.device === null ? null : <DeviceContext deviceId={alarm.device} moment={{ at: alarm.raisedAt }} />}
       {procedure === null ? null : (
         <>
           {open && may?.acknowledge === false ? (

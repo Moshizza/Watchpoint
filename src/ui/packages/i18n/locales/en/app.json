@@ -4792,6 +4792,28 @@
       "liveOf": "Back to live: {camera}",
       "all": "Show all {count, number} cameras",
       "error": "The linked cameras could not be read: {reason}"
+    },
+    "pausedAt": "Paused, {time}",
+    "playback": {
+      "title": "Recording of {camera}",
+      "line": "Time line of {camera}",
+      "earlier": "Earlier",
+      "later": "Later",
+      "closer": "Show a shorter time",
+      "wider": "Show a longer time",
+      "play": "Play",
+      "pause": "Pause",
+      "back": "Again from {seconds, number} s ago",
+      "backShort": "−{seconds, number} s",
+      "speed": "Speed",
+      "times": "{speed, number}×",
+      "goTo": "Go to a time…",
+      "time": "Time",
+      "go": "Go",
+      "inStep": "Keep the {count, number} recordings in step",
+      "bookmark": "Bookmark, {time}: {text}{others, plural, =0 {} one { and one more} other { and # more}}",
+      "nothing": "Nothing was recorded in this time.",
+      "notRead": "The recordings could not be read: {reason}"
     }
   }
 }

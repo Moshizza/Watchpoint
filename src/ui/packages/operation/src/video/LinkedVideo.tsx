@@ -9,6 +9,7 @@ import { useErrorText } from '../shared/errors.ts';
 import { deviceTitle } from '../shared/names.ts';
 import { useDeviceReads } from '../shared/queries.ts';
 import { useCamerasOf } from './cameras.ts';
+import { takeFrom, type Take } from './recording.ts';
 import { useCameraStream } from './useCameraStream.ts';
 import { VideoPlayer } from './VideoPlayer.tsx';
 
@@ -22,17 +23,14 @@ function LinkedCamera(props: { camera: string; name: string; moment: Moment | un
   const t = useT('app');
   const picture = useRef<HTMLDivElement>(null);
   const { profile, playback } = useCameraStream(camera, picture);
-  const [recorded, setRecorded] = useState(false);
-  const from =
-    recorded && moment !== undefined
-      ? { at: new Date(Date.parse(moment.at) - beforeMs).toISOString(), zone: moment.zone }
-      : undefined;
+  const [recording, setRecording] = useState<Take>();
+  const recorded = recording !== undefined;
   return (
     <li className="flex flex-col gap-1">
       <span className="truncate text-xs text-wp-text-muted">{props.name}</span>
       <div ref={picture} className="aspect-video w-full overflow-hidden rounded-md bg-black">
         {profile === undefined ? null : (
-          <VideoPlayer cameraId={camera} cameraName={props.name} profile={profile} recording={from} fill />
+          <VideoPlayer cameraId={camera} cameraName={props.name} profile={profile} recording={recording} fill />
         )}
       </div>
       {moment !== undefined && playback && props.mayPlayBack && (
@@ -41,7 +39,7 @@ function LinkedCamera(props: { camera: string; name: string; moment: Moment | un
           className={`self-start ${secondaryButtonClass}`}
           aria-label={t(recorded ? 'video.linked.liveOf' : 'video.linked.fromOf', { camera: props.name })}
           onClick={() => {
-            setRecorded(!recorded);
+            setRecording(recorded ? undefined : takeFrom(Date.parse(moment.at) - beforeMs));
           }}
         >
           {t(recorded ? 'video.linked.live' : 'video.linked.from')}
