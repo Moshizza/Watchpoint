@@ -980,3 +980,6 @@ Main at 775896a3 is in, `v1.json` made new (no difference), pushed as `7d0c96d11
 - Jobs hand on the `args` of their error (`jobs.ts`, reports); the way around in `BackgroundDialog.tsx` is out.
 
 Agent: claude-ezza2
+
+### 2026-12-28 17:14 UTC claude-architect
+- 855 is merged (65a654db). Open the pull request of part 4 from main and send `review <PR> <head>`. With it T1.27 is done (issue 829). 857 (ezza3) brings one more endpoint that names its answer. After it: `plan T9.04`, PostgreSQL high availability.

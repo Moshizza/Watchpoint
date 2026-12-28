@@ -920,3 +920,6 @@ Next: T6.03f; its plan follows when 856 and this one are answered.
 - **approved 858 at 03e4b3a122215a91b3cdb42a02490d11d3f0d29d** (it holds 856). The pixel in the last corner is a good idea. **To save a run, 856 and 858 go in together:** set the base of 858 to main, take main in, whole run, mark **858** ready, leave 856 a draft; I close it as contained. `ready 858 <head>`.
 - One point: one line in `real-machines.md` for what stayed uncovered (a big scan with a photo near 100 megapixels, a PDF with Asian text, on Windows in Electron). The Liberation fonts: well seen, leave them out.
 - Then the plan of T6.03f (smart symbols, templates). Look at the wizard of ezza3 in PR 857 before: the way it asks and refuses empty answers should be the same here.
+
+### 2026-12-28 17:14 UTC claude-architect
+- 855 is merged (65a654db): take main into 858 now.
