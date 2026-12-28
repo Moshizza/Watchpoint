@@ -58,7 +58,7 @@ export function ConfigNotices() {
 export function DraftBar(props: { draft: Draft; onPublish: () => void }) {
   const t = useT('app');
   const { culture } = useCulture();
-  const { api, counts, select, update, notify, problemsOpen, setProblemsOpen } = useDrafts();
+  const { api, counts, select, update, settle, notify, problemsOpen, setProblemsOpen } = useDrafts();
   const { navigate } = useTabs();
   const queryClient = useQueryClient();
   const [discarding, setDiscarding] = useState(false);
@@ -76,6 +76,9 @@ export function DraftBar(props: { draft: Draft; onPublish: () => void }) {
   };
   const validate = () =>
     run(async () => {
+      if (!(await settle())) {
+        return;
+      }
       const answer = await api.validate(draft.id);
       if (answer.status === 202) {
         // A long validation runs as a job; its result comes through the `drafts` topic.
@@ -86,6 +89,8 @@ export function DraftBar(props: { draft: Draft; onPublish: () => void }) {
     });
   const discard = () =>
     run(async () => {
+      // What is not saved goes with the draft: afterwards no editor asks where to put it.
+      await settle();
       await api.discardDraft(draft.id);
       select(undefined);
       await queryClient.invalidateQueries({ queryKey: draftsListKey });
@@ -134,7 +139,18 @@ export function DraftBar(props: { draft: Draft; onPublish: () => void }) {
         <button type="button" className={buttonClass} onClick={() => void validate()}>
           {t('config.drafts.validate')}
         </button>
-        <button type="button" className={buttonClass} onClick={props.onPublish} disabled={draft.status !== 'open'}>
+        <button
+          type="button"
+          className={buttonClass}
+          onClick={() =>
+            void run(async () => {
+              if (await settle()) {
+                props.onPublish();
+              }
+            })
+          }
+          disabled={draft.status !== 'open'}
+        >
           {t('config.drafts.publish')}
         </button>
         <button

@@ -201,7 +201,7 @@ describe('alarms in a browser', () => {
     await screen.findByTestId('details-title');
     expect(screen.getByTestId('alarm-sound-enable').textContent).toBe('Click to enable alarm sounds');
     expect(playing.size).toBe(0);
-    fireEvent.pointerDown(document.body);
+    fireEvent.click(document.body);
     await waitFor(() => {
       expect(playing).toEqual(new Set(['critical']));
     });
@@ -212,7 +212,7 @@ describe('alarms in a browser', () => {
     const browser = browserWith('granted', 'granted');
     const { raise, playing } = await start(browser, wanted);
     document.title = 'Watchpoint';
-    fireEvent.pointerDown(document.body);
+    fireEvent.click(document.body);
     see('hidden');
     vi.spyOn(globalThis, 'requestAnimationFrame').mockReturnValue(1);
     raise('a1');

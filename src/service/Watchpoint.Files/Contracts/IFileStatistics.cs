@@ -16,8 +16,7 @@ public interface IFileStatistics
 
 /// <summary>The copies this node keeps.</summary>
 /// <param name="Problem">Why it takes none now, as a health message key; <see langword="null"/> when all is well.</param>
-/// <param name="TooLarge">The files it lacks because they are larger than what can be on the way between the nodes.</param>
-public sealed record FileCopyState(string? Problem, long TooLarge = 0);
+public sealed record FileCopyState(string? Problem);
 
 /// <summary>What the file store holds.</summary>
 /// <param name="Categories">Usage per registered category.</param>
@@ -31,7 +30,7 @@ public sealed record FilesStatistics(IReadOnlyList<FileUsage> Categories, int In
     /// <summary>Gets the files that at most one node has, though every node is to have them; <see langword="null"/> on a single node.</summary>
     public long? CopiesAlone { get; init; }
 
-    /// <summary>Gets the files that stay on one node because of their size.</summary>
+    /// <summary>Gets the files that are on one node only because of their size: the others get them when somebody reads them there.</summary>
     public long CopiesLeftOut { get; init; }
 
     /// <summary>Gets the contents on the disks that belong to no file, over all nodes.</summary>

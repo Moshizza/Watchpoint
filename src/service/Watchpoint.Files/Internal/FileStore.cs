@@ -160,7 +160,7 @@ internal sealed class FileStore(IDbContextFactory<FilesDbContext> factory, Local
         return Result.Success();
     }
 
-    public FileCopyState? Copies => copies is null ? null : new FileCopyState(status.CopyProblem, status.CopiesTooLarge);
+    public FileCopyState? Copies => copies is null ? null : new FileCopyState(status.CopyProblem);
 
     public async Task<FilesStatistics> SampleAsync(CancellationToken ct)
     {

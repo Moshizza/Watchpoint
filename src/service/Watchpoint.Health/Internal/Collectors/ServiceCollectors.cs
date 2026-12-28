@@ -188,12 +188,7 @@ internal sealed class FileCopiesCollector(HealthNode node, IFilesHealthSource? s
 
     public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
     {
-        var message = source?.Copies switch
-        {
-            { Problem: { } problem } => Texts.Says(problem),
-            { TooLarge: > 0 and var count } => Texts.Says("fileCopiesTooLarge", ("count", count)),
-            _ => null,
-        };
+        var message = source?.Copies?.Problem is { } problem ? Texts.Says(problem) : null;
         IReadOnlyList<HealthReading> readings = source?.Copies is not null
             ?
             [
