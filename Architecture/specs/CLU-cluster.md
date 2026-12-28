@@ -533,7 +533,7 @@ public interface IPlacementSource                                               
   - **Join**: a node of another version than the same or a neighbouring minor one is refused (`cluster.version.incompatible`, `VersionCompatibility` in the kernel).
   - **Start**: a program that does not fit the database, or the nodes that run on it, stops before it changes anything (STO §6.3). That works without the event log.
   - Migrations only add (STO §6.3), so the older nodes still find what they use.
-  - **Not yet** (T9.03, part 4b): the newest node takes no singleton that needs the new schema until all nodes have it.
+  - **Not yet** (T9.03b): a singleton that needs a newer schema must wait until every running node has that version. None does today; T9.03b comes before the first one.
 - **Client node list**: `/auth/sign-in` and `/auth/refresh` responses include `nodes: [{ url,
   roles }]` (front nodes) — UIC live client reconnect logic tries them in order of last success;
   API `GET /api/v1/cluster/nodes/public`. Optional virtual IP/DNS documented in deployment.
@@ -694,5 +694,5 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 | T9.02c | §5, §8 quorum safety: conflicts are not proof of quorum; no adopting uncommitted renewals | CLU-U-083, CLU-U-084, CLU-I-008 (repeat) |
 | T9.02e | §4, §6 start of a node: settle delay from the join, no quorum loss before a first quorum, buckets created first | CLU-U-085…CLU-U-088, CLU-I-021, CLU-I-002 and 004 (repeat) |
 | T9.02b | §7 cross-node forwarding (ingest, command channel, partition invocations) | CLU-I-007, 010, 011, 012, 013, 015 |
-| T9.03 | §9–§10; Object Store replicator | CLU-U-061…CLU-U-080, CLU-I-014 |
+| T9.03 | §9–§10; Object Store replicator | CLU-U-061…CLU-U-076, CLU-U-079, CLU-U-080, CLU-I-014 |
 | T9.04 | §11 | Spike report, CLU-I-016…CLU-I-020 |
