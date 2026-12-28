@@ -2,106 +2,153 @@ import { ApiError } from '@watchpoint/api-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import type { ObjectRef, SoftLock } from '../shared/configApi.ts';
+import { freeOnClose, lockOrder } from './lockOrder.ts';
 
 /** How often a held soft lock is renewed (UIF §5.8). */
 export const lockRenewMs = 60_000;
 
-/** How often the editor of an object somebody else holds looks whether it is free (UIF §5.8). */
+/** How often it is looked whether an object somebody else holds is free, and how soon a request without an answer is made again. */
 export const lockWaitMs = 5_000;
 
+/** `none`: the object has no lock. Only with `none` or `mine` may it be changed. */
 export type SoftLockState =
-  { kind: 'none' } | { kind: 'pending' } | { kind: 'mine'; lock: SoftLock } | { kind: 'other'; lock: SoftLock };
+  | { kind: 'none' }
+  | { kind: 'pending' }
+  | { kind: 'mine'; lock: SoftLock }
+  | { kind: 'other'; lock: SoftLock }
+  /** The lock could not be taken; it is asked for again. */
+  | { kind: 'failed'; error: unknown };
 
 /**
  * The soft lock of an object's editor (UIF §5.8, CFG §9): acquired on opening and renewed every 60 s, released on
  * closing; when someone else holds it the editor is read-only and `config.locks.break` holders can take over. When they
  * let go, the lock is acquired and the object read again (`onFree`) before it can be edited. A lock lost meanwhile (taken
- * over, expired) is asked for again, so the editor becomes read-only when somebody else has it.
+ * over, expired) is asked for again, so the editor becomes read-only when somebody else has it. Without an answer that
+ * confirms the lock the editor is read-only too, and asks again.
  */
 export function useSoftLock(ref: ObjectRef, enabled: boolean, onFree: () => Promise<void>) {
   const { api } = useDrafts();
-  const [state, setState] = useState<SoftLockState>(enabled ? { kind: 'pending' } : { kind: 'none' });
+  const [state, setState] = useState<SoftLockState>({ kind: 'pending' });
   const [attempt, setAttempt] = useState(0);
   const waited = useRef(false);
+  const readAgain = useRef(onFree);
+  useEffect(() => {
+    readAgain.current = onFree;
+  });
   const { type, id } = ref;
 
   useEffect(() => {
     if (!enabled) {
       return undefined;
     }
+    const order = lockOrder(api, { type, id });
     let alive = true;
     let lockId: string | undefined;
-    let timer: ReturnType<typeof setInterval> | undefined;
+    let stay: (() => void) | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const after = (ms: number, action: () => void) => {
+      timer = setTimeout(action, ms);
+    };
     const retry = () => {
       setAttempt((previous) => previous + 1);
     };
+    const renewIn = (ms: number, held: string) => {
+      after(ms, () => {
+        order
+          .renew(held)
+          .then((renewed) => {
+            if (alive) {
+              setState({ kind: 'mine', lock: renewed });
+              renewIn(lockRenewMs, held);
+            }
+          })
+          .catch((error: unknown) => {
+            if (!alive) {
+              return;
+            }
+            if (error instanceof ApiError && error.code === 'config.lock.not_found') {
+              // Somebody may have had the object since.
+              lockId = undefined;
+              waited.current = true;
+              setState({ kind: 'pending' });
+              retry();
+            } else {
+              renewIn(lockWaitMs, held);
+            }
+          });
+      });
+    };
+    const lookIn = (ms: number, held: string) => {
+      after(ms, () => {
+        api
+          .findLock({ type, id })
+          .then((now) => {
+            if (alive && now?.id !== held) {
+              retry();
+            } else if (alive) {
+              lookIn(ms, held);
+            }
+          })
+          .catch(() => {
+            if (alive) {
+              lookIn(ms, held);
+            }
+          });
+      });
+    };
     void (async () => {
       try {
-        const lock = await api.acquireLock({ type, id });
+        const lock = await order.acquire();
         if (!alive) {
-          await api.releaseLock(lock.id).catch(() => undefined);
+          order.release(lock.id);
           return;
         }
         lockId = lock.id;
+        stay = freeOnClose(api, lock.id);
         if (waited.current) {
           // Whoever held it may have changed the object.
           waited.current = false;
-          await onFree().catch(() => undefined);
+          await readAgain.current().catch(() => undefined);
           if (!alive) {
             return;
           }
         }
         setState({ kind: 'mine', lock });
-        timer = setInterval(() => {
-          void api
-            .renewLock(lock.id)
-            .then((renewed) => {
-              if (alive) {
-                setState({ kind: 'mine', lock: renewed });
-              }
-            })
-            .catch((error: unknown) => {
-              if (alive && error instanceof ApiError && error.code === 'config.lock.not_found') {
-                retry();
-              }
-            });
-        }, lockRenewMs);
+        renewIn(lockRenewMs, lock.id);
       } catch (error) {
         if (!alive) {
           return;
         }
-        if (error instanceof ApiError && error.code === 'config.lock.held_by') {
-          const held = await api.findLock({ type, id }).catch(() => undefined);
-          if (alive) {
-            setState(held === undefined ? { kind: 'none' } : { kind: 'other', lock: held });
-            waited.current = true;
-            timer = setInterval(() => {
-              void api
-                .findLock({ type, id })
-                .then((now) => {
-                  if (alive && (now === undefined || now.id !== held?.id)) {
-                    retry();
-                  }
-                })
-                .catch(() => undefined);
-            }, lockWaitMs);
-          }
-        } else {
-          // Types without locks, or a failure: the server re-checks every change anyway.
+        const code = error instanceof ApiError ? error.code : undefined;
+        if (code === 'config.lock.not_supported') {
           setState({ kind: 'none' });
+          return;
         }
+        waited.current = true;
+        const held =
+          code === 'config.lock.held_by' ? await api.findLock({ type, id }).catch(() => undefined) : undefined;
+        if (!alive) {
+          return;
+        }
+        if (held !== undefined) {
+          setState({ kind: 'other', lock: held });
+          lookIn(lockWaitMs, held.id);
+          return;
+        }
+        setState(code === 'config.lock.held_by' ? { kind: 'pending' } : { kind: 'failed', error });
+        // Who may not change the object is not asked every few seconds.
+        after(error instanceof ApiError && error.status === 403 ? lockRenewMs : lockWaitMs, retry);
       }
     })();
     return () => {
       alive = false;
-      if (timer !== undefined) {
-        clearInterval(timer);
-      }
+      clearTimeout(timer);
+      stay?.();
       if (lockId !== undefined) {
-        void api.releaseLock(lockId).catch(() => undefined);
+        order.release(lockId);
       }
     };
-  }, [api, type, id, enabled, attempt, onFree]);
+  }, [api, type, id, enabled, attempt]);
 
   const takeOver = useCallback(
     async (reason: string) => {
