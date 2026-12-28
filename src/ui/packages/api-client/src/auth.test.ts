@@ -69,7 +69,7 @@ describe('auth provider', () => {
     });
   });
 
-  it('UIC-U-080 the idle time comes with every token, a restored session is told from a new one, and the unlock leaves the session as it is', async () => {
+  it('UIC-U-083 the idle time comes with every token, a restored session is told from a new one, and the unlock leaves the session as it is', async () => {
     const answers: Record<string, unknown> = {
       '/api/v1/auth/refresh': { ...tokens(2), idleLock: { seconds: 900, password: true } },
       '/api/v1/auth/sign-in': tokens(3),

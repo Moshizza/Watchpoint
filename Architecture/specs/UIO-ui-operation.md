@@ -57,10 +57,8 @@ export interface OperationPlatform {
 
 ### 3.2 Implementation notes (T1.23)
 
-- `OperationApp` takes the services (`platform`, `api`, `auth`, `live`, `liveStatus`, `sessionEvents`, `idleLockMs`, `extensions`);
+- `OperationApp` takes the services (`platform`, `api`, `auth`, `live`, `liveStatus`, `sessionEvents`, `extensions`);
   the host passes `liveStatus.set` as the live client's `onStatus` and forwards terminal live reasons to `sessionEvents`.
-- `idleLockMs` is a prop: `SessionPolicy.IdleLock` is not exposed by the API. The idle unlock signs in again with the session's
-  login and the typed password (a fresh session), it does not reuse the session.
 - Tabs: the outer router holds `/sign-in` and `/*` (the shell). Each tab has its own history (50 entries) and renders through
   `useRoutes(tabRoutes, tabLocation)`; React Router forbids nested routers. Pages navigate through `useTabs()` / `TabLink`.
   Extensions add routes (`routes`), device tabs (`deviceTabs`) and the bottom panel (`bottomPanel`).
@@ -87,7 +85,7 @@ export interface OperationPlatform {
 | Login, password | Required; password field with show/hide; Enter submits |
 | Providers | Web client only (WEB §4): a button for each; without password sign-in (`webSsoOnly`) no login and password |
 | Errors | `translateError` (e.g. "Login or password incorrect.", "Account locked until 10:42.") |
-| Steps | `next: changePassword` → change password form with policy hints from field errors; `next: mfa`, `next: mfaEnrolment` → §4.1.1. The idle lock has the same steps |
+| Steps | `next: changePassword` → change password form with policy hints from field errors; `next: mfa`, `next: mfaEnrolment` → §4.1.1. |
 | Maintenance | Error `maintenance.active` → full-page message with initiator, reason, expected end (time zone of the workstation); the same when a maintenance closes the session. It asks `GET /system/status` every 30 s and gives the form back, without the password, at the end; *Sign in with another account* gives it back at once, for who keeps access (MNT §5.4) |
 | After success | Navigate to the last route or `/explore` |
 
@@ -118,6 +116,35 @@ Layout per [desktop client §3.1](../../docs/clients/desktop-client.md#31-main-w
 | Session events | `Closing(sessionRevoked)`, `Closing(signedInElsewhere)` → sign-in page with message; `Closing(networkNotAllowed)` → WEB §4; idle lock → §4.2.1 |
 | Next person | When the session ends or its person changes, what was read is dropped: answers of the node, device states, lists; the page of the one before is not opened. The same person goes on with the page, and the unlock keeps everything (T6.08) |
 | Preferences | Panel sizes, last route, favourites stored through `platform.storage` per user id |
+
+#### 4.2.1 The idle lock (T1.23b)
+
+**What it is.** It protects a screen that was left alone. It is the client's and no border of the node: whoever has the computer and its tools
+does not need the screen. The end of a session is the node's (IDN §6.3), and the two do not know each other: an open client renews its
+session by itself, also a locked one, so `Identity:RefreshIdleLifetime` ends the session of a client that is closed, not of a person who is away.
+A locked session ends with `MaxSessionLength`, a sign-out or a revocation, and the screen shows the sign-in page.
+
+- **Time**: `SessionPolicy.IdleLock` of the person, from the node with every new token (`idleLock.seconds`, IDN §7); a change counts from the next refresh on,
+  so within the life of an access token.
+- **Input** is a key, a button of the mouse, a touch or the wheel in any window of Watchpoint. An alarm, a window that comes to the front or a
+  mouse that only moves is none.
+- **One for all**: the windows of a person on a desktop, and the tabs of a browser, count one time, lock together and open together
+  (`OperationPlatform.idle`: the shell, DSK §9; without it `platform.storage` with the `storage` event).
+- **It survives**: `{ last, locked }`, nothing secret, is kept outside the page and read before anything is shown. A page that is loaded again, a new
+  window or tab and a new start are locked when the state says so, when the last input is longer ago than the idle time, or when there
+  is no state although the session goes on from before. After a sign-in with the password they are open.
+- **The clock decides**, never a timer: it is looked at every second, when the window is seen or focused again, and before every input. The first
+  input after the idle time does nothing but lock. A last input in the future (more than 5 s: the clock was set back) locks too.
+- **Sleep**: the desktop shows an empty screen from the moment the system says that it goes to sleep until the clock was looked at after it. A browser
+  is not told: there the last picture can be seen for the moment until the page runs again, up to a second.
+- **While locked nothing of the page is on the screen**: everything else in the document is taken off it (also dialogs, menus and what is added
+  meanwhile), full screen ends, video players end (VID §8), no key reaches the page, and an OS notification says that there is an alarm, not
+  which. The page goes on underneath: alarms sound, and afterwards everything is as it was.
+- **Unlock**: the password, and the code of the authenticator application when the person needs a second factor; `POST /auth/unlock` (IDN §10). The session
+  goes on, none is added. A node that does not answer, or whose database is down (IDN §6.2), leaves the screen locked, and it says why. *Sign out* is always
+  there, for another person and for who has only a recovery code; the same person gets the page back after the sign-in.
+- **External provider**: who has no password here (`idleLock.password: false`) can only sign out and sign in again.
+- A **wall display** nobody touches locks as well: its account needs a long idle time.
 
 ## 5. Device explorer (part 1)
 
