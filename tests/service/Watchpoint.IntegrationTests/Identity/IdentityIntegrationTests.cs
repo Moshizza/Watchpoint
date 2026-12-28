@@ -10,6 +10,7 @@ using Watchpoint.Hosting;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Identity.Internal.Passwords;
 using Watchpoint.Identity.Internal.Sessions;
+using Watchpoint.Identity.Internal;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Storage.Contracts;
@@ -215,6 +216,39 @@ public sealed class IdentityIntegrationTests(PostgresContainerFixture postgres) 
         (session.WorkstationName, session.WorkstationVerified).ShouldBe(("OPS-PC-01", false));
     }
 
+    [Theory]
+    [InlineData(ClientKind.Desktop)]
+    [InlineData(ClientKind.Web)]
+    public async Task IDN_I_017_After_a_lost_answer_two_nodes_asked_at_once_give_one_new_token(ClientKind kind)
+    {
+        var db = await DatabaseAsync($"{nameof(IDN_I_017_After_a_lost_answer_two_nodes_asked_at_once_give_one_new_token)}{kind}");
+        static void InCluster(IServiceCollection s) => s.AddSingleton<IWorkOwnership>(new TestWorkOwnership());
+        await using var a = await NodeAsync(db, configure: InCluster);
+        await using var b = await NodeAsync(db, configure: InCluster);
+        var (authA, authB) = (a.Services.GetRequiredService<IAuthenticationService>(), b.Services.GetRequiredService<IAuthenticationService>());
+        (await a.Services.GetRequiredService<IUserDirectory>().CreateAsync(new NewUser("lost.answer", "Lost Answer"), "SecureUserSecret1!", _systemCtx, Ct)).IsSuccess.ShouldBeTrue();
+        await b.Services.GetRequiredService<UserCache>().RefreshAsync(Ct);
+        var client = new ClientContext(kind, "inst-1");
+        var token = (await authA.SignInLocalAsync(new SignInRequest("lost.answer", "SecureUserSecret1!", client), Ct)).Value.ShouldBeOfType<SignInOutcome.Signed>().Tokens.RefreshToken;
+        await b.Services.GetRequiredService<SessionRegistry>().ReadAsync(Ct);
+
+        for (var round = 0; round < 40; round++)
+        {
+            // The node answered, and the answer was lost.
+            (await authA.RefreshAsync(token, client, Ct)).IsSuccess.ShouldBeTrue();
+            a.Clock.Advance(TimeSpan.FromSeconds(11));
+            b.Clock.Advance(TimeSpan.FromSeconds(11));
+
+            var answers = await Task.WhenAll(Task.Run(() => authA.RefreshAsync(token, client, Ct), Ct), Task.Run(() => authB.RefreshAsync(token, client, Ct), Ct));
+
+            answers.Single(r => !r.IsSuccess).Error.Code.Value.ShouldBe("identity.refresh.superseded");
+            token = answers.Single(r => r.IsSuccess).Value.RefreshToken;
+        }
+
+        (await ScalarAsync<long>(db.ConnectionString, "SELECT count(*) FROM wp_identity.sessions WHERE revoked_at IS NOT NULL")).ShouldBe(0);
+        (await ScalarAsync<long>(db.ConnectionString, "SELECT count(*) FROM wp_identity.refresh_tokens WHERE rotated_at IS NULL")).ShouldBe(1, "one token of the session is open");
+    }
+
     [Fact]
     public async Task IDN_I_013_Edits_in_place_are_stored_on_PostgreSQL()
     {
@@ -236,10 +270,11 @@ public sealed class IdentityIntegrationTests(PostgresContainerFixture postgres) 
         (await ScalarAsync<long>(db.ConnectionString, $"SELECT count(*) FROM wp_identity.lockouts WHERE user_id = '{locked.Value}' AND locked_until IS NOT NULL")).ShouldBe(1);
         (await auth.SignInLocalAsync(new SignInRequest("lock.me", "SecureUserSecret1!", client), Ct)).Error.Code.Value.ShouldBe("identity.signin.locked");
 
-        // Refresh: the rotated token is marked, so presenting it again is detected as reuse.
+        // Refresh: the rotated token is marked, so presenting it again after its successor was used is detected as reuse.
         (await dir.CreateAsync(new NewUser("rotator", "Rotator"), "SecureUserSecret1!", _systemCtx, Ct)).IsSuccess.ShouldBeTrue();
         var signed = (SignInOutcome.Signed)(await auth.SignInLocalAsync(new SignInRequest("rotator", "SecureUserSecret1!", client), Ct)).Value;
-        (await auth.RefreshAsync(signed.Tokens.RefreshToken, client, Ct)).IsSuccess.ShouldBeTrue();
+        var next = await auth.RefreshAsync(signed.Tokens.RefreshToken, client, Ct);
+        (await auth.RefreshAsync(next.Value.RefreshToken, client, Ct)).IsSuccess.ShouldBeTrue();
         (await auth.RefreshAsync(signed.Tokens.RefreshToken, client, Ct)).IsSuccess.ShouldBeFalse();
         registry.IsRevoked(signed.Tokens.Session).ShouldBeTrue("reuse revokes the whole session");
 

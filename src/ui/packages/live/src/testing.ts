@@ -129,6 +129,7 @@ export function stubAuth(session?: Partial<SessionInfo>): AuthProvider & { refre
       auth.session = { ...auth.session, accessExpiresAt: Date.now() + 600_000 };
       return Promise.resolve(true);
     },
+    resume: () => Promise.resolve(true),
     signIn: () => Promise.reject(new Error('not used')),
     verifyMfa: () => Promise.reject(new Error('not used')),
     beginMfaEnrolment: () => Promise.reject(new Error('not used')),

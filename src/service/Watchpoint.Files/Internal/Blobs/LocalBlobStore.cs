@@ -13,6 +13,7 @@ namespace Watchpoint.Files.Internal.Blobs;
 /// </summary>
 internal sealed partial class LocalBlobStore(string root, IDiskSpace disk, long minFreeBytes)
 {
+    private const string Damaged = ".damaged";
     private const int BufferSize = 81920;
     private const long RecheckBytes = 8 * 1024 * 1024;
 
@@ -116,13 +117,30 @@ internal sealed partial class LocalBlobStore(string root, IDiskSpace disk, long 
             return;
         }
 
+        // A damaged copy that was set aside is of no use any more.
+        Delete(new System.IO.FileInfo(path + Damaged));
         FlushDirectories(folder);
     }
 
-    /// <summary>Removes a blob; the bytes freed.</summary>
-    public long Delete(string sha256)
+    /// <summary>Takes damaged content out of the way, so that nobody reads it, and keeps it for whoever looks into it.</summary>
+    public void SetAside(string sha256)
     {
-        var file = new System.IO.FileInfo(PathOf(sha256));
+        var path = PathOf(sha256);
+        if (File.Exists(path))
+        {
+            File.Move(path, path + Damaged, overwrite: true);
+        }
+    }
+
+    /// <summary>Whether content of this hash was found damaged here and a good copy has not come yet.</summary>
+    public bool IsSetAside(string sha256) => File.Exists(PathOf(sha256) + Damaged);
+
+    /// <summary>Removes a blob, also a damaged one; the bytes freed.</summary>
+    public long Delete(string sha256) =>
+        Delete(new System.IO.FileInfo(PathOf(sha256))) + Delete(new System.IO.FileInfo(PathOf(sha256) + Damaged));
+
+    private static long Delete(System.IO.FileInfo file)
+    {
         if (!file.Exists)
         {
             return 0;
@@ -133,8 +151,13 @@ internal sealed partial class LocalBlobStore(string root, IDiskSpace disk, long 
         return length;
     }
 
-    /// <summary>Every blob on the disk with the time it was written.</summary>
-    public IEnumerable<(string Sha256, DateTimeOffset Written)> Enumerate()
+    /// <summary>Every blob on the disk, also a damaged one that was set aside.</summary>
+    public IEnumerable<string> Enumerate() => Enumerate("*");
+
+    /// <summary>The blobs that were set aside.</summary>
+    public IEnumerable<string> EnumerateSetAside() => Enumerate("*" + Damaged);
+
+    private IEnumerable<string> Enumerate(string pattern)
     {
         var folder = Path.Combine(root, "blobs");
         if (!Directory.Exists(folder))
@@ -142,12 +165,13 @@ internal sealed partial class LocalBlobStore(string root, IDiskSpace disk, long 
             yield break;
         }
 
-        foreach (var path in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+        foreach (var path in Directory.EnumerateFiles(folder, pattern, SearchOption.AllDirectories))
         {
             var name = Path.GetFileName(path);
+            name = name.EndsWith(Damaged, StringComparison.Ordinal) ? name[..^Damaged.Length] : name;
             if (name.Length == 64 && name.All(char.IsAsciiHexDigitLower))
             {
-                yield return (name, new DateTimeOffset(File.GetLastWriteTimeUtc(path), TimeSpan.Zero));
+                yield return name;
             }
         }
     }

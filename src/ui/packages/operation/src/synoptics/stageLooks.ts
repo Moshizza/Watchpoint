@@ -232,6 +232,15 @@ export function createStageLooks({ options, pictures, elements, drawn, isShown }
       [...shown.keys()].forEach(clear);
       blinking.clear();
     },
+    /** For some items drawn anew, while their old drawings are still there. */
+    forget(ids: ReadonlySet<string>) {
+      for (const { item, node } of drawn()) {
+        if (ids.has(item.id)) {
+          clear(item.id);
+          blinking.delete(node);
+        }
+      }
+    },
     /** Shows the looks of before on the items drawn anew. */
     again: () => apply(looks),
     stop() {

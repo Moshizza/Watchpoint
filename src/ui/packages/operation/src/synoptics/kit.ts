@@ -1,0 +1,30 @@
+/**
+ * What the synoptic editor (configuration side, spec SYN §9) draws with: the reading, the draw list and the renderers of
+ * the viewer, so that a plan looks the same where it is made and where it is used.
+ */
+export {
+  isRecord,
+  num,
+  pick,
+  points,
+  readPlan,
+  str,
+  type Fields,
+  type Plan,
+  type Point,
+  type Text,
+} from './document.ts';
+export { drawList, type DrawItem, type DrawOptions } from './drawList.ts';
+export { createDrawSchedule } from './drawRate.ts';
+export { useLiveStale } from '../shell/useLiveStatus.ts';
+export { createItemNodes } from './itemNodes.ts';
+export { looksOf, type LiveLook } from './looks.ts';
+export { migrate } from './migrations.ts';
+export { createPictureNodes } from './pictureNodes.ts';
+export { createPictures, filePath, type Pictures } from './pictures.ts';
+export type { Background, StageOptions } from './stage.ts';
+export { createStageLooks } from './stageLooks.ts';
+export { stateColour, themeColour } from './theme.ts';
+export { createTileLayer } from './tileLayer.ts';
+export type { Pyramid } from './tiles.ts';
+export { boundsOf, maxDevices, ownBoundsOf, type Box } from './visible.ts';

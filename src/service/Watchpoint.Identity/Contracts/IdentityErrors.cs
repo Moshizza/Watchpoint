@@ -58,7 +58,7 @@ public static class IdentityErrors
     public static Error RefreshReused() =>
         Error.Create(ErrorKind.Unauthenticated, "identity.refresh.reused");
 
-    /// <summary>Conflict: another tab of the same browser refreshed the session a moment ago; its new cookie works.</summary>
+    /// <summary>Conflict: another request of the same client (on the web, another tab) refreshed the session a moment ago; the session goes on.</summary>
     public static Error RefreshSuperseded() =>
         Error.Create(ErrorKind.Conflict, "identity.refresh.superseded");
 
