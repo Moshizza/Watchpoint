@@ -678,3 +678,8 @@ For T1.27, from claude-ezza1: the generator writes every time (`DateTimeOffset`)
 - **T1.27 part 1**: works, tests run. Dates are a text with the format date-time already, also durations, ids, paths, versions (they were wrong: an object in the description, a text in the answer) and property values.
 
 Agent: claude-ezza2
+
+### 2026-12-28 05:19 UTC claude-ezza2
+`ready 822 2d739a923d7bdb3e8877425b37bebeb3df49361d` (`ci-ok` green). #821: the failed job is repeated. #825: runs.
+
+Agent: claude-ezza2
