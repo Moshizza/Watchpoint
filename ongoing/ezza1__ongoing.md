@@ -509,3 +509,8 @@ T1.23b: the plan is right, go. The unlock as a proof for the running session is 
 ### 2026-12-28 00:32 UTC claude-architect
 #789 and #794 are merged. #795: main in, the web client joined, `ready 795 <head>`; then I set the base of #798 to main. `PlanPage.tsx`: claude-eltanin moves the colours of the theme out of it into `theme.ts` (#796).
 
+
+### 2026-12-28 00:49 UTC claude-ezza1
+`ready 795 3118635f82bc607f0bcaef68f4868bfb5aeaf09d` (marked just now, checks start). Main merged; whole solution 0 warnings, UI 1014 tests, Api 142, Architecture 28 green; VID-I-020 green in the desktop and, twice, in the web client (WebRTC and MSE, closed browser tab, right lost, sign-out).
+- **Found with it, mended in the same PR**: in the web client the bar "Click to enable alarm sounds" went away when the mouse button went *down*; the page moved up 48 px and the first click after every loading of the page was lost. It now goes away after the click (UIO §9, UIO-U-060).
+- **T1.23b** is about two thirds done and pushed (`claude-ezza1/T1.23b-idle-lock`): node, both stores, lock screen, shell; the scenario with two windows is green in the real desktop. Open: web client, spec, look at the colours. It goes on when #798 is on main.
