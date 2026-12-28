@@ -345,7 +345,7 @@ public static class ConfigurationEndpoints
 
         locks.MapPost("/{type}/{objectId:guid}", async (string type, Guid objectId, [FromServices] ILockService s, [FromServices] IUserNames names, HttpContext http) =>
             HttpResults.From(await s.AcquireAsync(new ConfigObjectRef(type, objectId), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), l => ApiResults.Ok(LockDto.Of(l, names))))
-            .Config("Locks_Acquire", "Acquire (or renew, for the holder) the soft lock of an object");
+            .Config("Locks_Acquire", "Acquire the soft lock of an object; the holder gets it again under a new id");
 
         locks.MapPost("/{lockId:guid}/renew", async (Guid lockId, [FromServices] ILockService s, [FromServices] IUserNames names, HttpContext http) =>
         {
@@ -359,13 +359,10 @@ public static class ConfigurationEndpoints
 
         locks.MapDelete("/{lockId:guid}", async (Guid lockId, [FromServices] ILockService s, HttpContext http) =>
         {
-            if (await HoldsAsync(s, lockId, http).ConfigureAwait(false))
-            {
-                await s.ReleaseAsync(lockId, http.RequestAborted).ConfigureAwait(false);
-            }
-
-            return Results.NoContent();
-        }).Config("Locks_Release", "Release a soft lock (holder; nothing when gone)");
+            return await HoldsAsync(s, lockId, http).ConfigureAwait(false) && await s.ReleaseAsync(lockId, http.RequestAborted).ConfigureAwait(false)
+                ? Results.NoContent()
+                : HttpResults.Problem(Error.Create(ErrorKind.NotFound, ConfigurationErrors.LockNotFound, ("lockId", lockId)));
+        }).Config("Locks_Release", "Release a soft lock (holder; config.lock.not_found when it is gone or was taken again)");
 
         locks.MapPost("/{type}/{objectId:guid}/break", async (string type, Guid objectId, ReasonBody body, [FromServices] ILockService s, HttpContext http) =>
             HttpResults.From(await s.BreakAsync(new ConfigObjectRef(type, objectId), http.CurrentUser().UserId, body.Reason ?? string.Empty, http.RequestAborted).ConfigureAwait(false),

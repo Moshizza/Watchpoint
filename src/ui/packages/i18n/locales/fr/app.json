@@ -1688,6 +1688,8 @@
     },
     "locks": {
       "heldBy": "En cours de modification par {user} depuis {since} : lecture seule.",
+      "elsewhere": "Lecture seule : cet objet est ouvert dans une autre de vos fenêtres.",
+      "goOn": "Continuer ici",
       "missing": "Lecture seule : cet objet n’a pas pu être réservé pour vous. Un nouvel essai suit.",
       "takeOver": "Prendre la main",
       "takeOverTitle": "Prendre la main ?",

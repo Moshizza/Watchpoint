@@ -40,6 +40,14 @@ export function LockBanner(props: { lock: ReturnType<typeof useSoftLock>; onErro
           ) : null}
         </div>
       ) : null}
+      {lock.state.kind === 'elsewhere' ? (
+        <div role="status" data-testid="lock-elsewhere" className="flex items-center gap-2 text-sm">
+          <span>{t('config.locks.elsewhere')}</span>
+          <button type="button" className={buttonClass} onClick={lock.goOn}>
+            {t('config.locks.goOn')}
+          </button>
+        </div>
+      ) : null}
       {lock.state.kind === 'failed' ? (
         <p role="status" data-testid="lock-missing" className="text-sm">
           {t('config.locks.missing')} {errorText(lock.state.error).title}
