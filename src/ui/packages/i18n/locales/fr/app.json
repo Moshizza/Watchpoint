@@ -1377,7 +1377,8 @@
         }
       },
       "escalatedTo": "Escaladée au niveau {level}",
-      "answer": "{step} : {value}"
+      "answer": "{step} : {value}",
+      "popup": "{count, plural, =0 {Fenêtre d'alarme : aucun destinataire n'était connecté} one {Fenêtre d'alarme pour une session connectée} other {Fenêtre d'alarme pour # sessions connectées}}"
     },
     "comment": {
       "label": "Ajouter un commentaire",
@@ -1435,7 +1436,13 @@
     },
     "popup": {
       "notification": "Alarme {band} : {title}",
-      "locked": "Il y a une nouvelle alarme. Déverrouillez Watchpoint pour la voir."
+      "locked": "Il y a une nouvelle alarme. Déverrouillez Watchpoint pour la voir.",
+      "close": "Fermer : {title}",
+      "open": "Ouvrir l'alarme",
+      "announce": "Alarme {band} : {title}{others, plural, =0 {} one {, et une autre alarme} other {, et # autres alarmes}}",
+      "more": "{count, plural, one {Une autre alarme} other {# autres alarmes}}",
+      "closeAll": "Tout fermer",
+      "inBand": "{band} : {count}"
     },
     "heading": "Alarmes"
   },
@@ -3368,7 +3375,9 @@
         "rosterCall": "Comment {name} est appelé",
         "rosterAll": "{name} : tous les gens d’astreinte à la fois",
         "rosterStep": "{name} : l’un après l’autre",
-        "rosterMinutes": "Minutes avant l’appel suivant"
+        "rosterMinutes": "Minutes avant l’appel suivant",
+        "popupWorkstations": "Afficher sur les postes",
+        "popupHelp": "Toute personne qui voit l'alarme et qui est dans un des groupes, ou à un des postes. Aucun choix : toutes les personnes qui voient l'alarme."
       },
       "audience": {
         "everyone": "Tous ceux qui voient les équipements",
@@ -5875,7 +5884,9 @@
       "yes": "Oui",
       "no": "Non",
       "answer": "Réponse",
-      "send": "Envoyer"
+      "send": "Envoyer",
+      "asks": "Une automatisation demande : {text}",
+      "more": "{count, plural, one {Une autre question attend} other {# autres questions attendent}}"
     },
     "start": {
       "title": "Démarrer à la main",

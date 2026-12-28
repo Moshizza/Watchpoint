@@ -2,7 +2,7 @@ import type { OperationExtension } from '../app/extensions.ts';
 import { operationPermissions } from '../permissions/permissions.ts';
 import { AutomationsPage } from './AutomationsPage.tsx';
 import { RunPage } from './RunPage.tsx';
-import { TasksBadge, TasksProvider } from './Tasks.tsx';
+import { TasksBadge, TasksPopup, TasksProvider } from './Tasks.tsx';
 
 /** T8.02: the runs of automations, their starts by hand and their questions (spec AUT §10), plugged into the shell. */
 export const automationsExtension: OperationExtension = {
@@ -13,6 +13,7 @@ export const automationsExtension: OperationExtension = {
     { path: 'automations/runs/:id', element: <RunPage /> },
   ],
   topBar: <TasksBadge />,
+  popups: { question: <TasksPopup /> },
   screens: [
     {
       id: 'automations',

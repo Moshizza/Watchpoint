@@ -6,6 +6,10 @@ export interface Moment {
   at: string;
 }
 
+/** The order of what comes up, the most important first: a question to the operator, alarms, what automations show. */
+export const popupLayers = ['question', 'alarm', 'automation'] as const;
+export type PopupLayer = (typeof popupLayers)[number];
+
 /**
  * How later parts of the operation UI (alarms, events, commands: UIO §7–§11) plug into the shell without editing it:
  * routes inside the shell, a bottom panel, extra tabs of the device page.
@@ -39,6 +43,11 @@ export interface OperationExtension {
    * sounds, UIO §9). It renders nothing that takes space while there is nothing to say.
    */
   banner?: ReactNode;
+  /**
+   * What comes up on the screen without being asked for (spec UIO §9.2), above the work. The shell has one place for all of it, in the order of `popupLayers`; each renders
+   * nothing while it has nothing to say.
+   */
+  popups?: Partial<Record<PopupLayer, ReactNode>>;
   /** A second side of the shell with its own tab set and navigator (the configuration side, UIF §4). */
   side?: ShellSideExtension;
   /** Title of a tab showing one of `routes` (translated), or undefined when the path is not one of them. */

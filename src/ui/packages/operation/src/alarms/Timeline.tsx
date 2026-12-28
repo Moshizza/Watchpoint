@@ -79,6 +79,15 @@ function Entry({ entry, stepLabel }: { entry: TimelineEntry; stepLabel(id: strin
     case 'closed':
       detail = field(body, 'report');
       break;
+    case 'actionExecuted': {
+      // Records before it do not say how many.
+      const sessions = field(body, 'sessions');
+      detail =
+        field(body, 'kind') === 'popup' && sessions !== undefined
+          ? t('alarms.timeline.popup', { count: Number(sessions) })
+          : undefined;
+      break;
+    }
     case 'escalated':
       detail = t('alarms.timeline.escalatedTo', { level: field(body, 'level') ?? '?' });
       break;

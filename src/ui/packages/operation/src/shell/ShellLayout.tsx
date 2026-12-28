@@ -22,6 +22,8 @@ import { TabView, TabsProvider, operationSide, useTabs, type TabSide } from './t
 import { UserMenu } from './UserMenu.tsx';
 import { ClusterBanner, LicenceBanner, useSystemCodes } from './LicenceBanner.tsx';
 import { useLiveStatus } from './useLiveStatus.ts';
+import { PopupArea } from './PopupArea.tsx';
+import { PopupsProvider } from './popups.tsx';
 
 function Header({ licence }: { licence: string | undefined }) {
   const t = useT('app');
@@ -234,10 +236,13 @@ export function ShellLayout() {
           >
             {web ? <AddressOfTab /> : null}
             <MyCommandsProvider>
-              <ExtensionProviders>
-                <ExternalNavigation />
-                <Frame />
-              </ExtensionProviders>
+              <PopupsProvider>
+                <ExtensionProviders>
+                  <ExternalNavigation />
+                  <Frame />
+                  <PopupArea />
+                </ExtensionProviders>
+              </PopupsProvider>
             </MyCommandsProvider>
           </TabsProvider>
         </SelectionProvider>

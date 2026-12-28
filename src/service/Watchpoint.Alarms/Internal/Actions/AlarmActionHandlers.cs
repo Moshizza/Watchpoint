@@ -72,24 +72,25 @@ internal sealed class CommandActionHandler(IAlarmActionIdentity identity, Func<I
         Error.Validation(AlarmErrors.RuleActionInvalid, [FieldError.Create("/parameters" + pointer, ErrorCode.FromTrusted(AlarmErrors.RuleActionInvalid))]);
 }
 
-/// <summary>A popup an action asks for: the live topic shows it to the sessions that see the alarm.</summary>
+/// <summary>A popup an action asks for: it comes up on the screens of those who see the alarm.</summary>
 /// <param name="Alarm">The alarm.</param>
 /// <param name="Audience">The user groups and workstations (none: everyone who sees the alarm).</param>
-internal sealed record AlarmPopup(Alarm Alarm, PopupActionParameters Audience);
+/// <param name="On">What happened to the alarm.</param>
+internal sealed record AlarmPopup(Alarm Alarm, PopupActionParameters Audience, AlarmActionOn On);
 
-/// <summary>Carries the popups of <c>Popup</c> actions to the live topic (which depends on the runtime, so the handler cannot depend on it).</summary>
+/// <summary>Carries the popups of <c>Popup</c> actions to <see cref="Live.AlarmPopups"/> (which depends on the runtime, so the handler cannot depend on it).</summary>
 internal sealed class AlarmPopupChannel
 {
-    /// <summary>Raised for every popup; the handler returns the number of sessions it was sent to.</summary>
-    public event Func<AlarmPopup, Task<int>>? Requested;
+    /// <summary>Raised for every popup; the handler returns the number of sessions it is for.</summary>
+    public event Func<AlarmPopup, int>? Requested;
 
     /// <summary>Sends a popup.</summary>
     /// <param name="popup">The popup.</param>
-    /// <returns>The number of sessions it was sent to.</returns>
-    public Task<int> SendAsync(AlarmPopup popup) => Requested?.Invoke(popup) ?? Task.FromResult(0);
+    /// <returns>The number of sessions it is for.</returns>
+    public int Send(AlarmPopup popup) => Requested?.Invoke(popup) ?? 0;
 }
 
-/// <summary><c>Popup</c> actions (spec ALM §14): a live <c>Notice</c> <c>alarm.popup</c> to the sessions that see the alarm, limited to the user groups given.</summary>
+/// <summary><c>Popup</c> actions (spec ALM §14): the alarm comes up on the screens of those who see it, limited to the user groups and workstations given.</summary>
 /// <param name="channel">The popup channel.</param>
 internal sealed class PopupActionHandler(AlarmPopupChannel channel) : IAlarmActionHandler
 {
@@ -97,16 +98,16 @@ internal sealed class PopupActionHandler(AlarmPopupChannel channel) : IAlarmActi
     public AlarmActionKind Kind => AlarmActionKind.Popup;
 
     /// <inheritdoc />
-    public async Task<Result> ExecuteAsync(AlarmActionRequest request, CancellationToken ct)
+    public Task<Result> ExecuteAsync(AlarmActionRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         var invalid = AlarmActionParameters.ParsePopup(request.Action.Parameters, out var audience);
         if (invalid is not null || audience is null)
         {
-            return Result.Failure(CommandActionHandler.Invalid(invalid));
+            return Task.FromResult(Result.Failure(CommandActionHandler.Invalid(invalid)));
         }
 
-        await channel.SendAsync(new AlarmPopup(request.Alarm, audience)).ConfigureAwait(false);
-        return Result.Success();
+        request.Facts["sessions"] = channel.Send(new AlarmPopup(request.Alarm, audience, request.Action.On));
+        return Task.FromResult(Result.Success());
     }
 }

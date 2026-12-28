@@ -262,7 +262,7 @@ public sealed class ChangeTests : AlarmRig
         var rule = Load(priority: 150);
         var alarm = Raise(rule, Ids.D1, 150);
         await _service.AcknowledgeAsync(alarm.Id, _op, Ct);
-        var topic = new AlarmsTopic(_runtime, _query, _bands, new DiscardingNoticeSender());
+        var topic = new AlarmsTopic(_runtime, _query, _bands);
 
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(topic.Dto(Current(alarm.Id), "en"), ApiJson.Options));
         var root = json.RootElement;

@@ -49,7 +49,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     /// </summary>
     public event Action<Alarm>? Raised;
 
-    /// <summary>Raised when a <c>Popup</c> action ran on another node: this node shows the popup to its own sessions.</summary>
+    /// <summary>Raised when a <c>Popup</c> action ran on another node: this node shows the popup to its own sessions. On the partition worker.</summary>
     public event Action<Actions.AlarmPopup>? PopupFollowed;
 
     /// <summary>Gets the lifecycle of a partition.</summary>
@@ -264,9 +264,9 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
         }
 
         // Written here just before the partition went: the popup was shown.
-        if (!ours && record.Envelope.Kind == "alarm.actionExecuted" && rule is not null && Actions.AlarmActionRunner.PopupOf(body.Detail, rule) is { } audience)
+        if (!ours && record.Envelope.Kind == "alarm.actionExecuted" && rule is not null && Actions.AlarmActionRunner.PopupOf(body.Detail, rule) is { } popup)
         {
-            PopupFollowed?.Invoke(new Actions.AlarmPopup(alarm, audience));
+            PopupFollowed?.Invoke(new Actions.AlarmPopup(alarm, popup.Audience, popup.On));
         }
 
         Shown.Applied(record.Envelope.Id);

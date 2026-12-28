@@ -23,6 +23,7 @@ export function createDesktopPlatform(options: {
   origin: string;
   storage: PreferenceStorage;
   siteName?: string;
+  kiosk?: boolean | undefined;
   playSound?: (soundId: string, loop: boolean) => SoundHandle;
 }): OperationPlatform {
   const { bridge, origin, storage } = options;
@@ -31,6 +32,7 @@ export function createDesktopPlatform(options: {
   };
   return {
     kind: 'desktop',
+    kiosk: options.kiosk === true,
     tokenStore: {
       loadRefreshToken: () => bridge.tokens.load(sessionTokenKey),
       saveRefreshToken: (token) => bridge.tokens.save(sessionTokenKey, token),

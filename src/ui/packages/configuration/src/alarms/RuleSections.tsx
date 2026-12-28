@@ -21,6 +21,7 @@ import {
 } from './alarmApi.ts';
 import { NotifyForm } from './NotifyForm.tsx';
 import { AlarmField, DurationField, isoSeconds } from './alarmFields.tsx';
+import { WorkstationsPick } from '../shared/WorkstationsPick.tsx';
 
 /** One member of the edited document. */
 export function member<T>(parts: EditorParts, key: string): T | undefined {
@@ -459,6 +460,9 @@ function ActionItem(props: {
   const form = action.kind === 'popup' || action.kind === 'notify' ? undefined : actionForms[action.kind];
   const [flat, setFlat] = useState<Record<string, unknown>>(() => form?.fromParameters(action.parameters) ?? {});
   const groups = Array.isArray(action.parameters['userGroups']) ? (action.parameters['userGroups'] as string[]) : [];
+  const workstations = Array.isArray(action.parameters['workstations'])
+    ? (action.parameters['workstations'] as string[])
+    : [];
   return (
     <li className="flex flex-col gap-2 rounded border border-wp-border p-2" data-testid={`action-${props.index}`}>
       <div className="flex flex-wrap items-center gap-3">
@@ -512,16 +516,28 @@ function ActionItem(props: {
           />
         </fieldset>
       ) : form === undefined ? (
-        <GroupsPick
-          legend={t('config.alarms.actions.popupGroups')}
-          groups={props.groups}
-          value={groups}
-          disabled={props.disabled}
-          testId={`action-${props.index}-groups`}
-          onChange={(userGroups) => {
-            props.onChange({ ...action, parameters: { ...action.parameters, userGroups } });
-          }}
-        />
+        <>
+          <GroupsPick
+            legend={t('config.alarms.actions.popupGroups')}
+            groups={props.groups}
+            value={groups}
+            disabled={props.disabled}
+            testId={`action-${props.index}-groups`}
+            onChange={(userGroups) => {
+              props.onChange({ ...action, parameters: { ...action.parameters, userGroups } });
+            }}
+          />
+          <WorkstationsPick
+            legend={t('config.alarms.actions.popupWorkstations')}
+            testId={`action-${props.index}-workstations`}
+            value={workstations}
+            disabled={props.disabled}
+            onChange={(ids) => {
+              props.onChange({ ...action, parameters: { ...action.parameters, workstations: ids } });
+            }}
+          />
+          <p className="text-xs text-wp-text-muted">{t('config.alarms.actions.popupHelp')}</p>
+        </>
       ) : (
         <fieldset disabled={props.disabled} data-testid={`action-${props.index}-form`}>
           <SchemaForm

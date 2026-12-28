@@ -13,6 +13,8 @@ export interface DesktopInfo {
   workstationName?: string;
   /** False when the OS offers no secure storage: tokens live only until the shell quits (spec DSK §7). */
   tokensPersistent: boolean;
+  /** The shell is in kiosk mode (spec DSK §12): there may be nobody who can click. Shells before it do not say. */
+  kiosk?: boolean;
 }
 
 /** Workstation identity for the window's profile (spec DSK §11.1). */
