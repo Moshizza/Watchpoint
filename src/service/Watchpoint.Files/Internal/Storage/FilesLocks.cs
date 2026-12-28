@@ -30,13 +30,15 @@ internal static class FilesLocks
     public static Task HaveBlobAsync(this FilesDbContext db, Guid node, string sha256, DateTimeOffset now, CancellationToken ct) =>
         db.Blobs.Where(b => b.Node == node && b.Sha256 == sha256).ExecuteUpdateAsync(
             s => s.SetProperty(b => b.StoredAt, now).SetProperty(b => b.WantedAt, (DateTimeOffset?)null)
-                .SetProperty(b => b.PurgeAt, (DateTimeOffset?)null).SetProperty(b => b.UnknownSince, (DateTimeOffset?)null), ct);
+                .SetProperty(b => b.PurgeAt, (DateTimeOffset?)null).SetProperty(b => b.UnknownSince, (DateTimeOffset?)null)
+                .SetProperty(b => b.WantedPiece, 0).SetProperty(b => b.CameWrong, false), ct);
 
     /// <summary>The content is off the disk of the node, and nothing is left to do with it. Under <see cref="LockBlobAsync"/>.</summary>
     public static Task RemovedBlobAsync(this FilesDbContext db, Guid node, string sha256, CancellationToken ct) =>
         db.Blobs.Where(b => b.Node == node && b.Sha256 == sha256).ExecuteUpdateAsync(
             s => s.SetProperty(b => b.StoredAt, (DateTimeOffset?)null).SetProperty(b => b.WantedAt, (DateTimeOffset?)null)
-                .SetProperty(b => b.PurgeAt, (DateTimeOffset?)null).SetProperty(b => b.UnknownSince, (DateTimeOffset?)null), ct);
+                .SetProperty(b => b.PurgeAt, (DateTimeOffset?)null).SetProperty(b => b.UnknownSince, (DateTimeOffset?)null)
+                .SetProperty(b => b.WantedPiece, 0).SetProperty(b => b.CameWrong, false), ct);
 
     /// <summary>
     /// Orders every node that has or had this content to remove it from <paramref name="due"/> on; <paramref name="stored"/> stored a file with it. One node

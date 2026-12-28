@@ -1,0 +1,230 @@
+// @vitest-environment happy-dom
+import 'vitest-canvas-mock';
+import type { Pictures } from '@watchpoint/operation/synoptics';
+import type Konva from 'konva';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { openDocument, type PlanDocument } from './document.ts';
+import { createEditorStage, type EditorScene } from './editorStage.ts';
+import type { Command } from './history.ts';
+
+const pictures: Pictures = {
+  hold: () => ({ image: Promise.resolve(undefined), release: () => undefined }),
+  close: () => undefined,
+};
+
+function documentOf(elements: object[]): PlanDocument {
+  return openDocument({
+    schemaVersion: 1,
+    id: 'p1',
+    kind: 'plan',
+    name: { en: 'Plan' },
+    canvas: { width: 800, height: 600 },
+    layers: [{ id: 'l', name: {} }],
+    elements: elements.map((e, i) => ({ id: `e${String(i)}`, layer: 'l', ...e })),
+  }) as PlanDocument;
+}
+
+const rect = (x: number, y: number, more: object = {}) => ({
+  type: 'shape',
+  shape: 'rect',
+  x,
+  y,
+  w: 100,
+  h: 50,
+  fill: '#112233',
+  ...more,
+});
+
+let undo: (() => void)[] = [];
+afterEach(() => {
+  undo.forEach((step) => {
+    step();
+  });
+  undo = [];
+});
+
+/** The plan fills the drawing one to one: a screen pixel is a unit of the plan. */
+function setup(elements: object[], more: Partial<EditorScene> = {}) {
+  const container = document.createElement('div');
+  Object.defineProperty(container, 'clientWidth', { value: 800 });
+  Object.defineProperty(container, 'clientHeight', { value: 600 });
+  container.setPointerCapture = () => undefined;
+  document.body.append(container);
+  const frames = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((run) => {
+    run(0);
+    return 0;
+  });
+  let scene: EditorScene = {
+    document: documentOf(elements),
+    background: undefined,
+    selection: [],
+    readOnly: false,
+    ...more,
+  };
+  const changes: string[] = [];
+  const stage = createEditorStage(container, {
+    pictures,
+    rtl: false,
+    colour: () => '#000000',
+    onBroken: () => undefined,
+    words: { culture: 'en', words: { deleted: '', unavailable: '', broken: '' } },
+    onSelect: (selection) => {
+      scene = { ...scene, selection };
+      stage.show(scene);
+    },
+    onChange: (label, command: Command) => {
+      changes.push(label);
+      scene = { ...scene, document: command(scene.document) };
+      stage.show(scene);
+    },
+  });
+  stage.show(scene);
+  undo.push(
+    () => frames.mockRestore(),
+    () => {
+      stage.destroy();
+      container.remove();
+    },
+  );
+  const pointer = (type: string, x: number, y: number, init: object = {}) =>
+    container.dispatchEvent(
+      Object.assign(new MouseEvent(type, { clientX: x, clientY: y, button: 0, ...init }), { pointerId: 1 }),
+    );
+  const [, elementsLayer, moving, overlay] = stage.konva.getLayers() as [
+    unknown,
+    Konva.Layer,
+    Konva.Layer,
+    Konva.Layer,
+  ];
+  return {
+    stage,
+    changes,
+    pointer,
+    drag(from: readonly [number, number], to: readonly [number, number], init: object = {}) {
+      pointer('pointerdown', ...from, init);
+      pointer('pointermove', ...to, init);
+      pointer('pointerup', ...to, init);
+    },
+    scene: () => scene,
+    show(next: Partial<EditorScene>) {
+      scene = { ...scene, ...next };
+      stage.show(scene);
+    },
+    elementsLayer,
+    moving,
+    overlay,
+    ids: () => elementsLayer.children.map((n) => n.id()),
+    carried: () => (moving.children[0] as Konva.Group).children.map((n) => n.id()),
+  };
+}
+
+const element = (of: { scene(): EditorScene }, i = 0) => of.scene().document.elements[i];
+
+describe('the drawing in the editor', () => {
+  it('SYN-U-056 a click selects the uppermost element, with Shift more of them, beside them nothing', () => {
+    const s = setup([rect(10, 10), rect(50, 20), rect(300, 300)]);
+    s.drag([70, 30], [70, 30]);
+    expect(s.scene().selection).toEqual(['e1']);
+    s.drag([310, 310], [310, 310], { shiftKey: true });
+    expect(s.scene().selection).toEqual(['e1', 'e2']);
+    s.drag([70, 30], [70, 30], { shiftKey: true });
+    expect(s.scene().selection).toEqual(['e2']);
+    s.drag([600, 100], [600, 100]);
+    expect(s.scene().selection).toEqual([]);
+    expect(s.changes).toEqual([]);
+  });
+
+  it('SYN-U-224 an outline without a filling is taken at its line, so that what is inside can be selected', () => {
+    const s = setup([rect(100, 100), rect(50, 50, { w: 400, h: 300, fill: undefined })]);
+    s.drag([150, 120], [150, 120]);
+    expect(s.scene().selection).toEqual(['e0']);
+    s.drag([50, 200], [50, 200]);
+    expect(s.scene().selection).toEqual(['e1']);
+  });
+
+  it('SYN-U-225 a frame drawn on the plan selects what lies wholly in it, a group only with everything in it', () => {
+    const s = setup([
+      rect(100, 100),
+      rect(0, 0, { w: 700, h: 500, fill: undefined }),
+      { type: 'group', x: 0, y: 0, children: ['e3', 'e4'] },
+      rect(100, 200),
+      rect(600, 400),
+    ]);
+    s.drag([80, 80], [300, 300]);
+    expect(s.scene().selection).toEqual(['e0']);
+    s.drag([720, 550], [80, 80]);
+    expect(s.scene().selection).toEqual(['e0', 'e2']);
+  });
+
+  it('SYN-U-226 dragging moves everything selected, as one change when the pointer is let go', () => {
+    const s = setup([rect(10, 10), rect(200, 10), rect(400, 400)], { selection: ['e0', 'e1'] });
+    s.pointer('pointerdown', 20, 20);
+    s.pointer('pointermove', 50, 30);
+    s.pointer('pointermove', 60, 40);
+    expect(s.carried()).toEqual(['e0', 'e1']);
+    expect(s.ids()).toEqual(['e2']);
+    expect(s.changes).toEqual([]);
+    s.pointer('pointerup', 60, 40);
+    expect(s.changes).toEqual(['move']);
+    expect([element(s, 0)?.x, element(s, 0)?.y, element(s, 1)?.x]).toEqual([50, 30, 240]);
+    expect(s.ids()).toEqual(['e0', 'e1', 'e2']);
+    expect(s.carried()).toEqual([]);
+  });
+
+  it('SYN-U-227 Escape while dragging puts everything back and changes nothing', () => {
+    const s = setup([rect(10, 10), rect(200, 10)]);
+    const before = s.scene().document;
+    s.pointer('pointerdown', 20, 20);
+    s.pointer('pointermove', 90, 90);
+    expect(s.stage.cancel()).toBe(true);
+    s.pointer('pointerup', 90, 90);
+    expect(s.scene().document).toBe(before);
+    expect(s.ids()).toEqual(['e0', 'e1']);
+    expect(s.stage.cancel()).toBe(false);
+  });
+
+  it('SYN-U-061 a side is pulled and the plan turned by the handles; with Shift in steps of 15 degrees', () => {
+    const s = setup([rect(100, 100)], { selection: ['e0'] });
+    s.drag([200, 125], [240, 125]);
+    expect(element(s)).toMatchObject({ x: 100, y: 100, w: 140, h: 50 });
+    // The handle for turning stands above the middle (170, 125).
+    s.drag([170, 74], [215, 80], { shiftKey: true });
+    expect(element(s)?.rotation).toBe(45);
+    expect(s.changes).toEqual(['resize', 'rotate']);
+    expect(s.ids()).toEqual(['e0']);
+    expect(s.carried()).toEqual([]);
+  });
+
+  it('SYN-U-228 a plan that can only be looked at is selected on, never changed', () => {
+    const s = setup([rect(100, 100)], { readOnly: true });
+    s.drag([120, 120], [300, 300]);
+    expect(s.scene().selection).toEqual(['e0']);
+    s.drag([200, 125], [240, 125]);
+    expect(s.changes).toEqual([]);
+  });
+
+  it('SYN-U-229 a change draws only the elements it changed; the others keep their nodes', () => {
+    const s = setup([rect(10, 10), rect(200, 10), { type: 'group', children: ['e3'] }, rect(400, 10)]);
+    const nodes = [...s.elementsLayer.children];
+    s.drag([20, 20], [30, 20]);
+    const after = [...s.elementsLayer.children];
+    expect(after[0]).not.toBe(nodes[0]);
+    expect(after.slice(1)).toEqual(nodes.slice(1));
+    // A child is drawn again when its group moves.
+    s.drag([410, 20], [420, 20]);
+    expect(s.elementsLayer.children[2]).not.toBe(nodes[2]);
+    expect(s.elementsLayer.children[1]).toBe(nodes[1]);
+  });
+
+  it('SYN-U-230 the handles have the same size on the screen however far the view is zoomed', () => {
+    const s = setup([rect(100, 100)], { selection: ['e0'] });
+    const onScreen = () => {
+      const knob = s.overlay.find<Konva.Rect>('Rect').find((r) => r.width() === r.height());
+      return (knob?.width() ?? 0) * s.stage.konva.scaleX();
+    };
+    const before = onScreen();
+    s.stage.zoomBy(4);
+    expect(before).toBeGreaterThan(0);
+    expect(onScreen()).toBeCloseTo(before);
+  });
+});

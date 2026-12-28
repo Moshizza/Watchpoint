@@ -17,8 +17,14 @@ namespace Watchpoint.Files.Internal.Copies;
 internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, LocalBlobStore blobs, IFileCategories categories, FilesSettings settings,
     StoreIdentity identity, FileStoreStatus status, IFileTransport transport, TimeProvider time, ILogger<FileCopies> logger) : IFileReplicator
 {
-    /// <summary>Larger files stay where they were stored.</summary>
+    /// <summary>Larger files are copied only when somebody reads them on another node.</summary>
     public const long MaxFileBytes = 1024L * 1024 * 1024;
+
+    /// <summary>Larger content is sent in pieces of this size, so that the way does not need room for a whole file. The same on every node.</summary>
+    internal const long DefaultPieceBytes = 64L * 1024 * 1024;
+
+    /// <summary>How long what a node read and found good counts, when content came wrong and it is to send it again.</summary>
+    private static readonly TimeSpan _readAgainAfter = TimeSpan.FromHours(1);
 
     /// <summary>How long a reader waits for content that another node has.</summary>
     internal static readonly TimeSpan FetchTimeout = TimeSpan.FromSeconds(10);
@@ -59,7 +65,7 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
     private readonly Dictionary<string, Awaited> _awaited = new(StringComparer.Ordinal);
     private readonly Channel<bool> _news = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
     private DateTimeOffset? _silentSince;
-    private long? _largest;
+    private readonly Dictionary<string, DateTimeOffset> _foundGood = new(StringComparer.Ordinal);
 
     // Two ways through all files, from the newest to the oldest: one asks and waits while enough is on the way, one only counts.
     private DateTimeOffset? _askBefore;
@@ -70,12 +76,18 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
     private bool _askAgain;
     private bool _askFull;
     private bool _arrived;
-    private (long Missing, long TooLarge, long Alone, long LeftOut) _counting;
+    private (long Missing, long Alone, long LeftOut) _counting;
     private long? _counted;
     private HashSet<NodeId> _nodes = [];
     private string? _store;
 
     private Guid Node => settings.Node.Value;
+
+    /// <summary><see cref="DefaultPieceBytes"/>, and less in tests.</summary>
+    internal long PieceBytes { get; set; } = DefaultPieceBytes;
+
+    /// <summary><see cref="MaxFileBytes"/>, and less in tests.</summary>
+    internal long UnaskedBytes { get; set; } = MaxFileBytes;
 
     /// <summary>
     /// How long to wait before the next step. Short after a failure: the news that came while the others could not be reached is used up, and without this every
@@ -110,10 +122,22 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
         {
             await using (var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false))
             {
-                if (!await Copied(db).AnyAsync(f => f.Sha256 == sha256, ct).ConfigureAwait(false)
+                var size = await Good(db).Where(f => f.Sha256 == sha256).Select(f => (long?)f.Size).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+                if (size is null
                     || !await db.Blobs.AnyAsync(b => b.Sha256 == sha256 && b.StoredAt != null && others.Contains(b.Node), ct).ConfigureAwait(false))
                 {
                     return null;
+                }
+
+                // One large file for which there is no room does not stop the copies of the others.
+                if (size > UnaskedBytes)
+                {
+                    var here = await db.Blobs.Where(b => b.Node == Node && b.Sha256 == sha256).Select(b => b.WantedPiece).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+                    if (!blobs.HasRoomFor(size.Value - (here * PieceBytes)))
+                    {
+                        FilesLog.CopyFailed(logger, sha256, "fetched", "There is no room for it on the disk.");
+                        return null;
+                    }
                 }
 
                 // Whatever is on this disk is not what the caller can use.
@@ -155,13 +179,7 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
         }
 
         var underway = await ListAsync(ct).ConfigureAwait(false);
-        if (underway is not null)
-        {
-            _largest = Math.Min(MaxFileBytes, Room(underway.Capacity));
-        }
-
-        // How large a file can be is known from the first answer on.
-        var worked = _largest is { } largest && await AskAsync(largest, ct).ConfigureAwait(false);
+        var worked = await AskAsync(ct).ConfigureAwait(false);
         if (underway is null)
         {
             return worked;
@@ -187,17 +205,24 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
     }
 
     // Checked, not set aside and not deleted, in any of its files.
-    private IQueryable<FileRecord> Copied(FilesDbContext db)
-    {
-        return Replicated(db).Where(f => f.State == (short)FileState.Available && !f.IntegrityFailed && f.Size <= MaxFileBytes
+    private IQueryable<FileRecord> Good(FilesDbContext db) =>
+        Replicated(db).Where(f => f.State == (short)FileState.Available && !f.IntegrityFailed
             && !db.Files.Any(o => o.Sha256 == f.Sha256 && (o.State == (short)FileState.Quarantined || o.IntegrityFailed)));
-    }
+
+    // What a node asks for by itself: what it stored it is to have, whatever the size.
+    private IQueryable<FileRecord> Unasked(FilesDbContext db) => Good(db).Where(f => f.Size <= UnaskedBytes || f.Node == Node);
+
+    /// <summary>What a piece is called on the way; content that is not larger than a piece has only its hash.</summary>
+    private string NameOf(string sha256, long size, int piece) =>
+        size <= PieceBytes ? sha256 : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{sha256}.{piece}");
+
+    private long LengthOf(long size, int piece) => size <= PieceBytes ? size : Math.Min(PieceBytes, size - (piece * PieceBytes));
 
     /// <summary>
     /// Looks at the files that are new, each time, and from time to time at all of them, a page in each step: no question to the database grows with the
     /// number of files.
     /// </summary>
-    private async Task<bool> AskAsync(long largest, CancellationToken ct)
+    private async Task<bool> AskAsync(CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var now = time.GetUtcNow();
@@ -210,17 +235,20 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
         if (_askBefore is null && (_askAgain || now - _askedAll >= LookAllAfter))
         {
             // What was asked for in vain may be on this disk again, or in no file any more.
-            var copied = Copied(db).Where(f => f.Size <= largest);
+            // A large file that somebody wanted to read waits for the node that has it: nobody asks for it again by himself.
+            var good = Good(db);
+            var members = transport.Members.Select(m => m.Value).Where(m => m != Node).ToList();
             await db.Blobs.Where(b => b.Node == Node && b.WantedAt != null
-                    && !(copied.Any(f => f.Sha256 == b.Sha256) && db.Blobs.Any(h => h.Sha256 == b.Sha256 && h.StoredAt != null && others.Contains(h.Node))))
+                    && !(good.Any(f => f.Sha256 == b.Sha256) && db.Blobs.Any(h => h.Sha256 == b.Sha256 && h.StoredAt != null
+                        && (others.Contains(h.Node) || (members.Contains(h.Node) && db.Files.Any(f => f.Sha256 == b.Sha256 && f.Size > UnaskedBytes))))))
                 .ExecuteUpdateAsync(s => s.SetProperty(b => b.WantedAt, (DateTimeOffset?)null), ct).ConfigureAwait(false);
             (_askBefore, _askedAll, _askAgain, _askFull) = (DateTimeOffset.MaxValue, now, false, false);
         }
 
         var asked = await db.Blobs.Where(b => b.Node == Node && b.WantedAt != null && db.Blobs.Any(h => h.Sha256 == b.Sha256 && h.StoredAt != null && others.Contains(h.Node)))
-            .Select(b => db.Files.Where(f => f.Sha256 == b.Sha256).Max(f => (long?)f.Size) ?? 0).ToListAsync(ct).ConfigureAwait(false);
+            .Select(b => (db.Files.Where(f => f.Sha256 == b.Sha256).Max(f => (long?)f.Size) ?? 0) - (b.WantedPiece * PieceBytes)).ToListAsync(ct).ConfigureAwait(false);
         var ask = new Ask(asked.Count, asked.Sum());
-        var worked = await AskPageAsync(db, ask, 2 * MaxAsked, largest, (_lookedNew ?? now) - _overlap, DateTimeOffset.MaxValue, ct).ConfigureAwait(false);
+        var worked = await AskPageAsync(db, ask, 2 * MaxAsked, (_lookedNew ?? now) - _overlap, DateTimeOffset.MaxValue, ct).ConfigureAwait(false);
         _askAgain |= ask.Stopped;
         _lookedNew = now;
 
@@ -228,7 +256,7 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
         {
             ask.Stopped = false;
             var from = await PageAsync(db, before, ct).ConfigureAwait(false);
-            worked |= await AskPageAsync(db, ask, MaxAsked, largest, from, before, ct).ConfigureAwait(false);
+            worked |= await AskPageAsync(db, ask, MaxAsked, from, before, ct).ConfigureAwait(false);
             _askFull = ask.Stopped && ask.Count >= MaxAsked;
             if (!ask.Stopped)
             {
@@ -247,7 +275,7 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
             await NotifyAsync(ct).ConfigureAwait(false);
         }
 
-        return worked | await CountAsync(db, largest, now, ct).ConfigureAwait(false);
+        return worked | await CountAsync(db, now, ct).ConfigureAwait(false);
     }
 
     /// <summary>The time from which the files before <paramref name="before"/> make a page; none when it is the last one.</summary>
@@ -257,14 +285,14 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
     private IQueryable<FileRecord> Lacking(FilesDbContext db, DateTimeOffset? from, DateTimeOffset before)
     {
         var oldest = from ?? DateTimeOffset.MinValue;
-        return Copied(db).Where(f => f.CreatedAt >= oldest && f.CreatedAt < before && !db.Blobs.Any(b => b.Node == Node && b.Sha256 == f.Sha256 && b.StoredAt != null));
+        return Unasked(db).Where(f => f.CreatedAt >= oldest && f.CreatedAt < before && !db.Blobs.Any(b => b.Node == Node && b.Sha256 == f.Sha256 && b.StoredAt != null));
     }
 
     /// <summary>Asks for what this node lacks of the files of a time.</summary>
     /// <returns>Whether content that was here already counts now.</returns>
-    private async Task<bool> AskPageAsync(FilesDbContext db, Ask ask, int most, long largest, DateTimeOffset? from, DateTimeOffset before, CancellationToken ct)
+    private async Task<bool> AskPageAsync(FilesDbContext db, Ask ask, int most, DateTimeOffset? from, DateTimeOffset before, CancellationToken ct)
     {
-        // What only a stopped node has is not asked for: it would keep the place of what can be had. Nor what is larger than can be on the way.
+        // What only a stopped node has is not asked for: it would keep the place of what can be had.
         var others = Others();
         var missing = await Lacking(db, from, before)
             .Select(f => new
@@ -300,7 +328,7 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
                 }
             }
 
-            if (file.There && file.Size <= largest)
+            if (file.There)
             {
                 if (ask.Count >= most)
                 {
@@ -331,7 +359,7 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
     }
 
     /// <summary>Counts the files this node lacks, for health, a page in each step.</summary>
-    private async Task<bool> CountAsync(FilesDbContext db, long largest, DateTimeOffset now, CancellationToken ct)
+    private async Task<bool> CountAsync(FilesDbContext db, DateTimeOffset now, CancellationToken ct)
     {
         if (_countBefore is not { } before)
         {
@@ -344,19 +372,17 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
         }
 
         var from = await PageAsync(db, before, ct).ConfigureAwait(false);
-        var sizes = await Lacking(db, from, before).GroupBy(f => f.Size > largest).Select(g => new { TooLarge = g.Key, Files = g.LongCount() }).ToListAsync(ct).ConfigureAwait(false);
-        _counting.Missing += sizes.Sum(s => s.Files);
-        _counting.TooLarge += sizes.Where(s => s.TooLarge).Sum(s => s.Files);
+        _counting.Missing += await Lacking(db, from, before).LongCountAsync(ct).ConfigureAwait(false);
 
         // New files get their copies first: they say nothing yet.
         var members = transport.Members.Select(m => m.Value).ToList();
         var (oldest, settled) = (from ?? DateTimeOffset.MinValue, before < now - LookAllAfter ? before : now - LookAllAfter);
         if (members.Count > 1)
         {
-            _counting.Alone += await Copied(db).Where(f => f.Size <= largest && f.CreatedAt >= oldest && f.CreatedAt < settled
-                && db.Blobs.Count(b => members.Contains(b.Node) && b.Sha256 == f.Sha256 && b.StoredAt != null) < 2).LongCountAsync(ct).ConfigureAwait(false);
-            _counting.LeftOut += await Replicated(db).Where(f => f.Size > MaxFileBytes && f.State == (short)FileState.Available && !f.IntegrityFailed
-                && f.CreatedAt >= oldest && f.CreatedAt < before).LongCountAsync(ct).ConfigureAwait(false);
+            var alone = Good(db).Where(f => f.CreatedAt >= oldest && f.CreatedAt < before
+                && db.Blobs.Count(b => members.Contains(b.Node) && b.Sha256 == f.Sha256 && b.StoredAt != null) < 2);
+            _counting.Alone += await alone.LongCountAsync(f => f.Size <= UnaskedBytes && f.CreatedAt < settled, ct).ConfigureAwait(false);
+            _counting.LeftOut += await alone.LongCountAsync(f => f.Size > UnaskedBytes, ct).ConfigureAwait(false);
         }
 
         _countBefore = from;
@@ -365,7 +391,7 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
             return true;
         }
 
-        (status.CopiesTooLarge, status.CopiesAlone, status.CopiesLeftOut) = (_counting.TooLarge, _counting.Alone, _counting.LeftOut);
+        (status.CopiesAlone, status.CopiesLeftOut) = (_counting.Alone, _counting.LeftOut);
         _counted = _counting.Missing;
         await db.Stores.Where(s => s.Node == Node && s.CopiesMissing != _counting.Missing)
             .ExecuteUpdateAsync(s => s.SetProperty(e => e.CopiesMissing, _counting.Missing), ct).ConfigureAwait(false);
@@ -375,14 +401,15 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
     private async Task<bool> TakeAsync(FilesUnderway underway, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var names = underway.Hashes.ToList();
-        var ready = await db.Blobs.Where(b => b.Node == Node && b.WantedAt != null && names.Contains(b.Sha256))
-            .Join(Copied(db), b => b.Sha256, f => f.Sha256, (b, f) => new { f.Sha256, f.Size, b.WantedAt })
+        var hashes = HashesOf(underway);
+        var ready = await db.Blobs.Where(b => b.Node == Node && b.WantedAt != null && hashes.Contains(b.Sha256))
+            .Join(Good(db), b => b.Sha256, f => f.Sha256, (b, f) => new { f.Sha256, f.Size, b.WantedAt, b.WantedPiece })
             .OrderByDescending(f => f.WantedAt).ThenBy(f => f.Sha256).ToListAsync(ct).ConfigureAwait(false);
         var steps = new Steps(logger, "fetched", ct);
-        foreach (var file in ready.DistinctBy(f => f.Sha256))
+        foreach (var file in ready.DistinctBy(f => f.Sha256).Where(f => underway.Hashes.Contains(NameOf(f.Sha256, f.Size, f.WantedPiece))))
         {
-            if (!await steps.TryAsync(file.Sha256, file.Size, () => TakeAsync(file.Sha256, file.Size, ct)).ConfigureAwait(false))
+            if (!await steps.TryAsync(file.Sha256, LengthOf(file.Size, file.WantedPiece),
+                () => file.Size <= PieceBytes ? TakeAsync(file.Sha256, file.Size, ct) : TakePieceAsync(file.Sha256, file.Size, file.WantedPiece, ct)).ConfigureAwait(false))
             {
                 break;
             }
@@ -408,12 +435,7 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
                 {
                     if (error.Code.Value == FileErrors.DiskFull)
                     {
-                        // Ask again when there is room: until then nobody sends for nothing.
-                        HoldForDisk();
-                        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-                        await db.Blobs.Where(b => b.Node == Node && b.WantedAt != null)
-                            .ExecuteUpdateAsync(s => s.SetProperty(b => b.WantedAt, (DateTimeOffset?)null), ct).ConfigureAwait(false);
-                        _askAgain = true;
+                        await AskNothingAsync(ct).ConfigureAwait(false);
                         return false;
                     }
 
@@ -441,13 +463,92 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
         }
     }
 
+    /// <summary>Takes one piece; the last one makes the content whole. What was right so far is kept when the rest does not come.</summary>
+    private async Task<bool> TakePieceAsync(string sha256, long size, int piece, CancellationToken ct)
+    {
+        var name = NameOf(sha256, size, piece);
+        if (await transport.OpenAsync(name, ct).ConfigureAwait(false) is not { } content)
+        {
+            return false;
+        }
+
+        try
+        {
+            var stream = new CopyStream(content, _rate);
+            await using (stream.ConfigureAwait(false))
+            {
+                var length = LengthOf(size, piece);
+                var written = await blobs.AppendPieceAsync(sha256, piece * PieceBytes, stream, length, ct).ConfigureAwait(false);
+                if (!written.TryGetValue(out var bytes, out _))
+                {
+                    await AskNothingAsync(ct).ConfigureAwait(false);
+                    return false;
+                }
+
+                if (bytes is null)
+                {
+                    // What came before is gone, for example with another directory.
+                    await AskPieceAsync(sha256, 0, false, ct).ConfigureAwait(false);
+                    return true;
+                }
+
+                if (bytes != length)
+                {
+                    throw new InvalidDataException("A piece has another length.");
+                }
+            }
+
+            if ((piece + 1) * PieceBytes < size)
+            {
+                await AskPieceAsync(sha256, piece + 1, null, ct).ConfigureAwait(false);
+                return true;
+            }
+
+            using var whole = await blobs.JoinPiecesAsync(sha256, ct).ConfigureAwait(false);
+            if (whole.Sha256 != sha256)
+            {
+                // Each piece came as it was sent: one of the nodes that sent them has damaged content.
+                await AskPieceAsync(sha256, 0, true, ct).ConfigureAwait(false);
+                throw new InvalidDataException("Its hash is another one.");
+            }
+
+            await KeepAsync(sha256, whole, ct).ConfigureAwait(false);
+            _arrived = true;
+            return true;
+        }
+        catch (InvalidDataException)
+        {
+            await transport.RemoveAsync(name, ct).ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async Task AskPieceAsync(string sha256, int piece, bool? cameWrong, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await db.Blobs.Where(b => b.Node == Node && b.Sha256 == sha256)
+            .ExecuteUpdateAsync(s => s.SetProperty(b => b.WantedPiece, piece).SetProperty(b => b.CameWrong, b => cameWrong ?? b.CameWrong), ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Asks again when there is room: until then nobody sends for nothing.</summary>
+    private async Task AskNothingAsync(CancellationToken ct)
+    {
+        HoldForDisk();
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await db.Blobs.Where(b => b.Node == Node && b.WantedAt != null)
+            .ExecuteUpdateAsync(s => s.SetProperty(b => b.WantedAt, (DateTimeOffset?)null), ct).ConfigureAwait(false);
+        _askAgain = true;
+    }
+
+    private static List<string> HashesOf(FilesUnderway underway) => [.. underway.Hashes.Select(n => n.Split('.')[0]).Distinct(StringComparer.Ordinal)];
+
     // The collector takes the same lock: a file that was deleted meanwhile gets no copy.
     private async Task KeepAsync(string sha256, TempBlob? temp, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
         await db.LockBlobAsync(Node, sha256, ct).ConfigureAwait(false);
-        if (await Copied(db).AnyAsync(f => f.Sha256 == sha256, ct).ConfigureAwait(false) && (temp is not null || blobs.Exists(sha256)))
+        if (await Good(db).AnyAsync(f => f.Sha256 == sha256, ct).ConfigureAwait(false) && (temp is not null || blobs.Exists(sha256)))
         {
             if (temp is not null)
             {
@@ -477,12 +578,12 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
         var nodes = transport.Nodes.Select(n => n.Value).ToList();
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var names = underway.Hashes.ToList();
-        var largest = Room(underway.Capacity);
-        var asked = await db.Blobs.Where(b => b.WantedAt != null && b.Node != Node && nodes.Contains(b.Node) && !names.Contains(b.Sha256)
+        var room = Room(underway.Capacity);
+        var asked = (await db.Blobs.Where(b => b.WantedAt != null && b.Node != Node && nodes.Contains(b.Node) && !names.Contains(b.Sha256)
                 && db.Blobs.Any(h => h.Node == Node && h.Sha256 == b.Sha256 && h.StoredAt != null))
-            .Join(Copied(db), b => b.Sha256, f => f.Sha256, (b, f) => new { f.Sha256, f.Size, b.WantedAt })
-            .Where(f => f.Size <= largest)
-            .OrderByDescending(f => f.WantedAt).ThenBy(f => f.Sha256).Take(MaxAsked).ToListAsync(ct).ConfigureAwait(false);
+            .Join(Good(db), b => b.Sha256, f => f.Sha256, (b, f) => new { f.Sha256, f.Size, b.WantedAt, b.WantedPiece, b.CameWrong })
+            .OrderByDescending(f => f.WantedAt).ThenBy(f => f.Sha256).Take(MaxAsked + names.Count).ToListAsync(ct).ConfigureAwait(false))
+            .Where(f => !underway.Hashes.Contains(NameOf(f.Sha256, f.Size, f.WantedPiece))).ToList();
         if (asked.Count == 0)
         {
             return false;
@@ -494,7 +595,7 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
         var turn = time.GetUtcNow().Ticks / _turn.Ticks;
         var used = underway.Used;
         var steps = new Steps(logger, "sent", ct);
-        foreach (var file in asked.DistinctBy(f => f.Sha256))
+        foreach (var file in asked.DistinctBy(f => NameOf(f.Sha256, f.Size, f.WantedPiece)))
         {
             // One of those that have it sends it; when it does not, the next one does.
             var having = holders[file.Sha256].Order().ToList();
@@ -504,13 +605,15 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
             }
 
             // In order: a large file does not wait for ever behind small ones.
-            if (used + file.Size > largest
-                || !await steps.TryAsync(file.Sha256, file.Size, () => SendAsync(file.Sha256, ct)).ConfigureAwait(false))
+            var length = LengthOf(file.Size, file.WantedPiece);
+            if (used + length > room || !await steps.TryAsync(file.Sha256, length, () => file.Size <= PieceBytes
+                ? SendAsync(file.Sha256, ct)
+                : SendPieceAsync(file.Sha256, file.Size, file.WantedPiece, file.CameWrong, ct)).ConfigureAwait(false))
             {
                 break;
             }
 
-            used += file.Size;
+            used += length;
         }
 
         return steps.Done;
@@ -543,7 +646,65 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
             FilesLog.CopyFailed(logger, sha256, "read", ex.Message);
         }
 
-        // This node does not have it after all: it asks for it like any other.
+        return await LostAsync(sha256, ct).ConfigureAwait(false);
+    }
+
+    private async Task<bool> SendPieceAsync(string sha256, long size, int piece, bool cameWrong, CancellationToken ct)
+    {
+        try
+        {
+            if ((!cameWrong || await IsStillGoodAsync(sha256, ct).ConfigureAwait(false)) && blobs.TryOpen(sha256) is { } file)
+            {
+                await using (file.ConfigureAwait(false))
+                {
+                    if (file.Length == size)
+                    {
+                        file.Position = piece * PieceBytes;
+                        var stream = new CopyStream(new BoundedStream(file, LengthOf(size, piece)), _rate);
+                        await using (stream.ConfigureAwait(false))
+                        {
+                            await transport.SendAsync(NameOf(sha256, size, piece), stream, ct).ConfigureAwait(false);
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            FilesLog.CopyFailed(logger, sha256, "read", ex.Message);
+        }
+
+        return await LostAsync(sha256, ct).ConfigureAwait(false);
+    }
+
+    // Reading all of a large file for each of its pieces would take longer than sending it.
+    private async Task<bool> IsStillGoodAsync(string sha256, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        if (_foundGood.TryGetValue(sha256, out var at) && now - at < _readAgainAfter)
+        {
+            return true;
+        }
+
+        _foundGood.Remove(sha256);
+        if (!await IsGoodAsync(sha256, ct).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        foreach (var old in _foundGood.Where(g => now - g.Value >= _readAgainAfter).Select(g => g.Key).ToList())
+        {
+            _foundGood.Remove(old);
+        }
+
+        _foundGood[sha256] = now;
+        return true;
+    }
+
+    /// <summary>This node does not have it after all: it asks for it like any other.</summary>
+    private async Task<bool> LostAsync(string sha256, CancellationToken ct)
+    {
         FilesLog.CopyLost(logger, sha256);
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         await db.WantBlobAsync(Node, sha256, time.GetUtcNow(), ct).ConfigureAwait(false);
@@ -558,12 +719,11 @@ internal sealed class FileCopies(IDbContextFactory<FilesDbContext> factory, Loca
         }
 
         var nodes = transport.Nodes.Select(n => n.Value).ToList();
-        var names = underway.Hashes.ToList();
+        var hashes = HashesOf(underway);
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var copied = Copied(db);
-        var wanted = await db.Blobs.Where(b => b.WantedAt != null && nodes.Contains(b.Node) && names.Contains(b.Sha256)
-            && copied.Any(f => f.Sha256 == b.Sha256)).Select(b => b.Sha256).Distinct().ToListAsync(ct).ConfigureAwait(false);
-        var done = names.Except(wanted, StringComparer.Ordinal).ToList();
+        var wanted = await db.Blobs.Where(b => b.WantedAt != null && nodes.Contains(b.Node) && hashes.Contains(b.Sha256))
+            .Join(Good(db), b => b.Sha256, f => f.Sha256, (b, f) => new { f.Sha256, f.Size, b.WantedPiece }).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        var done = underway.Hashes.Except(wanted.Select(w => NameOf(w.Sha256, w.Size, w.WantedPiece)), StringComparer.Ordinal).ToList();
         foreach (var sha256 in done)
         {
             await transport.RemoveAsync(sha256, ct).ConfigureAwait(false);

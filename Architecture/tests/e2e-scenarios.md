@@ -431,7 +431,8 @@ Firefox).
 
 ### E-055 — Web client operation only
 
-Built so far (T6.08): step 1 in Chromium without sounds and notifications, with several tabs of one browser; steps 4 and 5.
+Built so far (T6.08): steps 1, 2, 4 and 5 in Chromium, step 1 with several tabs of one browser. A headless browser has no hidden
+tab and no place for notifications: the page is told that it is hidden, and the click is made on the notification it created.
 
 | Step | Action | Expected |
 |---|---|---|

@@ -13,10 +13,13 @@ import { useOperation } from '../app/context.tsx';
 import { usePermissions } from '../permissions/permissions.ts';
 import type { SoundHandle } from '../platform.ts';
 import { usePreferences } from '../shared/preferences.ts';
+import { useLiveStatus } from '../shell/useLiveStatus.ts';
 import { useAlarms } from './AlarmsContext.tsx';
+import { mayNotify } from './notify.ts';
 import { bandRank, isUnacknowledged, type AlarmItem } from './model.ts';
 import { createSoundLeader, leaderChannel, type SoundLeader } from './soundLeader.ts';
 import { useAlarmText } from './text.ts';
+import { createTitleFlash, type TitleFlash } from './titleFlash.ts';
 
 /** Permission for "Mute 5 min" (UIO §9). */
 export const muteAlarmsPermission = 'alarms.mute';
@@ -27,20 +30,34 @@ const silentBands = new Set(['info']);
  * Whether this window plays the sounds and pop-ups of its client instance (UIO §9, one leader per instance): the
  * host's decision when it makes one (desktop main process), otherwise an election over the window channel.
  */
-function useSoundLeadership(): boolean {
+function useSoundLeadership(rank: number): boolean {
   const { platform } = useOperation();
   const host = platform.soundLeadership;
   const leader = useRef<SoundLeader>(undefined);
+  const mine = useRef(rank);
+  useEffect(() => {
+    if (mine.current !== rank) {
+      mine.current = rank;
+      leader.current?.update();
+    }
+  }, [rank]);
   const subscribe = useCallback(
     (listener: () => void) => {
       if (host !== undefined) {
         return host.subscribe(listener);
       }
-      const created = createSoundLeader({ channel: leaderChannel(platform) });
+      const created = createSoundLeader({ channel: leaderChannel(platform), rank: () => mine.current });
       leader.current = created;
       const off = created.subscribe(listener);
       listener();
+      const leave = () => created.leave();
+      // Back from the browser's page cache.
+      const back = () => created.update();
+      window.addEventListener('pagehide', leave);
+      window.addEventListener('pageshow', back);
       return () => {
+        window.removeEventListener('pagehide', leave);
+        window.removeEventListener('pageshow', back);
         off();
         created.dispose();
         leader.current = undefined;
@@ -52,6 +69,22 @@ function useSoundLeadership(): boolean {
     host !== undefined ? host.isLeader() : (leader.current?.isLeader() ?? false),
   );
 }
+
+/**
+ * Which window should tell of the alarms, 0 the best: one that gets them, then one that may play sounds (a browser lets a tab
+ * play nothing until somebody clicked in it), then one that is seen.
+ */
+function alarmRank(window: { hears: boolean; unlocked: boolean; visible: boolean }): number {
+  return window.hears ? (window.unlocked ? 0 : 2) + (window.visible ? 0 : 1) : 4;
+}
+
+const subscribeVisibility = (listener: () => void) => {
+  document.addEventListener('visibilitychange', listener);
+  return () => document.removeEventListener('visibilitychange', listener);
+};
+
+/** Whether the window is on screen; false in a hidden browser tab. */
+const useVisible = () => useSyncExternalStore(subscribeVisibility, () => document.visibilityState !== 'hidden');
 
 /** Web browsers block audio until the user interacts with the page (UIO §9 autoplay banner). */
 function useAudioUnlocked(): [boolean, () => void] {
@@ -107,14 +140,39 @@ export function AlarmAlerts(props: { children: ReactNode }) {
   const permissions = usePermissions();
   const preferences = usePreferences();
   const text = useAlarmText();
-  const leader = useSoundLeadership();
   const [unlocked, unlock] = useAudioUnlocked();
+  const visible = useVisible();
+  const { status } = useLiveStatus();
+  const leader = useSoundLeadership(alarmRank({ hears: live.ready && status === 'connected', unlocked, visible }));
   const [mutedUntil, setMutedUntil] = useState(() => preferences.read<number>('alarms.mutedUntil', 0));
   const [now, setNow] = useState(() => Date.now());
   const muted = mutedUntil > now;
   const audible = leader && unlocked && !muted;
   const seen = useRef<Set<string>>(undefined);
   const loop = useRef<SoundHandle>(undefined);
+
+  // Muted or unmuted in another window: this one may be the one that plays.
+  useEffect(() => {
+    const read = () => {
+      setNow(Date.now());
+      setMutedUntil(preferences.read<number>('alarms.mutedUntil', 0));
+    };
+    window.addEventListener('storage', read);
+    return () => window.removeEventListener('storage', read);
+  }, [preferences]);
+
+  // The title of a hidden tab tells of an alarm until somebody looks at the tab, or another one does the telling.
+  const flash = useRef<TitleFlash>(undefined);
+  useEffect(() => {
+    const created = createTitleFlash(document);
+    flash.current = created;
+    return () => created.stop();
+  }, []);
+  useEffect(() => {
+    if (visible || !leader) {
+      flash.current?.stop();
+    }
+  }, [visible, leader]);
 
   // Wake up when the mute ends.
   useEffect(() => {
@@ -166,12 +224,14 @@ export function AlarmAlerts(props: { children: ReactNode }) {
       if (host.kind === 'desktop') {
         host.bringToFront?.();
         current.open(alarm.id);
-      } else if (hidden && host.showOsNotification !== undefined) {
-        host.showOsNotification(
-          words.t('alarms.popup.notification', { band: words.band(alarm.band), title: words.title(alarm) }),
-          words.state(alarm.state),
-          `/alarms/${alarm.id}`,
-        );
+        return;
+      }
+      const title = words.t('alarms.popup.notification', { band: words.band(alarm.band), title: words.title(alarm) });
+      if (hidden) {
+        flash.current?.start(title);
+      }
+      if (hidden && host.showOsNotification !== undefined && mayNotify(host, current.preferences)) {
+        host.showOsNotification(title, words.state(alarm.state), `/alarms/${alarm.id}`);
       } else {
         current.open(alarm.id);
       }

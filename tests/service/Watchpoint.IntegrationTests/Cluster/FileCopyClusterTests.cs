@@ -27,6 +27,7 @@ namespace Watchpoint.IntegrationTests.Cluster;
 public sealed class FileCopyClusterTests(PostgresContainerFixture postgres)
 {
     private const string Category = "test.blob";
+    private const string LargeCategory = "test.large";
     private const string Bucket = "t_files";
 
     private static readonly TimeSpan _patience = TimeSpan.FromSeconds(60);
@@ -179,9 +180,43 @@ public sealed class FileCopyClusterTests(PostgresContainerFixture postgres)
         statistics.UnknownUntil.ShouldNotBeNull();
     }
 
+    [Fact]
+    public async Task CLU_I_036_A_file_larger_than_the_bucket_gets_to_the_other_node()
+    {
+        const long Size = 300_000_000;
+        await using var nats = await NatsTestCluster.StartAsync(1, Ct);
+        var members = new Members();
+        await using var a = await ConnectionNode.StartAsync(postgres, "clu-i036", Options(nats.Urls, members), Ct);
+        await using var b = await a.StartSecondAsync(Options(nats.Urls, members), Ct);
+        var (filesA, filesB) = (Register(a), Register(b));
+        await using var transport = Transport(nats.Urls, members, () => NodeId.New());
+        (await transport.ListAsync(Ct))!.Capacity.ShouldBeLessThan(Size);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var file = (await filesA.PutAsync(new NewFile("large.bin", "application/octet-stream", LargeCategory, null, "test"), new Zeros(Size), Ct)).Value;
+        long most = 0;
+        await Eventually.UntilAsync(
+            async () =>
+            {
+                most = Math.Max(most, (await transport.ListAsync(Ct))?.Used ?? 0);
+                return File.Exists(PathOf(b, file));
+            },
+            timeout: _patience, because: "it comes in pieces", ct: Ct);
+        TestContext.Current.TestOutputHelper?.WriteLine($"{Size} bytes after {watch.Elapsed.TotalSeconds:0} s, at most {most} on the way.");
+
+        await using (var opened = (await filesB.OpenAsync(file.Id, null, Ct)).Value)
+        {
+            Convert.ToHexStringLower(await System.Security.Cryptography.SHA256.HashDataAsync(opened.Stream, Ct)).ShouldBe(file.Sha256);
+        }
+
+        most.ShouldBeInRange(1, ObjectStoreTransport.SmallestBucket);
+        await Eventually.UntilAsync(async () => (await transport.ListAsync(Ct))?.Hashes.Count == 0, timeout: _patience, because: "the bucket is empty", ct: Ct);
+        Directory.GetFiles(Path.Combine(b.Data, "files", "pieces")).ShouldBeEmpty();
+    }
+
     private static NodeOptions Options(string urls, Members members) => new(
         [new FilesModule()],
-        new Dictionary<string, string?> { ["Files:MinFreeBytes"] = "0" },
+        new Dictionary<string, string?> { ["Files:MinFreeBytes"] = "0", ["Files:CopyBytesPerSecond"] = "209715200" },
         services => services.AddSingleton<IFileTransport>(sp => Transport(urls, members, () => NodeId.From(sp.GetRequiredService<NodeSettings>().Node.Id), sp.GetRequiredService<ILoggerFactory>())));
 
     private static ObjectStoreTransport Transport(string urls, Members members, Func<NodeId> self, ILoggerFactory? logs = null)
@@ -202,7 +237,9 @@ public sealed class FileCopyClusterTests(PostgresContainerFixture postgres)
 
     private static IFileStore Register(ConnectionNode node)
     {
-        node.Services.GetRequiredService<IFileCategories>().Register(new FileCategory(Category, "test", 10_000_000, new HashSet<string> { "application/octet-stream" }));
+        var categories = node.Services.GetRequiredService<IFileCategories>();
+        categories.Register(new FileCategory(Category, "test", 10_000_000, new HashSet<string> { "application/octet-stream" }));
+        categories.Register(new FileCategory(LargeCategory, "test", 1_000_000_000, new HashSet<string> { "application/octet-stream" }));
         return node.Services.GetRequiredService<IFileStore>();
     }
 

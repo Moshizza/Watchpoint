@@ -11,7 +11,7 @@ export const draftsListKey = ['config', 'drafts'] as const;
 export function DraftPicker() {
   const t = useT('app');
   const { culture } = useCulture();
-  const { api, draftId, draft, select, create } = useDrafts();
+  const { api, draftId, draft, select, settle, create } = useDrafts();
   const list = useQuery({ queryKey: draftsListKey, queryFn: () => api.listDrafts() });
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
@@ -23,6 +23,9 @@ export function DraftPicker() {
       ? [{ id: draft.id, name: draft.name }, ...items]
       : items;
 
+  /** What an editor has not saved yet belongs to the draft that is left; without one there is nothing to wait for. */
+  const mayLeave = async () => draftId === undefined || (await settle());
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (name.trim() === '') {
@@ -30,6 +33,9 @@ export function DraftPicker() {
     }
     try {
       setError(undefined);
+      if (!(await mayLeave())) {
+        return;
+      }
       await create(name.trim());
       setCreating(false);
       setName('');
@@ -46,7 +52,12 @@ export function DraftPicker() {
         <select
           value={draftId ?? ''}
           onChange={(event) => {
-            select(event.target.value === '' ? undefined : event.target.value);
+            const next = event.target.value === '' ? undefined : event.target.value;
+            void mayLeave().then((may) => {
+              if (may) {
+                select(next);
+              }
+            });
           }}
           className="rounded border border-wp-border bg-wp-surface px-2 py-1"
         >
