@@ -80,12 +80,12 @@ Common fields: `id` (string, unique), `type`, `layer`, `x`, `y`, `rotation`, `sc
 |---|---|
 | `device` | `device` (DeviceId), `symbol` (symbol id or null = type default), `size`, `showLabel`, `badges` (`alarms`, `maintenance`, `quality`), `appearance` overrides, `onClick` (`panel` default / `page` / `video`) |
 | `zone` | `points` (polygon), `location` (LocationId) or `devices` (list) for the aggregated state; fill opacity; `onClick` (`navigate` to the location's synoptic, `panel`) |
-| `cameraCone` | `device` (camera); geometry from REG (azimuth, fov, range) unless overridden; click → live video |
+| `cameraCone` | `device` (camera), `azimuth` (degrees, 0 is up on the plan, clockwise; without one it points to the right), `fov` (90), `range` (100, in units of the plan), turned with the element. The viewer draws what is written: the geometry of the registry is put in by the editor (T6.03d3). A click for live video comes with the video tiles |
 | `link` | `target`: `{ synoptic }`, `{ location }`, `{ workspace }`, `{ url }` (allow-listed); shape/icon/text |
 | `commandButton` | `device` or `group` (device selector), `command`, `arguments` (fixed), `confirm` text override; rights and confirmations follow CMD |
 | `automationButton` | `automation` (M8), `parameters` |
 | `value` | `device`, `property`, `format` (decimals, unit display), `prefix/suffix` |
-| `gauge` / `bar` / `sparkline` | `device`, `property`, `min`, `max`, thresholds; sparkline window (≤ 24 h, HIS series) |
+| `gauge` / `bar` / `sparkline` | `device`, `property`, `min` (0), `max` (100), `thresholds` (`value`, `colour`); sparkline window (≤ 24 h, HIS series). A gauge and a bar are filled as far as the reading is between the two, in the colour of the highest limit it has reached; beyond them full or empty, with the true number. Without a current reading, or for one that is no number, nothing is filled |
 | `widget` | `widget`: `alarmList` (filter), `eventList` (filter), `videoTile` (camera), `stateCounters` (scope), `chart` (series), `clock`, `text` (Markdown), `image`, `webPage` (allow-listed URL, sandboxed iframe) |
 | `shape` | `shape`: `line`, `polyline`, `rect`, `ellipse`, `polygon`, `arrow`; stroke, fill |
 | `text` | localized text, font size, weight, alignment (logical start/end) |
@@ -274,6 +274,7 @@ the sender or an editor of the whole site.
 | Right-click / long-press / menu key | Context menu of a device, kept inside the drawing: acknowledge those of its alarms the caller may (else disabled with the reason), open in a new window (desktop), copy the link (§8); show video comes with the video pages |
 | Click zone / link | Navigate (push history). A zone or link of a location opens its first plan, else says there is none. A link to a web address opens outside (new window, no way back), only if listed |
 | Command button | A click opens a card with the same button as elsewhere (CMD confirmations, reason, four-eyes), only when the caller may run the command; `arguments` are not asked for, `confirm` is added to the confirmation, which still names the command and device. A `group` button lists its devices (types, place and below, one tag; at most 200) and commands the devices this person sees, and sends through the same panel as a selection, whose number is that number; several tags are refused until they have one meaning |
+| Automation button | A click opens a card that asks "Start <name>?"; `parameters` are not asked for. The node decides by the rights of who presses it, with a fresh proof where the automation needs one (AUT §6). One that is off, gone, not started by hand, not fit to run or not for this person cannot be started, and the card says which. One card is one start (one `clientKey`), however often it is pressed. The card then reads the run until it is decided, and says that it runs, waits, or was not started and why (AUT §7.2) |
 | Wheel / pinch | Zoom around pointer; keyboard `+`/`-`/`0` (fit), arrows pan |
 | Tab | The drawing takes the keys that zoom and move it; the list beside it holds one control per interactive element, row by row from the side the language starts at; Enter does what a click does |
 | Search (Ctrl+F while the plan has the focus, or its button) | Device/label search within the document → centre and pulse for 5 s (a still ring with reduced motion) |

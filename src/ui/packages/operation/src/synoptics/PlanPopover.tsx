@@ -12,8 +12,9 @@ import { DeviceSummaryCard } from '../device/DeviceSummaryCard.tsx';
 import { deviceTitle, type DeviceRow } from '../shared/names.ts';
 import type { Page } from '../shared/queries.ts';
 import type { Action } from './actions.ts';
+import { PlanAutomation } from './PlanAutomation.tsx';
 
-type Shown = Extract<Action, { kind: 'device' | 'command' | 'group' }>;
+type Shown = Extract<Action, { kind: 'device' | 'command' | 'group' | 'automation' }>;
 
 /** The card of a device with its commands, or the one command of a button, over the drawing (spec SYN §7.3). */
 export function PlanPopover({ action, onClose }: { action: Shown; onClose: () => void }) {
@@ -47,6 +48,8 @@ export function PlanPopover({ action, onClose }: { action: Shown; onClose: () =>
       </button>
       {action.kind === 'group' ? (
         <GroupCommand action={action} />
+      ) : action.kind === 'automation' ? (
+        <PlanAutomation action={action} />
       ) : (
         <Named device={action.device}>
           {(name) =>

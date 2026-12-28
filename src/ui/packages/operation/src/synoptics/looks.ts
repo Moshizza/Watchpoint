@@ -2,6 +2,7 @@ import type { AggregateCounts, DeviceStateView } from '@watchpoint/live';
 import { formatWpValue, worstState, type OverallState, type WpValue } from '@watchpoint/model';
 import { lookOf, type Evaluate, type Known, type Scalar } from './appearance.ts';
 import type { DrawItem } from './drawList.ts';
+import { levelOf, type Level } from './levels.ts';
 import type { Trend } from './series.ts';
 
 /** How one item is drawn now. */
@@ -21,6 +22,8 @@ export interface LiveLook {
   readonly noReading: boolean;
   /** Of a sparkline: its line, when the server gives its history. */
   readonly trend?: Trend | undefined;
+  /** Of a gauge and a bar: how far it is filled; nothing without a reading that is a number. */
+  readonly level?: Level | undefined;
 }
 
 export interface LiveData {
@@ -92,6 +95,7 @@ export function looksOf(
     let state = stateOf(own);
     let text: string | undefined;
     let noReading = false;
+    let level: Level | undefined;
     if (item.members.length > 0) {
       state = worstState(item.members.map((m) => device(m)?.overall ?? 'unknown'));
     } else if (item.location !== undefined) {
@@ -110,6 +114,7 @@ export function looksOf(
       const value = own === undefined ? undefined : current(own, property);
       // No current reading is a dash, never a zero or the last number.
       noReading = value === undefined;
+      level = item.range === undefined ? undefined : levelOf(item.range, scalar(value));
       text =
         value === undefined
           ? '—'
@@ -126,6 +131,7 @@ export function looksOf(
       symbol: item.symbol ?? own?.typeId,
       text,
       noReading,
+      level,
       trend: data.connected ? data.trends?.get(item.id) : undefined,
     });
   }
