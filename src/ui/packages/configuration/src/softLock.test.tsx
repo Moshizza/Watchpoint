@@ -213,4 +213,82 @@ describe('the soft lock of an editor', () => {
     await wait(lockWaitMs * 3);
     expect(asked(h)).toHaveLength(3);
   });
+
+  describe('taken by another window of the same person', () => {
+    /** A server with one lock: taking it again gives a new id, and the old one is not there any more (CFG §9). */
+    function server() {
+      const state = { ids: 1, held: undefined as { id: string; user: string } | undefined, name: 'Lobby' };
+      const take = (user = 'user-1') => (state.held = { id: `lock-${String((state.ids += 1))}`, user });
+      const routes: Record<string, Handler> = {
+        'GET /api/v1/locations/{id}': () => ({ content: { name: state.name, kind: 'room' }, version: 3 }),
+        // Also answers `…/locks/{lockId}/renew`, which has the same shape.
+        'POST /api/v1/config/locks/{type}/{objectId}': ({ params }) => {
+          if (params['objectId'] === 'renew') {
+            return state.held?.id === params['type']
+              ? { ...lock(), ...state.held }
+              : problem(404, 'config.lock.not_found');
+          }
+          return state.held !== undefined && state.held.user !== 'user-1'
+            ? problem(409, 'config.lock.held_by')
+            : { ...lock(), ...take() };
+        },
+        'GET /api/v1/config/locks/{type}/{objectId}': () =>
+          state.held === undefined ? free() : { ...lock(), ...state.held },
+        'DELETE /api/v1/config/locks/{lockId}': ({ params }) => {
+          if (state.held?.id !== params['lockId']) {
+            return problem(404, 'config.lock.not_found');
+          }
+          state.held = undefined;
+          return free();
+        },
+      };
+      return { state, take, routes };
+    }
+
+    it('UIF-U-211 the window that lost it is read-only, says so, and does not take it back by itself', async () => {
+      const { take, state, routes } = server();
+      const h = await open(routes);
+      await screen.findByDisplayValue('Lobby');
+      await waitFor(async () => expect(await isLocked()).toBe(false));
+      const other = take();
+      await wait(lockRenewMs);
+      expect((await screen.findByTestId('lock-elsewhere')).textContent).toContain('open in another window of yours');
+      expect(await isLocked()).toBe(true);
+      await wait(lockRenewMs * 5);
+      expect(state.held).toEqual(other);
+      expect(asked(h).filter((what) => what === 'take')).toHaveLength(1);
+      // Closing it frees nothing: the other window goes on.
+      goTo('Devices');
+      await wait(1_000);
+      expect(state.held).toEqual(other);
+    });
+
+    it('UIF-U-212 going on here takes it, and shows what the other window saved', async () => {
+      const { take, state, routes } = server();
+      await open(routes);
+      await screen.findByDisplayValue('Lobby');
+      await waitFor(async () => expect(await isLocked()).toBe(false));
+      const other = take();
+      await wait(lockRenewMs);
+      const said = await screen.findByTestId('lock-elsewhere');
+      state.name = 'Entrance';
+      fireEvent.click(within(said).getByRole('button', { name: 'Go on here' }));
+      await screen.findByDisplayValue('Entrance');
+      await waitFor(async () => expect(await isLocked()).toBe(false));
+      expect(screen.queryByTestId('lock-elsewhere')).toBeNull();
+      expect(state.held?.id).not.toBe(other.id);
+    });
+
+    it('UIF-U-213 a lock that ran out, and that nobody has, is taken again without a question', async () => {
+      const { state, routes } = server();
+      await open(routes);
+      await screen.findByDisplayValue('Lobby');
+      await waitFor(async () => expect(await isLocked()).toBe(false));
+      state.held = undefined;
+      await wait(lockRenewMs);
+      await waitFor(() => expect(state.held?.user).toBe('user-1'));
+      await waitFor(async () => expect(await isLocked()).toBe(false));
+      expect(screen.queryByTestId('lock-elsewhere')).toBeNull();
+    });
+  });
 });

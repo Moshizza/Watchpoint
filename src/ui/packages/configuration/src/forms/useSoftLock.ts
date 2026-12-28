@@ -1,4 +1,5 @@
 import { ApiError } from '@watchpoint/api-client';
+import { useOperation } from '@watchpoint/operation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import type { ObjectRef, SoftLock } from '../shared/configApi.ts';
@@ -16,6 +17,8 @@ export type SoftLockState =
   | { kind: 'pending' }
   | { kind: 'mine'; lock: SoftLock }
   | { kind: 'other'; lock: SoftLock }
+  /** Another window of the same person took it last; it is taken back only when that person says so. */
+  | { kind: 'elsewhere' }
   /** The lock could not be taken; it is asked for again. */
   | { kind: 'failed'; error: unknown };
 
@@ -24,10 +27,13 @@ export type SoftLockState =
  * closing; when someone else holds it the editor is read-only and `config.locks.break` holders can take over. When they
  * let go, the lock is acquired and the object read again (`onFree`) before it can be edited. A lock lost meanwhile (taken
  * over, expired) is asked for again, so the editor becomes read-only when somebody else has it. Without an answer that
- * confirms the lock the editor is read-only too, and asks again.
+ * confirms the lock the editor is read-only too, and asks again. The window that took the lock last has it: another one of the
+ * same person finds out at its next renewal and is read-only until that person goes on there (`goOn`).
  */
 export function useSoftLock(ref: ObjectRef, enabled: boolean, onFree: () => Promise<void>) {
   const { api } = useDrafts();
+  const { auth } = useOperation();
+  const me = auth.session?.user?.id;
   const [state, setState] = useState<SoftLockState>({ kind: 'pending' });
   const [attempt, setAttempt] = useState(0);
   const waited = useRef(false);
@@ -52,6 +58,24 @@ export function useSoftLock(ref: ObjectRef, enabled: boolean, onFree: () => Prom
     const retry = () => {
       setAttempt((previous) => previous + 1);
     };
+    /** The lock is not there any more. Two windows of one person must not take it from each other in turns. */
+    const lost = async () => {
+      // Somebody may have changed the object since.
+      waited.current = true;
+      try {
+        const now = await api.findLock({ type, id });
+        if (alive && now !== undefined && now.user === me) {
+          setState({ kind: 'elsewhere' });
+        } else if (alive) {
+          retry();
+        }
+      } catch (error) {
+        if (alive) {
+          setState({ kind: 'failed', error });
+          after(lockWaitMs, () => void lost());
+        }
+      }
+    };
     const renewIn = (ms: number, held: string) => {
       after(ms, () => {
         order
@@ -67,11 +91,9 @@ export function useSoftLock(ref: ObjectRef, enabled: boolean, onFree: () => Prom
               return;
             }
             if (error instanceof ApiError && error.code === 'config.lock.not_found') {
-              // Somebody may have had the object since.
               lockId = undefined;
-              waited.current = true;
               setState({ kind: 'pending' });
-              retry();
+              void lost();
             } else {
               renewIn(lockWaitMs, held);
             }
@@ -148,7 +170,7 @@ export function useSoftLock(ref: ObjectRef, enabled: boolean, onFree: () => Prom
         order.release(lockId);
       }
     };
-  }, [api, type, id, enabled, attempt]);
+  }, [api, type, id, enabled, attempt, me]);
 
   const takeOver = useCallback(
     async (reason: string) => {
@@ -158,5 +180,10 @@ export function useSoftLock(ref: ObjectRef, enabled: boolean, onFree: () => Prom
     },
     [api, type, id],
   );
-  return { state: enabled ? state : ({ kind: 'none' } as SoftLockState), takeOver };
+  /** Takes the lock back from another window of the same person. */
+  const goOn = useCallback(() => {
+    setState({ kind: 'pending' });
+    setAttempt((previous) => previous + 1);
+  }, []);
+  return { state: enabled ? state : ({ kind: 'none' } as SoftLockState), takeOver, goOn };
 }
