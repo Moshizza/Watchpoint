@@ -10,7 +10,7 @@ namespace Watchpoint.Rights.Internal.Storage;
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     Converters = [typeof(JsonStringEnumConverter<ClientKind>), typeof(JsonStringEnumConverter<Category>)])]
-[JsonSerializable(typeof(ScopeDto))]
+[JsonSerializable(typeof(GrantScopeDto))]
 [JsonSerializable(typeof(ConstraintsDto))]
 [JsonSerializable(typeof(SourceDto))]
 [JsonSerializable(typeof(List<Guid>))]
@@ -18,7 +18,7 @@ namespace Watchpoint.Rights.Internal.Storage;
 internal sealed partial class RightsJsonContext : JsonSerializerContext;
 
 /// <summary>JSON form of <see cref="GrantScope"/>.</summary>
-internal sealed record ScopeDto(bool Everything, List<Guid>? Locations = null, List<Guid>? Servers = null, List<string>? Categories = null,
+internal sealed record GrantScopeDto(bool Everything, List<Guid>? Locations = null, List<Guid>? Servers = null, List<string>? Categories = null,
     List<string>? Types = null, List<Guid>? TagsAny = null, List<Guid>? TagsExclude = null, List<Guid>? Devices = null, List<Guid>? Sites = null);
 
 /// <summary>JSON form of <see cref="GrantConstraints"/> (durations in seconds).</summary>
@@ -32,14 +32,14 @@ internal sealed record SourceDto(string Kind, Guid? SourceUser = null, Guid? Ope
 /// <summary>Converts rights values to and from their stored JSON.</summary>
 internal static class RightsJson
 {
-    public static string Scope(GrantScope s) => JsonSerializer.Serialize(new ScopeDto(s.Everything,
+    public static string Scope(GrantScope s) => JsonSerializer.Serialize(new GrantScopeDto(s.Everything,
         s.LocationsSubtree?.Select(x => x.Value).ToList(), s.Servers?.Select(x => x.Value).ToList(), s.Categories?.Select(x => x.ToString()).ToList(),
         s.Types?.Select(x => x.Value).ToList(), s.TagsAny?.Select(x => x.Value).ToList(), s.TagsExclude?.Select(x => x.Value).ToList(),
-        s.Devices?.Select(x => x.Value).ToList(), s.Sites?.Select(x => x.Value).ToList()), RightsJsonContext.Default.ScopeDto);
+        s.Devices?.Select(x => x.Value).ToList(), s.Sites?.Select(x => x.Value).ToList()), RightsJsonContext.Default.GrantScopeDto);
 
     public static GrantScope Scope(string json)
     {
-        var d = JsonSerializer.Deserialize(json, RightsJsonContext.Default.ScopeDto) ?? new ScopeDto(true);
+        var d = JsonSerializer.Deserialize(json, RightsJsonContext.Default.GrantScopeDto) ?? new GrantScopeDto(true);
         return new GrantScope(d.Everything, d.Locations?.Select(LocationId.From).ToList(), d.Servers?.Select(ServerId.From).ToList(),
             d.Categories?.Select(Enum.Parse<Category>).ToList(), d.Types?.Select(TypeId.FromTrusted).ToList(), d.TagsAny?.Select(TagId.From).ToList(),
             d.TagsExclude?.Select(TagId.From).ToList(), d.Devices?.Select(DeviceId.From).ToList(), d.Sites?.Select(SiteId.From).ToList());

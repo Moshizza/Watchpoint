@@ -1267,7 +1267,7 @@
       "symbol_in_use": "{plans, plural, zero {لا مخطط منشور} one {مخطط منشور واحد} two {مخططان منشوران} few {# مخططات منشورة} many {# مخططًا منشورًا} other {# مخطط منشور}} تستخدم هذا الرمز الذكي. سيكون مفقودًا فيها."
     },
     "background": {
-      "unsupported": "لا يمكن استخدام هذا الملف خلفية للمخطط ({reason}، {type}).",
+      "unsupported": "{reason, select, broken {تعذّر تجهيز الصورة. إنها تالفة.} other {لا يمكن استخدام هذا الملف خلفية للمخطط ({type}).}}",
       "too_large": "{limit, select, side {الصورة طويلة جدا: {width} × {height} بكسل، بحد أقصى {maxSide, number} بكسل لكل ضلع.} pixels {الصورة كبيرة جدا: {width} × {height} بكسل، الحد الأقصى {maxPixels, number} بكسل إجمالا.} other {رسم SVG كبير جدا: بحد أقصى {maxBytes, number} بايت و{maxNodes, number} عنصرا.}}"
     },
     "symbol": {

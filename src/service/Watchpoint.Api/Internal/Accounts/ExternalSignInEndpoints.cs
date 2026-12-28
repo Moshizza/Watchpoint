@@ -21,20 +21,20 @@ internal static class ExternalSignInEndpoints
     public static void Map(IEndpointRouteBuilder endpoints)
     {
         var oidc = endpoints.MapGroup("/api/v1/auth/oidc").WithTags("Auth");
-        oidc.MapGet("/providers", ListOidcProvidersAsync).AllowAnonymous().WithName("Auth_ListOidcProviders").WithSummary("Enabled OpenID Connect providers (sign-in buttons)");
+        oidc.MapGet("/providers", ListOidcProvidersAsync).AllowAnonymous().Produces<IReadOnlyList<OidcProviderInfo>>().WithName("Auth_ListOidcProviders").WithSummary("Enabled OpenID Connect providers (sign-in buttons)");
         oidc.MapGet("/{providerId:guid}/start", StartAsync).AllowAnonymous().WithName("Auth_StartOidc").WithSummary("Start an OpenID Connect sign-in (302 to the provider)");
         oidc.MapGet("/callback", CallbackAsync).AllowAnonymous().WithName("Auth_OidcCallback").WithSummary("Provider redirect target (302 to the client with an exchange code)");
-        oidc.MapPost("/exchange", ExchangeAsync).AllowAnonymous().WithName("Auth_ExchangeOidc").WithSummary("Exchange the one-time code for tokens");
+        oidc.MapPost("/exchange", ExchangeAsync).AllowAnonymous().Produces<AuthEndpoints.SignInAnswer>().WithName("Auth_ExchangeOidc").WithSummary("Exchange the one-time code for tokens");
 
         var providers = endpoints.MapGroup("/api/v1/identity-providers").WithTags("Identity providers");
-        providers.MapGet("/", ListProvidersAsync).RequirePermission(AuthEndpoints.UsersView).WithName("IdentityProviders_List").WithSummary("LDAP and OIDC providers");
-        providers.MapGet("/{id:guid}", GetProviderAsync).RequirePermission(AuthEndpoints.UsersView).WithName("IdentityProviders_Get").WithSummary("One provider");
-        providers.MapPost("/", CreateProviderAsync).RequirePermission(UsersEdit).ConfigurationEndpoint().WithName("IdentityProviders_Create").WithSummary("Create a provider (administrators)");
-        providers.MapPost("/test", TestProviderAsync).RequirePermission(UsersEdit).ConfigurationEndpoint().Heavy().WithName("IdentityProviders_Test")
+        providers.MapGet("/", ListProvidersAsync).RequirePermission(AuthEndpoints.UsersView).Produces<PageDto<IdentityProvider>>().WithName("IdentityProviders_List").WithSummary("LDAP and OIDC providers");
+        providers.MapGet("/{id:guid}", GetProviderAsync).RequirePermission(AuthEndpoints.UsersView).Produces<IdentityProvider>().WithName("IdentityProviders_Get").WithSummary("One provider");
+        providers.MapPost("/", CreateProviderAsync).RequirePermission(UsersEdit).ConfigurationEndpoint().Produces<IdentityProvider>(StatusCodes.Status201Created).WithName("IdentityProviders_Create").WithSummary("Create a provider (administrators)");
+        providers.MapPost("/test", TestProviderAsync).RequirePermission(UsersEdit).ConfigurationEndpoint().Heavy().Produces<ProviderTestResult>().WithName("IdentityProviders_Test")
             .WithSummary("Test the settings of a provider, saved or not (administrators, audited); with id and without secret the stored one is used");
-        providers.MapPut("/{id:guid}", UpdateProviderAsync).RequirePermission(UsersEdit).ConfigurationEndpoint().Versioned().WithName("IdentityProviders_Update")
+        providers.MapPut("/{id:guid}", UpdateProviderAsync).RequirePermission(UsersEdit).ConfigurationEndpoint().Versioned().Produces<IdentityProvider>().WithName("IdentityProviders_Update")
             .WithSummary("Replace a provider; secret omitted keeps it, empty removes it");
-        providers.MapDelete("/{id:guid}", DeleteProviderAsync).RequirePermission(UsersEdit).ConfigurationEndpoint().WithName("IdentityProviders_Delete").WithSummary("Delete a provider and its account links");
+        providers.MapDelete("/{id:guid}", DeleteProviderAsync).RequirePermission(UsersEdit).ConfigurationEndpoint().Produces(StatusCodes.Status204NoContent).WithName("IdentityProviders_Delete").WithSummary("Delete a provider and its account links");
     }
 
     internal sealed record ExchangeBody(string? ExchangeCode, string? ClientKind, string? ClientInstanceId, string? WorkstationId, string? Side = null,

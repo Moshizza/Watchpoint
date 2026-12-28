@@ -5329,6 +5329,18 @@ export interface components {
             /** Format: int32 */
             targetCount: number;
         };
+        AcceptedLicenceDto: {
+            /** Format: uuid */
+            id: string;
+            licenceId: string;
+            /** Format: int32 */
+            version: number;
+            /** Format: date-time */
+            importedAt: string;
+            /** Format: uuid */
+            importedBy: null | string;
+            current: boolean;
+        };
         AcknowledgeBody: {
             ids: null | string[];
         };
@@ -5699,6 +5711,21 @@ export interface components {
         BatchBody: {
             ids: null | string[];
         };
+        BeyondGiverDto: {
+            items: components["schemas"]["BeyondGiverItemDto"][];
+            nextCursor: null | string;
+            totals: {
+                [key: string]: number;
+            };
+        };
+        BeyondGiverItemDto: {
+            /** Format: uuid */
+            user: string;
+            /** Format: uuid */
+            giver: null | string;
+            reason: null | string;
+            grant: components["schemas"]["GrantDto"];
+        };
         BookmarkRequest: {
             /** Format: date-time */
             at: string;
@@ -5719,6 +5746,9 @@ export interface components {
             /** Format: date-time */
             validUntil: null | string;
         };
+        BulkResultDto: {
+            failed: string[];
+        };
         BundleBody: {
             include: null | string[];
             /** Format: date-time */
@@ -5727,6 +5757,37 @@ export interface components {
             to: string;
             /** @default false */
             redactIps: boolean;
+        };
+        BundleEntry: {
+            path: string;
+            /** Format: int64 */
+            bytes: number;
+        };
+        BundleInfo: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            bytes: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: uuid */
+            createdBy: string;
+            entries: components["schemas"]["BundleEntry"][];
+        };
+        BundlePreview: {
+            /** Format: uuid */
+            id: string;
+            entries: components["schemas"]["BundleEntry"][];
+            /** Format: int64 */
+            totalBytes: number;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        CaDto: {
+            pem: string;
+            fingerprintSha256: string;
         };
         CalendarListDto: {
             items: components["schemas"]["ReportCalendar"][];
@@ -5804,13 +5865,34 @@ export interface components {
          * @enum {unknown}
          */
         ClientKind: "desktop" | "web" | "mobile" | "api";
+        /** @description A node clients can reconnect to. */
+        ClientNodeDto: {
+            url: string;
+            roles: string[];
+        };
         CloseBody: {
             report: null | string;
+        };
+        ClusterDto: {
+            enabled: boolean;
+            /** Format: uuid */
+            self: null | string;
+            hasQuorum: boolean;
+            state: null | string;
+            members: components["schemas"]["MemberDto"][];
+            leases: components["schemas"]["LeaseSummaryDto"];
+            removed: components["schemas"]["RemovedNodeDto"][];
+            pins: components["schemas"]["PinStatus"][];
         };
         CodeBody: {
             name: null | string;
             /** Format: int32 */
             validMinutes: null | number;
+        };
+        CodeDto: {
+            code: string;
+            /** Format: date-time */
+            expiresAt: string;
         };
         CollaboratorBody: {
             /** Format: uuid */
@@ -5943,6 +6025,14 @@ export interface components {
         CommentBody: {
             text: null | string;
             attachments: null | string[];
+        };
+        ComparisonDto: {
+            /** Format: uuid */
+            a: string;
+            /** Format: uuid */
+            b: string;
+            families: components["schemas"]["FamilyDto"][];
+            fields: components["schemas"]["FieldDiff"][];
         };
         ConditionDiagnostic: {
             severity: string;
@@ -6477,6 +6567,27 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
+        DrainDto: {
+            /** Format: uuid */
+            by: string;
+            /** Format: date-time */
+            at: string;
+        };
+        DriftDto: {
+            /** Format: uuid */
+            user: string;
+            status: string;
+            /** Format: uuid */
+            template: null | string;
+            /** Format: uuid */
+            lastOperation: null | string;
+            /** Format: int32 */
+            manualAdditions: number;
+            /** Format: int32 */
+            missingFromTemplate: number;
+            /** Format: int32 */
+            changedFromTemplate: number;
+        };
         DutyDayDto: {
             /** Format: date */
             date: string;
@@ -6494,6 +6605,12 @@ export interface components {
             to: string;
             onDuty: components["schemas"]["OnDutyPersonDto"][];
             usesFallback: boolean;
+        };
+        EffectiveRightDto: {
+            allowed: boolean;
+            constraints: components["schemas"]["ConstraintsDto"];
+            denialCode: null | string;
+            explanation: components["schemas"]["ExplanationDto"][];
         };
         EmailSettings: {
             host: string;
@@ -6558,6 +6675,13 @@ export interface components {
             osVersion: null | string;
             shellVersion: null | string;
             clientInstanceId: null | string;
+        };
+        EnrolledDto: {
+            /** Format: uuid */
+            workstationId: string;
+            certificatePem: string;
+            /** Format: date-time */
+            notAfter: string;
         };
         EnrolmentBody: {
             enrolmentToken: null | string;
@@ -6694,6 +6818,11 @@ export interface components {
             /** Format: duration */
             within?: null | string;
         };
+        ExplanationDto: {
+            grant: components["schemas"]["GrantDto"];
+            matched: boolean;
+            reason: string;
+        };
         ExportApprovalListDto: {
             items: components["schemas"]["ExportDto"][];
         };
@@ -6790,11 +6919,26 @@ export interface components {
             };
             vendorCode: null | string;
         };
+        FamilyDto: {
+            family: string;
+            permissions: components["schemas"]["PermissionComparisonDto"][];
+        };
         /**
          * Format: uuid
          * @description Identifier of a federation link (prefix `fed`).
          */
         FederationLinkId: string;
+        FieldDiff: {
+            field: string;
+            before: null | string;
+            after: null | string;
+        };
+        FieldWriteFailure: {
+            kind: string;
+            /** Format: uuid */
+            id: string;
+            code: string;
+        };
         FileDto: {
             /** Format: uuid */
             id: string;
@@ -6850,11 +6994,16 @@ export interface components {
             /** Format: double */
             altitude?: null | number;
         };
+        GrantDiffDto: {
+            kind: string;
+            before: null | components["schemas"]["GrantDto"];
+            after: null | components["schemas"]["GrantDto"];
+        };
         GrantDto: {
             /** Format: uuid */
             id: null | string;
             permission: string;
-            scope: components["schemas"]["ScopeDto"];
+            scope: components["schemas"]["GrantScopeDto"];
             schedule: null | string;
             constraints: null | components["schemas"]["ConstraintsDto"];
             sourceJson: null | string;
@@ -6862,6 +7011,17 @@ export interface components {
             createdAt: null | string;
             /** Format: uuid */
             createdBy: null | string;
+        };
+        GrantScopeDto: {
+            everything: boolean;
+            locations?: null | string[];
+            servers?: null | string[];
+            categories?: null | string[];
+            types?: null | string[];
+            tagsAny?: null | string[];
+            tagsExclude?: null | string[];
+            devices?: null | string[];
+            sites?: null | string[];
         };
         GrantsDocument: {
             grants: components["schemas"]["GrantDto"][];
@@ -6896,6 +7056,35 @@ export interface components {
             completedAt: null | string;
             issuerUserName: null | string;
         };
+        HealthItem: {
+            id: string;
+            category: string;
+            label: components["schemas"]["Message"];
+            status: components["schemas"]["HealthStatus"];
+            metrics: components["schemas"]["HealthMetric"][];
+            message: null | components["schemas"]["Message"];
+            helpKey: null | string;
+            /** Format: date-time */
+            at: string;
+        };
+        HealthMetric: {
+            name: string;
+            /** Format: double */
+            value: number;
+            unit: null | string;
+            /** Format: double */
+            warning: null | number;
+            /** Format: double */
+            error: null | number;
+        };
+        HealthSnapshot: {
+            /** Format: date-time */
+            at: string;
+            overall: components["schemas"]["HealthStatus"];
+            nodes: components["schemas"]["NodeHealth"][];
+            items: components["schemas"]["HealthItem"][];
+            recommendations: components["schemas"]["Recommendation"][];
+        };
         HealthStateDto: {
             connectivity: components["schemas"]["Connectivity"];
             faults: string[];
@@ -6905,6 +7094,8 @@ export interface components {
             /** Format: date-time */
             since: null | string;
         };
+        /** @enum {unknown} */
+        HealthStatus: "ok" | "warning" | "error" | "unknown";
         HistoryAlarmDetailDto: {
             alarm: components["schemas"]["HistoryAlarmDto"];
             timeline: components["schemas"]["AlarmTimelineDto"][];
@@ -6983,6 +7174,19 @@ export interface components {
             failure: null | components["schemas"]["FailureDto"];
             rejection: null | components["schemas"]["RejectionDto"];
             issuerUserName: null | string;
+        };
+        HistoryPointDto: {
+            /** Format: uuid */
+            node: string;
+            metric: string;
+            /** Format: date-time */
+            at: string;
+            /** Format: double */
+            min: number;
+            /** Format: double */
+            avg: number;
+            /** Format: double */
+            max: number;
         };
         HistoryPolicy: {
             mode: string;
@@ -7072,14 +7276,72 @@ export interface components {
             name: string;
             usable: boolean;
         };
-        /** @enum {unknown} */
-        IdentityProviderKind: "ldap" | "oidc" | null;
+        /** @description An external identity provider (spec IDN §8, §9; table `identity_providers`). */
+        IdentityProvider: {
+            /**
+             * Format: uuid
+             * @description The provider id.
+             */
+            id: string;
+            /** @description Display name (shown on the sign-in page for OIDC). */
+            name: string;
+            /** @description The kind. */
+            kind: components["schemas"]["IdentityProviderKind"];
+            /** @description Whether sign-ins go through it. */
+            enabled: boolean;
+            /**
+             * Format: int32
+             * @description LDAP providers are tried in this order for unknown logins.
+             */
+            order: number;
+            /** @description The provisioning mode. */
+            provisioning: components["schemas"]["ProvisioningMode"];
+            /** @description Group mappings, in order. */
+            mappings: components["schemas"]["DirectoryGroupMapping"][];
+            ldap: null | components["schemas"]["LdapProviderSettings"];
+            oidc: null | components["schemas"]["OidcProviderSettings"];
+            /** @description Whether a secret (bind password, client secret) is stored in the vault; the value is never returned. */
+            hasSecret: boolean;
+            /**
+             * Format: int64
+             * @description Row version.
+             */
+            version: number;
+        };
+        /**
+         * @description The kind of an external identity provider (spec IDN §8, §9).
+         * @enum {unknown}
+         */
+        IdentityProviderKind: "ldap" | "oidc";
+        /** @description A client locks its screen after Seconds without input, never when it is `null`; without a Password here the person can only sign out. */
+        IdleLockDto: {
+            /** Format: int32 */
+            seconds: null | number;
+            password: boolean;
+        };
         IgnoreBody: {
             nativeIds: null | string[];
             ignored: null | boolean;
         };
         ImpactBody: {
             scope: null | components["schemas"]["ScopeBody"];
+        };
+        ImpactDto: {
+            /** Format: int32 */
+            operationSessionsToClose: number;
+            usersLockedOut: components["schemas"]["ImpactedUserDto"][];
+            usersKeepingAccess: components["schemas"]["ImpactedUserDto"][];
+            /** Format: int32 */
+            devicesAffected: number;
+            /** Format: int32 */
+            openAlarmsAffected: number;
+            stillRunning: string[];
+            confirmationToken: string;
+        };
+        ImpactedUserDto: {
+            /** Format: uuid */
+            userId: string;
+            displayName: string;
         };
         /** @enum {unknown} */
         ImportAction: "create" | "update" | "unchanged" | "matched";
@@ -7090,6 +7352,12 @@ export interface components {
             };
             /** Format: uuid */
             defaultLocation: null | string;
+        };
+        ImportedLicence: {
+            licenceId: string;
+            /** Format: int32 */
+            version: number;
+            clockReset: boolean;
         };
         ImportItemDto: {
             source: components["schemas"]["RefDto"];
@@ -7126,6 +7394,17 @@ export interface components {
             /** Format: int32 */
             files: number;
         };
+        ItemHistoryDto: {
+            item: string;
+            /** Format: int32 */
+            bucketMinutes: number;
+            points: components["schemas"]["HistoryPointDto"][];
+        };
+        /** @description A whole list, without pages. */
+        ItemsDtoOfAcceptedLicenceDto: {
+            /** @description The items. */
+            items: components["schemas"]["AcceptedLicenceDto"][];
+        };
         /** @description A whole list, without pages. */
         ItemsDtoOfChannelDto: {
             /** @description The items. */
@@ -7140,6 +7419,11 @@ export interface components {
         ItemsDtoOfDraftSummaryDto: {
             /** @description The items. */
             items: components["schemas"]["DraftSummaryDto"][];
+        };
+        /** @description A whole list, without pages. */
+        ItemsDtoOfDriftDto: {
+            /** @description The items. */
+            items: components["schemas"]["DriftDto"][];
         };
         /** @description A whole list, without pages. */
         ItemsDtoOfExternalContact: {
@@ -7160,6 +7444,21 @@ export interface components {
         ItemsDtoOfNotificationTemplateDto: {
             /** @description The items. */
             items: components["schemas"]["NotificationTemplateDto"][];
+        };
+        /** @description A whole list, without pages. */
+        ItemsDtoOfPeriodDto: {
+            /** @description The items. */
+            items: components["schemas"]["PeriodDto"][];
+        };
+        /** @description A whole list, without pages. */
+        ItemsDtoOfPermissionDto: {
+            /** @description The items. */
+            items: components["schemas"]["PermissionDto"][];
+        };
+        /** @description A whole list, without pages. */
+        ItemsDtoOfRecommendation: {
+            /** @description The items. */
+            items: components["schemas"]["Recommendation"][];
         };
         /** @description A whole list, without pages. */
         ItemsDtoOfRosterDto: {
@@ -7310,6 +7609,22 @@ export interface components {
          * @enum {unknown}
          */
         LdapTlsMode: "ldaps" | "startTls" | "none";
+        LeaseDto: {
+            key: string;
+            /** Format: uuid */
+            owner: string;
+            /** Format: uint64 */
+            token: number;
+            /** Format: date-time */
+            acquiredAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        LeaseSummaryDto: {
+            /** Format: int32 */
+            total: number;
+            byNode: components["schemas"]["NodeLeasesDto"][];
+        };
         /** @enum {unknown} */
         LicenceClass: "full" | "light" | "free";
         LicenceIssueDto: {
@@ -7468,6 +7783,52 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
         };
+        LockoutDto: {
+            /** Format: date-time */
+            lockedUntil: null | string;
+            /** Format: int32 */
+            recentFailures: number;
+            /** Format: int32 */
+            lockCount24h: number;
+        };
+        MaintenanceSummaryDto: {
+            active: boolean;
+            startedBy: null | string;
+            reason: null | string;
+            /** Format: date-time */
+            expectedEnd: null | string;
+        };
+        MeDto: {
+            user: components["schemas"]["UserDto"];
+            session: components["schemas"]["SessionDto"];
+            permissions: string[];
+            mfa: components["schemas"]["MfaDto"];
+            idleLock: components["schemas"]["IdleLockDto"];
+        };
+        MemberDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            roles: string[];
+            state: string;
+            version: string;
+            endpoints: string[];
+            os: string;
+            /** Format: date-time */
+            lastHeartbeat: string;
+            load: components["schemas"]["NodeLoad"];
+            drain: null | components["schemas"]["DrainDto"];
+        };
+        /**
+         * @description A translatable text produced by the system (events, notices): a translation key and arguments (spec K §8.1).
+         *     Argument rules are those of errors (spec K §5.4): disallowed types throw ArgumentException.
+         */
+        Message: {
+            /** @description Gets the translation key. */
+            key: string;
+            /** @description Gets the arguments (camelCase names). */
+            args: Record<string, never>;
+        };
         MessageDto: {
             key: string;
             args: {
@@ -7483,6 +7844,13 @@ export interface components {
         };
         /** @enum {unknown} */
         MessageStatus: "queued" | "sending" | "sent" | "delivered" | "failed" | "deadLetter" | "suppressed" | "held" | "summarised";
+        MfaDto: {
+            totpEnrolled: boolean;
+            /** Format: int32 */
+            webAuthnCredentials: number;
+            /** Format: int32 */
+            recoveryCodesRemaining: number;
+        };
         MfaVerifyBody: {
             mfaToken: null | string;
             method: null | string;
@@ -7516,6 +7884,15 @@ export interface components {
             /** @default false */
             pin: boolean;
         };
+        MyPermissionsDto: {
+            permissions: string[];
+        };
+        NodeDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            urls: string[];
+        };
         NodeFootprintDto: {
             components: {
                 [key: string]: string;
@@ -7526,6 +7903,41 @@ export interface components {
             nodeId: string;
             /** Format: int32 */
             matchedCount: number;
+        };
+        NodeHealth: {
+            /** Format: uuid */
+            nodeId: string;
+            name: string;
+            roles: string[];
+            status: components["schemas"]["HealthStatus"];
+            /** Format: date-time */
+            at: null | string;
+        };
+        NodeLeasesDto: {
+            /** Format: uuid */
+            node: string;
+            /** Format: int32 */
+            partitions: number;
+            /** Format: int32 */
+            connections: number;
+            /** Format: int32 */
+            singletons: number;
+        };
+        NodeLoad: {
+            /** Format: double */
+            cpu: number;
+            /** Format: int64 */
+            memoryBytes: number;
+            /** Format: int32 */
+            partitions: number;
+            /** Format: int32 */
+            connections: number;
+            /** Format: int32 */
+            devices: number;
+            /** Format: double */
+            eventRate: number;
+            /** Format: int64 */
+            backlog?: number;
         };
         NodeRemovedDto: {
             /** Format: uuid */
@@ -7628,6 +8040,16 @@ export interface components {
             /** @description Groups claim (a string array), or null when groups are not mapped. */
             groups?: null | string;
         };
+        /** @description An OIDC provider offered on the sign-in page. */
+        OidcProviderInfo: {
+            /**
+             * Format: uuid
+             * @description The provider id.
+             */
+            id: string;
+            /** @description Its display name. */
+            name: string;
+        };
         /** @description Settings of an OpenID Connect provider (spec IDN §9). The client secret, if any, is a vault secret. */
         OidcProviderSettings: {
             /** @description Issuer URL; discovery reads `{issuer}/.well-known/openid-configuration`. */
@@ -7670,6 +8092,28 @@ export interface components {
             id: null | string;
             name: null | string;
             reachable: boolean;
+        };
+        OperationDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            source: string;
+            /** Format: uuid */
+            actor: string;
+            /** Format: date-time */
+            at: string;
+            /** Format: int64 */
+            configVersion: number;
+            mode: string;
+            reason: null | string;
+            applied: components["schemas"]["TargetDto"][];
+            /** Format: uuid */
+            undoneBy: null | string;
+            /** Format: uuid */
+            undoOf: null | string;
+            /** Format: uuid */
+            awaitingDraft: null | string;
+            fieldFailures: components["schemas"]["FieldWriteFailure"][];
         };
         OptionDto: {
             key: string;
@@ -7826,6 +8270,20 @@ export interface components {
             nextCursor: null | string;
         };
         /** @description A page of items (README §6.1). */
+        PageDtoOfIdentityProvider: {
+            /** @description The items. */
+            items: components["schemas"]["IdentityProvider"][];
+            /** @description The cursor of the next page, `null` on the last page. */
+            nextCursor: null | string;
+        };
+        /** @description A page of items (README §6.1). */
+        PageDtoOfLeaseDto: {
+            /** @description The items. */
+            items: components["schemas"]["LeaseDto"][];
+            /** @description The cursor of the next page, `null` on the last page. */
+            nextCursor: null | string;
+        };
+        /** @description A page of items (README §6.1). */
         PageDtoOfLocationDto: {
             /** @description The items. */
             items: components["schemas"]["LocationDto"][];
@@ -7840,9 +8298,23 @@ export interface components {
             nextCursor: null | string;
         };
         /** @description A page of items (README §6.1). */
+        PageDtoOfOperationDto: {
+            /** @description The items. */
+            items: components["schemas"]["OperationDto"][];
+            /** @description The cursor of the next page, `null` on the last page. */
+            nextCursor: null | string;
+        };
+        /** @description A page of items (README §6.1). */
         PageDtoOfPackageDto: {
             /** @description The items. */
             items: components["schemas"]["PackageDto"][];
+            /** @description The cursor of the next page, `null` on the last page. */
+            nextCursor: null | string;
+        };
+        /** @description A page of items (README §6.1). */
+        PageDtoOfPeriodDto: {
+            /** @description The items. */
+            items: components["schemas"]["PeriodDto"][];
             /** @description The cursor of the next page, `null` on the last page. */
             nextCursor: null | string;
         };
@@ -7882,6 +8354,13 @@ export interface components {
             nextCursor: null | string;
         };
         /** @description A page of items (README §6.1). */
+        PageDtoOfSessionDto: {
+            /** @description The items. */
+            items: components["schemas"]["SessionDto"][];
+            /** @description The cursor of the next page, `null` on the last page. */
+            nextCursor: null | string;
+        };
+        /** @description A page of items (README §6.1). */
         PageDtoOfTag: {
             /** @description The items. */
             items: components["schemas"]["Tag"][];
@@ -7906,6 +8385,20 @@ export interface components {
         PageDtoOfUpgradeBatchDto: {
             /** @description The items. */
             items: components["schemas"]["UpgradeBatchDto"][];
+            /** @description The cursor of the next page, `null` on the last page. */
+            nextCursor: null | string;
+        };
+        /** @description A page of items (README §6.1). */
+        PageDtoOfUserDetailDto: {
+            /** @description The items. */
+            items: components["schemas"]["UserDetailDto"][];
+            /** @description The cursor of the next page, `null` on the last page. */
+            nextCursor: null | string;
+        };
+        /** @description A page of items (README §6.1). */
+        PageDtoOfUserGroupDto: {
+            /** @description The items. */
+            items: components["schemas"]["UserGroupDto"][];
             /** @description The cursor of the next page, `null` on the last page. */
             nextCursor: null | string;
         };
@@ -7945,8 +8438,49 @@ export interface components {
             /** @default true */
             mustChange: boolean;
         };
+        PeriodDto: {
+            /** Format: uuid */
+            id: string;
+            wholeSite: boolean;
+            locations: null | string[];
+            reason: string;
+            /** Format: uuid */
+            startedBy: string;
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            expectedEnd: string;
+            autoEnd: boolean;
+            notifications: string;
+            pauseNonSafetyAutomations: boolean;
+            /** Format: uuid */
+            notifyGroup: null | string;
+            /** Format: date-time */
+            endedAt: null | string;
+            /** Format: uuid */
+            endedBy: null | string;
+            endReason: null | string;
+            /** Format: int64 */
+            version: number;
+        };
         /** @enum {unknown} */
         PeriodEdge: "start" | "end";
+        PermissionComparisonDto: {
+            permission: string;
+            kind: string;
+            a: components["schemas"]["GrantDto"][];
+            b: components["schemas"]["GrantDto"][];
+        };
+        PermissionDto: {
+            code: string;
+            family: string;
+            module: string;
+            labelKey: string;
+            descriptionKey: string;
+            scopeKind: string;
+            constraints: string[];
+            sensitive: boolean;
+        };
         PictureDto: {
             /** Format: uuid */
             id: string;
@@ -7959,6 +8493,17 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             expiresAt: null | string;
+        };
+        PinStatus: {
+            /** Format: uuid */
+            connection: string;
+            /** Format: uuid */
+            node: string;
+            /** Format: uuid */
+            by: string;
+            /** Format: date-time */
+            at: string;
+            counts: boolean;
         };
         PlanDocumentDto: {
             /** Format: int64 */
@@ -8105,8 +8650,58 @@ export interface components {
             provider: null | components["schemas"]["ProviderBody"];
             login: null | string;
         };
-        /** @enum {unknown} */
-        ProvisioningMode: "jit" | "existingOnly" | null;
+        /**
+         * @description What a step of the test of a provider gave.
+         * @enum {unknown}
+         */
+        ProviderTestOutcome: "passed" | "failed" | "notChecked";
+        /** @description What the directory says about a person, as a sign-in would read it. */
+        ProviderTestPerson: {
+            /** @description The name. */
+            displayName: null | string;
+            /** @description The e-mail address. */
+            email: null | string;
+            /** @description The telephone number. */
+            phone: null | string;
+            /** @description The groups, at most 100. */
+            groups: string[];
+            /**
+             * Format: int32
+             * @description How many groups there are.
+             */
+            groupCount: number;
+            /** @description The positions of the mappings that match, from 0. */
+            mappings: number[];
+        };
+        /** @description The result of a test. */
+        ProviderTestResult: {
+            /** @description Whether no step of any server failed. */
+            passed: boolean;
+            /** @description The servers, in the order of the settings; one for OpenID Connect. */
+            servers: components["schemas"]["ProviderTestServer"][];
+            person: null | components["schemas"]["ProviderTestPerson"];
+        };
+        /** @description The steps on one server of a provider. */
+        ProviderTestServer: {
+            /** @description Its address. */
+            address: string;
+            /** @description The steps, in order. */
+            steps: components["schemas"]["ProviderTestStep"][];
+        };
+        /** @description One step of the test (spec IDN §8.1). */
+        ProviderTestStep: {
+            /** @description `connect`, `account`, `users`, `person` (LDAP); `discovery`, `keys`, `client` (OpenID Connect). */
+            step: string;
+            /** @description What it gave. */
+            outcome: components["schemas"]["ProviderTestOutcome"];
+            /** @description Why it failed: `unreachable`, `timeout`, `certificate`, `refused`, `credentials`, `baseUnknown`, `notFound`, `ambiguous`, `invalidAnswer`. */
+            reason?: null | string;
+        };
+        /**
+         * @description How an external user becomes a Watchpoint user (spec IDN §8).
+         * @enum {unknown}
+         */
+        ProvisioningMode: "jit" | "existingOnly";
         /** @enum {unknown} */
         PtzAction: "move" | "stop" | "preset" | "home" | "centre" | "area" | "focus" | "iris" | "release";
         PtzFeatures: string;
@@ -8141,6 +8736,13 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
             wsUrl: string;
+        };
+        PublicNodeDto: {
+            url: string;
+            roles: string[];
+        };
+        PublicNodesDto: {
+            nodes: components["schemas"]["PublicNodeDto"][];
         };
         PublishBody: {
             comment: null | string;
@@ -8206,6 +8808,15 @@ export interface components {
             contact?: null | string;
             address?: null | components["schemas"]["AddressDocument"];
         };
+        Recommendation: {
+            rule: string;
+            severity: components["schemas"]["HealthStatus"];
+            action: components["schemas"]["Message"];
+            evidence: components["schemas"]["HealthMetric"][];
+            helpKey: string;
+            /** Format: date-time */
+            at: string;
+        };
         ReconcileWarningDto: {
             code: string;
             nativeId: string;
@@ -8250,6 +8861,14 @@ export interface components {
             args: {
                 [key: string]: string;
             };
+        };
+        RemovedNodeDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: date-time */
+            removedAt: string;
+            acknowledged: boolean;
         };
         /**
          * @default counter
@@ -8304,6 +8923,18 @@ export interface components {
         RetryBody: {
             reason: null | string;
             stepUpToken: null | string;
+        };
+        RightsCopyPreviewDto: {
+            /** Format: uuid */
+            previewId: string;
+            targets: components["schemas"]["TargetDto"][];
+            /** Format: int32 */
+            totalAdded: number;
+            /** Format: int32 */
+            totalRemoved: number;
+            /** Format: int32 */
+            totalChanged: number;
+            warnings: components["schemas"]["WarningDto"][];
         };
         /** @enum {unknown} */
         Risk: "normal" | "sensitive" | "critical";
@@ -8643,11 +9274,38 @@ export interface components {
             version: null | string;
             serial: null | string;
         };
+        SessionDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            userId: string;
+            clientKind: string;
+            clientInstanceId: string;
+            workstationId: null | string;
+            remoteIp: null | string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastActivityAt: string;
+            /** Format: date-time */
+            expiresAt: string;
+            side: string;
+            workstationName: null | string;
+            workstationVerified: boolean;
+        };
         /**
          * Format: uuid
          * @description Identifier of a session (prefix `ses`).
          */
         SessionId: string;
+        SessionPolicyDto: {
+            /** Format: int32 */
+            maxConcurrentSessions: number;
+            /** Format: int32 */
+            idleLockMinutes: number;
+            /** Format: int32 */
+            maxSessionLengthMinutes: number;
+        };
         SettingsDto: {
             bands: components["schemas"]["PriorityBand"][];
         };
@@ -8657,6 +9315,42 @@ export interface components {
             /** Format: double */
             durationSeconds: null | number;
             reason: null | string;
+        };
+        /** @description What a sign-in answers: the tokens, or the `next` step of the person (spec IDN §7.1). */
+        SignInAnswer: components["schemas"]["SignInAnswerTokensDto"] | components["schemas"]["SignInAnswerSecondFactorStepDto"] | components["schemas"]["SignInAnswerChangePasswordStepDto"] | components["schemas"]["SignInAnswerEnrolmentStepDto"];
+        SignInAnswerChangePasswordStepDto: {
+            /** @enum {string} */
+            next: "changePassword";
+            changeToken: string;
+        };
+        SignInAnswerEnrolmentStepDto: {
+            /** @enum {string} */
+            next: "mfaEnrolment";
+            enrolmentToken: string;
+        };
+        SignInAnswerSecondFactorStepDto: {
+            /** @enum {string} */
+            next: "mfa";
+            mfaToken: string;
+            methods: string[];
+        };
+        /**
+         * @description A token pair, with the nodes the client reconnects to when its node is lost (CLU §10; empty on a single node). RefreshToken is
+         *     `null` for the web client, which gets it in a cookie (WebSessionCookies). IdleLock: when
+         *     the client locks its screen (spec UIO §4.2).
+         */
+        SignInAnswerTokensDto: {
+            accessToken: string;
+            /** Format: date-time */
+            accessExpiresAt: string;
+            refreshToken: null | string;
+            /** Format: date-time */
+            refreshExpiresAt: string;
+            /** Format: uuid */
+            sessionId: string;
+            user: null | components["schemas"]["UserDto"];
+            nodes: components["schemas"]["ClientNodeDto"][];
+            idleLock: null | components["schemas"]["IdleLockDto"];
         };
         SignInBody: {
             login: null | string;
@@ -8686,6 +9380,10 @@ export interface components {
             file: string;
             name: string;
             contentType: string;
+        };
+        SkippedDto: {
+            grant: components["schemas"]["GrantDto"];
+            reasonCode: string;
         };
         SmartSymbolDto: {
             /** Format: uuid */
@@ -8779,6 +9477,11 @@ export interface components {
             values: unknown[];
             state: components["schemas"]["OverallState"];
         };
+        StatusDto: {
+            maintenance: null | components["schemas"]["MaintenanceSummaryDto"];
+            /** Format: int64 */
+            version: number;
+        };
         StepDto: {
             /** Format: int32 */
             number: number;
@@ -8801,6 +9504,11 @@ export interface components {
             password: null | string;
             totp: null | string;
             assertion: null | string;
+        };
+        StepUpDto: {
+            stepUpToken: string;
+            /** Format: date-time */
+            expiresAt: string;
         };
         /** @enum {unknown} */
         StreamProfile: "main" | "sub" | "auto";
@@ -8849,6 +9557,25 @@ export interface components {
             site: components["schemas"]["SiteSymbolDto"][];
             smart: components["schemas"]["SmartSymbolDto"][];
         };
+        SystemInfoDto: {
+            product: string;
+            version: string;
+            apiVersion: string;
+            /** Format: int32 */
+            liveProtocol: number;
+            siteName: null | string;
+            /** Format: uuid */
+            nodeId: string;
+            nodeName: string;
+            environment: string;
+            features: string[];
+            supportedCultures: string[];
+            /** Format: date-time */
+            time: string;
+            /** Format: int32 */
+            desktopSignInPort?: null | number;
+            webSsoOnly?: null | boolean;
+        };
         TableImportDto: {
             /** Format: int32 */
             rows: number;
@@ -8895,6 +9622,16 @@ export interface components {
             deviceId: null | string;
             deviceIds: null | string[];
             selector: null | components["schemas"]["JsonElement"];
+        };
+        TargetDto: {
+            /** Format: uuid */
+            user: string;
+            displayName: string;
+            status: string;
+            skipReason: null | string;
+            grants: components["schemas"]["GrantDiffDto"][];
+            fields: components["schemas"]["FieldDiff"][];
+            skippedGrants: components["schemas"]["SkippedDto"][];
         };
         TaskDto: {
             /** Format: uuid */
@@ -9091,6 +9828,10 @@ export interface components {
         ThresholdsBody: {
             rules: null | components["schemas"]["ThresholdDto"][];
         };
+        ThresholdsDto: {
+            rules: components["schemas"]["ThresholdDto"][];
+            defaults: components["schemas"]["ThresholdDto"][];
+        };
         TimelineDto: {
             recordings: components["schemas"]["VideoRange"][];
             motion: components["schemas"]["VideoRange"][];
@@ -9105,6 +9846,32 @@ export interface components {
             mode: string;
             caPem?: null | string;
             pinSha256?: null | string;
+        };
+        /**
+         * @description A token pair, with the nodes the client reconnects to when its node is lost (CLU §10; empty on a single node). RefreshToken is
+         *     `null` for the web client, which gets it in a cookie (WebSessionCookies). IdleLock: when
+         *     the client locks its screen (spec UIO §4.2).
+         */
+        TokensDto: {
+            accessToken: string;
+            /** Format: date-time */
+            accessExpiresAt: string;
+            refreshToken: null | string;
+            /** Format: date-time */
+            refreshExpiresAt: string;
+            /** Format: uuid */
+            sessionId: string;
+            user: null | components["schemas"]["UserDto"];
+            nodes: components["schemas"]["ClientNodeDto"][];
+            idleLock: null | components["schemas"]["IdleLockDto"];
+        };
+        TotpEnrolledDto: {
+            tokens: components["schemas"]["TokensDto"];
+            recoveryCodes: string[];
+        };
+        TotpEnrolmentDto: {
+            secret: string;
+            otpAuthUri: string;
         };
         TransferBody: {
             /** Format: uuid */
@@ -9271,6 +10038,73 @@ export interface components {
             /** Format: int32 */
             remoteHosts: null | number;
         };
+        /** @description The user JSON of the administration endpoints (IDN §7.2): never a password hash, TOTP secret or recovery code. */
+        UserDetailDto: {
+            /** Format: uuid */
+            id: string;
+            login: string;
+            displayName: string;
+            email: null | string;
+            phone: null | string;
+            language: string;
+            timeZone: null | string;
+            kind: string;
+            enabled: boolean;
+            administrator: boolean;
+            authSource: string;
+            externalProvider: null | string;
+            /** Format: date-time */
+            validFrom: null | string;
+            /** Format: date-time */
+            validUntil: null | string;
+            allowedClients: string[];
+            allowedWorkstations: string[];
+            sessionPolicy: components["schemas"]["SessionPolicyDto"];
+            mfa: string;
+            mfaEnrolled: null | boolean;
+            mustChangePassword: boolean;
+            /** Format: date-time */
+            passwordChangedAt: null | string;
+            /** Format: date-time */
+            lastSignInAt: null | string;
+            notes: null | string;
+            /** Format: int64 */
+            version: number;
+        };
+        /** @description User JSON (IDN §7.2): never password hashes, TOTP secrets or recovery codes. */
+        UserDto: {
+            /** Format: uuid */
+            id: string;
+            login: string;
+            displayName: string;
+            email: null | string;
+            phone: null | string;
+            language: string;
+            timeZone: null | string;
+            kind: string;
+            enabled: boolean;
+            administrator: boolean;
+            mustChangePassword: boolean;
+            /** Format: date-time */
+            lastSignInAt: null | string;
+            /** Format: int64 */
+            version: number;
+        };
+        UserGrantsDto: {
+            grants: components["schemas"]["GrantDto"][];
+            /** Format: int64 */
+            version: number;
+        };
+        UserGroupDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            description: null | string;
+            members: string[];
+            managers: string[];
+            /** Format: int64 */
+            version: number;
+        };
         /**
          * Format: uuid
          * @description Identifier of a user (prefix `usr`).
@@ -9367,9 +10201,18 @@ export interface components {
             /** Format: date-time */
             to: string;
         };
+        WarningDto: {
+            code: string;
+            args: Record<string, never>;
+        };
         WebAddressesDto: {
             items: string[];
             links: string[];
+        };
+        WebAuthnOptionsDto: {
+            options: components["schemas"]["JsonElement"];
+            /** Format: date-time */
+            expiresAt: string;
         };
         WebhookSettings: {
             url: string;
@@ -9389,6 +10232,23 @@ export interface components {
              */
             timeoutSeconds: number;
             tls?: null | components["schemas"]["TlsSettings"];
+        };
+        WorkstationDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            os: string;
+            osVersion: null | string;
+            shellVersion: string;
+            /** Format: date-time */
+            enrolledAt: string;
+            enrolledBy: null | string;
+            /** Format: date-time */
+            lastSeenAt: null | string;
+            /** Format: date-time */
+            certificateNotAfter: string;
+            /** Format: date-time */
+            revokedAt: null | string;
         };
         WpValue: {
             /** @enum {string} */
@@ -10281,7 +11141,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PublicNodesDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -11146,7 +12008,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["HealthSnapshot"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -11213,7 +12077,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["SignInAnswer"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -12355,7 +13221,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ClusterDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -12420,7 +13288,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PageDtoOfLeaseDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -19400,7 +20270,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ItemsDtoOfPermissionDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -19454,7 +20326,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["MyPermissionsDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -19510,7 +20384,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["UserGrantsDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -19570,7 +20446,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["UserGrantsDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -19656,7 +20534,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["EffectiveRightDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -19712,7 +20592,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ItemsDtoOfDriftDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -19780,7 +20662,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["BeyondGiverDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -19843,7 +20727,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PageDtoOfUserGroupDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -19905,12 +20791,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["UserGroupDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -19966,7 +20854,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["UserGroupDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -20026,8 +20916,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -20091,7 +20981,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["UserGroupDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -20169,7 +21061,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["BulkResultDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -20227,7 +21121,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["RightsCopyPreviewDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -20294,7 +21190,18 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["OperationDto"];
+                };
+            };
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -20362,7 +21269,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PageDtoOfOperationDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -20427,7 +21336,18 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["OperationDto"];
+                };
+            };
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -20492,7 +21412,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["RightsCopyPreviewDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -20558,7 +21480,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ComparisonDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -24735,7 +25659,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["StatusDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -24780,7 +25706,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ItemsDtoOfPeriodDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -24833,12 +25761,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PeriodDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -24905,7 +25835,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ImpactDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -24974,7 +25906,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PeriodDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -25057,7 +25991,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PeriodDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -25123,7 +26059,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PageDtoOfPeriodDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -26282,7 +27220,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ItemsDtoOfAcceptedLicenceDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -26349,7 +27289,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ImportedLicence"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -26679,8 +27621,8 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -26744,8 +27686,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -30894,7 +31836,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ItemHistoryDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -30957,7 +31901,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ItemsDtoOfRecommendation"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -31020,7 +31966,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ThresholdsDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -31087,7 +32035,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ThresholdsDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -31169,8 +32119,8 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -31241,7 +32191,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["BundlePreview"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -31301,12 +32253,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Accepted */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["JobDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -31371,7 +32325,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["BundleInfo"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -31499,7 +32455,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["SystemInfoDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -31544,7 +32502,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["CaDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -31589,7 +32549,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["NodeDto"][];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -31763,7 +32725,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["SignInAnswer"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -31812,7 +32776,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["TokensDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -31852,8 +32818,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -31915,6 +32881,15 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
+                content: {
+                    "application/json": components["schemas"]["SignInAnswer"];
+                };
+            };
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
                 content?: never;
             };
             /** @description Problem details (RFC 9457) */
@@ -31960,7 +32935,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["MeDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -32018,7 +32995,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["TokensDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -32067,7 +33046,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["TotpEnrolmentDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -32116,7 +33097,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["TotpEnrolledDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -32165,7 +33148,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["StepUpDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -32219,7 +33204,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["WebAuthnOptionsDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -32336,7 +33323,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PageDtoOfSessionDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -32389,8 +33378,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -32450,7 +33439,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PageDtoOfUserDetailDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -32512,12 +33503,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["UserDetailDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -32582,7 +33575,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["UserDetailDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -32642,8 +33637,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -32716,7 +33711,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["UserDetailDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -32799,7 +33796,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["LockoutDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -32863,8 +33862,8 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -32928,8 +33927,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -32993,8 +33992,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -33061,7 +34060,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["OidcProviderInfo"][];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -33212,7 +34213,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["SignInAnswer"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -33257,7 +34260,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["PageDtoOfIdentityProvider"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -33319,12 +34324,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["IdentityProvider"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -33389,7 +34396,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["IdentityProvider"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -33458,7 +34467,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["IdentityProvider"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -33536,8 +34547,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -33608,7 +34619,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ProviderTestResult"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -33670,12 +34683,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["CodeDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -33737,12 +34752,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description Created */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["EnrolledDto"];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -33787,7 +34804,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["WorkstationDto"][];
+                };
             };
             /** @description Problem details (RFC 9457) */
             400: {
@@ -33847,8 +34866,8 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -33914,8 +34933,8 @@ export interface operations {
             };
         };
         responses: {
-            /** @description OK */
-            200: {
+            /** @description No Content */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };

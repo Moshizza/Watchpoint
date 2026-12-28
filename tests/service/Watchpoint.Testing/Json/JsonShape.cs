@@ -98,7 +98,7 @@ public static class JsonShape
             {
                 discriminator = polymorphism.TypeDiscriminatorPropertyName;
                 var name = value.TryGetProperty(discriminator, out var written) ? written.ToString() : null;
-                var derived = polymorphism.DerivedTypes.FirstOrDefault(d => name is not null && string.Equals(d.TypeDiscriminator?.ToString(), name, StringComparison.Ordinal));
+                var derived = polymorphism.DerivedTypes.FirstOrDefault(d => string.Equals(d.TypeDiscriminator?.ToString(), name, StringComparison.Ordinal));
                 type = derived.DerivedType is { } known ? _options.GetTypeInfo(known) : type;
             }
 
