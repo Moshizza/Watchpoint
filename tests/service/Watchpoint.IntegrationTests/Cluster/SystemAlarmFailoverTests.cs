@@ -55,9 +55,11 @@ public sealed class SystemAlarmFailoverTests
         await using var a = await Node.StartAsync(clusterA, rules, Ct);
         await using var b = await Node.StartAsync(clusterB, rules, Ct);
 
+        Node[] both = [a, b];
+        await Eventually.UntilAsync(() => both.All(n => n.Follows), timeout: TimeSpan.FromSeconds(30), because: "both nodes read the old part of the stream", ct: Ct);
+
         await a.RaiseEventAsync(Ct);
 
-        Node[] both = [a, b];
         await Eventually.UntilAsync(() => both.All(n => n.Count("onA") == 1 && n.Count("onB") == 1), timeout: TimeSpan.FromSeconds(30),
             because: "each node raises the alarm of the rule in its partition, and shows the other one", ct: Ct);
 
@@ -99,6 +101,36 @@ public sealed class SystemAlarmFailoverTests
         await Eventually.UntilAsync(() => a.Count("locked") == 2, timeout: TimeSpan.FromSeconds(30), because: "A knows what B did", ct: Ct);
         await a.RaiseEventAsync(Ct);
         await Eventually.UntilAsync(() => a.Count("locked") == 3, timeout: TimeSpan.FromSeconds(30), because: "A counts the third event", ct: Ct);
+    }
+
+    [Fact]
+    public async Task ALM_I_034_An_alarm_raised_while_a_node_was_cut_off_gives_one_popup_there_when_it_takes_the_partition_over()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(3, Ct, partitionable: true);
+        var (settings, pipeline) = Setup();
+        var clusterA = await ClusterTestNode.StartAsync(nats.ClientUrl(0), settings, pipeline, Ct, provisionStreams: true);
+        await Eventually.UntilAsync(() => clusterA.OwnedPartitions.Count == Partitioning.PartitionCount, timeout: TimeSpan.FromSeconds(30), because: "A owns all", ct: Ct);
+        AlarmRule[] rules = [RuleIn(clusterA.OwnedPartitions, "locked")];
+        await using var clusterB = await ClusterTestNode.StartAsync(nats.ClientUrl(1), settings, pipeline, Ct);
+        await using var b = await Node.StartAsync(clusterB, rules, Ct);
+        await using (var a = await Node.StartAsync(clusterA, rules, Ct))
+        {
+            await Eventually.UntilAsync(() => a.Follows && b.Follows, timeout: TimeSpan.FromSeconds(30), because: "both nodes follow the stream", ct: Ct);
+
+            // B hears nothing of the alarm, and A is gone when it comes back.
+            nats.Isolate(1);
+            await Eventually.UntilAsync(() => clusterA.OwnedPartitions.Count == Partitioning.PartitionCount, timeout: TimeSpan.FromSeconds(60), because: "A owns all", ct: Ct);
+            await a.RaiseEventAsync(Ct);
+            await Eventually.UntilAsync(() => a.Popups.Count == 1, timeout: TimeSpan.FromSeconds(30), because: "A raises the alarm", ct: Ct);
+        }
+
+        await clusterA.DisposeAsync();
+        b.Count("locked").ShouldBe(0);
+        nats.Isolate(1, cut: false);
+        await Eventually.UntilAsync(() => clusterB.OwnedPartitions.Count == Partitioning.PartitionCount, timeout: TimeSpan.FromSeconds(60), because: "B owns all", ct: Ct);
+        await b.RaiseEventAsync(Ct);
+        await Eventually.UntilAsync(() => b.Count("locked") == 2, timeout: TimeSpan.FromSeconds(30), because: "B counts the second event", ct: Ct);
+        b.Popups.ShouldBe([b.Find("locked").Id]);
     }
 
     [Fact]
@@ -241,6 +273,7 @@ public sealed class SystemAlarmFailoverTests
         private readonly AlarmRuntime _runtime;
         private readonly GlobalSystemAlarmLog _log;
         private readonly SystemAlarmWorker _worker;
+        private readonly FollowSeen _consumers;
         private readonly SystemEventPublisher _events;
 
         private Node(ClusterTestNode cluster, IReadOnlyList<AlarmRule> stored, Actions? actions, IAlarmAuthorizer? authorizer)
@@ -262,6 +295,7 @@ public sealed class SystemAlarmFailoverTests
             codec.Register();
             _log = new GlobalSystemAlarmLog(services.GetRequiredService<IEventLogWriter>(), cluster.Ownership);
             _runtime = new AlarmRuntime(rules, codec, registry, _log);
+            _runtime.Raised += alarm => Popups.Enqueue(alarm.Id);
             _runtime.Transitioned += t => Announced.Enqueue($"{t.Alarm.RuleKey}:{t.Kind}");
             var processor = new SystemAlarmProcessor(rules, evaluators, _runtime, new PipelineAlarmPartitions(services.GetRequiredService<IPartitionDispatcher>()), cluster.Ownership);
             var rights = new AlarmActionRights(authorizer ?? new Allowed());
@@ -271,7 +305,8 @@ public sealed class SystemAlarmFailoverTests
                 actions.Handler = new AlarmActionHandler(_runtime, rights, TimeProvider.System, _log);
             }
 
-            _worker = new SystemAlarmWorker(services.GetRequiredService<ILogConsumerFactory>(), services.GetRequiredService<IEventLogReader>(), registry, processor, _log,
+            _consumers = new FollowSeen(services.GetRequiredService<ILogConsumerFactory>());
+            _worker = new SystemAlarmWorker(_consumers, services.GetRequiredService<IEventLogReader>(), registry, processor, _log,
                 services.GetRequiredService<ILoggerFactory>().CreateLogger<SystemAlarmWorker>(), cluster.Ownership);
         }
 
@@ -306,8 +341,17 @@ public sealed class SystemAlarmFailoverTests
             return comments;
         }
 
+        /// <summary>
+        /// Whether the node has read what was in the stream when its start began. <see cref="StartAsync"/> comes back before the node has asked for that end: an alarm raised
+        /// at once could still count as older than the node, and is then not announced (spec ALM §9.1).
+        /// </summary>
+        public bool Follows => _consumers.Followed;
+
         /// <summary>What the live lists of this node got.</summary>
         public System.Collections.Concurrent.ConcurrentQueue<string> Announced { get; } = [];
+
+        /// <summary>The alarms for which this node may show a popup.</summary>
+        public System.Collections.Concurrent.ConcurrentQueue<AlarmId> Popups { get; } = [];
 
         /// <summary>The occurrences of the alarm of a rule on this node; 0 without one.</summary>
         public int Count(string rule) => _runtime.Partitions.SelectMany(p => p.All).SingleOrDefault(a => a.RuleKey == rule)?.Count ?? 0;
@@ -320,6 +364,23 @@ public sealed class SystemAlarmFailoverTests
             await _log.StopAsync(CancellationToken.None);
             _worker.Dispose();
             _log.Dispose();
+        }
+    }
+
+    /// <summary>The consumers of a node, and whether one of them follows a stream already.</summary>
+    private sealed class FollowSeen(ILogConsumerFactory inner) : ILogConsumerFactory
+    {
+        private volatile bool _followed;
+
+        public bool Followed => _followed;
+
+        public ILogConsumer CreateDurable(string name, LogStream stream, IReadOnlyList<string> kindFilter, LogConsumerOptions options) =>
+            inner.CreateDurable(name, stream, kindFilter, options);
+
+        public IAsyncEnumerable<LogFollowerBatch> FollowAsync(LogStream stream, IReadOnlyList<string> kindFilter, long? fromSequence, int maxBatch, TimeSpan pollInterval, CancellationToken ct)
+        {
+            _followed = true;
+            return inner.FollowAsync(stream, kindFilter, fromSequence, maxBatch, pollInterval, ct);
         }
     }
 

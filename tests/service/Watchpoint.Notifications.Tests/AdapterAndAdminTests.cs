@@ -4,7 +4,10 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Shouldly;
 using Watchpoint.History.Contracts;
 using Watchpoint.Alarms.Contracts;
@@ -584,6 +587,19 @@ public sealed partial class AdapterAndAdminTests : IDisposable
         var other = await none.VerifiedUserAsync("Bob");
         await none.Router.SendAsync(Request(NotificationKind.Custom, [new RecipientRef.User(other)], model: """{"message":{"subject":"S","text":"T"}}"""), Ct);
         (await none.MessagesAsync()).Single().Body.ShouldNotContain("<a href");
+    }
+
+    [Theory]
+    [InlineData("https://wp.example.com/", null, "https://wp.example.com/app/web")]
+    [InlineData("https://wp.example.com", "https://other.example.com/x", "https://other.example.com/x")]
+    [InlineData(null, null, null)]
+    public void WEB_U_019_The_links_lead_to_the_address_of_the_web_client(string? web, string? named, string? expected)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Web:PublicUrl"] = web, ["Notifications:PublicWebUrl"] = named }).Build();
+        var services = new ServiceCollection();
+        services.AddWatchpointNotifications(configuration);
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IOptions<NotificationsOptions>>().Value.PublicWebUrl.ShouldBe(expected);
     }
 
     [Fact]

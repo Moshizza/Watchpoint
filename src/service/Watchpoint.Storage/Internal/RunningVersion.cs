@@ -8,9 +8,9 @@ namespace Watchpoint.Storage.Internal;
 
 /// <summary>
 /// Says every minute that this program runs on the configuration database, so that no newer one migrates it too far under it (spec STO §6.3). One that was
-/// out of reach meanwhile, and finds a database that it does not understand, stops.
+/// out of reach meanwhile, and finds a database that it does not understand, stops. Without a host, as in a tool, there is no start to wait for and nothing to stop.
 /// </summary>
-internal sealed class RunningVersion(StoreMapHolder holder, StorageProgram program, IHostApplicationLifetime lifetime, TimeProvider time, ILogger<RunningVersion> logger)
+internal sealed class RunningVersion(StoreMapHolder holder, StorageProgram program, TimeProvider time, ILogger<RunningVersion> logger, IHostApplicationLifetime? lifetime = null)
     : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
@@ -18,8 +18,12 @@ internal sealed class RunningVersion(StoreMapHolder holder, StorageProgram progr
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         // The start itself says it (MigrationRunner); it can take longer than the interval, so the first beat waits for its end.
-        using var started = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, lifetime.ApplicationStarted);
-        await Task.Delay(Timeout.InfiniteTimeSpan, time, started.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        if (lifetime is not null)
+        {
+            using var started = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, lifetime.ApplicationStarted);
+            await Task.Delay(Timeout.InfiniteTimeSpan, time, started.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+
         using var timer = new PeriodicTimer(Interval, time);
         try
         {
@@ -27,7 +31,7 @@ internal sealed class RunningVersion(StoreMapHolder holder, StorageProgram progr
             {
                 if (!await BeatAsync(stoppingToken).ConfigureAwait(false))
                 {
-                    lifetime.StopApplication();
+                    lifetime?.StopApplication();
                     return;
                 }
             }

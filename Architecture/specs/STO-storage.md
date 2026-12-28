@@ -255,7 +255,7 @@ Rules:
   makes that safe. ARCH-15 (TST §6) checks it; a migration that removes something is entered there with its reason.
 - **Which version may start** (T9.03, `VersionCompatibility`): `wp_config.program_version` keeps the newest version that migrated the database,
   `wp_config.running_programs` the nodes that run on it: written at the start and every minute, removed at the stop, not counted after 3 minutes of silence. Times are the
-  database's. Major and minor version count, also on a single node without a cluster:
+  database's. Like `module_revisions` (§7.4) both belong to the storage itself: no module's model has them. Major and minor version count, also on a single node without a cluster:
 
   | This program | What happens |
   |---|---|

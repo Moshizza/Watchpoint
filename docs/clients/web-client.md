@@ -49,7 +49,7 @@ The web client must never degrade supervision. Measures:
 
 ## 4. Security
 
-- HTTPS only, HSTS, secure cookies for refresh tokens (HttpOnly, SameSite=Strict), access
+- HTTPS only, HSTS (when the site switches it on), secure cookies for refresh tokens (HttpOnly, SameSite=Strict), access
   tokens kept in memory.
 - Strict CSP, no third-party scripts, no CDN (works offline on site networks).
 - Sign-in with local, directory, SSO and MFA (WebAuthn works in browsers).
