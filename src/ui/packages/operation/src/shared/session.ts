@@ -1,4 +1,7 @@
-export type SessionClosing = 'sessionRevoked' | 'maintenance' | string;
+export type SessionClosing = 'sessionRevoked' | 'signedInElsewhere' | 'networkNotAllowed' | 'maintenance' | string;
+
+/** The node has ended the session already: there is nothing to sign out of. */
+export const endedByNode: ReadonlySet<SessionClosing> = new Set(['sessionRevoked', 'signedInElsewhere']);
 
 /** Bridge between the live client's `onClosing` and the UI: the app creates it, passes `emit` to the live client and the object to `OperationApp`. */
 export interface SessionEvents {

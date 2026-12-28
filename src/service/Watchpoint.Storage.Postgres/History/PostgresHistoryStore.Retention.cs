@@ -119,6 +119,16 @@ internal sealed partial class PostgresHistoryStore
         var timescale = await IsTimescaleAsync(connection, ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, "SELECT pg_advisory_xact_lock(hashtext('wp_history_aggregates'))", ct).ConfigureAwait(false);
+
+        // Under the lock: a newer node may have come in while this one waited for it.
+        if (await gate.IsNewerAsync(ct).ConfigureAwait(false))
+        {
+            await PostgresTables.RequireAsync(connection, timescale
+                ? [$"wp_history.{HistoryAggregates.EventsHourly}", $"wp_history.{HistoryAggregates.AlarmsDaily}", $"wp_history.{HistoryAggregates.PropertyHourly}"]
+                : PostgresTables.Of(PostgresProvider.EmbeddedSql("continuous_aggregates.sql")), ct).ConfigureAwait(false);
+            return;
+        }
+
         if (!timescale)
         {
             await ExecuteAsync(connection, transaction, PostgresProvider.EmbeddedSql("continuous_aggregates.sql"), ct).ConfigureAwait(false);
@@ -445,13 +455,18 @@ internal sealed partial class PostgresHistoryStore
     /// Sets the compression parameters only when they differ: the <c>ALTER TABLE</c> takes an exclusive lock, so it waits for a running
     /// compression job, and every read and write of the table waits behind it. When they do differ it waits <see cref="PolicyLockTimeout"/> at most.
     /// </summary>
-    private static async Task ApplyCompressionPlanAsync(NpgsqlConnection connection, HistoryCompression.Plan plan, CancellationToken ct)
+    private async Task ApplyCompressionPlanAsync(NpgsqlConnection connection, HistoryCompression.Plan plan, CancellationToken ct)
     {
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
 
         // The writers start after this pass, and everything that needs the table queues behind a waiting ALTER TABLE: give up quickly.
         await ExecuteAsync(connection, transaction, $"SET LOCAL lock_timeout = '{PolicyLockTimeout}'", ct).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, "SELECT pg_advisory_xact_lock(hashtext('wp_history_compression'))", ct).ConfigureAwait(false);
+        if (await gate.IsNewerAsync(ct).ConfigureAwait(false))
+        {
+            return;
+        }
+
         const string Unchanged = """
             SELECT count(*) = 2
                AND count(*) FILTER (WHERE attname = @segmentBy AND segmentby_column_index = 1) = 1

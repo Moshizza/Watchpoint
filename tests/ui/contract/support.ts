@@ -1,7 +1,7 @@
 import { createServer, connect, type Server, type Socket } from 'node:net';
-import { chromium, expect, type Browser, type Page } from '@playwright/test';
+import { expect, type Browser, type Page } from '@playwright/test';
 import { createApiWithAuth, type ApiClient, type AuthProvider, type ClientDescriptor } from '@watchpoint/api-client';
-import { adminLogin, adminPassword } from '../../e2e/harness/index.ts';
+import { adminLogin, adminPassword, launchChromium } from '../../e2e/harness/index.ts';
 
 /** An API client and its auth provider, signed in as the seed administrator through the real IDN. */
 export interface SignedClient {
@@ -126,11 +126,7 @@ export class Relay {
   }
 }
 
-/** A Chromium of the runner (CI: the preinstalled Chrome), or the one `UI_CONTRACT_CHROMIUM` names. */
-export function launchChromium(): Promise<Browser> {
-  const executablePath = process.env['UI_CONTRACT_CHROMIUM'];
-  return chromium.launch(executablePath ? { executablePath } : process.env['CI'] ? { channel: 'chrome' } : {});
-}
+export { launchChromium };
 
 /**
  * The shell's preload bridge (apps/desktop/src/shared/bridge.ts) as a browser page has it in a test: no vault, one

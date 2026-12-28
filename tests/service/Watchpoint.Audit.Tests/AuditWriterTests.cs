@@ -1,5 +1,6 @@
 using Shouldly;
 using Watchpoint.Audit.Contracts;
+using Watchpoint.Storage.Contracts;
 using Xunit;
 
 namespace Watchpoint.Audit.Tests;
@@ -247,5 +248,30 @@ public sealed class AuditWriterTests
         await h.Writer.StopAsync(new CancellationToken(canceled: true));
         await first;
         h.Writer.Backlog.InFiles.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task AUD_U_025_Nothing_is_written_to_a_database_this_version_does_not_fit()
+    {
+        var refused = new DatabaseGate();
+        await using (var h = new AuditHarness(gate: refused))
+        {
+            await h.Writer.StartAsync(TestContext.Current.CancellationToken);
+            await h.WriteAsync(AuditHarness.Record());
+
+            // Without waiting for a database that never comes: the clock stands still.
+            await h.Writer.StopAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+            h.Store.Rows.ShouldBeEmpty();
+            h.Writer.Started.IsCompleted.ShouldBeFalse();
+            Directory.GetFiles(h.FallbackDirectory, "fallback-*.jsonl").SelectMany(File.ReadAllLines).Count().ShouldBe(1);
+        }
+
+        var fits = new DatabaseGate();
+        await using var other = new AuditHarness(gate: fits);
+        await other.Writer.StartAsync(TestContext.Current.CancellationToken);
+        other.Writer.Started.IsCompleted.ShouldBeFalse();
+        fits.Open();
+        await other.Writer.Started.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
     }
 }

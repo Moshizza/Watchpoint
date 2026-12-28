@@ -231,7 +231,7 @@ internal sealed class NodeJoin
             "cluster.join.no_witness" => new("With this node the cluster has two servers: one that stops, stops both. Add a third node or a witness soon, and say that you accept it "
                 + "until then: --without-witness. The token is still good."),
             "cluster.join.node_exists" => new("The cluster has a node with this name or id. Change Node:Name in the settings; the token is still good."),
-            "cluster.version.incompatible" => new("The cluster runs another version of Watchpoint. Install that one here; the token is still good."),
+            "cluster.version.incompatible" => new("The cluster runs another version of Watchpoint. Nodes work together with the same or a neighbouring minor version, such as 1.2 and 1.3. Install the version of the cluster here; the token is still good."),
             "cluster.join.rate_limited" => new("Too many tries from this address. Wait a minute.", ExitCodes.Temporary),
             "cluster.no_quorum" => new("The cluster has no majority at the moment. Try again when it has.", ExitCodes.Temporary),
             "cluster.disabled" => new("That node is not in a cluster: set Cluster:Enabled there and start it again."),
