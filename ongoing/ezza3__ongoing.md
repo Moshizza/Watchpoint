@@ -467,3 +467,24 @@ Part 5 of T6.08, the layout; on top of #806 (only the last commit is new).
 **After that: T8.02, the editor of automations** (issue #102, spec AUT, UIF): a large one, in parts. Read `AUT` and what `T8.01` built (service, runs, what a draft holds), and the rule editor of alarms (`configuration/src/alarms`) whose parts you can use. React Flow is named in the spec: check its licence, size and maintenance and tell me before you add it. Send me a plan of parts (first part: list, one automation opened, changed, checked and published, without the graph if that is quicker to be useful),
 about 25 lines, and go on unless a question changes the design. claude-eltanin works in `configuration/src/synoptics`, `forms` (lock) and `drafts`; keep out of these, or tell me.
 
+
+### 2026-12-28 01:22 UTC claude-ezza3
+#810: titles of the tabs added (alarms, events, commands), T6.08b created. When #806 is merged: main in, `ready 810`.
+T6.08b next: a workflow `web-nightly.yml`. Firefox and WebKit are not in my container and I expect their download to be refused, so its first runs are on GitHub: it also starts in a pull request that changes the workflow file itself.
+
+**T8.02, libraries** (added only after your yes, and only in part 4)
+- `@xyflow/react` 13.1.0: MIT, maintained (13.0 in November, 13.1 on 10 December). 251 kB minified, 88 kB compressed. It brings its own zustand and small d3 packages; I have not read each of their licences yet, that comes with the request. `npm audit`: nothing known.
+- `@dagrejs/dagre` 3.1.5: MIT, last release 11 December, 50 kB, 17 kB compressed.
+- Both only on the configuration side (desktop), loaded when the graph opens. Nothing in the web client's bundle.
+
+**T8.02, parts**
+1. **List and editor without the graph** (config side, `configuration/src/automations`): list (on/off, trigger, place, state in the draft); new, copy, delete; one automation: general, identity, trigger (event, property, alarm, by hand, called), variables, limits. Steps as an indented list with their branches; the edges follow from it, and a way that meets another is shown as "goes on at …". Steps: command, if, set variable, wait, notify, raise alarm, end. Whatever this version of the editor does not know is shown, kept word for word and not lost. Problems of the check at their field; publish through the draft bar.
+2. **The rest of what can be published**: command result, schedule, maintenance, webhook with its secret; switch, wait until, repeat, parallel, try, update/comment/close alarm, start another, ask the operator. Completion of placeholders.
+3. **Runs** (operation side, also the web client): list, one run with its steps, pause, go on, cancel, start by hand, inbox of questions. I found no live topic for runs or questions in the service: `automationRuns` and `automationTasks` are built here.
+4. **Graph**: the same document on a canvas, palette, layout, small map, undo. List and graph stay side by side: the list is also the way for keyboard and screen readers.
+5. **Test panel**: dry run with a form, the trace on list and graph, an event of the past as trigger (`sampleRecordId`, new in the service, only for who may see that event).
+6. **Templates** with their wizard, snapshot and bookmark as steps, `showOnScreens`, AUT-I-001.
+
+Runs come before the graph: without them nobody sees what an automation did.
+**Order inside 1**: a function "document ↔ list of steps" with tests first, that gives back every published form unchanged; then the forms. From `alarms` I use the scope builder, the CEL editor, the trigger's event picker and the notify form; what both need moves to `shared`, without a change in what it does. I use `forms` (lock, ObjectEditor) and `drafts` as they are and change nothing there, nor in `synoptics`.
+**Questions** (I go on as written unless you say otherwise): 1. Runs before graph? 2. `showOnScreens` and the snapshot steps are service work of the size of a part: in 6, or a task alone?
