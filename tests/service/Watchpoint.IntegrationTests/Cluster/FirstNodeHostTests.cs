@@ -30,7 +30,7 @@ public sealed class FirstNodeHostTests(PostgresContainerFixture postgres)
             var sections = new Dictionary<string, JsonNode>
             {
                 ["Database"] = HostProcess.DatabaseSection(db.ConnectionString),
-                ["Nats"] = new JsonObject { ["Mode"] = "Bundled", ["Port"] = TestPorts.Free(), ["ClusterPort"] = TestPorts.Free() },
+                ["Nats"] = new JsonObject { ["Mode"] = "Bundled", ["DiskMarginMb"] = 16, ["Port"] = TestPorts.Free(), ["ClusterPort"] = TestPorts.Free() },
                 ["Log"] = new JsonObject { ["MaxBytes"] = "1GB" },
             };
             await RunAsync(sections, data, () => Task.CompletedTask);

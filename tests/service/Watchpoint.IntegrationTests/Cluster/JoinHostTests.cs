@@ -67,7 +67,7 @@ public sealed class JoinHostTests(PostgresContainerFixture postgres)
             {
                 ["Database"] = section,
                 ["Http"] = new JsonObject { ["Urls"] = new JsonArray($"https://127.0.0.1:{TestPorts.Free()}") },
-                ["Nats"] = new JsonObject { ["Mode"] = "Bundled", ["Port"] = ports[0], ["ClusterPort"] = ports[1] },
+                ["Nats"] = new JsonObject { ["Mode"] = "Bundled", ["DiskMarginMb"] = 16, ["Port"] = ports[0], ["ClusterPort"] = ports[1] },
                 ["Log"] = new JsonObject { ["MaxBytes"] = "1GB" },
                 ["Cluster"] = new JsonObject { ["Enabled"] = true },
                 ["Dev"] = new JsonObject { ["SeedFile"] = Path.Combine(a, "seed.json") },
