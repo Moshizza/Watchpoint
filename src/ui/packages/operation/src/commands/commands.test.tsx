@@ -165,6 +165,34 @@ describe('command buttons', () => {
     ]);
   });
 
+  it('SYN-U-360 keeps what the schema says of a choice, and its words go before those of the texts', async () => {
+    const mode = {
+      type: 'string',
+      enum: ['unlocked', 'lockedDown'],
+      'x-wp-ui': { advanced: true, enumLabels: { lockedDown: 'Shut' } },
+    };
+    const setMode = available('doorMode.setMode', { parameters: { type: 'object', properties: { mode } } });
+    const server = serverWith([setMode]);
+    await renderOperation(<CommandButton deviceId="dev-1" deviceName="Door 1" available={setMode} />, { server });
+    fireEvent.click(screen.getByTestId('command-button'));
+    // It is still one of the advanced settings.
+    fireEvent.click(screen.getByText('Advanced settings'));
+    const options = [...screen.getByLabelText<HTMLSelectElement>(/Mode/).options].map((o) => o.textContent);
+    expect(options.slice(1)).toEqual(['Unlocked', 'Shut']);
+    cleanup();
+    await renderOperation(
+      <CommandButton
+        deviceId="dev-1"
+        deviceName="Door 1"
+        available={{ ...setMode, effectiveRisk: 'sensitive' }}
+        preset={{ mode: 'lockedDown' }}
+      />,
+      { server },
+    );
+    fireEvent.click(screen.getByTestId('command-button'));
+    expect((await screen.findByTestId('confirm-dialog')).querySelector('li')?.textContent).toBe('Mode: Shut');
+  });
+
   it('UIO-U-074 cancelling the confirmation sends nothing', async () => {
     const server = serverWith([available('openable.open', { effectiveRisk: 'sensitive' })]);
     await renderDevice(server);
