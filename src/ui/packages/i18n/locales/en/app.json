@@ -4401,7 +4401,7 @@
     "automations": {
       "type": "Automation",
       "kept": "This part cannot be changed here yet. It is kept as it is.",
-      "placeholders": "What only the run knows can stand in the text, for example",
+      "placeholders": "After '{{' the names of what only the run knows are offered, for example",
       "sections": {
         "identity": "Whose rights count",
         "trigger": "What starts it",
@@ -4466,7 +4466,25 @@
         "becomes": "Starts when this becomes true",
         "parameters": "What is asked for at the start",
         "addParameter": "Add a value",
-        "required": "Required"
+        "required": "Required",
+        "commands": "These commands",
+        "outcomes": "When the command",
+        "outcomeNames": {
+          "succeeded": "succeeded",
+          "verified": "was seen to take effect",
+          "failed": "failed",
+          "timedOut": "got no answer in time",
+          "unverified": "could not be seen to take effect",
+          "rejected": "was refused",
+          "expired": "was too old to be sent",
+          "cancelled": "was cancelled"
+        },
+        "changes": "When maintenance",
+        "changeNames": {
+          "started": "begins",
+          "ended": "ends"
+        },
+        "fields": "What the other system sends"
       },
       "rows": {
         "name": "Name",
@@ -4527,7 +4545,7 @@
         "moveDown": "Move down: {step}",
         "remove": "Remove: {step}",
         "removeTitle": "Remove {step}?",
-        "removeText": "{count, plural, one {The step in its ways is removed too:} other {The # steps in its ways are removed too:}}",
+        "removeText": "{count, plural, one {The step under it is removed too:} other {The # steps under it are removed too:}}",
         "removeAll": "Remove all",
         "refused": "This is not possible here: the steps could no longer be shown as a list, or a step would never be reached.",
         "noList": "The ways of these steps cross, so they cannot be shown as a list. You can change and remove steps; what follows what stays as it is.",
@@ -4600,7 +4618,123 @@
           "succeeded": "succeeded",
           "failed": "failed"
         },
-        "message": "Message in the log of the run"
+        "message": "Message in the log of the run",
+        "alarm": "Which alarm",
+        "alarms": {
+          "trigger": "The alarm that started it",
+          "raised": "The alarm of the step {step}"
+        },
+        "noAlarm": "There is an alarm only when one starts the automation, or a step before this one raised one.",
+        "newPriority": "New priority",
+        "comment": "Comment",
+        "report": "Report",
+        "audience": "Who is asked",
+        "nobodyAsked": "Choose who is asked.",
+        "workstations": "Workstations at which it is asked",
+        "question": "Question",
+        "translations": "The question in other languages",
+        "languages": {
+          "en": "English",
+          "fr": "French",
+          "ar": "Arabic"
+        },
+        "answerKind": "Answer",
+        "answerKinds": {
+          "confirm": "Yes or no",
+          "choose": "One of several",
+          "text": "A text"
+        },
+        "confirmations": {
+          "yes": "Yes",
+          "no": "No"
+        },
+        "options": "Answers to choose from",
+        "optionsHint": "Later steps know the answer by its key.",
+        "optionKey": "Key",
+        "optionLabel": "Text of the answer",
+        "addOption": "Add an answer",
+        "default": "When nobody answers in time",
+        "noDefault": "the step fails",
+        "defaultHint": "The run goes on with this answer. Without one the step fails.",
+        "automation": "Automation",
+        "otherAutomation": "An automation that cannot be chosen here",
+        "automationHint": "Only automations that are started by another automation or an alarm rule can be chosen.",
+        "parameters": "What it asks for",
+        "callAwaits": {
+          "started": "the other automation has started",
+          "finished": "the other automation has ended"
+        },
+        "switchValue": "The value that decides",
+        "cases": "A way for each value",
+        "casesHint": "Any other value goes the way “Otherwise”.",
+        "equals": "Value",
+        "addCase": "Add a value",
+        "literals": {
+          "string": "Text",
+          "number": "Number",
+          "boolean": "Yes or no"
+        },
+        "filled": "Remove the steps in it first.",
+        "count": "How many times",
+        "tryHint": "When a step inside fails, the run goes on with “Failed” instead of ending.",
+        "join": "It goes on when",
+        "joins": {
+          "all": "all ways are done",
+          "any": "one way is done; the others are stopped"
+        },
+        "parallelWays": "Ways",
+        "addWay": "Add a way",
+        "between": "From {min} to {max}",
+        "notSet": "not set",
+        "choose": "Choose…"
+      },
+      "placeholderList": "Values that can stand in the text",
+      "schedule": {
+        "when": "When",
+        "whens": {
+          "daily": "At a time of the day",
+          "calendar": "By a calendar",
+          "sun": "At sunrise or sunset",
+          "cron": "Other times (cron)"
+        },
+        "time": "Time",
+        "days": "On these days",
+        "zone": "In the time zone of the site.",
+        "cron": "Times as cron",
+        "cronHint": "Minute, hour, day of the month, month, day of the week.",
+        "calendar": "Key of the calendar",
+        "calendarHint": "Starts when a period of this calendar begins or ends.",
+        "edge": "When a period",
+        "edges": {
+          "start": "begins",
+          "end": "ends",
+          "both": "begins and ends"
+        },
+        "sun": "Sun",
+        "suns": {
+          "sunrise": "Sunrise",
+          "sunset": "Sunset"
+        },
+        "offset": "Time apart",
+        "side": "Before or after",
+        "sides": {
+          "before": "before",
+          "after": "after"
+        },
+        "latitude": "Latitude",
+        "longitude": "Longitude",
+        "fromPlace": "Take from the place",
+        "placeHint": "The automation keeps these coordinates, also when the place is changed later.",
+        "noPlace": "Neither the place of the automation nor the site has coordinates: enter them here."
+      },
+      "webhook": {
+        "address": "The other system calls this address of the server:",
+        "hint": "It signs every request with the secret. Requests without a valid signature are refused.",
+        "publishFirst": "The secret can be made once the automation is published with this start.",
+        "notAllowed": "To make the secret you need the right to change and to start this automation.",
+        "make": "Make a new secret",
+        "once": "Copy the secret into the other system now. It is shown only once, and the one before does not work any more.",
+        "stepUp": "Whoever has the secret can start this automation from outside. A secret made before stops working at once."
       }
     }
   },
@@ -5413,6 +5547,28 @@
       "liveOf": "Back to live: {camera}",
       "all": "Show all {count, number} cameras",
       "error": "The linked cameras could not be read: {reason}"
+    },
+    "pausedAt": "Paused, {time}",
+    "playback": {
+      "title": "Recording of {camera}",
+      "line": "Time line of {camera}",
+      "earlier": "Earlier",
+      "later": "Later",
+      "closer": "Show a shorter time",
+      "wider": "Show a longer time",
+      "play": "Play",
+      "pause": "Pause",
+      "back": "Again from {seconds, number} s ago",
+      "backShort": "−{seconds, number} s",
+      "speed": "Speed",
+      "times": "{speed, number}×",
+      "goTo": "Go to a time…",
+      "time": "Time",
+      "go": "Go",
+      "inStep": "Keep the {count, number} recordings in step",
+      "bookmark": "Bookmark, {time}: {text}{others, plural, =0 {} one { and one more} other { and # more}}",
+      "nothing": "Nothing was recorded in this time.",
+      "notRead": "The recordings could not be read: {reason}"
     }
   }
 }

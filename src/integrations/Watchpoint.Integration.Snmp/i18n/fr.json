@@ -64,7 +64,7 @@
             },
             "credentialSets": {
               "label": "Jeux d'identifiants",
-              "description": "Identifiants SNMP nommés ; les secrets sont saisis sous community:<id>, authKey:<id> et privKey:<id>."
+              "description": "Identifiants SNMP nommés ; les secrets sont saisis sous community:'<id>', authKey:'<id>' et privKey:'<id>'."
             },
             "user": {
               "label": "Nom d'utilisateur",
