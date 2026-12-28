@@ -35,13 +35,13 @@ internal sealed record EntrySummaryDto(Guid EntryId, RefDto Ref, EntryOperation 
 }
 
 /// <summary>A draft entry with its document.</summary>
-internal sealed record EntryDto(Guid EntryId, RefDto Ref, EntryOperation Operation, long? BaseVersion, JsonElement? Content, DateTimeOffset UpdatedAt)
+internal sealed record DraftEntryDto(Guid EntryId, RefDto Ref, EntryOperation Operation, long? BaseVersion, JsonElement? Content, DateTimeOffset UpdatedAt)
 {
-    public static EntryDto Of(DraftEntry entry) => new(entry.EntryId, RefDto.Of(entry.Ref), entry.Operation, entry.BaseVersion, entry.Content, entry.UpdatedAt);
+    public static DraftEntryDto Of(DraftEntry entry) => new(entry.EntryId, RefDto.Of(entry.Ref), entry.Operation, entry.BaseVersion, entry.Content, entry.UpdatedAt);
 }
 
 /// <summary>Who asked for approval, and when.</summary>
-internal sealed record ApprovalDto(Guid RequestedBy, DateTimeOffset RequestedAt);
+internal sealed record DraftApprovalDto(Guid RequestedBy, DateTimeOffset RequestedAt);
 
 /// <summary>A draft with its entries (summary) and problems (spec CFG §6.1).</summary>
 internal sealed record DraftDto(
@@ -57,7 +57,7 @@ internal sealed record DraftDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     DateTimeOffset? PublishAt,
-    ApprovalDto? Approval,
+    DraftApprovalDto? Approval,
     long Version,
     int HiddenEntries)
 {
@@ -65,7 +65,7 @@ internal sealed record DraftDto(
     public static DraftDto Of(Draft draft, int hiddenEntries = 0) => new(
         draft.Id.Value, draft.Name, draft.Owner.Value, [.. draft.Collaborators.Select(c => c.Value)], draft.Status, [.. draft.Entries.Select(EntrySummaryDto.Of)],
         [.. draft.Problems.Select(ProblemDto.Of)], draft.Problems.Count(p => p.Severity == ProblemSeverity.Error), draft.Problems.Count(p => p.Severity == ProblemSeverity.Warning),
-        draft.CreatedAt, draft.UpdatedAt, draft.PublishAt, draft.Approval is { } a ? new ApprovalDto(a.RequestedBy.Value, a.RequestedAt) : null, draft.Version, hiddenEntries);
+        draft.CreatedAt, draft.UpdatedAt, draft.PublishAt, draft.Approval is { } a ? new DraftApprovalDto(a.RequestedBy.Value, a.RequestedAt) : null, draft.Version, hiddenEntries);
 }
 
 /// <summary>The summary of a draft: list items and the <c>drafts</c> live topic (spec CFG §6.1).</summary>
@@ -77,13 +77,13 @@ internal sealed record DraftSummaryDto(Guid Id, LocalizedName Name, Guid Owner, 
 }
 
 /// <summary>The result of changing an entry.</summary>
-internal sealed record EntryResultDto(DraftDto Draft, EntryDto? Entry, IReadOnlyList<ProblemDto> Problems);
+internal sealed record EntryResultDto(DraftDto Draft, DraftEntryDto? Entry, IReadOnlyList<ProblemDto> Problems);
 
 /// <summary>A configuration document.</summary>
-internal sealed record DocumentDto(RefDto Ref, long Version, JsonElement Content);
+internal sealed record ConfigDocumentDto(RefDto Ref, long Version, JsonElement Content);
 
 /// <summary>An object as the draft would leave it.</summary>
-internal sealed record DraftObjectDto(DraftObjectSource Source, DocumentDto? Document, long? LiveVersion);
+internal sealed record DraftObjectDto(DraftObjectSource Source, ConfigDocumentDto? Document, long? LiveVersion);
 
 /// <summary>One changed field.</summary>
 internal sealed record DiffChangeDto(string Path, JsonElement? Before, JsonElement? After)
@@ -93,6 +93,9 @@ internal sealed record DiffChangeDto(string Path, JsonElement? Before, JsonEleme
 
 /// <summary>An entry's diff against live (spec CFG §7.4); <c>changedMeanwhile</c> when live moved past the entry's base version.</summary>
 internal sealed record DraftDiffEntryDto(Guid EntryId, RefDto Ref, EntryOperation Operation, long? BaseVersion, long? LiveVersion, bool ChangedMeanwhile, IReadOnlyList<DiffChangeDto> Changes);
+
+/// <summary>A draft against live: its entries, how many of them the caller may not see, and the names of the objects by id (spec CFG §7.4, §7.5).</summary>
+internal sealed record DraftDiffDto(IReadOnlyList<DraftDiffEntryDto> Items, int HiddenEntries, IReadOnlyDictionary<Guid, ObjectNameDto> Names);
 
 /// <summary>A version diff entry.</summary>
 internal sealed record DiffEntryDto(RefDto Ref, EntryOperation Operation, IReadOnlyList<DiffChangeDto> Changes)
