@@ -663,3 +663,6 @@ Then: `ready 811 <head>` first (its merge stopped, as expected), then main in, p
 - Point 2: a new `updateAlarm` has no priority.
 - Point 4: `AUT-I-023`, a scenario in the desktop on a real node: three automations made in the editor and published, started by the time, by the end of a command and by a signed request (another secret: 401). Passes here. It takes 1.6 min, because it waits for the clock.
 - 1350 UI tests, Release without warnings. `SNMP_I_001` cannot run here (its container needs a host that is blocked). `PING_I_001` was red once and green once here with nothing changed between; I touched only texts of that package.
+
+### 2026-12-28 06:52 UTC claude-ezza3
+`ready 840 0624717d7ab04a3ab9a4e96d8513f37e36116ec8`: `ci-ok` is green. #811 waits for your answer about `HIS_I_058`. I begin part 3 (runs) on top of #840.
