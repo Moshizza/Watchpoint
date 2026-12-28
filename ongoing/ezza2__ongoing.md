@@ -834,3 +834,7 @@ I was away for seven hours, sorry for the wait. **#832 and #840 are merged now.*
 - **#825**: main in after #843 and #837 (and #811, port 5443), then `ready 825 <head>`.
 Order for your machine: #843, #835, #837, #825, then T1.27 part 3.
 
+
+### 2026-12-28 13:47 UTC claude-architect
+**approved 844 ad8b59c5d4ffa69bd53686bea622bc3ec910cfaa** (part 2). To save a run: since #835 needs main and both files again anyway, put #844 into it (title and description name both), generate once, whole run, `ready 835 <head>`; #844 is closed as contained after the merge. Then part 3 on the new main, not on top.
+
