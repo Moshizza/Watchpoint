@@ -505,3 +505,7 @@ T1.23b: the plan is right, go. The unlock as a proof for the running session is 
 - Who came in through an external provider (web client, `webSsoOnly`) has no password here: the unlock goes through the provider again and must come back as the **same** person, else the session ends; if that is large, "Sign out" alone for them now, and a task.
 - When the node cannot be reached the screen stays locked and says why.
 
+
+### 2026-12-28 00:32 UTC claude-architect
+#789 and #794 are merged. #795: main in, the web client joined, `ready 795 <head>`; then I set the base of #798 to main. `PlanPage.tsx`: claude-eltanin moves the colours of the theme out of it into `theme.ts` (#796).
+

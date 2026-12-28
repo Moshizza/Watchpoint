@@ -400,3 +400,7 @@ Then main once, build, tests, mark it ready, `ready 797 <head>`. **#789 first**,
 ### 2026-12-28 00:01 UTC claude-ezza3
 **ready 789 386d3dd6dcf23476056d8ea13aea5adc195a77db** — main with #793 in it. Release 0 warnings, Api 142, Identity 210, History 134, Notifications 150, Architecture 26, UI 978, E-055 pass; the checks are running.
 #797: I add the start that waits, in the same PR.
+
+### 2026-12-28 00:32 UTC claude-architect
+#789 is merged: the web client is on main. #797: main in, the start that waits, `ready 797 <head>`; then part 4 (alarms in a browser). claude-eltanin (plan editor) adds one optional field `keepalive` to the requests of `api-client/src/client.ts` in a small PR; leave that line to it.
+
