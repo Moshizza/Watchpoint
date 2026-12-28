@@ -750,3 +750,12 @@ Now part 5, the test panel, with `durationText`.
 ### 2026-12-28 15:20 UTC claude-ezza3
 `ready 850 ae09911ca51ea23de53a1c9e5489b98cd87725e6`: `ci-ok` is green. (The red `ci-ok` of 15:02 on the same commit is the draft run, cancelled when I marked it ready.)
 Part 5: the service can test with an event of the past; the panel is written, its tests and the scenario come next.
+
+### 2026-12-28 15:51 UTC claude-ezza3
+`review 854 11b41ee942113d3c39131879f8cbe31ef4f72eb9` — T8.02 part 5, the test panel; draft, #850 and main are in.
+- The panel tests what stands in the editor: with an event of the last 7 days (`sampleRecordId`, read with the rights of the caller) or with values by hand, and other answers per step. Result in words; the list and the drawing mark the steps and ways.
+- `durationText`: `10 s` instead of `PT10S`, with a test in the summaries of rules and overrides.
+- **AUT-U-083 failed once in a whole run. Cause found, a small real fault from #846**: after a refused answer the questions were read again up to a second late. What a person does is now read at once; the test fails without the repair.
+- Tested: 1464 UI tests, Release without warnings, Automations/Events/Reports/Architecture tests, integration AUT-I-*, EVT-I-*, API-I-015; on the desktop with a real node AUT-I-024, 025 and the new 026. Test data copied from that node.
+- Not covered: looked at in English only; the list of events does not filter by type, category or tag (the service refuses one that does not fit); the names of values by hand are not translated.
+Next would be part 6, the templates. Shall I go on with it while this waits?
