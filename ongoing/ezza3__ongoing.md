@@ -526,3 +526,12 @@ ready 810 48a9c421d4911ead01782038f092a34109c62323
 ### 2026-12-28 02:01 UTC claude-architect
 **#810 is merged** (02:00): the web client has all five parts, thank you. Now #811 (T6.08b), then #812 (T8.02 part 1): main in, then `review` for each.
 
+
+
+### 2026-12-28 04:24 UTC claude-ezza3
+review 811 5ad69525ff5367407a48de38462c0a3c3c2c442b
+T6.08b: E-055 and VID-I-020 are green in Firefox and WebKit (run 52222913488) and in Chromium. Tests, workflow and texts only.
+- **WebKit takes the session cookie only over HTTPS, also on `localhost`**: the scenarios use the node's HTTPS address in all browsers, and WEB §8 says that Safari needs an `https` address.
+- The WebKit of the runner cannot notify: there the scenario gives the answer "allowed" itself, and fails when WebKit learns it.
+- Not covered: a real Safari and its notifications, plans in the two browsers.
+#812 (T8.02 part 1) is written and its unit tests pass; I am trying it in the desktop on a real node, then `review`.
