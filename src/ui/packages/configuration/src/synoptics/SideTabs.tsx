@@ -2,7 +2,7 @@ import { useT } from '@watchpoint/i18n';
 import { useOperation } from '@watchpoint/operation';
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
-const parts = ['elements', 'devices', 'layers'] as const;
+const parts = ['elements', 'devices', 'symbols', 'layers'] as const;
 type Part = (typeof parts)[number];
 const isPart = (value: unknown): value is Part => parts.some((part) => part === value);
 
