@@ -39,6 +39,35 @@ public sealed class ViewerTests
     }
 
     [Fact]
+    public async Task VID_U_135_The_direction_of_an_offer_is_that_of_its_pictures()
+    {
+        // As Firefox writes it: a direction for the whole session, and at the picture the one that counts.
+        const string session = "v=0\r\na=sendrecv\r\na=fingerprint:sha-256 AA:BB\r\na=group:BUNDLE 0\r\n";
+        const string rest = "a=ice-pwd:0123456789012345678901\r\na=ice-ufrag:abcd\r\n";
+        const string picture = "m=video 9 UDP/TLS/RTP/SAVPF 102\r\nc=IN IP4 0.0.0.0\r\n";
+        await using var node = await VideoHarness.StartAsync();
+        var viewer = await node.WatchAsync();
+        await viewer.SendAsync(SignalMessage.Offer, session + picture + "a=recvonly\r\n" + rest);
+        await Eventually.UntilAsync(() => viewer.Gateway.Received.Count == 1, ct: Ct);
+        await viewer.CloseAsync();
+        await viewer.Served;
+
+        // Who sends in one of them is refused, also when it is not written there and so counts from the session or by default.
+        foreach (var offer in new[]
+        {
+            session + picture + "a=sendrecv\r\n" + rest,
+            session + picture + rest,
+            session.Replace("a=sendrecv\r\n", string.Empty, StringComparison.Ordinal) + picture + rest,
+            session + picture + "a=recvonly\r\n" + rest + picture + "a=sendonly\r\n",
+            session + picture + "a=recvonly\r\na=sendonly\r\n" + rest,
+            session + rest,
+        })
+        {
+            Signalling.CleanOffer(offer).ShouldBeNull(offer);
+        }
+    }
+
+    [Fact]
     public async Task VID_U_010_Without_WebRTC_the_media_come_through_the_connection()
     {
         await using var node = await VideoHarness.StartAsync();

@@ -100,7 +100,10 @@ test('VID-I-020 the player in the web client: WebRTC, MSE, and its stream ends w
   let page = await open();
   await signInOnWeb(page, viewer.login, viewer.password);
   await openVideo(page);
-  await showsPictures(page, 'webrtc');
+  // The Firefox of Playwright comes without the part for H.264 by WebRTC, which a real Firefox loads after its start: there the player must
+  // find the other way by itself. A browser that has it, and every other one, shows the pictures by WebRTC.
+  const without = process.env['E2E_BROWSER'] === 'firefox' && (await player(page)).h264.webrtc !== true;
+  await showsPictures(page, without ? 'mse' : 'webrtc');
   await expect.poll(viewers).toEqual([1]);
   await page.close();
   await expect.poll(viewers).toEqual([0]);

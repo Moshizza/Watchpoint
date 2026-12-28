@@ -63,12 +63,22 @@ internal static partial class Signalling
     /// <returns>The offer.</returns>
     public static string? CleanOffer(string offer)
     {
-        if (!Credentials().IsMatch(offer) || !Password().IsMatch(offer) || !offer.Contains("a=fingerprint:", StringComparison.Ordinal) || Sends().IsMatch(offer))
+        if (!Credentials().IsMatch(offer) || !Password().IsMatch(offer) || !offer.Contains("a=fingerprint:", StringComparison.Ordinal) || !OnlyReceives(offer))
         {
             return null;
         }
 
         return Candidates().Replace(offer, string.Empty);
+    }
+
+    /// <summary>
+    /// Whether every medium of an offer only receives. The direction at the medium counts, not the one for the whole session: Firefox writes "sendrecv" there in
+    /// every offer. A medium without one would take that of the session, or send by default.
+    /// </summary>
+    private static bool OnlyReceives(string offer)
+    {
+        var media = Media().Split(offer).Skip(1).ToList();
+        return media.Count > 0 && media.TrueForAll(m => Directions().Matches(m) is { Count: > 0 } found && found.All(d => d.Groups[1].Value is "recvonly" or "inactive"));
     }
 
     /// <summary>
@@ -98,8 +108,11 @@ internal static partial class Signalling
     [GeneratedRegex(@"^a=ice-pwd:[^\r\n]+", RegexOptions.Multiline | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Password();
 
-    [GeneratedRegex(@"^a=(sendrecv|sendonly)\s*$", RegexOptions.Multiline | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex Sends();
+    [GeneratedRegex(@"^m=", RegexOptions.Multiline | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex Media();
+
+    [GeneratedRegex(@"^a=(sendrecv|sendonly|recvonly|inactive)\s*$", RegexOptions.Multiline | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex Directions();
 
     [GeneratedRegex(@"^a=(candidate:[^\r\n]*|end-of-candidates)\r?\n", RegexOptions.Multiline | RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Candidates();
