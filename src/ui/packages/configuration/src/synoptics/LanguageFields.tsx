@@ -18,6 +18,8 @@ export function LanguageFields(props: {
   /** With more than one line. */
   long?: boolean;
   onChange(value: Text): void;
+  /** One of the fields was left. */
+  onLeave?(): void;
 }) {
   const { culture } = useCulture();
   const own = culture.split('-')[0];
@@ -32,6 +34,7 @@ export function LanguageFields(props: {
       onChange: (event: { target: { value: string } }) => {
         props.onChange({ ...props.value, [language]: event.target.value });
       },
+      onBlur: () => props.onLeave?.(),
     };
     return (
       <label key={language} className="flex flex-col gap-1">

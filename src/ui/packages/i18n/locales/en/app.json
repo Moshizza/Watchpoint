@@ -1704,7 +1704,9 @@
           "text": "Text",
           "link": "Link",
           "image": "Image",
-          "widget": "Widget"
+          "widget": "Widget",
+          "data": "Device data",
+          "camera": "Camera view"
         },
         "how": {
           "box": "Drag from corner to corner, or press Enter to put one into the middle. Shift: equal sides. Escape: stop.",
@@ -1738,12 +1740,28 @@
           "eventList": "Event list",
           "stateCounters": "State counters",
           "text": "Text",
-          "webPage": "Web page"
+          "webPage": "Web page",
+          "videoTile": "Video tile",
+          "chart": "Chart",
+          "image": "Image"
         },
         "picture": "Picture (PNG, JPEG or SVG, at most 50 MB)",
         "noPicture": "This file is not a PNG, JPEG or SVG picture of at most 50 MB.",
         "sending": "Sending the picture",
-        "waits": "The plan cannot be changed now. What you entered stays here until it can."
+        "waits": "The plan cannot be changed now. What you entered stays here until it can.",
+        "keptFilter": "This list is for more places or devices than are shown here. They stay until you choose another location.",
+        "keptTarget": "This link leads to something that cannot be chosen here. It stays until you choose another target.",
+        "newData": "New device data",
+        "newCamera": "New camera view",
+        "shownAs": "Shown as",
+        "typeNotRead": "What this device has could not be read.",
+        "noProperty": {
+          "number": "This device has no property that is a number.",
+          "trend": "This device has no number that is recorded."
+        },
+        "asInRegistry": "Direction and range as in the registry",
+        "noScale": "The range the registry has is in metres; this plan has no scale to draw it.",
+        "copied": "What the registry has is copied: a later change in the registry does not reach the plan."
       },
       "arrange": {
         "title": "Arrange",
@@ -1801,6 +1819,161 @@
         "y": "Corner Y",
         "add": "Add a corner after it",
         "remove": "Remove the corner"
+      },
+      "parts": {
+        "elements": "Elements",
+        "devices": "Devices",
+        "layers": "Layers"
+      },
+      "devices": {
+        "search": "Search devices",
+        "server": "Server",
+        "everyServer": "Every server",
+        "missing": "Only those not on the plan",
+        "more": "The first {count, number} devices: choose a location, a server or a name to see others.",
+        "shown": "{count, plural, =0 {No devices} one {# device} other {# devices}}",
+        "placed": "On the plan",
+        "all": "Choose all",
+        "none": "Choose none",
+        "row": "Put in a row",
+        "grid": "Put in a grid",
+        "file": "Positions from a file…",
+        "moreMissing": "The first {count, number} devices that are not on the plan: choose a location, a server or a name to see others."
+      },
+      "positions": {
+        "title": "Positions from a file",
+        "help": "A CSV file with one device a line: its id or the id its server gives it, then x and y in units of the plan. Only devices of the chosen location and server are looked for.",
+        "file": "File (CSV, at most 5 MB)",
+        "large": "This file is larger than 5 MB.",
+        "found": "{moved, plural, =0 {None} other {#}} of the devices on the plan will be moved, {added, plural, =0 {none} other {#}} will be added.",
+        "left": "{count, plural, one {# stays: it is locked or in a group.} other {# stay: they are locked or in a group.}}",
+        "problems": "{count, plural, one {# line cannot be used} other {# lines cannot be used}}",
+        "reason": {
+          "unknown": "Line {line}: {id} is no known device.",
+          "ambiguous": "Line {line}: {id} is the id of several devices; choose a server or use the id of the device.",
+          "numbers": "Line {line}: x and y of {id} are not numbers.",
+          "outside": "Line {line}: {id} would lie outside the plan.",
+          "twice": "Line {line}: {id} was given before.",
+          "cells": "Line {line}: too many cells for {id}. A decimal comma needs a file whose cells are parted by semicolons."
+        },
+        "lines": "This file has more than {count, number} lines. Divide it into several.",
+        "devices": "There are more than {count, number} devices here. Close this, choose a location or a server, and open the file again."
+      },
+      "properties": {
+        "title": "Properties",
+        "mixed": "Different",
+        "change": "Change…",
+        "changing": "Change",
+        "choose": "Choose: {name}",
+        "label": "Name",
+        "showLabel": "Show the name",
+        "onClick": "A click opens",
+        "onClickIs": {
+          "panel": "The summary",
+          "page": "The page of the device",
+          "video": "The video",
+          "navigate": "The plan of the location"
+        },
+        "location": "Location",
+        "opacity": "Filling (%)",
+        "azimuth": "Direction (degrees)",
+        "fov": "Angle of view (degrees)",
+        "stroke": "Line",
+        "strokeWidth": "Line width",
+        "fill": "Fill",
+        "fontSize": "Letter size",
+        "weight": "Weight",
+        "weightIs": {
+          "normal": "Normal",
+          "bold": "Bold"
+        },
+        "align": "Alignment",
+        "alignIs": {
+          "start": "Start",
+          "center": "Centre",
+          "end": "End"
+        },
+        "colour": "Colour",
+        "minZoom": "Shown from zoom (%)",
+        "maxZoom": "Shown up to zoom (%)",
+        "decimals": "Decimals",
+        "prefix": "Text before it",
+        "suffix": "Text after it",
+        "min": "From",
+        "max": "To",
+        "window": "Time shown (minutes)",
+        "range": "Range (units of the plan)",
+        "refused": {
+          "number": "Write a number from {min, number} to {max, number}.",
+          "colour": "Write a colour as #RRGGBB.",
+          "minZoom": "This must be lower than the highest zoom.",
+          "maxZoom": "This must be higher than the lowest zoom.",
+          "oneOfThem": "This does not fit one of the selected elements: its lowest zoom would not be below its highest.",
+          "whole": "Write a whole number from {min, number} to {max, number}.",
+          "long": "At most {most, number} characters.",
+          "min": "This must be lower than the upper end.",
+          "max": "This must be higher than the lower end."
+        }
+      },
+      "rules": {
+        "title": "Rules ({count})",
+        "add": "New rule…",
+        "one": "Rule",
+        "visibleWhen": "Shown only when…",
+        "visible": "Shown only when",
+        "always": "Always shown",
+        "up": "Rule {number} first",
+        "change": "Change rule {number}…",
+        "remove": "Remove rule {number}",
+        "condition": "Condition",
+        "kind": {
+          "state": "State",
+          "property": "Property of the device",
+          "expression": "Expression"
+        },
+        "states": "In one of these states",
+        "property": "Property",
+        "comparison": "Comparison",
+        "operator": {
+          "in": "is one of",
+          "equals": "is",
+          "gt": "is greater than",
+          "lt": "is less than"
+        },
+        "value": "Value",
+        "oneOf": "Is one of",
+        "expression": "Expression",
+        "now": {
+          "yes": "For this device it holds now.",
+          "no": "For this device it does not hold now.",
+          "unknown": "For this device it cannot be said now.",
+          "wrong": "For this device it cannot be worked out."
+        },
+        "does": "Then",
+        "asEver": "As ever",
+        "stateColour": "Colour of the state",
+        "ownColour": "Own colour",
+        "badge": "Badge",
+        "visibility": "Hidden or shown",
+        "hidden": "Hidden",
+        "shown": "Shown",
+        "blink": "Blink",
+        "effect": {
+          "fill": "fill",
+          "stroke": "line",
+          "blink": "blinks",
+          "badge": "badge",
+          "visibility": "hidden or shown"
+        },
+        "noNumber": "Write a number.",
+        "needsEffect": "Choose what changes when the condition holds."
+      },
+      "limits": {
+        "title": "Limits",
+        "add": "Add a limit",
+        "from": "Limit {number, number} from",
+        "colour": "Colour of limit {number, number}",
+        "remove": "Remove limit {number, number}"
       }
     },
     "locks": {
