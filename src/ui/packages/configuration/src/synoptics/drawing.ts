@@ -15,6 +15,7 @@ export const tools = [
   'text',
   'link',
   'image',
+  'icon',
   'widget',
   'data',
   'camera',
@@ -31,6 +32,7 @@ const ways: Readonly<Record<Tool, Way>> = {
   text: 'box',
   link: 'box',
   image: 'box',
+  icon: 'box',
   widget: 'box',
   data: 'box',
   command: 'box',
@@ -110,7 +112,7 @@ export function elementOf(tool: Tool, points: readonly At[], unit: number): NewE
   if (tool === 'rect' || tool === 'ellipse') {
     return { type: 'shape', shape: tool, ...at, w: place(w), h: place(h), strokeWidth };
   }
-  if (tool === 'link' || tool === 'image' || tool === 'widget') {
+  if (tool === 'link' || tool === 'image' || tool === 'icon' || tool === 'widget') {
     return { type: tool, ...at, w: place(w), h: place(h) };
   }
   if (tool === 'data') {

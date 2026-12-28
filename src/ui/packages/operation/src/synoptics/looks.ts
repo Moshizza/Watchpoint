@@ -12,6 +12,8 @@ export interface LiveLook {
   readonly fill: string | undefined;
   readonly stroke: string | undefined;
   readonly badge: string | undefined;
+  /** Of a device: what stands in place of its symbol. */
+  readonly icon?: string | undefined;
   readonly blink: boolean;
   readonly visible: boolean;
   /** Of a device: the symbol of its element, else of its type. */
@@ -126,6 +128,7 @@ export function looksOf(
       fill: look.fill,
       stroke: look.stroke,
       badge: look.badge,
+      icon: look.icon,
       blink: look.blink,
       visible: look.visible,
       symbol: item.symbol ?? own?.typeId,

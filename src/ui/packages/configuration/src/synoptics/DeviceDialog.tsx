@@ -1,10 +1,13 @@
 import { useT } from '@watchpoint/i18n';
+import { useTypesText } from '@watchpoint/operation';
 import { num, str } from '@watchpoint/operation/synoptics';
 import { useState } from 'react';
+import { fieldClass } from '../registry/fields.tsx';
 import { AddDialog, type AddProps } from './AddDialog.tsx';
 import { tidy } from './commands.ts';
 import { DeviceField } from './DeviceField.tsx';
 import type { NewElement } from './drawing.ts';
+import { useSymbols } from './planApi.ts';
 import { useDevice } from './useBoundDevice.ts';
 
 /**
@@ -17,6 +20,10 @@ export function DeviceDialog(props: AddProps & { metersPerUnit: number | undefin
   const [device, setDevice] = useState(str(element.device));
   const [asKnown, setAsKnown] = useState(false);
   const view = element.type === 'cameraCone';
+  const [symbol, setSymbol] = useState(str((element as Readonly<Record<string, unknown>>)['symbol']) ?? '');
+  const library = useSymbols();
+  const nameOf = useTypesText();
+  const symbols = [...new Set([...(library.data?.types ?? []), ...(symbol === '' ? [] : [symbol])])];
   const found = useDevice(view ? device : undefined);
   const { azimuth, fieldOfView, range } = found.data?.geometry ?? {};
   // Metres mean something only on a plan with a scale.
@@ -28,7 +35,8 @@ export function DeviceDialog(props: AddProps & { metersPerUnit: number | undefin
   const isKnown = Object.keys(direction).length > 0;
   const submit = () => {
     const angle = typeof fieldOfView === 'number' && device !== str(element.device) ? { fov: fieldOfView } : {};
-    onAdd({ ...element, device, ...(view ? angle : {}), ...(asKnown && isKnown ? direction : {}) } as NewElement);
+    const own = view ? angle : { symbol: symbol === '' ? undefined : symbol };
+    onAdd({ ...element, device, ...own, ...(asKnown && isKnown ? direction : {}) } as NewElement);
   };
   return (
     <AddDialog
@@ -41,6 +49,26 @@ export function DeviceDialog(props: AddProps & { metersPerUnit: number | undefin
       onSubmit={submit}
     >
       <DeviceField camera={view} value={device} onChange={setDevice} />
+      {view ? null : (
+        <label className="flex flex-col gap-1">
+          {t('config.synoptics.symbols.symbol')}
+          <select
+            className={fieldClass}
+            value={symbol}
+            onChange={(event) => {
+              setSymbol(event.target.value);
+            }}
+          >
+            <option value="">{t('config.synoptics.symbols.ofType')}</option>
+            {symbols.map((id) => (
+              <option key={id} value={id}>
+                {nameOf(`types.${id}.name`, id)}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {view || !library.isError ? null : <p role="status">{t('config.synoptics.symbols.notRead')}</p>}
       {isKnown ? (
         <label className="flex items-center gap-2">
           <input

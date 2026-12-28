@@ -17,6 +17,11 @@ export interface ConfirmDialogProps {
   children?: ReactNode;
   /** Disables the confirm button (e.g. while a mandatory reason is empty). */
   confirmDisabled?: boolean;
+  /**
+   * What has the focus after it is closed, where that is not what had it before: a dialog around it goes before the element
+   * itself, which may be disabled by then.
+   */
+  returnFocusTo?: () => HTMLElement | null | undefined;
 }
 
 export function ConfirmDialog({
@@ -30,6 +35,7 @@ export function ConfirmDialog({
   isDestructive = false,
   children,
   confirmDisabled = false,
+  returnFocusTo,
 }: ConfirmDialogProps) {
   const { dir } = useCulture();
   const t = useT('app');
@@ -44,6 +50,14 @@ export function ConfirmDialog({
         <Dialog.Content
           dir={dir}
           data-testid="confirm-dialog"
+          onCloseAutoFocus={(event) => {
+            const origin = returnFocusTo?.();
+            const home = origin?.closest<HTMLElement>('[role="dialog"]') ?? origin;
+            if (home?.isConnected === true) {
+              event.preventDefault();
+              home.focus();
+            }
+          }}
           className={cn(
             'fixed top-1/2 start-1/2 -translate-x-1/2 -translate-y-1/2 z-50',
             'w-full max-w-md p-6 rounded-lg bg-wp-surface border border-wp-border shadow-xl',

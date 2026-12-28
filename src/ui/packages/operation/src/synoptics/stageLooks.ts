@@ -1,3 +1,4 @@
+import { iconPath, isIcon, signPath } from './icons.ts';
 import Konva from 'konva';
 import type { DrawItem } from './drawList.ts';
 import { lighten, set } from './konvaKit.ts';
@@ -17,11 +18,35 @@ interface Deps {
     readonly hit?: Konva.Group | undefined;
   }[];
   readonly isShown: (item: DrawItem, look: LiveLook | undefined) => boolean;
+  /** Pixels on the screen for a unit of the plan. */
+  readonly scale: () => number;
 }
 
+/**
+ * What is not in order is told by a sign at the symbol, as in the lists beside the plan: the forms of the symbols
+ * and the icons of the rules do not tell alarm from fault. What is not known has its dashed ring.
+ */
+const signs: Partial<Record<LiveLook['state'], string>> = {
+  alarm: 'circle-alert',
+  fault: 'triangle-alert',
+  warning: 'info',
+  maintenance: 'wrench',
+  disabled: 'ban',
+  offline: 'power-off',
+};
+/** How large a sign is on the screen at least, in pixels, however far the plan is seen from; never larger than its symbol. */
+const leastSign = 16;
+
 /** What the live data adds to the drawing of the items. */
-export function createStageLooks({ options, pictures, elements, drawn, isShown }: Deps) {
+export function createStageLooks({ options, pictures, elements, drawn, isShown, scale }: Deps) {
   const direction = options.rtl ? 'rtl' : 'ltr';
+  /** The signs now drawn, each with its size and that of its symbol. */
+  const signsNow = new Map<Konva.Image, { size: number; most: number }>();
+  let sizedFor = scale();
+  const sizeSign = (sign: Konva.Image, { size, most }: { size: number; most: number }) => {
+    const by = Math.max(1, Math.min(leastSign / scale(), most) / size);
+    sign.scale({ x: by, y: by });
+  };
   /** What an item shows now, and what was added to show it. */
   interface Dressed {
     added: Konva.Node[];
@@ -50,7 +75,7 @@ export function createStageLooks({ options, pictures, elements, drawn, isShown }
     const colour = options.stateColour?.(look.state) ?? options.colour('muted');
     const painted = (value: string | undefined) => (value === 'state' ? colour : value);
     const added: Konva.Node[] = [];
-    let release: (() => void) | undefined;
+    const releases: (() => void)[] = [];
     const restores: (() => void)[] = [];
     const still = look.blink && options.reducedMotion === true;
     const symbol = item.shapes.find((s) => s.draw === 'symbol');
@@ -69,25 +94,46 @@ export function createStageLooks({ options, pictures, elements, drawn, isShown }
           ...(look.state === 'unknown' ? { dash: [4, 3] } : {}),
         }),
       );
-      if (look.symbol !== undefined) {
-        const picture = pictures.hold(symbolPath(look.symbol, look.state), true);
-        release = picture.release;
-        const image = new Konva.Image({
-          x: -half,
-          y: -half,
-          width: symbol.size,
-          height: symbol.size,
-          image: undefined,
-        });
-        const current = pictures.drawing();
-        void picture.image.then((found) => {
+      const current = pictures.drawing();
+      const picture = (path: string, side: number, then?: () => void) => {
+        const held = pictures.hold(path, true);
+        releases.push(held.release);
+        const image = new Konva.Image({ x: -side / 2, y: -side / 2, width: side, height: side, image: undefined });
+        void held.image.then((found) => {
           if (current() && found !== undefined && image.getParent() !== null) {
             image.image(found);
-            placeholder.forEach((child) => child.visible(false));
+            then?.();
             elements.batchDraw();
           }
         });
+        return image;
+      };
+      // The icon of a rule goes before the symbol; one that is not known does not take it away.
+      const path = isIcon(look.icon)
+        ? iconPath(look.icon, colour)
+        : look.symbol === undefined
+          ? undefined
+          : symbolPath(look.symbol, look.state);
+      if (path !== undefined) {
+        const image = picture(path, symbol.size, () => {
+          placeholder.forEach((child) => child.visible(false));
+        });
         added.push(image);
+      }
+      const name = signs[look.state];
+      if (name !== undefined) {
+        // On the ring, opposite to the badge of a rule.
+        const size = Math.max(14, symbol.size * 0.45);
+        const at = -(half + 3) * Math.SQRT1_2;
+        const sign = picture(signPath(name, colour, options.colour('surface')), size);
+        sign.position({ x: at, y: at });
+        sign.offset({ x: size / 2, y: size / 2 });
+        sign.name('sign');
+        const sizes = { size, most: symbol.size };
+        signsNow.set(sign, sizes);
+        releases.push(() => signsNow.delete(sign));
+        sizeSign(sign, sizes);
+        added.push(sign);
       }
     } else if (item.type === 'zone' && item.shapes[0]?.draw === 'line') {
       const points = item.shapes[0].points.flat();
@@ -209,6 +255,11 @@ export function createStageLooks({ options, pictures, elements, drawn, isShown }
         undo();
       });
     };
+    const release = () => {
+      releases.forEach((free) => {
+        free();
+      });
+    };
     return { added, release, restore };
   };
 
@@ -257,6 +308,15 @@ export function createStageLooks({ options, pictures, elements, drawn, isShown }
   return {
     apply,
     of: (id: string) => looks.get(id),
+    /** After the view moved: seen from nearer or farther, the signs have another size. */
+    viewed() {
+      if (scale() !== sizedFor) {
+        sizedFor = scale();
+        signsNow.forEach((sizes, sign) => {
+          sizeSign(sign, sizes);
+        });
+      }
+    },
     /** For items drawn anew: what was added to the old ones goes. */
     clear() {
       [...shown.keys()].forEach(clear);

@@ -18,6 +18,7 @@ export {
 export { drawList, type DrawItem, type DrawOptions } from './drawList.ts';
 export { createDrawSchedule } from './drawRate.ts';
 export { useLiveStale } from '../shell/useLiveStatus.ts';
+export { iconNames, icons, isIcon } from './icons.ts';
 export { createItemNodes } from './itemNodes.ts';
 export { holds } from './appearance.ts';
 export { createEvaluator } from './expressions.ts';
