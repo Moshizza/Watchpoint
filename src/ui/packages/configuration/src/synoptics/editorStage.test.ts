@@ -203,6 +203,17 @@ describe('the drawing in the editor', () => {
     expect(s.changes).toEqual([]);
   });
 
+  it('SYN-U-261 what is locked does not react on the drawing: what lies under it does', () => {
+    const s = setup([rect(100, 100), rect(90, 90, { w: 150, h: 150, locked: true })]);
+    s.drag([110, 110], [110, 110]);
+    expect(s.scene().selection).toEqual(['e0']);
+    // A frame around both takes only the free one.
+    s.drag([250, 250], [80, 80]);
+    expect(s.scene().selection).toEqual(['e0']);
+    s.drag([250, 250], [250, 250]);
+    expect(s.scene().selection).toEqual([]);
+  });
+
   it('SYN-U-229 a change draws only the elements it changed; the others keep their nodes', () => {
     const s = setup([rect(10, 10), rect(200, 10), { type: 'group', children: ['e3'] }, rect(400, 10)]);
     const nodes = [...s.elementsLayer.children];

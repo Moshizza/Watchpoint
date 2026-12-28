@@ -19,6 +19,8 @@ const choose = async (...ids: string[]) => {
   });
   fireEvent.change(list);
 };
+/** The ids of the selected elements. */
+const chosen = async () => [...(await elements()).options].flatMap((o) => (o.selected ? [o.value] : []));
 const drawing = () => screen.getByTestId('editor-canvas');
 const status = () => screen.getByTestId('save-status').dataset['status'];
 const editable = async () => {
@@ -205,6 +207,110 @@ describe('the editor of a plan', () => {
     app.unmount();
   });
 
+  it('SYN-U-262 groups, takes apart, duplicates and orders by key and by button, and says when it cannot', async () => {
+    const server = planServer(site());
+    const app = await renderPlans(server, '/config/synoptics/p1');
+    await editable();
+    const listed = async () => [...(await elements()).options].map((o) => o.textContent);
+    const button = (name: RegExp) => screen.getByRole('button', { name });
+    const press = (key: string, more: object = {}) => fireEvent.keyDown(drawing(), { key, ctrlKey: true, ...more });
+    expect(button(/^Group/)).toHaveProperty('disabled', true);
+    await choose('e0', 'e1');
+    fireEvent.click(button(/^Group/));
+    expect(await listed()).toEqual(['Group']);
+    press('G', { shiftKey: true });
+    expect(await listed()).toEqual(['Text · Hall', 'Text · Stairs']);
+    // Its parts are selected, to go on with them.
+    expect(await chosen()).toEqual(['e0', 'e1']);
+    await choose('e0');
+    press('d');
+    expect(await listed()).toEqual(['Text · Hall', 'Text · Stairs', 'Text · Hall']);
+    expect([...(await elements()).options].findIndex((o) => o.selected)).toBe(2);
+    fireEvent.click(button(/^To the back/));
+    expect([...(await elements()).options].findIndex((o) => o.selected)).toBe(0);
+    await choose('e0', 'e1');
+    fireEvent.click(button(/^Align left/));
+    await save();
+    expect([0, 1, 2].map((i) => xOf(server.writes.at(-1)?.content, i))).toEqual([30, 10, 10]);
+    fireEvent.click(button(/^Lock/));
+    expect(button(/^Align left/)).toHaveProperty('disabled', true);
+    // Nothing is taken out, so nothing is put on the clipboard.
+    press('x');
+    expect(await listed()).toHaveLength(3);
+    expect(button(/^Paste/)).toHaveProperty('disabled', true);
+    press('c');
+    expect(button(/^Paste/)).toHaveProperty('disabled', false);
+    fireEvent.click(button(/^Unlock/));
+    expect(button(/^Align left/)).toHaveProperty('disabled', false);
+    app.unmount();
+  });
+
+  it('SYN-U-275 cuts what is free and leaves what is locked, on the plan and out of what is pasted', async () => {
+    const server = planServer({
+      p1: planContent('p1', [text(10), text(200, { text: { en: 'Stairs' }, locked: true })]),
+    });
+    const app = await renderPlans(server, '/config/synoptics/p1');
+    await editable();
+    const listed = async () => [...(await elements()).options].map((o) => o.textContent);
+    await choose('e0', 'e1');
+    // As an Arabic keyboard sends Ctrl+X and Ctrl+V.
+    fireEvent.keyDown(drawing(), { key: 'ء', code: 'KeyX', ctrlKey: true });
+    expect(await listed()).toEqual(['Text · Stairs']);
+    fireEvent.keyDown(drawing(), { key: 'ر', code: 'KeyV', ctrlKey: true });
+    expect(await listed()).toEqual(['Text · Stairs', 'Text · Hall']);
+    app.unmount();
+  });
+
+  it('SYN-U-276 says what goes when a group with a name or a condition is taken apart, until the next change', async () => {
+    const server = planServer({
+      p1: planContent('p1', [
+        text(10),
+        { type: 'group', x: 0, y: 0, children: ['e0'], label: { en: 'Pumps' } },
+        text(50),
+        { type: 'group', x: 0, y: 0, children: ['e2'] },
+      ]),
+    });
+    const app = await renderPlans(server, '/config/synoptics/p1');
+    await editable();
+    const said = () => screen.queryByText(/Undo brings (it|them) back/);
+    const apart = () => fireEvent.click(screen.getByRole('button', { name: /^Take the group apart/ }));
+    await choose('e3');
+    apart();
+    expect(said()).toBeNull();
+    await choose('e1');
+    apart();
+    expect(said()?.closest('[role=status]')).not.toBeNull();
+    await choose('e0');
+    expect(said()).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(said()).toBeNull();
+    expect([...(await elements()).options].map((o) => o.textContent)).toContain('Group · Pumps');
+    app.unmount();
+  });
+
+  it('SYN-U-263 what is copied in one plan is pasted into another one, with what it is bound to', async () => {
+    const server = planServer({
+      p1: planContent('p1', [{ type: 'device', device: 'd1', x: 5, y: 5 }]),
+      p2: planContent('p2', [], 'Roof'),
+    });
+    const app = await renderPlans(server, '/config/synoptics/p1');
+    await editable();
+    expect(screen.getByRole('button', { name: /^Paste/ })).toHaveProperty('disabled', true);
+    await choose('e0');
+    fireEvent.keyDown(drawing(), { key: 'c', ctrlKey: true });
+    fireEvent.click(within(screen.getByTestId('config-navigator')).getByRole('link', { name: 'Plans' }));
+    fireEvent.click(await screen.findByRole('link', { name: /Roof/ }));
+    await screen.findByRole('heading', { name: 'Roof' });
+    await editable();
+    fireEvent.keyDown(drawing(), { key: 'v', ctrlKey: true });
+    await save();
+    const [pasted] = (server.writes.at(-1)?.content as { elements: { id: string }[] }).elements;
+    expect(server.writes.at(-1)?.id).toBe('p2');
+    expect(pasted).toMatchObject({ type: 'device', device: 'd1', x: 5, y: 5, layer: 'l' });
+    expect(pasted?.id).not.toBe('e0');
+    app.unmount();
+  });
+
   it('SYN-U-241 publishing saves the last changes first, and does not begin when that fails', async () => {
     const server = planServer(site());
     const app = await renderPlans(server, '/config/synoptics/p1');
@@ -258,7 +364,7 @@ describe('the editor of a plan', () => {
     await choose('e0');
     fireEvent.keyDown(drawing(), { key: 'Delete' });
     fireEvent.click(within(screen.getByTestId('plan-problems')).getByRole('button'));
-    expect([...(await elements()).selectedOptions].map((o) => o.value)).toEqual(['e1']);
+    expect(await chosen()).toEqual(['e1']);
     app.unmount();
   });
 
