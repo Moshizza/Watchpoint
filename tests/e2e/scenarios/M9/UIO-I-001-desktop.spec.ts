@@ -74,5 +74,8 @@ test('UIO-I-001 two windows lock together, stay locked when they are loaded agai
   await expect(main.getByRole('tree')).toBeVisible();
   await expect(lock(main)).toHaveCount(0);
   expect(await sessions()).toBe(before);
-  expect(await admin.audit('identity.unlock')).toHaveLength(2);
+  // The answer to an unlock does not wait for the audit trail: a record is stored up to 50 ms after it (AUD §5).
+  await expect
+    .poll(async () => (await admin.audit<{ outcome: string }>('identity.unlock')).map((entry) => entry.outcome).sort())
+    .toEqual(['failure', 'success']);
 });

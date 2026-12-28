@@ -1858,6 +1858,11 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         {
             throw;
         }
+        catch (OperationCanceledException) when (task.IsCompletedSuccessfully)
+        {
+            // The connector answered. The stop that waited for this answer goes on at once, and can end the wait before the answer is handed on.
+            return (await task.ConfigureAwait(false), null);
+        }
         catch (OperationCanceledException) when (atDeadline.IsCancellationRequested)
         {
             return (null, ConnectorCommandResult.Failed(FailureCategory.Timeout, ConnectorMessage.Of("deadlineExceeded")));

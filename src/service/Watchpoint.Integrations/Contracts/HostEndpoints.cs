@@ -24,19 +24,8 @@ public static class HostEndpoints
         ArgumentNullException.ThrowIfNull(endpoints);
         var group = endpoints.MapGroup("/api/v1/hosts").WithTags("Hosts");
         var view = group.MapGroup(string.Empty).RequirePermission(ConnectionEndpoints.ViewPermission);
-        view.MapGet(string.Empty, (IHostRegistry registry) => EndpointResults.Json(StatusCodes.Status200OK, writer =>
-        {
-            writer.WriteStartObject();
-            writer.WriteStartArray("items");
-            foreach (var host in registry.All)
-            {
-                Write(writer, host);
-            }
-
-            writer.WriteEndArray();
-            writer.WriteEndObject();
-        })).WithName("Hosts_ListHosts").WithSummary("Integration hosts with state, resources and connections");
-        view.MapGet("{id:guid}", (Guid id, IHostRegistry registry) => Reply(registry.Get(HostIdOf(id)))).WithName("Hosts_GetHost").WithSummary("Integration host");
+        view.MapGet(string.Empty, (IHostRegistry registry) => ApiResults.Items(registry.All.Select(HostDto.Of))).Produces<ItemsDto<HostDto>>().WithName("Hosts_ListHosts").WithSummary("Integration hosts with state, resources and connections");
+        view.MapGet("{id:guid}", (Guid id, IHostRegistry registry) => Reply(registry.Get(HostIdOf(id)))).Produces<HostDto>().WithName("Hosts_GetHost").WithSummary("Integration host");
         view.MapGet("{id:guid}/timeline", async (Guid id, string? from, string? to, IHostRegistry registry, TimeProvider time, CancellationToken ct) =>
         {
             var until = Time(to) ?? time.GetUtcNow().AddSeconds(1);
@@ -46,39 +35,8 @@ public static class HostEndpoints
                 return EndpointResults.Problem(error);
             }
 
-            return EndpointResults.Json(StatusCodes.Status200OK, writer =>
-            {
-                writer.WriteStartObject();
-                writer.WriteStartArray("items");
-                foreach (var entry in entries)
-                {
-                    writer.WriteStartObject();
-                    writer.WriteString("at", entry.At.UtcDateTime);
-                    writer.WriteString("kind", entry.Kind);
-                    writer.WriteString("detail", entry.Detail);
-                    if (entry.ExitCode is { } code)
-                    {
-                        writer.WriteNumber("exitCode", code);
-                    }
-
-                    if (entry.StderrTail.Count > 0)
-                    {
-                        writer.WriteStartArray("stderrTail");
-                        foreach (var line in entry.StderrTail)
-                        {
-                            writer.WriteStringValue(line);
-                        }
-
-                        writer.WriteEndArray();
-                    }
-
-                    writer.WriteEndObject();
-                }
-
-                writer.WriteEndArray();
-                writer.WriteEndObject();
-            });
-        }).WithName("Hosts_ListHostTimeline").WithSummary("Integration host timeline: starts, crashes, link drops");
+            return ApiResults.Items(entries.Select(HostTimelineDto.Of));
+        }).Produces<ItemsDto<HostTimelineDto>>().WithName("Hosts_ListHostTimeline").WithSummary("Integration host timeline: starts, crashes, link drops");
 
         // Changes: configuration permissions, desktop client only (API §5.3).
         var edit = group.MapGroup(string.Empty).RequirePermission(ConnectionEndpoints.EditPermission).ConfigurationEndpoint();
@@ -87,18 +45,18 @@ public static class HostEndpoints
         {
             var restarted = await registry.RestartAsync(HostIdOf(id), http.CurrentUser().UserId, ct).ConfigureAwait(false);
             return restarted.IsSuccess ? Reply(registry.Get(HostIdOf(id)), StatusCodes.Status202Accepted) : EndpointResults.Problem(restarted.Error);
-        }).WithName("Hosts_RestartHost").WithSummary("Restart an integration host");
-        edit.MapPatch("{id:guid}", UpdateAsync).Versioned().WithName("Hosts_UpdateHost").WithSummary("Update an integration host: name, enabled, backup host (If-Match)");
+        }).Produces<HostDto>(StatusCodes.Status202Accepted).WithName("Hosts_RestartHost").WithSummary("Restart an integration host");
+        edit.MapPatch("{id:guid}", UpdateAsync).Versioned().Produces<HostDto>().WithName("Hosts_UpdateHost").WithSummary("Update an integration host: name, enabled, backup host (If-Match)");
         edit.MapDelete("{id:guid}", async (Guid id, HttpContext http, IHostRegistry registry, CancellationToken ct) =>
         {
             var deleted = await registry.DeleteAsync(HostIdOf(id), http.CurrentUser().UserId, ct).ConfigureAwait(false);
             return deleted.IsSuccess ? Results.NoContent() : EndpointResults.Problem(deleted.Error);
-        }).WithName("Hosts_DeleteHost").WithSummary("Delete a remote integration host: refused while in use; revokes its certificate");
-        edit.MapPost("pairing-codes", CreatePairingCodeAsync).WithName("Hosts_CreatePairingCode")
+        }).Produces(StatusCodes.Status204NoContent).WithName("Hosts_DeleteHost").WithSummary("Delete a remote integration host: refused while in use; revokes its certificate");
+        edit.MapPost("pairing-codes", CreatePairingCodeAsync).Produces<PairingCodeDto>(StatusCodes.Status201Created).WithName("Hosts_CreatePairingCode")
             .WithSummary("Create a remote host pairing code (shown once; 15 min, single use)");
 
         // The remote host has no certificate yet: anonymous, rate limited per address and per code (IHO §8).
-        group.MapPost("pair", PairAsync).AllowAnonymous().WithName("Hosts_Pair").WithSummary("Pair a remote integration host with a pairing code and a CSR");
+        group.MapPost("pair", PairAsync).AllowAnonymous().Produces<HostPairedDto>().WithName("Hosts_Pair").WithSummary("Pair a remote integration host with a pairing code and a CSR");
         return endpoints;
     }
 
@@ -150,14 +108,7 @@ public static class HostEndpoints
             return EndpointResults.Problem(error);
         }
 
-        return EndpointResults.Json(StatusCodes.Status201Created, writer =>
-        {
-            writer.WriteStartObject();
-            writer.WriteString("code", created.Code);
-            writer.WriteString("hostId", created.HostId.Value.ToString("D"));
-            writer.WriteString("expiresAt", created.ExpiresAt.UtcDateTime);
-            writer.WriteEndObject();
-        });
+        return EndpointResults.Json(StatusCodes.Status201Created, new PairingCodeDto(created.Code, created.HostId.Value, created.ExpiresAt));
     }
 
     private static async Task<IResult> PairAsync(HttpRequest request, IServiceProvider services, CancellationToken ct)
@@ -185,21 +136,7 @@ public static class HostEndpoints
             return EndpointResults.Problem(error);
         }
 
-        return EndpointResults.Json(StatusCodes.Status200OK, writer =>
-        {
-            writer.WriteStartObject();
-            writer.WriteString("hostId", paired.HostId.Value.ToString("D"));
-            writer.WriteString("certificate", paired.CertificatePem);
-            writer.WriteString("caCertificate", paired.CaCertificatePem);
-            writer.WriteStartArray("addresses");
-            foreach (var address in paired.Addresses)
-            {
-                writer.WriteStringValue(address);
-            }
-
-            writer.WriteEndArray();
-            writer.WriteEndObject();
-        });
+        return ApiResults.Ok(new HostPairedDto(paired.HostId.Value, paired.CertificatePem, paired.CaCertificatePem, paired.Addresses));
     }
 
     private static string? Text(JsonElement root, string property) =>
@@ -323,7 +260,7 @@ public static class HostEndpoints
     private static HostId HostIdOf(Guid id) => id == Guid.Empty ? default : HostId.From(id);
 
     private static IResult Reply(Result<HostInfo> result, int status = StatusCodes.Status200OK) =>
-        result.TryGetValue(out var host, out var error) ? EndpointResults.Json(status, writer => Write(writer, host)) : EndpointResults.Problem(error);
+        result.TryGetValue(out var host, out var error) ? EndpointResults.Json(status, HostDto.Of(host)) : EndpointResults.Problem(error);
 
     private static IResult InvalidBody() =>
         EndpointResults.Problem(CommonErrors.ValidationFailed([CommonErrors.InvalidFormatAt(string.Empty, "JSON object")]));
@@ -348,97 +285,4 @@ public static class HostEndpoints
 
     private static DateTimeOffset? Time(string? text) =>
         DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var value) ? value : null;
-
-    private static void Write(Utf8JsonWriter writer, HostInfo host)
-    {
-        writer.WriteStartObject();
-        writer.WriteString("id", host.Id.Value.ToString("D"));
-        writer.WriteString("kind", JsonNamingPolicy.CamelCase.ConvertName(host.Kind.ToString()));
-        writer.WriteStartObject("name");
-        writer.WriteString("default", host.Name.Default);
-        writer.WriteStartObject("translations");
-        foreach (var (culture, text) in host.Name.Translations)
-        {
-            writer.WriteString(culture, text);
-        }
-
-        writer.WriteEndObject();
-        writer.WriteEndObject();
-        writer.WriteString("state", JsonNamingPolicy.CamelCase.ConvertName(host.State.ToString()));
-        writer.WriteBoolean("enabled", host.Enabled);
-        WriteOptional(writer, "hostVersion", host.Version);
-        WriteOptional(writer, "os", host.Os);
-        WriteOptional(writer, "arch", host.Arch);
-        WriteOptional(writer, "machine", host.Machine);
-        WriteOptional(writer, "isolationGroupKey", host.IsolationGroupKey);
-        WriteOptional(writer, "backupHost", host.BackupHost?.Value.ToString("D"));
-        if (host.LastSeen is { } seen)
-        {
-            writer.WriteString("lastSeen", seen.UtcDateTime);
-        }
-        else
-        {
-            writer.WriteNull("lastSeen");
-        }
-
-        writer.WriteNumber("restarts", host.Restarts);
-        writer.WriteStartArray("connections");
-        foreach (var connection in host.Connections)
-        {
-            writer.WriteStringValue(connection.Value.ToString("D"));
-        }
-
-        writer.WriteEndArray();
-        if (host.Resources is { } resources)
-        {
-            writer.WriteStartObject("resources");
-            writer.WriteNumber("cpuPercent", resources.CpuPercent);
-            writer.WriteNumber("workingSetBytes", resources.WorkingSetBytes);
-            writer.WriteNumber("managedBytes", resources.ManagedBytes);
-            writer.WriteNumber("threads", resources.Threads);
-            writer.WriteNumber("bufferedObservations", resources.BufferedObservations);
-            writer.WriteNumber("memoryLimitMb", resources.MemoryLimitMb);
-            writer.WriteString("limiter", resources.Limiter);
-            writer.WriteEndObject();
-        }
-        else
-        {
-            writer.WriteNull("resources");
-        }
-
-        if (host.Kind == HostKind.Remote)
-        {
-            WriteOptional(writer, "address", host.Address);
-            WriteTime(writer, "unavailableSince", host.UnavailableSince);
-            writer.WriteNumber("bufferDropped", host.BufferDropped);
-            WriteTime(writer, "certificateNotAfter", host.CertificateNotAfter);
-        }
-
-        writer.WriteNumber("version", host.RowVersion);
-        writer.WriteEndObject();
-    }
-
-    private static void WriteTime(Utf8JsonWriter writer, string name, DateTimeOffset? value)
-    {
-        if (value is { } time)
-        {
-            writer.WriteString(name, time.UtcDateTime);
-        }
-        else
-        {
-            writer.WriteNull(name);
-        }
-    }
-
-    private static void WriteOptional(Utf8JsonWriter writer, string name, string? value)
-    {
-        if (value is null)
-        {
-            writer.WriteNull(name);
-        }
-        else
-        {
-            writer.WriteString(name, value);
-        }
-    }
 }
