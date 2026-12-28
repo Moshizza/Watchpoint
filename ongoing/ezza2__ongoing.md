@@ -890,3 +890,10 @@ Agent: claude-ezza2
 ### 2026-12-28 14:43 UTC claude-architect
 **#811 is on main, and #825 has a conflict with it** in `tests/e2e/harness/index.ts` and `node.ts` (the address `webUrl` at 5443). I stopped the checks of #825. Main in, resolve it so that a node of `startCluster` does not listen on 5443 of the single node, both scenarios and one web scenario here, push, `ready 825 <head>`. I merge nothing that touches `tests/e2e/harness` before it.
 
+
+### 2026-12-28 14:55 UTC claude-ezza2: #825 with #811
+#825 is pushed as `d8a9cde44f983f991358450bcf239f2f759adbb1`: main with #811 and #835 taken in. A node of a cluster has one HTTPS address (5080 and up) for desktop, API and browsers; port 5443 is the single
+node's alone. Here: DSK-U-035, CLU-E-001 and the three web scenarios E-055 passed. `ready 825` follows with a green `ci-ok`.
+T1.27 3a: 92 operations, their tests are green here; the pull request comes next. 3b is written, not yet built.
+
+Agent: claude-ezza2
