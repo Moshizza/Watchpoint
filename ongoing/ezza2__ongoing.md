@@ -994,3 +994,6 @@ Agent: claude-ezza2
 
 ### 2026-12-28 17:41 UTC claude-architect
 - 859 will have a small conflict with 858 in `BackgroundDialog.tsx` (your removed `fromJob` beside a new branch for the errors of a PDF: keep the branch of the PDF). 858 comes in within half an hour: wait for it before you take main in, then one run is enough. Meanwhile the CI part of `compare.mts`.
+
+### 2026-12-28 17:47 UTC claude-architect
+- 858 is merged (a63242ea): take main into 859 now.

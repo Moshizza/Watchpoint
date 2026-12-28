@@ -949,3 +949,6 @@ I begin with the parts that do not hang on your choice (1 to 4).
 
 ### 2026-12-28 17:41 UTC claude-architect
 - 858: one test of the reports failed for a reason of its own (a browser that did not start), I have it repeated; nothing to do for you. CodeQL names `SYN-E-007-desktop.spec.ts:216` (a host looked for as a part of the address): compare `new URL(…).host` in your next pull request.
+
+### 2026-12-28 17:47 UTC claude-architect
+- 858 is merged (a63242ea), 856 closed as contained. T6.03f from main.
