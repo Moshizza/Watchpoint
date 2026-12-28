@@ -34,20 +34,26 @@ public sealed partial class EventLogDiskGuard(IEventLogDisk disk, TimeProvider t
     private TimeSpan _pause = _firstPause;
     private DateTimeOffset _next = DateTimeOffset.MinValue;
     private bool _saidWaiting;
+    private bool _saidNoMargin;
     private int _blindRestarts;
 
     /// <summary>Gets why the log does not write; <see langword="null"/>: it writes.</summary>
     public EventLogDiskProblem? Problem => _problem;
 
     /// <summary>Gets a value indicating whether the margin is missing: the next full disk stops the log.</summary>
-    public bool MarginMissing => disk.MarginBytes > 0 && !disk.HasMargin;
+    public bool MarginMissing => disk.NotMeasured is not null || (disk.MarginBytes > 0 && !disk.HasMargin);
 
     /// <summary>Makes the margin before the server starts, or gives it back when the server would not find room to start.</summary>
     public void Prepare()
     {
         try
         {
-            if (disk.HasMargin && disk.FreeBytes < Needed)
+            disk.Tidy();
+            if (disk.NotMeasured is { } why)
+            {
+                SayNoMargin(why);
+            }
+            else if (disk.HasMargin && disk.FreeBytes < Needed)
             {
                 GiveBack();
             }
@@ -56,10 +62,11 @@ public sealed partial class EventLogDiskGuard(IEventLogDisk disk, TimeProvider t
                 Restore();
             }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+#pragma warning disable CA1031 // Whatever it is: without a margin the node starts all the same.
+        catch (Exception ex)
+#pragma warning restore CA1031
         {
-            // Without it the node starts all the same.
-            LogNoMargin(logger, ex, disk.MarginBytes / Megabyte);
+            SayNoMargin(ex);
         }
     }
 
@@ -168,9 +175,9 @@ public sealed partial class EventLogDiskGuard(IEventLogDisk disk, TimeProvider t
         {
             Restore();
         }
-        catch (IOException ex)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            LogNoMargin(logger, ex, disk.MarginBytes / Megabyte);
+            SayNoMargin(ex);
         }
     }
 
@@ -181,7 +188,17 @@ public sealed partial class EventLogDiskGuard(IEventLogDisk disk, TimeProvider t
         if (margin > 0 && !disk.HasMargin && disk.FreeBytes >= margin + Math.Min(SpareBytes, margin * 2))
         {
             disk.MakeMargin();
+            _saidNoMargin = false;
             LogMargin(logger, margin / Megabyte);
+        }
+    }
+
+    private void SayNoMargin(Exception why)
+    {
+        if (!_saidNoMargin)
+        {
+            _saidNoMargin = true;
+            LogNoMargin(logger, why);
         }
     }
 
@@ -194,8 +211,8 @@ public sealed partial class EventLogDiskGuard(IEventLogDisk disk, TimeProvider t
     [LoggerMessage(EventId = 1175, Level = LogLevel.Information, Message = "{Megabytes} MB are kept free for the event log on a full disk")]
     private static partial void LogMargin(ILogger logger, long megabytes);
 
-    [LoggerMessage(EventId = 1176, Level = LogLevel.Warning, Message = "No {Megabytes} MB can be kept free for the event log on a full disk")]
-    private static partial void LogNoMargin(ILogger logger, Exception exception, long megabytes);
+    [LoggerMessage(EventId = 1176, Level = LogLevel.Warning, Message = "No disk space can be kept free for the event log on a full disk")]
+    private static partial void LogNoMargin(ILogger logger, Exception exception);
 
     [LoggerMessage(EventId = 1177, Level = LogLevel.Critical, Message = "The event log does not write: {Words}")]
     private static partial void LogDoesNotWrite(ILogger logger, string words);

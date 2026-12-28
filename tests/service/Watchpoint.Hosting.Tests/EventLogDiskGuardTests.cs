@@ -141,6 +141,42 @@ public sealed class EventLogDiskGuardTests : IDisposable
         guard.MarginMissing.ShouldBeTrue();
     }
 
+    [Fact]
+    public void HST_U_071_The_margin_never_keeps_the_node_from_starting()
+    {
+        var folder = Directory.CreateTempSubdirectory("wp-margin").FullName;
+        try
+        {
+            var settings = new NodeSettings { Nats = { StorePath = folder, DiskMarginMb = 2 } };
+            var paths = new NodePaths(folder, folder, folder, folder);
+            EventLogDisk On(Func<string, long> total, Func<string, long> free) =>
+                new(new NatsProcessSpecFactory(settings, paths, free), settings, null!, _time, total);
+
+            // A share has no drive letter: nobody can say how big it is.
+            static long Share(string path) => throw new ArgumentException("Drive name must be a root directory or a drive letter.");
+            var share = new EventLogDiskGuard(On(Share, Share), _time, Logger());
+            share.Prepare();
+            share.Prepare();
+            share.MarginMissing.ShouldBeTrue();
+            _logs.WithEventId(1176).ShouldHaveSingleItem();
+
+            // A power cut while the margin was made, and no room for a new one: its half goes away all the same.
+            var part = Path.Combine(folder, EventLogDisk.MarginFile + ".part");
+            File.WriteAllText(part, "half");
+            var free = 3 * Mb;
+            var guard = new EventLogDiskGuard(On(_ => 1000 * Mb, _ => free), _time, Logger());
+            guard.Prepare();
+            Directory.GetFiles(folder).ShouldBeEmpty();
+            free = 100 * Mb;
+            guard.Prepare();
+            new FileInfo(Path.Combine(folder, EventLogDisk.MarginFile)).Length.ShouldBe(2 * Mb);
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Theory]
     [InlineData("write C:\\data\\8.blk: There is not enough space on the disk.", true)]
     [InlineData("write /data/8.blk: no space left on device", true)]
@@ -170,7 +206,9 @@ public sealed class EventLogDiskGuardTests : IDisposable
         turns.Skip(25).Take(35).ShouldAllBe(t => t.Count == 0);
     }
 
-    private EventLogDiskGuard Guard() => new(_disk, _time, LoggerFactory.Create(b => b.AddProvider(_logs)).CreateLogger<EventLogDiskGuard>());
+    private EventLogDiskGuard Guard() => new(_disk, _time, Logger());
+
+    private ILogger<EventLogDiskGuard> Logger() => LoggerFactory.Create(b => b.AddProvider(_logs)).CreateLogger<EventLogDiskGuard>();
 
     private async Task LookAsync(EventLogDiskGuard guard, int times = 1)
     {
@@ -202,6 +240,12 @@ public sealed class EventLogDiskGuardTests : IDisposable
         public long MarginBytes => 512 * Mb;
 
         public bool HasMargin { get; set; }
+
+        public Exception? NotMeasured => null;
+
+        public void Tidy()
+        {
+        }
 
         public void MakeMargin()
         {

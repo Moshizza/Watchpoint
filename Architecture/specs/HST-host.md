@@ -443,7 +443,8 @@ space again**, until the server is restarted. Every acknowledged record is kept,
 
 - **Margin**: `<Nats:StorePath>/disk-margin`, `Nats:DiskMarginMb` of really written bytes. It is made before the server starts, also at the first
   start, before the sizes of the streams are planned (PIP §5.1), when the margin and room for twice as much (at most 1 GB) are free. It holds
-  nothing: a backup or a copy of the data folder leaves it out, and it can be deleted at any time.
+  nothing: a backup or a copy of the data folder leaves it out. A disk that cannot be measured (a share without a drive letter) has none; nothing about
+  the margin keeps the node from starting. What a power cut left of one (`disk-margin.part`) is taken away at the next start.
 - **`EventLogDiskGuard`** asks the server of this node every 10 s for its health (system user, `$SYS.REQ.SERVER.<id>.HEALTHZ`). No answer: nothing, the
   supervisor starts a server that is gone. A **write error** (log 1177):
   1. The disk is full when the words say so (Linux and Windows have their own, also a quota) or when less than 256 MB (half the margin when that is
@@ -606,7 +607,7 @@ Every step is idempotent: applying the seed again creates nothing twice.
 | 1173 | Warning | The stream {Stream} is copied once more: a consumer is missing ({Consumer}) |
 | 1174 | Warning | A start was cut off while the event log was made ready for a cluster, and this node does not found one any more: it goes on with the log of before |
 | 1175 | Information | {Megabytes} MB are kept free for the event log on a full disk (§7.5) |
-| 1176 | Warning | No {Megabytes} MB can be kept free for the event log on a full disk (§7.5) |
+| 1176 | Warning | No disk space can be kept free for the event log on a full disk, with the reason; once (§7.5) |
 | 1177 | Critical | The event log does not write: {Words} (§7.5) |
 | 1178 | Warning | The {Megabytes} MB kept free for the event log are given back: free disk space now, there is no second margin (§7.5) |
 | 1179 | Error | The event log server is restarted as soon as {Needed} MB are free; now {Free} MB are (§7.5) |

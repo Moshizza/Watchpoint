@@ -13,7 +13,10 @@ public readonly record struct EventLogWriting(bool Answered, string? WriteError)
 /// <summary>The disk of the bundled server and the server on it, for <see cref="EventLogDiskGuard"/> (spec HST §7.5).</summary>
 public interface IEventLogDisk
 {
-    /// <summary>Gets the bytes that are free.</summary>
+    /// <summary>Gets why the disk cannot be measured (a share without a drive letter): no margin is kept then; <see langword="null"/>: it can.</summary>
+    Exception? NotMeasured { get; }
+
+    /// <summary>Gets the bytes that are free; <see cref="long.MaxValue"/> when nobody knows.</summary>
     long FreeBytes { get; }
 
     /// <summary>Gets the size the margin should have; 0: none is kept.</summary>
@@ -21,6 +24,9 @@ public interface IEventLogDisk
 
     /// <summary>Gets a value indicating whether the margin is there.</summary>
     bool HasMargin { get; }
+
+    /// <summary>Takes away what a start that was cut off left of a margin.</summary>
+    void Tidy();
 
     /// <summary>Makes the margin.</summary>
     /// <exception cref="IOException">There is no room, or the disk does not write; nothing is left of it.</exception>
@@ -46,7 +52,13 @@ public interface IEventLogDisk
 }
 
 /// <inheritdoc cref="IEventLogDisk"/>
-public sealed class EventLogDisk(NatsProcessSpecFactory factory, NodeSettings settings, ISupervisor supervisor, TimeProvider time) : IEventLogDisk
+/// <param name="factory">The settings of the server.</param>
+/// <param name="settings">The settings of the node.</param>
+/// <param name="supervisor">The supervisor of the server.</param>
+/// <param name="time">The time.</param>
+/// <param name="totalBytes">The size of the disk of a folder; tests replace it.</param>
+public sealed class EventLogDisk(NatsProcessSpecFactory factory, NodeSettings settings, ISupervisor supervisor, TimeProvider time, Func<string, long>? totalBytes = null)
+    : IEventLogDisk
 {
     /// <summary>The name of the margin's file, in the folder of the server but not in its store.</summary>
     internal const string MarginFile = "disk-margin";
@@ -60,20 +72,38 @@ public sealed class EventLogDisk(NatsProcessSpecFactory factory, NodeSettings se
 
     private string MarginPath => Path.Combine(factory.StorePath, MarginFile);
 
-    private string Folder()
+    private long TotalBytes()
     {
         factory.EnsureStoreDirectory();
-        return factory.StorePath;
+        return totalBytes is null ? new DriveInfo(factory.StorePath).TotalSize : totalBytes(factory.StorePath);
+    }
+
+    private static (long Bytes, Exception? Error) Measure(Func<long> read)
+    {
+        try
+        {
+            return (read(), null);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            return (0, ex);
+        }
     }
 
     /// <inheritdoc />
-    public long FreeBytes => factory.FreeBytes();
+    public Exception? NotMeasured => Measure(TotalBytes).Error;
 
     /// <inheritdoc />
-    public long MarginBytes => Math.Min(settings.Nats.DiskMarginMb * 1024L * 1024, new DriveInfo(Folder()).TotalSize / 20);
+    public long FreeBytes => Measure(factory.FreeBytes) is { Error: null, Bytes: var free } ? free : long.MaxValue;
+
+    /// <inheritdoc />
+    public long MarginBytes => Math.Min(settings.Nats.DiskMarginMb * 1024L * 1024, Measure(TotalBytes).Bytes / 20);
 
     /// <inheritdoc />
     public bool HasMargin => File.Exists(MarginPath);
+
+    /// <inheritdoc />
+    public void Tidy() => File.Delete(MarginPath + ".part");
 
     /// <inheritdoc />
     public void MakeMargin()
