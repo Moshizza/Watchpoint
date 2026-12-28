@@ -33,7 +33,7 @@ export interface UserRecord {
   sessionPolicy?: SessionPolicy | null;
   /** MFA policy: `inherit`, `required` or `notRequired`. */
   mfa?: string;
-  mfaEnrolled?: boolean;
+  mfaEnrolled?: boolean | null;
   version: number;
 }
 
