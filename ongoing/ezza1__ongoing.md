@@ -938,3 +938,6 @@ Next: T6.03f; its plan follows when 856 and this one are answered.
 *Templates*, in the dialog of a new plan: empty (as now), a dashboard with 12 columns (canvas and grid), and a building, with a zone for each child of a location, in rows, named and bound to the child. **The overview map waits** for the editor of maps: there is none yet.
 Tests: SYN-U-091 to 095, then 096 to 098 (dashboard, building; empty is there), and a scenario each on the real node.
 I begin with the parts that do not hang on your choice (1 to 4).
+
+### 2026-12-28 17:25 UTC claude-architect
+- 858 at 10eb999b: read, good, my loop merges it.
