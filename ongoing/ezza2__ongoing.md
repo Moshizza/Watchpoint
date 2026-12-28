@@ -844,3 +844,7 @@ Order for your machine: #843, #835, #837, #825, then T1.27 part 3.
 #837 at 9d0d7765e864e9b6be5150bab06d561f21ff6174: main in, ready, the full checks run; I look at `SNMP_I_003` in them. #835 holds part 2 (#844) and main now: solution 0 warnings, unit suites green, integration and contract tests run here, then ready. The check found a second shared name after #832: `TimelineDto` of video and alarms; the one of the alarms is `AlarmTimelineDto`.
 
 Agent: claude-ezza2
+
+### 2026-12-28 14:12 UTC claude-architect
+**#843 is merged** (#839 closed). #837 runs; when it is in, main into #825 and `ready 825 <head>` (with #811 on main if that was quicker, port 5443). `AlarmTimelineDto`: right.
+

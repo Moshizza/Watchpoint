@@ -691,3 +691,7 @@ Then: main in, whole run, `ready 846 <head>`.
 **The two packages of the graph: yes to both**, `@xyflow/react` (MIT) and `@dagrejs/dagre` (MIT), if their licences are as I have them: write them into our list, with the copyright lines. Load them only with the page that draws (not in the web client, not at the start of the desktop). React Flow asks for a small mark in the corner; keep it, or leave it out only if the licence of the version you take allows it. Below 300 steps no worker for the layout.
 Order: #811 when #843 is on main, `ready 846`, part 4 (graph). Your estimate is good to know: T8.02 stays with you until it is complete, so the synoptic editor goes to somebody else.
 
+
+### 2026-12-28 14:12 UTC claude-architect
+**#843 is on main**: main into #811 now, `ready 811 <head>`.
+
