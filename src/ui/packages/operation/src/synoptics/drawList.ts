@@ -1,4 +1,5 @@
 import { actionOf, type Action } from './actions.ts';
+import { lookOf } from './appearance.ts';
 import { widgetOf, type Widget } from './widgets.ts';
 import { isRecord, num, pick, points, str, textOf, type Fields, type Plan, type Point } from './document.ts';
 
@@ -110,6 +111,8 @@ export interface DrawOptions {
   readonly culture: string;
   /** Translates the words the drawing adds itself. */
   readonly words: { readonly deleted: string; readonly unavailable: string; readonly broken: string };
+  /** For who reads the plan: without what a group around it hides. The editor shows everything. */
+  readonly leaveOutHidden?: boolean;
 }
 
 const role = (r: 'text' | 'muted' | 'accent' | 'surface'): Paint => ({ role: r });
@@ -337,6 +340,14 @@ const plain = {
   widget: undefined,
 } as const;
 
+/**
+ * Whether a group or smart symbol instance hides what is in it. It has no device, so its condition does not follow live
+ * data: it is said once, as for an element without a device. What cannot be said is shown.
+ */
+const hides = (e: Fields) =>
+  (e.type === 'group' || e.type === 'smartSymbolInstance') &&
+  !lookOf({ appearance: undefined, visibleWhen: e.visibleWhen }, undefined, () => undefined).visible;
+
 /** Puts the parameters of an instance where the definition names a slot (`$name`). */
 function filled(e: Fields, parameters: Readonly<Record<string, unknown>>): Fields {
   return Object.fromEntries(
@@ -374,6 +385,9 @@ export function drawList(
     outer: Placement | undefined,
     seen: ReadonlySet<string>,
   ) => {
+    if (options.leaveOutHidden === true && hides(e)) {
+      return;
+    }
     const own = placementOf(e);
     const placement = outer === undefined ? own : within(outer, own);
     const range = [Math.max(zoom[0], num(e.minZoom, 0)), Math.min(zoom[1], num(e.maxZoom, Infinity))] as const;
