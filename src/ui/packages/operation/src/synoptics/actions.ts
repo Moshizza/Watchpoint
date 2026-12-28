@@ -20,6 +20,11 @@ export type Action =
       readonly arguments: Readonly<Record<string, unknown>>;
       readonly confirm: string;
     }
+  | {
+      readonly kind: 'automation';
+      readonly automation: string;
+      readonly parameters: Readonly<Record<string, unknown>>;
+    }
   /** An address outside; opened only when the server lists it. */
   | { readonly kind: 'web'; readonly url: string };
 
@@ -57,6 +62,16 @@ export function actionOf(e: Fields, culture: string): Action | undefined {
           : url === undefined
             ? undefined
             : { kind: 'web', url };
+    }
+    case 'automationButton': {
+      const automation = str(e.automation);
+      return automation === undefined
+        ? undefined
+        : {
+            kind: 'automation',
+            automation,
+            parameters: isRecord(e.parameters) ? (e.parameters as Readonly<Record<string, unknown>>) : {},
+          };
     }
     case 'commandButton': {
       const command = str(e.command);

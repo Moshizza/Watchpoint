@@ -2,10 +2,11 @@ import 'vitest-canvas-mock';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import axe from 'axe-core';
 import Konva from 'konva';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { problem } from '@watchpoint/operation/testing';
 import { draftOf, summaryOf } from '../test-support/fixtures.tsx';
 import { planContent, planPermissions, planServer, renderPlans } from '../test-support/plans.tsx';
+import { lockRenewMs } from '../forms/useSoftLock.ts';
 import { planType } from './planStore.ts';
 
 const text = (x: number, more: object = {}) => ({ type: 'text', x, y: 10, text: { en: 'Hall' }, ...more });
@@ -38,6 +39,13 @@ const nudge = async (times = 1) => {
 const save = async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(status()).toBe('saved'));
+};
+/** A click on the drawing, where there is no element. */
+const click = (clientX: number, clientY: number) => {
+  drawing().setPointerCapture = () => undefined;
+  for (const type of ['pointerdown', 'pointerup']) {
+    fireEvent(drawing(), Object.assign(new MouseEvent(type, { clientX, clientY, bubbles: true }), { pointerId: 1 }));
+  }
 };
 const xOf = (content: unknown, i = 0) => (content as { elements: { x: number }[] }).elements[i]?.x;
 
@@ -212,7 +220,8 @@ describe('the editor of a plan', () => {
     const app = await renderPlans(server, '/config/synoptics/p1');
     await editable();
     const listed = async () => [...(await elements()).options].map((o) => o.textContent);
-    const button = (name: RegExp) => screen.getByRole('button', { name });
+    const button = (name: RegExp) =>
+      within(screen.getByRole('toolbar', { name: 'Arrange' })).getByRole('button', { name });
     const press = (key: string, more: object = {}) => fireEvent.keyDown(drawing(), { key, ctrlKey: true, ...more });
     expect(button(/^Group/)).toHaveProperty('disabled', true);
     await choose('e0', 'e1');
@@ -243,6 +252,37 @@ describe('the editor of a plan', () => {
     fireEvent.click(button(/^Unlock/));
     expect(button(/^Align left/)).toHaveProperty('disabled', false);
     app.unmount();
+  });
+
+  it('SYN-U-270 grid and snapping are chosen by each person and kept', async () => {
+    const server = planServer(site());
+    const app = await renderPlans(server, '/config/synoptics/p1');
+    await editable();
+    const grid = () => screen.getByRole('checkbox', { name: 'Grid' });
+    const size = () => screen.getByRole('textbox', { name: 'Grid size' });
+    expect(grid()).toHaveProperty('checked', false);
+    expect(screen.getByRole('checkbox', { name: 'Snap to elements' })).toHaveProperty('checked', true);
+    fireEvent.click(grid());
+    fireEvent.change(size(), { target: { value: '25' } });
+    fireEvent.blur(size());
+    // Not a size, or finer than a unit of the plan: what was there stays.
+    for (const value of ['0', '0.5']) {
+      fireEvent.change(size(), { target: { value } });
+      fireEvent.blur(size());
+      expect(size()).toHaveProperty('value', '25');
+    }
+    const kept = JSON.parse(app.storage.data.get('config.synoptics.aids.user-1') ?? '{}') as object;
+    expect(kept).toEqual({ grid: true, size: 25, snap: true });
+    // It is no part of the plan.
+    expect(status()).toBe('saved');
+    app.unmount();
+    const again = await renderPlans(server, '/config/synoptics/p1', {
+      storage: { 'config.synoptics.aids.user-1': JSON.stringify(kept) },
+    });
+    await editable();
+    expect(grid()).toHaveProperty('checked', true);
+    expect(size()).toHaveProperty('value', '25');
+    again.unmount();
   });
 
   it('SYN-U-275 cuts what is free and leaves what is locked, on the plan and out of what is pasted', async () => {
@@ -286,6 +326,149 @@ describe('the editor of a plan', () => {
     expect(said()).toBeNull();
     expect([...(await elements()).options].map((o) => o.textContent)).toContain('Group · Pumps');
     app.unmount();
+  });
+
+  it('SYN-U-059 puts a text by key, asks what it says, and adds nothing when that is given up', async () => {
+    const server = planServer(site());
+    const app = await renderPlans(server, '/config/synoptics/p1');
+    await editable();
+    const tool = (name: string) => screen.getByRole('button', { name });
+    fireEvent.click(tool('Text'));
+    expect(tool('Text').getAttribute('aria-pressed')).toBe('true');
+    // The keys go to the drawing at once.
+    expect(document.activeElement).toBe(drawing());
+    fireEvent.keyDown(drawing(), { key: 'Enter' });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect((await elements()).options).toHaveLength(2);
+    fireEvent.click(tool('Text'));
+    fireEvent.keyDown(drawing(), { key: 'Enter' });
+    const dialog = screen.getByRole('dialog');
+    const add = within(dialog).getByRole('button', { name: 'Add' });
+    expect(add).toHaveProperty('disabled', true);
+    fireEvent.change(within(dialog).getByLabelText('Text in English'), { target: { value: ' Lobby ' } });
+    fireEvent.click(add);
+    expect([...(await elements()).options].map((o) => o.textContent)).toContain('Text · Lobby');
+    // It is selected, to be moved, and the tool is put away.
+    expect(await chosen()).toHaveLength(1);
+    expect(tool('Text').getAttribute('aria-pressed')).toBe('false');
+    await save();
+    const saved = server.writes.at(-1)?.content as { elements: object[] };
+    expect(saved.elements[2]).toMatchObject({ type: 'text', layer: 'l', text: { en: 'Lobby' } });
+    app.unmount();
+  });
+
+  it('SYN-U-291 undoing while corners are given takes the last one back, and changes nothing of the plan', async () => {
+    const app = await renderPlans(planServer(site()), '/config/synoptics/p1');
+    await nudge(2);
+    const undo = () => fireEvent.keyDown(drawing(), { key: 'z', code: 'KeyZ', ctrlKey: true });
+    const redo = () => fireEvent.keyDown(drawing(), { key: 'y', code: 'KeyY', ctrlKey: true });
+    const x = () => within(screen.getByTestId('geometry')).getByLabelText<HTMLInputElement>('X').value;
+    // One step to do again, which would take the place of what is drawn.
+    undo();
+    expect(x()).toBe('10');
+    fireEvent.click(screen.getByRole('button', { name: 'Line with corners' }));
+    click(100, 100);
+    click(200, 100);
+    click(200, 200);
+    undo();
+    redo();
+    fireEvent.keyDown(drawing(), { key: 'Enter' });
+    const added = await chosen();
+    expect(added).toHaveLength(1);
+    // Two corners on one line: it has no height.
+    expect(within(screen.getByTestId('geometry')).queryByLabelText<HTMLInputElement>('Height')?.value ?? '0').toBe('0');
+    // With nothing begun it undoes as ever.
+    undo();
+    expect((await elements()).options).toHaveLength(2);
+    app.unmount();
+  });
+
+  it('SYN-U-298 the buttons for undo and redo do what the keys do while corners are given', async () => {
+    const app = await renderPlans(planServer(site()), '/config/synoptics/p1');
+    await editable();
+    const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+    const off = () => [button('Undo').disabled, button('Redo').disabled];
+    expect(off()).toEqual([true, true]);
+    fireEvent.click(button('Line with corners'));
+    expect(off()).toEqual([true, true]);
+    click(100, 100);
+    click(200, 100);
+    expect(off()).toEqual([false, true]);
+    fireEvent.click(button('Undo'));
+    expect(off()).toEqual([false, true]);
+    // The last corner is gone: nothing is drawn any more.
+    fireEvent.click(button('Undo'));
+    expect(off()).toEqual([true, true]);
+    // A step to do again is not offered while something is drawn, and is there afterwards.
+    await nudge();
+    fireEvent.click(button('Undo'));
+    expect(off()).toEqual([true, false]);
+    fireEvent.click(button('Line with corners'));
+    click(100, 100);
+    expect(off()).toEqual([false, true]);
+    fireEvent.keyDown(drawing(), { key: 'Escape' });
+    expect(off()).toEqual([true, false]);
+    app.unmount();
+  });
+
+  it('SYN-U-288 a text that was begun is kept while the lock is lost, not dropped by adding it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let held = true;
+      const app = await renderPlans(planServer(site()), '/config/synoptics/p1', {
+        routes: {
+          'POST /api/v1/config/locks/{type}/{objectId}': ({ params }) =>
+            held
+              ? { id: 'lock-1', ref: { type: planType, id: 'p1' }, user: 'user-1', userName: 'Me' }
+              : params['objectId'] === 'renew'
+                ? problem(404, 'config.lock.not_found')
+                : problem(503, 'common.unavailable'),
+        },
+      });
+      await editable();
+      fireEvent.click(screen.getByRole('button', { name: 'Text' }));
+      fireEvent.keyDown(drawing(), { key: 'Enter' });
+      const dialog = screen.getByRole('dialog');
+      const field = within(dialog).getByLabelText('Text in English');
+      fireEvent.change(field, { target: { value: 'Lobby' } });
+      const add = within(dialog).getByRole('button', { name: 'Add' });
+      expect(add).toHaveProperty('disabled', false);
+      held = false;
+      await act(() => vi.advanceTimersByTimeAsync(lockRenewMs));
+      await waitFor(() => expect(screen.getByTestId('plan-editor').dataset['editable']).toBe('false'));
+      expect(add).toHaveProperty('disabled', true);
+      expect(field).toHaveProperty('value', 'Lobby');
+      app.unmount();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('SYN-U-286 draws a shape by key, undoes it, and Escape puts the tool away; without a free layer there is none', async () => {
+    const server = planServer(site());
+    const app = await renderPlans(server, '/config/synoptics/p1');
+    await editable();
+    const tool = (name: string) => screen.getByRole('button', { name });
+    await choose('e0');
+    fireEvent.click(tool('Rectangle'));
+    // What was selected is not in the way of what is drawn.
+    expect(await chosen()).toEqual([]);
+    fireEvent.keyDown(drawing(), { key: 'Escape' });
+    expect(tool('Rectangle').getAttribute('aria-pressed')).toBe('false');
+    fireEvent.keyDown(drawing(), { key: 'Enter' });
+    expect((await elements()).options).toHaveLength(2);
+    fireEvent.click(tool('Rectangle'));
+    fireEvent.keyDown(drawing(), { key: 'Enter' });
+    expect((await elements()).options).toHaveLength(3);
+    fireEvent.keyDown(drawing(), { key: 'z', code: 'KeyZ', ctrlKey: true });
+    expect((await elements()).options).toHaveLength(2);
+    app.unmount();
+
+    const locked = { ...planContent('p1', [text(10)]), layers: [{ id: 'l', name: {}, locked: true }] };
+    const other = await renderPlans(planServer({ p1: locked }), '/config/synoptics/p1');
+    await editable();
+    expect(tool('Rectangle')).toHaveProperty('disabled', true);
+    other.unmount();
   });
 
   it('SYN-U-263 what is copied in one plan is pasted into another one, with what it is bound to', async () => {
