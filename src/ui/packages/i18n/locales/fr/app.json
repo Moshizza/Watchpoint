@@ -1454,7 +1454,8 @@
       "health": "État du système",
       "reportTemplates": "Modèles de rapport",
       "licence": "Licence",
-      "notifications": "Notifications"
+      "notifications": "Notifications",
+      "synoptics": "Plans"
     },
     "groups": {
       "integrations": "Intégrations",
@@ -1468,7 +1469,8 @@
       "history": "Brouillons et historique",
       "workstations": "Postes de travail",
       "system": "Système",
-      "reports": "Rapports"
+      "reports": "Rapports",
+      "synoptics": "Plans"
     },
     "home": {
       "title": "Configuration",
@@ -1578,9 +1580,37 @@
     },
     "synoptics": {
       "type": "Plan",
+      "new": "Nouveau plan",
+      "create": "Créer",
+      "copy": "Copier",
+      "copyOf": "Copier {name}",
+      "copyTitle": "Copier un plan",
       "copyName": "{name} (copie)",
+      "deleteOf": "Supprimer {name}",
+      "deleteTitle": "Supprimer le plan ?",
+      "deleteText": "{name} disparaît à la publication du brouillon. D’ici là, vous pouvez le garder.",
+      "export": "Exporter avec les fichiers ({count})",
+      "choose": "Choisir",
+      "chooseOne": "Choisir {name}",
+      "loading": "Chargement des plans…",
+      "none": "Il n’y a pas encore de plan.",
+      "name": "Nom",
+      "kind": "Genre",
+      "location": "Emplacement",
+      "noLocation": "Tout le site",
       "width": "Largeur",
       "height": "Hauteur",
+      "kinds": {
+        "plan": "Plan",
+        "map": "Carte",
+        "diagram": "Schéma",
+        "dashboard": "Tableau de bord"
+      },
+      "nameIn": {
+        "en": "Nom en anglais",
+        "fr": "Nom en français",
+        "ar": "Nom en arabe"
+      },
       "tools": "Outils du plan",
       "undo": "Annuler",
       "redo": "Rétablir",
@@ -1589,6 +1619,8 @@
       "zoomIn": "Zoom avant",
       "zoomOut": "Zoom arrière",
       "fit": "Plan entier",
+      "settings": "Réglages du plan",
+      "apply": "Appliquer",
       "drawing": "Dessin de {name}. Les flèches déplacent la sélection.",
       "side": "Éléments et leur place",
       "elements": "Éléments ({count})",

@@ -6,6 +6,14 @@ import { useDrafts } from '../drafts/DraftProvider.tsx';
 import type { ConfigObjectType, LiveDocument } from '../shared/objectTypes.ts';
 import { planType, readPlanIn, type PlanRead } from './planStore.ts';
 
+/** A published plan in the list (spec SYN §5.2). */
+export interface PlanSummary {
+  readonly id: string;
+  readonly kind: string;
+  readonly name: Text;
+  readonly location?: string | null;
+}
+
 export const planRoute = (id: string) => `/config/synoptics/${encodeURIComponent(id)}`;
 
 /** What the caller may see of a published plan; the whole document is given only through a draft (spec SYN §5.2). */
@@ -28,6 +36,44 @@ export const planObjectType: ConfigObjectType = {
     return name === undefined ? undefined : (name['en'] ?? Object.values(name)[0]);
   },
 };
+
+/** The published plans the caller may open, every page. */
+export function usePlans() {
+  const { api } = useOperation();
+  return useQuery({
+    queryKey: ['config', 'synoptics'],
+    queryFn: async () => {
+      const plans: PlanSummary[] = [];
+      let cursor: string | undefined;
+      do {
+        const { body } = await api.send<{ items: PlanSummary[]; nextCursor?: string | null }>(
+          'GET',
+          `/api/v1/synoptics?limit=200${cursor === undefined ? '' : `&cursor=${encodeURIComponent(cursor)}`}`,
+        );
+        plans.push(...body.items);
+        cursor = body.nextCursor ?? undefined;
+      } while (cursor !== undefined);
+      return plans;
+    },
+  });
+}
+
+/** The plans the active draft holds, by id: a new one is in no other list, a renamed one has its new name. */
+export function useDraftPlans() {
+  const { api, draft } = useDrafts();
+  const entries = (draft?.entries ?? []).filter((e) => e.ref.type === planType && e.operation !== 'delete');
+  return useQuery({
+    queryKey: ['config', 'synoptics', 'draft', draft?.id, entries.map((e) => `${e.entryId} ${e.updatedAt}`)],
+    enabled: draft !== undefined && entries.length > 0,
+    queryFn: async () => {
+      const found = await Promise.all(entries.map((e) => api.getEntry(draft?.id ?? '', e.entryId)));
+      return found.map((entry): PlanSummary => {
+        const { kind, name, location } = (entry.content ?? {}) as Partial<PlanSummary>;
+        return { id: entry.ref.id, kind: kind ?? 'plan', name: name ?? {}, location: location ?? null };
+      });
+    },
+  });
+}
 
 /** Reads a plan for its editor: whole through the active draft, else what the caller sees of the published one. */
 export function usePlanRead(id: string) {

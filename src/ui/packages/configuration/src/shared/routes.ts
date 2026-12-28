@@ -31,6 +31,7 @@ export const configPermissions = {
   workstationsManage: 'admin.workstations.manage',
   auditView: 'admin.audit.view',
   healthView: 'admin.health.view',
+  synopticsView: 'config.synoptics.view',
   licence: 'config.licence',
 } as const;
 
@@ -68,6 +69,7 @@ export const configSections: readonly ConfigSection[] = [
     visible: holds(configPermissions.registryView),
   },
   { id: 'tags', group: 'locationsTags', path: '/config/tags', visible: holds(configPermissions.registryView) },
+  { id: 'synoptics', group: 'synoptics', path: '/config/synoptics', visible: holds(configPermissions.synopticsView) },
   { id: 'alarmRules', group: 'alarms', path: '/config/alarm-rules', visible: holds(configPermissions.alarmsView) },
   { id: 'procedures', group: 'alarms', path: '/config/procedures', visible: holds(configPermissions.alarmsView) },
   {

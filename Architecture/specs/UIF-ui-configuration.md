@@ -67,6 +67,7 @@ packages/configuration/src/
 | Locations and tags | `/config/locations`, `/config/tags` | `config.registry.view` |
 | Alarms | `/config/alarm-rules`, `/config/procedures` | `config.alarms.view` |
 | Notifications (T5.05b) | `/config/notifications` | `config.notifications.view` |
+| Plans (T6.03) | `/config/synoptics` | `config.synoptics.view` |
 | Calendars | `/config/calendars` | `config.calendars.edit` |
 | Users and rights | `/config/users`, `/config/groups`, `/config/directories`, `/config/rights-copy` | `config.users.view` / `config.rights.view` |
 | Sessions | `/config/sessions` | `admin.sessions.view` |

@@ -1454,7 +1454,8 @@
       "health": "System health",
       "reportTemplates": "Report templates",
       "licence": "Licence",
-      "notifications": "Notifications"
+      "notifications": "Notifications",
+      "synoptics": "Plans"
     },
     "groups": {
       "integrations": "Integrations",
@@ -1468,7 +1469,8 @@
       "history": "Drafts and history",
       "workstations": "Workstations",
       "system": "System",
-      "reports": "Reports"
+      "reports": "Reports",
+      "synoptics": "Plans"
     },
     "home": {
       "title": "Configuration",
@@ -1578,9 +1580,37 @@
     },
     "synoptics": {
       "type": "Plan",
+      "new": "New plan",
+      "create": "Create",
+      "copy": "Copy",
+      "copyOf": "Copy {name}",
+      "copyTitle": "Copy a plan",
       "copyName": "{name} (copy)",
+      "deleteOf": "Delete {name}",
+      "deleteTitle": "Delete the plan?",
+      "deleteText": "{name} is gone when the draft is published. Until then you can keep it.",
+      "export": "Export with files ({count})",
+      "choose": "Choose",
+      "chooseOne": "Choose {name}",
+      "loading": "Loading the plans…",
+      "none": "There is no plan yet.",
+      "name": "Name",
+      "kind": "Kind",
+      "location": "Location",
+      "noLocation": "Whole site",
       "width": "Width",
       "height": "Height",
+      "kinds": {
+        "plan": "Plan",
+        "map": "Map",
+        "diagram": "Diagram",
+        "dashboard": "Dashboard"
+      },
+      "nameIn": {
+        "en": "Name in English",
+        "fr": "Name in French",
+        "ar": "Name in Arabic"
+      },
       "tools": "Tools of the plan",
       "undo": "Undo",
       "redo": "Redo",
@@ -1589,6 +1619,8 @@
       "zoomIn": "Zoom in",
       "zoomOut": "Zoom out",
       "fit": "Whole plan",
+      "settings": "Plan settings",
+      "apply": "Apply",
       "drawing": "Drawing of {name}. The arrow keys move what is selected.",
       "side": "Elements and their place",
       "elements": "Elements ({count})",
