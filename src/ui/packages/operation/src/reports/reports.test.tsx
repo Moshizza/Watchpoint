@@ -133,6 +133,24 @@ describe('reports', () => {
     });
   });
 
+  it('RPT-U-056 a report that could not be made says why', async () => {
+    const user = userEvent.setup();
+    await open('/reports/templates/std.alarmStatistics', {
+      'POST /api/v1/reports/runs': () => json({ jobId: 'j1', status: 'running', progress: 0 }, 202),
+      'GET /api/v1/jobs/{id}': () => ({
+        jobId: 'j1',
+        status: 'failed',
+        progress: 40,
+        error: { code: 'reports.render.failed', messageKey: 'reports.render.failed', args: { reason: 'memory' } },
+      }),
+    });
+    await user.selectOptions(await screen.findByLabelText('Period *'), 'previousWeek');
+    await user.click(within(screen.getByTestId('report-locations')).getByRole('searchbox'));
+    await user.click(await screen.findByRole('button', { name: 'Campus / Building B' }));
+    await user.click(screen.getByRole('button', { name: 'Make the report' }));
+    expect(await screen.findByText(/^The report is too large for a PDF/)).toBeTruthy();
+  });
+
   it('RPT-U-056 a needed value that is missing is named, and nothing can be made', async () => {
     const user = userEvent.setup();
     await open('/reports/templates/std.alarmStatistics');

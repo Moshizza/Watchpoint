@@ -20,9 +20,9 @@ internal static class SystemEndpoints
     public static void Map(IEndpointRouteBuilder endpoints)
     {
         var system = endpoints.MapGroup("/api/v1/system").WithTags("System");
-        system.MapGet("/info", Info).AllowAnonymous().WithName("System_GetInfo").WithSummary("Product, version and node facts");
-        system.MapGet("/ca", Ca).AllowAnonymous().WithName("System_GetCa").WithSummary("Site CA certificate (PEM) and SHA-256 fingerprint");
-        system.MapGet("/nodes", Nodes).RequireAuthentication().WithName("System_ListNodes").WithSummary("Nodes of the site for client failover");
+        system.MapGet("/info", Info).AllowAnonymous().Produces<SystemInfoDto>().WithName("System_GetInfo").WithSummary("Product, version and node facts");
+        system.MapGet("/ca", Ca).AllowAnonymous().Produces<CaDto>().WithName("System_GetCa").WithSummary("Site CA certificate (PEM) and SHA-256 fingerprint");
+        system.MapGet("/nodes", Nodes).RequireAuthentication().Produces<IReadOnlyList<NodeDto>>().WithName("System_ListNodes").WithSummary("Nodes of the site for client failover");
 
         var jobs = endpoints.MapGroup("/api/v1/jobs").WithTags("Jobs");
         jobs.MapGet("/{id:guid}", GetJob).RequireAuthentication().Produces<JobDto>().WithName("Jobs_GetJob").WithSummary("Job status, progress and result");

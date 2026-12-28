@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Shouldly;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
@@ -38,6 +39,23 @@ public sealed class JsonShapeTests
     [InlineData("{\"key\":\"z\"}", "{\"key\":null}", "/byKey/*/key: is null, Part says never")]
     public void TST_U_020_Every_difference_is_named_with_its_place(string part, string instead, string expected) =>
         Differences(Good.Replace(part, instead, StringComparison.Ordinal)).ShouldBe(expected.Split('|'));
+
+    [Theory]
+    [InlineData("""{"next":"code","token":"t"}""", "")]
+    [InlineData("""{"key":"x"}""", "")]
+    [InlineData("""{"next":"code","key":"x"}""", "/key: Step does not have it|/token: is missing, Step says always")]
+    [InlineData("""{"token":"t"}""", "/key: is missing, Done says always|/token: Done does not have it")]
+    public void TST_U_020_An_answer_of_several_kinds_is_compared_with_the_kind_it_is(string json, string expected) =>
+        JsonShape.Differences(Encoding.UTF8.GetBytes(json), typeof(Kind), new Dictionary<Type, JsonValueKind>()).ShouldBe(expected.Split('|', StringSplitOptions.RemoveEmptyEntries));
+
+    [JsonPolymorphic(TypeDiscriminatorPropertyName = "next")]
+    [JsonDerivedType(typeof(Done))]
+    [JsonDerivedType(typeof(Step), "code")]
+    private abstract record Kind;
+
+    private sealed record Done(string Key) : Kind;
+
+    private sealed record Step(string Token) : Kind;
 
     private static IReadOnlyList<string> Differences(string json) => JsonShape.Differences(Encoding.UTF8.GetBytes(json), typeof(Whole),
         new Dictionary<Type, JsonValueKind> { [typeof(TextVersion)] = JsonValueKind.String, [typeof(AnySchema)] = JsonValueKind.Object });

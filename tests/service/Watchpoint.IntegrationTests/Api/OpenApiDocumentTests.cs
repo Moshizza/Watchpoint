@@ -55,9 +55,9 @@ public sealed class OpenApiDocumentTests
         var silent = operations.Where(o => !o.Value).Select(o => o.Key).ToHashSet(StringComparer.Ordinal);
 
         operations.Count.ShouldBeGreaterThan(300);
-        silent.Where(o => !AnswersToName.Never.ContainsKey(o) && !AnswersToName.NotYet.Contains(o))
+        silent.Where(o => !AnswersToName.Never.ContainsKey(o))
             .ShouldBeEmpty("the interface cannot know what these answer (API §5.7): add .Produces<T>() for every good answer, .Produces(204) for one without a body");
-        AnswersToName.Never.Keys.Concat(AnswersToName.NotYet).Where(o => !silent.Contains(o))
+        AnswersToName.Never.Keys.Where(o => !silent.Contains(o))
             .ShouldBeEmpty("these name their answer now: take them out of AnswersToName");
     }
 

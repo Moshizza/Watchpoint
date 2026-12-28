@@ -1,4 +1,3 @@
-import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
 import { useOperation } from '@watchpoint/operation';
 import { num, pictureSize } from '@watchpoint/operation/synoptics';
@@ -185,11 +184,6 @@ export function BackgroundDialog(props: {
   );
   const scaled = num(canvas['scaleMetersPerUnit'], 0) > 0;
   const scale = scaleUnder(props.document, size, asPicture);
-  // The error of a job says no numbers, which its text would need.
-  const fromJob =
-    error instanceof ApiError &&
-    error.code.startsWith('synoptics.background.') &&
-    Object.keys(error.args ?? {}).length === 0;
   const kept = file === undefined && now !== null && now !== undefined;
   return (
     <AddDialog
@@ -244,10 +238,6 @@ export function BackgroundDialog(props: {
       {isPdf ? <PdfPage of={pdf} disabled={work !== undefined} /> : null}
       {error === undefined ? null : error instanceof PdfError ? (
         <p role="alert">{t(`config.synoptics.background.pdf.${error.problem}`)}</p>
-      ) : fromJob ? (
-        <p role="alert" className="text-wp-state-alarm-fg">
-          {t('config.synoptics.background.notMade')}
-        </p>
       ) : (
         <PageError error={error} />
       )}

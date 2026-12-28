@@ -119,7 +119,9 @@ function ReportForm({ template }: { template: ReportTemplate }) {
         ) : null}
       </div>
       {start.error ? <Problem>{errorText(start.error)}</Problem> : null}
-      {job?.status === 'failed' ? <Problem>{problem(job.error?.code ?? 'common.internal')}</Problem> : null}
+      {job?.status === 'failed' ? (
+        <Problem>{problem(job.error?.code ?? 'common.internal', job.error?.args)}</Problem>
+      ) : null}
       {job?.status === 'succeeded' && job.result != null ? <MadeReport run={job.result.run} /> : null}
       {preview.isPending ? (
         <span role="status" className="text-sm">

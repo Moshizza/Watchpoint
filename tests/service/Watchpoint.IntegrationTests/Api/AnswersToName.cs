@@ -7,56 +7,19 @@ internal static class AnswersToName
     public static readonly IReadOnlyDictionary<string, string> Never = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["Audit_Export"] = "a CSV file",
+        ["Auth_OidcCallback"] = "a redirect to the client",
+        ["Auth_StartOidc"] = "a redirect to the provider",
         ["Config_Export"] = "a JSON file, or a ZIP when the documents use files",
         ["Config_ExportTable"] = "a CSV or XLSX file",
         ["Connections_DownloadProtocolTrace"] = "a text file",
         ["Events_ExportFile"] = "a file of the chosen format",
         ["Files_Download"] = "the file itself",
+        ["Health_DownloadBundle"] = "a ZIP file",
+        ["Licensing_RequestFile"] = "a file to send to the portal",
         ["Packages_GetPackageDocument"] = "a Markdown file",
         ["Privacy_ExportFile"] = "a JSON file about one person",
         ["Synoptics_Thumbnail"] = "a PNG image",
         ["Synoptics_Tile"] = "a PNG image",
         ["Types_GetSymbol"] = "an SVG image",
     };
-
-    /// <summary>
-    /// Operations that do not name their answer yet (T1.27, #829), by area. The list only gets shorter: a new operation names its answer, and one that
-    /// does is taken out.
-    /// </summary>
-    public static IReadOnlySet<string> NotYet { get; } = Read("""
-        Auth: BeginStepUpWebAuthn BeginTotpEnrolment ChangePassword ConfirmTotpEnrolment DesktopSignIn ExchangeOidc GetMe ListOidcProviders
-            OidcCallback RefreshTokens SignIn SignOut StartOidc StepUp VerifyMfa
-        Cluster: GetCluster ListLeases ListPublicNodes
-        Health: AcknowledgeLogReplacement BuildBundle DownloadBundle Get GetBundle GetThresholds ItemHistory PreviewBundle PutThresholds
-            Recommendations
-        IdentityProviders: Create Delete Get List Test Update
-        Licensing: CloseRequest Import Licences RequestFile SubmitRequest
-        Maintenance: End Extend History ListActive PreviewImpact Start Status
-        Rights: BeyondGiver Drift Effective GetGrants ListPermissions MyPermissions PutGrants
-        RightsCopy: Apply Compare History Preview ReapplyPreview Undo
-        Sessions: ListSessions RevokeSession
-        System: GetCa GetInfo ListNodes
-        UserGroups: Bulk Create Delete Get List Patch
-        Users: CreateUser DeleteUser GetLockout GetUser ListUsers ResetMfa ResetPassword Unlock UpdateUser
-        Workstations: CreateEnrolmentCode Enroll KioskExitCheck ListWorkstations RevokeWorkstation
-        """);
-
-    private static HashSet<string> Read(string text)
-    {
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        var area = string.Empty;
-        foreach (var word in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-        {
-            if (word.EndsWith(':'))
-            {
-                area = word[..^1];
-            }
-            else
-            {
-                names.Add($"{area}_{word}");
-            }
-        }
-
-        return names;
-    }
 }

@@ -88,8 +88,8 @@ public static class LicensingEndpoints
             await using var db = await factory.CreateDbContextAsync(http.RequestAborted).ConfigureAwait(false);
             var rows = await db.Licences.Select(l => new AcceptedLicenceDto(l.Id, l.LicenceId, l.Version, l.ImportedAt, l.ImportedBy, l.Current))
                 .ToListAsync(http.RequestAborted).ConfigureAwait(false);
-            return ApiResults.Ok(new { items = rows.OrderByDescending(l => l.ImportedAt).ToList() });
-        }).RequirePermission(Permission).ConfigurationEndpoint().WithName("Licensing_Licences").WithSummary("Licence history");
+            return ApiResults.Items(rows.OrderByDescending(l => l.ImportedAt));
+        }).RequirePermission(Permission).ConfigurationEndpoint().Produces<ItemsDto<AcceptedLicenceDto>>().WithName("Licensing_Licences").WithSummary("Licence history");
 
         group.MapPost("licence", async (ImportLicenceBody body, HttpContext http, [FromServices] LicenceImporter importer,
             [FromServices] ILicenceStepUp stepUp) =>
@@ -110,7 +110,7 @@ public static class LicensingEndpoints
             var result = await importer.ImportAsync(body.Licence, user.UserId, http.RequestAborted).ConfigureAwait(false);
             return HttpResults.From(result, imported => ApiResults.Ok(imported));
         }).RequirePermission(Permission).ConfigurationEndpoint().WithMetadata(new RequestSizeLimitAttribute(MaxImportBytes))
-            .WithName("Licensing_Import").WithSummary("Import a licence (step-up)");
+            .Produces<ImportedLicence>().WithName("Licensing_Import").WithSummary("Import a licence (step-up)");
 
         group.MapPost("requests", async (LicenceRequestBody body, HttpContext http, [FromServices] LicenceRequests requests) =>
         {
@@ -159,13 +159,13 @@ public static class LicensingEndpoints
             var sent = await online.SubmitAsync(id, body.Sha256, user.UserId, http.RequestAborted).ConfigureAwait(false);
             return sent.IsSuccess ? Results.NoContent() : HttpResults.Problem(sent.Error);
         }).RequirePermission(Permission).ConfigurationEndpoint().WithMetadata(new RequestSizeLimitAttribute(MaxRequestBytes))
-            .WithName("Licensing_SubmitRequest").WithSummary("Send a previewed request to the portal (step-up)");
+            .Produces(StatusCodes.Status204NoContent).WithName("Licensing_SubmitRequest").WithSummary("Send a previewed request to the portal (step-up)");
 
         group.MapPost("requests/{id:guid}/close", async Task<IResult> (Guid id, HttpContext http, [FromServices] OnlineRequests online) =>
         {
             var closed = await online.StopWaitingAsync(id, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false);
             return closed.IsSuccess ? Results.NoContent() : HttpResults.Problem(closed.Error);
-        }).RequirePermission(Permission).ConfigurationEndpoint().WithName("Licensing_CloseRequest")
+        }).RequirePermission(Permission).ConfigurationEndpoint().Produces(StatusCodes.Status204NoContent).WithName("Licensing_CloseRequest")
             .WithSummary("Stop waiting for the portal's answer");
 
         // Optional to the binder, so that who may not call it is told that, and not that the draft is missing.
