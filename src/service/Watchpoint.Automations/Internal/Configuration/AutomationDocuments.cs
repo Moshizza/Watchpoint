@@ -71,7 +71,8 @@ internal sealed class AutomationDocuments(IAutomationStore store, FlowCompiler c
         }
 
         var live = draft.IsRollback ? null : await store.FindAsync(entry.Ref.Id, ct).ConfigureAwait(false);
-        var compilation = Compile(entry.Ref.Id, content, draft, draft.IsRollback ? FlowCompiler.Stored : live is null ? null : compiler.Compile(live.Id, Of(live).Content, _ => true, FlowCompiler.Stored).Unchecked.Contains);
+        var published = live is null ? null : compiler.Compile(live.Id, Of(live).Content, _ => true, FlowCompiler.Stored);
+        var compilation = Compile(entry.Ref.Id, content, draft, draft.IsRollback ? FlowCompiler.Stored : published is null ? null : published.Unchecked.Contains);
         List<Problem> problems = [.. compilation.Problems];
         if (AutomationReader.KeyOf(content) is { } key && await KeyTakenAsync(entry.Ref.Id, key, draft, ct).ConfigureAwait(false))
         {
@@ -82,6 +83,11 @@ internal sealed class AutomationDocuments(IAutomationStore store, FlowCompiler c
         {
             var others = await OthersAsync(automation, draft, ct).ConfigureAwait(false);
             problems.AddRange(identities.Check(automation, draft.Actor).Problems);
+            if (!draft.IsRollback && identities.Reserved(automation, published?.Automation?.Identity) is { } reserved)
+            {
+                problems.Add(reserved);
+            }
+
             problems.AddRange(AutomationCalls.Check(compilation, others.Find));
             problems.AddRange(identities.CheckCalls(automation, others.Find));
             if (others.NamedBy(automation.Id).Where(c => others.Find(AutomationId.From(c.Id))!.Enabled && !AutomationCalls.Fits(Compile(c.Id, c.Content, draft, FlowCompiler.Stored), automation)).ToList() is { Count: > 0 } broken)

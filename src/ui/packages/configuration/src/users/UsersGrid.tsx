@@ -9,10 +9,10 @@ import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { BeyondGiverSection } from './BeyondGiver.tsx';
+import { NewScriptUser } from './NewScriptUser.tsx';
 import { useAllUsers, useGroupRecords, usersKeys } from './queries.ts';
 import {
   isProtectedAccount,
-  isTemplate,
   useIsAdministrator,
   useUsersApi,
   validityState,
@@ -270,7 +270,7 @@ export function UsersPage() {
   const timeZone = useUserTimeZone();
   const view = usePermission(configPermissions.usersView).allowed;
   const edit = usePermission(usersEdit).allowed;
-  const reapply = usePermission('config.rights.edit').allowed;
+  const editRights = usePermission('config.rights.edit').allowed;
   const rights = usePermission(configPermissions.rightsView).allowed;
   const users = useAllUsers();
   const groups = useGroupRecords().data ?? [];
@@ -289,6 +289,7 @@ export function UsersPage() {
   const [driftStatus, setDriftStatus] = useState('');
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [bulk, setBulk] = useState<'selection' | 'group' | undefined>(undefined);
+  const [creating, setCreating] = useState(false);
   const filterIds = { text: useId(), group: useId(), kind: useId(), drift: useId() };
   const [now] = useState(() => new Date());
   const shown = all.filter((user) => {
@@ -345,6 +346,17 @@ export function UsersPage() {
       toolbar={
         edit ? (
           <div className="flex items-center gap-2">
+            {editRights ? (
+              <button
+                type="button"
+                className={buttonClass}
+                onClick={() => {
+                  setCreating(true);
+                }}
+              >
+                {t('config.users.script.new')}
+              </button>
+            ) : null}
             <span className="text-sm" data-testid="users-selection">
               {t('config.users.grid.selected', { count: selection.length })}
             </span>
@@ -371,6 +383,13 @@ export function UsersPage() {
         ) : null
       }
     >
+      {creating ? (
+        <NewScriptUser
+          onClose={() => {
+            setCreating(false);
+          }}
+        />
+      ) : null}
       <div className="flex flex-wrap items-end gap-3 text-sm" data-testid="users-filters">
         <div className="flex flex-col gap-1">
           <label htmlFor={filterIds.text}>{t('config.users.grid.search')}</label>
@@ -415,6 +434,7 @@ export function UsersPage() {
             <option value="">{t('config.users.grid.any')}</option>
             <option value="person">{t('config.users.kind.person')}</option>
             <option value="template">{t('config.users.kind.template')}</option>
+            <option value="script">{t('config.users.kind.script')}</option>
           </select>
         </div>
         <div className="flex flex-col gap-1">
@@ -485,7 +505,7 @@ export function UsersPage() {
                 <td>
                   <bdi>{user.login}</bdi>
                 </td>
-                <td>{t(`config.users.kind.${isTemplate(user) ? 'template' : 'person'}`)}</td>
+                <td>{t(`config.users.kind.${user.kind}`)}</td>
                 <td>
                   {groups
                     .filter((g) => g.members.includes(user.id))
@@ -499,7 +519,7 @@ export function UsersPage() {
                 <td>
                   <DriftBadge
                     drift={userDrift}
-                    canReapply={reapply}
+                    canReapply={editRights}
                     {...(userDrift?.template === null || userDrift === undefined
                       ? {}
                       : { templateName: names.get(userDrift.template) ?? userDrift.template })}

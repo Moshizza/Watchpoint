@@ -18,6 +18,8 @@ internal static class UserEndpoints
 {
     public const string UsersEdit = "config.users.edit";
 
+    private static readonly PermissionCode _rightsEdit = PermissionCode.FromTrusted("config.rights.edit");
+
     private const string Origin = "api";
 
     public static void Map(IEndpointRouteBuilder endpoints)
@@ -127,6 +129,30 @@ internal static class UserEndpoints
             return HttpResults.Problem(CommonErrors.ValidationFailed(fields));
         }
 
+        // A script user is there to hold rights: making one takes both. It never signs in, so there is nothing to sign in with (U2).
+        if (update.Kind == UserKind.Script)
+        {
+            if (!await http.CurrentUser().HasPermissionAsync(_rightsEdit, http.RequestAborted).ConfigureAwait(false))
+            {
+                return HttpResults.Problem(CommonErrors.Forbidden(_rightsEdit));
+            }
+
+            if (password is not null)
+            {
+                fields.Add(FieldError.Create("/password", CommonErrorCodes.ValueNotAllowed));
+            }
+
+            if (update.AuthSource is not (null or AuthSource.None))
+            {
+                fields.Add(FieldError.Create("/authSource", CommonErrorCodes.ValueNotAllowed));
+            }
+
+            if (fields.Count > 0)
+            {
+                return HttpResults.Problem(CommonErrors.ValidationFailed(fields));
+            }
+        }
+
         var created = new NewUser(login!, displayName!, update.Email, update.Phone, update.Language ?? "en", update.TimeZone, update.Kind ?? UserKind.Person,
             update.Enabled ?? true, update.Administrator ?? false, update.AuthSource ?? AuthSource.Local, update.ExternalId, update.ExternalProvider,
             update.ValidFrom, update.ValidUntil, update.AllowedClients, update.AllowedWorkstations, update.SessionPolicy, update.Mfa ?? MfaPolicy.Inherit,
@@ -230,7 +256,7 @@ internal static class UserEndpoints
                 fields.Add(FieldError.Create("/timeZone", CommonErrorCodes.ValueNotAllowed));
             }
 
-            var kind = Enum<UserKind>("kind", UserKind.Person, UserKind.Template);
+            var kind = Enum<UserKind>("kind", creating ? [UserKind.Person, UserKind.Template, UserKind.Script] : [UserKind.Person, UserKind.Template]);
             var enabled = Bool("enabled");
             var administrator = Bool("administrator");
             var authSource = Enum<AuthSource>("authSource", AuthSource.Local, AuthSource.Directory, AuthSource.Oidc, AuthSource.None);

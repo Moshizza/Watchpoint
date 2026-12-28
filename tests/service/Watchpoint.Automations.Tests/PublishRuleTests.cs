@@ -122,6 +122,26 @@ public sealed class PublishRuleTests : IDisposable
     }
 
     [Fact]
+    public async Task AUT_U_187_A_script_user_of_Watchpoint_itself_cannot_be_chosen_but_a_published_automation_that_has_it_goes_on()
+    {
+        var builtIn = _h.Users.Add(BuiltInUsers.AlarmActions, UserKind.Script);
+        JsonObject With(bool enabled) => _h.Document(d => (d["identity"], d["enabled"]) = (builtIn.Value.ToString(), enabled));
+        async Task<List<object?>> ReasonsAsync(JsonObject document, AutomationId? id = null) =>
+            [.. (await _h.Documents.ValidateAsync(Harness.Entry(document, id: id?.Value), new Harness.View(_h.Alice), TestContext.Current.CancellationToken)).Where(p => p is { Code: AutomationErrors.IdentityUnusable, Severity: ProblemSeverity.Error }).Select(p => p.Args["reason"])];
+
+        _h.Identities.ScriptUsers().Select(u => u.Id).ShouldBe([_h.Robot]);
+        // Switched off too: else it could be switched on in a second step.
+        (await ReasonsAsync(With(enabled: true))).ShouldBe(["reserved"]);
+        (await ReasonsAsync(With(enabled: false))).ShouldBe(["reserved"]);
+
+        var id = await _h.PublishAsync(_h.Document());
+        (await ReasonsAsync(With(enabled: true), id)).ShouldBe(["reserved"]);
+        await _h.PublishAsync(With(enabled: true), id);
+        (await ReasonsAsync(With(enabled: true), id)).ShouldBeEmpty();
+        (await ReasonsAsync(With(enabled: false), id)).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task AUT_U_185_A_command_that_names_no_devices_is_refused_instead_of_going_to_all()
     {
         JsonObject Doors(string selector) => _h.Document(d => Node(d, 0)["target"] = Json($$"""{"selector":{{selector}}}"""));

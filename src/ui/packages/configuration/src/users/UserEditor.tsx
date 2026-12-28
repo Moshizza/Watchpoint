@@ -9,13 +9,16 @@ import { useGroupRecords, usersKeys } from './queries.ts';
 import { SessionsTable } from '../system/SessionsGrid.tsx';
 import { EffectiveRightsInspector, RightsEditor } from './RightsEditor.tsx';
 import { AuditTab, IdentityTab, SecurityTab } from './UserTabs.tsx';
-import { isTemplate, useUsersApi, type UserRecord } from './usersApi.ts';
+import { isScript, isTemplate, useUsersApi, type UserRecord } from './usersApi.ts';
 
 export const rightsEdit = 'config.rights.edit';
 
-/** Tabs of the user editor (UIF §10); templates have no security tab. */
+/** Tabs of the user editor (UIF §10); templates have no security tab, and who never signs in no sessions either. */
 export function userTabs(user: Pick<UserRecord, 'kind'> | undefined): string[] {
   const tabs = ['identity', 'security', 'groups', 'rights', 'sessions', 'audit'];
+  if (user !== undefined && isScript(user)) {
+    return tabs.filter((tab) => tab !== 'security' && tab !== 'sessions');
+  }
   return user !== undefined && isTemplate(user) ? tabs.filter((tab) => tab !== 'security') : tabs;
 }
 
@@ -75,6 +78,10 @@ export function UserEditor() {
         user.data !== undefined && isTemplate(user.data) ? (
           <span className="rounded bg-wp-accent/15 px-2 py-0.5 text-xs" data-testid="template-chip">
             {t('config.users.template')}
+          </span>
+        ) : user.data !== undefined && isScript(user.data) ? (
+          <span className="rounded bg-wp-accent/15 px-2 py-0.5 text-xs" data-testid="script-chip">
+            {t('config.users.script.chip')}
           </span>
         ) : null
       }

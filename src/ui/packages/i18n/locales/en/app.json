@@ -2111,6 +2111,16 @@
     },
     "users": {
       "template": "Template",
+      "script": {
+        "chip": "Script user",
+        "new": "New script user…",
+        "hint": "Automations act with the rights of a script user. Nobody can sign in with it. Give it its rights after you have created it.",
+        "name": "Name",
+        "login": "Login",
+        "loginHint": "Letters, digits, dots, hyphens and underscores. It names the user in the log and cannot be changed.",
+        "cancel": "Cancel",
+        "create": "Create"
+      },
       "clientKinds": {
         "desktop": "Desktop",
         "web": "Web",
@@ -4128,7 +4138,8 @@
       "identity": {
         "hint": "The steps act with the rights of this user, not with yours and not with those of who starts it.",
         "user": "Script user",
-        "unusable": "{name} (cannot be used now)"
+        "unusable": "{name} (cannot be used now)",
+        "other": "A user that cannot be chosen here"
       },
       "list": {
         "new": "New automation",
