@@ -38,7 +38,8 @@ internal static class AutomationTemplates
 /// <param name="Asks">What is asked, in this order. The name and the script user are asked for each template.</param>
 /// <param name="Document">
 /// The document. A text <c>${name}</c> stands for the answer as it is, and within a longer text for its characters; <c>{ "$text": … }</c> is a text in the language of
-/// whoever makes the automation. <c>${identity}</c> is the script user.
+/// whoever makes the automation; <c>{ "$kinds": { of, conditions } }</c> is the condition for the capability the chosen devices have, and for several kinds of devices each condition
+/// behind <c>has(device.capability)</c>: a condition for a capability no chosen device has would be refused. <c>${identity}</c> is the script user.
 /// </param>
 internal sealed record AutomationTemplate(string Key, LocalizedName Name, LocalizedName Description, IReadOnlyList<LocalizedName> Notes, IReadOnlyList<TemplateAsk> Asks, JsonElement Document);
 

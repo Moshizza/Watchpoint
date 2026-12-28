@@ -102,7 +102,15 @@
       "scope": {
         "devices": "${contacts}"
       },
-      "condition": "(has(device.binaryValue) && device.binaryValue.value == true) || (has(device.zoneInput) && device.zoneInput.state == 'active')"
+      "condition": {
+        "$kinds": {
+          "of": "contacts",
+          "conditions": {
+            "binaryValue": "device.binaryValue.value == true",
+            "zoneInput": "device.zoneInput.state == 'active'"
+          }
+        }
+      }
     },
     "concurrency": {
       "policy": "queue"

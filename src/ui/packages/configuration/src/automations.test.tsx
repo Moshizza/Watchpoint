@@ -1342,33 +1342,49 @@ describe('the templates', () => {
 
   it('AUT-U-077 fills every gap, in the language of the person, and nothing when an answer is missing', () => {
     expect(templates).toHaveLength(5);
+    const both = { contacts: new Set(['binaryValue', 'zoneInput']) };
     for (const template of templates) {
       const answers = { ...Object.fromEntries(template.asks.map((ask) => [ask.name, answer(ask)])), identity: 'robot' };
       expect(missingAnswers(template, answers)).toEqual([]);
-      const written = JSON.stringify(fillTemplate(template, answers, 'fr'));
+      const written = JSON.stringify(fillTemplate(template, answers, both, 'fr'));
       expect(written).not.toMatch(/\$\{|\$text/);
       for (const ask of template.asks) {
         const without = { ...answers, [ask.name]: undefined };
         if (ask.optional) {
-          expect(fillTemplate(template, without, 'en')).not.toHaveProperty(ask.name);
+          expect(fillTemplate(template, without, both, 'en')).not.toHaveProperty(ask.name);
         } else {
           expect(missingAnswers(template, without)).toEqual([ask]);
-          expect(() => fillTemplate(template, without, 'en')).toThrow('no answer');
+          expect(() => fillTemplate(template, without, both, 'en')).toThrow('no answer');
         }
       }
     }
+    // The condition follows what the chosen contacts can do; with both kinds each part asks first.
+    const fire = templates[1] as AutomationTemplate;
+    const given = { ...Object.fromEntries(fire.asks.map((ask) => [ask.name, answer(ask)])), identity: 'robot' };
+    const condition = (...kinds: string[]) =>
+      (fillTemplate(fire, given, { contacts: new Set(kinds) }, 'en')['trigger'] as Record<string, unknown>)[
+        'condition'
+      ];
+    expect(condition('zoneInput', 'tamper')).toBe("device.zoneInput.state == 'active'");
+    expect(condition('binaryValue')).toBe('device.binaryValue.value == true');
+    expect(condition('zoneInput', 'binaryValue')).toBe(
+      "(has(device.binaryValue) && device.binaryValue.value == true) || (has(device.zoneInput) && device.zoneInput.state == 'active')",
+    );
+    expect(() => condition('tamper')).toThrow('no condition');
     const first = templates[0] as AutomationTemplate;
     expect(missingAnswers(first, { location: 'bldg', confirmers: { groups: [] }, people: {} })).toHaveLength(2);
     const park = templates.find((template) => template.key === 'car-park-full') as AutomationTemplate;
     const count = { counters: ['d1'], people: { users: ['u1'] } };
     expect(missingAnswers(park, { ...count, places: 0 }).map((ask) => ask.name)).toEqual(['places']);
-    expect(fillTemplate(park, { ...count, places: 120, identity: 'robot' }, 'en')['trigger']).toMatchObject({
+    expect(fillTemplate(park, { ...count, places: 120, identity: 'robot' }, {}, 'en')['trigger']).toMatchObject({
       condition: 'device.measurement.value >= 120',
     });
   });
 
   it('AUT-U-077 the fire template asks whether it protects lives, and makes an automation that is switched off', async () => {
-    const { h, checked, user, form } = await wizard('Fire: open the doors');
+    const { h, checked, user, form } = await wizard('Fire: open the doors', {
+      routes: { 'GET /api/v1/types/{id}/versions/{version}': () => ({ ...lockType, capabilities: { zoneInput: {} } }) },
+    });
     const page = screen.getByTestId('template-form');
     expect(plain(page.textContent)).toContain('does not replace the wired release');
     expect(plain(page.textContent)).toContain('a lockdown that is confirmed after a fire');
@@ -1404,6 +1420,7 @@ describe('the templates', () => {
     expect(sent(h).content).toEqual(checked[0]?.['document']);
     expect(sent(h).content).toMatchObject({
       key: 'fire-doors',
+      trigger: { condition: "device.zoneInput.state == 'active'", scope: { devices: ['d1'] } },
       name: { default: 'Fire: open the doors' },
       enabled: false,
       safety: true,

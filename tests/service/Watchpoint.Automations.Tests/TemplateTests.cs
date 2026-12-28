@@ -15,6 +15,9 @@ public sealed partial class TemplateTests : IDisposable
 
     private readonly Harness _h = new();
 
+    /// <summary>The capability each device was chosen for.</summary>
+    private readonly Dictionary<string, string[]> _kinds = [];
+
     public void Dispose() => _h.Dispose();
 
     public static TheoryData<string> Keys => [.. AutomationTemplates.All.Select(t => t.Key)];
@@ -25,13 +28,20 @@ public sealed partial class TemplateTests : IDisposable
     private JsonNode Answer(TemplateAsk ask) => ask.Kind switch
     {
         "location" => _h.BuildingA.Value.ToString(),
-        "devices" => new JsonArray([.. ask.Capabilities!.Select(c => (JsonNode)_h.Registry.Add(TypeWith(c), _h.BuildingA).Value.ToString())]),
+        "devices" => new JsonArray([.. ask.Capabilities!.Select(DeviceWith)]),
         "people" or "audience" => new JsonObject { ["groups"] = new JsonArray(Guid.NewGuid().ToString()) },
         "timeOfDay" or "duration" => ask.Default.ShouldNotBeNull(),
         "number" => 120,
         "yesNo" => false,
         _ => throw new InvalidOperationException($"No answer to {ask.Kind}."),
     };
+
+    private JsonNode DeviceWith(string capability)
+    {
+        var id = _h.Registry.Add(TypeWith(capability), _h.BuildingA).Value.ToString();
+        _kinds[id] = [capability];
+        return id;
+    }
 
     private static string TypeWith(string capability) => capability switch
     {
@@ -54,12 +64,16 @@ public sealed partial class TemplateTests : IDisposable
         return document;
     }
 
-    private static JsonNode Fill(JsonNode node, Dictionary<string, JsonNode> answers, string? language)
+    private JsonNode Fill(JsonNode node, Dictionary<string, JsonNode> answers, string? language)
     {
         switch (node)
         {
             case JsonObject o when o.TryGetPropertyValue("$text", out var text):
                 return Fill((language is null ? text!["default"] : text!["translations"]![language])!.DeepClone(), answers, language);
+            case JsonObject o when o.TryGetPropertyValue("$kinds", out var kinds):
+                var chosen = answers[(string)kinds!["of"]!].AsArray().SelectMany(d => _kinds[(string)d!]).ToHashSet();
+                var parts = kinds["conditions"]!.AsObject().Where(c => chosen.Contains(c.Key)).Select(c => (Capability: c.Key, Condition: (string)c.Value!)).ToList();
+                return parts.Count == 1 ? parts[0].Condition : string.Join(" || ", parts.Select(c => $"(has(device.{c.Capability}) && {c.Condition})"));
             case JsonObject o:
                 return new JsonObject(o.Select(m => KeyValuePair.Create(m.Key, (JsonNode?)Fill(m.Value!, answers, language))));
             case JsonArray a:
@@ -136,6 +150,18 @@ public sealed partial class TemplateTests : IDisposable
         release.CommandPath.Value.ShouldBe("doorMode.setMode");
         ways[1].Steps.ShouldHaveSingleItem().ShouldBeOfType<Step.Notify>().ContinueOnFailure.ShouldBe(true);
         ways.SelectMany(w => w.Steps).ShouldNotContain(s => s is Step.AskOperator);
+    }
+
+    [Theory]
+    [InlineData("device.binaryValue.value == true", "binaryValue")]
+    [InlineData("device.zoneInput.state == 'active'", "zoneInput")]
+    [InlineData("(has(device.binaryValue) && device.binaryValue.value == true) || (has(device.zoneInput) && device.zoneInput.state == 'active')", "zoneInput", "binaryValue")]
+    public void AUT_U_076_The_fire_template_works_with_each_kind_of_contact_and_with_both(string condition, params string[] kinds)
+    {
+        var document = Fill(Find("fire-doors"), change: a => a["contacts"] = new JsonArray([.. kinds.Select(DeviceWith)]));
+
+        ((string?)document["trigger"]!["condition"]).ShouldBe(condition);
+        _h.Compile(document).Problems.Lines().ShouldBeEmpty();
     }
 
     [Theory]

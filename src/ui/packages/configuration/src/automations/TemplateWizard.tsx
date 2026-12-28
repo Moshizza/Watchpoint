@@ -8,7 +8,8 @@ import { DevicePick } from '../alarms/ScopeBuilder.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { useObjectSave } from '../forms/useDraftObject.ts';
 import { fieldClass, LocationSelect } from '../registry/fields.tsx';
-import { useNameText } from '../registry/queries.ts';
+import { useNameText, useRegistryApi } from '../registry/queries.ts';
+import { useAlarmApi } from '../alarms/queries.ts';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import { usePermission } from '../shared/usePermission.ts';
@@ -21,6 +22,7 @@ import {
   fillTemplate,
   firstAnswers,
   freeKey,
+  kindsAsked,
   missingAnswers,
   type Answers,
   type AutomationTemplate,
@@ -166,6 +168,25 @@ function AskField(props: { ask: TemplateAsk; value: unknown; onChange(value: unk
   }
 }
 
+/** Makes the document: what the chosen devices can do decides a condition, so their types are read first. */
+function useFill(template: AutomationTemplate) {
+  const registry = useRegistryApi();
+  const alarms = useAlarmApi();
+  const { culture } = useCulture();
+  return async (answers: Answers): Promise<AutomationDocument> => {
+    const capabilities: Record<string, ReadonlySet<string>> = {};
+    for (const ask of kindsAsked(template.document)) {
+      const devices = await Promise.all(((answers[ask] ?? []) as string[]).map((id) => registry.device(id)));
+      const types = new Map(devices.map(({ type }) => [`${type.id}@${String(type.version)}`, type]));
+      const definitions = await Promise.all(
+        [...types.values()].map((type) => alarms.typeDefinition({ id: type.id, version: String(type.version) })),
+      );
+      capabilities[ask] = new Set(definitions.flatMap((definition) => Object.keys(definition.capabilities)));
+    }
+    return fillTemplate(template, answers, capabilities, culture.split('-')[0] ?? 'en');
+  };
+}
+
 /** What the service says of the automation as if it were switched on: also which right its script user lacks. */
 function useCheck(id: string) {
   const { api } = useOperation();
@@ -195,7 +216,6 @@ function useCheck(id: string) {
 
 function TemplateForm(props: { template: AutomationTemplate; onBack(): void }) {
   const t = useT('app');
-  const { culture } = useCulture();
   const nameText = useNameText();
   const errorText = useErrorText();
   const { navigate } = useTabs();
@@ -211,31 +231,43 @@ function TemplateForm(props: { template: AutomationTemplate; onBack(): void }) {
   const [identity, setIdentity] = useState('');
   const [document, setDocument] = useState<AutomationDocument | undefined>(undefined);
   const [failure, setFailure] = useState<unknown>(undefined);
-  const saving = useRef(false);
+  const busy = useRef(false);
+  const fill = useFill(template);
 
   const missing = [
     ...(name.trim() === '' ? [t('config.automations.templates.name')] : []),
     ...(identity === '' ? [t('config.automations.templates.identity')] : []),
     ...missingAnswers(template, answers).map((ask) => nameText(ask.label)),
   ];
-  const look = () => {
-    const filled: AutomationDocument = {
-      key: freeKey(
-        template.key,
-        list.map((one) => textOf(one.document['key'])),
-      ),
-      name: { default: name.trim(), translations: {} },
-      ...fillTemplate(template, { ...answers, identity }, culture.split('-')[0] ?? 'en'),
-      enabled: false,
-    };
-    setDocument(filled);
-    check.mutate(filled);
-  };
-  const make = async () => {
-    if (saving.current || document === undefined) {
+  const look = async () => {
+    if (busy.current) {
       return;
     }
-    saving.current = true;
+    busy.current = true;
+    setFailure(undefined);
+    try {
+      const filled: AutomationDocument = {
+        key: freeKey(
+          template.key,
+          list.map((one) => textOf(one.document['key'])),
+        ),
+        name: { default: name.trim(), translations: {} },
+        ...(await fill({ ...answers, identity })),
+        enabled: false,
+      };
+      setDocument(filled);
+      check.mutate(filled);
+    } catch (problem) {
+      setFailure(problem);
+    } finally {
+      busy.current = false;
+    }
+  };
+  const make = async () => {
+    if (busy.current || document === undefined) {
+      return;
+    }
+    busy.current = true;
     setFailure(undefined);
     try {
       await save(document, 'create', undefined);
@@ -243,7 +275,7 @@ function TemplateForm(props: { template: AutomationTemplate; onBack(): void }) {
     } catch (problem) {
       setFailure(problem);
     } finally {
-      saving.current = false;
+      busy.current = false;
     }
   };
 
@@ -267,6 +299,7 @@ function TemplateForm(props: { template: AutomationTemplate; onBack(): void }) {
         </section>
       )}
       <p className="text-wp-text-muted">{t('config.automations.templates.rights')}</p>
+      {failure === undefined ? null : <PageError error={failure} />}
       {document === undefined ? (
         <>
           <Labelled label={`${t('config.automations.templates.name')} *`}>
@@ -318,7 +351,12 @@ function TemplateForm(props: { template: AutomationTemplate; onBack(): void }) {
             </p>
           )}
           <div className="flex gap-2">
-            <button type="button" className={primaryButtonClass} disabled={missing.length > 0} onClick={look}>
+            <button
+              type="button"
+              className={primaryButtonClass}
+              disabled={missing.length > 0}
+              onClick={() => void look()}
+            >
               {t('config.automations.templates.check')}
             </button>
             <button type="button" className={buttonClass} onClick={props.onBack}>
@@ -344,7 +382,6 @@ function TemplateForm(props: { template: AutomationTemplate; onBack(): void }) {
               </>
             )}
           </div>
-          {failure === undefined ? null : <PageError error={failure} />}
           {draft === undefined ? <p className="text-wp-text-muted">{t('config.editor.needsDraft')}</p> : null}
           <div className="flex gap-2">
             <button
