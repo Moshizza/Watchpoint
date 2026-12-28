@@ -420,7 +420,15 @@ and is on no plan has no reference, so the GC of FIL §7 removes it (`Files:Unre
 - **Ground** (T6.03e3). `background.ground: "light"` is a white sheet as large as the plan under the picture, in the editor and the viewer, in every theme, fully white also under a faint picture; absent, there is none.
   On it all colours of the plan that come from the theme, those of states and of standard symbols too, are those of the **light theme** (`createPalette`), since a theme's colours are checked for contrast on its own ground
   only. Chosen colours stay, and what is around the plan keeps the theme of the user. The colour of a state can so differ between the plan and what stands beside it; its sign (§7.1) and its name are the same.
-  The dialog ticks it first for an SVG, whose black lines the dark theme would swallow, not for a PNG or JPEG. No other colour can be chosen.
+  The dialog ticks it first for an SVG, whose black lines the dark theme would swallow, and for a page of a PDF, so that the names on it have the colours for white, not for a PNG or JPEG. No other colour can be chosen.
+
+**A page of a PDF** (T6.03e2, `PdfPage.tsx`, `pdfReader.ts`; pdf.js, loaded when the first PDF is chosen and never in the web client). A PDF up to 50 MB is read in the dialog, which shows a page, turned and
+cut as the PDF says, and asks for the resolution: first about 8,000 pixels on the long side, at most the 100 megapixels and 30,000 a side of §6. "Send" draws the page on white as a PNG, closes the document, and
+the PNG goes the way of any picture; one above 50 MB is refused before it is sent. A password, a damaged file, a page that cannot be drawn and memory that is refused have a text each.
+- **A PDF is not trusted.** It is read in a worker, nothing in it runs (no engine for its scripts is shipped, no XFA), and its links do nothing. Remarks, stamps and form fields are not drawn; the dialog says how many the page has.
+- **The content policy stays** (DSK §5). The decoders of scanned pages (JBIG2, fax, JPEG 2000) are the reader's JavaScript, not its WebAssembly. They, the Asian encodings (`.bcmap`) and the Foxit fonts (`.pfb`) are in
+  `assets/pdfjs-<version>/` of the desktop bundle and fetched when a page needs them. The Liberation fonts of the package are under the GPL and not shipped: a font that a PDF names and does not bring is taken from the system.
+- A page of 100 megapixels takes some 400 MB while it is drawn; the canvas is given back at once afterwards.
 
 **The scale by two points** (`ScaleDialog.tsx`) is a tool of the drawing that makes no element and needs no free layer: a line from point to point, or Enter for one in the middle, then the distance in
 metres. Both points can be written, so it works by key, and so can the metres of one unit. One point twice, and a distance that is not above 0, are refused.

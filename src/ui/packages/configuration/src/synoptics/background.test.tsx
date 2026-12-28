@@ -68,7 +68,7 @@ const picture = (name = 'level1.png', type = 'image/png', size?: number) =>
 const background = () => {
   fireEvent.click(screen.getByRole('button', { name: 'Background…' }));
 };
-const choose = (file: File) => fireEvent.change(dialog().getByLabelText(/^Picture/), { target: { files: [file] } });
+const choose = (file: File) => fireEvent.change(dialog().getByLabelText(/^File/), { target: { files: [file] } });
 const prepared = async (file = picture()) => {
   background();
   choose(file);
@@ -214,14 +214,14 @@ describe('SYN-U-090 a background that is refused', () => {
     const { app } = await open(canvasOf());
     background();
     const refused = () => {
-      expect(dialog().getByRole('alert').textContent).toMatch(/not a PNG, JPEG or SVG picture of at most 50 MB/);
+      expect(dialog().getByRole('alert').textContent).toMatch(/not a PNG, JPEG, SVG or PDF of at most 50 MB/);
       expect(button('Send').disabled).toBe(true);
     };
-    choose(picture('plan.pdf', 'application/pdf'));
+    choose(picture('plan.dwg', 'image/vnd.dwg'));
     refused();
     choose(picture('huge.png', 'image/png', 50 * 1024 * 1024 + 1));
     refused();
-    const zone = dialog().getByLabelText(/^Picture/).parentElement as HTMLElement;
+    const zone = dialog().getByLabelText(/^File/).parentElement as HTMLElement;
     fireEvent.drop(zone, { dataTransfer: { files: [picture('notes.txt', 'text/plain')] } });
     refused();
     fireEvent.drop(zone, { dataTransfer: { files: [picture('good.png')] } });

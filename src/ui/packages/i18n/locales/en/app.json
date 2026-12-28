@@ -2087,7 +2087,7 @@
       "background": {
         "button": "Background…",
         "title": "Background of the plan",
-        "file": "Picture (PNG, JPEG or SVG, at most 50 MB): choose it, or drop it here",
+        "file": "File (PNG, JPEG, SVG or PDF, at most 50 MB): choose it, or drop it here",
         "send": "Send",
         "preparing": "The server prepares the picture",
         "notMade": "The picture could not be prepared. It is damaged or too large.",
@@ -2100,7 +2100,23 @@
         "outside": "{count, plural, =0 {All elements stay where they are and lie on the plan.} one {# element would not lie wholly on the plan. It stays where it is.} other {# elements would not lie wholly on the plan. They stay where they are.}}",
         "scaleStays": "The scale of the plan is then {scale} m for one unit. That is right when the new picture shows the same area; else set it again.",
         "scaleGoes": "The picture has other proportions: the scale of the plan is taken away. Set it again afterwards.",
-        "light": "White ground under the picture"
+        "light": "White ground under the picture",
+        "noFile": "This file is not a PNG, JPEG, SVG or PDF of at most 50 MB.",
+        "drawing": "The page is drawn",
+        "pdf": {
+          "opening": "The PDF is opened…",
+          "dpi": "Resolution (dots per inch)",
+          "pixels": "{width, number} × {height, number} pixels",
+          "tooLarge": "{width, number} × {height, number} pixels are too many: at most 100 million, and 30,000 on a side. Choose a lower resolution.",
+          "left": "{count, plural, one {# remark or form field on this page is not shown.} other {# remarks or form fields on this page are not shown.}}",
+          "preview": "Page {number, number}",
+          "locked": "This PDF is protected with a password. Save it without one and choose it again.",
+          "broken": "This PDF cannot be read.",
+          "memory": "There is not enough memory for a picture of this size. Choose a lower resolution.",
+          "heavy": "The picture of this page has more than 50 MB. Choose a lower resolution.",
+          "number": "{count, plural, one {Page (it has one)} other {Page (of {count, number})}}",
+          "page": "This page cannot be drawn."
+        }
       },
       "scale": {
         "title": "Scale of the plan",

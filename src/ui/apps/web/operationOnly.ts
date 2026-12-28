@@ -1,10 +1,10 @@
 import type { Plugin } from 'vite';
 
 /**
- * What the web client must not contain (spec WEB §2): the configuration side, its script editor, the desktop shell. The
+ * What the web client must not contain (spec WEB §2): the configuration side, its script editor and reader of PDFs, the desktop shell. The
  * lint rule for apps/web names the same packages; this looks at what really got in, whoever imported it.
  */
-const forbidden = /\/packages\/configuration\/|\/apps\/desktop(?:-ui)?\/|\/monaco-editor\//;
+const forbidden = /\/packages\/configuration\/|\/apps\/desktop(?:-ui)?\/|\/(?:monaco-editor|pdfjs-dist)\//;
 
 export function forbiddenModules(moduleIds: readonly string[]): string[] {
   return moduleIds.filter((id) => forbidden.test(id.replaceAll('\\', '/')));

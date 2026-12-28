@@ -22,7 +22,12 @@ import {
 import type { PlanDocument } from './document.ts';
 import type { Command } from './history.ts';
 import { largestPicture, pictureKinds } from './ImageDialog.tsx';
+import { PdfError } from './pdf.ts';
+import { PdfPage, usePdfPage } from './PdfPage.tsx';
 import { boxesOf } from './picking.ts';
+
+const pdfKind = 'application/pdf';
+const kinds = [...pictureKinds, pdfKind];
 
 /** What the job answers (spec SYN §6); an SVG has no size there. */
 interface Made extends Partial<{ [K in keyof Size]: number | null }> {
@@ -60,7 +65,7 @@ export function BackgroundDialog(props: {
   const [opacity, setOpacity] = useState(() => Math.round(num(now?.opacity, 1) * 100));
   const [light, setLight] = useState(now?.ground === 'light');
   const [file, setFile] = useState<File>();
-  const [work, setWork] = useState<{ readonly what: 'sending' | 'preparing'; readonly part: number }>();
+  const [work, setWork] = useState<{ readonly what: 'drawing' | 'sending' | 'preparing'; readonly part: number }>();
   const [error, setError] = useState<unknown>();
   const [ready, setReady] = useState<{ readonly made: Made; readonly size: Size | undefined }>();
   const [asPicture, setAsPicture] = useState(elements.length === 0);
@@ -74,23 +79,41 @@ export function BackgroundDialog(props: {
     },
     [],
   );
-  const wrong =
-    file !== undefined && (!pictureKinds.includes(file.type) || file.size > largestPicture || file.size === 0);
+  const wrong = file !== undefined && (!kinds.includes(file.type) || file.size > largestPicture || file.size === 0);
+
+  const isPdf = file?.type === pdfKind && !wrong;
+  const pdf = usePdfPage(isPdf ? file : undefined);
 
   const choose = (picture: File | undefined) => {
     setFile(picture);
     // Most drawings have black lines and no ground, which the dark theme would swallow.
-    setLight(picture === undefined ? now?.ground === 'light' : picture.type === 'image/svg+xml');
+    // A page of a PDF is white by itself: with the ground, the names on it have the colours for white.
+    setLight(
+      picture === undefined ? now?.ground === 'light' : picture.type === 'image/svg+xml' || picture.type === pdfKind,
+    );
     setReady(undefined);
     setError(undefined);
   };
-  const prepare = async (picture: File) => {
+  const prepare = async (from: File) => {
     const stop = new AbortController();
     going.current = stop;
     const { signal } = stop;
     setError(undefined);
-    setWork({ what: 'sending', part: 0 });
     try {
+      let picture = from;
+      if (isPdf) {
+        if (pdf.draw === undefined) {
+          return;
+        }
+        setWork({ what: 'drawing', part: 0 });
+        picture = await pdf.draw(signal);
+        if (picture.size > largestPicture) {
+          throw new PdfError('heavy');
+        }
+        // From here on it is a picture like any other, and the document is closed.
+        setFile(picture);
+      }
+      setWork({ what: 'sending', part: 0 });
       if (sent.current?.file !== picture) {
         const upload = {
           content: picture,
@@ -174,7 +197,10 @@ export function BackgroundDialog(props: {
       confirm={t(
         file === undefined || ready !== undefined ? 'config.synoptics.apply' : 'config.synoptics.background.send',
       )}
-      ready={work === undefined && (kept || ready !== undefined || (file !== undefined && !wrong))}
+      ready={
+        work === undefined &&
+        (kept || ready !== undefined || (file !== undefined && !wrong && (!isPdf || pdf.draw !== undefined)))
+      }
       disabled={props.disabled}
       onClose={props.onClose}
       onSubmit={() => {
@@ -205,7 +231,7 @@ export function BackgroundDialog(props: {
         <input
           id={field}
           type="file"
-          accept={pictureKinds.join()}
+          accept={kinds.join()}
           className={fieldClass}
           disabled={work !== undefined}
           onChange={(event) => {
@@ -214,8 +240,11 @@ export function BackgroundDialog(props: {
         />
         {file === undefined ? null : <bdi data-testid="background-file">{file.name}</bdi>}
       </div>
-      {wrong ? <p role="alert">{t('config.synoptics.draw.noPicture')}</p> : null}
-      {error === undefined ? null : fromJob ? (
+      {wrong ? <p role="alert">{t('config.synoptics.background.noFile')}</p> : null}
+      {isPdf ? <PdfPage of={pdf} disabled={work !== undefined} /> : null}
+      {error === undefined ? null : error instanceof PdfError ? (
+        <p role="alert">{t(`config.synoptics.background.pdf.${error.problem}`)}</p>
+      ) : fromJob ? (
         <p role="alert" className="text-wp-state-alarm-fg">
           {t('config.synoptics.background.notMade')}
         </p>
@@ -224,8 +253,8 @@ export function BackgroundDialog(props: {
       )}
       {work === undefined ? null : (
         <label className="flex flex-col gap-1">
-          {t(work.what === 'sending' ? 'config.synoptics.draw.sending' : 'config.synoptics.background.preparing')}
-          <progress className="w-full" max={1} value={work.part} />
+          {t(work.what === 'sending' ? 'config.synoptics.draw.sending' : `config.synoptics.background.${work.what}`)}
+          <progress className="w-full" max={1} value={work.what === 'drawing' ? undefined : work.part} />
         </label>
       )}
       {size === undefined ? null : (
