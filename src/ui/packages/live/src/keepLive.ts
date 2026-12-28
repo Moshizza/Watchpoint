@@ -1,4 +1,5 @@
 import type { AuthProvider } from '@watchpoint/api-client';
+import { isTooMany } from './connection.ts';
 import { createLiveClient, type LiveClient, type LiveClientOptions } from './client.ts';
 
 /** How long to wait before the live stream is started again when its first connection failed (also: too many tabs, API §8.7). */
@@ -12,18 +13,18 @@ export const restartMs = 5000;
 export function keepLive(
   auth: Pick<AuthProvider, 'subscribe'>,
   live: Pick<LiveClient, 'start' | 'stop'>,
-  onFailed: () => void,
+  onFailed: (error: unknown) => void,
 ): { ended(): void; running(): boolean } {
   let running: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const start = async (session: string) => {
     try {
       await live.start();
-    } catch {
+    } catch (error) {
       if (running !== session) {
         return;
       }
-      onFailed();
+      onFailed(error);
       timer = setTimeout(() => {
         if (running === session) {
           void start(session);
@@ -57,6 +58,11 @@ export function keepLive(
   };
 }
 
+export interface SessionLiveOptions extends LiveClientOptions {
+  /** The session has the most live connections it may have, in other tabs or windows. Told after `onStatus('disconnected')`. */
+  onTooMany?: () => void;
+}
+
 export interface SessionLive {
   live: LiveClient;
   /** Ends the stream until the next session, or refresh: the node will not take it now. */
@@ -69,7 +75,7 @@ export interface SessionLive {
  * Between the attempts to get a first connection the status stays `disconnected`, so that the page goes on saying that there is
  * no live data.
  */
-export function createSessionLive(options: LiveClientOptions): SessionLive {
+export function createSessionLive(options: SessionLiveOptions): SessionLive {
   let failed = false;
   const live = createLiveClient({
     ...options,
@@ -84,9 +90,12 @@ export function createSessionLive(options: LiveClientOptions): SessionLive {
       options.onClosing?.(reason);
     },
   });
-  const stream = keepLive(options.auth, live, () => {
+  const stream = keepLive(options.auth, live, (error) => {
     failed = true;
     options.onStatus?.('disconnected');
+    if (isTooMany(error)) {
+      options.onTooMany?.();
+    }
   });
   return {
     live,

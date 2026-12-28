@@ -67,9 +67,19 @@ export interface JournalLink {
   permitted(codes: readonly string[]): boolean;
 }
 
+/** What decides whether a device has a tab. */
+export interface DeviceTabFacts {
+  /** The capabilities of its type; empty until they are known. */
+  capabilities: readonly string[];
+  /** The permission codes the caller holds somewhere; the service asks for the device itself. */
+  codes: readonly string[];
+}
+
 export interface DeviceTabExtension {
   id: string;
   /** Translation key of the tab label (namespace `app`). */
   labelKey: string;
   render(props: { deviceId: string }): ReactNode;
+  /** Whether the device has this tab; every device has it when absent. */
+  shown?(facts: DeviceTabFacts): boolean;
 }

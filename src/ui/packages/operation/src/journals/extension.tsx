@@ -59,6 +59,10 @@ export const journalsExtension: OperationExtension = {
       permitted: (codes) => codes.some((code) => code.startsWith('commands.')),
     },
   ],
+  tabTitle: (path, t) => {
+    const page = /^\/(events|commands)(\/|\?|$)/.exec(path)?.[1];
+    return page === undefined ? undefined : t(`navigator.${page}`);
+  },
   deviceTabs: [
     { id: 'commands', labelKey: 'commands.title', render: ({ deviceId }) => <DeviceCommandsTab deviceId={deviceId} /> },
     { id: 'events', labelKey: 'eventJournal.tab', render: ({ deviceId }) => <EventsPage device={deviceId} /> },

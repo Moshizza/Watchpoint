@@ -1,3 +1,4 @@
+import { useApiQuery } from '@watchpoint/api-client/react';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { displayName } from '@watchpoint/model';
 import { useDeviceState } from '@watchpoint/live';
@@ -7,6 +8,7 @@ import { useParams } from 'react-router';
 import { useOperation } from '../app/context.tsx';
 import { DeviceActions } from '../app/DeviceActions.tsx';
 import { DeviceList } from '../explorer/DeviceList.tsx';
+import { usePermissions } from '../permissions/permissions.ts';
 import { useErrorText } from '../shared/errors.ts';
 import { NotFoundPage } from '../shared/NotFoundPage.tsx';
 import { deviceTitle, splitPropertyPath, useTypesText } from '../shared/names.ts';
@@ -14,6 +16,7 @@ import { useDevice, useLocations, useServers } from '../shared/queries.ts';
 import { toBadgeState } from '../shared/states.ts';
 import { useSelection } from '../shell/selection.tsx';
 import { TabLink } from '../shell/TabLink.tsx';
+import type { TypeDefinition } from '../shared/typeInfo.ts';
 import { Attributes } from './Attributes.tsx';
 import { Links } from './Links.tsx';
 import { Overview } from './Overview.tsx';
@@ -32,6 +35,20 @@ export function DevicePage() {
   const locations = useLocations();
   const servers = useServers();
   const [tab, setTab] = useState('overview');
+  // The tab that was opened stays when a right goes: it says so itself.
+  const [openedOn, setOpenedOn] = useState<string>();
+  const depends = extensions.some((e) => e.deviceTabs?.some((extra) => extra.shown !== undefined));
+  const { codes } = usePermissions(depends);
+  const type = device.data?.type;
+  const definition = useApiQuery<TypeDefinition>(
+    `/api/v1/types/${type?.id ?? ''}/versions/${type?.version ?? ''}`,
+    undefined,
+    {
+      enabled: type !== undefined && depends,
+      staleTime: Infinity,
+    },
+  );
+  const capabilities = Object.keys(definition.data?.capabilities ?? {});
 
   useEffect(() => {
     select(id);
@@ -85,11 +102,13 @@ export function DevicePage() {
     { id: 'links', label: t('device.tabs.links'), render: () => <Links deviceId={id} /> },
     { id: 'attributes', label: t('device.tabs.attributes'), render: () => <Attributes deviceId={id} /> },
     ...extensions.flatMap((extension) =>
-      (extension.deviceTabs ?? []).map((extra) => ({
-        id: extra.id,
-        label: t(extra.labelKey),
-        render: () => extra.render({ deviceId: id }),
-      })),
+      (extension.deviceTabs ?? [])
+        .filter((extra) => (openedOn === id && extra.id === tab) || (extra.shown?.({ capabilities, codes }) ?? true))
+        .map((extra) => ({
+          id: extra.id,
+          label: t(extra.labelKey),
+          render: () => extra.render({ deviceId: id }),
+        })),
     ),
   ];
   const active = tabs.find((candidate) => candidate.id === tab) ?? tabs[0];
@@ -143,6 +162,7 @@ export function DevicePage() {
             className={`px-3 py-1 text-sm ${candidate.id === active?.id ? 'border-b-2 border-wp-accent font-medium' : ''}`}
             onClick={() => {
               setTab(candidate.id);
+              setOpenedOn(id);
             }}
           >
             {candidate.label}
