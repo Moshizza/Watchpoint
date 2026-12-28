@@ -135,11 +135,12 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
 
     public ulong? PartitionFence(int partition) => _renewer.Find(LeaseKey.Partition(partition))?.Token.Value;
 
-    public ulong? PartitionLease(int partition) => CurrentToken(LeaseKey.Partition(partition));
+    public ulong? PartitionLease(int partition) => TokenAnywhere(LeaseKey.Partition(partition));
 
-    public ulong? ConnectionFence(ConnectionId connection) => CurrentToken(LeaseKey.Connection(connection));
+    public ulong? ConnectionFence(ConnectionId connection) => TokenAnywhere(LeaseKey.Connection(connection));
 
-    private ulong? CurrentToken(LeaseKey key) => (_renewer.Find(key)?.Token ?? _leases.Find(key)?.Token)?.Value;
+    /// <summary>The token of the lease, whichever node holds it; <see cref="CurrentToken"/> is only about this node.</summary>
+    private ulong? TokenAnywhere(LeaseKey key) => (_renewer.Find(key)?.Token ?? _leases.Find(key)?.Token)?.Value;
 
     public void DeclareConnections(IReadOnlyCollection<ConnectionId> connections)
     {

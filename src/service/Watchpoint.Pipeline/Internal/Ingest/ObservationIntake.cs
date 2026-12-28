@@ -84,7 +84,8 @@ internal sealed class ObservationIntake : IAsyncDisposable
 
     /// <summary>
     /// The one place where an attempt is processed, whichever way it came: the same number again gets the answer of the first. An older one is refused: the
-    /// lane went on, and its values would come after newer ones.
+    /// lane went on, and its values would come after newer ones. <see langword="null"/> is an answer like any other, also for the same number: a lane that got
+    /// an answer never uses that number again (<see cref="ObservationLanes"/>), only one that got none does.
     /// </summary>
     private async Task<DeliveryResult?> AttemptAsync(PartitionWorker worker, Guid lane, long number, Func<Task<DeliveryResult?>> process)
     {
