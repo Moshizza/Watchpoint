@@ -47,6 +47,8 @@ internal sealed class ObjectStoreTransport(Func<NatsOpts> natsOptions, ClusterSe
         .Where(m => m.State is NodeState.Active or NodeState.Draining or NodeState.Drained or NodeState.Standby).Select(m => m.Id)
         .Append(membership.Self).ToHashSet();
 
+    public IReadOnlySet<NodeId> Members => membership.Members.Where(m => m.State != NodeState.Left).Select(m => m.Id).ToHashSet();
+
     private string Stream => "OBJ_" + _bucket;
 
     private string MetaSubject => "$O." + _bucket + ".M.";

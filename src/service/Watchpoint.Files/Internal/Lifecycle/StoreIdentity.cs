@@ -50,7 +50,8 @@ internal sealed class StoreIdentity(IDbContextFactory<FilesDbContext> factory, L
 
         // Another directory: what it holds is looked at anew.
         await db.Blobs.Where(b => b.Node == node).ExecuteUpdateAsync(
-            s => s.SetProperty(b => b.StoredAt, (DateTimeOffset?)null).SetProperty(b => b.WantedAt, (DateTimeOffset?)null), ct).ConfigureAwait(false);
+            s => s.SetProperty(b => b.StoredAt, (DateTimeOffset?)null).SetProperty(b => b.WantedAt, (DateTimeOffset?)null)
+                .SetProperty(b => b.UnknownSince, (DateTimeOffset?)null), ct).ConfigureAwait(false);
         db.Stores.Add(new StoreRecord { Node = node, StoreId = id });
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         Directory.CreateDirectory(blobs.Root);

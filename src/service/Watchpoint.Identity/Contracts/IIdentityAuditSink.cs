@@ -31,7 +31,7 @@ public enum IdentityAuditSeverity
 /// <summary>
 /// An audit record of the identity module (spec IDN §14, AUD §4). Never carries a password, a token, a secret or a code.
 /// </summary>
-/// <param name="Action">The action, <c>identity.&lt;verb&gt;</c>: <c>signedIn</c>, <c>signInFailed</c>, <c>accountLocked</c>, <c>accountUnlocked</c>, <c>mfaEnrolled</c>, <c>mfaVerifyFailed</c>, <c>mfaReset</c>, <c>sessionRevoked</c>, <c>breakGlassUsed</c>, <c>breakGlassAccountChanged</c>…</param>
+/// <param name="Action">The action, <c>identity.&lt;verb&gt;</c>: <c>signedIn</c>, <c>signInFailed</c>, <c>accountLocked</c>, <c>accountUnlocked</c>, <c>mfaEnrolled</c>, <c>mfaVerifyFailed</c>, <c>mfaReset</c>, <c>sessionRevoked</c>, <c>refreshRepeated</c>, <c>breakGlassUsed</c>, <c>breakGlassAccountChanged</c>…</param>
 /// <param name="Outcome">The outcome.</param>
 /// <param name="Actor">The user who acted; <see langword="null"/> for the system or an anonymous caller.</param>
 /// <param name="Subject">The user the action is about, if any.</param>
