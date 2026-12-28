@@ -31,11 +31,36 @@ function aboutOf(before: Doc, after: Doc): string | undefined {
   return a.length === b.length ? `${key}/${a.flatMap((x, at) => (x === b[at] ? [] : [at])).join()}` : undefined;
 }
 
+/** The same content; the server may give the members back in another order. */
+function same(a: unknown, b: unknown): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (
+    typeof a !== 'object' ||
+    typeof b !== 'object' ||
+    a === null ||
+    b === null ||
+    Array.isArray(a) !== Array.isArray(b)
+  ) {
+    return false;
+  }
+  const [x, y] = [a as Doc, b as Doc];
+  const keys = Object.keys(x);
+  return keys.length === Object.keys(y).length && keys.every((key) => key in y && same(x[key], y[key]));
+}
+
 /** Undo and redo of a document in a form. The documents share what is the same, so the steps cost little. */
 export function useHistory(value: Doc, setValue: (next: Doc) => void) {
   const [stored, setHistory] = useState<Past>({ present: value, past: [], future: [], about: undefined, at: 0 });
-  const history: Past =
-    stored.present === value ? stored : { present: value, past: [], future: [], about: undefined, at: 0 };
+  let history = stored;
+  if (stored.present !== value) {
+    // After a save the same document comes back as another object, and what was done before can still be undone.
+    history = same(stored.present, value)
+      ? { ...stored, present: value }
+      : { present: value, past: [], future: [], about: undefined, at: 0 };
+    setHistory(history);
+  }
   const go = (next: Past) => {
     setHistory(next);
     setValue(next.present);

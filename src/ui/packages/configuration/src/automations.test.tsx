@@ -931,4 +931,124 @@ describe('the editor of an automation', () => {
     const seconds = (await field('seconds')).getByRole('spinbutton') as HTMLInputElement;
     expect([seconds.min, seconds.max]).toEqual(['1', '60']);
   });
+
+  /** The drawing is loaded when it is opened. */
+  async function draw(user: ReturnType<typeof userEvent.setup>) {
+    await openStep(user, 'tell');
+    await user.click(screen.getByRole('button', { name: 'Drawing' }));
+    return within(await screen.findByTestId('drawing', undefined, { timeout: 5000 }));
+  }
+  const choose = async (drawing: Awaited<ReturnType<typeof draw>>, id: string) => {
+    const node = await waitFor(() => {
+      const found = document.querySelector(`.react-flow__node[data-id="${id}"]`);
+      expect(found).not.toBeNull();
+      return found as HTMLElement;
+    });
+    fireEvent.click(node);
+    return within(await drawing.findByTestId('drawing-step'));
+  };
+
+  it('AUT-U-204 the drawing: a step is changed, connected without a mouse, added and removed, and all is undone', async () => {
+    const h = await render({ initialEntries: ['/config/automations/a1'] });
+    const user = userEvent.setup();
+    const drawing = await draw(user);
+    expect(document.querySelectorAll('.react-flow__node')).toHaveLength(4);
+
+    let panel = await choose(drawing, 'check');
+    // The yes way can go anywhere but back to itself.
+    const yes = panel.getByRole('combobox', { name: named('What follows: Yes') });
+    expect(
+      within(yes)
+        .getAllByRole('option')
+        .map((o) => (o as HTMLOptionElement).value),
+    ).toEqual(['', 'tell', 'dream', 'done']);
+    await user.selectOptions(yes, 'dream');
+    expect(edgesOf(await saved(h, user))).toEqual(['check.else>dream', 'check.then>dream', 'dream>done', 'tell>done']);
+
+    // Nothing leads to `tell` now: only a drawing can show that.
+    await user.click(screen.getByRole('button', { name: 'List' }));
+    expect(screen.getByRole('note').textContent).toMatch(/cannot be shown as a list/);
+    await user.click(screen.getByRole('button', { name: 'Drawing' }));
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+
+    panel = await choose(drawing, 'tell');
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: named('Type of the new step: after Raise an alarm (tell)') }),
+      'wait',
+    );
+    await user.click(screen.getByRole('button', { name: named('Add a step: after Raise an alarm (tell)') }));
+    let content = await saved(h, user);
+    expect(edgesOf(content)).toEqual(['check.else>dream', 'check.then>tell', 'dream>done', 'tell>wait', 'wait>done']);
+    // What no version knows is still there, and nobody moved anything.
+    expect(nodesOf(content).slice(0, 4)).toEqual(night.document['nodes']);
+    expect(content['laterDocument']).toEqual(night.document['laterDocument']);
+
+    await user.click(within(screen.getByTestId('drawing-step')).getByRole('button', { name: /^Remove/ }));
+    content = await saved(h, user);
+    expect(edgesOf(content)).toEqual(edgesOf(night.document));
+    fireEvent.keyDown(document.querySelector('.react-flow') as Element, { key: 'z', ctrlKey: true });
+    expect(await screen.findByText(/^Wait/, { selector: '.react-flow__node span' })).toBeDefined();
+    h.unmount();
+  });
+
+  it('AUT-U-204 a step that holds others is opened, and removed only after a question', async () => {
+    const holder = {
+      ...night,
+      document: {
+        ...night.document,
+        nodes: [
+          { id: 'tell', type: 'raiseAlarm', text: 'x', priority: 200 },
+          {
+            id: 'ways',
+            type: 'parallel',
+            join: 'all',
+            branches: [
+              { name: 'lights', nodes: [{ id: 'rest', type: 'wait', duration: 'PT5S' }], edges: [] },
+              { name: 'doors', nodes: [], edges: [] },
+            ],
+          },
+        ],
+        edges: [{ from: 'tell', to: 'ways' }],
+      },
+    };
+    const h = await render({ initialEntries: ['/config/automations/a1'], automations: [holder] });
+    const user = userEvent.setup();
+    const drawing = await draw(user);
+    let panel = await choose(drawing, 'ways');
+    await user.click(panel.getByRole('button', { name: named('Open the steps of lights') }));
+    expect(document.querySelectorAll('.react-flow__node')).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: named('Add a step: not connected yet') }));
+    await user.click(drawing.getByRole('button', { name: 'All steps' }));
+    const content = await saved(h, user);
+    expect((nodesOf(content)[1]?.['branches'] as { nodes: { id: string }[] }[])[0]?.nodes.map((s) => s.id)).toEqual([
+      'rest',
+      'command',
+    ]);
+    panel = await choose(drawing, 'ways');
+    await user.click(panel.getByRole('button', { name: /^Remove: .*ways/ }));
+    const question = within(await screen.findByRole('dialog'));
+    expect(question.getAllByRole('listitem')).toHaveLength(2);
+    await user.click(question.getByRole('button', { name: 'Remove all' }));
+    expect(nodesOf(await saved(h, user)).map((s) => s['id'])).toEqual(['tell']);
+    h.unmount();
+  });
+
+  it('AUT-U-204 problems of the draft stand at their step and lead there', async () => {
+    const entry = { ...entryOf('a1'), ref: { type: 'automations.automation', id: 'a1' } };
+    const problem = problemOf(undefined, '/nodes/2/type', 'error', 'aut.identity.missing_rights', {
+      object: entry.ref,
+      args: { identity: 'Robot', permission: 'alarms.view', count: 2 },
+    });
+    const h = await render({
+      initialEntries: ['/config/automations/a1'],
+      draft: draftOf({ entries: [entry], problems: [problem] }),
+    });
+    const user = userEvent.setup();
+    const drawing = await draw(user);
+    expect(await drawing.findByRole('img', { name: '1 problem' })).toBeDefined();
+    await user.click(drawing.getByRole('button', { name: named('somethingNew (dream)') }));
+    expect(within(drawing.getByTestId('drawing-step')).getByTestId('field-problems')).toBeDefined();
+    expectNoUntranslatedText(screen.getByTestId('drawing'));
+    h.unmount();
+  });
 });

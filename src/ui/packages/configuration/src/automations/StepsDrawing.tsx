@@ -1,6 +1,7 @@
 import '@xyflow/react/dist/style.css';
 import {
   Background,
+  BaseEdge,
   Controls,
   Handle,
   MarkerType,
@@ -8,9 +9,11 @@ import {
   Position,
   ReactFlow,
   ReactFlowProvider,
+  getSmoothStepPath,
   useReactFlow,
   type AriaLabelConfig,
   type Edge,
+  type EdgeProps,
   type Node,
   type NodeChange,
   type NodeProps,
@@ -37,7 +40,7 @@ import {
   type Outlet,
   type Point,
 } from './graph.ts';
-import { placesOf, stepSize } from './layout.ts';
+import { drawn, stepSize, wayId, type Route } from './layout.ts';
 import { newStep, StepForm } from './stepForms.tsx';
 import { AddStep, problemsAt, useStepSummary, useStepType, useWayTitle, type FlowProps } from './stepView.tsx';
 
@@ -58,7 +61,9 @@ const outletAt = (from: string, handle: string | null | undefined): Outlet => ({
   from,
   branch: handle === only ? undefined : (handle ?? undefined),
 });
-const edgeId = (outlet: Outlet) => JSON.stringify([outlet.from, outlet.branch ?? null]);
+
+/** Large enough to be hit with a mouse. */
+const handleClass = '!size-3';
 
 function StepBox({ data, selected }: NodeProps<DrawnStep>) {
   const t = useT('app');
@@ -69,7 +74,7 @@ function StepBox({ data, selected }: NodeProps<DrawnStep>) {
         selected ? 'border-wp-accent ring-2 ring-wp-accent' : 'border-wp-border'
       }`}
     >
-      <Handle type="target" position={Position.Top} />
+      <Handle type="target" position={Position.Top} className={handleClass} />
       <span className="flex items-center gap-1 text-sm font-medium">
         <span className="truncate">{data.title}</span>
         {data.problems === 0 ? null : (
@@ -90,13 +95,65 @@ function StepBox({ data, selected }: NodeProps<DrawnStep>) {
           type="source"
           position={Position.Bottom}
           title={outlet.title}
+          className={handleClass}
           style={{ left: `${String(((at + 1) * 100) / (data.outlets.length + 1))}%` }}
         />
       ))}
     </div>
   );
 }
+type DrawnWay = Edge<{ outlet: Outlet; route?: Route }, 'way'>;
+
+/** Straight lines from bend to bend with round corners. */
+function lineOf(points: readonly Point[]): string {
+  const [first, ...rest] = points;
+  const last = rest.at(-1);
+  if (first === undefined || last === undefined) {
+    return '';
+  }
+  const near = (from: Point, to: Point) => {
+    const length = Math.hypot(to.x - from.x, to.y - from.y);
+    const part = length === 0 ? 0 : Math.min(8 / length, 0.5);
+    return `${String(from.x + (to.x - from.x) * part)},${String(from.y + (to.y - from.y) * part)}`;
+  };
+  const corners = rest.slice(0, -1).map((corner, at) => {
+    const before = points[at] ?? corner;
+    const after = points[at + 2] ?? corner;
+    return `L${near(corner, before)} Q${String(corner.x)},${String(corner.y)} ${near(corner, after)}`;
+  });
+  return `M${String(first.x)},${String(first.y)} ${corners.join(' ')} L${String(last.x)},${String(last.y)}`;
+}
+
+function WayLine(props: EdgeProps<DrawnWay>) {
+  const { sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data, label, markerEnd } = props;
+  const route = data?.route;
+  const [path, labelX, labelY] =
+    route === undefined
+      ? getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition })
+      : [
+          lineOf([
+            { x: sourceX, y: sourceY },
+            { x: sourceX, y: sourceY + 8 },
+            ...route.bends,
+            { x: targetX, y: targetY - 14 },
+            { x: targetX, y: targetY },
+          ]),
+          route.label.x,
+          route.label.y,
+        ];
+  return (
+    <BaseEdge
+      id={props.id}
+      path={path}
+      label={label}
+      labelX={labelX}
+      labelY={labelY}
+      {...(markerEnd === undefined ? {} : { markerEnd })}
+    />
+  );
+}
 const nodeTypes = { step: StepBox };
+const edgeTypes = { way: WayLine };
 
 /** The colours of the theme, for what the library draws itself. */
 const colours = {
@@ -139,8 +196,8 @@ function Drawing(props: DrawingProps) {
   const { flow, pointer } = open;
   const steps = stepsOf(flow);
   // Laid out again only when the automation changes, not while a step is dragged.
-  const places = useMemo(
-    () => placesOf(openFlow(props.flow, props.pointer, levels).flow),
+  const { places, routes } = useMemo(
+    () => drawn(openFlow(props.flow, props.pointer, levels).flow),
     [props.flow, props.pointer, levels],
   );
   const nameOf = (id: string) => {
@@ -168,6 +225,14 @@ function Drawing(props: DrawingProps) {
   const way =
     selected !== undefined && 'way' in selected && nextOf(flow, selected.way) !== undefined ? selected.way : undefined;
 
+  /** The ends of a step stand in the order of where they lead, so that its ways do not cross at once. */
+  const inOrder = (outlets: readonly Outlet[]) => {
+    const across = (outlet: Outlet) =>
+      routes.get(wayId(outlet))?.label.x ??
+      (places.get(nextOf(flow, outlet) ?? '')?.x ?? Infinity) + stepSize.width / 2;
+    return outlets.toSorted((a, b) => (across(a) === across(b) ? 0 : across(a) - across(b)));
+  };
+
   const nodes = steps.map((one): DrawnStep => ({
     id: one.id,
     type: 'step',
@@ -180,23 +245,25 @@ function Drawing(props: DrawingProps) {
       summary: summary(one),
       problems: problemsAt(parts, one, pointerOf(one), false).length,
       holds: idsIn(one).length,
-      outlets: outletsOf(flow, one).map((outlet) => ({
+      outlets: inOrder(outletsOf(flow, one)).map((outlet) => ({
         id: handleOf(outlet),
         title: outlet.branch === undefined ? undefined : wayTitle(one, outlet.branch),
       })),
     },
   }));
-  const edges = (edgesOf(flow) ?? []).map((edge): Edge => {
+  const edges = (edgesOf(flow) ?? []).map((edge): DrawnWay => {
     const outlet: Outlet = { from: edge.from, branch: edge.branch ?? undefined };
     const from = steps.find((one) => one.id === edge.from);
+    // While a step is dragged, its ways follow it.
+    const route = dragged.has(edge.from) || dragged.has(edge.to) ? undefined : routes.get(wayId(outlet));
     const title = from === undefined || outlet.branch === undefined ? undefined : wayTitle(from, outlet.branch);
     return {
-      id: edgeId(outlet),
+      id: wayId(outlet),
       source: edge.from,
       sourceHandle: handleOf(outlet),
       target: edge.to,
-      type: 'smoothstep',
-      selected: way !== undefined && edgeId(way) === edgeId(outlet),
+      type: 'way',
+      selected: way !== undefined && wayId(way) === wayId(outlet),
       markerEnd: { type: MarkerType.ArrowClosed },
       ariaLabel: t('config.automations.drawing.way', {
         from: nameOf(edge.from),
@@ -204,7 +271,7 @@ function Drawing(props: DrawingProps) {
         way: title ?? '',
       }),
       ...(title === undefined ? {} : { label: title }),
-      data: { outlet },
+      data: { outlet, ...(route === undefined ? {} : { route }) },
     };
   });
 
@@ -335,6 +402,7 @@ function Drawing(props: DrawingProps) {
           nodes={nodes}
           edges={edges}
           nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
           style={colours}
           fitView
           fitViewOptions={{ maxZoom: 1 }}
@@ -382,7 +450,7 @@ function Drawing(props: DrawingProps) {
             select({ step: node.id });
           }}
           onEdgeClick={(_, edge) => {
-            select({ way: (edge.data as { outlet: Outlet }).outlet });
+            select(edge.data === undefined ? undefined : { way: edge.data.outlet });
           }}
           onPaneClick={() => {
             select(undefined);
@@ -396,7 +464,8 @@ function Drawing(props: DrawingProps) {
         >
           <Background />
           <Controls showInteractive={false} />
-          <MiniMap pannable zoomable />
+          {/* It would cover steps where few are drawn large. */}
+          {steps.length > 15 ? <MiniMap pannable zoomable /> : null}
         </ReactFlow>
       </div>
       {refused ? (
