@@ -6,3 +6,4 @@ Developer tools and generators (`wptypes`, `wppack`, `wpsim`, scripts). Each too
 - `tasks.py`: `check` tells whether the task and agent files are complete and fit together (CI runs it); `overview [M3]` prints the sheet as tables.
 - `spec_tests.py`: the test and task rows of the specs (`table`, `next`, `next-event`, `move`, `check`); new rows go in `Architecture/specs/tests/`, see [Architecture/README.md §2](../Architecture/README.md#2-how-to-read-a-spec).
 - `ci/`: helpers of the `ci` workflow (what a pull request needs, test shards, completeness check, pinned downloads, package advisories); see [Architecture/README.md §10.1](../Architecture/README.md#101-how-ciyml-is-split).
+- `answer-types/`: compares the answer types written by hand in the operation UI with the answers of a real node (`record.spec.ts`) and with the generated types (`compare.mts`).

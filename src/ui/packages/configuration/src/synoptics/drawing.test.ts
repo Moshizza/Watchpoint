@@ -26,6 +26,16 @@ describe('what the drawing tools make', () => {
     });
   });
 
+  it('SYN-U-348 a camera view goes from the camera to where it looks, and data of a device takes a box', () => {
+    const from = at(50, 50);
+    const view = (to: { x: number; y: number }) => elementOf('camera', [from, to], 1);
+    expect(view(at(50, 20))).toEqual({ type: 'cameraCone', x: 50, y: 50, azimuth: 0, range: 30 });
+    expect(view(at(80, 50))).toMatchObject({ x: 50, y: 50, azimuth: 90, range: 30 });
+    expect(view(at(50, 80))).toMatchObject({ azimuth: 180 });
+    expect(view(at(20, 50))).toMatchObject({ azimuth: 270 });
+    expect(elementOf('data', [at(50, 50), at(10, 20)], 1)).toEqual({ type: 'value', x: 10, y: 20, w: 40, h: 30 });
+  });
+
   it('SYN-U-058 a zone and a polygon need three corners, a line of several pieces two', () => {
     const corners = [at(5, 5), at(25, 5), at(25, 15)];
     expect(elementOf('zone', corners, 1)).toEqual({

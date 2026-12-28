@@ -80,11 +80,12 @@ describe('the editor of a plan', () => {
     };
     set('Width', '140');
     set('Height', '60');
-    set('X', '7');
+    // With a comma too.
+    set('X', '7,5');
     set('Y', 'nothing');
     await save();
     expect((server.writes.at(-1)?.content as { elements: object[] }).elements[0]).toMatchObject({
-      x: 7,
+      x: 7.5,
       y: 0,
       w: 140,
       h: 60,
@@ -94,7 +95,7 @@ describe('the editor of a plan', () => {
     await save();
     // Around its middle, which stays where it is.
     expect((server.writes.at(-1)?.content as { elements: object[] }).elements[0]).toMatchObject({
-      x: -93,
+      x: -92.5,
       y: 40,
       rotation: 0,
     });

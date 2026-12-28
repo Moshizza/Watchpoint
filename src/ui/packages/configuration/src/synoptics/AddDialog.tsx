@@ -8,6 +8,8 @@ export interface AddProps {
   readonly element: NewElement;
   /** The plan cannot be changed now: what was entered stays here. */
   readonly disabled: boolean;
+  /** The element is on the plan already: the dialog begins with what it is. */
+  readonly changing?: boolean;
   onAdd(element: NewElement): void;
   onClose(): void;
 }
@@ -16,7 +18,7 @@ export interface AddProps {
 export function AddDialog(props: {
   title: string;
   /** What the button says that ends it; without one that something is added. */
-  confirm?: string;
+  confirm?: string | undefined;
   /** Everything it needs is there. */
   ready: boolean;
   /** The plan cannot be changed now. */

@@ -1,20 +1,18 @@
-import { useApiQuery } from '@watchpoint/api-client/react';
 import { useCulture, useT } from '@watchpoint/i18n';
-import { Maximize, Minimize, X, ZoomOut } from 'lucide-react';
+import { Maximize, Minimize, Radio, X, ZoomOut } from 'lucide-react';
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { operationPermissions, usePermissions } from '../permissions/permissions.ts';
 import { deviceTitle } from '../shared/names.ts';
 import { droppedDevice, hasDevice } from '../shared/dragDevice.ts';
 import { useDeviceReads } from '../shared/queries.ts';
 import { CameraPicker } from './CameraPicker.tsx';
-import { useProfile, useZoom } from './usePicture.ts';
+import { replayMs } from './PlaybackBar.tsx';
+import type { Take } from './recording.ts';
+import { useCameraStream } from './useCameraStream.ts';
+import { useZoom } from './usePicture.ts';
 import { VideoPlayer } from './VideoPlayer.tsx';
 import type { StreamChoice, WallTile } from './wall.ts';
 import type { View } from './zoom.ts';
-
-/** What a camera can do (`GET /video/cameras/{id}/capabilities`, VID §11), as far as a tile uses it. */
-interface CameraCapabilities {
-  subStream: boolean;
-}
 
 /** What a tile is called in a drag to another one. */
 const tileType = 'application/x-watchpoint-tile';
@@ -47,29 +45,28 @@ function Tool(props: { label: string; onClick(): void; children: ReactNode }) {
   );
 }
 
-function CameraTile(props: { index: number; tile: WallTile; onStream(stream: StreamChoice): void; onClear(): void }) {
-  const { tile, index } = props;
+interface TileActions {
+  onStream(stream: StreamChoice): void;
+  /** Goes back by this much and plays the recording. */
+  onReplay(ms: number): void;
+  onLive(): void;
+  /** The tile is the one the playback bar is for. */
+  onFocus(): void;
+  onClear(): void;
+}
+
+function CameraTile(props: TileActions & { index: number; tile: WallTile; take: Take | undefined }) {
+  const { tile, index, take } = props;
   const t = useT('app');
   const { culture } = useCulture();
   const root = useRef<HTMLDivElement>(null);
   const picture = useRef<HTMLDivElement>(null);
   const { view, transform, onKey, reset } = useZoom(picture);
-  const bySize = useProfile(picture, view.scale);
   const [full, setFull] = useState(false);
   const read = useDeviceReads([tile.camera]).get(tile.camera);
-  const capabilities = useApiQuery<CameraCapabilities>(
-    '/api/v1/video/cameras/{id}/capabilities',
-    { path: { id: tile.camera } },
-    { retry: false, staleTime: 300_000 },
-  );
   const name = read?.data ? deviceTitle(read.data, culture) : t('video.wall.unknown');
-  const choosable = capabilities.data?.subStream === true;
-  // A camera that cannot be asked now says why in the player.
-  const profile = capabilities.isPending || bySize === undefined ? undefined : choosable ? tileProfile() : 'main';
-
-  function tileProfile() {
-    return tile.stream === 'auto' ? bySize : tile.stream;
-  }
+  const { codes } = usePermissions();
+  const { choosable, playback, profile } = useCameraStream(tile.camera, picture, view.scale, tile.stream);
 
   useEffect(() => {
     const changed = () => {
@@ -106,6 +103,7 @@ function CameraTile(props: { index: number; tile: WallTile; onStream(stream: Str
       aria-keyshortcuts="+ - 0 f Delete"
       className="group relative h-full w-full overflow-hidden bg-black focus:outline-none focus-visible:ring-2 focus-visible:ring-wp-accent"
       onKeyDown={onKeyDown}
+      onFocus={props.onFocus}
     >
       <div ref={picture} className="h-full w-full touch-none">
         {profile === undefined ? null : (
@@ -114,6 +112,7 @@ function CameraTile(props: { index: number; tile: WallTile; onStream(stream: Str
             cameraId={tile.camera}
             cameraName={name}
             profile={profile}
+            recording={take}
             fill
             transform={transform}
           />
@@ -137,7 +136,25 @@ function CameraTile(props: { index: number; tile: WallTile; onStream(stream: Str
           aria-label={t('video.wall.tools', { camera: name })}
           className="flex items-center gap-1 opacity-0 focus-within:opacity-100 group-hover:opacity-100 group-focus:opacity-100 pointer-coarse:opacity-100"
         >
-          {choosable && (
+          {playback &&
+            codes.includes(operationPermissions.videoPlayback) &&
+            replayMs.map((ms) => (
+              <Tool
+                key={ms}
+                label={t('video.playback.back', { seconds: ms / 1000 })}
+                onClick={() => {
+                  props.onReplay(ms);
+                }}
+              >
+                <span aria-hidden="true">{t('video.playback.backShort', { seconds: ms / 1000 })}</span>
+              </Tool>
+            ))}
+          {take !== undefined && (
+            <Tool label={t('video.linked.live')} onClick={props.onLive}>
+              <Radio size={16} aria-hidden="true" />
+            </Tool>
+          )}
+          {choosable && take === undefined && (
             <select
               aria-label={t('video.wall.stream')}
               className="pointer-events-auto rounded bg-black/60 p-0.5 text-white focus:outline-none focus:ring-2 focus:ring-wp-accent"
@@ -172,15 +189,17 @@ function CameraTile(props: { index: number; tile: WallTile; onStream(stream: Str
 }
 
 /** One tile of the wall: a camera, or a place for one. Cameras are dropped on it, or chosen from a list. */
-export function VideoTile(props: {
-  index: number;
-  tile: WallTile | null;
-  onDevice(device: string): void;
-  onMove(from: number): void;
-  onStream(stream: StreamChoice): void;
-  onClear(): void;
-}) {
-  const { index, tile } = props;
+export function VideoTile(
+  props: TileActions & {
+    index: number;
+    tile: WallTile | null;
+    /** The recording that plays instead of live. */
+    take: Take | undefined;
+    onDevice(device: string): void;
+    onMove(from: number): void;
+  },
+) {
+  const { index, tile, take, onDevice, onMove, ...actions } = props;
   const t = useT('app');
   const [over, setOver] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -206,20 +225,20 @@ export function VideoTile(props: {
         const from = event.dataTransfer.getData(tileType);
         if (device !== undefined) {
           event.preventDefault();
-          props.onDevice(device);
+          onDevice(device);
         } else if (from !== '') {
           event.preventDefault();
-          props.onMove(Number(from));
+          onMove(Number(from));
         }
       }}
     >
       {tile !== null ? (
-        <CameraTile key={tile.camera} index={index} tile={tile} onStream={props.onStream} onClear={props.onClear} />
+        <CameraTile key={tile.camera} index={index} tile={tile} take={take} {...actions} />
       ) : picking ? (
         <CameraPicker
           onPick={(camera) => {
             setPicking(false);
-            props.onDevice(camera);
+            onDevice(camera);
           }}
           onCancel={() => {
             setPicking(false);

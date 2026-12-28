@@ -87,6 +87,9 @@ export function EditorCanvas(props: {
   onDraw: EditorStageOptions['onDraw'];
   onDrawing(drawing: boolean): void;
   onStage(stage: EditorStage | undefined): void;
+  /** Whether something of this page is dragged that can be put here. */
+  mayDrop(): boolean;
+  onDrop(event: DragEvent): void;
   /** The keys while the drawing has the focus. */
   onKey(event: KeyboardEvent): void;
 }) {
@@ -161,8 +164,24 @@ export function EditorCanvas(props: {
       told.current.onKey(event);
     };
     element.addEventListener('keydown', key);
+    const over = (event: DragEvent) => {
+      if (told.current.mayDrop()) {
+        // Without this nothing can be let go here.
+        event.preventDefault();
+      }
+    };
+    const drop = (event: DragEvent) => {
+      if (told.current.mayDrop()) {
+        event.preventDefault();
+        told.current.onDrop(event);
+      }
+    };
+    element.addEventListener('dragover', over);
+    element.addEventListener('drop', drop);
     return () => {
       element.removeEventListener('keydown', key);
+      element.removeEventListener('dragover', over);
+      element.removeEventListener('drop', drop);
       sized.disconnect();
       themed.disconnect();
       created.destroy();

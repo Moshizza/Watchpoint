@@ -328,26 +328,44 @@ describe('clicks on a plan', () => {
   };
 
   it('SYN-U-042 goes from a zone to the plan of its place, and says when there is none', async () => {
-    let plans = [{ id: 'p2' }];
+    // One plan, or 404: the server looks at the places above as well.
+    const there: { id?: string } = {};
     const read: string[] = [];
     const app = await open('/synoptics/p1', {
       'GET /api/v1/synoptics/{id}': ({ request }) => {
         read.push(new URL(request.url).pathname);
         return { version: 1, document: plan };
       },
-      'GET /api/v1/synoptics/for-location/{id}': () => ({ items: plans }),
+      'GET /api/v1/synoptics/for-location/{id}': () =>
+        there.id === undefined ? problem(404, 'synoptics.document.not_found') : { ...there, kind: 'plan', name: {} },
     });
     await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
     act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
-    plans = [];
     fireEvent.click(await screen.findByRole('button', { name: 'Lobby' }));
     expect(await screen.findByText('There is no plan for this place.')).toBeDefined();
-    plans = [{ id: 'p2' }];
+    there.id = 'p2';
     fireEvent.click(screen.getByRole('button', { name: 'Lobby' }));
     // The other plan is asked about on the topic, and read once announced.
     await waitFor(() => expect(app.live.subscriptions.get('synoptics')?.filter).toEqual({ ids: ['p2'] }));
     act(() => app.live.emitSnapshot('synoptics', [{ id: 'p2', version: 1, view: 'a', removed: false }], 1));
     await waitFor(() => expect(read.at(-1)).toBe('/api/v1/synoptics/p2'));
+    app.unmount();
+  });
+
+  it('SYN-U-355 says that a place has no plan when the nearest one above is the plan that is open', async () => {
+    let asked = 0;
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/synoptics/{id}': () => ({ version: 1, document: plan }),
+      'GET /api/v1/synoptics/for-location/{id}': () => {
+        asked += 1;
+        return { id: 'p1', kind: 'plan', name: {} };
+      },
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Lobby' }));
+    expect(await screen.findByText('There is no plan for this place.')).toBeDefined();
+    expect(asked).toBe(1);
     app.unmount();
   });
 
@@ -362,7 +380,7 @@ describe('clicks on a plan', () => {
           await new Promise<void>((resolve) => {
             answer = resolve;
           });
-          return { items: [{ id: 'p2' }] };
+          return { id: 'p2' };
         }
         return problem(500, 'internal.error');
       },
@@ -378,6 +396,84 @@ describe('clicks on a plan', () => {
       await Promise.resolve();
     });
     expect(app.live.subscriptions.get('synoptics')?.filter).toEqual({ ids: ['p1'] });
+    app.unmount();
+  });
+
+  it('SYN-U-358 asks the question of a command button also before a command that is sent without one elsewhere', async () => {
+    const sent: unknown[] = [];
+    const button = plan.elements.find((e) => (e as { type: string }).type === 'commandButton');
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/synoptics/{id}': () => ({
+        version: 1,
+        document: { ...plan, elements: [{ ...button, confirm: { en: 'Is the hall empty?' } }] },
+      }),
+      'GET /api/v1/devices/{id}/commands': () => [
+        {
+          command: 'lockable.unlock',
+          parameters: { type: 'object', properties: {} },
+          effectiveRisk: 'normal',
+          requiresReason: false,
+          requiresStepUp: false,
+          requiresApproval: false,
+          batchable: true,
+        },
+      ],
+      'POST /api/v1/commands': async ({ request }) => {
+        sent.push(await request.json());
+        return { id: 'c1', isGroup: false, state: 'requested', targetCount: 1 };
+      },
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Unlock' }));
+    const card = await screen.findByRole('dialog', { name: 'Element details' });
+    fireEvent.click(await within(card).findByTestId('command-button'));
+    expect((await screen.findByTestId('confirm-dialog')).textContent).toContain('Is the hall empty?');
+    expect(sent).toEqual([]);
+    fireEvent.click(screen.getByTestId('dialog-confirm'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    app.unmount();
+  });
+
+  it('SYN-U-359 shows what a command button fixes without a field: it is sent whatever would be chosen there', async () => {
+    const sent: { arguments: unknown }[] = [];
+    const button = plan.elements.find((e) => (e as { type: string }).type === 'commandButton');
+    const app = await open('/synoptics/p1', {
+      'GET /api/v1/synoptics/{id}': () => ({
+        version: 1,
+        document: { ...plan, elements: [{ ...button, command: 'doorMode.setMode', arguments: { mode: 'unlocked' } }] },
+      }),
+      'GET /api/v1/devices/{id}/commands': () => [
+        {
+          command: 'doorMode.setMode',
+          parameters: {
+            type: 'object',
+            properties: { mode: { type: 'string', enum: ['unlocked', 'lockedDown'] }, until: { type: 'timestamp' } },
+            required: ['mode'],
+          },
+          effectiveRisk: 'normal',
+          requiresReason: false,
+          requiresStepUp: false,
+          requiresApproval: false,
+          batchable: true,
+        },
+      ],
+      'POST /api/v1/commands': async ({ request }) => {
+        sent.push((await request.json()) as (typeof sent)[number]);
+        return { id: 'c1', isGroup: false, state: 'requested', targetCount: 1 };
+      },
+    });
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    fireEvent.click(await screen.findByRole('button', { name: 'Unlock' }));
+    const card = await screen.findByRole('dialog', { name: 'Element details' });
+    fireEvent.click(await within(card).findByTestId('command-button'));
+    const form = within(await within(card).findByTestId('command-parameters'));
+    expect(form.queryByRole('combobox')).toBeNull();
+    expect(form.getByText('mode: unlocked')).toBeDefined();
+    expect(form.getByRole('textbox')).toBeDefined();
+    fireEvent.click(form.getByTestId('command-parameters-send'));
+    await waitFor(() => expect(sent.map((s) => s.arguments)).toEqual([{ mode: 'unlocked' }]));
     app.unmount();
   });
 
@@ -643,7 +739,7 @@ describe('show on plan', () => {
       'GET /api/v1/synoptics/{id}': () => ({ version: 1, document: { ...document('Plan'), location: 'floor' } }),
       'GET /api/v1/synoptics/for-location/{id}': ({ request }) => {
         asked.push(new URL(request.url).pathname);
-        return { items: [] };
+        return problem(404, 'synoptics.document.not_found');
       },
     });
     await announce(app, 'p1');

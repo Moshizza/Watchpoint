@@ -280,8 +280,8 @@ export function useDeviceRestState(id: string) {
 export interface DeviceLink {
   id: string;
   kind: string;
-  fromId: string;
-  toId: string;
+  from: string;
+  to: string;
 }
 
 export function useDeviceLinks(id: string) {

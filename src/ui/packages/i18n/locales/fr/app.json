@@ -61,6 +61,7 @@
     "save": "Enregistrer",
     "cancel": "Annuler",
     "required": "Ce champ est obligatoire",
+    "choose": "Choisir…",
     "secretSet": "•••• (défini)",
     "secretReplace": "Remplacer le secret",
     "secretKeep": "Conserver le secret existant",
@@ -669,7 +670,9 @@
         "reason": "Motif",
         "duration": "Durée"
       }
-    }
+    },
+    "yes": "Oui",
+    "no": "Non"
   },
   "eventJournal": {
     "title": "Journal des événements",
@@ -913,7 +916,9 @@
   "lock": {
     "title": "Session verrouillée",
     "body": "Saisissez le mot de passe de {login} pour continuer.",
-    "unlock": "Déverrouiller"
+    "unlock": "Déverrouiller",
+    "wrong": "Le mot de passe n’a pas été accepté.",
+    "noPassword": "{login} se connecte par un autre fournisseur : déconnectez-vous, puis reconnectez-vous pour continuer."
   },
   "language": {
     "en": "English",
@@ -1702,7 +1707,11 @@
           "text": "Texte",
           "link": "Lien",
           "image": "Image",
-          "widget": "Widget"
+          "widget": "Widget",
+          "data": "Donnée d’un appareil",
+          "camera": "Vue de caméra",
+          "command": "Bouton de commande",
+          "automation": "Bouton d’automatisation"
         },
         "how": {
           "box": "Faites glisser d’un coin à l’autre, ou appuyez sur Entrée pour en placer un au milieu. Maj : côtés égaux. Échap : arrêter.",
@@ -1736,12 +1745,49 @@
           "eventList": "Liste d’événements",
           "stateCounters": "Compteurs d’états",
           "text": "Texte",
-          "webPage": "Page web"
+          "webPage": "Page web",
+          "videoTile": "Vignette vidéo",
+          "chart": "Graphique",
+          "image": "Image"
         },
         "picture": "Image (PNG, JPEG ou SVG, 50 Mo au maximum)",
         "noPicture": "Ce fichier n’est pas une image PNG, JPEG ou SVG de 50 Mo au maximum.",
         "sending": "Envoi de l’image",
-        "waits": "Le plan ne peut pas être modifié pour le moment. Votre saisie reste ici jusque-là."
+        "waits": "Le plan ne peut pas être modifié pour le moment. Votre saisie reste ici jusque-là.",
+        "keptFilter": "Cette liste concerne plus d’emplacements ou d’équipements que ceux affichés ici. Ils restent jusqu’à ce que vous choisissiez un autre emplacement.",
+        "keptTarget": "Ce lien mène à quelque chose qui ne peut pas être choisi ici. Il reste ainsi jusqu’à ce que vous choisissiez une autre cible.",
+        "newData": "Nouvelle donnée d’un appareil",
+        "newCamera": "Nouvelle vue de caméra",
+        "shownAs": "Affichée comme",
+        "typeNotRead": "Les propriétés de cet appareil n’ont pas pu être lues.",
+        "noProperty": {
+          "number": "Cet appareil n’a aucune propriété numérique.",
+          "trend": "Cet appareil n’a aucun nombre enregistré."
+        },
+        "asInRegistry": "Direction et portée comme dans le registre",
+        "noScale": "La portée du registre est en mètres ; ce plan n’a pas d’échelle pour la dessiner.",
+        "copied": "Les valeurs du registre sont copiées : une modification ultérieure du registre n’est pas reportée sur le plan.",
+        "newCommand": "Nouveau bouton de commande",
+        "newAutomation": "Nouveau bouton d’automatisation",
+        "command": "Commande",
+        "automation": "Automatisation",
+        "confirmIn": {
+          "en": "Question préalable, en anglais",
+          "fr": "Question préalable, en français",
+          "ar": "Question préalable, en arabe"
+        },
+        "rights": "Ce qu’il peut faire est décidé à l’appui, selon les droits de la personne qui appuie.",
+        "noCommand": "Cet appareil n’a aucune commande.",
+        "keptGroup": "Ce bouton concerne un groupe d’appareils, qui ne peut pas être choisi ici. Le groupe reste jusqu’à ce que vous choisissiez un appareil.",
+        "keptAutomation": "Ce bouton démarre une automatisation qui ne peut pas être choisie ici : elle n’existe plus, ne se démarre pas à la main ou ne vous est pas visible. Elle reste jusqu’à ce que vous en choisissiez une autre.",
+        "line": {
+          "add": "Ajouter cette courbe",
+          "name": "Nom de la courbe {number, number}",
+          "remove": "Supprimer la courbe {name}",
+          "title": "Courbes"
+        },
+        "camera": "Caméra",
+        "emptyAsked": "Ce qui reste vide est demandé quand on appuie sur le bouton."
       },
       "arrange": {
         "title": "Disposer",
@@ -1799,6 +1845,161 @@
         "y": "Y du sommet",
         "add": "Ajouter un sommet après",
         "remove": "Supprimer le sommet"
+      },
+      "parts": {
+        "elements": "Éléments",
+        "devices": "Équipements",
+        "layers": "Calques"
+      },
+      "devices": {
+        "search": "Rechercher des équipements",
+        "server": "Serveur",
+        "everyServer": "Tous les serveurs",
+        "missing": "Seulement ceux qui ne sont pas sur le plan",
+        "more": "Les {count, number} premiers équipements : choisissez un emplacement, un serveur ou un nom pour voir les autres.",
+        "shown": "{count, plural, =0 {Aucun équipement} one {# équipement} other {# équipements}}",
+        "placed": "Sur le plan",
+        "all": "Tout choisir",
+        "none": "Ne rien choisir",
+        "row": "Placer en ligne",
+        "grid": "Placer en grille",
+        "file": "Positions depuis un fichier…",
+        "moreMissing": "Les {count, number} premiers équipements qui ne sont pas sur le plan : choisissez un emplacement, un serveur ou un nom pour voir les autres."
+      },
+      "positions": {
+        "title": "Positions depuis un fichier",
+        "help": "Un fichier CSV avec un équipement par ligne : son identifiant ou celui que lui donne son serveur, puis x et y en unités du plan. Seuls les équipements de l’emplacement et du serveur choisis sont recherchés.",
+        "file": "Fichier (CSV, 5 Mo au maximum)",
+        "large": "Ce fichier dépasse 5 Mo.",
+        "found": "Équipements du plan à déplacer : {moved} ; à ajouter : {added}.",
+        "left": "{count, plural, one {# reste en place : il est verrouillé ou dans un groupe.} other {# restent en place : ils sont verrouillés ou dans un groupe.}}",
+        "problems": "{count, plural, one {# ligne inutilisable} other {# lignes inutilisables}}",
+        "reason": {
+          "unknown": "Ligne {line} : {id} n’est pas un équipement connu.",
+          "ambiguous": "Ligne {line} : {id} est l’identifiant de plusieurs équipements ; choisissez un serveur ou utilisez l’identifiant de l’équipement.",
+          "numbers": "Ligne {line} : x et y de {id} ne sont pas des nombres.",
+          "outside": "Ligne {line} : {id} serait hors du plan.",
+          "twice": "Ligne {line} : {id} a déjà été donné.",
+          "cells": "Ligne {line} : trop de cellules pour {id}. Une virgule décimale demande un fichier séparé par des points-virgules."
+        },
+        "lines": "Ce fichier a plus de {count, number} lignes. Divisez-le en plusieurs.",
+        "devices": "Il y a plus de {count, number} équipements ici. Fermez, choisissez un emplacement ou un serveur, puis rouvrez le fichier."
+      },
+      "properties": {
+        "title": "Propriétés",
+        "mixed": "Différent",
+        "change": "Modifier…",
+        "changing": "Modifier",
+        "choose": "Choisir : {name}",
+        "label": "Nom",
+        "showLabel": "Afficher le nom",
+        "onClick": "Un clic ouvre",
+        "onClickIs": {
+          "panel": "Le résumé",
+          "page": "La page de l’équipement",
+          "video": "La vidéo",
+          "navigate": "Le plan de l’emplacement"
+        },
+        "location": "Emplacement",
+        "opacity": "Remplissage (%)",
+        "azimuth": "Direction (degrés)",
+        "fov": "Angle de vue (degrés)",
+        "stroke": "Trait",
+        "strokeWidth": "Épaisseur du trait",
+        "fill": "Remplissage",
+        "fontSize": "Taille des lettres",
+        "weight": "Graisse",
+        "weightIs": {
+          "normal": "Normal",
+          "bold": "Gras"
+        },
+        "align": "Alignement",
+        "alignIs": {
+          "start": "Début",
+          "center": "Centre",
+          "end": "Fin"
+        },
+        "colour": "Couleur",
+        "minZoom": "Affiché à partir du zoom (%)",
+        "maxZoom": "Affiché jusqu’au zoom (%)",
+        "decimals": "Décimales",
+        "prefix": "Texte avant",
+        "suffix": "Texte après",
+        "min": "De",
+        "max": "À",
+        "window": "Durée affichée (minutes)",
+        "range": "Portée (unités du plan)",
+        "refused": {
+          "number": "Écrivez un nombre de {min, number} à {max, number}.",
+          "colour": "Écrivez une couleur sous la forme #RRGGBB.",
+          "minZoom": "Cette valeur doit être inférieure au zoom le plus élevé.",
+          "maxZoom": "Cette valeur doit être supérieure au zoom le plus bas.",
+          "oneOfThem": "Cette valeur ne convient pas à l’un des éléments sélectionnés : son zoom le plus bas ne serait pas inférieur au plus élevé.",
+          "whole": "Écrivez un nombre entier de {min, number} à {max, number}.",
+          "long": "Au plus {most, number} caractères.",
+          "min": "Cette valeur doit être inférieure à la limite haute.",
+          "max": "Cette valeur doit être supérieure à la limite basse."
+        }
+      },
+      "rules": {
+        "title": "Règles ({count})",
+        "add": "Nouvelle règle…",
+        "one": "Règle",
+        "visibleWhen": "Affiché seulement si…",
+        "visible": "Affiché seulement si",
+        "always": "Toujours affiché",
+        "up": "Règle {number} avant",
+        "change": "Modifier la règle {number}…",
+        "remove": "Supprimer la règle {number}",
+        "condition": "Condition",
+        "kind": {
+          "state": "État",
+          "property": "Propriété de l’équipement",
+          "expression": "Expression"
+        },
+        "states": "Dans l’un de ces états",
+        "property": "Propriété",
+        "comparison": "Comparaison",
+        "operator": {
+          "in": "est l’un de",
+          "equals": "est",
+          "gt": "est supérieur à",
+          "lt": "est inférieur à"
+        },
+        "value": "Valeur",
+        "oneOf": "Est l’un de",
+        "expression": "Expression",
+        "now": {
+          "yes": "Pour cet équipement, elle est vraie maintenant.",
+          "no": "Pour cet équipement, elle n’est pas vraie maintenant.",
+          "unknown": "Pour cet équipement, on ne peut pas le dire maintenant.",
+          "wrong": "Pour cet équipement, elle ne peut pas être calculée."
+        },
+        "does": "Alors",
+        "asEver": "Comme d’habitude",
+        "stateColour": "Couleur de l’état",
+        "ownColour": "Couleur propre",
+        "badge": "Badge",
+        "visibility": "Masqué ou affiché",
+        "hidden": "Masqué",
+        "shown": "Affiché",
+        "blink": "Clignoter",
+        "effect": {
+          "fill": "remplissage",
+          "stroke": "trait",
+          "blink": "clignote",
+          "badge": "badge",
+          "visibility": "masqué ou affiché"
+        },
+        "noNumber": "Écrivez un nombre.",
+        "needsEffect": "Choisissez ce qui change quand la condition est vraie."
+      },
+      "limits": {
+        "title": "Seuils",
+        "add": "Ajouter un seuil",
+        "from": "Seuil {number, number} à partir de",
+        "colour": "Couleur du seuil {number, number}",
+        "remove": "Supprimer le seuil {number, number}"
       }
     },
     "locks": {
@@ -2640,6 +2841,8 @@
         "maxSessions": "Sessions simultanées",
         "maxSessionsHint": "0 signifie sans limite.",
         "idleLock": "Verrouillage après inactivité (minutes)",
+        "idleLockNever": "Ne jamais verrouiller l’écran",
+        "idleLockNeverHint": "Pour les écrans que personne ne touche : toute personne qui se trouve devant peut s’en servir. Ne donnez à un tel compte que ce dont l’écran a besoin.",
         "maxLength": "Durée maximale de session (minutes)",
         "passwordAdminOnly": "Seul un administrateur définit le mot de passe d'un autre utilisateur."
       },
@@ -4120,7 +4323,7 @@
     "automations": {
       "type": "Automatisation",
       "kept": "Cette partie ne peut pas encore être modifiée ici. Elle est conservée telle quelle.",
-      "placeholders": "Le texte peut contenir ce que seule l’exécution connaît, par exemple",
+      "placeholders": "Après '{{' sont proposés les noms de ce que seule l’exécution connaît, par exemple",
       "sections": {
         "identity": "Les droits qui comptent",
         "trigger": "Ce qui la démarre",
@@ -4185,7 +4388,25 @@
         "becomes": "Démarre quand ceci devient vrai",
         "parameters": "Ce qui est demandé au démarrage",
         "addParameter": "Ajouter une valeur",
-        "required": "Obligatoire"
+        "required": "Obligatoire",
+        "commands": "Ces commandes",
+        "outcomes": "Quand la commande",
+        "outcomeNames": {
+          "succeeded": "a réussi",
+          "verified": "a pris effet de façon vérifiée",
+          "failed": "a échoué",
+          "timedOut": "n’a pas eu de réponse à temps",
+          "unverified": "n’a pas pu être vérifiée",
+          "rejected": "a été refusée",
+          "expired": "était trop ancienne pour être envoyée",
+          "cancelled": "a été annulée"
+        },
+        "changes": "Quand une maintenance",
+        "changeNames": {
+          "started": "commence",
+          "ended": "se termine"
+        },
+        "fields": "Ce que l’autre système envoie"
       },
       "rows": {
         "name": "Nom",
@@ -4246,7 +4467,7 @@
         "moveDown": "Descendre : {step}",
         "remove": "Supprimer : {step}",
         "removeTitle": "Supprimer {step} ?",
-        "removeText": "{count, plural, one {L’étape de ses voies est aussi supprimée :} other {Les # étapes de ses voies sont aussi supprimées :}}",
+        "removeText": "{count, plural, one {L’étape qui en dépend est aussi supprimée :} other {Les # étapes qui en dépendent sont aussi supprimées :}}",
         "removeAll": "Tout supprimer",
         "refused": "Ce n’est pas possible ici : les étapes ne pourraient plus être affichées en liste, ou une étape ne serait jamais atteinte.",
         "noList": "Les voies de ces étapes se croisent, elles ne peuvent donc pas être affichées en liste. Vous pouvez modifier et supprimer des étapes ; leur enchaînement reste tel quel.",
@@ -4319,7 +4540,123 @@
           "succeeded": "réussie",
           "failed": "en échec"
         },
-        "message": "Message dans le journal de l’exécution"
+        "message": "Message dans le journal de l’exécution",
+        "alarm": "Quelle alarme",
+        "alarms": {
+          "trigger": "L’alarme qui l’a démarrée",
+          "raised": "L’alarme de l’étape {step}"
+        },
+        "noAlarm": "Il n’y a d’alarme que si l’une démarre l’automatisation ou si une étape précédente en a déclenché une.",
+        "newPriority": "Nouvelle priorité",
+        "comment": "Commentaire",
+        "report": "Rapport",
+        "audience": "Qui est interrogé",
+        "nobodyAsked": "Choisissez qui est interrogé.",
+        "workstations": "Postes de travail où la question est posée",
+        "question": "Question",
+        "translations": "La question dans d’autres langues",
+        "languages": {
+          "en": "Anglais",
+          "fr": "Français",
+          "ar": "Arabe"
+        },
+        "answerKind": "Réponse",
+        "answerKinds": {
+          "confirm": "Oui ou non",
+          "choose": "Une parmi plusieurs",
+          "text": "Un texte"
+        },
+        "confirmations": {
+          "yes": "Oui",
+          "no": "Non"
+        },
+        "options": "Réponses au choix",
+        "optionsHint": "Les étapes suivantes reconnaissent la réponse à sa clé.",
+        "optionKey": "Clé",
+        "optionLabel": "Texte de la réponse",
+        "addOption": "Ajouter une réponse",
+        "default": "Si personne ne répond à temps",
+        "noDefault": "l’étape échoue",
+        "defaultHint": "L’exécution continue avec cette réponse. Sans réponse, l’étape échoue.",
+        "automation": "Automatisation",
+        "otherAutomation": "Une automatisation qui ne peut pas être choisie ici",
+        "automationHint": "Seules les automatisations démarrées par une autre automatisation ou une règle d’alarme peuvent être choisies.",
+        "parameters": "Ce qu’elle demande",
+        "callAwaits": {
+          "started": "l’autre automatisation a démarré",
+          "finished": "l’autre automatisation est terminée"
+        },
+        "switchValue": "La valeur qui décide",
+        "cases": "Une voie pour chaque valeur",
+        "casesHint": "Toute autre valeur suit la voie « Sinon ».",
+        "equals": "Valeur",
+        "addCase": "Ajouter une valeur",
+        "literals": {
+          "string": "Texte",
+          "number": "Nombre",
+          "boolean": "Oui ou non"
+        },
+        "filled": "Supprimez d’abord les étapes qu’elle contient.",
+        "count": "Combien de fois",
+        "tryHint": "Quand une étape à l’intérieur échoue, l’exécution continue par « Échec » au lieu de s’arrêter.",
+        "join": "Elle continue quand",
+        "joins": {
+          "all": "toutes les voies sont terminées",
+          "any": "une voie est terminée ; les autres sont arrêtées"
+        },
+        "parallelWays": "Voies",
+        "addWay": "Ajouter une voie",
+        "between": "De {min} à {max}",
+        "notSet": "non défini",
+        "choose": "Choisir…"
+      },
+      "placeholderList": "Valeurs possibles dans le texte",
+      "schedule": {
+        "when": "Quand",
+        "whens": {
+          "daily": "À une heure de la journée",
+          "calendar": "Selon un calendrier",
+          "sun": "Au lever ou au coucher du soleil",
+          "cron": "Autres moments (cron)"
+        },
+        "time": "Heure",
+        "days": "Ces jours",
+        "zone": "Dans le fuseau horaire du site.",
+        "cron": "Moments en cron",
+        "cronHint": "Minute, heure, jour du mois, mois, jour de la semaine.",
+        "calendar": "Clé du calendrier",
+        "calendarHint": "Démarre quand une période de ce calendrier commence ou se termine.",
+        "edge": "Quand une période",
+        "edges": {
+          "start": "commence",
+          "end": "se termine",
+          "both": "commence et se termine"
+        },
+        "sun": "Soleil",
+        "suns": {
+          "sunrise": "Lever du soleil",
+          "sunset": "Coucher du soleil"
+        },
+        "offset": "Décalage",
+        "side": "Avant ou après",
+        "sides": {
+          "before": "avant",
+          "after": "après"
+        },
+        "latitude": "Latitude",
+        "longitude": "Longitude",
+        "fromPlace": "Reprendre du lieu",
+        "placeHint": "L’automatisation garde ces coordonnées, même si le lieu change plus tard.",
+        "noPlace": "Ni le lieu de l’automatisation ni le site n’ont de coordonnées : saisissez-les ici."
+      },
+      "webhook": {
+        "address": "L’autre système appelle cette adresse du serveur :",
+        "hint": "Il signe chaque requête avec le secret. Les requêtes sans signature valide sont refusées.",
+        "publishFirst": "Le secret peut être créé une fois l’automatisation publiée avec ce démarrage.",
+        "notAllowed": "Pour créer le secret, il faut le droit de modifier et de démarrer cette automatisation.",
+        "make": "Créer un nouveau secret",
+        "once": "Copiez maintenant le secret dans l’autre système. Il n’est affiché qu’une fois, et le précédent ne fonctionne plus.",
+        "stepUp": "Qui possède le secret peut démarrer cette automatisation de l’extérieur. Un secret créé auparavant cesse aussitôt de fonctionner."
       }
     }
   },
@@ -5121,6 +5458,39 @@
       "full": "Plein écran",
       "leaveFull": "Quitter le plein écran",
       "clear": "Retirer de la case"
+    },
+    "recordingAt": "Enregistrement, {time}",
+    "recorded": "Enregistrement de {camera}",
+    "linked": {
+      "title": "Caméras",
+      "from": "Dès 10 s avant l’alarme",
+      "fromOf": "Dès 10 s avant l’alarme : {camera}",
+      "live": "Retour au direct",
+      "liveOf": "Retour au direct : {camera}",
+      "all": "Afficher les {count, number} caméras",
+      "error": "Les caméras liées n’ont pas pu être lues : {reason}"
+    },
+    "pausedAt": "En pause, {time}",
+    "playback": {
+      "title": "Enregistrement de {camera}",
+      "line": "Ligne de temps de {camera}",
+      "earlier": "Plus tôt",
+      "later": "Plus tard",
+      "closer": "Afficher une durée plus courte",
+      "wider": "Afficher une durée plus longue",
+      "play": "Lire",
+      "pause": "Pause",
+      "back": "Revoir depuis {seconds, number} s",
+      "backShort": "−{seconds, number} s",
+      "speed": "Vitesse",
+      "times": "{speed, number}×",
+      "goTo": "Aller à une heure…",
+      "time": "Heure",
+      "go": "Aller",
+      "inStep": "Garder les {count, number} enregistrements synchronisés",
+      "bookmark": "Signet, {time} : {text}{others, plural, =0 {} one { et un autre} other { et # autres}}",
+      "nothing": "Rien n’a été enregistré pendant cette période.",
+      "notRead": "Les enregistrements n’ont pas pu être lus : {reason}"
     }
   }
 }

@@ -16,6 +16,10 @@ export const tools = [
   'link',
   'image',
   'widget',
+  'data',
+  'camera',
+  'command',
+  'automation',
 ] as const;
 export type Tool = (typeof tools)[number];
 
@@ -28,8 +32,13 @@ const ways: Readonly<Record<Tool, Way>> = {
   link: 'box',
   image: 'box',
   widget: 'box',
+  data: 'box',
+  command: 'box',
+  automation: 'box',
   line: 'line',
   arrow: 'line',
+  // From the camera to where it looks.
+  camera: 'line',
   polyline: 'corners',
   polygon: 'corners',
   zone: 'corners',
@@ -81,6 +90,19 @@ export function elementOf(tool: Tool, points: readonly At[], unit: number): NewE
   }
   const { x, y, w, h } = boundsOf(points);
   const at = { x: place(x), y: place(y) };
+  if (tool === 'camera') {
+    const [from, to] = [points[0], points.at(-1)] as [At, At];
+    const [dx, dy] = [to.x - from.x, to.y - from.y];
+    // As a compass: 0 is up, clockwise.
+    const azimuth = tidy(((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360);
+    return {
+      type: 'cameraCone',
+      x: place(from.x),
+      y: place(from.y),
+      azimuth,
+      range: tidy(Math.hypot(dx, dy)),
+    } as NewElement;
+  }
   const strokeWidth = units(lineWidth, unit);
   if (tool === 'text') {
     return { type: 'text', ...at, w: place(w), fontSize: units(letters, unit) };
@@ -90,6 +112,12 @@ export function elementOf(tool: Tool, points: readonly At[], unit: number): NewE
   }
   if (tool === 'link' || tool === 'image' || tool === 'widget') {
     return { type: tool, ...at, w: place(w), h: place(h) };
+  }
+  if (tool === 'data') {
+    return { type: 'value', ...at, w: place(w), h: place(h) };
+  }
+  if (tool === 'command' || tool === 'automation') {
+    return { type: `${tool}Button`, ...at, w: place(w), h: place(h) };
   }
   const corners = distinct(points).map((p) => [place(p.x - x), place(p.y - y)]);
   return tool === 'zone'

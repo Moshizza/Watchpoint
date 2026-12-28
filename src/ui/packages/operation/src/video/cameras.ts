@@ -32,7 +32,7 @@ export function useCamerasOf(): (device: string) => Promise<string[]> {
       const links = await read<Page<DeviceLink>>(`/api/v1/devices/${device}/links`);
       const ends = links.items
         .filter((link) => link.kind.toLowerCase() === 'cameraviews')
-        .map((link) => (link.fromId === device ? link.toId : link.fromId));
+        .map((link) => (link.from === device ? link.to : link.from));
       // One the person does not see is left out.
       const cameras = await Promise.all(ends.map((id) => isCamera(id).catch(() => false)));
       return ends.filter((_, index) => cameras[index]);

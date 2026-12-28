@@ -61,6 +61,7 @@
     "save": "Save",
     "cancel": "Cancel",
     "required": "This field is required",
+    "choose": "Choose…",
     "secretSet": "•••• (set)",
     "secretReplace": "Replace secret",
     "secretKeep": "Keep existing secret",
@@ -669,7 +670,9 @@
         "reason": "Reason",
         "duration": "Duration"
       }
-    }
+    },
+    "yes": "Yes",
+    "no": "No"
   },
   "eventJournal": {
     "title": "Event journal",
@@ -913,7 +916,9 @@
   "lock": {
     "title": "Session locked",
     "body": "Enter the password of {login} to continue.",
-    "unlock": "Unlock"
+    "unlock": "Unlock",
+    "wrong": "The password was not accepted.",
+    "noPassword": "{login} signs in through another provider: sign out, and sign in again to continue."
   },
   "language": {
     "en": "English",
@@ -1702,7 +1707,11 @@
           "text": "Text",
           "link": "Link",
           "image": "Image",
-          "widget": "Widget"
+          "widget": "Widget",
+          "data": "Device data",
+          "camera": "Camera view",
+          "command": "Command button",
+          "automation": "Automation button"
         },
         "how": {
           "box": "Drag from corner to corner, or press Enter to put one into the middle. Shift: equal sides. Escape: stop.",
@@ -1736,12 +1745,49 @@
           "eventList": "Event list",
           "stateCounters": "State counters",
           "text": "Text",
-          "webPage": "Web page"
+          "webPage": "Web page",
+          "videoTile": "Video tile",
+          "chart": "Chart",
+          "image": "Image"
         },
         "picture": "Picture (PNG, JPEG or SVG, at most 50 MB)",
         "noPicture": "This file is not a PNG, JPEG or SVG picture of at most 50 MB.",
         "sending": "Sending the picture",
-        "waits": "The plan cannot be changed now. What you entered stays here until it can."
+        "waits": "The plan cannot be changed now. What you entered stays here until it can.",
+        "keptFilter": "This list is for more places or devices than are shown here. They stay until you choose another location.",
+        "keptTarget": "This link leads to something that cannot be chosen here. It stays until you choose another target.",
+        "newData": "New device data",
+        "newCamera": "New camera view",
+        "shownAs": "Shown as",
+        "typeNotRead": "What this device has could not be read.",
+        "noProperty": {
+          "number": "This device has no property that is a number.",
+          "trend": "This device has no number that is recorded."
+        },
+        "asInRegistry": "Direction and range as in the registry",
+        "noScale": "The range the registry has is in metres; this plan has no scale to draw it.",
+        "copied": "What the registry has is copied: a later change in the registry does not reach the plan.",
+        "newCommand": "New command button",
+        "newAutomation": "New automation button",
+        "command": "Command",
+        "automation": "Automation",
+        "confirmIn": {
+          "en": "Question before it, in English",
+          "fr": "Question before it, in French",
+          "ar": "Question before it, in Arabic"
+        },
+        "rights": "What it may do is decided when it is pressed, by the rights of whoever presses it.",
+        "noCommand": "This device has no commands.",
+        "keptGroup": "This button is for a group of devices, which cannot be chosen here. The group stays until you choose a device.",
+        "keptAutomation": "This button starts an automation that cannot be chosen here: it is gone, is not started by hand, or you may not see it. It stays until you choose another one.",
+        "line": {
+          "add": "Add this line",
+          "name": "Name of line {number, number}",
+          "remove": "Remove the line {name}",
+          "title": "Lines"
+        },
+        "camera": "Camera",
+        "emptyAsked": "What is left empty is asked for when the button is pressed."
       },
       "arrange": {
         "title": "Arrange",
@@ -1799,6 +1845,161 @@
         "y": "Corner Y",
         "add": "Add a corner after it",
         "remove": "Remove the corner"
+      },
+      "parts": {
+        "elements": "Elements",
+        "devices": "Devices",
+        "layers": "Layers"
+      },
+      "devices": {
+        "search": "Search devices",
+        "server": "Server",
+        "everyServer": "Every server",
+        "missing": "Only those not on the plan",
+        "more": "The first {count, number} devices: choose a location, a server or a name to see others.",
+        "shown": "{count, plural, =0 {No devices} one {# device} other {# devices}}",
+        "placed": "On the plan",
+        "all": "Choose all",
+        "none": "Choose none",
+        "row": "Put in a row",
+        "grid": "Put in a grid",
+        "file": "Positions from a file…",
+        "moreMissing": "The first {count, number} devices that are not on the plan: choose a location, a server or a name to see others."
+      },
+      "positions": {
+        "title": "Positions from a file",
+        "help": "A CSV file with one device a line: its id or the id its server gives it, then x and y in units of the plan. Only devices of the chosen location and server are looked for.",
+        "file": "File (CSV, at most 5 MB)",
+        "large": "This file is larger than 5 MB.",
+        "found": "{moved, plural, =0 {None} other {#}} of the devices on the plan will be moved, {added, plural, =0 {none} other {#}} will be added.",
+        "left": "{count, plural, one {# stays: it is locked or in a group.} other {# stay: they are locked or in a group.}}",
+        "problems": "{count, plural, one {# line cannot be used} other {# lines cannot be used}}",
+        "reason": {
+          "unknown": "Line {line}: {id} is no known device.",
+          "ambiguous": "Line {line}: {id} is the id of several devices; choose a server or use the id of the device.",
+          "numbers": "Line {line}: x and y of {id} are not numbers.",
+          "outside": "Line {line}: {id} would lie outside the plan.",
+          "twice": "Line {line}: {id} was given before.",
+          "cells": "Line {line}: too many cells for {id}. A decimal comma needs a file whose cells are parted by semicolons."
+        },
+        "lines": "This file has more than {count, number} lines. Divide it into several.",
+        "devices": "There are more than {count, number} devices here. Close this, choose a location or a server, and open the file again."
+      },
+      "properties": {
+        "title": "Properties",
+        "mixed": "Different",
+        "change": "Change…",
+        "changing": "Change",
+        "choose": "Choose: {name}",
+        "label": "Name",
+        "showLabel": "Show the name",
+        "onClick": "A click opens",
+        "onClickIs": {
+          "panel": "The summary",
+          "page": "The page of the device",
+          "video": "The video",
+          "navigate": "The plan of the location"
+        },
+        "location": "Location",
+        "opacity": "Filling (%)",
+        "azimuth": "Direction (degrees)",
+        "fov": "Angle of view (degrees)",
+        "stroke": "Line",
+        "strokeWidth": "Line width",
+        "fill": "Fill",
+        "fontSize": "Letter size",
+        "weight": "Weight",
+        "weightIs": {
+          "normal": "Normal",
+          "bold": "Bold"
+        },
+        "align": "Alignment",
+        "alignIs": {
+          "start": "Start",
+          "center": "Centre",
+          "end": "End"
+        },
+        "colour": "Colour",
+        "minZoom": "Shown from zoom (%)",
+        "maxZoom": "Shown up to zoom (%)",
+        "decimals": "Decimals",
+        "prefix": "Text before it",
+        "suffix": "Text after it",
+        "min": "From",
+        "max": "To",
+        "window": "Time shown (minutes)",
+        "range": "Range (units of the plan)",
+        "refused": {
+          "number": "Write a number from {min, number} to {max, number}.",
+          "colour": "Write a colour as #RRGGBB.",
+          "minZoom": "This must be lower than the highest zoom.",
+          "maxZoom": "This must be higher than the lowest zoom.",
+          "oneOfThem": "This does not fit one of the selected elements: its lowest zoom would not be below its highest.",
+          "whole": "Write a whole number from {min, number} to {max, number}.",
+          "long": "At most {most, number} characters.",
+          "min": "This must be lower than the upper end.",
+          "max": "This must be higher than the lower end."
+        }
+      },
+      "rules": {
+        "title": "Rules ({count})",
+        "add": "New rule…",
+        "one": "Rule",
+        "visibleWhen": "Shown only when…",
+        "visible": "Shown only when",
+        "always": "Always shown",
+        "up": "Rule {number} first",
+        "change": "Change rule {number}…",
+        "remove": "Remove rule {number}",
+        "condition": "Condition",
+        "kind": {
+          "state": "State",
+          "property": "Property of the device",
+          "expression": "Expression"
+        },
+        "states": "In one of these states",
+        "property": "Property",
+        "comparison": "Comparison",
+        "operator": {
+          "in": "is one of",
+          "equals": "is",
+          "gt": "is greater than",
+          "lt": "is less than"
+        },
+        "value": "Value",
+        "oneOf": "Is one of",
+        "expression": "Expression",
+        "now": {
+          "yes": "For this device it holds now.",
+          "no": "For this device it does not hold now.",
+          "unknown": "For this device it cannot be said now.",
+          "wrong": "For this device it cannot be worked out."
+        },
+        "does": "Then",
+        "asEver": "As ever",
+        "stateColour": "Colour of the state",
+        "ownColour": "Own colour",
+        "badge": "Badge",
+        "visibility": "Hidden or shown",
+        "hidden": "Hidden",
+        "shown": "Shown",
+        "blink": "Blink",
+        "effect": {
+          "fill": "fill",
+          "stroke": "line",
+          "blink": "blinks",
+          "badge": "badge",
+          "visibility": "hidden or shown"
+        },
+        "noNumber": "Write a number.",
+        "needsEffect": "Choose what changes when the condition holds."
+      },
+      "limits": {
+        "title": "Limits",
+        "add": "Add a limit",
+        "from": "Limit {number, number} from",
+        "colour": "Colour of limit {number, number}",
+        "remove": "Remove limit {number, number}"
       }
     },
     "locks": {
@@ -2640,6 +2841,8 @@
         "maxSessions": "Concurrent sessions",
         "maxSessionsHint": "0 means no limit.",
         "idleLock": "Idle lock (minutes)",
+        "idleLockNever": "Never lock the screen",
+        "idleLockNeverHint": "For displays nobody touches: whoever stands in front of one can use it. Give such an account only what the display needs.",
         "maxLength": "Longest session (minutes)",
         "passwordAdminOnly": "Only an administrator sets another user's password."
       },
@@ -4120,7 +4323,7 @@
     "automations": {
       "type": "Automation",
       "kept": "This part cannot be changed here yet. It is kept as it is.",
-      "placeholders": "What only the run knows can stand in the text, for example",
+      "placeholders": "After '{{' the names of what only the run knows are offered, for example",
       "sections": {
         "identity": "Whose rights count",
         "trigger": "What starts it",
@@ -4185,7 +4388,25 @@
         "becomes": "Starts when this becomes true",
         "parameters": "What is asked for at the start",
         "addParameter": "Add a value",
-        "required": "Required"
+        "required": "Required",
+        "commands": "These commands",
+        "outcomes": "When the command",
+        "outcomeNames": {
+          "succeeded": "succeeded",
+          "verified": "was seen to take effect",
+          "failed": "failed",
+          "timedOut": "got no answer in time",
+          "unverified": "could not be seen to take effect",
+          "rejected": "was refused",
+          "expired": "was too old to be sent",
+          "cancelled": "was cancelled"
+        },
+        "changes": "When maintenance",
+        "changeNames": {
+          "started": "begins",
+          "ended": "ends"
+        },
+        "fields": "What the other system sends"
       },
       "rows": {
         "name": "Name",
@@ -4246,7 +4467,7 @@
         "moveDown": "Move down: {step}",
         "remove": "Remove: {step}",
         "removeTitle": "Remove {step}?",
-        "removeText": "{count, plural, one {The step in its ways is removed too:} other {The # steps in its ways are removed too:}}",
+        "removeText": "{count, plural, one {The step under it is removed too:} other {The # steps under it are removed too:}}",
         "removeAll": "Remove all",
         "refused": "This is not possible here: the steps could no longer be shown as a list, or a step would never be reached.",
         "noList": "The ways of these steps cross, so they cannot be shown as a list. You can change and remove steps; what follows what stays as it is.",
@@ -4319,7 +4540,123 @@
           "succeeded": "succeeded",
           "failed": "failed"
         },
-        "message": "Message in the log of the run"
+        "message": "Message in the log of the run",
+        "alarm": "Which alarm",
+        "alarms": {
+          "trigger": "The alarm that started it",
+          "raised": "The alarm of the step {step}"
+        },
+        "noAlarm": "There is an alarm only when one starts the automation, or a step before this one raised one.",
+        "newPriority": "New priority",
+        "comment": "Comment",
+        "report": "Report",
+        "audience": "Who is asked",
+        "nobodyAsked": "Choose who is asked.",
+        "workstations": "Workstations at which it is asked",
+        "question": "Question",
+        "translations": "The question in other languages",
+        "languages": {
+          "en": "English",
+          "fr": "French",
+          "ar": "Arabic"
+        },
+        "answerKind": "Answer",
+        "answerKinds": {
+          "confirm": "Yes or no",
+          "choose": "One of several",
+          "text": "A text"
+        },
+        "confirmations": {
+          "yes": "Yes",
+          "no": "No"
+        },
+        "options": "Answers to choose from",
+        "optionsHint": "Later steps know the answer by its key.",
+        "optionKey": "Key",
+        "optionLabel": "Text of the answer",
+        "addOption": "Add an answer",
+        "default": "When nobody answers in time",
+        "noDefault": "the step fails",
+        "defaultHint": "The run goes on with this answer. Without one the step fails.",
+        "automation": "Automation",
+        "otherAutomation": "An automation that cannot be chosen here",
+        "automationHint": "Only automations that are started by another automation or an alarm rule can be chosen.",
+        "parameters": "What it asks for",
+        "callAwaits": {
+          "started": "the other automation has started",
+          "finished": "the other automation has ended"
+        },
+        "switchValue": "The value that decides",
+        "cases": "A way for each value",
+        "casesHint": "Any other value goes the way “Otherwise”.",
+        "equals": "Value",
+        "addCase": "Add a value",
+        "literals": {
+          "string": "Text",
+          "number": "Number",
+          "boolean": "Yes or no"
+        },
+        "filled": "Remove the steps in it first.",
+        "count": "How many times",
+        "tryHint": "When a step inside fails, the run goes on with “Failed” instead of ending.",
+        "join": "It goes on when",
+        "joins": {
+          "all": "all ways are done",
+          "any": "one way is done; the others are stopped"
+        },
+        "parallelWays": "Ways",
+        "addWay": "Add a way",
+        "between": "From {min} to {max}",
+        "notSet": "not set",
+        "choose": "Choose…"
+      },
+      "placeholderList": "Values that can stand in the text",
+      "schedule": {
+        "when": "When",
+        "whens": {
+          "daily": "At a time of the day",
+          "calendar": "By a calendar",
+          "sun": "At sunrise or sunset",
+          "cron": "Other times (cron)"
+        },
+        "time": "Time",
+        "days": "On these days",
+        "zone": "In the time zone of the site.",
+        "cron": "Times as cron",
+        "cronHint": "Minute, hour, day of the month, month, day of the week.",
+        "calendar": "Key of the calendar",
+        "calendarHint": "Starts when a period of this calendar begins or ends.",
+        "edge": "When a period",
+        "edges": {
+          "start": "begins",
+          "end": "ends",
+          "both": "begins and ends"
+        },
+        "sun": "Sun",
+        "suns": {
+          "sunrise": "Sunrise",
+          "sunset": "Sunset"
+        },
+        "offset": "Time apart",
+        "side": "Before or after",
+        "sides": {
+          "before": "before",
+          "after": "after"
+        },
+        "latitude": "Latitude",
+        "longitude": "Longitude",
+        "fromPlace": "Take from the place",
+        "placeHint": "The automation keeps these coordinates, also when the place is changed later.",
+        "noPlace": "Neither the place of the automation nor the site has coordinates: enter them here."
+      },
+      "webhook": {
+        "address": "The other system calls this address of the server:",
+        "hint": "It signs every request with the secret. Requests without a valid signature are refused.",
+        "publishFirst": "The secret can be made once the automation is published with this start.",
+        "notAllowed": "To make the secret you need the right to change and to start this automation.",
+        "make": "Make a new secret",
+        "once": "Copy the secret into the other system now. It is shown only once, and the one before does not work any more.",
+        "stepUp": "Whoever has the secret can start this automation from outside. A secret made before stops working at once."
       }
     }
   },
@@ -5121,6 +5458,39 @@
       "full": "Full screen",
       "leaveFull": "Leave full screen",
       "clear": "Remove from the tile"
+    },
+    "recordingAt": "Recording, {time}",
+    "recorded": "Recording of {camera}",
+    "linked": {
+      "title": "Cameras",
+      "from": "From 10 s before the alarm",
+      "fromOf": "From 10 s before the alarm: {camera}",
+      "live": "Back to live",
+      "liveOf": "Back to live: {camera}",
+      "all": "Show all {count, number} cameras",
+      "error": "The linked cameras could not be read: {reason}"
+    },
+    "pausedAt": "Paused, {time}",
+    "playback": {
+      "title": "Recording of {camera}",
+      "line": "Time line of {camera}",
+      "earlier": "Earlier",
+      "later": "Later",
+      "closer": "Show a shorter time",
+      "wider": "Show a longer time",
+      "play": "Play",
+      "pause": "Pause",
+      "back": "Again from {seconds, number} s ago",
+      "backShort": "−{seconds, number} s",
+      "speed": "Speed",
+      "times": "{speed, number}×",
+      "goTo": "Go to a time…",
+      "time": "Time",
+      "go": "Go",
+      "inStep": "Keep the {count, number} recordings in step",
+      "bookmark": "Bookmark, {time}: {text}{others, plural, =0 {} one { and one more} other { and # more}}",
+      "nothing": "Nothing was recorded in this time.",
+      "notRead": "The recordings could not be read: {reason}"
     }
   }
 }
