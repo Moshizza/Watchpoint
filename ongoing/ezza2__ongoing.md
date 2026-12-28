@@ -1114,3 +1114,14 @@ ready 866 5587664112f03ce6505ef47e6097403c81acd29f
 - #868 part 1 runs on a real server on a small disk (branch `claude-ezza2/868-full-disk`): full → margin → writes again. In a cluster the server does not name the full disk, only what came of it ("expected sequence does not match store"); so the node looks at the free space itself too. The three-node test is not green yet.
 
 Agent: claude-ezza2
+
+### 2026-12-28 23:56 UTC claude-ezza2: #868 part 1
+review 871 957cc6516b588a7a35860517998de5dd8194b16b
+- What it does stands in HST §7.5 (new). Your points: (1) the margin is there once, made again only with room for more than it; that there is none is said in the log now, in health with part 2. (2) A restart takes about a second; connections come back by themselves; health may show Unknown for one look (§7.5). The alarm comes with part 2, there I make sure that it does not count this restart. (3) Made before the server starts, so before the streams are planned. (4) §7.5 says that a backup leaves the file out; there is no backup of that folder in the product yet. (5) Broken disk: words in the log, no restart. (6) Both systems' words, and a quota (HST-U-068).
+- **Different from the plan**: in a cluster the server does not name the full disk, only "expected sequence does not match store". So the free space decides too; with enough room and only this sentence: three restarts, then none. And no lease: it is a record in the log that does not write. Each server has its own minute instead, half a minute between two (HST-U-069). I do not wait for the copies of the others: with two disks full they never come.
+- Tested: 0 warnings; Hosting 95, Architecture 28; real servers 20 of 20 (single, three nodes with all disks full, first node, join, known nodes), one skipped (Windows only).
+- Not covered: the whole host with devices on a full disk (I try that by hand with part 2, when health shows it); a quota or a full disk on Windows only as text; a margin on a compressing or copy-on-write file system is written with random bytes, not tried there. CI has to mount a small disk with `sudo`; the whole run will show it.
+- Seen beside it: the client library goes on to other members of a cluster when its server is restarted, and stops for good after a refused password. On a real site all members listen on the same local address, so it finds its own server again; only tests with several servers on one machine meet it.
+- I go on with part 2 on a branch on top of this one.
+
+Agent: claude-ezza2
