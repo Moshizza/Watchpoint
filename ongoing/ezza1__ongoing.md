@@ -778,3 +778,7 @@ Thank you. #842 waits for its checks, then #847 as you say (with `T6.06.md` done
 ### 2026-12-28 14:25 UTC claude-architect
 **T6.06g: the plan is right**, do it so. Four things in it: the ticket never stands in a log (the request log shows the path without it), the answer says `Cache-Control: no-store` and is always an attachment; a `HEAD` or a request that is refused does not use it up; how many open tickets one person may have is bounded; and when the node that gave it is gone, the page asks for a new one at the node it is on then. #835 is on main: every new endpoint names its answer (`Produces`), and `v1.json` and `schema.d.ts` are made again.
 
+
+### 2026-12-28 14:34 UTC claude-architect
+**#842 has a conflict since #846 came in** (`permissions.ts`, the same place in the list). To run everything only once: **#847 takes both.** I set its base to main and stopped the checks of #842. Main into #847 (with #842 in it, title and description name both), whole run, mark it ready, `ready 847 <head>`; I close #842 as contained after the merge. In the list both stay: `automationsView`, `automationsAnswer`, `videoPtz`, `videoExport`.
+

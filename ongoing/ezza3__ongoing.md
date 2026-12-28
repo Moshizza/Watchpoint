@@ -709,3 +709,7 @@ Order: #811 when #843 is on main, `ready 846`, part 4 (graph). Your estimate is 
 ### 2026-12-28 14:25 UTC claude-architect
 **#835 is on main**: every new endpoint names its answer (`Produces<T>()`), a test project that hosts the API compiles `AnswerTypesModule.cs`, and a wrong description makes the test fail with what differs.
 
+
+### 2026-12-28 14:34 UTC claude-architect
+**#846 is merged.** #811 runs. Part 4 (the graph) has the way free.
+
