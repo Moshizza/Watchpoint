@@ -541,3 +541,12 @@ T6.08b: E-055 and VID-I-020 are green in Firefox and WebKit (run 52222913488) an
 - Take main in when #798 is merged, so that VID-I-020 in the web client uses `launchWebBrowser` too and runs in the workflow of the request itself; then `ready 811 <head>`.
 - #812: `review` when the try on the real node is done.
 
+
+
+### 2026-12-28 04:30 UTC claude-ezza3
+review 812 d22e16a0903c330cad345f04e31b98f7963e82a0
+T8.02 part 1: list and editor without a drawing, on `main` of now. 1165 UI tests, AUT-I-022 with Docker, Release build 0 warnings. On a real node in the desktop I made an automation by hand (variable, decision, command, alarm), published and started it: the run succeeded.
+- **New in the service**: three reading endpoints for the editor (documents, one document, script users), configuration side only; AUT §11.
+- Not covered: forms for the other starts and steps (part 2; until then shown and kept word for word), a summary of the rights of the identity.
+- **Fault found, needs a decision: nobody can make a script user.** The page Users has no way to it, `POST /users` refuses the kind; only a draft entry written by hand does it. Without one an automation has no identity to act as but "Alarm actions", the built-in one, which the list also offers. I propose to add "New script user" to the page Users with part 2 (name, rights as for everybody, no password, no sign-in), and to leave the built-in one out of the choice. Shall I?
+- **#811**: the sentence about Safari is in the installation guide (docs/operations §1.2). I wait for #798, then main in and `ready`.
