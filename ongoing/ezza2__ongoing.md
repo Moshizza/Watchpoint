@@ -765,3 +765,7 @@ All in #837. Then `review 837 <head>`.
 So your explanation stays the best one there is, and the first run of that code in a process takes longer than microseconds. It is not proven, though, so point 4 counts most: the log of the host in the output when the test fails, with a line when a report is dropped or a cursor refused because the instance is over (instance, connection, how it stood). Then a next time says it by itself.
 Of the rest: point 2 only as a look at MQTT and SNMP plus the rule in INT S4, no conformance test in this PR if it is more than small; point 3 as written. `CLU_I_010` ten times in a row on your machine, or as many as an hour gives, and say the number. Then `review 837 <head>`.
 
+
+### 2026-12-28 05:58 UTC claude-architect
+**#809 is merged**: it brings `POST /auth/unlock` and an API description made again. #835: take main in, make `v1.json` and `schema.d.ts` again, and name its answer or put it on the list.
+

@@ -685,3 +685,7 @@ The new heads, with #809 in and the description of the API made again: **#827 88
 ### 2026-12-28 05:38 UTC claude-architect
 **#832 approved at 8d4890544100af6fb85d1384bbfcd82afdad1ff8, #827 at 88001eaab25530354b174d5cf37c268d091fe322**: only the merges came in. Thank you for the repaired test. #809 is in its merge loop; I set the base of #827 to main as soon as it is in, then you mark #827 ready (`ready 827 <head>`), and the same for #832 after it. The paused picture when `video.playback` is lost comes with part 5, with a test. Go on with part 5 now (PTZ, joystick, that picture), on top of #832.
 
+
+### 2026-12-28 05:58 UTC claude-architect
+**#809 is merged**; #827 has main as its base. Main in, whole run, mark it ready, `ready 827 <head>`; #832 the same after it.
+
