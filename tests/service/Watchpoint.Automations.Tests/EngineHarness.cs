@@ -8,6 +8,7 @@ using Watchpoint.Automations.Contracts;
 using Watchpoint.Automations.Internal.Control;
 using Watchpoint.Automations.Internal.Engine;
 using Watchpoint.Automations.Internal.History;
+using Watchpoint.Automations.Internal.Live;
 using Watchpoint.Automations.Internal.Storage;
 using Watchpoint.Automations.Internal.Trial;
 using Watchpoint.Automations.Internal.Triggers;
@@ -475,6 +476,11 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
         return new(_catalog, h.Compiler, h.Identities, h.Site, h.Calendars, Control, new FakeNames(h.Users),
             new DryRun(h.Site, h.Devices, new SiteZone(h.Registry), h.Calendars, h.Rights, h.Expressions, _time), _time);
     }
+
+    /// <summary>What open screens follow on this node.</summary>
+    public RunsTopic RunsTopic() => new(Store, _catalog, Control);
+
+    public TasksTopic TasksTopic() => new(Store, Questions);
 
     /// <summary>The starts for other modules, on this node.</summary>
     public AutomationStarts Starts(EngineSite site) => new(_catalog, Store, Journal, site.Harness.Identities);
