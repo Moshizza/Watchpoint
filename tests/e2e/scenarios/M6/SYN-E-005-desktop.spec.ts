@@ -162,7 +162,7 @@ test('SYN-E-005 buttons and data of devices are made in the editor and used on t
   await expect(page.getByTestId('confirm-dialog')).toContainText('Mode: unlocked');
   await page.getByTestId('dialog-confirm').click();
   await expect.poll(() => admin.property(door.id, 'doorMode.mode'), { timeout: 30_000 }).toBe('unlocked');
-  await page.keyboard.press('Escape');
+  await card.getByRole('button', { name: 'Close' }).click();
   await list.getByRole('button', { name: 'Night', exact: true }).click();
   await card.getByRole('button', { name: 'Start' }).click();
   await expect(card.getByRole('status')).toHaveText('Started.');
