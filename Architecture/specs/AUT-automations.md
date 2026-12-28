@@ -458,6 +458,23 @@ it would do.
 
 ## 9. Editor (T8.02)
 
+**What stands** (part 1: the list and the editor without a drawing). The rest of this section is the goal of the later parts.
+
+- `/config/automations`: every automation whose whole place the caller may see, with its state, what starts it, its place, and a mark when it cannot run; those only in the
+  draft too. New and duplicated automations are **switched off**: a copy would otherwise do everything twice.
+- `/config/automations/{id}`: general fields, identity, start, variables, steps, concurrency and limits. Problems of the draft stand at their field, those of a closed step at the step.
+- **What the editor does not know stays in the document word for word**: members, types of steps and starts of a later version, positions. A step or start without a form is shown as
+  it is written; it can be moved and removed, not changed.
+- **Forms**: start by event, property, alarm, person or call; the steps `command`, `raiseAlarm`, `notify`, `if`, `wait`, `setVariable`, `end`. The arguments of a command follow its
+  parameters; written as text they can hold a placeholder.
+- **Steps as a list** (`flow.ts`): `edges` are read as a list, the ways of a decision indented below it, and each way says where it goes on when that is not the next step. A change
+  rewrites only the edges it is about. Edges that a list cannot say (two beginnings, a circle, ways that cross) are never rewritten: the steps are then shown in the order of the
+  document, for changing and removing only.
+- **A command never goes to every device because something was left out**: a new one goes to the device that started the automation, or to one device still to be chosen. A choice
+  that names nothing is refused, here and by the service (`aut.target.unlimited`); who means the whole site chooses its top place.
+- **Whose rights count** is said above the choice of the identity. What a step asks for and the identity may not do comes from the check of the draft (§5.1), so before the publish,
+  at the step.
+
 - Configuration side route `/config/automations/{id}`: React Flow canvas with palette (§4.1),
   node forms (generated from block schemas + custom pickers: device selector builder, rule
   picker, recipients, templates, CEL editor), edge labels for branches, auto-layout with `dagre` (MIT), minimap, undo/redo, validation panel and
@@ -497,6 +514,8 @@ Health (HLT §5): `configuration.automations` is an error when an automation tha
 |---|---|---|
 | `/api/v1/drafts…` with the type `automations.automation` | `config.automations.view/edit` | The documents, as for every configuration object (CFG §6) |
 | `GET /api/v1/automations` | `automations.view` | The published automations the caller may see, with what they may do with them and the parameters of a start by hand |
+| `GET /api/v1/automations/documents`, `…/documents/{id}` | `config.automations.view` | For the editor (§9): the published documents as they are stored, `{ id, version, canRun, document }`; only those whose whole place the caller may see. Desktop only, as the drafts |
+| `GET /api/v1/automations/identities` | `config.automations.edit` | For the editor: the script users an automation can act as, `{ id, name, usable }`. Whether the caller may let one act is checked with the document (§5.1). Desktop only |
 | `POST /api/v1/automations/{id}/start` | `automations.run` | Start by hand (§6) |
 | `POST /api/v1/automations/{id}/test` | `config.automations.edit` | Dry run (§8) |
 | `GET /api/v1/automation-runs?automation=&status=&from=&to=` / `{runId}` | `automations.view` | Runs and starts that did not run, the newest first, in pages; a run with its steps (§7.6) |
@@ -511,7 +530,7 @@ Health (HLT §5): `configuration.automations` is an error when an automation tha
 Live topic `automationRuns` (filter automation ids/status) and `automationTasks` (own).
 
 Problems of a document (§5): `aut.key.duplicate`, `aut.block.not_available`, `aut.trigger.event_unknown`,
-`aut.trigger.scope_empty`, `aut.trigger.no_property`, `aut.trigger.never`, `aut.call.not_called`, `aut.call.disabled`, `aut.call.circle`, `aut.call.too_deep`, `aut.call.breaks_caller`, `aut.call.breaks_alarms`, `aut.call.parameters`, `aut.call.failed`, `aut.flow.empty`, `aut.flow.too_deep`, `aut.flow.start_unclear`, `aut.flow.cycle`, `aut.flow.step_unknown`, `aut.flow.branch_twice`,
+`aut.trigger.scope_empty`, `aut.target.unlimited`, `aut.trigger.no_property`, `aut.trigger.never`, `aut.call.not_called`, `aut.call.disabled`, `aut.call.circle`, `aut.call.too_deep`, `aut.call.breaks_caller`, `aut.call.breaks_alarms`, `aut.call.parameters`, `aut.call.failed`, `aut.flow.empty`, `aut.flow.too_deep`, `aut.flow.start_unclear`, `aut.flow.cycle`, `aut.flow.step_unknown`, `aut.flow.branch_twice`,
 `aut.flow.branch_unknown`, `aut.expression.invalid`, `aut.expression.type`, `aut.placeholder.unknown`, `aut.calendar.unknown`,
 `aut.variable.unknown`, `aut.command.unsupported`, `aut.command.approval_required`, `aut.target.empty`, `aut.target.not_published`,
 `aut.identity.unusable`, `aut.identity.missing_rights`, `aut.identity.rights_by_calendar`, `aut.identity.priorities`, `aut.identity.not_delegable`,
@@ -578,7 +597,6 @@ written under its id.
 | AUT-U-057 | Maintenance pause of non-safety automations |
 | AUT-U-058 | Dry run: side effects captured, own clock, trace → AUT-U-172…175 |
 | AUT-U-060 | Limits maxDuration/maxSteps enforced |
-| AUT-U-061…070 | Editor: palette, node forms per block, pickers, edges and branch labels, dagre layout, undo/redo, validation badges, placeholder completion |
 | AUT-U-071…075 | Editor test panel: samples, dry-run, trace highlighting |
 | AUT-U-076…078 | Templates gallery and wizard instantiation |
 | AUT-U-079…085 | Runs panel: list filters, run detail timeline, controls permissions, manual start form, tasks inbox, live updates, RTL |

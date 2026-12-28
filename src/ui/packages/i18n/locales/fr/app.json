@@ -1466,6 +1466,7 @@
       "tags": "Étiquettes",
       "alarmRules": "Règles d'alarme",
       "procedures": "Procédures",
+      "automations": "Automatisations",
       "calendars": "Calendriers",
       "users": "Utilisateurs",
       "directories": "Annuaires",
@@ -1487,6 +1488,7 @@
       "devices": "Équipements",
       "locationsTags": "Emplacements et étiquettes",
       "alarms": "Alarmes",
+      "automations": "Automatisations",
       "calendars": "Calendriers",
       "usersRights": "Utilisateurs et droits",
       "sessions": "Sessions",
@@ -4301,6 +4303,210 @@
         "notes": "Notes"
       },
       "newInDraft": "Un nouveau planning ou contact se crée dans un brouillon. Choisissez-en ou créez-en un à gauche."
+    },
+    "automations": {
+      "type": "Automatisation",
+      "kept": "Cette partie ne peut pas encore être modifiée ici. Elle est conservée telle quelle.",
+      "placeholders": "Le texte peut contenir ce que seule l’exécution connaît, par exemple",
+      "sections": {
+        "identity": "Les droits qui comptent",
+        "trigger": "Ce qui la démarre",
+        "variables": "Variables",
+        "steps": "Étapes",
+        "running": "Exécution"
+      },
+      "general": {
+        "enabled": "Activée",
+        "safety": "Sécurité : ses commandes passent avant toutes les autres",
+        "location": "Emplacement",
+        "site": "Tout le site",
+        "locationHint": "Ceux qui ont des droits sur cet emplacement peuvent voir et modifier l’automatisation. Une maintenance à cet endroit la met en pause."
+      },
+      "identity": {
+        "hint": "Les étapes agissent avec les droits de cet utilisateur, ni avec les vôtres ni avec ceux de la personne qui la démarre.",
+        "user": "Utilisateur de script",
+        "unusable": "{name} (inutilisable actuellement)"
+      },
+      "list": {
+        "new": "Nouvelle automatisation",
+        "search": "Rechercher des automatisations",
+        "state": "État",
+        "all": "Activées et désactivées",
+        "on": "Activée",
+        "off": "Désactivée",
+        "allTriggers": "Tous les types",
+        "empty": "Aucune automatisation à afficher.",
+        "cannotRun": "Ne peut pas s’exécuter : un élément dont elle a besoin a changé depuis sa publication. Ouvrez-la et enregistrez-la pour voir lequel.",
+        "duplicate": "Dupliquer {name}"
+      },
+      "trigger": {
+        "kind": "Démarrée par",
+        "kinds": {
+          "event": "Événement d’un équipement",
+          "property": "Valeur d’un équipement",
+          "alarm": "Alarme",
+          "commandResult": "Résultat d’une commande",
+          "schedule": "Heure",
+          "maintenance": "Maintenance",
+          "manual": "Une personne",
+          "called": "Une autre automatisation ou une règle d’alarme",
+          "webhook": "Un autre système (webhook)"
+        },
+        "hints": {
+          "event": "Démarre chaque fois qu’un équipement signale l’un de ces événements.",
+          "property": "Démarre quand la condition devient vraie pour un équipement.",
+          "alarm": "Démarre quand une alarme change de l’une de ces façons.",
+          "commandResult": "Démarre quand une commande se termine.",
+          "schedule": "Démarre à certaines heures.",
+          "maintenance": "Démarre quand une maintenance commence ou se termine.",
+          "manual": "Démarre quand une personne qui en a le droit appuie sur le bouton.",
+          "called": "Démarre quand une autre automatisation, une règle d’alarme ou une procédure la démarre.",
+          "webhook": "Démarre quand un autre système appelle son adresse."
+        },
+        "transitions": "Quand l’alarme est",
+        "rules": "Seulement les alarmes de ces règles",
+        "minPriority": "Priorité de",
+        "maxPriority": "Priorité à",
+        "condition": "Seulement si ceci est vrai",
+        "becomes": "Démarre quand ceci devient vrai",
+        "parameters": "Ce qui est demandé au démarrage",
+        "addParameter": "Ajouter une valeur",
+        "required": "Obligatoire"
+      },
+      "rows": {
+        "name": "Nom",
+        "type": "Type",
+        "initial": "Valeur au départ",
+        "remove": "Supprimer {name}",
+        "addVariable": "Ajouter une variable",
+        "types": {
+          "bool": "Oui ou non",
+          "int": "Nombre entier",
+          "decimal": "Nombre",
+          "string": "Texte"
+        }
+      },
+      "running": {
+        "policy": "Si elle est démarrée de nouveau pendant son exécution",
+        "policies": {
+          "skipIfRunning": "Ne pas redémarrer",
+          "queue": "Attendre et s’exécuter ensuite",
+          "replace": "Mettre fin à celle en cours et démarrer",
+          "parallel": "Exécuter les deux en même temps"
+        },
+        "maxParallel": "Au plus en même temps",
+        "key": "Compté séparément pour",
+        "keyHint": "Un paramètre, par exemple l’équipement qui l’a démarrée. Vide : toutes les exécutions comptent ensemble.",
+        "failure": "Quand une étape échoue",
+        "limits": "Limites",
+        "limitsHint": "Vide : 1 heure, 500 étapes, démarrage avec 60 secondes de retard au plus, 60 démarrages par minute.",
+        "maxDuration": "Durée maximale",
+        "maxStartAge": "Retard maximal au démarrage",
+        "maxSteps": "Étapes par exécution",
+        "maxStartsPerMinute": "Démarrages par minute"
+      },
+      "steps": {
+        "types": {
+          "command": "Envoyer une commande",
+          "raiseAlarm": "Déclencher une alarme",
+          "updateAlarm": "Modifier la priorité d’une alarme",
+          "comment": "Commenter une alarme",
+          "closeAlarm": "Clore une alarme",
+          "notify": "Envoyer un message",
+          "askOperator": "Demander à un opérateur",
+          "startAutomation": "Démarrer une autre automatisation",
+          "if": "Décider : oui ou non",
+          "switch": "Décider selon une valeur",
+          "setVariable": "Définir une variable",
+          "wait": "Attendre",
+          "waitUntil": "Attendre qu’une condition soit vraie",
+          "repeat": "Répéter",
+          "parallel": "Plusieurs en même temps",
+          "try": "Essayer, et continuer en cas d’échec",
+          "end": "Fin"
+        },
+        "add": "Ajouter une étape",
+        "addTo": "Ajouter une étape : {place}",
+        "newType": "Type de la nouvelle étape : {place}",
+        "moveUp": "Monter : {step}",
+        "moveDown": "Descendre : {step}",
+        "remove": "Supprimer : {step}",
+        "removeTitle": "Supprimer {step} ?",
+        "removeText": "{count, plural, one {L’étape de ses voies est aussi supprimée :} other {Les # étapes de ses voies sont aussi supprimées :}}",
+        "removeAll": "Tout supprimer",
+        "refused": "Ce n’est pas possible ici : les étapes ne pourraient plus être affichées en liste, ou une étape ne serait jamais atteinte.",
+        "noList": "Les voies de ces étapes se croisent, elles ne peuvent donc pas être affichées en liste. Vous pouvez modifier et supprimer des étapes ; leur enchaînement reste tel quel.",
+        "body": "Les étapes à l’intérieur",
+        "branches": {
+          "then": "Oui",
+          "else": "Non",
+          "met": "À temps",
+          "timeout": "Pas à temps",
+          "done": "Terminé",
+          "failed": "Échec",
+          "default": "Sinon"
+        },
+        "then": "Ensuite :",
+        "exit": "La suite : {way}",
+        "exits": {
+          "next": "continue avec {step}",
+          "over": "plus rien, l’exécution se termine",
+          "stop": "l’exécution se termine ici",
+          "at": "reprend à {step}"
+        },
+        "onFailure": "Si cette étape échoue",
+        "asAutomation": "comme pour toute l’automatisation",
+        "onFailures": {
+          "stop": "terminer l’exécution en échec",
+          "continue": "continuer avec l’étape suivante"
+        },
+        "target": "Quels équipements",
+        "targets": {
+          "trigger": "L’équipement qui l’a démarrée",
+          "device": "Un équipement",
+          "selector": "Tous les équipements qui conviennent"
+        },
+        "chooseDevice": "Choisissez l’équipement.",
+        "triggerPlace": "À l’emplacement de l’équipement qui l’a démarrée",
+        "command": "Commande",
+        "arguments": "Paramètres de la commande",
+        "argumentsAsText": "Saisir les valeurs comme texte, pour utiliser des paramètres du déroulement",
+        "await": "L’étape est terminée quand",
+        "awaits": {
+          "accepted": "la commande est envoyée",
+          "completed": "les équipements ont répondu",
+          "verified": "les équipements montrent le nouvel état"
+        },
+        "timeout": "Attendre au plus",
+        "reason": "Motif",
+        "reasonHint": "Figure dans l’audit avec la commande.",
+        "nobody": "Choisissez qui reçoit le message.",
+        "subject": "Objet",
+        "text": "Texte",
+        "urgency": "Urgence",
+        "urgencies": {
+          "low": "Faible",
+          "normal": "Normale",
+          "high": "Élevée",
+          "critical": "Critique"
+        },
+        "alarmText": "Texte de l’alarme",
+        "about": "L’alarme concerne",
+        "abouts": {
+          "none": "aucun équipement"
+        },
+        "condition": "Condition",
+        "variable": "Variable",
+        "value": "Nouvelle valeur",
+        "noVariables": "Ajoutez d’abord une variable ci-dessus.",
+        "duration": "Combien de temps",
+        "status": "L’exécution se termine",
+        "statuses": {
+          "succeeded": "réussie",
+          "failed": "en échec"
+        },
+        "message": "Message dans le journal de l’exécution"
+      }
     }
   },
   "jobs": {
