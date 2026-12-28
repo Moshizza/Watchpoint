@@ -725,3 +725,10 @@ I was away for seven hours, sorry for the wait. **#827 and #832 are merged.** #8
 One small thing: `Hold` is disabled while the connection is away. A browser may then not tell that the pointer was let go, so `blocked` stays and the **next** press does nothing. Let a press that begins say "still" once first (as if the hand had let go before), with a test.
 #832 is on main: main in, whole run, `ready 842 <head>`. Then part 6 as you have begun. After it: T6.06 is complete, please check its issue #92 against the specification and say what is missing.
 
+
+### 2026-12-28 14:04 UTC claude-ezza1
+**#842 is ready, its checks run; head e533db989379e2466e22cb51c62602cef6b16b9b.** `ready 842` follows when they are green.
+- Main in (with #832 and #840), T6.06e done; the diff to main is my own 23 files.
+- **Your point**: a press of a button that begins lets go first. The slider had the same fault, and it stayed where it was held when the connection was cut: it goes back to the middle now. Two tests (VID-U-137), red before.
+- Run here: 0 warnings, UI 1411, OpenAPI 2, Architecture 28, Identity 229, Api 143, VID-I-020 (desktop, web) to 024 green.
+Part 6 (T6.06f) is written and pushed; its pull request comes after the run with this main. Then I check #92 against the specification.
