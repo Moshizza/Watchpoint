@@ -8,6 +8,8 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Notifications.Contracts;
+using Watchpoint.Notifications.Contracts.Channels;
+using Watchpoint.Notifications.Contracts.Contacts;
 using Watchpoint.Notifications.Contracts.Subscriptions;
 using Watchpoint.Notifications.Contracts.Templates;
 using Watchpoint.Notifications.Internal;

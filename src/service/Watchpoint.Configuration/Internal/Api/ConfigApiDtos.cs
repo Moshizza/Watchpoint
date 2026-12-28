@@ -41,7 +41,7 @@ internal sealed record DraftEntryDto(Guid EntryId, RefDto Ref, EntryOperation Op
 }
 
 /// <summary>Who asked for approval, and when.</summary>
-internal sealed record ApprovalDto(Guid RequestedBy, DateTimeOffset RequestedAt);
+internal sealed record DraftApprovalDto(Guid RequestedBy, DateTimeOffset RequestedAt);
 
 /// <summary>A draft with its entries (summary) and problems (spec CFG §6.1).</summary>
 internal sealed record DraftDto(
@@ -57,7 +57,7 @@ internal sealed record DraftDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     DateTimeOffset? PublishAt,
-    ApprovalDto? Approval,
+    DraftApprovalDto? Approval,
     long Version,
     int HiddenEntries)
 {
@@ -65,7 +65,7 @@ internal sealed record DraftDto(
     public static DraftDto Of(Draft draft, int hiddenEntries = 0) => new(
         draft.Id.Value, draft.Name, draft.Owner.Value, [.. draft.Collaborators.Select(c => c.Value)], draft.Status, [.. draft.Entries.Select(EntrySummaryDto.Of)],
         [.. draft.Problems.Select(ProblemDto.Of)], draft.Problems.Count(p => p.Severity == ProblemSeverity.Error), draft.Problems.Count(p => p.Severity == ProblemSeverity.Warning),
-        draft.CreatedAt, draft.UpdatedAt, draft.PublishAt, draft.Approval is { } a ? new ApprovalDto(a.RequestedBy.Value, a.RequestedAt) : null, draft.Version, hiddenEntries);
+        draft.CreatedAt, draft.UpdatedAt, draft.PublishAt, draft.Approval is { } a ? new DraftApprovalDto(a.RequestedBy.Value, a.RequestedAt) : null, draft.Version, hiddenEntries);
 }
 
 /// <summary>The summary of a draft: list items and the <c>drafts</c> live topic (spec CFG §6.1).</summary>
