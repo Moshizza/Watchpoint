@@ -21,4 +21,10 @@ internal sealed class EfModuleMigrator(ModuleContextActivator activator) : IModu
 
         return pending;
     }
+
+    public async Task<IReadOnlyList<string>> PendingAsync(IModuleStorageRegistration registration, CancellationToken ct)
+    {
+        await using var context = activator.Create(registration);
+        return [.. await context.Database.GetPendingMigrationsAsync(ct).ConfigureAwait(false)];
+    }
 }

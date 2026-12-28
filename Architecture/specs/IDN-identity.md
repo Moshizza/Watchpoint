@@ -624,7 +624,7 @@ Flow (authorization code + PKCE S256, `state` and `nonce`; API §7.2):
    from the CSPRNG (32 bytes, base64url); the state (10 min, single use, kept hashed in node memory, at most 10 000
    pending) holds the verifier, nonce, client context and redirect → `302` to the authorization endpoint (its own query
    is kept). `redirect` must be exactly: desktop `http://127.0.0.1:<1–65535>/callback` (RFC 8252 loopback, Electron main
-   process; not `localhost`, not `[::1]`), web `/auth/callback` (same origin as the node), mobile
+   process; not `localhost`, not `[::1]`), web `/app/web/auth/callback` (same origin as the node; a page of the web client), mobile
    `watchpoint://auth/callback`; API clients cannot use OIDC.
 2. `GET /api/v1/auth/oidc/callback?code=&state=` → the state is taken (gone even on failure); IdP `error` →
    `identity.oidc.provider_error`; the code is redeemed at the token endpoint (verifier, redirect URI, client id; 10 s,

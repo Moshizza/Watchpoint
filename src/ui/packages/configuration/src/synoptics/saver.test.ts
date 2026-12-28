@@ -187,4 +187,18 @@ describe('automatic saving', () => {
     expect(answers).toHaveLength(1);
     expect(said).toEqual(['unsaved']);
   });
+
+  it('SYN-U-251 closing while a write is on its way also sends what was changed since', async () => {
+    const { change, answers, answer, saver } = setup();
+    change(1);
+    await vi.advanceTimersByTimeAsync(saveAfterMs);
+    change(2);
+    saver.close();
+    expect(answers).toHaveLength(1);
+    await answer();
+    expect(answers.map((a) => a.document.elements[0]?.x)).toEqual([1, 2]);
+    await answer();
+    await vi.advanceTimersByTimeAsync(saveAfterMs * 3);
+    expect(answers).toHaveLength(2);
+  });
 });

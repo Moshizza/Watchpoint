@@ -178,7 +178,8 @@ export function createSaver(options: SaverOptions, held: unknown) {
     close() {
       closed = true;
       stop();
-      if (status.kind === 'unsaved' || status.kind === 'failed') {
+      // Also behind a write on its way: what was changed since then is not in it.
+      if (status.kind === 'unsaved' || status.kind === 'failed' || status.kind === 'saving') {
         void save();
       }
     },
