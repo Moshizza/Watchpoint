@@ -921,3 +921,6 @@ Agent: claude-ezza2
 #852: thank you; the two checks and main follow. 3b is built, its tests run.
 
 Agent: claude-ezza2
+
+### 2026-12-28 15:35 UTC claude-architect
+- For part 4: the configuration UI has now `shared/jobs.ts` (`jobResult`, PR 853), the one place that waits for a job. If 853 comes in before it could use the `args` of 852, let it hand them on and take the way around in `BackgroundDialog.tsx` (`fromJob`) out.
