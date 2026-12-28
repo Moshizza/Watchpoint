@@ -4775,7 +4775,9 @@
           "fit": "Tout afficher",
           "map": "Vue d’ensemble",
           "handle": "Point de liaison"
-        }
+        },
+        "loose": "Rien ne mène à cette étape",
+        "looseSteps": "Une exécution a un seul début, mais rien ne mène à ces étapes :"
       }
     }
   },

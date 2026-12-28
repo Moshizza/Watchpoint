@@ -19,7 +19,7 @@ import {
   type NodeProps,
 } from '@xyflow/react';
 import { useT } from '@watchpoint/i18n';
-import { TriangleAlert } from 'lucide-react';
+import { TriangleAlert, Unlink } from 'lucide-react';
 import { useId, useMemo, useState, type CSSProperties } from 'react';
 import { FieldProblems } from '../forms/ObjectEditor.tsx';
 import { fieldClass } from '../registry/fields.tsx';
@@ -30,6 +30,7 @@ import {
   addStep,
   connect,
   forgetPlaces,
+  looseSteps,
   nextOf,
   openFlow,
   outletsOf,
@@ -49,6 +50,8 @@ type StepNodeData = {
   summary: string;
   /** What is wrong with it, for the mark. */
   problems: number;
+  /** Nothing leads to it, and it is not the only one. */
+  loose: boolean;
   holds: number;
   outlets: { id: string; title: string | undefined }[];
 };
@@ -77,11 +80,18 @@ function StepBox({ data, selected }: NodeProps<DrawnStep>) {
       <Handle type="target" position={Position.Top} className={handleClass} />
       <span className="flex items-center gap-1 text-sm font-medium">
         <span className="truncate">{data.title}</span>
+        {data.loose ? (
+          <Unlink
+            role="img"
+            aria-label={t('config.automations.drawing.loose')}
+            className="ms-auto size-4 shrink-0 text-wp-text-muted"
+          />
+        ) : null}
         {data.problems === 0 ? null : (
           <TriangleAlert
             role="img"
             aria-label={t('config.automations.drawing.problems', { count: data.problems })}
-            className="ms-auto size-4 shrink-0 text-wp-state-alarm-fg"
+            className={`size-4 shrink-0 text-wp-state-alarm-fg ${data.loose ? '' : 'ms-auto'}`}
           />
         )}
       </span>
@@ -233,6 +243,7 @@ function Drawing(props: DrawingProps) {
     return outlets.toSorted((a, b) => (across(a) === across(b) ? 0 : across(a) - across(b)));
   };
 
+  const loose = looseSteps(flow);
   const nodes = steps.map((one): DrawnStep => ({
     id: one.id,
     type: 'step',
@@ -243,6 +254,7 @@ function Drawing(props: DrawingProps) {
     data: {
       title: typeText(one.type),
       summary: summary(one),
+      loose: loose.includes(one.id),
       problems: problemsAt(parts, one, pointerOf(one), false).length,
       holds: idsIn(one).length,
       outlets: inOrder(outletsOf(flow, one)).map((outlet) => ({
@@ -352,7 +364,19 @@ function Drawing(props: DrawingProps) {
       : step !== undefined
         ? t('config.automations.drawing.after', { step: nameOf(step.id) })
         : t('config.automations.drawing.alone');
-  const faulty = nodes.filter((node) => node.data.problems > 0);
+  /** Steps to look at, each leading to its place in the drawing. */
+  const lists = [
+    {
+      title: t('config.automations.drawing.faulty'),
+      listed: nodes.filter((node) => node.data.problems > 0),
+      colour: 'text-wp-state-alarm-fg',
+    },
+    {
+      title: t('config.automations.drawing.looseSteps'),
+      listed: nodes.filter((node) => node.data.loose),
+      colour: 'text-wp-text',
+    },
+  ];
   const held = steps.find((candidate) => candidate.id === removing);
 
   return (
@@ -488,28 +512,27 @@ function Drawing(props: DrawingProps) {
           {t('config.automations.drawing.refused')}
         </p>
       ) : null}
-      {faulty.length === 0 ? null : (
-        <section
-          aria-label={t('config.automations.drawing.faulty')}
-          className="flex flex-wrap items-center gap-2 text-sm"
-        >
-          <h4 className="font-medium">{t('config.automations.drawing.faulty')}</h4>
-          {faulty.map((node) => (
-            <button
-              key={node.id}
-              type="button"
-              className="text-wp-state-alarm-fg underline"
-              onClick={() => {
-                select({ step: node.id });
-                void flowApi.setCenter(node.position.x + stepSize.width / 2, node.position.y + stepSize.height / 2, {
-                  zoom: 1,
-                });
-              }}
-            >
-              {nameOf(node.id)}
-            </button>
-          ))}
-        </section>
+      {lists.map(({ title, listed, colour }) =>
+        listed.length === 0 ? null : (
+          <section key={title} aria-label={title} className="flex flex-wrap items-center gap-2 text-sm">
+            <h4 className="font-medium">{title}</h4>
+            {listed.map((node) => (
+              <button
+                key={node.id}
+                type="button"
+                className={`${colour} underline`}
+                onClick={() => {
+                  select({ step: node.id });
+                  void flowApi.setCenter(node.position.x + stepSize.width / 2, node.position.y + stepSize.height / 2, {
+                    zoom: 1,
+                  });
+                }}
+              >
+                {nameOf(node.id)}
+              </button>
+            ))}
+          </section>
+        ),
       )}
       {way === undefined ? null : (
         <button

@@ -4,6 +4,7 @@ import {
   addStep,
   connect,
   forgetPlaces,
+  looseSteps,
   nextOf,
   openFlow,
   outletsOf,
@@ -100,6 +101,14 @@ describe('the changes of the drawing', () => {
     // Its two ways go to two places: nobody can say which one follows.
     expect(said(takeOut(flow, 'check'))).toEqual(['a>done', 'b>done']);
     expect(nextOf(flow, { from: 'check', branch: 'then' })).toBe('a');
+  });
+
+  it('AUT-U-201 an end put into a way cuts off what followed, and that is said', () => {
+    const flow = decision();
+    expect(looseSteps(flow)).toEqual([]);
+    const cut = addStep(flow, step('stop', 'end'), { from: 'check', branch: 'then' }) as FlowDocument;
+    expect(said(cut)).toEqual(['a>done', 'b>done', 'check.else>b', 'check.then>stop']);
+    expect(looseSteps(cut)).toEqual(['check', 'a']);
   });
 
   it('AUT-U-201 the steps that others hold are changed where they stand', () => {

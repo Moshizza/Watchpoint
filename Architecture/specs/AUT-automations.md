@@ -484,7 +484,8 @@ it would do.
 
 - **Steps as a drawing** (`StepsDrawing.tsx`, React Flow): beside the list, on the same document. A step is chosen, moved, added into a way or behind a step, and taken out; what led to
   it goes on with what followed when that is one step only. A way is drawn from the lower edge of a step to another step, or chosen in "What follows" below the drawing, so everything
-  can be done without a mouse; the list stays the first view. Ways that cross and steps nothing leads to can be drawn; a way back is refused, as a run never goes back (§4).
+  can be done without a mouse; the list stays the first view. Ways that cross and steps nothing leads to can be drawn; when
+  nothing leads to several steps, they are marked and named, as a run has one beginning. A way back is refused, as a run never goes back (§4).
 - **Steps inside a step** are opened from it, and a line above the drawing leads back out.
 - **Places** (`layout.ts`): a step without `position` is laid out from the top down (dagre, without a worker), and its ways go around other steps. `position` (x and y in the drawing, its
   upper left corner) is written only for a step that somebody moved; "Arrange again" removes all of them in the flow that is shown. The service keeps `position` and does nothing with it.

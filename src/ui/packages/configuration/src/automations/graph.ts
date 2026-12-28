@@ -59,6 +59,13 @@ export function stepsAfter(flow: FlowDocument, id: string): Set<string> {
   return found;
 }
 
+/** The steps nothing leads to, when there are several: a run has one beginning, and the service refuses the others. */
+export function looseSteps(flow: FlowDocument): string[] {
+  const led = new Set((edgesOf(flow) ?? []).map((edge) => edge.to));
+  const loose = stepsOf(flow).flatMap((step) => (led.has(step.id) ? [] : [step.id]));
+  return loose.length > 1 ? loose : [];
+}
+
 /** Lets a way lead to a step, or nowhere. A run never goes back (AUT §4), so a way back is refused. */
 export function connect(flow: FlowDocument, outlet: Outlet, to: string | undefined): FlowDocument | undefined {
   const edges = edgesOf(flow);

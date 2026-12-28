@@ -4775,7 +4775,9 @@
           "fit": "Show everything",
           "map": "Overview",
           "handle": "Connection point"
-        }
+        },
+        "loose": "Nothing leads to this step",
+        "looseSteps": "A run has one beginning, but nothing leads to these steps:"
       }
     }
   },

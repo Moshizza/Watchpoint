@@ -965,7 +965,11 @@ describe('the editor of an automation', () => {
     await user.selectOptions(yes, 'dream');
     expect(edgesOf(await saved(h, user))).toEqual(['check.else>dream', 'check.then>dream', 'dream>done', 'tell>done']);
 
-    // Nothing leads to `tell` now: only a drawing can show that.
+    // Nothing leads to `tell` now: the drawing says so at once, and a list cannot show it.
+    expect(drawing.getAllByRole('img', { name: 'Nothing leads to this step' })).toHaveLength(2);
+    const loose = within(drawing.getByRole('region', { name: /^A run has one beginning/ }));
+    await user.click(loose.getByRole('button', { name: named('Raise an alarm (tell)') }));
+    expect(within(drawing.getByTestId('drawing-step')).getByText(named('Raise an alarm (tell)'))).toBeDefined();
     await user.click(screen.getByRole('button', { name: 'List' }));
     expect(screen.getByRole('note').textContent).toMatch(/cannot be shown as a list/);
     await user.click(screen.getByRole('button', { name: 'Drawing' }));
