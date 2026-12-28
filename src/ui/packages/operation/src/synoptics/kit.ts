@@ -29,7 +29,7 @@ export { createPictures, filePath, pictureSize, type Pictures } from './pictures
 export { groundOf } from './ground.ts';
 export type { Background, StageOptions } from './stage.ts';
 export { createStageLooks } from './stageLooks.ts';
-export { stateColour, themeColour } from './theme.ts';
+export { createPalette } from './theme.ts';
 export { createTileLayer } from './tileLayer.ts';
 export type { Pyramid } from './tiles.ts';
 export { mayOpen, mayShow } from './widgets.ts';

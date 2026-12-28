@@ -40,7 +40,7 @@ import { createGrid, createRulers, rulerSize } from './stageAids.ts';
 
 export interface EditorStageOptions extends Pick<
   StageOptions,
-  'pictures' | 'rtl' | 'colour' | 'stateColour' | 'onBroken'
+  'pictures' | 'rtl' | 'colour' | 'stateColour' | 'onWhite' | 'onBroken'
 > {
   readonly words: DrawOptions;
   onSelect(ids: readonly string[]): void;
@@ -303,11 +303,15 @@ export function createEditorStage(container: HTMLDivElement, options: EditorStag
     };
   };
 
-  const draw = (next: EditorScene, anew = false) => {
+  const draw = (next: EditorScene, again = false) => {
     const plan = readPlan(next.document);
     if (plan === undefined) {
       return;
     }
+    const white = next.background?.light === true;
+    // Another ground, other colours: nothing drawn before can stay.
+    const anew = again || white !== (scene?.background?.light === true);
+    options.onWhite?.(white);
     const before = anew ? undefined : scene;
     const resized =
       scene?.document.canvas.width !== next.document.canvas.width ||

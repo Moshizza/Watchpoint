@@ -3,13 +3,12 @@ import { isRtl, useCulture, useT } from '@watchpoint/i18n';
 import { useAggregates, useDeviceStates } from '@watchpoint/live';
 import { useOperation } from '@watchpoint/operation';
 import {
+  createPalette,
   createPictures,
   drawList,
   looksOf,
   maxDevices,
   readPlan,
-  stateColour,
-  themeColour,
   useLiveStale,
   type Background,
   type Pyramid,
@@ -122,13 +121,15 @@ export function EditorCanvas(props: {
     if (element === null) {
       return undefined;
     }
-    const pictures = createPictures(api, undefined, (name) => getComputedStyle(element).getPropertyValue(name).trim());
+    const palette = createPalette(element);
+    const pictures = createPictures(api, undefined, palette.variable);
     const created = createEditorStage(element, {
       pictures,
       words,
       rtl: isRtl(words.culture),
-      colour: themeColour(element),
-      stateColour: stateColour(element),
+      colour: palette.colour,
+      stateColour: palette.stateColour,
+      onWhite: palette.onWhite,
       onBroken: (id, cause) => {
         console.warn(`synoptics: element ${id} cannot be drawn`, cause);
       },

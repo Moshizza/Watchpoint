@@ -43,6 +43,8 @@ export interface StageOptions {
   readonly colour: (role: 'text' | 'muted' | 'accent' | 'surface') => string;
   /** The colour the theme gives a state. */
   readonly stateColour?: (state: string) => string;
+  /** Told before a plan is drawn: whether it lies on a white sheet, so that the colours are those that go with one. */
+  readonly onWhite?: (white: boolean) => void;
   /** Asked for no motion: what would blink gets a thick outline instead. */
   readonly reducedMotion?: boolean;
   /** A click or tap on an element that does something; a double one on a device. */
@@ -357,6 +359,7 @@ export function createPlanStage(container: HTMLDivElement, options: StageOptions
     show(next) {
       placed = placed && scene?.width === next.width && scene.height === next.height;
       scene = next;
+      options.onWhite?.(next.background?.light === true);
       draw();
     },
     redraw: draw,

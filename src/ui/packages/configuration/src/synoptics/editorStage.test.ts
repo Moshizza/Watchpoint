@@ -4,7 +4,7 @@ import type { Pictures } from '@watchpoint/operation/synoptics';
 import type Konva from 'konva';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { openDocument, type PlanDocument } from './document.ts';
-import { createEditorStage, type EditorScene } from './editorStage.ts';
+import { createEditorStage, type EditorScene, type EditorStageOptions } from './editorStage.ts';
 import type { Command } from './history.ts';
 import { rulerSize } from './stageAids.ts';
 
@@ -45,7 +45,7 @@ afterEach(() => {
 });
 
 /** The plan fills the drawing one to one: a screen pixel is a unit of the plan. */
-function setup(elements: object[], more: Partial<EditorScene> = {}) {
+function setup(elements: object[], more: Partial<EditorScene> = {}, options: Partial<EditorStageOptions> = {}) {
   const container = document.createElement('div');
   // With aids there are rulers beside the plan.
   const rulers = more.aids === undefined ? 0 : rulerSize;
@@ -72,6 +72,7 @@ function setup(elements: object[], more: Partial<EditorScene> = {}) {
     colour: () => '#000000',
     onBroken: () => undefined,
     words: { culture: 'en', words: { deleted: '', unavailable: '', broken: '' } },
+    ...options,
     onDraw: (tool, points) => {
       drawings.push({ tool, points });
     },
@@ -464,6 +465,31 @@ describe('the drawing in the editor', () => {
     const nodes = (stage.konva.getLayers()[0] as Konva.Layer).getChildren();
     expect(nodes.map((node) => node.name() || node.getClassName())).toEqual(['Rect', 'ground', 'Image']);
     expect(nodes[1]?.attrs).toMatchObject({ fill: '#ffffff' });
+  });
+
+  it('SYN-U-375 draws all again in the colours that go with it when the ground of the plan changes', () => {
+    let white = false;
+    const { stage, scene } = setup(
+      [{ id: 'a', layer: 'l', type: 'text', x: 10, y: 10, text: { en: 'Hall' } }],
+      {},
+      {
+        colour: () => (white ? '#0f0f0f' : '#f0f0f0'),
+        onWhite: (next) => {
+          white = next;
+        },
+      },
+    );
+    const fill = () =>
+      stage.konva
+        .find<Konva.Text>('Text')
+        .find((node) => node.text() === 'Hall')
+        ?.fill();
+    expect(fill()).toBe('#f0f0f0');
+    const background = { kind: 'picture', file: 'f', vector: true, opacity: 1 } as const;
+    stage.show({ ...scene(), background: { ...background, light: true } });
+    expect(fill()).toBe('#0f0f0f');
+    stage.show({ ...scene(), background });
+    expect(fill()).toBe('#f0f0f0');
   });
 
   it('SYN-U-371 the whole picture of a tiled background lies on the sheet of the plan, under its finer tiles', () => {
