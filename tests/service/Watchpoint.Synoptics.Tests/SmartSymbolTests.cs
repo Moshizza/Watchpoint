@@ -145,6 +145,9 @@ public sealed class SmartSymbolTests : IDisposable
         (await PlansAsync(new FakeSight { Configured = [], Covered = [], Devices = [_h.DoorB] })).ShouldBe([0, 0]);
 
         var library = _h.Get<SymbolLibrary>();
+        // Nor may they change what every plan can use.
+        (await library.ListAsync("en", Alice, new FakeSight(), Ct)).ChangesSmart.ShouldBeTrue();
+        (await library.ListAsync("en", Alice, new FakeSight { Configured = [] }, Ct)).ChangesSmart.ShouldBeFalse();
         (await library.SmartAsync(_other, new FakeSight(), Ct)).ShouldBeSuccess().Version.ShouldBe(2);
         (await library.SmartAsync(PlanId, new FakeSight(), Ct)).IsSuccess.ShouldBeFalse();
         (await library.SmartAsync(_other, new FakeSight { Looking = false }, Ct)).IsSuccess.ShouldBeFalse();

@@ -12,6 +12,8 @@ export interface SymbolLibrary {
   readonly site: readonly { readonly file: string; readonly name: string; readonly contentType: string }[];
   /** The smart symbols of the site, and how many published plans use each. */
   readonly smart: readonly { readonly id: string; readonly name: string; readonly plans: number }[];
+  /** Whether the person may make, change and delete those. */
+  readonly changesSmart: boolean;
 }
 export const symbolsKey = ['config', 'synoptics', 'symbols'];
 export function useSymbols() {

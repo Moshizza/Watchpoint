@@ -14,6 +14,8 @@ import { forget, usesOf } from './smartSymbols.ts';
 export function SymbolsPanel(props: {
   document: PlanDocument;
   listed: readonly Listed[];
+  /** Whether the person may delete one of the site. */
+  changesSite: boolean;
   error: unknown;
   /** Nothing can be put onto the plan now. */
   disabled: boolean;
@@ -71,22 +73,24 @@ export function SymbolsPanel(props: {
                       >
                         {t('config.synoptics.smart.putShort')}
                       </button>
-                      <button
-                        type="button"
-                        className={buttonClass}
-                        // One that stands on this plan is taken off it first: else it would lose its drawing here.
-                        disabled={readOnly || here > 0}
-                        aria-label={t('config.synoptics.deleteOf', { name: one.name })}
-                        onClick={() => {
-                          if (of === 'plan') {
-                            props.onChange('symbol', forget(one.id));
-                          } else {
-                            setDeleting(one);
-                          }
-                        }}
-                      >
-                        {t('config.editor.delete')}
-                      </button>
+                      {of === 'plan' || props.changesSite ? (
+                        <button
+                          type="button"
+                          className={buttonClass}
+                          // One that stands on this plan is taken off it first: else it would lose its drawing here.
+                          disabled={readOnly || here > 0}
+                          aria-label={t('config.synoptics.deleteOf', { name: one.name })}
+                          onClick={() => {
+                            if (of === 'plan') {
+                              props.onChange('symbol', forget(one.id));
+                            } else {
+                              setDeleting(one);
+                            }
+                          }}
+                        >
+                          {t('config.editor.delete')}
+                        </button>
+                      ) : null}
                     </span>
                   </li>
                 );

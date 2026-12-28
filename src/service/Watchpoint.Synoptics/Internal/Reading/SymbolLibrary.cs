@@ -13,8 +13,8 @@ internal sealed record SiteSymbol(Guid File, string Name, string ContentType);
 /// <summary>A smart symbol of the site (§10), and how many published plans use it, of those the caller may know of.</summary>
 internal sealed record SmartSymbol(Guid Id, string Name, int Plans);
 
-/// <summary>What an editor chooses symbols from (spec SYN §9.2).</summary>
-internal sealed record Symbols(IReadOnlyList<string> Types, IReadOnlyList<SiteSymbol> Site, IReadOnlyList<SmartSymbol> Smart);
+/// <summary>What an editor chooses symbols from (spec SYN §9.2), and whether the caller may change the smart symbols of the site.</summary>
+internal sealed record Symbols(IReadOnlyList<string> Types, IReadOnlyList<SiteSymbol> Site, IReadOnlyList<SmartSymbol> Smart, bool ChangesSmart);
 
 /// <summary>The symbols: those of the types (standard and packages), those the site uploaded, and its smart symbols.</summary>
 internal sealed class SymbolLibrary(ITypeResources resources, IFileStore files, IFileReferences references, PlanFileAccess access, SynopticDocuments documents, PlanIndex index,
@@ -52,6 +52,6 @@ internal sealed class SymbolLibrary(ITypeResources resources, IFileStore files, 
             }
         }
 
-        return new Symbols(sight.Browses() ? resources.ListSymbols() : [], site, smart);
+        return new Symbols(sight.Browses() ? resources.ListSymbols() : [], site, smart, sight.Configures(null, change: true));
     }
 }

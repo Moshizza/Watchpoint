@@ -39618,7 +39618,8 @@
         "required": [
           "types",
           "site",
-          "smart"
+          "smart",
+          "changesSmart"
         ],
         "type": "object",
         "properties": {
@@ -39639,6 +39640,9 @@
             "items": {
               "$ref": "#/components/schemas/SmartSymbolDto"
             }
+          },
+          "changesSmart": {
+            "type": "boolean"
           }
         }
       },

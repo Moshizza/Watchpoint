@@ -2174,6 +2174,7 @@
         "putOne": "Placer…",
         "change": "Modifier {name}",
         "noSlots": "Ce symbole ne demande rien.",
+        "sameAsBefore": "Ce nom pourrait en désigner un autre : vérifiez que c’est bien le même qu’avant.",
         "filledByItself": "Rempli automatiquement à partir de ce qui est lié : veuillez vérifier.",
         "otherType": "Cet emplacement est pour : {types}.",
         "missing": "Il manque encore : {names}.",

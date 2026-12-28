@@ -2174,6 +2174,7 @@
         "putOne": "Put…",
         "change": "Change {name}",
         "noSlots": "This symbol asks for nothing.",
+        "sameAsBefore": "Another one could be meant by this name: look whether this is the same one as before.",
         "filledByItself": "Filled by itself from what is linked: please look at it.",
         "otherType": "This slot is for: {types}.",
         "missing": "Still missing: {names}.",

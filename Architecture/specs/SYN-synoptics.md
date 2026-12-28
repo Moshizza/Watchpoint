@@ -441,7 +441,7 @@ metres. Both points can be written, so it works by key, and so can the metres of
 - **Made** from what is selected, whose groups are laid flat: each device is a slot, once however often it is used, and a text when it is
   ticked. What a definition cannot hold (another kind of element, a rule, a click…) is named before. The instance takes the place, size,
   order and layer of what it replaces, as one step; a value keeps its frame, not the size of its letters. Made again in place of
-  another one, its slots keep their names by kind and type, and the dialog says how many plans change with it. One of the site is written into the draft
+  another one, its slots keep their names by kind and type; where another one could be meant by a name, the slot says to look; and the dialog says how many plans change with it. Only who may change the plans of the site changes its library: the list of symbols says so (`changesSmart`), and others are not offered it. One of the site is written into the draft
   before the plan; undo on the plan does not take it back.
 - **Put** on the plan from the list of symbols, or by a device that is dragged or put "as" a smart symbol: the slots are filled from the device, what
   stands under and above it and its links, where exactly one thing fits a slot that names a type, and are marked as filled by themselves. All are

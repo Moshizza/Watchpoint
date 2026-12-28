@@ -405,6 +405,7 @@ export function PlanEditor(props: {
               <SymbolsPanel
                 document={document}
                 listed={smart.listed}
+                changesSite={smart.changesSite}
                 error={smart.error}
                 disabled={noTools}
                 readOnly={readOnly}
@@ -468,6 +469,7 @@ export function PlanEditor(props: {
           document={shown}
           selection={selection}
           listed={smart.listed}
+          changesSite={smart.changesSite}
           disabled={readOnly}
           onMake={(command, instance) => {
             act('smart', command, { select: [instance] });

@@ -9556,6 +9556,7 @@ export interface components {
             types: string[];
             site: components["schemas"]["SiteSymbolDto"][];
             smart: components["schemas"]["SmartSymbolDto"][];
+            changesSmart: boolean;
         };
         SystemInfoDto: {
             product: string;

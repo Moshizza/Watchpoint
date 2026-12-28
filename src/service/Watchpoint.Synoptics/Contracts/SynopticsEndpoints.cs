@@ -128,7 +128,7 @@ public static class SynopticsEndpoints
         var symbols = await Service<SymbolLibrary>(services).ListAsync(user.Language, user.UserId, Sight(http, services), http.RequestAborted).ConfigureAwait(false);
         return Results.Json(
             new SymbolsDto(symbols.Types, [.. symbols.Site.Select(s => new SiteSymbolDto(s.File, s.Name, s.ContentType))],
-                [.. symbols.Smart.Select(s => new SmartSymbolDto(s.Id, s.Name, s.Plans))]),
+                [.. symbols.Smart.Select(s => new SmartSymbolDto(s.Id, s.Name, s.Plans))], symbols.ChangesSmart),
             ApiJson.Options);
     }
 
@@ -179,8 +179,8 @@ public static class SynopticsEndpoints
     /// <summary>The size of a tiled background.</summary>
     internal sealed record PyramidDto(int Width, int Height, int TileSize, int Levels);
 
-    /// <summary>The symbols.</summary>
-    internal sealed record SymbolsDto(IReadOnlyList<string> Types, IReadOnlyList<SiteSymbolDto> Site, IReadOnlyList<SmartSymbolDto> Smart);
+    /// <summary>The symbols, and whether the caller may make, change and delete smart symbols of the site.</summary>
+    internal sealed record SymbolsDto(IReadOnlyList<string> Types, IReadOnlyList<SiteSymbolDto> Site, IReadOnlyList<SmartSymbolDto> Smart, bool ChangesSmart);
 
     /// <summary>A site symbol.</summary>
     internal sealed record SiteSymbolDto(Guid File, string Name, string ContentType);

@@ -199,19 +199,28 @@ export function candidatesOf(parts: readonly Members[]): readonly Candidate[] {
 
 /**
  * What each device and text was called in a symbol that is made again: by its kind and type, in their order, so that the
- * instances there are keep what they have.
+ * instances there are keep what they have. `unsure`: another one could be meant by the same name, so a person looks at it.
  */
 export function knownSlots(
   candidates: readonly { readonly kind: Slot['kind']; readonly type: string | undefined }[],
   before: SmartSymbol | undefined,
-): readonly (string | undefined)[] {
-  const left = [...(before?.parameters ?? [])];
-  return candidates.map(({ kind, type }) => {
-    const found = left.findIndex(
-      (slot) =>
-        slot.kind === kind && (kind === 'text' || (slot.types ?? []).length === 0 || slot.types?.includes(type ?? '')),
-    );
-    return found < 0 ? undefined : left.splice(found, 1)[0]?.name;
+): readonly ({ readonly name: string; readonly unsure: boolean } | undefined)[] {
+  const slots = before?.parameters ?? [];
+  const left = [...slots];
+  const fits = (slot: Slot, { kind, type }: (typeof candidates)[number]) =>
+    slot.kind === kind &&
+    (kind === 'text' || (slot.types ?? []).length === 0 || slot.types?.includes(type ?? '') === true);
+  return candidates.map((candidate) => {
+    const at = left.findIndex((slot) => fits(slot, candidate));
+    const [slot] = at < 0 ? [] : left.splice(at, 1);
+    return slot === undefined
+      ? undefined
+      : {
+          name: slot.name,
+          unsure:
+            slots.filter((one) => fits(one, candidate)).length > 1 ||
+            candidates.filter((one) => fits(slot, one)).length > 1,
+        };
   });
 }
 

@@ -71,6 +71,8 @@ export function useSmartSymbols(document: PlanDocument) {
   return {
     shown,
     listed,
+    /** Whether the person may change the symbols of the site. */
+    changesSite: library.data?.changesSmart === true,
     error: library.error ?? undefined,
     /** Of what the plan uses. */
     definitionOf: (id: string | undefined) =>

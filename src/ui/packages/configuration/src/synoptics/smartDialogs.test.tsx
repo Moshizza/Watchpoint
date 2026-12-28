@@ -13,6 +13,7 @@ const site = [
   of('door', 'Door 1', 'acme.door'),
   of('door2', 'Door 2', 'acme.door'),
   of('reader', 'Reader 1', 'acme.reader', { parentId: 'door' }),
+  of('reader2', 'Reader 2', 'acme.reader'),
   of('cam', 'Camera 1', 'acme.camera'),
   of('cam2', 'Camera 2', 'acme.camera'),
 ];
@@ -42,11 +43,18 @@ const door = [
 
 const open = async (
   elements: object[],
-  options: { links?: object[]; own?: object[]; library?: object[]; routes?: Record<string, Handler> } = {},
+  options: {
+    links?: object[];
+    own?: object[];
+    library?: object[];
+    changesSite?: boolean;
+    routes?: Record<string, Handler>;
+  } = {},
 ) => {
   const plan = { ...planContent('p1', elements), ...(options.own === undefined ? {} : { smartSymbols: options.own }) };
   const server = planServer({ p1: plan });
   server.library = {
+    changesSmart: options.changesSite ?? true,
     types: [],
     site: [],
     smart: (options.library ?? []).map((one) => {
@@ -176,6 +184,32 @@ describe('the dialogs of smart symbols', () => {
     app.unmount();
   });
 
+  it('SYN-U-092 of two readers it says to look which is which, and not of the door', async () => {
+    const before = {
+      ...block,
+      parameters: [
+        { name: 'door', kind: 'device', types: ['acme.door'] },
+        { name: 'inside', kind: 'device', types: ['acme.reader'] },
+        { name: 'outside', kind: 'device', types: ['acme.reader'] },
+      ],
+      elements: [],
+    };
+    const devices = ['reader2', 'door', 'reader'].map((one) => ({ type: 'device', device: one, x: 0, y: 0 }));
+    const { app } = await open(devices, { own: [before] });
+    await select('e0', 'e1', 'e2');
+    fireEvent.click(screen.getByRole('button', { name: 'Make a smart symbol…' }));
+    const look = /look whether this is the same one as before/;
+    await dialog().findByRole('textbox', { name: said('Slot for Reader 2') });
+    expect(dialog().queryByText(look)).toBeNull();
+    fireEvent.change(dialog().getByRole('combobox', { name: 'In place of' }), { target: { value: 'block' } });
+    const field = (name: string) => dialog().getByRole<HTMLInputElement>('textbox', { name: said(`Slot for ${name}`) });
+    await waitFor(() => expect(field('Reader 2').value).toBe('inside'));
+    expect([field('Door 1').value, field('Reader 1').value]).toEqual(['door', 'outside']);
+    const marked = (name: string) => within(field(name).closest('div') as HTMLElement).queryByText(look) !== null;
+    expect(['Reader 2', 'Door 1', 'Reader 1'].map(marked)).toEqual([true, false, true]);
+    app.unmount();
+  });
+
   it('SYN-U-093 a device put as a smart symbol brings what is linked to it, marked, and what is left is asked', async () => {
     const { app, saved } = await open([], { own: [block] });
     tab('Devices');
@@ -278,6 +312,25 @@ describe('the dialogs of smart symbols', () => {
     expect(plan.smartSymbols).toBeUndefined();
     expect(plan).not.toHaveProperty('librarySymbols');
     expect(plan.elements[0]).toMatchObject({ definition: 'block' });
+    app.unmount();
+  });
+
+  it('SYN-U-095 the library of the site is changed only by who has the right over the plans of the site', async () => {
+    const { app } = await open(door, {
+      library: [block],
+      own: [{ ...block, id: 'own', name: { en: 'Own block' } }],
+      changesSite: false,
+    });
+    await select('e0', 'e1');
+    fireEvent.click(screen.getByRole('button', { name: 'Make a smart symbol…' }));
+    await dialog().findByRole('radio', { name: 'In this plan' });
+    expect(dialog().queryByRole('radio', { name: 'In the library of the site' })).toBeNull();
+    press('Cancel');
+    tab('Smart symbols');
+    // They may put one of the site, and delete one of the plan.
+    expect(await screen.findByRole('button', { name: said('Put Door block') })).toBeDefined();
+    expect(screen.queryByRole('button', { name: said('Delete Door block') })).toBeNull();
+    expect(screen.getByRole('button', { name: said('Delete Own block') })).toBeDefined();
     app.unmount();
   });
 

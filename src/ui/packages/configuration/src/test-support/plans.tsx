@@ -25,7 +25,7 @@ export function planServer(published: Record<string, object>, draft: Draft = dra
     refuse: undefined as Response | (() => Response) | undefined,
     addresses: { items: [], links: [] } as object | Response,
     /** The symbols there are (`GET /synoptics/symbols`). */
-    library: { types: [], site: [], smart: [] } as object | Response,
+    library: { types: [], site: [], smart: [], changesSmart: true } as object | Response,
     /** The published smart symbols (`GET /synoptics/symbols/{id}`). */
     symbols: {} as Record<string, object>,
     writes: [] as { id: string; operation: string; content: unknown }[],

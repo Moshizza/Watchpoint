@@ -69,6 +69,8 @@ export function MakeSymbolDialog(props: {
   document: PlanDocument;
   selection: readonly string[];
   listed: readonly Listed[];
+  /** Whether the person may write into the library of the site. */
+  changesSite: boolean;
   disabled: boolean;
   onMake(command: Command, instance: string): void;
   onClose(): void;
@@ -108,16 +110,15 @@ export function MakeSymbolDialog(props: {
     candidates.map(({ kind }, i) => ({ kind, type: devices[i]?.data?.type.id })),
     before.symbol,
   );
-  const isSlot = (i: number) =>
-    candidates[i]?.kind === 'device' || texts.has(i) !== (known[i] !== undefined && before.symbol !== undefined);
+  const isSlot = (i: number) => candidates[i]?.kind === 'device' || texts.has(i) !== (known[i] !== undefined);
   // What is proposed does not change while another name is written.
-  const taken = new Set(known.flatMap((one) => one?.toLowerCase() ?? []));
+  const taken = new Set(known.flatMap((one) => one?.name.toLowerCase() ?? []));
   const slotNames = candidates.map(({ kind }, i) => {
     if (!isSlot(i)) {
       return '';
     }
     const proposed =
-      known[i] ?? freeSlotName(kind === 'text' ? 'text' : (devices[i]?.data?.type.id ?? 'device'), taken);
+      known[i]?.name ?? freeSlotName(kind === 'text' ? 'text' : (devices[i]?.data?.type.id ?? 'device'), taken);
     taken.add(proposed.toLowerCase());
     return names.get(i) ?? proposed;
   });
@@ -183,7 +184,7 @@ export function MakeSymbolDialog(props: {
       <Losses losses={content.losses} />
       <fieldset className="flex flex-col gap-1">
         <legend className="font-medium">{t('config.synoptics.smart.keptIn')}</legend>
-        {(['plan', 'site'] as const).map((one) => (
+        {(props.changesSite ? (['plan', 'site'] as const) : (['plan'] as const)).map((one) => (
           <label key={one} className="flex items-center gap-2">
             <input
               type="radio"
@@ -269,6 +270,11 @@ export function MakeSymbolDialog(props: {
                       }}
                     />
                   </label>
+                ) : null}
+                {isSlot(i) && known[i]?.unsure === true ? (
+                  <p role="status" className="text-wp-state-warning-fg">
+                    {t('config.synoptics.smart.sameAsBefore')}
+                  </p>
                 ) : null}
                 {why === undefined ? null : (
                   <p role="status" className="text-wp-state-alarm-fg">
