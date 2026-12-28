@@ -2,6 +2,7 @@ import type { ApiClient } from '@watchpoint/api-client';
 import { useApiClient } from '@watchpoint/api-client/react';
 import { useT } from '@watchpoint/i18n';
 import { useEffect, useRef, useState } from 'react';
+import { useLocked } from '../shared/locked.ts';
 import type { StoredPicture } from './api.ts';
 import { AskDialog } from './AskDialog.tsx';
 import { fetchFile, saveBlob } from './saveFile.ts';
@@ -15,7 +16,21 @@ export function SnapshotDialog(props: { camera: string; cameraName: string; at: 
   const [error, setError] = useState<unknown>();
   const [attempt, setAttempt] = useState(0);
   const asked = useRef(-1);
+  const here = useRef(false);
 
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  const locked = useLocked();
+  const close = props.onClose;
+  useEffect(() => {
+    if (locked) {
+      close();
+    }
+  }, [locked, close]);
   // One picture for each opening: the service counts them, and the audit has a record of each.
   useEffect(() => {
     if (asked.current === attempt) {
@@ -31,7 +46,10 @@ export function SnapshotDialog(props: { camera: string; cameraName: string; at: 
               body: { at: new Date(at).toISOString() },
             }))) as StoredPicture;
         const blob = await fetchFile(api, file.id);
-        setTaken({ file, blob, url: URL.createObjectURL(blob) });
+        // Closed meanwhile: nobody would let go of the picture.
+        if (here.current) {
+          setTaken({ file, blob, url: URL.createObjectURL(blob) });
+        }
       } catch (failure) {
         setError(failure);
       }

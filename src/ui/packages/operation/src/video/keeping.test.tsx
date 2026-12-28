@@ -159,6 +159,17 @@ describe('VID-U-056 pictures', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:picture');
   });
 
+  it('VID-U-056 the picture goes when the screen locks', async () => {
+    const user = userEvent.setup();
+    await open({ idleLockMs: 700 });
+    await user.click(await within(tile(1)).findByRole('button', { name: 'Take a picture' }));
+    await dialog().findByTestId('snapshot');
+    await screen.findByRole('dialog', { name: 'Session locked' }, { timeout: 3_000 });
+    await waitFor(() => {
+      expect(document.querySelector('[data-testid="snapshot"]')).toBeNull();
+    });
+  });
+
   it('VID-U-056 one of a recording is of the moment that is shown; a refusal is said, and tried again by hand', async () => {
     let refused = true;
     const { h, user, bar } = await recording({

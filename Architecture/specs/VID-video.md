@@ -164,7 +164,7 @@ public sealed record StreamTicket(string Ticket /* 256-bit random, base64url */,
 1. Rights (RGT): live → `video.live` on the camera; playback → `video.playback` with
    `MaxLookback` constraint (start ≥ now − lookback, else `video.playback.lookback_exceeded` with the earliest time allowed; the longest of several grants counts).
    It holds while the recording plays, with 1 min for the connection: one that plays slowly falls behind and ends (`rightLost`);
-   client kind allowed (mobile: live only in v1). A camera the person does not see (`operate.devices.view`) is not found; one they see and may not watch is refused.
+   client kind allowed. The mobile client has live video only in v1: playback, PTZ, exports and bookmarks are refused, whatever its grants say. A camera the person does not see (`operate.devices.view`) is not found; one they see and may not watch is refused.
 2. Resolve the camera's connection → `IVideoProvider` (`video.camera.no_provider` otherwise),
    capability check.
 3. **Reuse**: live streams are shared per (camera, profile); playback streams are per viewer. The connector is asked for the source at every request, so that a
@@ -249,9 +249,10 @@ another node checks the right (`video.ptz`, §6) and passes the operation on wit
   - **Stream**: tile area × zoom² < 640×360 → Sub, else Main; back to Sub only below 80 % of that, and a new size counts when it has stayed 0.5 s. The menu *Stream* of the tile overrules it. A
     camera without a sub stream (`capabilities.subStream`) has Main and no menu. A change is a new ticket: the picture is away for a moment.
   - **Full screen** of one tile (button, `f`). **Digital zoom** 1–8×: wheel, pinch, drag, `+` `-` `0` and arrows; the mini-map shows which part is seen.
-  - **Toolbar** of the tile: stream, whole picture, full screen, remove. Snapshot, replay, playback, PTZ, export, bookmark and audio come with their parts of T6.06; each only when camera and rights
-    allow it.
+  - **Toolbar** of the tile: stream, whole picture, full screen, remove, a picture, replay, PTZ; each only when camera and rights allow it. There is no audio yet.
   - Right to left the tiles begin at the right; the picture, the zoom and the mini-map are never mirrored.
+- **16 tiles** (VID-U-060): the desktop plays 16 sub streams at once and keeps up with them; the test writes the pictures per second and the processor time into its report.
+  The figure for real cameras belongs to a real machine (`Architecture/tests/real-machines.md`).
 - **Locked screen** (UIO §4.2): every player ends when the screen locks and asks for a new ticket after it.
 - **Linked video** (T6.06c, `video/LinkedVideo.tsx`): the details of an alarm (under its actions, which stay in place) and the panel of a device show the cameras that view the
   device (REG link `cameraViews`), or the device itself when it is one, for `video.live`. Live by themselves; four at once, the others after *Show all*; one that is scrolled out of view has no
@@ -295,8 +296,8 @@ In the live tiles of the wall, for `video.ptz` and a camera that can move (`capa
   person works in and while the wall is seen.
   - An axis has a dead zone of 0.1 and grows from its edge. It counts from when it was in its middle once: a throttle that rests at its end moves nothing. A stick that is held while the
     tile changes moves the new camera only after it was in its middle.
-  - Buttons 1–9 go to the positions, button 10 to the next camera of the wall. The snapshot comes with part 6.
-  - The panel *Joystick* of the wall chooses the axes (pan, tilt, zoom), their direction and the button for the next camera, and shows what the stick says; cameras stand still
+  - Buttons 1–9 go to the positions, button 10 to the next camera of the wall, button 11 takes a picture of the tile (§10).
+  - The panel *Joystick* of the wall chooses the axes (pan, tilt, zoom), their direction and the buttons for the next camera and for a picture, and shows what the stick says; cameras stand still
     meanwhile. Kept in the preferences of the person at this workstation (`video.joystick`).
 - Focus and iris have no control yet: §7 takes them, no connector offers them.
 
@@ -345,6 +346,15 @@ writes a little later than now: when it says that it has no recording of an alar
   `video.exportApproved` and `video.exportRejected` have the second person as actor and name who asked; every later record names the second person (`decidedBy`). A decision that cannot be recorded
   did not happen. `video.exportFailed` and `video.exportCancelled` say how it ended otherwise; FIL audits the download.
 - A person sees and ends only their own, and sees those they may decide about. The live topic `videoExports` has both (of their own the last 50) and every change, from whichever node.
+
+**In the client** (T6.06f, `operation/src/video`); each only when the camera and the rights allow it:
+- **A picture**: in a tile, in the tab *Video* of a camera, with a button of the joystick, and in the bar of a recording (then of the moment that is shown). It is stored first and then shown, with a
+  button to save it. The page lets go of it when the dialog closes and when the screen locks.
+- **A bookmark**: in the bar of a recording, for the moment that is shown, with a text; no duration yet. The time line has it at once.
+- **An export**: in the bar, of the camera, or of all tiles that play in step. The range begins a minute before what is shown, in whole minutes. There is a password, typed twice, when the system of every
+  camera can use one. The reason, the proof and the second person are asked for when the service says so: the client does not know the grant.
+- **Page** `/video/exports` for `video.export`: those that wait for a decision of the person, then the last 50 of their own, with the progress from the live topic, the SHA-256, save, cancel, approve and
+  refuse. The file goes through the memory of the page before it is saved.
 
 ## 11. API
 

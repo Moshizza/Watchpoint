@@ -57,9 +57,9 @@ test('VID-U-060 16 tiles play their sub streams and keep up', async () => {
   await desktop.signIn(adminLogin, adminPassword);
   await page.getByRole('button', { name: 'Video', exact: true }).click();
   await page.getByLabel('Tiles').selectOption('4x4');
-  await page.getByRole('combobox', { name: 'Global search' }).fill(analog.name.default);
+  await page.getByRole('combobox', { name: 'Global search' }).fill('Analog 0001');
   await page
-    .getByRole('option', { name: new RegExp(analog.name.default) })
+    .getByRole('option', { name: /Analog 0001/ })
     .first()
     .dragTo(page.getByTestId('tile-1'));
   await expect(page.locator('[data-player="playing"][data-profile="sub"]')).toHaveCount(tiles, { timeout: 60_000 });
@@ -71,20 +71,26 @@ test('VID-U-060 16 tiles play their sub streams and keep up', async () => {
         return { total: totalVideoFrames, dropped: droppedVideoFrames };
       }),
     );
+  /** Seconds of processor time since each process of the shell began. */
   const usage = () =>
-    app.evaluate(({ app: shell }) => shell.getAppMetrics().map((m) => [m.type, m.cpu.percentCPUUsage] as const));
+    app.evaluate(({ app: shell }) =>
+      shell.getAppMetrics().map((m) => [m.type, m.cpu.cumulativeCPUUsage ?? 0] as const),
+    );
   const before = await pictures();
-  // The first call begins the measurement, the second has the time since then.
-  await usage();
+  const used = await usage();
   await page.waitForTimeout(seconds * 1_000);
-  const processes = await usage();
+  const cores = (await usage()).map(
+    ([type, total], index) => [type, (total - (used[index]?.[1] ?? 0)) / seconds] as const,
+  );
   const after = await pictures();
 
   const rates = after.map(({ total }, index) => (total - (before[index]?.total ?? 0)) / seconds);
   const dropped = after.reduce((sum, { dropped: count }, index) => sum + count - (before[index]?.dropped ?? 0), 0);
-  const result = { rates, dropped, cpuPercentOfOneCore: processes };
+  const result = { rates, dropped, cores };
   test.info().annotations.push({ type: 'measured', description: JSON.stringify(result) });
   console.log('VID-U-060', JSON.stringify(result));
   expect(rates).toHaveLength(tiles);
+  // The simulator sends 5 a second: none falls behind.
+  expect(Math.min(...rates)).toBeGreaterThan(4);
   await expect(page.locator('[data-player="playing"][data-profile="sub"]')).toHaveCount(tiles);
 });
