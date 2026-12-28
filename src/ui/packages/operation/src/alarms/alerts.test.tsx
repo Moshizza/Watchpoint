@@ -3,11 +3,11 @@ import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { device, loc } from '../test-support/fixtures.ts';
 import { renderOperation, type Handler } from '../test-support/harness.tsx';
-import type { OperationPlatform, WindowChannel } from '../platform.ts';
+import type { OperationPlatform } from '../platform.ts';
 import { alarmsExtension } from './extension.tsx';
 import type { AlarmItem } from './model.ts';
 import { createSoundLeader } from './soundLeader.ts';
-import { alarm } from './test-utils.ts';
+import { alarm, windowBus } from './test-utils.ts';
 
 const base: Record<string, Handler> = {
   'GET /api/v1/locations': () => ({ items: [loc('loc-a', null, 'Campus')], nextCursor: null }),
@@ -20,31 +20,6 @@ const base: Record<string, Handler> = {
     timeline: [],
   }),
 };
-
-/** An in-memory `BroadcastChannel`: every window's channel delivers to every other window's listeners. */
-function windowBus() {
-  const all = new Set<(event: { data: unknown }) => void>();
-  return (): WindowChannel => {
-    const mine = new Set<(event: { data: unknown }) => void>();
-    return {
-      postMessage: (data) => {
-        for (const listener of [...all]) {
-          if (!mine.has(listener)) {
-            listener({ data });
-          }
-        }
-      },
-      addEventListener: (_type, listener) => {
-        all.add(listener);
-        mine.add(listener);
-      },
-      removeEventListener: (_type, listener) => {
-        all.delete(listener);
-        mine.delete(listener);
-      },
-    };
-  };
-}
 
 function soundSpy() {
   const handles: { sound: string; loop: boolean; stop: ReturnType<typeof vi.fn> }[] = [];
@@ -396,7 +371,7 @@ describe('desktop shell hooks (DSK §9)', () => {
     const windowChannel = vi.fn(windowBus());
     const sounds = soundSpy();
     const h = await start({ platform: { playSound: sounds.playSound, soundLeadership, windowChannel } });
-    expect(windowChannel).not.toHaveBeenCalled();
+    expect(windowChannel).not.toHaveBeenCalledWith('watchpoint.alarm-sound');
     snapshot(h, []);
     await frame();
     delta(h, alarm({ id: 'm', band: 'medium', priority: 400 }));

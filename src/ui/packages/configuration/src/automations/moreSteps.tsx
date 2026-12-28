@@ -1,15 +1,12 @@
-import { useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { LocalizedNameInput } from '@watchpoint/ui';
 import { Trash2 } from 'lucide-react';
 import { DurationField } from '../alarms/alarmFields.tsx';
-import { MultiPick } from '../alarms/ScopeBuilder.tsx';
 import { FieldProblems } from '../forms/ObjectEditor.tsx';
 import { useNameText } from '../registry/queries.ts';
 import type { LocalizedName } from '../shared/configApi.ts';
 import { buttonClass } from '../shared/Dialog.tsx';
-import { usePermission } from '../shared/usePermission.ts';
-import { useSystemApi } from '../system/systemApi.ts';
+import { WorkstationsPick } from '../shared/WorkstationsPick.tsx';
 import type { FlowDocument } from './flow.ts';
 import { ChoicePart, isMembers, KeptAsItIs, NumberPart, TextPart, textOf, withMember, type Members } from './parts.tsx';
 import { alarmNames } from './placeholders.ts';
@@ -112,35 +109,6 @@ const audienceLists = { group: 'groups', user: 'users' } as const;
 /** The languages a question can have beside its own text. */
 const questionLanguages = ['en', 'fr', 'ar'] as const;
 
-/** Workstations by name; for who may not see them, those that are chosen stay as they are. */
-function WorkstationsPick(props: { value: string[]; onChange(ids: string[]): void }) {
-  const t = useT('app');
-  const system = useSystemApi();
-  const mayView = usePermission('admin.workstations.view').allowed;
-  const all = useQuery({
-    queryKey: ['automations', 'workstations'],
-    queryFn: () => system.workstations(),
-    enabled: mayView,
-    retry: false,
-  });
-  const known = (all.data ?? []).filter((station) => station.revokedAt === null || props.value.includes(station.id));
-  if (known.length === 0 && props.value.length === 0) {
-    return null;
-  }
-  return (
-    <MultiPick
-      legend={t('config.automations.steps.workstations')}
-      testId="step-workstations"
-      options={[
-        ...known.map((station) => ({ id: station.id, label: station.name })),
-        ...props.value.filter((id) => !known.some((station) => station.id === id)).map((id) => ({ id, label: id })),
-      ]}
-      value={props.value}
-      onChange={props.onChange}
-    />
-  );
-}
-
 /** Asks somebody and waits for the answer (AUT §7.4). */
 export function AskStep(props: SetStepProps) {
   const t = useT('app');
@@ -178,6 +146,8 @@ export function AskStep(props: SetStepProps) {
         }}
       />
       <WorkstationsPick
+        legend={t('config.automations.steps.workstations')}
+        testId="step-workstations"
         value={listOf(audience['workstations']) as string[]}
         onChange={(ids) => {
           props.onChange({

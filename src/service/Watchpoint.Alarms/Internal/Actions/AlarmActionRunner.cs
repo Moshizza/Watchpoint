@@ -15,7 +15,11 @@ namespace Watchpoint.Alarms.Internal.Actions;
 /// <param name="Index">The index of the action in <see cref="AlarmRule.Actions"/>.</param>
 /// <param name="At">When the transition happened.</param>
 /// <param name="Cause">The run of an automation that made the transition.</param>
-internal sealed record AlarmActionRequest(Alarm Alarm, AlarmRule Rule, AlarmActionSpec Action, int Index, DateTimeOffset At, AutomationRunId? Cause = null);
+internal sealed record AlarmActionRequest(Alarm Alarm, AlarmRule Rule, AlarmActionSpec Action, int Index, DateTimeOffset At, AutomationRunId? Cause = null)
+{
+    /// <summary>Gets what the handler adds to the record of the outcome.</summary>
+    public Dictionary<string, object?> Facts { get; } = [];
+}
 
 /// <summary>Runs the actions of one kind (spec ALM §14). Kinds without a handler (their module is not there yet) are ignored with a warning.</summary>
 internal interface IAlarmActionHandler
@@ -229,6 +233,13 @@ internal sealed class AlarmActionRunner
         {
             detail["error"] = error;
         }
+        else
+        {
+            foreach (var (name, value) in request.Facts)
+            {
+                detail[name] = value;
+            }
+        }
 
         var key = 1 + ((int)request.Action.On * 1000) + request.Index;
         await _partitions.Value.RunAsync(partition, context =>
@@ -242,14 +253,14 @@ internal sealed class AlarmActionRunner
     /// <param name="detail">The detail of the record.</param>
     /// <param name="rule">The rule of the alarm, as it is now.</param>
     /// <returns>The audience.</returns>
-    internal static PopupActionParameters? PopupOf(System.Text.Json.JsonElement? detail, AlarmRule rule) =>
+    internal static (PopupActionParameters Audience, AlarmActionOn On)? PopupOf(System.Text.Json.JsonElement? detail, AlarmRule rule) =>
         detail is { ValueKind: System.Text.Json.JsonValueKind.Object } d
         && d.TryGetProperty("kind", out var kind) && kind.ValueEquals(AlarmMetrics.Camel(nameof(AlarmActionKind.Popup)))
         && d.TryGetProperty("outcome", out var outcome) && outcome.ValueEquals(Succeeded)
         && d.TryGetProperty("action", out var action) && action.TryGetInt32(out var index)
         && index >= 0 && index < rule.Actions.Count && rule.Actions[index].Kind == AlarmActionKind.Popup
-        && AlarmActionParameters.ParsePopup(rule.Actions[index].Parameters, out var audience) is null
-            ? audience
+        && AlarmActionParameters.ParsePopup(rule.Actions[index].Parameters, out var audience) is null && audience is not null
+            ? (audience, rule.Actions[index].On)
             : null;
 
     /// <summary>Pictures and bookmarks wait for cameras: they have their own workers, so that no command waits behind them.</summary>

@@ -165,7 +165,6 @@ public static class AlarmsModule
         services.TryAddSingleton<Internal.Actions.AlarmNotifier>();
         services.TryAddSingleton<IAlarmNotifierStatus>(sp => sp.GetRequiredService<Internal.Actions.AlarmNotifier>());
         services.AddSingleton<IHostedService>(sp => sp.GetRequiredService<Internal.Actions.AlarmNotifier>());
-        services.TryAddSingleton<IAlarmNoticeSender, DiscardingNoticeSender>();
         services.TryAddSingleton<IAlarmNotificationHook, LoggingNotificationHook>();
         services.TryAddSingleton<IAlarmHistoryReader, AlarmHistoryReader>();
 
@@ -175,8 +174,7 @@ public static class AlarmsModule
             sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<AlarmAttachmentCleaner>>(),
             sp.GetService<IHistoryQueries>(), sp.GetService<IFileStore>(), sp.GetService<IFileReferences>()));
         services.TryAddSingleton<AlarmsTopic>(sp => new AlarmsTopic(sp.GetRequiredService<AlarmRuntime>(), sp.GetRequiredService<AlarmQuery>(),
-            sp.GetRequiredService<PriorityBands>(), sp.GetRequiredService<IAlarmNoticeSender>(), sp.GetRequiredService<Internal.Actions.AlarmPopupChannel>(),
-            sp.GetRequiredService<IAlarmAuthorizer>(), sp.GetService<Microsoft.Extensions.Logging.ILogger<AlarmsTopic>>(),
+            sp.GetRequiredService<PriorityBands>(), sp.GetRequiredService<IAlarmAuthorizer>(), sp.GetService<Microsoft.Extensions.Logging.ILogger<AlarmsTopic>>(),
             sp.GetRequiredService<IUserNames>(), sp.GetRequiredService<AlarmActionRights>()));
         services.TryAddSingleton<Internal.Actions.AlarmPopupChannel>();
         services.TryAddSingleton<Internal.Actions.AlarmMetrics>();
@@ -205,6 +203,10 @@ public static class AlarmsModule
         services.TryAddSingleton(sp => new Internal.Actions.RuleAutomations(sp.GetService<IAlarmAutomations>()));
         services.TryAddSingleton<IAlarmAutomationUses, Internal.Actions.AutomationUses>();
         services.AddSingleton<ILiveTopic>(sp => sp.GetRequiredService<AlarmsTopic>());
+        services.TryAddSingleton(sp => new AlarmPopups(sp.GetRequiredService<AlarmRuntime>(), sp.GetRequiredService<Internal.Service.AlarmActionRights>,
+            sp.GetRequiredService<Internal.Actions.AlarmPopupChannel>(), sp.GetRequiredService<TimeProvider>(), sp.GetService<ISessionRegistry>()));
+        services.AddSingleton<ILivePopupSource>(sp => sp.GetRequiredService<AlarmPopups>());
+        services.AddHostedService<FollowAlarmPopups>();
         services.TryAddSingleton<IAlarmRequestSink, RuntimeSink>();
         services.TryAddSingleton<IAlarmPartitions, PipelineAlarmPartitions>();
         services.AddSingleton<IDeviceFactsSource, RegistryDeviceFactsSource>();
@@ -270,11 +272,16 @@ internal sealed class RegisterAlarmKinds(AlarmRecordCodec codec) : IHostedServic
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
-internal sealed class DiscardingNoticeSender : IAlarmNoticeSender
+/// <summary>The popups are followed from the start of the node, not from the first screen: somebody whose node was lost comes here and sees what they missed.</summary>
+internal sealed class FollowAlarmPopups(IServiceProvider services) : IHostedService
 {
-    public void Send(Watchpoint.Kernel.Ids.SessionId session, NoticeMessage notice)
+    public Task StartAsync(CancellationToken cancellationToken)
     {
+        services.GetRequiredService<AlarmPopups>();
+        return Task.CompletedTask;
     }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 /// <summary>The notification hook without NOT: logs what would be sent (event 2602).</summary>

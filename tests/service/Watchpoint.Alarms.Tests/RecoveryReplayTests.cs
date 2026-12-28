@@ -400,7 +400,7 @@ public sealed class RecoveryReplayTests : AlarmRig
 
         Directory.EnumerateFiles(Path.Combine(root.FullName, "src", "service"), "*.cs", SearchOption.AllDirectories)
             .Where(f => File.ReadLines(f).Any(l => System.Text.RegularExpressions.Regex.IsMatch(l, @"\bTransitioned\s*\+=")))
-            .Select(f => Path.GetFileName(f)).ShouldBe(["AlarmsTopic.cs"]);
+            .Select(f => Path.GetFileName(f)).ShouldBe(["AlarmPopups.cs", "AlarmsTopic.cs"], ignoreOrder: true);
     }
 
     /// <summary>The records of the alarms reach the log, but not the node that made them any more.</summary>
@@ -583,7 +583,7 @@ public sealed class RecoveryReplayTests : AlarmRig
         _loseFollowUps = false;
         var node = new Node(this);
         node.Recover(null, 500);
-        var topic = new AlarmsTopic(node.Runtime, new AlarmQuery(node.Runtime, _h.Facts, _bands), _bands, new DiscardingNoticeSender());
+        var topic = new AlarmsTopic(node.Runtime, new AlarmQuery(node.Runtime, _h.Facts, _bands), _bands);
         var client = new LiveClientModel(i => ((AlarmDto)i).Id.ToString(), i => ((AlarmDto)i).Removed);
         await using var subscription = (await topic.CreateAsync(new LiveOrderTests.User(), System.Text.Json.JsonDocument.Parse("{}").RootElement, null, client, TestContext.Current.CancellationToken)).Value;
         await subscription.StartAsync(TestContext.Current.CancellationToken);
@@ -602,7 +602,7 @@ public sealed class RecoveryReplayTests : AlarmRig
     private async Task<(LiveClientModel Client, Watchpoint.Api.Contracts.Live.ILiveSubscription Subscription)> OpenListAsync(Node node)
     {
         var ct = TestContext.Current.CancellationToken;
-        var topic = new AlarmsTopic(node.Runtime, new AlarmQuery(node.Runtime, _h.Facts, _bands), _bands, new DiscardingNoticeSender());
+        var topic = new AlarmsTopic(node.Runtime, new AlarmQuery(node.Runtime, _h.Facts, _bands), _bands);
         var client = new LiveClientModel(i => ((AlarmDto)i).Id.ToString(), i => ((AlarmDto)i).Removed);
         var subscription = (await topic.CreateAsync(new LiveOrderTests.User(), System.Text.Json.JsonDocument.Parse("{}").RootElement, null, client, ct)).Value;
         await subscription.StartAsync(ct);

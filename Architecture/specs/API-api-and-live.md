@@ -380,9 +380,14 @@ generated formatters) — schemas listed per topic (§8.5) and exported as TypeS
 | `system` | `{}` | node info, maintenance status, licence banner state, cluster alert (`drainedAlone`, CLU §10) | changes | always available |
 | `jobs` | `{ "ids": [...] }` | job status | progress changes | own jobs |
 | `synoptics` | `{}` or `{ "ids": [...] }` (≤ 20) | `{ id, version, view?, removed }` (SYN §7.4) | same, all of one change in one delta | only plans the caller may open; 10 subscriptions per connection |
+| `popups` | `{}` | `{ kind, id, occasion, removed, restored }`: what is open on the screens of the caller (UIO §9.2) | same, all of one change in one delta | no permission: each source says what the caller gets, asked again with every message and every 30 s; the first change at once, then at most one message a second |
 | `automationRuns` | `{}` | `{ id, automationId, status, at }` (AUT §10): the runs that are not over; `status` requested, queued, running, held | same, one run; also `ended` | `automations.view` on the whole place of the automation, asked with every item |
 | `automationTasks` | `{}` | `{ run, number, open }` (AUT §7.4): the open questions for the caller | same, all of one change in one delta; `open: false` when it is over | `automations.answer`; only the questions the caller may answer |
 | `videoExports` | `{}` | `{ id, state, progress, fileId?, error? }` (VID §10) | same | needs `video.export`; the caller's own, the last 50 first, and those they may approve |
+
+What comes up on a screen has one topic for all modules: a module registers an `ILivePopupSource` (`Kind`, `Changed`, `OpenFor(user, id?)`) and keeps the list of what is open;
+the topic `popups` asks it for each session. `kind` is the module's (`alarm`), `id` what it is about, `occasion` why it came up, the same on every node; `restored` = older than the
+start of the node. A source that fails for one person, or whose rights cannot be read, holds back nobody else. The data itself comes from the topic or the endpoint of its kind.
 
 Modules add topics (M2: `alarms`, `events`, `commands`) through:
 
