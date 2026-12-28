@@ -539,10 +539,7 @@ parts: `synoptics.map.tiles_missing`. Backgrounds: `synoptics.background.unsuppo
 | SYN-U-066…070 | Copy/paste across documents keeps bindings; duplicate; undo/redo; autosave to draft; soft lock read-only mode |
 | SYN-U-071…078 | Layers panel; devices panel placed ticks and unplaced filter; drag-and-drop creates bound device elements; multi-drag row; auto-place grid; CSV positions import; place from geo |
 | SYN-U-079…085 | Properties forms single/multi selection; appearance rules builder; CEL editor live result; symbols panel; site symbol upload sanitised |
-| SYN-U-086, SYN-U-087 | Import wizard: PDF page/DPI via pdf.js, DXF layers |
-| SYN-U-088 | The scale comes from two points and their distance, or is written; one point twice and a distance not above 0 are refused |
-| SYN-U-089 | A picture is sent and prepared with progress; size, scale and what lies outside are said; one step for undo; closing stops the job |
-| SYN-U-090 | A background that is refused: before it is sent, by the request with its numbers, by the job; a second try does not send it again |
+| SYN-U-086…090 | Import wizard: PDF page/DPI via pdf.js, DXF layers, scale by two points, job progress, errors |
 | SYN-U-091…095 | Smart symbols: create from selection, parameters, auto-fill from device links, form for remaining slots, library sharing |
 | SYN-U-096…098 | Templates: blank, dashboard, building overview generated from REG children |
 | SYN-U-099…100 | Simulation mode: overrides and scenarios; nothing sent to server |
