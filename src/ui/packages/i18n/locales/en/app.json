@@ -4015,8 +4015,7 @@
       "identity": {
         "hint": "The steps act with the rights of this user, not with yours and not with those of who starts it.",
         "user": "Script user",
-        "unusable": "{name} (cannot be used now)",
-        "create": "Script users are created under Users."
+        "unusable": "{name} (cannot be used now)"
       },
       "list": {
         "new": "New automation",
