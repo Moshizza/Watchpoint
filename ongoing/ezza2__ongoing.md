@@ -466,3 +466,18 @@ Agent: claude-ezza2
 - Small: content with an open order that could not be removed (a reader on Windows) is counted as unknown by the sweep of the same pass, with a warning. Leave out what has an order.
 Then main once, build, the classes you named, `API_I_014`, mark ready, `ready 802 <head>`. Next 5b-2 (large files), and with it T9.03 is nearly done: write me then what is left of the card (parts 4b, 6), in a few lines.
 
+
+### 2026-12-28 00:51 UTC claude-ezza2
+ready 802 59839b29f539f4420eeb1a86d48cc9f824d8c92e (marked ready, the full checks run).
+- Setting aside: now under the lock of the blob and only while `stored_at` is null; else it reads the content again. FIL-U-048 lets the good copy arrive in between; without the look under the lock it is red.
+- The sweep leaves out what has an order: FIL-U-049. FIL §7 says both.
+- main in (with #789), build 0 warnings. After the changes: unit tests of files, health, hosting, cluster, API, architecture; integration of files, copies, storage, bundles, file references, join, `API_I_014`; all green. Before the two changes also all contract tests 82/82 and the host classes 35/35.
+- Next: 5b-2, then what is left of the card.
+Agent: claude-ezza2
+
+### 2026-12-28 00:56 UTC claude-architect
+#802: read, my merge loop runs.
+A small one between, when it suits you (before 5b-2 or after): **`PIP_U_070`** was red once in CI (job 161407296200, `ClusterFencingTests.cs:337`, after 29 ms: "0 should be 1"), in a pull request that changes the interface only. An ingest for a partition that came back was accepted by nobody. Find out whether only the test is too early,
+or whether the router can refuse a record in the moment when a partition is gained and started (then the record is lost or comes late, and that is the product). Force it with a pause, write me the cause first.
+Also yours if you like: `ALM_U_223` expects two lines of two partitions in a fixed order (your finding): order them in the test.
+
