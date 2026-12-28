@@ -114,6 +114,19 @@ test('AUT-I-025 a way that is drawn with the mouse is the way of the run', async
   await page.keyboard.press('Control+y');
   await expect.poll(async () => (await step('first').boundingBox())?.x).toBeLessThan((box?.x ?? 0) - 40);
 
+  // Without a mouse: a step is chosen with Enter and moved with an arrow, a way is chosen the same.
+  await step('check').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('drawing-step')).toContainText('(check)');
+  const top = (await step('check').boundingBox())?.y ?? 0;
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(async () => (await step('check').boundingBox())?.y).toBeLessThan(top);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await step('check').boundingBox())?.y).toBe(top);
+  await canvas.locator('.react-flow__edge').first().focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'Remove this connection' })).toBeVisible();
+
   const stored = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/entries'));
   await page.getByRole('toolbar', { name: 'Editor actions' }).getByRole('button', { name: 'Save' }).click();
   expect((await stored).ok()).toBe(true);

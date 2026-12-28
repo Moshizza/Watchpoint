@@ -279,6 +279,10 @@ function Drawing(props: DrawingProps) {
     const moved = new Map(dragged);
     let isDragging = false;
     for (const change of changes) {
+      // Enter or space on a step; a click says the same.
+      if (change.type === 'select' && change.selected) {
+        select({ step: change.id });
+      }
       if (change.type === 'position' && change.position !== undefined) {
         moved.set(change.id, change.position);
         isDragging ||= change.dragging === true;
@@ -341,6 +345,13 @@ function Drawing(props: DrawingProps) {
     'minimap.ariaLabel': t('config.automations.drawing.controls.map'),
     'handle.ariaLabel': t('config.automations.drawing.controls.handle'),
   };
+  /** Where a new step goes. */
+  const target =
+    way !== undefined
+      ? t('config.automations.drawing.intoWay')
+      : step !== undefined
+        ? t('config.automations.drawing.after', { step: nameOf(step.id) })
+        : t('config.automations.drawing.alone');
   const faulty = nodes.filter((node) => node.data.problems > 0);
   const held = steps.find((candidate) => candidate.id === removing);
 
@@ -375,16 +386,11 @@ function Drawing(props: DrawingProps) {
         </nav>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <AddStep
-          place={
-            way !== undefined
-              ? t('config.automations.drawing.intoWay')
-              : step !== undefined
-                ? t('config.automations.drawing.after', { step: nameOf(step.id) })
-                : t('config.automations.drawing.alone')
-          }
-          onAdd={add}
-        />
+        <AddStep place={target} onAdd={add} />
+        {/* The two before say it by their names. */}
+        <span aria-hidden="true" className="text-sm text-wp-text-muted">
+          {target}
+        </span>
         <button
           type="button"
           className={buttonClass}
@@ -446,6 +452,15 @@ function Drawing(props: DrawingProps) {
             }
           }}
           onNodesChange={onNodesChange}
+          onEdgesChange={(changes) => {
+            for (const change of changes) {
+              const outlet = edges.find((edge) => change.type === 'select' && change.selected && edge.id === change.id)
+                ?.data?.outlet;
+              if (outlet !== undefined) {
+                select({ way: outlet });
+              }
+            }
+          }}
           onNodeClick={(_, node) => {
             select({ step: node.id });
           }}
