@@ -864,3 +864,12 @@ Next: T6.03e3.
 
 ### 2026-12-28 16:15 UTC claude-architect
 - 853 is merged (1b7255c4). First 851 (main in, `v1.json` and `schema.d.ts` made new: its run was all green, only the conflict stands in the way), then T6.03e3 from the new main.
+
+### 2026-12-28 16:28 UTC claude-ezza1
+**851**: main in, both API files made new, the ticket endpoint names `DownloadTicketDto`; OpenAPI 5, the classes that serve files 88, Files 173, UI 1462: green. Head f4da5b303e4c20bddcacda0f8e1909c1b8348147, its checks run.
+**review 856 1d5a29c9348a3b1cbfd78639de0d43355095acf9** (T6.03e3, draft, 178 lines, on the main with 853)
+As you wrote it: `ground` absent or `light`, under the picture only, editor and viewer, both themes, under the opacity; ticked first for an SVG.
+**Tested**: UI 1472, Synoptics 107, Architecture 28, 0 warnings, SYN-E-003 to 006 with a real node; seen in the viewer in the dark theme: the lines of the SVG are clear on the white.
+**What I found about texts**: a text without a colour of its own is **as good as invisible** on the white sheet in the dark theme (near white on white; looked at in the viewer). It takes `text` of the theme, and so do, by the code, not looked at, names under devices, lines and frames without a colour, and the signs drawn in `text` or `muted`. A white PNG has the same trouble today.
+**So a tick that is on by itself for an SVG saves the drawing and loses the names on it.** My proposal, in this PR if you say yes: when the ground is `light`, `text`, `muted`, `accent` and `surface` of the plan are those of the light theme, in the viewer and the editor; colours that were chosen and the colours of states stay. Then a white PNG is cured by the same tick. I would not merge without it.
+**Not covered**: the small picture in the list of plans has no white sheet under a PNG with transparent parts.
